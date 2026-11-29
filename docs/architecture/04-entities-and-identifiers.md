@@ -124,7 +124,7 @@ A **keyed entity type** is an entity type whose ID is a normalized natural key, 
 
 ### 3.2 Keyed IDs, JSON and values
 
-*Sources: [0009](../decisions/0009-keyed-entity-types-and-domain.md) §3; [0017](../decisions/0017-entity-id-grammar.md) §3.*
+*Sources: [0009](../decisions/0009-keyed-entity-types-and-domain.md) §3; [0017](../decisions/0017-entity-id-grammar.md) §3; [0009](../decisions/0009-keyed-entity-types-and-domain.md) A18.*
 
 **The entity ID is the type's prefix and the key**, `domain:en.wikipedia.org`. The canonical ID is the prefix, in lowercase, and the key in the form the type's normalizer produces. A key may itself carry a scheme: the `notation` type's key is a scheme name, a colon and the string in the scheme's canonical form, so its ID is `notation:osm:amenity=cafe` (§3.8). In Wikibase JSON a Domain is:
 
@@ -139,6 +139,8 @@ A **keyed entity type** is an entity type whose ID is a normalized natural key, 
 ```
 
 Wikibase already has entity values without a `numeric-id`: the Lexeme extension's forms and senses (`L1-F1`, `L1-S1`) are written this way.
+
+**A keyed value is a canonical key of its type, checked when it is written** ([0009](../decisions/0009-keyed-entity-types-and-domain.md) A18). The Action API writes a keyed value in its canonical form, so a client may send `Domain:Example.ORG` or `remote:WIKIMEDIA:enwiki-P12`, and refuses with `invalid-snak` a value the type's grammar rejects or that is another keyed type's key. Change-set validation, which a job's or an adapter's operations go through, refuses those too, and a value that is not in its normalized form. A key is the entity's identity, so an invalid one names nothing and an unnormalized one names the same thing by a second ID.
 
 **Statement IDs follow the Wikibase form** `<EntityId>$<UUID>`, so a local statement on a Domain has an ID like `domain:en.wikipedia.org$C7C2A847-…`. `$` cannot occur in a key.
 

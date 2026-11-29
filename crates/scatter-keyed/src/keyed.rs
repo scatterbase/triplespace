@@ -593,13 +593,13 @@ mod tests {
             "an osm scheme now (0048 §6)"
         );
         // 0110 §1: the remote type's row.
-        let m = r.by_name("remote").unwrap();
-        assert_eq!(m.id_prefix, "remote:");
-        assert_eq!(m.data_type, "wikibase-remote");
-        assert_eq!(m.namespace, "Remote");
-        assert_eq!(m.display, Display::Editable);
-        assert!(!m.clusters, "a page is not a concept (0110 §3)");
-        assert_eq!(m.derived_label("wikimedia:enwiki-p12"), None);
+        let remote = r.by_name("remote").unwrap();
+        assert_eq!(remote.id_prefix, "remote:");
+        assert_eq!(remote.data_type, "wikibase-remote");
+        assert_eq!(remote.namespace, "Remote");
+        assert_eq!(remote.display, Display::Editable);
+        assert!(!remote.clusters, "a page is not a concept (0110 §3)");
+        assert_eq!(remote.derived_label("wikimedia:enwiki-p12"), None);
         assert!(std::ptr::eq(r.by_data_type("wikibase-keyword").unwrap(), k));
         assert!(r.by_name("doi").is_none(), "DOI is a resolver (0029)");
     }

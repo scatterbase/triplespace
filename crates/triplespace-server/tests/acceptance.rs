@@ -781,6 +781,32 @@ async fn a_bot_logs_in_reads_and_edits() {
             .await;
         assert!(refused["error"]["code"].is_string(), "{bad}: {refused}");
     }
+    // An entity read is tagged by the remote page its statement names (04 §4.12).
+    let (_, tagged, _) = send(
+        &c.router,
+        "/w/api.php?action=wbgetentities&ids=Q6&format=json",
+        &[],
+    )
+    .await;
+    assert!(
+        tagged["cache-tag"]
+            .to_str()
+            .unwrap()
+            .contains("entity:remote:wikimedia:enwiki-p12"),
+        "{tagged:?}"
+    );
+    // The statement is taken off again, so that Q6 is as the rest of this test expects.
+    let removed = c
+        .post(
+            "action=wbremoveclaims&format=json",
+            &format!(
+                "claim={}&token={}",
+                enc(claim["claim"]["id"].as_str().unwrap()),
+                enc(&csrf)
+            ),
+        )
+        .await;
+    assert_eq!(removed["success"], 1, "{removed}");
     // The page itself takes statements, with no create (0110 §3): the other direction.
     let about = c
         .post(

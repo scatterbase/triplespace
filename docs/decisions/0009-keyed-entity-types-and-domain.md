@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-11-20 (A17)
+- **Updated:** 2026-11-29 (A18)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [0006](0006-log-integrity-and-erasure.md), [0008](0008-namespaces-and-document-pages.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -229,3 +229,10 @@ Replaced text: 05 §4.1 of this ADR; 05 §8.6 of this ADR; 22 §2.1, the row of 
 - **Source:** Direct: Claude, while building the write-time refusal of keyword and notation links, 2026-11-20; unconfirmed
 - **Change:** extends §8
 - **Summary:** Write-time validation refuses a `same-as` with a member whose keyed type the registry marks `clusters = false` (keyword, notation), as the mismatched-types problem `LinkTypes`; `different-from` with such a member, and the removal of an existing link, are accepted, since neither joins a cluster and a link written before the refusal must stay removable. The rule was stated in §8 but not enforced: `clusters` was parsed and never read. Chapter text: 04 §4.1.
+
+### A18. A keyed value is a canonical key, checked when it is written
+
+- **Date:** 2026-11-29
+- **Source:** Direct: Claude, while building the remote keyed type, 2026-11-29; unconfirmed
+- **Change:** extends §3
+- **Summary:** A value of a keyed data type must be a canonical key of that type: the Action API writes what a client sent in its canonical form and refuses, as `invalid-snak`, a value the type's grammar rejects or a key of another type; change-set validation, which jobs and adapters go through, refuses those and a value not in its normalized form. Until now such a value was stored as written, so `domain:Example.ORG` or a malformed remote key could be the value of a statement and name no entity, or name one by a second ID; found when `remote:wikimedia:en.wikipedia.org-p12` was accepted. It holds for every keyed type and every way a change set arrives, a dump or an adapter included. Chapter text: 04 §3.2.

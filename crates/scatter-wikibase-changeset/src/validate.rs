@@ -214,6 +214,16 @@ pub enum Problem {
         /// The value's `entity-type`.
         entity_type: String,
     },
+    /// A value of a keyed data type that is not a canonical key of the type: a key the
+    /// type's grammar refuses, or one not in its normalized form (0009 §2; 0110 §1).
+    KeyedValue {
+        /// The property.
+        property: EntityId,
+        /// The value's ID, as written.
+        id: EntityId,
+        /// Why: the registry's reason, or the canonical form the ID should have had.
+        reason: String,
+    },
     /// A property the map does not know, under `strict_properties`.
     UnknownProperty(EntityId),
 }
@@ -258,6 +268,9 @@ impl fmt::Display for Problem {
             }
             Self::EntityType { property, datatype, entity_type } => {
                 write!(f, "`{property}` is `{datatype}`, which does not take a {entity_type}")
+            }
+            Self::KeyedValue { property, id, reason } => {
+                write!(f, "`{id}` is not a value `{property}` takes: {reason}")
             }
             Self::UnknownProperty(p) => write!(f, "unknown property `{p}`"),
         }
@@ -851,5 +864,32 @@ fn snak(s: &Snak, group: Option<&EntityId>, cx: &Context<'_>, out: &mut Vec<Prob
             datatype: datatype.clone(),
             entity_type: ev.entity_type.clone(),
         });
+        return;
+    }
+    // A keyed data type's value is a canonical key of its type (0009 §2; 0110 §1): the
+    // key is the entity's identity, so a key the grammar refuses names nothing, and one
+    // left unnormalized would name the same thing by another ID.
+    if let DataValue::EntityId(ev) = v
+        && let Some(keyed_type) =
+            scatter_keyed::KeyedRegistry::default_registry().by_data_type(datatype.id())
+    {
+        let reason = match scatter_keyed::KeyedRegistry::default_registry().parse_id(ev.id.as_str())
+        {
+            Err(e) => Some(e.to_string()),
+            Ok(k) if k.keyed_type().name != keyed_type.name => {
+                Some(format!("it is not a {} key", keyed_type.name))
+            }
+            Ok(k) if k.to_string() != ev.id.as_str() => {
+                Some(format!("its canonical form is `{k}`"))
+            }
+            Ok(_) => None,
+        };
+        if let Some(reason) = reason {
+            out.push(Problem::KeyedValue {
+                property: s.property.clone(),
+                id: ev.id.clone(),
+                reason,
+            });
+        }
     }
 }
