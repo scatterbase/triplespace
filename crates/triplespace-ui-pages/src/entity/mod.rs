@@ -32,6 +32,7 @@ pub mod diff;
 pub mod history;
 pub mod model;
 mod notes;
+pub mod remote;
 mod values;
 mod view;
 
@@ -61,8 +62,15 @@ use triplespace_ui_kit::i18n::Messages;
 use triplespace_ui_kit::pages::{self, Context, ModerationTabs, Peer};
 
 /// The namespaces whose pages are entities, by prefix (`namespaces.toml`: 120, 122,
-/// 210, 212, 216).
-const ENTITY_NAMESPACES: &[&str] = &["Item:", "Property:", "Domain:", "Keyword:", "Notation:"];
+/// 210, 212, 216, 314).
+const ENTITY_NAMESPACES: &[&str] = &[
+    "Item:",
+    "Property:",
+    "Domain:",
+    "Keyword:",
+    "Notation:",
+    "Remote:",
+];
 
 /// Whether a title is an entity page's.
 #[must_use]
@@ -91,6 +99,7 @@ pub fn page_title(id: &str, entity_type: &str) -> String {
             "domain" => return format!("Domain:{key}"),
             "keyword" => return format!("Keyword:{key}"),
             "notation" => return format!("Notation:{key}"),
+            "remote" => return format!("Remote:{key}"),
             _ => {}
         }
     }

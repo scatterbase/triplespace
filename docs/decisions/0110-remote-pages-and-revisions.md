@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-15
-- **Updated:** 2026-11-16 (A5)
+- **Updated:** 2026-11-29 (A10)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0017](0017-entity-id-grammar.md), [0029](0029-resolver-namespaces.md), [0038](0038-page-metadata-and-categories.md), [0054](0054-forking-a-mirrored-page.md)
 
@@ -108,6 +108,8 @@ James's direction, from the design discussion of 2026-11-12 to 2026-11-15:
 - **Q10. Reaching the entity on a served site.** *Settled by §9.*
 - **Q11. One set of data or two.** *Settled by §9.*
 - **Q12. Category projections on a synced page.** *Settled by §9.*
+- **Q13. Titles without serving the site.** A built label can name a page by its title only where a page repository indexes the site's titles ([04](../architecture/04-entities-and-identifiers.md) §3.11). James wants a human-readable title inferred from a page ID as a progressive enhancement, by an automated process and not by whoever writes the IDs. The candidate is a server-side lookup: titles asked of the site's API in batches, cached, and served to the UI beside stored labels. Open: where the cache lives, how it learns of renames, and whether it is the "index a site's titles without serving its pages" option that section says does not exist yet.
+- **Q14. Pasting a URL as a value.** Whether the value editor turns a pasted URL into a key. A `?curid=` or `?oldid=` URL converts with no lookup; a title URL needs the lookup of Q13 in reverse. The key's own grammar stays as it is, with no domain in it (§1).
 
 ## References
 
@@ -157,3 +159,42 @@ Replaced text: 04 §3.12, §3.11, the Grammar row; 05 §6.2.
 - **Source:** Direct: James, design discussion of 2026-11-16
 - **Change:** extends §3
 - **Summary:** Settles Q8 with James's justification: Remote is an umbrella over what would be one keyed type per host, and what qualifies those things as keyed is that they are self-validating in identity, which is the test any new keyed type must pass. 0048's rule stands for terms. Chapter text: 04 §3.9.
+
+### A6. The built label names the site first
+
+- **Date:** 2026-11-29
+- **Source:** Direct: James, design discussion of 2026-11-29
+- **Change:** amends §1
+- **Summary:** A remote key with no stored label is shown as the site, a colon, and then the page's title where the tenant knows it, or "page" or "revision" and the number where it does not: "en.wikipedia.org: Judith Butler", "en.wikipedia.org: page 148809", "enwiki: page 12" for a site the list does not name. James asked for the form `{domain}: page|revision {number}` in place of A1's "page ID 148809 (from en.wikipedia.org)", and confirmed the title form by the same pattern. A stored label still wins. Chapter text: 04 §3.11.
+
+Replaced text: 04 §3.11.
+
+### A7. One key-scheme role for every keyed type
+
+- **Date:** 2026-11-29
+- **Source:** Direct: James, design discussion of 2026-11-29
+- **Change:** extends §1, §3
+- **Summary:** One role, `key-scheme`, restricts the values of a property of any keyed data type that has schemes, in place of `notation-scheme` (0048 A6, 0003 A20). James asked whether remote could inherit the notation scheme system as one scheme system with a controlled grammar per use. The role, the write-path refusal (`ts-key-scheme`) and the editor that hides a property's only scheme are shared; each keyed type supplies the grammar of a scheme: a notation's scheme name, and for a remote key a host, optionally narrowed to one site and then to pages or to revisions (`wikimedia`, `wikimedia:enwiki`, `wikimedia:enwiki-p`). A kind across every site of a host is not expressible, which James accepted until someone needs it. The two registries stay separate files, since a host carries fields a notation scheme has not. Chapter text: 04 §3.9; 06 §1.2.
+
+### A8. Surrogate counters follow the registry
+
+- **Date:** 2026-11-29
+- **Source:** Direct: James, design discussion of 2026-11-29
+- **Change:** extends §1
+- **Summary:** An instance has one surrogate counter for each keyed type its registry names, read from the registry and not from a list kept beside it, and an instance created before a type was registered gains that type's counter without a migration written for the type. Remote is the first type added to a registry that instances already run on. Chapter text: 04 §3.4.
+
+### A9. The missing counters are created by `triplespace migrate`
+
+- **Date:** 2026-11-29
+- **Source:** Direct: Claude, while building the remote keyed type, 2026-11-29; unconfirmed
+- **Change:** extends §1
+- **Summary:** The counters A8 calls for are created when `triplespace migrate` runs, which names the ones it made, and not when the server starts, as was first proposed to James. Creating a sequence needs the right to create in the `log` schema, which the server's database roles do not hold (0013 §4), and `migrate` is already the step every upgrade runs with those rights. Until it has run, a write to a remote key fails for want of the counter. Chapter text: 04 §3.4.
+
+### A10. The site's page crate builds the label and the link
+
+- **Date:** 2026-11-29
+- **Source:** Direct: Claude, while building the remote keyed type, 2026-11-29; unconfirmed
+- **Change:** amends §4; extends §7
+- **Summary:** `triplespace-ui-pages` builds a remote entity's label (A6) and its link, and depends on `scatter-keyed` for it: `scatter-keyed` parses the key and fills the host's URL template, and the site's base comes from `scatter-wikibase-model`'s site aliases. §4 had `scatter-wikibase-model` build the link, which it cannot without the host registry, and that crate does not depend on `scatter-keyed`. The link is drawn on the identity line in the place where another entity shows its concept IRI, so no skin template changes. Chapter text: 04 §3.11; 22 §2.1.
+
+Replaced text: 04 §3.11.

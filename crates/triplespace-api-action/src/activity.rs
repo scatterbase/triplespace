@@ -114,6 +114,7 @@ pub fn title_of(row: &Row, namespaces: &scatter_titles::Namespaces) -> Option<(i
                     "domain" => return Some((210, format!("Domain:{key}"))),
                     "keyword" => return Some((212, format!("Keyword:{key}"))),
                     "notation" => return Some((216, format!("Notation:{key}"))),
+                    "remote" => return Some((314, format!("Remote:{key}"))),
                     _ => {}
                 }
             }

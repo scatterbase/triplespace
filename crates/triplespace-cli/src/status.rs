@@ -84,7 +84,8 @@ pub struct Database {
 /// Applies every migration the database has not applied, in build order (0033 §4), and
 /// prints each; a database an older binary created gains the tables a newer one reads.
 /// Then creates any role the server lacks and gives every grant, so that a database
-/// restored from a dump onto another server is whole (0013 §4; 08 §6.7).
+/// restored from a dump onto another server is whole (0013 §4; 08 §6.7). Last, a keyed type
+/// registered since the instance was created gets its surrogate counter (0110 A8).
 pub async fn migrate(args: Database) -> Result<()> {
     let mut client = connect(&args.database).await?;
     let applied = triplespace_db::migrator()
@@ -108,6 +109,14 @@ pub async fn migrate(args: Database) -> Result<()> {
             "grants given on the schemas and {} log partitions",
             grants.partitions
         );
+    }
+    // A keyed type registered since the instance was created has no surrogate counter yet
+    // (0110 A8).
+    let made = triplespace_api_ingest::PgIngest::ensure_keyed_sequences(&client)
+        .await
+        .context("keyed types' surrogate counters")?;
+    if !made.is_empty() {
+        println!("created surrogate counters for {}", made.join(", "));
     }
     if crate::logins::pending(&client).await? {
         println!(

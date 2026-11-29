@@ -68,6 +68,13 @@ pub fn findings(source: &scatter_providers::EntitySource, registry: &Registry) -
     {
         out.push(format!("`{name}` shadows the notation scheme `{name}`"));
     }
+    // A host's name is in the same table (0110 §2).
+    if scatter_keyed::HostRegistry::default_registry()
+        .by_name(name)
+        .is_some()
+    {
+        out.push(format!("`{name}` shadows the host `{name}`"));
+    }
     if !source.retired
         && let Some(p) = source.promotable_to(registry)
     {
@@ -88,7 +95,7 @@ pub enum SourceWriteError {
     /// The declaration breaks a rule.
     #[error("{0}")]
     Invalid(#[from] SourceError),
-    /// The name is a keyed type's or a notation scheme's (0078 §3 rule 1).
+    /// The name is a keyed type's, a notation scheme's or a host's (0078 §3 rule 1; 0110 §2).
     #[error("`{0}` is a name the registry has (ts-source-name-taken)")]
     NameTaken(String),
     /// The tenant has every number in the range.
@@ -178,6 +185,10 @@ pub async fn write(
         .by_name(name)
         .is_some()
         || scatter_keyed::SchemeRegistry::default_registry()
+            .by_name(name)
+            .is_some()
+        // A host's name is in the same table (0110 §2).
+        || scatter_keyed::HostRegistry::default_registry()
             .by_name(name)
             .is_some();
     if existing.is_none() && registry_name {

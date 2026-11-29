@@ -18,8 +18,9 @@
 //!    `invalid`, why.
 //! 1. **An entity ID** the instance holds (`WDQ65`, `Item:Q6`, `domain:example.org`),
 //!    reached through its cluster: `kind: entity`.
-//! 2. **A notation key** (`osm:amenity=cafe`), the one bare key that resolves (0029 A9):
-//!    `kind: entity`.
+//! 2. **A notation key** (`osm:amenity=cafe`), the one bare key that resolves (0029 A9),
+//!    and a remote key (`wikimedia:enwiki-p12`), whose host's name is in the table of
+//!    scheme names (0110 §1): `kind: entity`.
 //! 3. **A resolver-prefixed string** (`doi:10.1000/xyz`, `DOI:10.1000/xyz`), then **a bare
 //!    string** that is a valid key of exactly one resolver (`10.1000/xyz`): `kind:
 //!    resolver`, with `target` when exactly one entity holds exactly one value for the
@@ -61,6 +62,14 @@ pub const MAX_TEXT: usize = 512;
 fn notation_id(q: &str) -> Option<String> {
     resolvers::is_notation_key(q)
         .then(|| parse_id(&format!("notation:{q}")).ok())
+        .flatten()
+        .map(|id| id.as_str().to_string())
+}
+
+/// The remote entity a string names as a key (`wikimedia:enwiki-p12`; 0110 §1).
+fn remote_id(q: &str) -> Option<String> {
+    resolvers::is_remote_key(q)
+        .then(|| parse_id(&format!("remote:{q}")).ok())
         .flatten()
         .map(|id| id.as_str().to_string())
 }
@@ -337,7 +346,7 @@ pub async fn handle(
         return answer(body, &tags);
     }
 
-    // 1–2. An entity ID, then a notation key.
+    // 1–2. An entity ID, then a notation key or a remote key.
     let mut ids = Vec::new();
     if !q.chars().any(char::is_whitespace)
         && let Ok(id) = parse_id(&q)
@@ -345,6 +354,7 @@ pub async fn handle(
         ids.push(id.as_str().to_string());
     }
     ids.extend(notation_id(&q));
+    ids.extend(remote_id(&q));
     match first_held(client, &tenant.slug, registry, &hidden, ids).await {
         Ok(Some((id, entity_type))) => {
             let mut body = json!({

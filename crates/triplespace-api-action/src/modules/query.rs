@@ -525,6 +525,8 @@ fn property_types() -> Value {
         DataType::String,
         DataType::Time,
         DataType::WikibaseDomain,
+        // A page or revision on another site (0110 §1).
+        DataType::WikibaseRemote,
     ] {
         if let Some(vt) = dt.value_type() {
             m.insert(dt.id().to_string(), json!({"valuetype": vt.name()}));

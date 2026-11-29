@@ -52,7 +52,7 @@ pub fn datavalue_in(
             let want = dt.entity_type().unwrap_or("item");
             // A keyed type's value may be given without its prefix: `example.org` for
             // `domain:example.org` (0009 §2).
-            let keyed = matches!(want, "domain" | "keyword" | "notation")
+            let keyed = matches!(want, "domain" | "keyword" | "notation" | "remote")
                 .then(|| format!("{want}:{value}"));
             let id = std::iter::once(value)
                 .chain(keyed.as_deref())

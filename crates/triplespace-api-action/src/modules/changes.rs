@@ -98,6 +98,7 @@ fn entity_types_of(namespaces: &[String]) -> Result<Vec<String>, ApiError> {
             "210" => "domain",
             "212" => "keyword",
             "216" => "notation",
+            "314" => "remote",
             other => {
                 other
                     .parse::<i64>()

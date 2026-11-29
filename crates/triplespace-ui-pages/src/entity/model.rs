@@ -845,10 +845,12 @@ impl Render<'_> {
                 lang: lang_of(lang, self.m.lang()),
                 badges: self.badges_of(id),
             },
+            // A remote page or revision with no stored label is named by its site and
+            // number (0110 A6).
             None => Link {
                 href,
                 id: id.to_string(),
-                label: None,
+                label: super::remote::built_label(self.m, id),
                 lang: None,
                 badges: self.badges_of(id),
             },
@@ -2092,6 +2094,7 @@ impl Render<'_> {
                     "domain" => "ts-kind-domain",
                     "keyword" => "ts-kind-keyword",
                     "notation" => "ts-kind-notation",
+                    "remote" => "ts-kind-remote",
                     _ => "ts-kind-entity",
                 };
                 let k = self.m.get(key);
@@ -2103,7 +2106,10 @@ impl Render<'_> {
                 )
             }
         };
-        let iri = self.concept_iri().filter(|i| linkable(i)).map(|iri| {
+        // A remote entity links to its page or revision on its own site (0110 §4).
+        let iri =
+            super::remote::url(id.as_str()).or_else(|| self.concept_iri().filter(|i| linkable(i)));
+        let iri = iri.map(|iri| {
             let shown = iri
                 .trim_start_matches("https://")
                 .trim_start_matches("http://")

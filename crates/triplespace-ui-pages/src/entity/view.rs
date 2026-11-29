@@ -31,6 +31,10 @@ impl Render<'_> {
         if let Some((t, _)) = self.label() {
             return t.to_string();
         }
+        // A remote page or revision is named by its site and number (0110 A6).
+        if let Some(built) = super::remote::built_label(self.m, self.entity.id.as_str()) {
+            return built;
+        }
         match self.entity.id.keyed_parts() {
             Some((_, key)) => key.to_string(),
             None => self.entity.id.as_str().to_string(),

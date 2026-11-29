@@ -98,6 +98,7 @@ const DISPLAY_ORDER: &[&str] = &[
     "geo-shape",
     "tabular-data",
     "wikibase-domain",
+    "wikibase-remote",
 ];
 
 /// The data types the repository registers, as the API reports them, in display order:

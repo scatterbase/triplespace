@@ -62,6 +62,7 @@ pub(crate) fn content_model(ns: i64) -> &'static str {
         210 => "triplespace-domain",
         212 => "triplespace-keyword",
         216 => "triplespace-notation",
+        314 => "triplespace-remote",
         _ => "wikibase-item",
     }
 }

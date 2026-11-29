@@ -205,6 +205,7 @@ fn entity_page(id: &EntityId, entity_type: &str) -> (i64, &'static str) {
         return match t {
             "domain" => (210, "triplespace-domain"),
             "keyword" => (212, "triplespace-keyword"),
+            "remote" => (314, "triplespace-remote"),
             _ => (216, "triplespace-notation"),
         };
     }

@@ -167,6 +167,48 @@ impl PgIngest {
         Ok(())
     }
 
+    /// The keyed types whose surrogate counters an instance holds: every type of the
+    /// embedded registry, so that a type added to it needs no list kept beside it
+    /// (0009 §7; 0110 A8).
+    #[must_use]
+    pub fn keyed_type_names() -> Vec<&'static str> {
+        scatter_keyed::KeyedRegistry::default_registry()
+            .types()
+            .iter()
+            .map(|t| t.name.as_str())
+            .collect()
+    }
+
+    /// Creates the surrogate counter of every registered keyed type that an existing
+    /// instance lacks, and names those it made: a type registered after the instance was
+    /// created, as `remote` was (0110 A8). Nothing on a database with no instance
+    /// yet, whose counters `instance create` makes. Needs the right to create in `log`, so
+    /// it runs with `triplespace migrate`, not in the server.
+    pub async fn ensure_keyed_sequences(
+        client: &tokio_postgres::Client,
+    ) -> Result<Vec<String>, IngestError> {
+        let exists = |name: String| async move {
+            client
+                .query_one("SELECT to_regclass($1) IS NOT NULL", &[&name])
+                .await
+                .map(|r| r.get::<_, bool>(0))
+                .map_err(db)
+        };
+        let seq = |kind: &str| format!("log.\"{}.{kind}\"", sequences::INSTANCE);
+        if !exists(seq("job_id")).await? {
+            return Ok(Vec::new());
+        }
+        let mut made = Vec::new();
+        for t in Self::keyed_type_names() {
+            if !exists(seq(&format!("{t}_surrogate"))).await? {
+                sequences::ensure(client, "", &sequences::Sequence::Surrogate(t.to_string()))
+                    .await?;
+                made.push(t.to_string());
+            }
+        }
+        Ok(made)
+    }
+
     /// A property's data type from the resolved view: the materialized JSON, or the
     /// whole-state record its cursor names.
     async fn property_datatype(

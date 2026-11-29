@@ -16,7 +16,9 @@ two wikis that describe the same domain arrive at the same entity without coordi
   casefolded, with runs of punctuation and space made one hyphen (`keyword`); a Notation key is a
   scheme and a string normalized by that scheme's rules (`notation`), with the schemes embedded from
   `registry/notation-schemes.toml` and the `osm` grammar built in. `KeyedRegistry::parse_with_schemes`
-  takes your own schemes.
+  takes your own schemes. A Remote key is a host, a site and the number of a page or revision there
+  (`remote`), with the hosts embedded from `registry/hosts.toml`; `KeyedRegistry::parse_with` takes
+  your own hosts too.
 - **Surrogates** (`surrogate`): the allocator trait that keeps keys, which can be personal data, out
   of an append-only log's headers.
 
@@ -41,6 +43,10 @@ assert_eq!(keyword.normalize("Climate Change").unwrap(), "climate-change");
 // A notation is normalized by its scheme.
 let notation = registry.by_name("notation").unwrap();
 assert_eq!(notation.normalize("OSM:amenity=cafe").unwrap(), "osm:amenity=cafe");
+
+// A remote key names a page or a revision on a site that a host runs, by its number.
+let page = registry.parse_id("remote:Wikimedia:ENWIKI-P12").unwrap();
+assert_eq!(page.to_string(), "remote:wikimedia:enwiki-p12");
 ```
 
 ## Licence

@@ -160,7 +160,7 @@ impl Namespace {
 
     /// Whether its pages are entities (a `wikibase-*` or other entity model), whose links
     /// name the entity rather than a page: Item and Property by their ID, and the keyed
-    /// types' namespaces (Domain, Keyword, Notation) by their key.
+    /// types' namespaces (Domain, Keyword, Notation, Remote) by their key.
     #[must_use]
     pub fn is_entity_namespace(&self) -> bool {
         self.normalizer.as_deref() == Some("entity-id")

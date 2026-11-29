@@ -417,12 +417,13 @@ fn page_model(
 }
 
 /// The namespaces whose pages are entities, with the type of entity each holds.
-const NAMESPACES: [(&str, &str); 5] = [
+const NAMESPACES: [(&str, &str); 6] = [
     ("item", "item"),
     ("property", "property"),
     ("domain", "domain"),
     ("keyword", "keyword"),
     ("notation", "notation"),
+    ("remote", "remote"),
 ];
 
 /// Whether a local ID's shape: a letter, then digits only.

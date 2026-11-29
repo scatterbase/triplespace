@@ -33,6 +33,8 @@ pub fn parse_id(text: &str) -> Result<EntityId, ApiError> {
         format!("keyword:{rest}")
     } else if let Some(rest) = t.strip_prefix("Notation:") {
         format!("notation:{rest}")
+    } else if let Some(rest) = t.strip_prefix("Remote:") {
+        format!("remote:{rest}")
     } else {
         t.to_string()
     };

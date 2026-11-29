@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-01
-- **Updated:** 2026-11-16 (A5)
+- **Updated:** 2026-11-29 (A6)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0014](0014-caches-and-search.md), [0031](0031-property-constraints.md)
 
@@ -65,7 +65,7 @@ James's direction, from the design discussion of 2026-10-01:
 
 - **A new outside vocabulary costs one registry entry.** It needs no namespace, no data type and no `EntityType` variant. It needs a grammar only when the existing ones do not fit.
 - **One data type, so fewer unknown data types for Wikibase clients.** `wikibase-notation` replaces `wikibase-osm-tag`, and later vocabularies add nothing.
-- **Properties restrict schemes themselves (§4).** A `wikibase-notation` property without a `notation-scheme` statement takes anything. That suits a general "has tag" property and is a mistake for an "OSM tag" property, so the property page should say when no scheme is set.
+- ~~**Properties restrict schemes themselves (§4).** A `wikibase-notation` property without a `notation-scheme` statement takes anything.~~ *The statement is `key-scheme` (A6).* That suits a general "has tag" property and is a mistake for an "OSM tag" property, so the property page should say when no scheme is set.
 - **IDs and titles get longer.** `notation:osm:amenity=cafe` replaces `osmtag:amenity=cafe`, and `Notation:osm:amenity=cafe` replaces `OSM:amenity=cafe`. The value editor hides the scheme where a property allows one.
 - **Keyword's convergence and a notation's exactness both survive,** and §3 draws the line between them.
 - **Scheme names are a shared, permanent allocation,** like provider codes. They are never reused for another vocabulary.
@@ -125,3 +125,12 @@ Replaced text: Amendments to earlier ADRs of this ADR.
 - **Source:** Direct: James, design discussion of 2026-11-16
 - **Change:** extends §3
 - **Summary:** A new keyed type must name something self-validating in identity, so the key alone says what it names; a vocabulary of terms stays a notation scheme. Remote is one keyed type standing for what would be one per host (0110 A5). Chapter text: 04 §3.9.
+
+### A6. The scheme role is `key-scheme`, shared with every keyed type
+
+- **Date:** 2026-11-29
+- **Source:** Direct: James, design discussion of 2026-11-29
+- **Change:** amends §4
+- **Summary:** The role that restricts a `wikibase-notation` property's schemes is `key-scheme`, and its refusal is `ts-key-scheme`: the role, the write-path check and the editor's hiding of a single scheme now serve every keyed type that has schemes, each type supplying the grammar of a scheme (0110 A7). For a notation nothing else changes: a scheme is a registered scheme's name. The names `notation-scheme` and `ts-notation-scheme` are dropped; no code had been written against them. Chapter text: 04 §3.9; 06 §1.2.
+
+Replaced text: 04 §3.9; 06 §1.2.

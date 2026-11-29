@@ -25,6 +25,7 @@ pub fn title_of(id: &EntityId, entity_type: &EntityType) -> (i64, String) {
             "domain" => return (210, format!("Domain:{key}")),
             "keyword" => return (212, format!("Keyword:{key}")),
             "notation" => return (216, format!("Notation:{key}")),
+            "remote" => return (314, format!("Remote:{key}")),
             _ => {}
         }
     }

@@ -729,6 +729,101 @@ async fn a_bot_logs_in_reads_and_edits() {
     assert_eq!(property["entity"]["type"], "property");
     assert_eq!(property["entity"]["datatype"], "external-id");
 
+    // 0110 §1, §3: a remote page is an entity because its key is valid, and a value of a
+    // `wikibase-remote` property. An item cites the English Wikipedia page that cites it.
+    let cited = c
+        .post(
+            "action=wbeditentity&format=json",
+            &format!(
+                "new=property&data={}&token={}",
+                enc(
+                    r#"{"labels":{"en":{"language":"en","value":"cited by Wikipedia page"}},"datatype":"wikibase-remote"}"#
+                ),
+                enc(&csrf)
+            ),
+        )
+        .await;
+    assert_eq!(cited["success"], 1, "{cited}");
+    assert_eq!(cited["entity"]["datatype"], "wikibase-remote");
+    let cited_by = cited["entity"]["id"].as_str().unwrap().to_string();
+    let claim = c
+        .post(
+            "action=wbcreateclaim&format=json",
+            &format!(
+                "entity=Q6&property={cited_by}&snaktype=value&value={}&token={}",
+                enc(r#"{"entity-type":"remote","id":"Remote:WIKIMEDIA:EnWiki-P12"}"#),
+                enc(&csrf)
+            ),
+        )
+        .await;
+    assert_eq!(claim["success"], 1, "{claim}");
+    assert_eq!(
+        claim["claim"]["mainsnak"]["datavalue"]["value"]["id"], "remote:wikimedia:enwiki-p12",
+        "the key is normalized (0110 §1)"
+    );
+    assert_eq!(claim["claim"]["mainsnak"]["datatype"], "wikibase-remote");
+    // A string that is not a remote key is refused, as a value of the wrong type is.
+    for bad in [
+        r#"{"entity-type":"remote","id":"remote:wikimedia:en.wikipedia.org-p12"}"#,
+        r#"{"entity-type":"remote","id":"remote:wikimedia:enwiki-p012"}"#,
+        r#"{"entity-type":"remote","id":"remote:nohost:enwiki-p12"}"#,
+        r#"{"entity-type":"item","id":"Q6"}"#,
+    ] {
+        let refused = c
+            .post(
+                "action=wbcreateclaim&format=json",
+                &format!(
+                    "entity=Q6&property={cited_by}&snaktype=value&value={}&token={}",
+                    enc(bad),
+                    enc(&csrf)
+                ),
+            )
+            .await;
+        assert!(refused["error"]["code"].is_string(), "{bad}: {refused}");
+    }
+    // The page itself takes statements, with no create (0110 §3): the other direction.
+    let about = c
+        .post(
+            "action=wbcreateclaim&format=json",
+            &format!(
+                "entity={}&property=P12&snaktype=value&value={}&token={}",
+                enc("remote:wikimedia:enwiki-p12"),
+                enc("\"about the article\""),
+                enc(&csrf)
+            ),
+        )
+        .await;
+    assert_eq!(about["success"], 1, "{about}");
+    assert!(
+        about["claim"]["id"]
+            .as_str()
+            .unwrap()
+            .starts_with("remote:wikimedia:enwiki-p12$"),
+        "{about}"
+    );
+    let r = c
+        .get("action=wbgetentities&ids=Remote:Wikimedia:ENWIKI-p12|remote:wikimedia:enwiki-r99&format=json")
+        .await;
+    let page = &r["entities"]["remote:wikimedia:enwiki-p12"];
+    assert_eq!(page["type"], "remote", "{r}");
+    assert_eq!(page["ns"], 314);
+    assert_eq!(page["title"], "Remote:wikimedia:enwiki-p12");
+    assert_eq!(
+        page["claims"]["P12"][0]["mainsnak"]["datavalue"]["value"],
+        "about the article"
+    );
+    assert!(
+        page["labels"]
+            .as_object()
+            .is_none_or(serde_json::Map::is_empty),
+        "JSON carries stored labels only (0110 A1): {page}"
+    );
+    // A revision key that nothing was written about exists all the same.
+    assert_eq!(
+        r["entities"]["remote:wikimedia:enwiki-r99"]["type"], "remote",
+        "{r}"
+    );
+
     // 6. The same key as a bearer credential, stateless.
     let mut b = Client {
         router: c.router.clone(),

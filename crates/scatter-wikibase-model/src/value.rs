@@ -92,6 +92,8 @@ pub enum DataType {
     WikibaseKeyword,
     /// `wikibase-notation` (0048 §1)
     WikibaseNotation,
+    /// `wikibase-remote` (0110 §1)
+    WikibaseRemote,
     /// A data type this crate does not know; its value type is unknown too.
     Other(String),
 }
@@ -123,6 +125,7 @@ impl DataType {
             "wikibase-domain" => Self::WikibaseDomain,
             "wikibase-keyword" => Self::WikibaseKeyword,
             "wikibase-notation" => Self::WikibaseNotation,
+            "wikibase-remote" => Self::WikibaseRemote,
             other => Self::Other(other.to_string()),
         }
     }
@@ -153,6 +156,7 @@ impl DataType {
             Self::WikibaseDomain => "wikibase-domain",
             Self::WikibaseKeyword => "wikibase-keyword",
             Self::WikibaseNotation => "wikibase-notation",
+            Self::WikibaseRemote => "wikibase-remote",
             Self::Other(s) => s,
         }
     }
@@ -182,7 +186,8 @@ impl DataType {
             | Self::WikibaseSense
             | Self::WikibaseDomain
             | Self::WikibaseKeyword
-            | Self::WikibaseNotation => ValueType::EntityId,
+            | Self::WikibaseNotation
+            | Self::WikibaseRemote => ValueType::EntityId,
             Self::Other(_) => return None,
         })
     }
@@ -199,6 +204,7 @@ impl DataType {
             Self::WikibaseDomain => "domain",
             Self::WikibaseKeyword => "keyword",
             Self::WikibaseNotation => "notation",
+            Self::WikibaseRemote => "remote",
             _ => return None,
         })
     }
