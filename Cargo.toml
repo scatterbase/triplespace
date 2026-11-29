@@ -155,7 +155,7 @@ hmac = "0.13"
 minicbor = { version = "2", default-features = false, features = ["std", "half"] }
 
 # Instance and client signatures (0033 §6; 0006 §6; 0024 §4)
-ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"] }
 # C2SP signed notes and checkpoints carry hashes and signatures in base64 (0006 §6)
 base64 = "0.23"
 
