@@ -17,7 +17,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0004 A29](0004-identity-clusters-and-equivalence.md#a29-inferred-links-the-two-records-retired-ids-and-what-is-left-of-the-rewrite) | 2026-11-23 | Inferred links, the two records, retired IDs and what is left of the rewrite |
 | [0006 A26](0006-log-integrity-and-erasure.md#a26-a-nesting-depth-limit-for-canonical-cbor) | 2026-11-06 | A nesting-depth limit for canonical CBOR |
 | [0009 A17](0009-keyed-entity-types-and-domain.md#a17-only-same-as-with-a-keyword-or-notation-is-refused) | 2026-11-20 | Only `same-as` with a keyword or notation is refused |
-| [0009 A18](0009-keyed-entity-types-and-domain.md#a18-a-keyed-value-is-a-canonical-key-checked-when-it-is-written) | 2026-11-29 | A keyed value is a canonical key, checked when it is written |
 | [0010 A47](0010-site-ui.md#a47-the-acl-site-ui-the-calls-made-building-it) | 2026-10-30 | The ACL site UI: the calls made building it |
 | [0010 A49](0010-site-ui.md#a49-the-compare-form-and-the-diff-views-the-calls-made-building-them) | 2026-11-04 | The compare form and the diff views: the calls made building them |
 | [0010 A50](0010-site-ui.md#a50-a-document-pages-tabs-its-about-panel-and-its-format-selector-the-calls-made-building-them) | 2026-11-05 | A document page's tabs, its About panel and its Format selector: the calls made building them |
@@ -140,8 +139,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0106 A7](0106-create-entities-grid-and-drafts.md#a7-a-quantitys-unit-in-the-text-found-while-building) | 2026-11-10 | A quantity's unit in the text, found while building |
 | [0106 A8](0106-create-entities-grid-and-drafts.md#a8-a-literal-backslash-in-a-cell-of-several-values) | 2026-11-10 | A literal backslash in a cell of several values |
 | [0106 A11](0106-create-entities-grid-and-drafts.md#a11-keeping-a-table-runs-past-500-rows-locked-columns-and-reference-chips-found-while-building) | 2026-11-16 | Keeping a table, runs past 500 rows, locked columns and reference chips, found while building |
-| [0110 A9](0110-remote-pages-and-revisions.md#a9-the-missing-counters-are-created-by-triplespace-migrate) | 2026-11-29 | The missing counters are created by `triplespace migrate` |
-| [0110 A10](0110-remote-pages-and-revisions.md#a10-the-sites-page-crate-builds-the-label-and-the-link) | 2026-11-29 | The site's page crate builds the label and the link |
 | [0111 A1](0111-creating-a-tenant-by-request.md#a1-calls-made-building-the-provisioner) | 2026-11-16 | Calls made building the provisioner |
 | [0111 A2](0111-creating-a-tenant-by-request.md#a2-calls-made-building-the-requests-api-page-and-invitation) | 2026-11-16 | Calls made building the requests' API, page and invitation |
 | [0111 A3](0111-creating-a-tenant-by-request.md#a3-calls-made-building-freezing-deleting-and-the-primary-roles-acceptance) | 2026-11-16 | Calls made building freezing, deleting and the primary role's acceptance |

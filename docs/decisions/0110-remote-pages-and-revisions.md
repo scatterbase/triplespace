@@ -186,14 +186,14 @@ Replaced text: 04 §3.11.
 ### A9. The missing counters are created by `triplespace migrate`
 
 - **Date:** 2026-11-29
-- **Source:** Direct: Claude, while building the remote keyed type, 2026-11-29; unconfirmed
+- **Source:** Direct: Claude, while building the remote keyed type, 2026-11-29; confirmed by James, 2026-11-29
 - **Change:** extends §1
 - **Summary:** The counters A8 calls for are created when `triplespace migrate` runs, which names the ones it made, and not when the server starts, as was first proposed to James. Creating a sequence needs the right to create in the `log` schema, which the server's database roles do not hold (0013 §4), and `migrate` is already the step every upgrade runs with those rights. Until it has run, a write to a remote key fails for want of the counter. Chapter text: 04 §3.4.
 
 ### A10. The site's page crate builds the label and the link
 
 - **Date:** 2026-11-29
-- **Source:** Direct: Claude, while building the remote keyed type, 2026-11-29; unconfirmed
+- **Source:** Direct: Claude, while building the remote keyed type, 2026-11-29; confirmed by James, 2026-11-29
 - **Change:** amends §4; extends §7
 - **Summary:** `triplespace-ui-pages` builds a remote entity's label (A6) and its link, and depends on `scatter-keyed` for it: `scatter-keyed` parses the key and fills the host's URL template, and the site's base comes from `scatter-wikibase-model`'s site aliases. §4 had `scatter-wikibase-model` build the link, which it cannot without the host registry, and that crate does not depend on `scatter-keyed`. The link is drawn on the identity line in the place where another entity shows its concept IRI, so no skin template changes. Chapter text: 04 §3.11; 22 §2.1.
 

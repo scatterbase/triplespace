@@ -233,6 +233,6 @@ Replaced text: 05 §4.1 of this ADR; 05 §8.6 of this ADR; 22 §2.1, the row of 
 ### A18. A keyed value is a canonical key, checked when it is written
 
 - **Date:** 2026-11-29
-- **Source:** Direct: Claude, while building the remote keyed type, 2026-11-29; unconfirmed
+- **Source:** Direct: Claude, while building the remote keyed type, 2026-11-29; confirmed by James, 2026-11-29
 - **Change:** extends §3
 - **Summary:** A value of a keyed data type must be a canonical key of that type: the Action API writes what a client sent in its canonical form and refuses, as `invalid-snak`, a value the type's grammar rejects or a key of another type; change-set validation, which jobs and adapters go through, refuses those and a value not in its normalized form. Until now such a value was stored as written, so `domain:Example.ORG` or a malformed remote key could be the value of a statement and name no entity, or name one by a second ID; found when `remote:wikimedia:en.wikipedia.org-p12` was accepted. It holds for every keyed type and every way a change set arrives, a dump or an adapter included. Chapter text: 04 §3.2.
