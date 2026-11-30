@@ -1001,8 +1001,8 @@ sources = "[0056](../decisions/0056-security-model.md) §13"
 
 [[route]]
 routes = ["GET /purges"]
-purpose = "The queued cache purges since a position, for the web tier or a CDN hook to consume ([03](03-storage-caches-and-search.md) §7)"
-sources = "[0056](../decisions/0056-security-model.md) §13"
+purpose = "The queued cache purges since a position, for the web tier or a CDN hook to consume ([03](03-storage-caches-and-search.md) §7). Each has its tag, its reason and the record that caused it; a purge a reader asked for with `action=purge` has the reason `purge` and no record"
+sources = "[0056](../decisions/0056-security-model.md) §13; [0057](../decisions/0057-web-tier.md) A11"
 
 [[route]]
 routes = ["GET /version/licenses/{id}"]

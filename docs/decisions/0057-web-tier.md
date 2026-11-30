@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-03
-- **Updated:** 2026-11-15 (A10)
+- **Updated:** 2026-11-30 (A11)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0003](0003-statement-ui.md), [0039](0039-files-and-media.md), [0045](0045-table-content-model.md), [0047](0047-special-pages.md), [0053](0053-mirrored-pages.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -209,3 +209,12 @@ Replaced text: 20 §4.
 - **Source:** Direct: Claude, while building two of the gaps the implementation-claims audit found in the web tier (SCA-288), 2026-11-15; unconfirmed
 - **Change:** extends §8, §11
 - **Summary:** Two parts of this ADR are built as written, with these calls. (1) §11: on `SIGTERM` the web tier stops accepting, finishes what is in flight, and exits with status 0, as it already did on an interrupt; `triplespace-server` stops the same way, since an orchestrator sends it the same signal whether or not it serves the site. (2) §8, A9: the build ID a component is handed and sends back as `X-Triplespace-UI-Build` is `{binary's build}+{skin} {version}`, the one a page's `ETag` already hashed; until now a component was handed the binary's build alone, so a region request was never skew for a change of skin. Chapter text: 22 §4.7; 20 §3.2.
+
+### A11. The first `action=purge`: tags queued, no render epoch yet
+
+- **Date:** 2026-11-30
+- **Source:** Direct: James, design discussion of 2026-11-30
+- **Change:** amends §14
+- **Summary:** `action=purge` is built for local pages and entities without a render epoch: it queues the target's `Cache-Tag` in the purge queue with the reason `purge` and no record, and on an entity reads again the titles of the remote pages it shows (0110 A12). James asked for purge to be built so that a stale title could be refreshed, and accepted leaving the epoch out: it exists to lapse a server-side render cache, which nothing serves from yet, and an `ETag` is a hash of the response until then. `forcelinkupdate` and `forcerecursivelinkupdate` are accepted and answered with a warning; a foreign title waits for mirrored pages. The confirmation page on the page's own URL is built with it, with no token on its form. A row of the purge queue may now name no record. Chapter text: 11 §4.6.
+
+Replaced text: 11 §4.6.

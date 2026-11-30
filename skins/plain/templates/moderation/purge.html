@@ -1,0 +1,5 @@
+{#- The Purge form (11 §4.6): what a purge does, and **Purge**. It carries no token: a
+    purge changes nothing a reader could not see. -#}
+{%- import "codex.html" as codex -%}
+<div class="ts-protect-page">{% for n in notices %}{{ codex.message(n) }}{% endfor -%}
+<form class="ts-purge" method="post" action="{{ action }}"><p>{{ question }}</p><div class="ts-protect__actions">{{ codex.button(submit) }}<a href="{{ cancel.href }}" class="ts-protect__cancel">{{ cancel.label }}</a></div></form></div>

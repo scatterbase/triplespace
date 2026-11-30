@@ -850,6 +850,70 @@ async fn a_bot_logs_in_reads_and_edits() {
         "{r}"
     );
 
+    // `action=purge` (11 §4.6; 0057 §14, A11): by POST and without a token, for what the
+    // caller may read. An entity's tag is queued; a title that names nothing is missing.
+    // The remote key here is of a site no list names, so no site is asked for its title.
+    let must_post = c
+        .get("action=purge&titles=Item:Q6&format=json&formatversion=2")
+        .await;
+    assert_eq!(must_post["error"]["code"], "mustbeposted", "{must_post}");
+    let purged = c
+        .post(
+            "action=purge&format=json&formatversion=2",
+            &format!(
+                "titles={}&pageids=999999999&forcelinkupdate=1",
+                enc("Item:Q6|Remote:Wikimedia:NoSuchWiki-P7|Item:Q999999|No such page here")
+            ),
+        )
+        .await;
+    assert_eq!(
+        purged["purge"],
+        json!([
+            {"ns": 120, "title": "Item:Q6", "purged": true},
+            {"ns": 314, "title": "Remote:wikimedia:nosuchwiki-p7", "purged": true},
+            {"title": "Item:Q999999", "missing": true},
+            {"ns": 0, "title": "No such page here", "missing": true},
+            {"pageid": 999_999_999, "missing": true},
+        ]),
+        "{purged}"
+    );
+    assert!(
+        purged["warnings"]["purge"]
+            .to_string()
+            .contains("forcelinkupdate"),
+        "a flag that does nothing yet says so: {purged}"
+    );
+    let unnamed = c.post("action=purge&format=json", "").await;
+    assert_eq!(unnamed["error"]["code"], "missingparam", "{unnamed}");
+    {
+        let (db, connection) = tokio_postgres::connect(&database, NoTls)
+            .await
+            .expect("connect");
+        tokio::spawn(async move {
+            let _ = connection.await;
+        });
+        let rows = db
+            .query(
+                "SELECT tag, partition, \"offset\" FROM ops.purge
+                 WHERE tenant = $1 AND reason = 'purge' ORDER BY tag",
+                &[&TENANT],
+            )
+            .await
+            .unwrap();
+        let tags: Vec<String> = rows.iter().map(|r| r.get(0)).collect();
+        assert_eq!(
+            tags,
+            ["entity:Q6", "entity:remote:wikimedia:nosuchwiki-p7"],
+            "one row for each target purged, and none for a missing one"
+        );
+        assert!(
+            rows.iter()
+                .all(|r| r.get::<_, Option<i64>>(1).is_none()
+                    && r.get::<_, Option<i64>>(2).is_none()),
+            "a reader's purge names no record"
+        );
+    }
+
     // 6. The same key as a bearer credential, stateless.
     let mut b = Client {
         router: c.router.clone(),

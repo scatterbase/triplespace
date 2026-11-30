@@ -403,6 +403,16 @@ pub async fn titles_from<C: GenericClient>(
     out
 }
 
+/// Forgets the cached titles of `ids`, so that the next read asks their sites again: what a
+/// purge does to the remote pages it names (0110 A12).
+pub fn forget_titles(ids: &[EntityId]) {
+    let mut c = cache();
+    for id in ids {
+        c.entries
+            .remove(&(String::new(), id.as_str().to_string(), TITLE_SLOT.into()));
+    }
+}
+
 /// Forgets every cached label and title: for tests, which share the process's cache.
 #[doc(hidden)]
 pub fn forget() {
