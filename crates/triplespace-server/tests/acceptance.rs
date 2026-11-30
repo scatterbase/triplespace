@@ -2384,20 +2384,22 @@ async fn the_page_bundle_and_bulk_labels(router: &Router) {
     .await;
     assert_eq!(status, StatusCode::OK, "{l}");
     assert_eq!(l["language"], json!(["fr", "mul", "en"]));
+    // 0012 A97: each label says where it comes from.
     assert_eq!(
-        l["labels"]["Q6"], whole["entities"]["Q6"]["labels"]["fr"],
+        l["labels"]["Q6"],
+        json!({"language": "fr", "value": whole["entities"]["Q6"]["labels"]["fr"]["value"], "origin": "stored"}),
         "the first language of the chain: {l}"
     );
     assert_eq!(l["labels"]["Item:Q6"], l["labels"]["Q6"], "{l}");
     assert_eq!(
         l["labels"]["P12"],
-        json!({"language": "en", "value": "note"}),
+        json!({"language": "en", "value": "note", "origin": "stored"}),
         "{l}"
     );
     // A Domain's derived label is its `mul` label, before the mirror's English one.
     assert_eq!(
         l["labels"]["domain:wikipedia.org"],
-        json!({"language": "mul", "value": "wikipedia.org"}),
+        json!({"language": "mul", "value": "wikipedia.org", "origin": "derived"}),
         "{l}"
     );
     assert_eq!(
@@ -2427,7 +2429,7 @@ async fn the_page_bundle_and_bulk_labels(router: &Router) {
     .await;
     assert_eq!(
         l["labels"]["domain:wikipedia.org"],
-        json!({"language": "en", "value": "Wikipedia"}),
+        json!({"language": "en", "value": "Wikipedia", "origin": "stored"}),
         "{l}"
     );
     let (status, _, _) = send(

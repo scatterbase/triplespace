@@ -135,6 +135,9 @@ pub struct Host {
     pub page_url: Option<String>,
     /// Template for a revision's link, over `{base}` and `{n}`.
     pub revision_url: Option<String>,
+    /// Template for a site's MediaWiki Action API, over `{base}` (0110 A11): where a
+    /// page's title is read for display.
+    pub api_url: Option<String>,
     /// A title alias for the host's keys (0110 A2): `Wikimedia:enwiki-p12`.
     pub alias: Option<String>,
     /// Retired hosts stay in the file so that the name is never reused.
@@ -142,6 +145,15 @@ pub struct Host {
 }
 
 impl Host {
+    /// The Action API of a site whose base URL is `base`, where the host has a template
+    /// (0110 A11).
+    #[must_use]
+    pub fn api(&self, base: &str) -> Option<String> {
+        self.api_url
+            .as_ref()
+            .map(|t| t.replace("{base}", base.trim_end_matches('/')))
+    }
+
     /// The link to a page or revision on a site whose base URL is `base`
     /// (`https://en.wikipedia.org`), where the host has a template for the kind (0110 §4).
     #[must_use]
@@ -315,8 +327,10 @@ pub enum HostRegistryError {
         /// The value.
         sites: String,
     },
-    /// A URL template lacks `{base}` or `{n}`.
-    #[error("host `{name}`: URL template `{template}` needs both `{{base}}` and `{{n}}`")]
+    /// A URL template lacks `{base}`, or a page or revision template `{n}`.
+    #[error(
+        "host `{name}`: URL template `{template}` needs `{{base}}`, and `{{n}}` for a page or revision"
+    )]
     BadTemplate {
         /// The host.
         name: String,
@@ -358,6 +372,7 @@ struct RawHost {
     sites: Option<String>,
     page_url: Option<String>,
     revision_url: Option<String>,
+    api_url: Option<String>,
     alias: Option<String>,
     #[serde(default)]
     retired: bool,
@@ -401,6 +416,14 @@ impl HostRegistry {
                     });
                 }
             }
+            if let Some(t) = &h.api_url
+                && !t.contains("{base}")
+            {
+                return Err(HostRegistryError::BadTemplate {
+                    name,
+                    template: t.clone(),
+                });
+            }
             if let Some(a) = &h.alias {
                 if a.is_empty() || a.contains(':') || a.trim() != a {
                     return Err(HostRegistryError::BadAlias {
@@ -432,6 +455,7 @@ impl HostRegistry {
                 sites,
                 page_url: h.page_url,
                 revision_url: h.revision_url,
+                api_url: h.api_url,
                 alias: h.alias,
                 retired: h.retired,
             });
@@ -625,6 +649,11 @@ mod tests {
         assert_eq!(w.site_grammar, SiteGrammar::Dbname);
         assert_eq!(w.sites, Some(SiteList::SiteAliases));
         assert_eq!(w.alias.as_deref(), Some("Wikimedia"));
+        // 0110 A11: where a site's titles are read.
+        assert_eq!(
+            w.api("https://en.wikipedia.org/").as_deref(),
+            Some("https://en.wikipedia.org/w/api.php")
+        );
         assert!(
             r.by_name("miraheze").is_none(),
             "a candidate, not registered"
@@ -794,6 +823,10 @@ mod tests {
         ));
         assert!(matches!(
             one("name = \"x\"\nsite_grammar = \"dbname\"\npage_url = \"{base}/p\"\n"),
+            Err(HostRegistryError::BadTemplate { .. })
+        ));
+        assert!(matches!(
+            one("name = \"x\"\nsite_grammar = \"dbname\"\napi_url = \"https://x.example/api\"\n"),
             Err(HostRegistryError::BadTemplate { .. })
         ));
         assert!(matches!(

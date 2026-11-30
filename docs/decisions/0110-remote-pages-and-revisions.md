@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-15
-- **Updated:** 2026-11-29 (A10)
+- **Updated:** 2026-11-30 (A11)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0017](0017-entity-id-grammar.md), [0029](0029-resolver-namespaces.md), [0038](0038-page-metadata-and-categories.md), [0054](0054-forking-a-mirrored-page.md)
 
@@ -108,8 +108,9 @@ James's direction, from the design discussion of 2026-11-12 to 2026-11-15:
 - **Q10. Reaching the entity on a served site.** *Settled by §9.*
 - **Q11. One set of data or two.** *Settled by §9.*
 - **Q12. Category projections on a synced page.** *Settled by §9.*
-- **Q13. Titles without serving the site.** A built label can name a page by its title only where a page repository indexes the site's titles ([04](../architecture/04-entities-and-identifiers.md) §3.11). James wants a human-readable title inferred from a page ID as a progressive enhancement, by an automated process and not by whoever writes the IDs. The candidate is a server-side lookup: titles asked of the site's API in batches, cached, and served to the UI beside stored labels. Open: where the cache lives, how it learns of renames, and whether it is the "index a site's titles without serving its pages" option that section says does not exist yet.
+- **Q13. Titles without serving the site.** *Settled by A11.*
 - **Q14. Pasting a URL as a value.** Whether the value editor turns a pasted URL into a key. A `?curid=` or `?oldid=` URL converts with no lookup; a title URL needs the lookup of Q13 in reverse. The key's own grammar stays as it is, with no domain in it (§1).
+- **Q15. Labels from other sources: auto-labels.** A11 gives a label an origin, and a fetched title is the first label that is neither stored nor computed from the key. James sees a general concept in it: a label derived from the entity's home site, as here, or from one of its own statements, such as a "title" property; the `origin` of `GET /labels` would say `property` for that one. It needs an ADR of its own. Open: whether such a label is a term, so that search, RDF and Wikibase JSON carry it, where a fetched label is display only today; which property supplies it, in what order, and what a property with several values or languages gives; and what Wikibase clients do with a label they did not write, which they may write back as stored.
 
 ## References
 
@@ -196,5 +197,14 @@ Replaced text: 04 §3.11.
 - **Source:** Direct: Claude, while building the remote keyed type, 2026-11-29; confirmed by James, 2026-11-29
 - **Change:** amends §4; extends §7
 - **Summary:** `triplespace-ui-pages` builds a remote entity's label (A6) and its link, and depends on `scatter-keyed` for it: `scatter-keyed` parses the key and fills the host's URL template, and the site's base comes from `scatter-wikibase-model`'s site aliases. §4 had `scatter-wikibase-model` build the link, which it cannot without the host registry, and that crate does not depend on `scatter-keyed`. The link is drawn on the identity line in the place where another entity shows its concept IRI, so no skin template changes. Chapter text: 04 §3.11; 22 §2.1.
+
+Replaced text: 04 §3.11.
+
+### A11. A page's title is read from its site and is a fetched label
+
+- **Date:** 2026-11-30
+- **Source:** Direct: James, design discussion of 2026-11-29 and 2026-11-30
+- **Change:** amends §1; extends §2
+- **Summary:** Settles Q13. A remote key with no stored label is shown by its page's title without the tenant serving the site: the instance reads the title from the site's Action API and keeps it in the label cache of 0070 §4 (0070 A14), for `entities.label_ttl`. James wanted the title inferred from the page ID by an automated process, and chose a server-side lookup over the reader's browser asking the site, which would send every reader's address there and do nothing without JavaScript. A host entry gains `api_url`, `{base}/w/api.php` for Wikimedia. A rename is learned when the entry expires, which James took as the baseline. The requests are on by default with no setting of their own, as the label cache's are, and carry only page and revision numbers. A revision key shows its page's title and its own number, "en.wikipedia.org: Judith Butler (revision 1234567)". On how the title reaches the site, James chose it as the entity's label over a separate `titles` map: it fills the role a label has, as if an item had been made for the article, and its provenance is said by an `origin` on every label of `GET /labels` (0012 A97), `fetched` here. The site's name stays before a fetched title and a stored label is shown as written; the title is in its site's language whatever the reader's chain. Chapter text: 04 §3.11, §3.12; 05 §5.6; 18 §3.2.
 
 Replaced text: 04 §3.11.

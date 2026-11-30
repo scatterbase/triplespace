@@ -161,6 +161,8 @@
 	"ts-kind-remote": "Remote",
 	"ts-remote-page": "$1: page $2",
 	"ts-remote-revision": "$1: revision $2",
+	"ts-remote-title": "$1: $2",
+	"ts-remote-title-revision": "$1: $2 (revision $3)",
 	"ts-kind-entity": "Entity",
 	"ts-kind-source-item": "Foreign item, from the source $1",
 	"ts-kind-source-property": "Foreign property, from the source $1",

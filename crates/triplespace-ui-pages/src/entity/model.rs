@@ -837,11 +837,16 @@ impl Render<'_> {
     #[must_use]
     pub fn id_link_model(&self, id: &str, entity_type: &str) -> Link {
         let href = super::entity_href(id, entity_type);
+        // A remote page's fetched title is shown after its site (0110 A11).
+        let titled = self
+            .lookup
+            .fetched_title(id)
+            .and_then(|(title, _)| super::remote::titled_label(self.m, id, title));
         match self.lookup.label(id) {
             Some((text, lang)) => Link {
                 href,
                 id: id.to_string(),
-                label: Some(text.to_string()),
+                label: Some(titled.unwrap_or_else(|| text.to_string())),
                 lang: lang_of(lang, self.m.lang()),
                 badges: self.badges_of(id),
             },

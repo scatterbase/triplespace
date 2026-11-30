@@ -4,7 +4,8 @@
 //!
 //! ```json
 //! { "language": ["de", "mul", "en"],
-//!   "labels": { "Q6": {"language": "de", "value": "Haus"}, "P31": {"language": "en", "value": "instance of"} } }
+//!   "labels": { "Q6": {"language": "de", "value": "Haus", "origin": "stored"},
+//!               "P31": {"language": "en", "value": "instance of", "origin": "stored"} } }
 //! ```
 //!
 //! - `ids` are separated by `|`, in any form the Action API accepts, and the answer is
@@ -26,6 +27,12 @@
 //!   instance's term languages only; where the chain asks for another language first,
 //!   the entity's record is read for it, as `wbgetentities` reads it.
 //! - A keyed entity's derived label (0009 §5) stands in for a `mul` label it lacks.
+//! - A remote page or revision (`remote:wikimedia:enwiki-p12`) with no label in the chain
+//!   takes its page's title, read from its site and cached the same way (0110 A11). The
+//!   title is in the site's language, whatever the chain: `language` says which.
+//! - Each label says where it comes from, in `origin` (0012 A97): `stored`, a term written
+//!   in a revision; `derived`, computed from the entity's key; `fetched`, read from the
+//!   entity's home site and cached.
 //! - A foreign or source entity the instance does not hold takes its label from the label
 //!   cache (0070 §4, A13; [`triplespace_api_ingest::labels`]), which asks the provider's
 //!   or source's wiki on a miss; what the wiki does not answer in time is left out.
@@ -98,12 +105,51 @@ fn language_code(s: &str) -> bool {
     !s.is_empty() && s.len() <= 42 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
+/// Where a label comes from (0012 A97): what tells a label an editor wrote from one the
+/// instance worked out or read elsewhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LabelOrigin {
+    /// A term the instance holds, written in a revision.
+    Stored,
+    /// Computed from the entity's own key (0009 §5).
+    Derived,
+    /// Read from the entity's home site and cached: a provider's label (0070 §4), a remote
+    /// page's title (0110 A11).
+    Fetched,
+}
+
+impl LabelOrigin {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Stored => "stored",
+            Self::Derived => "derived",
+            Self::Fetched => "fetched",
+        }
+    }
+}
+
 /// A label and where it stands in the chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Label {
-    /// The position of its language in the chain.
+    /// The position of its language in the chain; the chain's length for a label in a
+    /// language of its own, after every label in the chain.
     at: usize,
     text: String,
+    origin: LabelOrigin,
+    /// The language of a label that is in none of the chain's: a remote page's title, in
+    /// its site's (0110 A11). `und` where the site names none.
+    language: Option<String>,
+}
+
+impl Label {
+    fn json(&self, chain: &[String]) -> Value {
+        let language = self
+            .language
+            .as_deref()
+            .or_else(|| chain.get(self.at).map(String::as_str))
+            .unwrap_or("und");
+        json!({"language": language, "value": self.text, "origin": self.origin.name()})
+    }
 }
 
 /// The better of a label found and a candidate: the earlier in the chain; a tie keeps
@@ -116,12 +162,18 @@ fn better(found: Option<Label>, candidate: Option<Label>) -> Option<Label> {
     }
 }
 
-/// The first label along the chain among an entity's.
-fn along(labels: &BTreeMap<String, String>, chain: &[String]) -> Option<Label> {
+/// The first label along the chain among an entity's, as having `origin`.
+fn along(
+    labels: &BTreeMap<String, String>,
+    chain: &[String],
+    origin: LabelOrigin,
+) -> Option<Label> {
     chain.iter().enumerate().find_map(|(at, l)| {
         labels.get(l).map(|text| Label {
             at,
             text: text.clone(),
+            origin,
+            language: None,
         })
     })
 }
@@ -131,7 +183,18 @@ fn derived(id: &EntityId, chain: &[String]) -> Option<Label> {
     let (t, _) = id.keyed_parts()?;
     let mut entity = Entity::new(id.clone(), EntityType::parse(t));
     entity_json::add_derived_terms(&mut entity);
-    along(&entity.labels, chain)
+    along(&entity.labels, chain, LabelOrigin::Derived)
+}
+
+/// A remote page's title as a label (0110 A11): fetched, and in its site's language, which
+/// need not be in the chain, since a title is a name and not a translation.
+fn title_label(title: &triplespace_api_ingest::labels::Title, chain: &[String]) -> Label {
+    Label {
+        at: chain.len(),
+        text: title.title.clone(),
+        origin: LabelOrigin::Fetched,
+        language: Some(title.language.clone().unwrap_or_else(|| "und".into())),
+    }
 }
 
 /// One row of the lookup: an ID asked for that the instance holds.
@@ -185,10 +248,12 @@ async fn lookup(
             let lang: Option<String> = r.get(3);
             let text: Option<String> = r.get(4);
             let label = lang.zip(text).and_then(|(lang, text)| {
-                chain
-                    .iter()
-                    .position(|l| *l == lang)
-                    .map(|at| Label { at, text })
+                chain.iter().position(|l| *l == lang).map(|at| Label {
+                    at,
+                    text,
+                    origin: LabelOrigin::Stored,
+                    language: None,
+                })
             });
             Row {
                 id: r.get(0),
@@ -217,10 +282,7 @@ async fn shared_languages(
 fn body(chain: &[String], labels: &BTreeMap<String, Label>) -> Value {
     let mut out = Map::new();
     for (id, l) in labels {
-        out.insert(
-            id.clone(),
-            json!({"language": chain[l.at], "value": l.text}),
-        );
+        out.insert(id.clone(), l.json(chain));
     }
     json!({"language": chain, "labels": out})
 }
@@ -398,7 +460,10 @@ pub async fn handle(
             if row.shared && unread.is_some() {
                 match read::current(client, app.order(), &tenant.slug, &id).await {
                     Ok(Some(current)) => {
-                        label = better(label, along(&current.resolved.entity.labels, &chain));
+                        label = better(
+                            label,
+                            along(&current.resolved.entity.labels, &chain, LabelOrigin::Stored),
+                        );
                     }
                     Ok(None) => {}
                     Err(e) => return internal(&e),
@@ -446,10 +511,40 @@ pub async fn handle(
                 {
                     derived(id, &chain)
                 }
-                None => cached.get(id.as_str()).and_then(|l| along(l, &chain)),
+                None => cached
+                    .get(id.as_str())
+                    .and_then(|l| along(l, &chain, LabelOrigin::Fetched)),
             };
             if let Some(l) = label {
                 labels.insert(given.clone(), l);
+            }
+        }
+        // A remote page or revision with no label in the chain is shown by its page's
+        // title, read from its site and cached as a provider's labels are (0110 A11).
+        let untitled: Vec<EntityId> = asked
+            .iter()
+            .filter(|(given, id)| {
+                !labels.contains_key(given)
+                    && id.keyed_parts().is_some_and(|(t, _)| t == "remote")
+                    && !hidden.entity(id.as_str(), None)
+            })
+            .map(|(_, id)| id.clone())
+            .collect();
+        if !untitled.is_empty() {
+            let agent = format!(
+                "Triplespace/{} ({}; labels)",
+                env!("CARGO_PKG_VERSION"),
+                app.config().farm.base
+            );
+            let titles =
+                triplespace_api_ingest::labels::titles(client, &tenant.slug, &untitled, &agent)
+                    .await;
+            for (given, id) in &asked {
+                if let Some(t) = titles.get(id.as_str())
+                    && !labels.contains_key(given)
+                {
+                    labels.insert(given.clone(), title_label(t, &chain));
+                }
             }
         }
     }
@@ -469,11 +564,12 @@ pub async fn handle(
         if hidden.every_entity() || hidden.entity(id.as_str(), graph) {
             continue;
         }
-        if let Some(l) = along(&current.resolved.entity.descriptions, &chain) {
-            descriptions.insert(
-                given.clone(),
-                json!({"language": chain[l.at], "value": l.text}),
-            );
+        if let Some(l) = along(
+            &current.resolved.entity.descriptions,
+            &chain,
+            LabelOrigin::Stored,
+        ) {
+            descriptions.insert(given.clone(), l.json(&chain));
         }
     }
     let mut body = body(&chain, &labels);
@@ -522,16 +618,17 @@ mod tests {
         let c = chain(&["de", "mul", "en"]);
         let mut labels = BTreeMap::new();
         labels.insert("en".to_string(), "house".to_string());
-        let en = along(&labels, &c);
+        let en = along(&labels, &c, LabelOrigin::Stored);
         assert_eq!(en.as_ref().map(|l| l.at), Some(2));
         labels.insert("de".to_string(), "Haus".to_string());
-        let de = along(&labels, &c);
+        let de = along(&labels, &c, LabelOrigin::Stored);
         assert_eq!(better(en.clone(), de.clone()), de);
         assert_eq!(better(de.clone(), en.clone()), de);
         assert_eq!(better(None, en.clone()), en);
         let id = EntityId::parse("domain:example.org").unwrap();
         let d = derived(&id, &c).expect("a domain has a derived label");
         assert_eq!((d.at, d.text.as_str()), (1, "example.org"));
+        assert_eq!(d.origin, LabelOrigin::Derived);
         assert!(derived(&id, &chain(&["de"])).is_none());
         assert!(derived(&EntityId::parse("Q6").unwrap(), &c).is_none());
     }
@@ -552,16 +649,38 @@ mod tests {
             Label {
                 at: 1,
                 text: "house".into(),
+                origin: LabelOrigin::Stored,
+                language: None,
             },
         );
+        // 0110 A11: a remote page's title is a fetched label in its site's language, which
+        // the chain need not hold, and it stands after every label in the chain.
+        let title = title_label(
+            &triplespace_api_ingest::labels::Title {
+                title: "Judith Butler".into(),
+                language: Some("fr".into()),
+            },
+            &c,
+        );
+        assert_eq!(
+            better(labels.get("Q6").cloned(), Some(title.clone())),
+            labels.get("Q6").cloned(),
+            "a label in the chain wins over a title"
+        );
+        labels.insert("remote:wikimedia:frwiki-p7".to_string(), title);
         let b = body(&c, &labels);
+        assert_eq!(
+            b["labels"]["remote:wikimedia:frwiki-p7"],
+            json!({"language": "fr", "value": "Judith Butler", "origin": "fetched"})
+        );
         for key in schema["required"].as_array().unwrap() {
             assert!(b.get(key.as_str().unwrap()).is_some(), "{key} is missing");
         }
         assert_eq!(b["language"], json!(["de", "en"]));
         assert_eq!(
             b["labels"]["Q6"],
-            json!({"language": "en", "value": "house"})
+            json!({"language": "en", "value": "house", "origin": "stored"}),
+            "0012 A97: every label says where it comes from"
         );
         let label = &doc["components"]["schemas"]["Label"];
         for key in label["required"].as_array().unwrap() {

@@ -186,6 +186,8 @@ pub fn badge_model(
 pub struct Lookup {
     /// Each entity's label in the reader's term chain, with its language.
     labels: BTreeMap<String, (String, String)>,
+    /// The entities whose label was fetched from their home site, not stored (0012 A97).
+    fetched: BTreeSet<String>,
     /// Each property's data type.
     datatypes: BTreeMap<String, String>,
     /// The `class` badges of the entity and the properties it uses (06 §6.2).
@@ -221,11 +223,17 @@ impl Lookup {
     /// language. A property's data type is read from its statements' snaks.
     #[must_use]
     pub fn from_labels(labels: BTreeMap<String, triplespace_client::entity::Label>) -> Self {
+        let fetched = labels
+            .iter()
+            .filter(|(_, l)| l.is_fetched())
+            .map(|(id, _)| id.clone())
+            .collect();
         Self {
             labels: labels
                 .into_iter()
                 .map(|(id, l)| (id, (l.value, l.language)))
                 .collect(),
+            fetched,
             datatypes: BTreeMap::new(),
             badges: BTreeMap::new(),
             descriptions: BTreeMap::new(),
@@ -269,7 +277,16 @@ impl Lookup {
         {
             self.labels
                 .insert(entity.id.as_str().to_string(), (text, lang));
+            self.fetched.remove(entity.id.as_str());
         }
+    }
+
+    /// A remote page's title, where that is the label the page has for it (0110 A11): one
+    /// fetched from its site, which the site's name goes before. `None` for a stored
+    /// label, shown as its editor wrote it.
+    #[must_use]
+    pub fn fetched_title(&self, id: &str) -> Option<(&str, &str)> {
+        self.fetched.contains(id).then(|| self.label(id)).flatten()
     }
 
     /// An entity's label and its language.
@@ -576,6 +593,14 @@ pub async fn serve(
     }
     let chain = cx.m.term_chain();
     let mut ids = referenced(&entity, &cx.site);
+    // A remote page's own title, for its heading, where it has no label of its own
+    // (0110 A11).
+    if remote::url(entity.id.as_str()).is_some()
+        && !ids.iter().any(|i| i == entity.id.as_str())
+        && !chain.iter().any(|l| entity.labels.contains_key(l))
+    {
+        ids.push(entity.id.as_str().to_string());
+    }
     // A badge's item: named by its label unless the registry gives it a message, and
     // described in its tooltip (06 §6.1; 19 §1.6). The sitelinks' stored badges too.
     let mut describe: Vec<String> = Vec::new();
@@ -946,6 +971,44 @@ mod tests {
             }],
             ..SiteInfo::default()
         }
+    }
+
+    /// 0110 A11; 0012 A97: a fetched label is a remote page's title, which the site's name
+    /// goes before; a stored label is shown as written, and the page's own stored label
+    /// takes a fetched one's place.
+    #[test]
+    fn a_fetched_title_is_told_from_a_stored_label() {
+        use triplespace_client::entity::Label;
+        let label = |value: &str, origin: &str| Label {
+            language: "en".into(),
+            value: value.into(),
+            origin: origin.into(),
+        };
+        let page = "remote:wikimedia:enwiki-p148809";
+        let mut labels = BTreeMap::new();
+        labels.insert(page.to_string(), label("Judith Butler", "fetched"));
+        labels.insert("Q6".to_string(), label("house", "stored"));
+        let mut lookup = Lookup::from_labels(labels);
+        assert_eq!(lookup.fetched_title(page), Some(("Judith Butler", "en")));
+        assert_eq!(lookup.fetched_title("Q6"), None);
+        assert_eq!(lookup.label("Q6"), Some(("house", "en")));
+        let m = Messages::for_language("en");
+        assert_eq!(
+            lookup
+                .fetched_title(page)
+                .and_then(|(t, _)| remote::titled_label(&m, page, t))
+                .as_deref(),
+            Some("en.wikipedia.org: Judith Butler")
+        );
+        // The entity's own stored label wins over the title fetched for it.
+        let mut entity = Entity::new(
+            EntityId::parse(page).unwrap(),
+            scatter_wikibase_model::entity::EntityType::Remote,
+        );
+        entity.labels.insert("en".into(), "Butler's article".into());
+        lookup.add_self(&entity, &["en".to_string()]);
+        assert_eq!(lookup.fetched_title(page), None);
+        assert_eq!(lookup.label(page), Some(("Butler's article", "en")));
     }
 
     #[test]

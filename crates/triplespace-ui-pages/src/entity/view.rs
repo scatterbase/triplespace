@@ -31,8 +31,17 @@ impl Render<'_> {
         if let Some((t, _)) = self.label() {
             return t.to_string();
         }
-        // A remote page or revision is named by its site and number (0110 A6).
-        if let Some(built) = super::remote::built_label(self.m, self.entity.id.as_str()) {
+        // A remote page or revision is named by its site and its page's title where the
+        // site gave one (0110 A11), else by its site and number (0110 A6).
+        let id = self.entity.id.as_str();
+        if let Some(titled) = self
+            .lookup
+            .fetched_title(id)
+            .and_then(|(title, _)| super::remote::titled_label(self.m, id, title))
+        {
+            return titled;
+        }
+        if let Some(built) = super::remote::built_label(self.m, id) {
             return built;
         }
         match self.entity.id.keyed_parts() {

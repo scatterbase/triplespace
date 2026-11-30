@@ -232,7 +232,7 @@
       "get": {
         "operationId": "getLabels",
         "summary": "The labels of up to 1,000 entities in a language chain",
-        "description": "Bulk labels (ADR 0012 A70; chapter 19 §5.1): for each ID given, its label in the first language of the chain that has one, and nothing else. An ID with no label in the chain, or that names no entity, is left out of the answer. Each ID is resolved through its identity cluster: where the entity has no label in a language, the cluster's canonical member's is taken, then another member's. A keyed entity's derived label stands in for a `mul` label it lacks. **The public form only**: an entity under a `read` restriction, a deleted one, and every entity of a private wiki is left out, whoever asks, so the response depends on its URL alone and is cacheable by language and not by viewer. It carries no `Cache-Tag` per entity; a label may be stale for as long as `s-maxage` (chapter 20 §6).",
+        "description": "Bulk labels (ADR 0012 A70; chapter 19 §5.1): for each ID given, its label in the first language of the chain that has one, and nothing else. An ID with no label in the chain, or that names no entity, is left out of the answer. Each ID is resolved through its identity cluster: where the entity has no label in a language, the cluster's canonical member's is taken, then another member's. A keyed entity's derived label stands in for a `mul` label it lacks. A remote page or revision with no label in the chain takes its page's title, read from its site and cached (ADR 0110 A11). Each label's `origin` says where it comes from. **The public form only**: an entity under a `read` restriction, a deleted one, and every entity of a private wiki is left out, whoever asks, so the response depends on its URL alone and is cacheable by language and not by viewer. It carries no `Cache-Tag` per entity; a label may be stale for as long as `s-maxage` (chapter 20 §6).",
         "parameters": [
           {
             "name": "ids",
@@ -9278,15 +9278,25 @@
         "type": "object",
         "required": [
           "language",
-          "value"
+          "value",
+          "origin"
         ],
         "properties": {
           "language": {
             "type": "string",
-            "description": "The language of the chain the label was found in."
+            "description": "The language of the chain the label was found in. A remote page's title is in its site's language, which need not be in the chain; `und` where the site names none."
           },
           "value": {
             "type": "string"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "stored",
+              "derived",
+              "fetched"
+            ],
+            "description": "Where the label comes from (ADR 0012 A97): `stored`, a term written in a revision; `derived`, computed from the entity's own key; `fetched`, read from the entity's home site and cached, as a provider's label or a remote page's title is. A description is always `stored`."
           }
         }
       },
