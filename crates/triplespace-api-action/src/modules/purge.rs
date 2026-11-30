@@ -179,7 +179,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         };
         match pages::by_title(ctx.db(), &tenant, &hidden, t.namespace, &t.text).await? {
             Some(p) => {
-                tags.push(format!("page:{}", p.page_id));
+                tags.push(crate::http_cache::page_tag(p.page_id));
                 out.push(
                     json!({"ns": p.ns, "title": site.prefixed(p.ns, &p.title), "purged": true}),
                 );
@@ -195,7 +195,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         };
         match pages::by_id(ctx.db(), &tenant, &hidden, n).await? {
             Some(p) => {
-                tags.push(format!("page:{}", p.page_id));
+                tags.push(crate::http_cache::page_tag(p.page_id));
                 out.push(
                     json!({"ns": p.ns, "title": site.prefixed(p.ns, &p.title), "purged": true}),
                 );
