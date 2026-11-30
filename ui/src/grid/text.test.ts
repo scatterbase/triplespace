@@ -74,6 +74,12 @@ describe( 'plain values', () => {
 
 	it( 'refuse what is not a value of the type', () => {
 		expect( dataValueOf( 'wikibase-item', 'journal' ) ).toBeNull();
+		// A keyed entity's cell is its ID, or its key alone (04 §3.9).
+		expect( dataValueOf( 'wikibase-remote', '148809' ) ).toEqual(
+			{ type: 'wikibase-entityid', value: { 'entity-type': 'remote', id: 'remote:148809' } } );
+		const page = dataValueOf( 'wikibase-remote', 'remote:wikimedia:enwiki-p12' );
+		expect( plainOf( page ?? undefined ) ).toBe( 'remote:wikimedia:enwiki-p12' );
+		expect( dataValueOf( 'wikibase-domain', 'domain:' ) ).toBeNull();
 		expect( dataValueOf( 'wikibase-item', 'P5' ) ).toBeNull();
 		expect( dataValueOf( 'quantity', 'twelve' ) ).toBeNull();
 		expect( dataValueOf( 'time', 'March 1952' ) ).toBeNull();

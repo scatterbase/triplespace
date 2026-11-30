@@ -223,6 +223,7 @@
 	"ts-edit-need-number": "Error after \"{property} {n}:\" when a quantity's amount is not a number.",
 	"ts-edit-need-time": "Error after \"{property} {n}:\" when a time is not in a form the editor reads.",
 	"ts-edit-need-coordinate": "Error after \"{property} {n}:\" when a coordinate is out of range.",
+	"ts-edit-need-key": "Error after \"{property} {n}:\" when the value of a keyed entity type (a domain, keyword, notation or remote page) is empty.",
 	"ts-values-count": "The number of values in a statement group.\n\nParameters:\n* $1 - the number",
 	"ts-group-empty": "Shown in a statement group with no values.",
 	"ts-statements-none": "Shown on the Statements tab of an entity with no statements.",

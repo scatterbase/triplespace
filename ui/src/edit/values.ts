@@ -6,7 +6,8 @@
  *
  * The site builds data values itself, since the API has no `wbparsevalue`: texts and
  * identifiers, entities, monolingual texts, quantities with a unit, times to the day,
- * month or year, and coordinates on Earth. Other data types are shown but not edited.
+ * month or year, coordinates on Earth, and the keys of keyed entity types (domains,
+ * keywords, notations, remote pages). Other data types are shown but not edited.
  */
 
 /** A snak's Wikibase JSON. */
@@ -19,12 +20,15 @@ export interface Snak {
 }
 
 /** How a data type is edited. */
-export type Kind = 'text' | 'entity' | 'monolingual' | 'quantity' | 'time' | 'coordinate' | 'unsupported';
+export type Kind = 'text' | 'entity' | 'monolingual' | 'quantity' | 'time' | 'coordinate' | 'keyed' | 'unsupported';
 
 /** The editor's fields for one snak. */
 export interface Form {
 	snaktype: Snak[ 'snaktype' ];
-	/** A text, an identifier, a URL; a monolingual text's text; a time as `1952-03-11`. */
+	/**
+	 * A text, an identifier, a URL; a monolingual text's text; a time as `1952-03-11`; a
+	 * keyed entity's key, without its type's prefix.
+	 */
 	text: string;
 	/** A monolingual text's language. */
 	lang: string;
@@ -49,6 +53,54 @@ const TEXT_TYPES = [
 ];
 
 /**
+ * The keyed entity types by their data type (`docs/registry/keyed-types.toml`): a value
+ * is an entity ID, the type's name and a colon before a key (ADR 0009 §1).
+ */
+const KEYED_TYPES: Record<string, string> = {
+	'wikibase-domain': 'domain',
+	'wikibase-keyword': 'keyword',
+	'wikibase-notation': 'notation',
+	'wikibase-remote': 'remote',
+};
+
+/**
+ * The keyed entity type a data type's values have.
+ *
+ * @param datatype The data type
+ * @return The type's name, which prefixes its IDs, or null for any other data type
+ */
+export function keyedType( datatype: string ): string | null {
+	return Object.keys( KEYED_TYPES ).includes( datatype ) ? KEYED_TYPES[ datatype ] : null;
+}
+
+/**
+ * A keyed entity's key as the editor shows it: its ID without the type's prefix.
+ *
+ * @param id The ID, `remote:wikimedia:enwiki-p12`
+ * @param type The keyed type's name
+ * @return The key, `wikimedia:enwiki-p12`
+ */
+export function keyText( id: string, type: string ): string {
+	return id.slice( 0, type.length + 1 ).toLowerCase() === `${ type }:` ? id.slice( type.length + 1 ) : id;
+}
+
+/**
+ * The ID a key written in the editor names. The key may be written with or without its
+ * type's prefix. It is sent as written: the API stores its canonical form, and where the
+ * property takes one key scheme, completes a key written without it, so `148809` under
+ * `wikimedia:enwiki-p` is stored as `remote:wikimedia:enwiki-p148809`
+ * (docs/architecture/04 §3.9).
+ *
+ * @param text The key as written
+ * @param type The keyed type's name
+ * @return The ID, or null for no key
+ */
+export function keyedId( text: string, type: string ): string | null {
+	const key = keyText( text.trim(), type ).trim();
+	return key === '' ? null : `${ type }:${ key }`;
+}
+
+/**
  * How a data type is edited.
  *
  * @param datatype The property's data type
@@ -71,7 +123,7 @@ export function kindOf( datatype: string ): Kind {
 		case 'globe-coordinate':
 			return 'coordinate';
 		default:
-			return 'unsupported';
+			return keyedType( datatype ) ? 'keyed' : 'unsupported';
 	}
 }
 
@@ -175,7 +227,11 @@ export function formOf( snak: Snak, conceptBase: string ): Form {
 			f.text = String( v.value );
 			break;
 		case 'wikibase-entityid':
-			f.id = String( value.id ?? '' );
+			if ( Object.values( KEYED_TYPES ).includes( String( value[ 'entity-type' ] ) ) ) {
+				f.text = keyText( String( value.id ?? '' ), String( value[ 'entity-type' ] ) );
+			} else {
+				f.id = String( value.id ?? '' );
+			}
 			break;
 		case 'monolingualtext':
 			f.text = String( value.text ?? '' );
@@ -238,6 +294,11 @@ export function snakOf(
 			return /^[A-Z]{0,3}[A-Z]\d+$/.test( form.id ) ?
 				snak( 'wikibase-entityid', { 'entity-type': entityType( datatype ), id: form.id } ) :
 				{ problem: 'ts-edit-need-entity' };
+		case 'keyed': {
+			const type = keyedType( datatype ) ?? '';
+			const id = keyedId( form.text, type );
+			return id ? snak( 'wikibase-entityid', { 'entity-type': type, id } ) : { problem: 'ts-edit-need-key' };
+		}
 		case 'monolingual':
 			return form.text.trim() && /^[a-z]{2,3}(-[a-z0-9]+)*$/i.test( form.lang.trim() ) ?
 				snak( 'monolingualtext', { text: form.text.trim(), language: form.lang.trim().toLowerCase() } ) :

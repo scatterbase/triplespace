@@ -223,6 +223,7 @@
 	"ts-edit-need-number": "enter a number, such as 42 or 3.14.",
 	"ts-edit-need-time": "enter a year, a year and month, or a date, such as 1952 or 1952-03-11.",
 	"ts-edit-need-coordinate": "enter a latitude from −90 to 90 and a longitude from −180 to 180.",
+	"ts-edit-need-key": "enter a key, such as example.org for a domain or a page number for a remote page.",
 	"ts-values-count": "{{PLURAL:$1|$1 value|$1 values}}",
 	"ts-group-empty": "No values",
 	"ts-statements-none": "No statements yet.",

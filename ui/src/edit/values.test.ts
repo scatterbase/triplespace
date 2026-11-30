@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { claimsEdit, newRow, newSnak, rowOf } from './statements';
 import type { Statement } from './statements';
-import { EARTH, GREGORIAN, emptyForm, formOf, isInvalid, kindOf, parseTime, snakOf, timeText } from './values';
+import { EARTH, GREGORIAN, emptyForm, formOf, isInvalid, keyedId, kindOf, parseTime, snakOf, timeText } from './values';
 import type { Snak } from './values';
 
 const base = 'https://librarybase.org/entity/';
@@ -59,6 +59,40 @@ describe( 'snaks', () => {
 		for ( const [ form, dt ] of bad ) {
 			expect( isInvalid( snakOf( form, 'P1', dt, base ) ) ).toBe( true );
 		}
+	} );
+} );
+
+// 0009 §1; 04 §3.9: a keyed entity's value is its key, written with or without the
+// type's prefix; the API completes and normalises it.
+describe( 'keys', () => {
+	it( 'are edited as text, without the type\'s prefix', () => {
+		const f = emptyForm();
+		for ( const dt of [ 'wikibase-domain', 'wikibase-keyword', 'wikibase-notation', 'wikibase-remote' ] ) {
+			expect( kindOf( dt ) ).toBe( 'keyed' );
+		}
+		expect( snakOf( { ...f, text: ' 148809 ' }, 'P9', 'wikibase-remote', base ) ).toEqual(
+			{ snaktype: 'value', property: 'P9', datatype: 'wikibase-remote',
+				datavalue: { type: 'wikibase-entityid', value: { 'entity-type': 'remote', id: 'remote:148809' } } } );
+		expect( snakOf( { ...f, text: 'Remote:wikimedia:enwiki-p12' }, 'P9', 'wikibase-remote', base ) ).toMatchObject(
+			{ datavalue: { value: { 'entity-type': 'remote', id: 'remote:wikimedia:enwiki-p12' } } } );
+		expect( snakOf( { ...f, text: 'example.org' }, 'P7', 'wikibase-domain', base ) ).toMatchObject(
+			{ datavalue: { value: { 'entity-type': 'domain', id: 'domain:example.org' } } } );
+		expect( snakOf( { ...f, text: 'osm:amenity=cafe' }, 'P6', 'wikibase-notation', base ) ).toMatchObject(
+			{ datavalue: { value: { 'entity-type': 'notation', id: 'notation:osm:amenity=cafe' } } } );
+		expect( snakOf( { ...f, text: ' ' }, 'P9', 'wikibase-remote', base ) ).toEqual( { problem: 'ts-edit-need-key' } );
+		expect( snakOf( { ...f, text: 'remote:' }, 'P9', 'wikibase-remote', base ) ).toEqual( { problem: 'ts-edit-need-key' } );
+		expect( keyedId( 'keyword:open access', 'keyword' ) ).toBe( 'keyword:open access' );
+	} );
+
+	it( 'read a stored value back, and keep it when unchanged', () => {
+		const s: Snak = { snaktype: 'value', property: 'P9', datatype: 'wikibase-remote', hash: 'h',
+			datavalue: { type: 'wikibase-entityid', value: { 'entity-type': 'remote', id: 'remote:wikimedia:enwiki-p12' } } };
+		const f = formOf( s, base );
+		expect( f.text ).toBe( 'wikimedia:enwiki-p12' );
+		expect( f.id ).toBe( '' );
+		expect( snakOf( f, 'P9', 'wikibase-remote', base, s ) ).toBe( s );
+		expect( snakOf( { ...f, text: 'wikimedia:enwiki-p13' }, 'P9', 'wikibase-remote', base, s ) ).toMatchObject(
+			{ datavalue: { value: { id: 'remote:wikimedia:enwiki-p13' } } } );
 	} );
 } );
 

@@ -106,6 +106,42 @@ test( 'the group editor creates, sets, qualifies, sources and removes values', a
 	await expect( page.locator( '[data-region="statements/P3"]' ) ).toContainText( '1,200' );
 	await matchesServer( page, 'P3' );
 
+	// A remote page, a keyed entity (ADR 0110): its value is edited as its key, with or
+	// without the type's prefix, and what the API refuses is said in the editor.
+	const tokens = await page.request.get( '/w/api.php?action=query&meta=tokens&type=csrf&format=json&formatversion=2' );
+	const made = await page.request.post( '/w/api.php', {
+		form: {
+			action: 'wbeditentity',
+			new: 'property',
+			data: JSON.stringify( { labels: { en: { language: 'en', value: 'cited by wiki page' } }, datatype: 'wikibase-remote' } ),
+			token: ( await tokens.json() ).query.tokens.csrftoken,
+			format: 'json',
+			formatversion: '2'
+		},
+		headers: { Origin: new URL( page.url() ).origin }
+	} );
+	const cited = ( await made.json() ).entity.id;
+	await page.getByRole( 'button', { name: 'Add statement' } ).click();
+	await pick( page, page.getByRole( 'combobox', { name: 'Add statement', exact: true } ), 'cited by', 'cited by wiki page' );
+	const key = editor.getByLabel( 'cited by wiki page 1', { exact: true } );
+	await expect( editor.getByText( 'This kind of value cannot be edited here yet.' ) ).toHaveCount( 0 );
+	await key.fill( 'wikimedia:enwiki-p012' );
+	await editor.getByRole( 'button', { name: 'Save' } ).click();
+	await expect( editor.locator( '.cdx-message--error' ) ).toBeVisible();
+	await key.fill( 'Remote:Wikimedia:enwiki-p12' );
+	await editor.getByRole( 'button', { name: 'Save' } ).click();
+	await expect( editor ).toHaveCount( 0 );
+	const pages = page.locator( `[data-region="statements/${ cited }"]` );
+	await expect( pages ).toContainText( 'en.wikipedia.org' );
+	await matchesServer( page, cited );
+	// The stored key comes back without the type's prefix.
+	await pages.getByRole( 'button', { name: 'Edit the values of cited by wiki page' } ).click();
+	await expect( key ).toHaveValue( 'wikimedia:enwiki-p12' );
+	await key.fill( '' );
+	await editor.getByRole( 'button', { name: 'Save' } ).click();
+	await expect( editor.getByText( 'cited by wiki page 1: enter a key' ) ).toBeVisible();
+	await editor.getByRole( 'button', { name: 'Cancel' } ).click();
+
 	// All of it was saved.
 	await page.reload();
 	await expect( page.locator( '[data-region="statements/P2"]' ) ).toContainText( 'number' );

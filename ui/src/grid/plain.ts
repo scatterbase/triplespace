@@ -6,7 +6,7 @@
  * coordinate as `lat, lon`. And back, for a cell that shows a value to be edited.
  */
 
-import { EARTH, GREGORIAN, entityType, kindOf, parseTime, timeText } from '../edit/values';
+import { EARTH, GREGORIAN, entityType, keyedId, keyedType, kindOf, parseTime, timeText } from '../edit/values';
 
 /** A data value as Wikibase's JSON has it. */
 export interface DataValue {
@@ -37,6 +37,11 @@ export function dataValueOf( datatype: string, text: string, conceptBase = '' ):
 				return null;
 			}
 			return { type: 'wikibase-entityid', value: { 'entity-type': type, id: v.toUpperCase() } };
+		}
+		case 'keyed': {
+			const type = keyedType( datatype ) ?? '';
+			const id = keyedId( v, type );
+			return id ? { type: 'wikibase-entityid', value: { 'entity-type': type, id } } : null;
 		}
 		case 'quantity': {
 			const parts = v.split( /\s+/ );
