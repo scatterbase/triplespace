@@ -2,8 +2,10 @@
 // `tests/positions.rs` and the fuzz target `wikitext_parse` (fuzz/), which
 // includes this file by path. Each node lies within the text, on character
 // boundaries, after the node before it and inside its parent; a link's trail and
-// a tag's content lie inside the node. Text inside a table before its first row
-// is moved ahead of the table, as MediaWiki moves it, and lies inside the table.
+// a tag's content lie inside the node. What stands inside a table before its first
+// row is moved ahead of the table, as MediaWiki moves it: it lies inside the table,
+// in order among what was moved out of the same table, and may be a table that had
+// content moved out of it in turn.
 
 use scatter_wikitext_parse::{Node, Positioned};
 
@@ -38,28 +40,32 @@ fn walk(
 	hi: usize,
 ) -> Result<(), String> {
 	let mut after = lo;
+	// Where the content moved out of each table has reached, by the table's index.
+	let mut moved: std::collections::BTreeMap<usize, usize> =
+		std::collections::BTreeMap::new();
 	for (i, n) in nodes.iter().enumerate() {
 		let (s, e) = (n.start(), n.end());
-		// Text inside a table before its first row is moved out ahead of the table,
-		// as MediaWiki moves it: it lies inside the table's span, out of order.
-		let fostered = nodes[i + 1..]
-			.iter()
-			.find(|m| m.start() <= s || matches!(m, Node::Table { .. }));
-		if let Some(t @ Node::Table { .. }) = fostered {
-			if t.start() <= s && e <= t.end() {
-				span(
-					text,
-					s,
-					e,
-					t.start(),
-					t.end(),
-					"text moved out of a table",
-				)?;
-				continue;
-			}
+		// What stands inside a table before its first row is moved out ahead of the
+		// table, as MediaWiki moves it: it lies inside the table's span, out of order.
+		// A table moved out this way may have had content moved out of it in turn, so
+		// the table a node was moved out of is the first later one whose span holds it,
+		// which need not be the next table: `{|`, `A`, `{|`…`|}`, `B`, `|-` puts `A`,
+		// the inner table and `B` ahead of the outer one. A node in its own place lies
+		// inside no later table, since a later table starts after it.
+		let from = nodes[i + 1..].iter().position(|m| {
+			matches!(m, Node::Table { .. }) && m.start() <= s && e <= m.end()
+		});
+		if let Some(offset) = from {
+			let table = i + 1 + offset;
+			let t = &nodes[table];
+			// In order among what was moved out of the same table.
+			let reached = moved.get(&table).copied().unwrap_or(t.start());
+			span(text, s, e, reached, t.end(), "content moved out of a table")?;
+			moved.insert(table, e);
+		} else {
+			span(text, s, e, after, hi, &format!("{:.40?}", n))?;
+			after = e;
 		}
-		span(text, s, e, after, hi, &format!("{:.40?}", n))?;
-		after = e;
 		match n {
 			Node::Link {
 				text: t,

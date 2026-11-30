@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- **A preformatted block inside a table ends inside its cell.** A block that starts with a
+  space and is the last thing in a table cell, caption or row ended after its line break, one
+  character or more past the cell that holds it. Inside a table it now ends where its content
+  does. Outside a table it ends after its line break, as before. Found by the fuzz target.
+
+Tests:
+
+- The position check (`tests/check`) took the next table for the one a node was moved out of,
+  so it refused the parser's output for a table moved out of another table with text beside it.
+  It finds the table whose span holds the node, and now checks the order of what was moved out
+  of one table.
+
 ## scatter-wikitext-parse 0.1.0
 
 The first release of the fork, from `parse-wiki-text-2` 0.2.0 (upstream

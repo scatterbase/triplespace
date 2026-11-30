@@ -265,11 +265,31 @@ fn parse_preformatted_end_of_line(state: &mut crate::State) {
 	let open_node = state.stack.pop().unwrap();
 	let position = state.skip_whitespace_backwards(state.scan_position);
 	state.flush(position);
+	// Fork: inside a table the block ends where its content does, before the
+	// spaces and the line break after it, not after the line break. A cell,
+	// caption or row ends there too, before the line break that precedes the next
+	// table token, so a block that ended after it reached past the cell that
+	// holds it. Its content may end after `position`: a line of spaces that
+	// continued the block was flushed with its line break.
+	let in_table = matches!(
+		state.stack.last(),
+		Some(crate::OpenNode {
+			type_: crate::OpenNodeType::Table { .. },
+			..
+		})
+	);
 	state.scan_position += 1;
 	let nodes = std::mem::replace(&mut state.nodes, open_node.nodes);
-	state.nodes.push(crate::Node::Preformatted {
+	let end = if in_table {
+		nodes
+			.last()
+			.map_or(position, |n| position.max(crate::Positioned::end(n)))
+	} else {
 		// Fork: at the end of the text there is no line break to end after.
-		end: state.scan_position.min(state.wiki_text.len()),
+		state.scan_position.min(state.wiki_text.len())
+	};
+	state.nodes.push(crate::Node::Preformatted {
+		end,
 		nodes,
 		start: open_node.start,
 	});
