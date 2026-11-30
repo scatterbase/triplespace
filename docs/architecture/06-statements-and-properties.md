@@ -42,6 +42,16 @@ Other ADRs bind further roles the same way:
 - `revision-of`, the `wikibase-remote` property that says which page a remote revision key belongs to ([0110](../decisions/0110-remote-pages-and-revisions.md) A4, in [04](04-entities-and-identifiers.md) §3.11);
 - `instance-of` and `subclass-of`, the class statements a `class` badge is read from (`WDP31` and `WDP279` on an instance that mirrors Wikidata) ([0114](../decisions/0114-badges.md) §2, in §6.2).
 
+### 1.3 Writing a binding
+
+*Sources: [0003](../decisions/0003-statement-ui.md) A21.*
+
+A tenant's binding is the record `{"kind": "role", "name": …, "properties": […]}`, keyed `role:{name}` in the tenant's `config` partition and projected into `view.registry` like every other configuration record ([23](23-configuration-and-registry.md) §2.2). `properties` lists the property IDs bound to the role, in the order given. Writing it needs `ts-config`.
+
+`triplespace role set <role> --property <id>…`, `role unset <role>` and `role show [<role>]` write and read it for a tenant. A write is validated first: a role's name is lowercase letters, digits and single hyphens, starting with a letter (`ts-role-invalid`); each property is one the tenant holds; and a property bound to `key-scheme` is a `string` property, since its values are schemes ([04](04-entities-and-identifiers.md) §3.9) (`ts-role-property`). `unset` writes the record with no properties, which binds nothing.
+
+What is built is the tenant's record and the readers that need it. The instance-scope record of §1, with the refusal of a tenant write that rebinds one of its roles, has no writer yet, and neither has a page in the site: until they do, a binding is made from the command line.
+
 ## 2. Property constraints
 
 *Sources: [0031](../decisions/0031-property-constraints.md) §1; [0031](../decisions/0031-property-constraints.md) §2; [0031](../decisions/0031-property-constraints.md) §8; [0082](../decisions/0082-source-form-and-the-shared-view.md) §5.2; [0083](../decisions/0083-write-path-in-three-tiers.md) §3.*

@@ -774,6 +774,66 @@ fn keyed_values_are_canonical_keys() {
     }
 }
 
+/// 04 §3.9; 0110 A7: a property that takes key schemes refuses a key in none of them,
+/// and one that takes none takes any key of its type.
+#[test]
+fn a_value_outside_its_property_s_key_schemes_is_refused() {
+    use scatter_wikibase_changeset::Typed;
+    let value = |property: &str, datatype: &str, entity_type: &str, id: &str| {
+        let mut o = op(json!({"op": "add", "id": "Q1", "claims": {property: [{
+            "mainsnak": {"snaktype": "value", "property": property, "datatype": datatype,
+                "datavalue": {"value": {"entity-type": entity_type, "id": id}, "type": "wikibase-entityid"}},
+            "type": "statement", "rank": "normal"}]}}));
+        o.complete(&ProviderOrder::default());
+        o
+    };
+    let mut typed = Typed::default();
+    typed.datatypes.insert(id("P900"), DataType::WikibaseRemote);
+    typed
+        .datatypes
+        .insert(id("P902"), DataType::WikibaseNotation);
+    typed.datatypes.insert(id("P903"), DataType::WikibaseRemote);
+    typed.key_schemes.insert(
+        id("P900"),
+        vec!["wikimedia:enwiki-p".into(), "wikimedia:dewiki".into()],
+    );
+    typed.key_schemes.insert(id("P902"), vec!["osm".into()]);
+    let order = ProviderOrder::default();
+    let cx = local_context(&order, &typed);
+    let remote = |p: &str, key: &str| value(p, "wikibase-remote", "remote", key);
+    for good in [
+        "remote:wikimedia:enwiki-p12",
+        "remote:wikimedia:dewiki-p7",
+        "remote:wikimedia:dewiki-r7",
+    ] {
+        assert!(validate(&remote("P900", good), &cx).is_empty(), "{good}");
+    }
+    for bad in [
+        "remote:wikimedia:enwiki-r12",
+        "remote:wikimedia:frwiki-p12",
+        "remote:wikimedia:enwikibooks-p12",
+    ] {
+        let p = validate(&remote("P900", bad), &cx);
+        assert!(
+            matches!(p.as_slice(), [Problem::KeyScheme { property, schemes, .. }]
+                if *property == id("P900") && schemes.len() == 2),
+            "{bad}: {p:?}"
+        );
+        assert!(p[0].to_string().contains("ts-key-scheme"), "{}", p[0]);
+    }
+    // A property with no scheme statement takes any key of its type.
+    assert!(validate(&remote("P903", "remote:wikimedia:frwiki-r1"), &cx).is_empty());
+    // A notation's scheme is its scheme's name.
+    let tag = |key: &str| value("P902", "wikibase-notation", "notation", key);
+    assert!(validate(&tag("notation:osm:amenity=cafe"), &cx).is_empty());
+    // A key that is not valid is refused as that, before any scheme is read.
+    let p = validate(&remote("P900", "remote:wikimedia:enwiki-p012"), &cx);
+    assert!(
+        matches!(p.as_slice(), [Problem::KeyedValue { .. }]),
+        "{p:?}"
+    );
+}
+
 #[test]
 fn property_type_problems() {
     // P31 is an item property: a string value is the wrong value type.

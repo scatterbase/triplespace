@@ -447,6 +447,18 @@ pub trait IngestStore: Backend {
         property: &EntityId,
     ) -> impl Future<Output = Result<Option<DataType>, IngestError>> + Send;
 
+    /// The key schemes a property's own statements restrict its values to (04 §3.9;
+    /// 0110 A7), as written; none for a property that takes any key of its type, and in a
+    /// store that keeps no role bindings.
+    fn key_schemes(
+        &self,
+        _cx: &mut Self::Cx,
+        _tenant: &str,
+        _property: &EntityId,
+    ) -> impl Future<Output = Result<Vec<String>, IngestError>> + Send {
+        async { Ok(Vec::new()) }
+    }
+
     /// Whether every change-set record in a partition is an `adopt` (0035 §2,
     /// precondition 3): true for an empty partition.
     fn only_adoptions(

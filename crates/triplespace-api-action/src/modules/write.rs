@@ -5,6 +5,8 @@
 //! `wbremovereferences`. Every one is POST-only, takes `token`, `summary`, `tags`, `bot`
 //! and `baserevid`, and answers with `success: 1` and the new `lastrevid`.
 
+use std::collections::BTreeMap;
+
 use scatter_wikibase_changeset::Operation;
 use scatter_wikibase_ids::IdForm;
 use scatter_wikibase_model::entity::{Entity, EntityType};
@@ -143,12 +145,119 @@ async fn save(
     save_with(ctx, subject, after, meta, Vec::new()).await
 }
 
+/// The key schemes of the properties whose keyed values `entity` holds (04 §3.9; 0110 A7),
+/// each parsed by its keyed type: what a property's own `key-scheme` statements say it
+/// takes. Empty where the tenant binds no property to the role.
+async fn key_schemes_for(
+    ctx: &Ctx,
+    entity: &Entity,
+    scheme_properties: &[EntityId],
+) -> Result<BTreeMap<EntityId, Vec<scatter_keyed::keyed::KeyScheme>>, ApiError> {
+    let keyed = scatter_keyed::KeyedRegistry::default_registry();
+    let mut out = BTreeMap::new();
+    if scheme_properties.is_empty() {
+        return Ok(out);
+    }
+    for statement in entity.statements.values().flatten() {
+        for snak in statement.snaks() {
+            let SnakKind::Value(DataValue::EntityId(v)) = &snak.kind else {
+                continue;
+            };
+            let wanted = snak
+                .datatype
+                .as_ref()
+                .and_then(|d| keyed.by_data_type(d.id()))
+                .or_else(|| keyed.by_name(&v.entity_type));
+            let Some(wanted) = wanted.filter(|w| w.has_schemes()) else {
+                continue;
+            };
+            if out.contains_key(&snak.property) {
+                continue;
+            }
+            let schemes = match edit::current(ctx, &snak.property).await? {
+                Some(c) => triplespace_projections::roles::key_schemes_of(
+                    &c.resolved.entity,
+                    scheme_properties,
+                )
+                .iter()
+                .filter_map(|s| wanted.scheme(s).ok())
+                .collect(),
+                None => Vec::new(),
+            };
+            out.insert(snak.property.clone(), schemes);
+        }
+    }
+    Ok(out)
+}
+
+/// The scheme statements of a property being saved, checked and written in their
+/// canonical form (04 §3.9; 0110 A13): a statement with a `key-scheme` property holds a
+/// scheme of the property's own keyed data type, or is refused with
+/// `ts-key-scheme-invalid`.
+fn canonical_scheme_statements(
+    entity: &mut Entity,
+    scheme_properties: &[EntityId],
+) -> Result<(), ApiError> {
+    if entity.entity_type != EntityType::Property {
+        return Ok(());
+    }
+    let keyed = scatter_keyed::KeyedRegistry::default_registry();
+    let keyed_type = entity
+        .datatype
+        .as_ref()
+        .and_then(|d| keyed.by_data_type(d.id()))
+        .filter(|k| k.has_schemes());
+    let id = entity.id.clone();
+    for p in scheme_properties {
+        for statement in entity.statements.get_mut(p).into_iter().flatten() {
+            let SnakKind::Value(DataValue::String(value)) = &mut statement.mainsnak.kind else {
+                continue;
+            };
+            let refuse = |why: String| {
+                ApiError::new(
+                    "ts-key-scheme-invalid",
+                    format!("`{value}` is not a key scheme `{id}` can take: {why}"),
+                )
+            };
+            let Some(keyed_type) = keyed_type else {
+                return Err(refuse(
+                    "its data type has no key schemes; a notation or a remote property has".into(),
+                ));
+            };
+            let scheme = keyed_type
+                .scheme(value)
+                .map_err(|e| refuse(e.to_string()))?
+                .scheme;
+            if scheme != *value {
+                *value = scheme;
+                // The hash a client sent is of the snak as it wrote it.
+                statement.mainsnak.hash = None;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Writes every keyed entity value in its canonical form, and refuses one that is no key
 /// of its type (0009 A18; 0110 §1): a client may write `Domain:Example.ORG` or
 /// `remote:WIKIMEDIA:enwiki-P12`, and what is stored is the one ID the key has. A value is
 /// keyed where its property's data type is a keyed type's, or where it says so itself.
-fn canonical_keyed_values(entity: &mut Entity) -> Result<(), ApiError> {
+///
+/// Where the property takes key schemes (04 §3.9; 0110 A7), a value in none of them is
+/// refused with `ts-key-scheme`. Where it takes exactly one, a value that is not a key as
+/// written is read as the rest of a key of that scheme (0110 A13): `remote:148809` under
+/// `wikimedia:enwiki-p` is `remote:wikimedia:enwiki-p148809`.
+async fn canonical_keyed_values(ctx: &Ctx, entity: &mut Entity) -> Result<(), ApiError> {
     let keyed = scatter_keyed::KeyedRegistry::default_registry();
+    let scheme_properties = triplespace_projections::roles::bound(
+        ctx.db(),
+        &ctx.tenant.slug,
+        triplespace_projections::roles::KEY_SCHEME,
+    )
+    .await
+    .map_err(ApiError::internal)?;
+    canonical_scheme_statements(entity, &scheme_properties)?;
+    let schemes = key_schemes_for(ctx, entity, &scheme_properties).await?;
     let refuse = |property: &EntityId, id: &EntityId, why: String| {
         ApiError::new(
             "invalid-snak",
@@ -167,14 +276,46 @@ fn canonical_keyed_values(entity: &mut Entity) -> Result<(), ApiError> {
                 .and_then(|d| keyed.by_data_type(d.id()))
                 .or_else(|| keyed.by_name(&v.entity_type));
             let Some(wanted) = wanted else { continue };
-            let key = keyed
+            let takes = schemes.get(&snak.property).map_or(&[][..], Vec::as_slice);
+            let as_written = keyed
                 .parse_id(v.id.as_str())
-                .map_err(|e| refuse(&snak.property, &v.id, e.to_string()))?;
-            if key.keyed_type().name != wanted.name || v.entity_type != wanted.name {
-                return Err(refuse(
-                    &snak.property,
-                    &v.id,
-                    format!("it is not a {} key", wanted.name),
+                .map_err(|e| e.to_string())
+                .and_then(|k| {
+                    if k.keyed_type().name == wanted.name && v.entity_type == wanted.name {
+                        Ok(k)
+                    } else {
+                        Err(format!("it is not a {} key", wanted.name))
+                    }
+                });
+            let key = match (as_written, takes) {
+                (Ok(k), _) => k,
+                // The property's one scheme stands before what was written.
+                (Err(why), [only]) if v.entity_type == wanted.name => {
+                    let written = v.id.as_str();
+                    let rest = written
+                        .get(..wanted.id_prefix.len())
+                        .filter(|p| p.eq_ignore_ascii_case(&wanted.id_prefix))
+                        .map_or(written, |_| &written[wanted.id_prefix.len()..]);
+                    keyed
+                        .parse_id(&format!("{}{}{rest}", wanted.id_prefix, only.prefix))
+                        .ok()
+                        .filter(|k| k.keyed_type().name == wanted.name)
+                        .ok_or_else(|| refuse(&snak.property, &v.id, why))?
+                }
+                (Err(why), _) => return Err(refuse(&snak.property, &v.id, why)),
+            };
+            if !takes.is_empty() && !takes.iter().any(|s| wanted.in_scheme(key.key(), &s.scheme)) {
+                return Err(ApiError::new(
+                    "ts-key-scheme",
+                    format!(
+                        "`{key}` is in none of the key schemes `{}` takes: {}",
+                        snak.property,
+                        takes
+                            .iter()
+                            .map(|s| s.scheme.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
                 ));
             }
             if key.to_string() != v.id.as_str() {
@@ -213,7 +354,7 @@ async fn save_with(
     // stored: a client writes `unit`, `globe` and `calendarmodel` as IRIs.
     let mut stored = after.clone();
     entity_json::value_iris(ctx.registry().await?, &ctx.tenant.base).store_entity(&mut stored);
-    canonical_keyed_values(&mut stored)?;
+    canonical_keyed_values(ctx, &mut stored).await?;
     let after = &stored;
     let mut ops = match &subject.before {
         Some(c) => edit::operations(Some(c), after),

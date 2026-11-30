@@ -850,6 +850,118 @@ async fn a_bot_logs_in_reads_and_edits() {
         "{r}"
     );
 
+    // Key schemes (04 §3.9; 0110 A7, A13): a `string` property bound to the role
+    // `key-scheme` says, on a property of a keyed data type, which keys it takes.
+    let scheme = c
+        .post(
+            "action=wbeditentity&format=json",
+            &format!(
+                "new=property&data={}&token={}",
+                enc(r#"{"labels":{"en":{"language":"en","value":"key scheme"}},"datatype":"string"}"#),
+                enc(&csrf)
+            ),
+        )
+        .await;
+    assert_eq!(scheme["success"], 1, "{scheme}");
+    let key_scheme = scheme["entity"]["id"].as_str().unwrap().to_string();
+    let bind = |role: &str, properties: Vec<String>| {
+        triplespace_cli::role::run(triplespace_cli::role::RoleCommand::Set(
+            triplespace_cli::role::Set {
+                at: triplespace_cli::role::At {
+                    database: database.clone(),
+                    tenant: TENANT.into(),
+                },
+                role: role.into(),
+                properties,
+                reason: "test".into(),
+            },
+        ))
+    };
+    // The role takes `string` properties; a remote property cannot play it.
+    assert!(bind("key-scheme", vec![cited_by.clone()]).await.is_err());
+    assert!(bind("Key Scheme", vec![key_scheme.clone()]).await.is_err());
+    bind("key-scheme", vec![key_scheme.clone()])
+        .await
+        .expect("the role is bound");
+    let claim_form = |entity: &str, property: &str, value: &str| {
+        format!(
+            "entity={}&property={property}&snaktype=value&value={}&token={}",
+            enc(entity),
+            enc(value),
+            enc(&csrf)
+        )
+    };
+    let create = "action=wbcreateclaim&format=json";
+    // A scheme statement is checked against the property's own type, and written in its
+    // canonical form.
+    for (on, bad) in [
+        (cited_by.as_str(), "wikimedia:enwiki-p12"),
+        (cited_by.as_str(), "nohost"),
+        (cited_by.as_str(), "osm"),
+        ("P12", "wikimedia"),
+    ] {
+        let refused = c
+            .post(create, &claim_form(on, &key_scheme, &format!("\"{bad}\"")))
+            .await;
+        assert_eq!(
+            refused["error"]["code"], "ts-key-scheme-invalid",
+            "{on} {bad}: {refused}"
+        );
+    }
+    let set = c
+        .post(
+            create,
+            &claim_form(&cited_by, &key_scheme, "\"Wikimedia:ENWIKI-P\""),
+        )
+        .await;
+    assert_eq!(set["success"], 1, "{set}");
+    assert_eq!(
+        set["claim"]["mainsnak"]["datavalue"]["value"], "wikimedia:enwiki-p",
+        "{set}"
+    );
+    // A key of the scheme is taken, in full or as the rest of one: the property has one
+    // scheme, which stands before what was written.
+    let remote = |id: &str| format!(r#"{{"entity-type":"remote","id":"{id}"}}"#);
+    let mut written = Vec::new();
+    for (given, stored) in [
+        ("remote:wikimedia:enwiki-p12", "remote:wikimedia:enwiki-p12"),
+        ("remote:148809", "remote:wikimedia:enwiki-p148809"),
+        ("Remote:77", "remote:wikimedia:enwiki-p77"),
+    ] {
+        let ok = c
+            .post(create, &claim_form("Q6", &cited_by, &remote(given)))
+            .await;
+        assert_eq!(ok["success"], 1, "{given}: {ok}");
+        assert_eq!(
+            ok["claim"]["mainsnak"]["datavalue"]["value"]["id"], stored,
+            "{given}"
+        );
+        written.push(ok["claim"]["id"].as_str().unwrap().to_string());
+    }
+    // A key outside the scheme is refused, and so is what is no key with the scheme
+    // before it.
+    for outside in ["remote:wikimedia:dewiki-p12", "remote:wikimedia:enwiki-r12"] {
+        let refused = c
+            .post(create, &claim_form("Q6", &cited_by, &remote(outside)))
+            .await;
+        assert_eq!(
+            refused["error"]["code"], "ts-key-scheme",
+            "{outside}: {refused}"
+        );
+    }
+    let refused = c
+        .post(create, &claim_form("Q6", &cited_by, &remote("remote:012")))
+        .await;
+    assert_eq!(refused["error"]["code"], "invalid-snak", "{refused}");
+    // Q6 is left as the rest of this test expects.
+    let removed = c
+        .post(
+            "action=wbremoveclaims&format=json",
+            &format!("claim={}&token={}", enc(&written.join("|")), enc(&csrf)),
+        )
+        .await;
+    assert_eq!(removed["success"], 1, "{removed}");
+
     // `action=purge` (11 §4.6; 0057 §14, A11): by POST and without a token, for what the
     // caller may read. An entity's tag is queued; a title that names nothing is missing.
     // The remote key here is of a site no list names, so no site is asked for its title.
