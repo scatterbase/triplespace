@@ -74,7 +74,10 @@ pub async fn list(
                 "id": r.get::<_, i64>(0),
                 "tag": r.get::<_, String>(1),
                 "reason": r.get::<_, String>(2),
-                "record": {"partition": r.get::<_, i64>(3).cast_unsigned().to_string(), "offset": r.get::<_, i64>(4)},
+                // A reader's purge (`reason: purge`) has no record that caused it (0057 A11).
+                "record": r.get::<_, Option<i64>>(3).zip(r.get::<_, Option<i64>>(4)).map(|(partition, offset)| {
+                    json!({"partition": partition.cast_unsigned().to_string(), "offset": offset})
+                }),
                 "at": triplespace_projections::feed::iso8601(u64::try_from(r.get::<_, i64>(5)).unwrap_or(0)),
             })
         })

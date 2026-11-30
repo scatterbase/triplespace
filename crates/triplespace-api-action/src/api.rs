@@ -387,6 +387,7 @@ action_modules! { ctx, action;
     "logout", true => modules::login::logout(ctx).await;
     "options", true => modules::options::run(ctx).await;
     "parse", false => modules::parse::run(ctx).await;
+    "purge", true => modules::purge::run(ctx).await;
     "compare", false => modules::compare::run(ctx).await;
     "edit", true => modules::editpage::run(ctx).await;
     "move", true => modules::movepage::run(ctx).await;

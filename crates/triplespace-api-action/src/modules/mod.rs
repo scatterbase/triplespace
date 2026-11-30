@@ -21,6 +21,7 @@ pub mod options;
 pub mod pageset;
 pub mod parse;
 pub mod protected;
+pub mod purge;
 pub mod query;
 pub mod querypage;
 pub mod renameuser;
