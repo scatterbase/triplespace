@@ -521,7 +521,8 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
                 first_redirect = Some(rid);
             }
         }
-        ctx.cache_tags.push(format!("p:{}", step.page.page_id));
+        ctx.cache_tags
+            .push(crate::http_cache::page_tag(step.page.page_id));
         if i > 0 {
             moved.push(json!({"from": old_prefixed, "to": new_prefixed}));
         }
