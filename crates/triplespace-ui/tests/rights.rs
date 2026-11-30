@@ -315,6 +315,17 @@ impl FakeApi {
                     json!({"move": {"from": f["from"], "to": f["to"], "redirectcreated": true}}),
                 );
             }
+            if action == "purge" {
+                let row = if f["titles"] == "Project:Nowhere" {
+                    json!({"ns": 4, "title": f["titles"], "missing": true})
+                } else {
+                    json!({"ns": 4, "title": f["titles"], "purged": true})
+                };
+                return (
+                    StatusCode::OK,
+                    json!({"batchcomplete": true, "purge": [row]}),
+                );
+            }
             return (StatusCode::OK, json!({(action): {"result": "ok"}}));
         }
         if q.contains("/acl/") {
@@ -798,6 +809,53 @@ async fn the_delete_form_posts_with_the_talk_page() {
     let (status, body) = get(&api, "/w/index.php?title=Project:Open&action=delete", None).await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains("Log in to do this."), "{body}");
+}
+
+/// 11 §4.6; 0057 §14 (A11): `action=purge` on a page's URL asks first, of any reader and
+/// with no token, and its submission purges through the API and returns to the page.
+#[tokio::test]
+async fn the_purge_form_asks_and_then_purges() {
+    let api = FakeApi::default();
+    let (status, body) = get(&api, "/w/index.php?title=Project:Open&action=purge", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("Purge Project:Open"), "{body}");
+    assert!(
+        body.contains("action=\"/w/index.php?title=Project:Open&amp;action=purge\"")
+            || body.contains("action=\"/w/index.php?title=Project:Open&action=purge\""),
+        "{body}"
+    );
+    let form = body.split("class=\"ts-purge\"").nth(1).expect("the form");
+    let form = form.split("</form>").next().unwrap();
+    assert!(!form.contains("name=\"token\""), "no token: {form}");
+    let (status, headers, _) = post(
+        &api,
+        "/w/index.php?title=Project:Open&action=purge",
+        "alice",
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert!(
+        headers[header::LOCATION]
+            .to_str()
+            .unwrap()
+            .ends_with("/wiki/Project:Open")
+    );
+    let (_, f) = last_write(&api);
+    assert_eq!(f["action"], "purge");
+    assert_eq!(f["titles"], "Project:Open");
+    assert!(!f.contains_key("token"), "{f:?}");
+    // A title that names nothing the viewer may read comes back to the form, saying so.
+    let (status, _, body) = post(
+        &api,
+        "/w/index.php?title=Project:Nowhere&action=purge",
+        "alice",
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("ts-purge"), "{body}");
+    assert!(body.contains("cdx-message--error"), "{body}");
 }
 
 #[tokio::test]

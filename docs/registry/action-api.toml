@@ -177,8 +177,8 @@ sources = "[0016](../decisions/0016-permissions-and-access-control.md) §7; [002
 [[module]]
 kind = "action"
 modules = ["action=purge"]
-changes = "A plain purge bumps the render epoch and purges the page's tag; `forcelinkupdate` and `forcerecursivelinkupdate` also queue refreshes. By `POST` without a token, for any principal who may read the page, in the `parse` rate class ([0057](../decisions/0057-web-tier.md) §14). On a mirrored page, refetches the bundle ([0053](../decisions/0053-mirrored-pages.md) §6)"
-sources = "[0042](../decisions/0042-template-expansion-and-parsoid.md) §14; [0053](../decisions/0053-mirrored-pages.md) §10"
+changes = "`titles` and `pageids`, at most 50 together. A plain purge queues the target's `Cache-Tag` for purging, `page:{page ID}` or `entity:{ID}`, and on an entity reads again the titles of the remote pages it is or names ([0110](../decisions/0110-remote-pages-and-revisions.md) A12); there is no render epoch to bump yet, and `forcelinkupdate` and `forcerecursivelinkupdate` are answered with a warning ([0057](../decisions/0057-web-tier.md) A11). By `POST` without a token, for any principal who may read the page, in the `parse` rate class ([0057](../decisions/0057-web-tier.md) §14). On a mirrored page, refetches the bundle ([0053](../decisions/0053-mirrored-pages.md) §6)"
+sources = "[0042](../decisions/0042-template-expansion-and-parsoid.md) §14; [0053](../decisions/0053-mirrored-pages.md) §10; [0057](../decisions/0057-web-tier.md) A11"
 
 [[module]]
 kind = "action"

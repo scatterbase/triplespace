@@ -859,6 +859,18 @@ impl Client {
         .await
     }
 
+    /// Purges a page or an entity by title (`action=purge`; 11 §4.6): its cached forms are
+    /// queued for purging, and the titles of the remote pages it shows are read again. No
+    /// token: any reader of the page may ask.
+    pub async fn purge(
+        &self,
+        incoming: &Incoming,
+        title: &str,
+    ) -> Result<Saved<Value>, ClientError> {
+        self.action(incoming, &[("action", "purge"), ("titles", title)])
+            .await
+    }
+
     /// The newest `delete` log event of a title (`list=logevents&letype=delete&letitle=`),
     /// if the viewer may see one: what a deleted page shows in place of its content.
     pub async fn deletion_of(

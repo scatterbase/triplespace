@@ -313,6 +313,85 @@ fn protect_model(
     }
 }
 
+/// The Purge form (`moderation/purge.html`; 11 §4.6).
+#[derive(Debug, Clone, Serialize)]
+pub struct PurgePage {
+    /// The notice it came back with.
+    pub notices: Vec<MessageModel>,
+    /// Where it posts.
+    pub action: String,
+    /// What a purge does, asked as a question.
+    pub question: String,
+    /// **Purge**.
+    pub submit: ButtonModel,
+    /// **Cancel**, back to the page.
+    pub cancel: Choice,
+}
+
+/// `GET …&action=purge` (11 §4.6; 0057 §14, A11): the confirmation MediaWiki shows, for any
+/// reader of the page. The form carries no token, as the API's `action=purge` takes none.
+fn purge_page(
+    cx: &Context,
+    headers: &HeaderMap,
+    title: &str,
+    notice: Option<&(MessageKind, String)>,
+) -> Response {
+    let m = &cx.m;
+    let heading = m.with("ts-purge-title", &[title]);
+    let model = PurgePage {
+        notices: notices(notice),
+        action: format!("/w/index.php?title={}&action=purge", title_url(title)),
+        question: m.get("ts-purge-question"),
+        submit: submit(&m.get("ts-purge-submit"), Action::Progressive),
+        cancel: link_to(
+            format!("/wiki/{}", title_url(title)),
+            m.get("ts-protect-cancel"),
+        ),
+    };
+    let body = cx.draw("moderation/purge.html", &model);
+    pages::respond(cx, headers, StatusCode::OK, |_| Page {
+        title: heading.clone(),
+        returnto: Some(title.to_string()),
+        body,
+        ..Page::default()
+    })
+}
+
+/// `POST …&action=purge`: purges through the API as the viewer, then goes back to the page.
+/// A title that names nothing the viewer may read is said to be missing.
+async fn post_purge(
+    site: &Site,
+    cx: Context,
+    headers: &HeaderMap,
+    incoming: &Incoming,
+    title: &str,
+) -> Response {
+    let refused = |text: String| purge_page(&cx, headers, title, Some(&(MessageKind::Error, text)));
+    match site.client().purge(incoming, title).await {
+        Ok(Saved::Ok(v)) => {
+            let purged = v["purge"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|p| p.get("purged").is_some()));
+            if purged {
+                pages::see_other(&format!("/wiki/{}", title_url(title)), &[])
+            } else {
+                refused(cx.m.get("ts-protect-missing"))
+            }
+        }
+        Ok(Saved::Refused(r)) => {
+            let first = r.first();
+            refused(first.map_or_else(String::new, |x| {
+                if x.message.is_empty() {
+                    x.code.clone()
+                } else {
+                    x.message.clone()
+                }
+            }))
+        }
+        Err(e) => pages::api_failed(&cx, headers, &e),
+    }
+}
+
 /// The Delete form (`moderation/delete.html`).
 #[derive(Debug, Clone, Serialize)]
 pub struct DeletePage {
@@ -605,6 +684,8 @@ pub enum Form {
     Delete,
     /// `action=undelete`.
     Undelete,
+    /// `action=purge`.
+    Purge,
 }
 
 impl Form {
@@ -615,6 +696,7 @@ impl Form {
             "protect" => Some(Self::Protect),
             "delete" => Some(Self::Delete),
             "undelete" => Some(Self::Undelete),
+            "purge" => Some(Self::Purge),
             _ => None,
         }
     }
@@ -634,6 +716,7 @@ pub async fn serve(
         Form::Protect => serve_protect(site, headers, incoming, cx, title, params).await,
         Form::Delete => delete_page(site, cx, headers, incoming, &title, None, None).await,
         Form::Undelete => undelete_page(site, cx, headers, incoming, &title, None).await,
+        Form::Purge => purge_page(&cx, headers, &title, None),
     }
 }
 
@@ -651,6 +734,7 @@ pub async fn post(
         Form::Protect => post_protect(site, headers, incoming, cx, title, fields).await,
         Form::Delete => post_delete(site, cx, headers, incoming, &title, fields).await,
         Form::Undelete => post_undelete(site, cx, headers, incoming, &title, fields).await,
+        Form::Purge => post_purge(site, cx, headers, incoming, &title).await,
     }
 }
 

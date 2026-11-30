@@ -883,8 +883,8 @@ async fn a_bot_logs_in_reads_and_edits() {
             .contains("forcelinkupdate"),
         "a flag that does nothing yet says so: {purged}"
     );
-    let none = c.post("action=purge&format=json", "").await;
-    assert_eq!(none["error"]["code"], "missingparam", "{none}");
+    let unnamed = c.post("action=purge&format=json", "").await;
+    assert_eq!(unnamed["error"]["code"], "missingparam", "{unnamed}");
     {
         let (db, connection) = tokio_postgres::connect(&database, NoTls)
             .await

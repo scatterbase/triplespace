@@ -4,7 +4,7 @@
 //! - `titles` and `pageids` name the targets, each a `|`-separated list, at most
 //!   [`MAX_TARGETS`] together. A title in an entity namespace names its entity.
 //! - Each target the caller may read has its `Cache-Tag` queued for purging (`ops.purge`,
-//!   which the web tier or a CDN hook reads from `GET /purges`): `p:{page ID}` for a page,
+//!   which the web tier or a CDN hook reads from `GET /purges`): `page:{page ID}` for a page,
 //!   `entity:{ID}` for an entity.
 //! - The remote pages and revisions a purged entity is or names in its statements have their
 //!   cached titles dropped and read from their sites again (0110 A12), within the label
@@ -89,6 +89,39 @@ async fn entity_target(
     Ok(Some((ns, prefixed, remote_keys(id, current.as_ref()))))
 }
 
+/// Queues each tag's purge and reads again the titles of the remote pages named.
+async fn finish(
+    ctx: &Ctx,
+    tenant: &str,
+    mut tags: Vec<String>,
+    mut remote: Vec<EntityId>,
+) -> Result<(), ApiError> {
+    tags.sort();
+    tags.dedup();
+    for tag in &tags {
+        ctx.db()
+            .execute(
+                "INSERT INTO ops.purge (tenant, tag, reason) VALUES ($1, $2, 'purge')",
+                &[&tenant, tag],
+            )
+            .await
+            .map_err(ApiError::internal)?;
+    }
+    // The titles of the remote pages the purged entities show, read again (0110 A12).
+    remote.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    remote.dedup();
+    if !remote.is_empty() {
+        triplespace_api_ingest::labels::forget_titles(&remote);
+        let agent = format!(
+            "Triplespace/{} ({}; labels)",
+            env!("CARGO_PKG_VERSION"),
+            ctx.app.config().farm.base
+        );
+        triplespace_api_ingest::labels::titles(ctx.db(), tenant, &remote, &agent).await;
+    }
+    Ok(())
+}
+
 /// `action=purge`.
 pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     ctx.caller.require("read")?;
@@ -146,7 +179,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         };
         match pages::by_title(ctx.db(), &tenant, &hidden, t.namespace, &t.text).await? {
             Some(p) => {
-                tags.push(format!("p:{}", p.page_id));
+                tags.push(format!("page:{}", p.page_id));
                 out.push(
                     json!({"ns": p.ns, "title": site.prefixed(p.ns, &p.title), "purged": true}),
                 );
@@ -162,7 +195,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         };
         match pages::by_id(ctx.db(), &tenant, &hidden, n).await? {
             Some(p) => {
-                tags.push(format!("p:{}", p.page_id));
+                tags.push(format!("page:{}", p.page_id));
                 out.push(
                     json!({"ns": p.ns, "title": site.prefixed(p.ns, &p.title), "purged": true}),
                 );
@@ -170,29 +203,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             None => out.push(json!({"pageid": n, "missing": true})),
         }
     }
-    tags.sort();
-    tags.dedup();
-    for tag in &tags {
-        ctx.db()
-            .execute(
-                "INSERT INTO ops.purge (tenant, tag, reason) VALUES ($1, $2, 'purge')",
-                &[&tenant, tag],
-            )
-            .await
-            .map_err(ApiError::internal)?;
-    }
-    // The titles of the remote pages the purged entities show, read again (0110 A12).
-    remote.sort_by(|a, b| a.as_str().cmp(b.as_str()));
-    remote.dedup();
-    if !remote.is_empty() {
-        triplespace_api_ingest::labels::forget_titles(&remote);
-        let agent = format!(
-            "Triplespace/{} ({}; labels)",
-            env!("CARGO_PKG_VERSION"),
-            ctx.app.config().farm.base
-        );
-        triplespace_api_ingest::labels::titles(ctx.db(), &tenant, &remote, &agent).await;
-    }
+    finish(ctx, &tenant, tags, remote).await?;
     Ok(ApiResponse::ok(
         json!({"batchcomplete": true, "purge": out}),
     ))
