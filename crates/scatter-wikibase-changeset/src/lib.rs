@@ -45,5 +45,5 @@ pub use job::{Graph, JobHeader, Mode};
 pub use op::{Link, MatchKey, Operation, Resolution, Retention, SitelinkPatch, Upstream, Via};
 pub use rank::ProviderOrder;
 pub use refs::{ReferenceDiff, ReferenceKey, ReferenceUse, ReferenceUses};
-pub use validate::{Context, NoProperties, Problem, PropertyTypes, validate, validate_all};
+pub use validate::{Context, NoProperties, Problem, PropertyTypes, Typed, validate, validate_all};
 pub use wire::{Batch, WireError, WireOp};

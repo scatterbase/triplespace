@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-01
-- **Updated:** 2026-11-29 (A6)
+- **Updated:** 2026-11-30 (A7)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0014](0014-caches-and-search.md), [0031](0031-property-constraints.md)
 
@@ -134,3 +134,10 @@ Replaced text: Amendments to earlier ADRs of this ADR.
 - **Summary:** The role that restricts a `wikibase-notation` property's schemes is `key-scheme`, and its refusal is `ts-key-scheme`: the role, the write-path check and the editor's hiding of a single scheme now serve every keyed type that has schemes, each type supplying the grammar of a scheme (0110 A7). For a notation nothing else changes: a scheme is a registered scheme's name. The names `notation-scheme` and `ts-notation-scheme` are dropped; no code had been written against them. Chapter text: 04 §3.9; 06 §1.2.
 
 Replaced text: 04 §3.9; 06 §1.2.
+
+### A7. A notation property's only scheme is filled in
+
+- **Date:** 2026-11-30
+- **Source:** Direct: Claude, while building key-scheme enforcement, 2026-11-30; unconfirmed
+- **Change:** extends §4
+- **Summary:** The rules 0110 A13 sets for every keyed type hold for notation: under a property whose only scheme is `osm`, the Action API stores `notation:amenity=cafe` as `notation:osm:amenity=cafe`, which §4 gave to the editor alone; scheme statements are checked and stored in canonical form, and a deprecated one restricts nothing. Chapter text: 04 §3.9.

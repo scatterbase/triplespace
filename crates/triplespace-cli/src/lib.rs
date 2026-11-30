@@ -32,6 +32,7 @@ pub mod reconcile;
 pub mod registry;
 pub mod restore;
 pub mod rights;
+pub mod role;
 pub mod sealed;
 pub mod settings;
 pub mod setup;

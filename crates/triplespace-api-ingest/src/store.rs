@@ -209,13 +209,48 @@ impl PgIngest {
         Ok(made)
     }
 
-    /// A property's data type from the resolved view: the materialized JSON, or the
-    /// whole-state record its cursor names.
+    /// A property's data type from the resolved view.
     async fn property_datatype(
         cx: &PgCx,
         tenant: &str,
         property: &EntityId,
     ) -> Result<Option<DataType>, IngestError> {
+        Ok(Self::property_state(cx, tenant, property)
+            .await?
+            .and_then(|e| e.datatype))
+    }
+
+    /// The key schemes a property's statements give it (04 §3.9; 0110 A7): the values of
+    /// its statements with a property the tenant binds to `key-scheme`. None where the
+    /// tenant binds no property to the role.
+    async fn property_key_schemes(
+        cx: &PgCx,
+        tenant: &str,
+        property: &EntityId,
+    ) -> Result<Vec<String>, IngestError> {
+        let bound = triplespace_projections::roles::bound(
+            cx.conn(),
+            tenant,
+            triplespace_projections::roles::KEY_SCHEME,
+        )
+        .await
+        .map_err(db)?;
+        if bound.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(Self::property_state(cx, tenant, property)
+            .await?
+            .map(|e| triplespace_projections::roles::key_schemes_of(&e, &bound))
+            .unwrap_or_default())
+    }
+
+    /// A property's state from the resolved view: the materialized JSON, or the
+    /// whole-state record its cursor names.
+    async fn property_state(
+        cx: &PgCx,
+        tenant: &str,
+        property: &EntityId,
+    ) -> Result<Option<scatter_wikibase_model::entity::Entity>, IngestError> {
         let row = cx.query_opt(
                 "SELECT tenant, resolved FROM view.entity WHERE id = $1 AND (tenant = $2 OR tenant = '') AND type = 'property'
                  ORDER BY tenant DESC LIMIT 1",
@@ -228,10 +263,23 @@ impl PgIngest {
         };
         if let Some(bytes) = row.get::<_, Option<Vec<u8>>>(1) {
             let v: serde_json::Value = serde_json::from_slice(&bytes).map_err(store)?;
-            return Ok(v
+            // The data type is read on its own, so that a state this crate cannot read in
+            // full still has one.
+            let datatype = v
                 .get("datatype")
                 .and_then(|d| d.as_str())
-                .map(DataType::parse));
+                .map(DataType::parse);
+            let mut entity = scatter_wikibase_model::entity::Entity::from_value(v).map_or_else(
+                |_| {
+                    scatter_wikibase_model::entity::Entity::new(
+                        property.clone(),
+                        scatter_wikibase_model::entity::EntityType::Property,
+                    )
+                },
+                |p| p.entity,
+            );
+            entity.datatype = datatype;
+            return Ok(Some(entity));
         }
         let owner: String = row.get(0);
         let source = cx.query_opt(
@@ -261,7 +309,7 @@ impl PgIngest {
             return Ok(None);
         };
         let op: Operation = scatter_log::cbor::from_value(content).map_err(store)?;
-        Ok(op.entity().and_then(|e| e.datatype.clone()))
+        Ok(op.entity().cloned())
     }
 }
 
@@ -880,6 +928,15 @@ impl IngestStore for PgIngest {
         property: &EntityId,
     ) -> Result<Option<DataType>, IngestError> {
         Self::property_datatype(cx, tenant, property).await
+    }
+
+    async fn key_schemes(
+        &self,
+        cx: &mut PgCx,
+        tenant: &str,
+        property: &EntityId,
+    ) -> Result<Vec<String>, IngestError> {
+        Self::property_key_schemes(cx, tenant, property).await
     }
 
     async fn only_adoptions(&self, cx: &mut PgCx, partition: u64) -> Result<bool, IngestError> {

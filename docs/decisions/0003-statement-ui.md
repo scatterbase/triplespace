@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-11-29 (A20)
+- **Updated:** 2026-11-30 (A21)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [0001](0001-revision-metadata-rdf.md), [0002](0002-source-graphs-and-mass-ingest.md), [MediaWiki API contract](../api/mediawiki-compat.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -251,3 +251,10 @@ Replaced text: 19 §4.4, §4.8.
 - **Summary:** `key-scheme` names the `string` property whose values restrict which keys a property of a keyed data type accepts: a `wikibase-notation` property's schemes, as `notation-scheme` did, and a `wikibase-remote` property's host, site and kind (0110 A7; 0048 A6). Chapter text: 06 §1.2.
 
 Replaced text: 06 §1.2.
+
+### A21. A tenant's role record, written from the command line
+
+- **Date:** 2026-11-30
+- **Source:** Direct: Claude, while building key-scheme enforcement, 2026-11-30; unconfirmed
+- **Change:** extends §7
+- **Summary:** A tenant's binding is the `config` record `{"kind": "role", "name", "properties"}`, keyed `role:{name}`, written with `ts-config` by `triplespace role set`, `unset` and `show`, and validated: the role's name (`ts-role-invalid`), each property being the tenant's, and a `key-scheme` property being a `string` one (`ts-role-property`). §7 said that a role is bound and never how; this is the smallest writer that lets the `key-scheme` check read a binding. The instance-scope record, the refusal of a tenant write that rebinds an instance role, and a page in the site are not built. Chapter text: 06 §1.3.

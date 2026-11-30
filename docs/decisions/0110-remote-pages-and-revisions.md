@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-15
-- **Updated:** 2026-11-30 (A12)
+- **Updated:** 2026-11-30 (A13)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0017](0017-entity-id-grammar.md), [0029](0029-resolver-namespaces.md), [0038](0038-page-metadata-and-categories.md), [0054](0054-forking-a-mirrored-page.md)
 
@@ -215,3 +215,10 @@ Replaced text: 04 §3.11.
 - **Source:** Direct: James, design discussion of 2026-11-30
 - **Change:** extends §1
 - **Summary:** `action=purge` on an entity drops the cached titles of the remote pages and revisions it is, or names in its statements, and asks their sites again, at most as many as the label cache asks for in one call. James proposed purge as the way to refresh a title that a rename has left stale, over the entry's lifetime alone (A11), and chose both targets: the remote entity's own page, and a page that cites it, which is the one a reader is looking at. Chapter text: 04 §3.11; 11 §4.6.
+
+### A13. A property's only scheme is filled in, and scheme statements are checked
+
+- **Date:** 2026-11-30
+- **Source:** Direct: Claude, while building key-scheme enforcement, 2026-11-30; unconfirmed
+- **Change:** extends A7
+- **Summary:** Where a property has exactly one key scheme, the Action API reads a value that is not a whole key as the rest of one, so `remote:148809` is stored as `remote:wikimedia:enwiki-p148809`; a whole key is never reinterpreted. Proposed to James on 2026-11-30 with four other calls and built on his "Let's build SCA-620", which named none of them singly: the check runs in the Action API and in change-set validation, which fills nothing in; a scheme statement is checked and stored in canonical form, refused with `ts-key-scheme-invalid`; a deprecated scheme statement restricts nothing; and a property page's notice that no scheme is set is left for later. Chapter text: 04 §3.9.

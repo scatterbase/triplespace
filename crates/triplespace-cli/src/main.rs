@@ -14,7 +14,8 @@ use clap::{Parser, Subcommand};
 use triplespace_cli::{
     accounts, adopt, backup_key, challenge, compact, dump, env_file, fetch, follow, forwarder,
     import_pages, instance, job, log_bundle, logins, oauth_client, provider, provision, reconcile,
-    registry, restore, rights, settings, setup, source, sparql_sync, status, sync, tenant, worker,
+    registry, restore, rights, role, settings, setup, source, sparql_sync, status, sync, tenant,
+    worker,
 };
 
 /// Triplespace: a Wikibase as an append-only log.
@@ -84,6 +85,11 @@ enum Command {
     Reconcile {
         #[command(subcommand)]
         command: reconcile::ReconcileCommand,
+    },
+    /// A tenant's role bindings: which of its properties play a role (06 §1.3).
+    Role {
+        #[command(subcommand)]
+        command: role::RoleCommand,
     },
     /// What the registry this binary embeds means for the tenants' sources (0078 §3, §9).
     Registry {
@@ -229,6 +235,7 @@ async fn run() -> Result<()> {
         Command::UpstreamLogin { command } => follow::run_login(command).await,
         Command::Source { command } => source::run(command).await,
         Command::Reconcile { command } => reconcile::run(command).await,
+        Command::Role { command } => role::run(command).await,
         Command::Worker { command } => worker::run(command).await,
         Command::Registry { command } => registry::run(command).await,
         Command::Password {

@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use scatter_projection::Pipeline;
 use scatter_providers::Registry;
 use scatter_wikibase_changeset::{
-    Batch, Context, Graph, Mode, Operation, ProviderOrder, Resolution, validate,
+    Batch, Context, Graph, Mode, Operation, ProviderOrder, Resolution, Typed, validate,
 };
 use scatter_wikibase_model::id::EntityId;
 use scatter_wikibase_model::value::DataType;
@@ -130,15 +130,23 @@ async fn type_map<S: IngestStore>(
     cx: &mut S::Cx,
     tenant: &str,
     ops: &[Operation],
-) -> Result<BTreeMap<EntityId, DataType>, IngestError> {
+) -> Result<Typed, IngestError> {
     let mut properties = BTreeSet::new();
     for op in ops {
         properties_of(op, &mut properties);
     }
-    let mut map = BTreeMap::new();
+    let mut map = Typed::default();
     for p in properties {
         if let Some(dt) = store.datatype(cx, tenant, &p).await? {
-            map.insert(p, dt);
+            // A keyed data type with schemes: the property may restrict its keys
+            // (04 §3.9; 0110 A7).
+            if matches!(dt, DataType::WikibaseNotation | DataType::WikibaseRemote) {
+                let schemes = store.key_schemes(cx, tenant, &p).await?;
+                if !schemes.is_empty() {
+                    map.key_schemes.insert(p.clone(), schemes);
+                }
+            }
+            map.datatypes.insert(p, dt);
         }
     }
     Ok(map)

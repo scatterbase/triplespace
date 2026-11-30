@@ -9,6 +9,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | Entry | Date | Title |
 |---|---|---|
 | [0002 A48](0002-source-graphs-and-mass-ingest.md#a48-an-edit-that-only-repeats-a-statement-writes-nothing) | 2026-11-09 | An edit that only repeats a statement writes nothing |
+| [0003 A21](0003-statement-ui.md#a21-a-tenants-role-record-written-from-the-command-line) | 2026-11-30 | A tenant's role record, written from the command line |
 | [0004 A24](0004-identity-clusters-and-equivalence.md#a24-tier-1-clusters-and-which-links-a-conflict-holds) | 2026-11-23 | Tier-1 clusters, and which links a conflict holds |
 | [0004 A25](0004-identity-clusters-and-equivalence.md#a25-a-clusters-members-read-as-its-fused-body) | 2026-11-23 | A cluster's members read as its fused body |
 | [0004 A26](0004-identity-clusters-and-equivalence.md#a26-the-first-rewriting-of-responses) | 2026-11-23 | The first rewriting of responses |
@@ -85,6 +86,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0039 A16](0039-files-and-media.md#a16-a-fifth-kind-of-key-what-a-job-wrote) | 2026-11-13 | A fifth kind of key: what a job wrote |
 | [0039 A17](0039-files-and-media.md#a17-the-blob-store-over-a-backend-trait-of-its-own) | 2026-11-17 | The blob store over a backend trait of its own |
 | [0042 A22](0042-template-expansion-and-parsoid.md#a22-which-template-drew-a-block) | 2026-11-04 | Which template drew a block |
+| [0048 A7](0048-notation.md#a7-a-notation-propertys-only-scheme-is-filled-in) | 2026-11-30 | A notation property's only scheme is filled in |
 | [0051 A8](0051-page-redirects.md#a8-actionmove-the-calls-made-building-it) | 2026-10-30 | `action=move`: the calls made building it |
 | [0056 A27](0056-security-model.md#a27-entities-the-live-attack-and-tiers-78-the-calls-made-building-them) | 2026-10-30 | Entities, the live attack and tiers 7–8: the calls made building them |
 | [0057 A10](0057-web-tier.md#a10-stopping-on-sigterm-and-the-build-id-a-component-sends) | 2026-11-15 | Stopping on `SIGTERM`, and the build ID a component sends |
@@ -139,6 +141,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0106 A7](0106-create-entities-grid-and-drafts.md#a7-a-quantitys-unit-in-the-text-found-while-building) | 2026-11-10 | A quantity's unit in the text, found while building |
 | [0106 A8](0106-create-entities-grid-and-drafts.md#a8-a-literal-backslash-in-a-cell-of-several-values) | 2026-11-10 | A literal backslash in a cell of several values |
 | [0106 A11](0106-create-entities-grid-and-drafts.md#a11-keeping-a-table-runs-past-500-rows-locked-columns-and-reference-chips-found-while-building) | 2026-11-16 | Keeping a table, runs past 500 rows, locked columns and reference chips, found while building |
+| [0110 A13](0110-remote-pages-and-revisions.md#a13-a-propertys-only-scheme-is-filled-in-and-scheme-statements-are-checked) | 2026-11-30 | A property's only scheme is filled in, and scheme statements are checked |
 | [0111 A1](0111-creating-a-tenant-by-request.md#a1-calls-made-building-the-provisioner) | 2026-11-16 | Calls made building the provisioner |
 | [0111 A2](0111-creating-a-tenant-by-request.md#a2-calls-made-building-the-requests-api-page-and-invitation) | 2026-11-16 | Calls made building the requests' API, page and invitation |
 | [0111 A3](0111-creating-a-tenant-by-request.md#a3-calls-made-building-freezing-deleting-and-the-primary-roles-acceptance) | 2026-11-16 | Calls made building freezing, deleting and the primary role's acceptance |

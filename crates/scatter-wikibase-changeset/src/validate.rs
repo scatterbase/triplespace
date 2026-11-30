@@ -25,6 +25,33 @@ use scatter_wikibase_ids::TriplespaceId as _;
 pub trait PropertyTypes {
     /// The data type of a property, if known.
     fn datatype(&self, property: &EntityId) -> Option<&DataType>;
+
+    /// The key schemes a property of a keyed data type restricts its values to (04 §3.9;
+    /// 0110 A7), as its `key-scheme` statements write them. Empty for a property that
+    /// takes any key of its type, which is what a map that knows no schemes answers.
+    fn key_schemes(&self, _property: &EntityId) -> &[String] {
+        &[]
+    }
+}
+
+/// A type map with the key schemes of its properties: what a store that keeps role
+/// bindings gives a batch (0110 A7).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Typed {
+    /// Each property's data type.
+    pub datatypes: BTreeMap<EntityId, DataType>,
+    /// The key schemes of the properties that have any.
+    pub key_schemes: BTreeMap<EntityId, Vec<String>>,
+}
+
+impl PropertyTypes for Typed {
+    fn datatype(&self, property: &EntityId) -> Option<&DataType> {
+        self.datatypes.get(property)
+    }
+
+    fn key_schemes(&self, property: &EntityId) -> &[String] {
+        self.key_schemes.get(property).map_or(&[], Vec::as_slice)
+    }
 }
 
 impl PropertyTypes for BTreeMap<EntityId, DataType> {
@@ -224,6 +251,16 @@ pub enum Problem {
         /// Why: the registry's reason, or the canonical form the ID should have had.
         reason: String,
     },
+    /// A value of a keyed data type in none of the key schemes its property takes
+    /// (04 §3.9; 0110 A7): `ts-key-scheme`.
+    KeyScheme {
+        /// The property.
+        property: EntityId,
+        /// The value's ID.
+        id: EntityId,
+        /// The schemes the property takes.
+        schemes: Vec<String>,
+    },
     /// A property the map does not know, under `strict_properties`.
     UnknownProperty(EntityId),
 }
@@ -272,6 +309,11 @@ impl fmt::Display for Problem {
             Self::KeyedValue { property, id, reason } => {
                 write!(f, "`{id}` is not a value `{property}` takes: {reason}")
             }
+            Self::KeyScheme { property, id, schemes } => write!(
+                f,
+                "`{id}` is in none of the key schemes `{property}` takes ({}) (ts-key-scheme)",
+                schemes.join(", ")
+            ),
             Self::UnknownProperty(p) => write!(f, "unknown property `{p}`"),
         }
     }
@@ -889,6 +931,21 @@ fn snak(s: &Snak, group: Option<&EntityId>, cx: &Context<'_>, out: &mut Vec<Prob
                 property: s.property.clone(),
                 id: ev.id.clone(),
                 reason,
+            });
+            return;
+        }
+        // A property may restrict its keys to schemes of its type (04 §3.9; 0110 A7).
+        let schemes = cx.types.key_schemes(&s.property);
+        let key = ev
+            .id
+            .as_str()
+            .strip_prefix(keyed_type.id_prefix.as_str())
+            .unwrap_or_default();
+        if !schemes.is_empty() && !schemes.iter().any(|sc| keyed_type.in_scheme(key, sc)) {
+            out.push(Problem::KeyScheme {
+                property: s.property.clone(),
+                id: ev.id.clone(),
+                schemes: schemes.to_vec(),
             });
         }
     }
