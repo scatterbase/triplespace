@@ -536,11 +536,13 @@ The job's actor is the instance ([0040](../decisions/0040-instance-prerogatives.
 
 ### 5.6 Labels of entities not mirrored
 
-*Sources: [0070](../decisions/0070-shallow-entity-mirroring.md) §4, A13; [0082](../decisions/0082-source-form-and-the-shared-view.md) §6.*
+*Sources: [0070](../decisions/0070-shallow-entity-mirroring.md) §4, A13, A14; [0082](../decisions/0082-source-form-and-the-shared-view.md) §6; [0110](../decisions/0110-remote-pages-and-revisions.md) A11.*
 
 **Labels for display come from a cache, not the mirror.** Rendering a mirrored entity needs the labels of the entities its statements point at. The label cache is an L1/L2 entry per entity and language ([0014](../decisions/0014-caches-and-search.md) §2; [03](03-storage-caches-and-search.md)), filled by `wbgetentities&props=labels|descriptions` in batches, with a lifetime of `entities.label_ttl` (default 7 days). A label from the cache is never a term in `view.term`, never in search, and never in RDF. An entity that is mirrored reads its terms in the instance's term languages from `view.term` (§5.8); its labels in every other language are read from the record body at `entity_source.offset` through the same L1 label cache, so one cache serves unmirrored entities and the languages `view.term` does not hold.
 
 **Until a shared L1 is built, the label cache is the serving process's own** ([0070](../decisions/0070-shallow-entity-mirroring.md) A13): an entry per entity as stored, language chain and, for a source's entity, tenant, kept for `entities.label_ttl`, an entity upstream reports missing kept as having no labels. `GET /labels` ([18](18-api.md) §3.2) takes from it what `view.term` and the records do not answer. A call asks upstream for at most 100 entities, each request within 3 seconds and without `maxlag`, since a reader waits for it; what is not answered is shown as its bare ID and asked again next time.
+
+**The cache also keeps the titles of remote pages** ([0110](../decisions/0110-remote-pages-and-revisions.md) A11; [0070](../decisions/0070-shallow-entity-mirroring.md) A14). A remote key ([04](04-entities-and-identifiers.md) §3.11) with no label in the chain is shown by its page's title, which the cache reads from the page's site with `action=query`, by page number or by revision number, under the same limits: at most 100 keys asked for in a call, each request within 3 seconds and without `maxlag`. An entry has no language chain, since a title is in its site's language; a page the site does not have is kept as having no title, and an answer that is not the API's (a block, an error) is not kept at all.
 
 ### 5.7 Keeping mirrored entities current
 

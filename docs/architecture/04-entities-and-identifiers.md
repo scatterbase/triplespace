@@ -395,7 +395,7 @@ Normalizers come from `scatter-normalize`, and the keyed types' from `scatter-ke
 
 ### 3.11 Remote pages and revisions
 
-*Sources: [0110](../decisions/0110-remote-pages-and-revisions.md) §1; [0110](../decisions/0110-remote-pages-and-revisions.md) §3; [0110](../decisions/0110-remote-pages-and-revisions.md) §4; [0110](../decisions/0110-remote-pages-and-revisions.md) §8; [0110](../decisions/0110-remote-pages-and-revisions.md) A1; [0110](../decisions/0110-remote-pages-and-revisions.md) A4; [0110](../decisions/0110-remote-pages-and-revisions.md) A6; [0110](../decisions/0110-remote-pages-and-revisions.md) A10.*
+*Sources: [0110](../decisions/0110-remote-pages-and-revisions.md) §1; [0110](../decisions/0110-remote-pages-and-revisions.md) §3; [0110](../decisions/0110-remote-pages-and-revisions.md) §4; [0110](../decisions/0110-remote-pages-and-revisions.md) §8; [0110](../decisions/0110-remote-pages-and-revisions.md) A1; [0110](../decisions/0110-remote-pages-and-revisions.md) A4; [0110](../decisions/0110-remote-pages-and-revisions.md) A6; [0110](../decisions/0110-remote-pages-and-revisions.md) A10; [0110](../decisions/0110-remote-pages-and-revisions.md) A11.*
 
 A **host** runs many sites, gives each a short name, and numbers each site's pages and revisions: Wikimedia names its wikis by database name (`enwiki`) and MediaWiki numbers their pages and revisions. A **remote key** names one page or one revision by the host, the site and the number. `remote:wikimedia:enwiki-p12` is English Wikipedia's page 12, the article *Anarchism*, whatever its title becomes; `remote:wikimedia:enwiki-r1234567` is one revision on English Wikipedia. The pattern is not particular to wikis: any host that names its sites and numbers their pages and revisions can be registered (§3.12).
 
@@ -417,14 +417,18 @@ A **host** runs many sites, gives each a short name, and numbers each site's pag
 
 **The key is checked by its form alone.** It is valid whether or not the site, the page or the revision exists, as a Domain is valid whether or not anyone has registered it (§3.3). No list of sites is read to decide it, so the key is the same on every instance and does not change when a host opens, closes or renames a site.
 
-**A label is built from what the tenant knows** ([0110](../decisions/0110-remote-pages-and-revisions.md) A1, A6). Where no label is stored in the reader's language, the UI shows the site, a colon, and what it knows of the page, in this order:
+**A label is built from what the tenant knows** ([0110](../decisions/0110-remote-pages-and-revisions.md) A1, A6, A11). Where no label is stored in the reader's language, the UI shows the site, a colon, and what it knows of the page, in this order:
 
-1. on a tenant whose page repository indexes the site's titles ([13](13-mirrored-pages.md) §2.3), the page's current title: "en.wikipedia.org: Judith Butler";
+1. the page's title, where it is known: "en.wikipedia.org: Judith Butler", and for a revision key its page's title and its own number, "en.wikipedia.org: Judith Butler (revision 1234567)";
 2. otherwise "page" or "revision" and the number: "en.wikipedia.org: page 148809", or "en.wikipedia.org: revision 1234567" for a revision key.
 
 The site is named by the domain its host's site list gives it, and by its name ("enwiki: page 12") where the list gives none.
 
-The phrases are interface messages, in the reader's language. Wikibase JSON and RDF carry stored labels only, so an entity with none has no label there, and a client shows its ID, the key. The title comes from the title index whatever the repository's mode, so an option to index a site's titles without serving its pages would supply it too; there is none yet.
+The phrases are interface messages, in the reader's language. Wikibase JSON and RDF carry stored labels only, so an entity with none has no label there, and a client shows its ID, the key.
+
+**The title is read from the page's own site** ([0110](../decisions/0110-remote-pages-and-revisions.md) A11). The instance asks the site's Action API, at the address its host's `api_url` gives (§3.12), for the page by its number, or for the page a revision belongs to, and keeps the answer in the label cache with the labels of entities it does not mirror ([05](05-providers-and-ingest.md) §5.6): for `entities.label_ttl`, seven days by default, a page the site does not have kept as having no title. A renamed page therefore shows its old title until the entry expires. Only the numbers are sent, under the instance's own User-Agent, never anything of the reader. A host with no `api_url`, a site its list does not name, and a site that does not answer in time leave the label at the number.
+
+**The title is the entity's label, with its origin** ([0110](../decisions/0110-remote-pages-and-revisions.md) A11). `GET /labels` returns it as a label whose `origin` is `fetched` ([18](18-api.md) §3.2), in the site's own language whatever the reader's chain, since a title is a name and not a translation. The site's name goes before a fetched title; a stored label is shown as its editor wrote it. On a tenant whose page repository indexes the site's titles ([13](13-mirrored-pages.md) §2.3) the title index is to answer first, without a request to the site.
 
 **A page key names the page, a revision key names the revision.** A host whose numbers this type records keeps a page's number when the page is renamed and never gives a revision's number to another revision; MediaWiki does both, so `remote:wikimedia:enwiki-p12` follows the article through moves. Neither key says anything of the other: which page a revision belongs to is data, because a history merge can move revisions between pages. It is said with the role **`revision-of`** ([0110](../decisions/0110-remote-pages-and-revisions.md) A4; [06](06-statements-and-properties.md) §1.2), whose property an ingest asserts on a revision key with the page key as value. On a tenant that serves the site, where each served revision knows its page, the statement is to be projected as well, once synced pages' projected statements exist ([13](13-mirrored-pages.md) §1.7).
 
@@ -438,7 +442,7 @@ The rest of what §3 says of a Domain applies unchanged: a remote key exists bec
 
 ### 3.12 Hosts
 
-*Sources: [0110](../decisions/0110-remote-pages-and-revisions.md) §2; [0110](../decisions/0110-remote-pages-and-revisions.md) §4; [0110](../decisions/0110-remote-pages-and-revisions.md) A2; [0110](../decisions/0110-remote-pages-and-revisions.md) A3.; [0115](../decisions/0115-publishing-the-shared-crates.md) §11*
+*Sources: [0110](../decisions/0110-remote-pages-and-revisions.md) §2; [0110](../decisions/0110-remote-pages-and-revisions.md) §4; [0110](../decisions/0110-remote-pages-and-revisions.md) A2; [0110](../decisions/0110-remote-pages-and-revisions.md) A3; [0110](../decisions/0110-remote-pages-and-revisions.md) A11; [0115](../decisions/0115-publishing-the-shared-crates.md) §11.*
 
 **Hosts are registry data,** in `docs/registry/hosts.toml`, embedded by `scatter-keyed` with the type ([0115](../decisions/0115-publishing-the-shared-crates.md) §11). Each entry has:
 
@@ -449,6 +453,7 @@ The rest of what §3 says of a Domain applies unchanged: a remote key exists bec
 | `site_grammar` | The name of a grammar implemented in `scatter-keyed` that decides which site names are valid and how they are normalized. None may admit `-`. One exists: `dbname`, 1 to 64 characters of ASCII letters, digits and underscores, starting with a letter, lowercased (`enwiki`, `zh_min_nanwiki`) |
 | `sites` | Optional. Where a site's base URL comes from: `site-aliases`, the default site aliases by site ID ([06](06-statements-and-properties.md) §4.3). Without it the host's keys have no links |
 | `page_url`, `revision_url` | Templates over `{base}`, the site's base URL, and `{n}`, the number |
+| `api_url` | Optional. Template over `{base}` for the site's MediaWiki Action API (0110 A11): where a page's title is read for its label (§3.11). Without it the host's keys are shown by number |
 | `alias` | Optional. A title alias for the host's keys ([0110](../decisions/0110-remote-pages-and-revisions.md) A2): with `alias = "Wikimedia"`, `Wikimedia:enwiki-p12` is `Remote:wikimedia:enwiki-p12` |
 | `defined_in` | The ADR that registered the host |
 | `retired` | Optional. A retired host stays in the file so its name is never given to another |

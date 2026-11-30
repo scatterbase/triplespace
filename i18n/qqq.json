@@ -161,6 +161,8 @@
 	"ts-kind-remote": "Chip on a Remote page's identity line: the namespace (ADR 0110).",
 	"ts-remote-page": "The name shown for a page on another site that has no label of its own (ADR 0110 A6), as a heading and as a link's text.\n\nParameters:\n* $1 - the site, by its domain (en.wikipedia.org) or, where that is unknown, its name (enwiki)\n* $2 - the page's number on that site, in plain digits",
 	"ts-remote-revision": "The name shown for a revision on another site that has no label of its own (ADR 0110 A6).\n\nParameters:\n* $1 - the site, by its domain (en.wikipedia.org) or, where that is unknown, its name (enwiki)\n* $2 - the revision's number on that site, in plain digits",
+	"ts-remote-title": "The name shown for a page on another site that has no label of its own, where the page's title is known (ADR 0110 A11), as a heading and as a link's text.\n\nParameters:\n* $1 - the site, by its domain (en.wikipedia.org) or, where that is unknown, its name (enwiki)\n* $2 - the page's title on that site, in the site's own language",
+	"ts-remote-title-revision": "The name shown for a revision on another site that has no label of its own, where its page's title is known (ADR 0110 A11).\n\nParameters:\n* $1 - the site, by its domain or its name\n* $2 - the title of the page the revision belongs to, in the site's own language\n* $3 - the revision's number on that site, in plain digits",
 	"ts-kind-entity": "Chip on the identity line of a keyed entity of an unknown type.",
 	"ts-kind-source-item": "Identity line of an entity source's item (ADR 0078 \u00a72).\n\nParameters:\n* $1 - the source's name, such as opencredit",
 	"ts-kind-source-property": "Identity line of an entity source's property (ADR 0078 \u00a72).\n\nParameters:\n* $1 - the source's name",

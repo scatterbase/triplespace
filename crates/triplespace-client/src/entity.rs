@@ -72,6 +72,23 @@ pub struct Label {
     pub language: String,
     /// The text.
     pub value: String,
+    /// Where it comes from (0012 A97): `stored`, `derived` or `fetched`. An answer
+    /// without it is of a stored label.
+    #[serde(default = "stored")]
+    pub origin: String,
+}
+
+fn stored() -> String {
+    "stored".into()
+}
+
+impl Label {
+    /// Whether the label was read from the entity's home site and cached, not written
+    /// on this wiki: a provider's label, a remote page's title (0110 A11).
+    #[must_use]
+    pub fn is_fetched(&self) -> bool {
+        self.origin == "fetched"
+    }
 }
 
 /// Splits IDs into the calls `GET /labels` takes: at most [`LABELS_PER_CALL`] IDs and

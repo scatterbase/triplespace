@@ -18,6 +18,9 @@
 #               Without it the host's keys have no links.
 # page_url      Template for a page's link: {base} and {n}.
 # revision_url  Template for a revision's link: {base} and {n}.
+# api_url       Optional. Template for the site's MediaWiki Action API: {base}. A page's title is
+#               read from it for display where no label is stored (0110 A11). Without it the
+#               host's keys are shown by number.
 # alias         Optional. A title alias for the host's keys: Wikimedia:enwiki-p12 is
 #               Remote:wikimedia:enwiki-p12. Takes no namespace number (0110 A2).
 #
@@ -35,8 +38,9 @@ site_grammar = "dbname"
 sites = "site-aliases"
 page_url = "{base}/?curid={n}"
 revision_url = "{base}/?oldid={n}"
+api_url = "{base}/w/api.php"
 alias = "Wikimedia"
-defined_in = "0110 §2, A2"
+defined_in = "0110 §2, A2, A11"
 
 # --- Candidates (0110 §2; deferred, Q7) -------------------------------------------------------------------
 #

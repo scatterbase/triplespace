@@ -4,8 +4,8 @@
 //! A stored label always wins. Without one the reader sees the site and the number,
 //! "en.wikipedia.org: page 148809" (0110 A1, A6), naming the site by the domain its host's
 //! site list gives it and by its name where the list gives none. The link is the host's URL
-//! template over the site's base URL (0110 §4). The title form of the label, "the site: the
-//! title", waits for a source of titles.
+//! template over the site's base URL (0110 §4). Where the labels route has the page's title,
+//! fetched from its site (0110 A11), the label is "en.wikipedia.org: Judith Butler".
 
 use scatter_keyed::remote::{HostRegistry, Kind, RemoteKey, SiteList};
 use scatter_wikibase_model::SiteRegistry;
@@ -40,6 +40,21 @@ pub fn built_label(m: &Messages, id: &str) -> Option<String> {
         Kind::Revision => "ts-remote-revision",
     };
     Some(m.with(message, &[site, &key.number.to_string()]))
+}
+
+/// The label of a remote entity whose page's title is known (0110 A11): the site, then
+/// the title, and for a revision its number too.
+#[must_use]
+pub fn titled_label(m: &Messages, id: &str, title: &str) -> Option<String> {
+    let key = key_of(id)?;
+    let site = domain_of(&key).unwrap_or(&key.site);
+    Some(match key.kind {
+        Kind::Page => m.with("ts-remote-title", &[site, title]),
+        Kind::Revision => m.with(
+            "ts-remote-title-revision",
+            &[site, title, &key.number.to_string()],
+        ),
+    })
 }
 
 /// The page or revision on its own site (0110 §4), where the host's site list
@@ -90,6 +105,21 @@ mod tests {
             url("remote:wikimedia:enwiki-r345").as_deref(),
             Some("https://en.wikipedia.org/?oldid=345")
         );
+    }
+
+    /// 0110 A11: with its page's title, the site goes before it, and a revision keeps its
+    /// number.
+    #[test]
+    fn a_title_follows_the_site() {
+        assert_eq!(
+            titled_label(&m(), "remote:wikimedia:enwiki-p148809", "Judith Butler").as_deref(),
+            Some("en.wikipedia.org: Judith Butler")
+        );
+        assert_eq!(
+            titled_label(&m(), "remote:wikimedia:enwiki-r1234567", "Judith Butler").as_deref(),
+            Some("en.wikipedia.org: Judith Butler (revision 1234567)")
+        );
+        assert_eq!(titled_label(&m(), "Q5", "Human"), None);
     }
 
     #[test]

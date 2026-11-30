@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-11-21 (A96)
+- **Updated:** 2026-11-30 (A97)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -841,3 +841,10 @@ Replaced text: 18 §3.2.
 - **Source:** Direct: Claude, while building search on Postgres (SCA-274), 2026-11-21; unconfirmed
 - **Change:** extends §5
 - **Summary:** `GET /suggest` takes `q`, an optional `language` chain separated by `|` to which no fallback is added, and `limit` per group, and answers the text's Go to, where it names a page, and its hits grouped by kind: items, properties, domains, pages. It is filtered for its caller, so public only without credentials. The decision is 0014 A30; the chapter text is 03 §11.6 and the catalogue row in 18 §3.2, and the OpenAPI document holds the schema.
+
+### A97. Each label of the bulk labels route says its origin
+
+- **Date:** 2026-11-30
+- **Source:** Direct: James, design discussion of 2026-11-30
+- **Change:** extends §5
+- **Summary:** Each label `GET /labels` returns carries `origin`: `stored` for a term written in a revision, `derived` for one computed from the entity's key, `fetched` for one read from the entity's home site and cached, which a provider's label already was and a remote page's title now is (0110 A11). James chose provenance on the label over a separate map for titles, as revision metadata is the provenance of a label an editor wrote. A fetched title is in its site's language, which need not be in the chain. `property` is kept for a label taken from a statement (0110 Q15). A description is always stored. Chapter text: 18 §3.2.
