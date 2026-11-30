@@ -479,7 +479,12 @@ fn plainly_edited(datatype: &str) -> bool {
             | ValueType::MonolingualText
             | ValueType::GlobeCoordinate,
         ) => true,
-        Some(ValueType::EntityId) => matches!(dt.entity_type(), Some("item" | "property")),
+        // An item or property by its ID; a keyed entity by its ID or its key alone, which
+        // the API completes (04 §3.9).
+        Some(ValueType::EntityId) => matches!(
+            dt.entity_type(),
+            Some("item" | "property" | "domain" | "keyword" | "notation" | "remote")
+        ),
         _ => false,
     }
 }
@@ -647,6 +652,22 @@ fn sheet_data(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 19 §3.1; 04 §3.9: a keyed entity's cell is edited as text, like an item's by its ID.
+    #[test]
+    fn keyed_values_are_edited_in_the_grid() {
+        for datatype in [
+            "wikibase-item",
+            "wikibase-domain",
+            "wikibase-keyword",
+            "wikibase-notation",
+            "wikibase-remote",
+            "string",
+        ] {
+            assert!(plainly_edited(datatype), "{datatype}");
+        }
+        assert!(!plainly_edited("wikibase-lexeme"));
+    }
     use serde_json::json;
 
     // 0045 §5: best values, the fold, deprecated values counted, terms with their

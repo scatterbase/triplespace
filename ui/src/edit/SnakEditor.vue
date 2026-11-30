@@ -17,7 +17,7 @@
 			/>
 			<template v-if="row.form.snaktype === 'value'">
 				<CdxTextInput
-					v-if="kind === 'text'"
+					v-if="kind === 'text' || kind === 'keyed'"
 					v-model="row.form.text"
 					:aria-label="legend"
 					:disabled="disabled"
