@@ -1656,9 +1656,10 @@ async fn acl_routes_set_read_and_retire() {
     assert_eq!(r.body["code"], "ts-deleted");
 }
 
-/// A page's `Cache-Tag` is one name (03 §9.6, §10.1): the tag an anonymous response about
-/// a page carries is the tag a read ACL on that page queues in `ops.purge`, as
-/// `GET /purges` lists it, so a proxy purging from the queue evicts the response.
+/// A page's `Cache-Tag` is one name (03 §9.6, §10.1; 11 §4.6): the tag an anonymous
+/// response about a page carries is the tag that `action=purge` of the page, by title or by
+/// ID, and a read ACL on it queue in `ops.purge`, as `GET /purges` lists it, so a proxy
+/// purging from the queue evicts the response.
 #[tokio::test]
 async fn a_page_response_and_its_purge_share_a_tag() {
     if admin_config().is_none() {
@@ -1694,6 +1695,25 @@ async fn a_page_response_and_its_purge_share_a_tag() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let carried = r.headers["cache-tag"].to_str().unwrap().to_string();
     assert_eq!(carried, expected);
+
+    // The queue: `action=purge` of the page, by its title and by its ID.
+    for target in [
+        "titles=Project:Tagged".to_string(),
+        format!("pageids={page}"),
+    ] {
+        let r = alice.api_post(&format!("action=purge&{target}")).await;
+        assert_eq!(r["purge"][0]["purged"], true, "{r}");
+    }
+    let q = alice.rest("GET", "/purges", None).await;
+    assert_eq!(q.status, StatusCode::OK, "{}", q.body);
+    let purged: Vec<&str> = q.body["purges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["reason"] == "purge")
+        .filter_map(|p| p["tag"].as_str())
+        .collect();
+    assert_eq!(purged, [carried.as_str(); 2], "{}", q.body);
 
     // The queue: a read ACL on the page.
     let r = alice
