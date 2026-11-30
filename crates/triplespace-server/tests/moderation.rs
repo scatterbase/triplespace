@@ -89,6 +89,7 @@ struct Client {
 
 struct Reply {
     status: StatusCode,
+    headers: header::HeaderMap,
     body: Value,
 }
 
@@ -133,7 +134,11 @@ impl Client {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         let body = serde_json::from_slice(&bytes)
             .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()));
-        Reply { status, body }
+        Reply {
+            status,
+            headers,
+            body,
+        }
     }
 
     async fn api(&mut self, query: &str) -> Value {
@@ -1649,6 +1654,86 @@ async fn acl_routes_set_read_and_retire() {
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
     assert_eq!(r.body["code"], "ts-deleted");
+}
+
+/// A page's `Cache-Tag` is one name (03 §9.6, §10.1; 11 §4.6): the tag an anonymous
+/// response about a page carries is the tag that `action=purge` of the page, by title or by
+/// ID, and a read ACL on it queue in `ops.purge`, as `GET /purges` lists it, so a proxy
+/// purging from the queue evicts the response.
+#[tokio::test]
+async fn a_page_response_and_its_purge_share_a_tag() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("pagetag").await;
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    grant(&app, "Alice", "board").await;
+    let t = enc(&alice.csrf().await);
+    let at = alice.csrf().await;
+    let e = alice
+        .api_post(&format!(
+            "action=edit&title=Project:Tagged&text=Hello.&token={t}"
+        ))
+        .await;
+    let page = e["edit"]["pageid"].as_u64().unwrap();
+    let expected = format!("page:{page}");
+
+    // The response: an anonymous parse of the page.
+    let r = anon
+        .send(
+            "GET",
+            "/w/api.php?action=parse&page=Project:Tagged&prop=text&format=json&formatversion=2",
+            None,
+            None,
+            &[],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let carried = r.headers["cache-tag"].to_str().unwrap().to_string();
+    assert_eq!(carried, expected);
+
+    // The queue: `action=purge` of the page, by its title and by its ID.
+    for target in [
+        "titles=Project:Tagged".to_string(),
+        format!("pageids={page}"),
+    ] {
+        let r = alice.api_post(&format!("action=purge&{target}")).await;
+        assert_eq!(r["purge"][0]["purged"], true, "{r}");
+    }
+    let q = alice.rest("GET", "/purges", None).await;
+    assert_eq!(q.status, StatusCode::OK, "{}", q.body);
+    let purged: Vec<&str> = q.body["purges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["reason"] == "purge")
+        .filter_map(|p| p["tag"].as_str())
+        .collect();
+    assert_eq!(purged, [carried.as_str(); 2], "{}", q.body);
+
+    // The queue: a read ACL on the page.
+    let r = alice
+        .rest(
+            "PUT",
+            &format!("/acl/page/{page}"),
+            Some(json!({"restrictions": {"read": {"group": "board"}}, "reason": "Board only", "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let q = alice.rest("GET", "/purges", None).await;
+    assert_eq!(q.status, StatusCode::OK, "{}", q.body);
+    let queued: Vec<&str> = q.body["purges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["reason"] == "acl")
+        .filter_map(|p| p["tag"].as_str())
+        .collect();
+    assert_eq!(queued, [carried.as_str()], "{}", q.body);
 }
 
 /// Subpages and sets (09 §4.4, §4.7): a confidential page hides its subpages, and a create
