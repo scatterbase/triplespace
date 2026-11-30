@@ -77,6 +77,14 @@ impl Class {
     }
 }
 
+/// The `Cache-Tag` of a document page (03 §10.1): `page:{page ID}`. It is the tag the purge
+/// queue names for the page (03 §9.6), so that a purge by tag reaches every response about
+/// it; `p:` is the prefix of the page's L1 keys, not a tag.
+#[must_use]
+pub fn page_tag(page_id: u64) -> String {
+    format!("page:{page_id}")
+}
+
 /// A strong `ETag` for a body: the first 128 bits of its SHA-256, quoted.
 #[must_use]
 pub fn etag(body: &[u8]) -> String {
@@ -151,6 +159,12 @@ pub fn respond(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 03 §10.1; 03 §9.6: a page's tag is the one the purge queue names for it.
+    #[test]
+    fn a_page_s_tag_is_the_purge_queue_s() {
+        assert_eq!(page_tag(17), "page:17");
+    }
 
     #[test]
     fn classes() {

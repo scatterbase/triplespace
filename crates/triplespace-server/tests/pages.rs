@@ -365,6 +365,26 @@ async fn api(database: &str, key_file: &std::path::Path) {
     let home = c.get("action=parse&page=Project:Home").await;
     let p = &home["parse"];
     assert_eq!(p["pageid"], 489, "{home}");
+    // 03 §10.1: a response about a page carries the page's `Cache-Tag`, `page:{page ID}`,
+    // which is the tag a purge of the page names (03 §9.6).
+    let tagged = c
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/w/api.php?action=parse&page=Project:Home&format=json")
+                .header(header::HOST, HOST)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        tagged.headers()["cache-tag"],
+        "page:489",
+        "{:?}",
+        tagged.headers()
+    );
     let html = p["text"].as_str().unwrap();
     assert!(html.contains("Cool Wikibase Network"), "{html}");
     let principles = format!("{project}:Principles");

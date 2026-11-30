@@ -574,7 +574,7 @@ pub async fn undelete(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         (&delete_group, &suppress_group),
     )
     .await?;
-    ctx.cache_tags.push(format!("p:{page_id}"));
+    ctx.cache_tags.push(crate::http_cache::page_tag(page_id));
     Ok(ApiResponse::ok(json!({"undelete": {
         "title": site.prefixed(t.namespace, &t.text),
         "pageid": page_id,
