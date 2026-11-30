@@ -92,6 +92,7 @@ fn entity_types_of(namespaces: &str) -> Result<Vec<String>, String> {
             "210" => out.push("domain".into()),
             "212" => out.push("keyword".into()),
             "216" => out.push("notation".into()),
+            "314" => out.push("remote".into()),
             other if other.parse::<i64>().is_ok() => {}
             other => return Err(format!("\"{other}\" is not a namespace")),
         }

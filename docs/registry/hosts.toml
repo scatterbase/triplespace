@@ -2,14 +2,14 @@
 #
 # A host runs many sites, names each, and numbers each site's pages and revisions. A `remote` key
 # (keyed-types.toml) is `{host}:{site}-{p|r}{number}`: wikimedia:enwiki-p12 is English
-# Wikipedia's page 12. Not yet embedded: `scatter-normalize` reads this file once the `remote`
-# type is built (README, Pending allocations).
+# Wikipedia's page 12. Embedded by `scatter-keyed`, with the type.
 #
 # name          Lowercase ASCII letters, digits and single hyphens, starting with a letter, at most
 #               32 characters; no colon, so the first colon of a key ends the host's name. Host
-#               names share one table with keyed-type, resolver and notation-scheme names.
+#               names share one table with keyed-type, resolver and notation-scheme names. A host's name, alone or narrowed by a
+#               site and a kind, is also a key scheme of a wikibase-remote property (0110 A7).
 # label         The host's name for people, shown in the UI's identity line.
-# site_grammar  A grammar implemented in scatter-normalize, which validates and normalizes a site's
+# site_grammar  A grammar implemented in scatter-keyed, which validates and normalizes a site's
 #               name. None admits `-`, so the first hyphen of a key after the host ends the site.
 #                 "dbname"  1 to 64 ASCII letters, digits and underscores, starting with a letter;
 #                           lowercased (enwiki, zh_min_nanwiki)

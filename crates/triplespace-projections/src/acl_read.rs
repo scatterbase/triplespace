@@ -223,6 +223,7 @@ pub const ENTITY_NAMESPACES: &[(&str, i32)] = &[
     ("domain", 210),
     ("keyword", 212),
     ("notation", 216),
+    ("remote", 314),
 ];
 
 /// The namespace of an entity by its ID: a keyed type's by its prefix, a property's by

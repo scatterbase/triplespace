@@ -143,6 +143,57 @@ async fn save(
     save_with(ctx, subject, after, meta, Vec::new()).await
 }
 
+/// Writes every keyed entity value in its canonical form, and refuses one that is no key
+/// of its type (0009 A18; 0110 §1): a client may write `Domain:Example.ORG` or
+/// `remote:WIKIMEDIA:enwiki-P12`, and what is stored is the one ID the key has. A value is
+/// keyed where its property's data type is a keyed type's, or where it says so itself.
+fn canonical_keyed_values(entity: &mut Entity) -> Result<(), ApiError> {
+    let keyed = scatter_keyed::KeyedRegistry::default_registry();
+    let refuse = |property: &EntityId, id: &EntityId, why: String| {
+        ApiError::new(
+            "invalid-snak",
+            format!("`{id}` is not a value `{property}` takes: {why}"),
+        )
+    };
+    for statement in entity.statements.values_mut().flatten() {
+        let mut touched = false;
+        for snak in statement.snaks_mut() {
+            let SnakKind::Value(DataValue::EntityId(v)) = &mut snak.kind else {
+                continue;
+            };
+            let wanted = snak
+                .datatype
+                .as_ref()
+                .and_then(|d| keyed.by_data_type(d.id()))
+                .or_else(|| keyed.by_name(&v.entity_type));
+            let Some(wanted) = wanted else { continue };
+            let key = keyed
+                .parse_id(v.id.as_str())
+                .map_err(|e| refuse(&snak.property, &v.id, e.to_string()))?;
+            if key.keyed_type().name != wanted.name || v.entity_type != wanted.name {
+                return Err(refuse(
+                    &snak.property,
+                    &v.id,
+                    format!("it is not a {} key", wanted.name),
+                ));
+            }
+            if key.to_string() != v.id.as_str() {
+                v.id = EntityId::parse(&key.to_string())
+                    .map_err(|e| refuse(&snak.property, &v.id, e.to_string()))?;
+                // The hash a client sent is of the snak as it wrote it.
+                snak.hash = None;
+                touched = true;
+            }
+        }
+        if touched {
+            for reference in &mut statement.references {
+                reference.hash = None;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// [`save`], with `extra` operations written after the edit's in the same change set: a
 /// new item's `same-as` (05 §6.6).
 async fn save_with(
@@ -162,6 +213,7 @@ async fn save_with(
     // stored: a client writes `unit`, `globe` and `calendarmodel` as IRIs.
     let mut stored = after.clone();
     entity_json::value_iris(ctx.registry().await?, &ctx.tenant.base).store_entity(&mut stored);
+    canonical_keyed_values(&mut stored)?;
     let after = &stored;
     let mut ops = match &subject.before {
         Some(c) => edit::operations(Some(c), after),

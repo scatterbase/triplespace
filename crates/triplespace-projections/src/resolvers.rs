@@ -80,6 +80,16 @@ pub fn is_notation_key(q: &str) -> bool {
         .is_some_and(|(scheme, _)| SchemeRegistry::default_registry().by_name(scheme).is_some())
 }
 
+/// Whether a string is a remote key of a registered host (`wikimedia:enwiki-p12`; 0110
+/// §1): host names share the table of scheme names, so the bare key resolves as a
+/// notation's does.
+#[must_use]
+pub fn is_remote_key(q: &str) -> bool {
+    scatter_keyed::HostRegistry::default_registry()
+        .parse_key(q)
+        .is_ok()
+}
+
 /// One entity a key names: its canonical member, as `(id, type)`, and its values for the
 /// resolver's properties.
 pub struct Found {
@@ -203,5 +213,10 @@ mod tests {
         );
         assert!(is_notation_key("osm:amenity=cafe"));
         assert!(!is_notation_key("doi:10.1000/x"));
+        // 0110 §1: a host's name begins a remote key, and no scheme's.
+        assert!(is_remote_key("Wikimedia:enwiki-P12"));
+        assert!(!is_remote_key("wikimedia:enwiki"));
+        assert!(!is_remote_key("osm:amenity=cafe"));
+        assert!(!is_notation_key("wikimedia:enwiki-p12"));
     }
 }

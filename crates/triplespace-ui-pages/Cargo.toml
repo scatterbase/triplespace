@@ -13,6 +13,7 @@ publish = false
 triplespace-ui-kit.workspace = true
 triplespace-client.workspace = true
 scatter-wikibase-model.workspace = true
+scatter-keyed.workspace = true
 scatter-wikibase-ids = { workspace = true, features = ["providers"] }
 scatter-wikibase-fusion = { workspace = true, features = ["providers"] }
 scatter-wikibase-shape.workspace = true

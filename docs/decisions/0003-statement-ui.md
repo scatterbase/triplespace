@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-11-22 (A19)
+- **Updated:** 2026-11-29 (A20)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [0001](0001-revision-metadata-rdf.md), [0002](0002-source-graphs-and-mass-ingest.md), [MediaWiki API contract](../api/mediawiki-compat.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -242,3 +242,12 @@ Replaced text: 19 §4.5, §4.8.
 - **Summary:** The "Best value" badge is the `rank` badge of *preferred rank* (Q71533031), drawn by the one badge component every badge uses, with its tooltip from that item's description where the reader's language has one. The component table's "Best value badge" row becomes "Badge". Chapter text: 19 §1.6, §4.4, §4.8.
 
 Replaced text: 19 §4.4, §4.8.
+
+### A20. The `key-scheme` role replaces `notation-scheme`
+
+- **Date:** 2026-11-29
+- **Source:** Direct: James, design discussion of 2026-11-29
+- **Change:** amends §7
+- **Summary:** `key-scheme` names the `string` property whose values restrict which keys a property of a keyed data type accepts: a `wikibase-notation` property's schemes, as `notation-scheme` did, and a `wikibase-remote` property's host, site and kind (0110 A7; 0048 A6). Chapter text: 06 §1.2.
+
+Replaced text: 06 §1.2.

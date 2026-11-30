@@ -287,7 +287,12 @@ async fn write(
         )
         .await?;
     }
-    sequences::create_instance(client, &["domain", "keyword", "notation"]).await?;
+    // One surrogate counter per registered keyed type (0009 §7; 0110 A8).
+    sequences::create_instance(
+        client,
+        &triplespace_api_ingest::PgIngest::keyed_type_names(),
+    )
+    .await?;
 
     // The primary tenant, and the `primary` record naming it (0046 §2).
     let spec = Spec {

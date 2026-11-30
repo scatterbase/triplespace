@@ -124,7 +124,7 @@ A **keyed entity type** is an entity type whose ID is a normalized natural key, 
 
 ### 3.2 Keyed IDs, JSON and values
 
-*Sources: [0009](../decisions/0009-keyed-entity-types-and-domain.md) §3; [0017](../decisions/0017-entity-id-grammar.md) §3.*
+*Sources: [0009](../decisions/0009-keyed-entity-types-and-domain.md) §3; [0017](../decisions/0017-entity-id-grammar.md) §3; [0009](../decisions/0009-keyed-entity-types-and-domain.md) A18.*
 
 **The entity ID is the type's prefix and the key**, `domain:en.wikipedia.org`. The canonical ID is the prefix, in lowercase, and the key in the form the type's normalizer produces. A key may itself carry a scheme: the `notation` type's key is a scheme name, a colon and the string in the scheme's canonical form, so its ID is `notation:osm:amenity=cafe` (§3.8). In Wikibase JSON a Domain is:
 
@@ -139,6 +139,8 @@ A **keyed entity type** is an entity type whose ID is a normalized natural key, 
 ```
 
 Wikibase already has entity values without a `numeric-id`: the Lexeme extension's forms and senses (`L1-F1`, `L1-S1`) are written this way.
+
+**A keyed value is a canonical key of its type, checked when it is written** ([0009](../decisions/0009-keyed-entity-types-and-domain.md) A18). The Action API writes a keyed value in its canonical form, so a client may send `Domain:Example.ORG` or `remote:WIKIMEDIA:enwiki-P12`, and refuses with `invalid-snak` a value the type's grammar rejects or that is another keyed type's key. Change-set validation, which a job's or an adapter's operations go through, refuses those too, and a value that is not in its normalized form. A key is the entity's identity, so an invalid one names nothing and an unnormalized one names the same thing by a second ID.
 
 **Statement IDs follow the Wikibase form** `<EntityId>$<UUID>`, so a local statement on a Domain has an ID like `domain:en.wikipedia.org$C7C2A847-…`. `$` cannot occur in a key.
 
@@ -181,7 +183,7 @@ Upstream items can be key-mapped onto any keyed type; the mapping is in [05](05-
 
 ### 3.4 Log keys are surrogates
 
-*Sources: [0009](../decisions/0009-keyed-entity-types-and-domain.md) §7; [0017](../decisions/0017-entity-id-grammar.md) §3; [0048](../decisions/0048-notation.md) §1.*
+*Sources: [0009](../decisions/0009-keyed-entity-types-and-domain.md) §7; [0017](../decisions/0017-entity-id-grammar.md) §3; [0048](../decisions/0048-notation.md) §1; [0110](../decisions/0110-remote-pages-and-revisions.md) A8; [0110](../decisions/0110-remote-pages-and-revisions.md) A9.*
 
 A domain name can be personal data: a person's own name registered as a domain, for example. A log header key survives erasure ([0006](../decisions/0006-log-integrity-and-erasure.md) §3, §7), so a key must not be the domain name itself. A hash of the name is no better, because domain names can be enumerated from zone files and any hash can be checked against them.
 
@@ -195,6 +197,8 @@ A domain name can be personal data: a person's own name registered as a domain, 
 This is the same pattern as the actor surrogates in [0007](../decisions/0007-actor-identity.md) §5 ([07](07-actors-and-accounts.md)). Erasing a Domain by key erases the mapping record along with everything else keyed to the surrogate, and only an opaque number remains; the mapping is erased only when no live record in any partition of the instance is keyed to the surrogate, so one tenant's erasure never strips the key from another tenant's assertions. The log never sees the key, only the surrogate; this holds for every keyed type, with one sequence per type.
 
 **The forms.** The header key of a keyed entity's records is `{type}#{n}`, `domain#17`: the `#` keeps it from being any entity ID, since no ID form contains one. The mapping record is a `scatter:v0/keyed-surrogate` record in the **instance `log`**, keyed by the same surrogate, with content `{keyed_type, surrogate, key}` ([payloads.md §3.4](../api/payloads.md)); surrogates are instance-wide, so the mapping does not belong to any tenant, and the record is committed with the first record under the surrogate. `view.keyed_surrogate` is projected from it at the instance tenant (`''`); a projection that folds a keyed entity's records looks the surrogate up there, and fails rather than guess when it is missing, which makes a rebuild that orders the instance `log` after a tenant partition fail loudly instead of silently dropping the tenant's assertions. The table is in [03](03-storage-caches-and-search.md).
+
+**An instance has a counter for each keyed type its registry names** ([0110](../decisions/0110-remote-pages-and-revisions.md) A8), with no list of types kept beside the registry. A type registered after an instance was created has no counter there yet: `triplespace migrate` creates the counters an instance lacks, and says which, since creating one needs rights in the `log` schema that the server's own roles do not hold ([0110](../decisions/0110-remote-pages-and-revisions.md) A9; [0013](../decisions/0013-postgres-storage.md) §4).
 
 A source entity (§2.1) needs no surrogate: its log header key is its ID, as `WDQ42`'s is ([0078](../decisions/0078-entity-sources.md) §2).
 
@@ -325,7 +329,7 @@ defined_in = "0036 §3, 0048 §6"
 | | |
 |---|---|
 | Type, scheme, ID | `notation`, scheme `osm`: `notation:osm:amenity`, `notation:osm:amenity=cafe` |
-| Data type | `wikibase-notation`, on properties whose `notation-scheme` is `osm` (§3.9) |
+| Data type | `wikibase-notation`, on properties whose `key-scheme` is `osm` (§3.9) |
 | IRI | `https://scatter.red/notation/osm:{key}` |
 | Grammar | The scheme's `osm-tag` grammar: a key of 1 to 255 characters, or a key, `=` and a value of 1 to 255 characters. No control characters, no `=` in the key, no leading or trailing whitespace, Unicode NFC |
 | Normalizer | The scheme's `exact` normalizer: the exact string, case-sensitive. Input that is not NFC is not a valid key |
@@ -342,7 +346,7 @@ One scheme shares one namespace with every other scheme, which leaves 218 to 219
 
 ### 3.9 What a notation is, and what it is not
 
-*Sources: [0048](../decisions/0048-notation.md) §3; [0048](../decisions/0048-notation.md) §4; [0036](../decisions/0036-openstreetmap-providers.md) §6; [0110](../decisions/0110-remote-pages-and-revisions.md) §3; [0110](../decisions/0110-remote-pages-and-revisions.md) A5.*
+*Sources: [0048](../decisions/0048-notation.md) §3; [0048](../decisions/0048-notation.md) §4; [0036](../decisions/0036-openstreetmap-providers.md) §6; [0110](../decisions/0110-remote-pages-and-revisions.md) §3; [0110](../decisions/0110-remote-pages-and-revisions.md) A5; [0110](../decisions/0110-remote-pages-and-revisions.md) A7.*
 
 Five mechanisms give strings an identity. The question that tells them apart is who decides that two strings are the same thing.
 
@@ -360,11 +364,21 @@ Five mechanisms give strings an identity. The question that tells them apart is 
 
 **Notations never join identity clusters** (§4.1), as keywords do not, for the same reason: `notation:osm:amenity=cafe` is a tag, and a Wikidata item about cafés is the concept. A notation may carry an ordinary statement pointing at the concept it usually denotes; `P7` and `P12` stay statements, so a user can follow a tag to its concept without the phrase becoming canonical over the concept.
 
-**A property's scheme.** With one data type for every scheme, the data type no longer limits which strings a property takes. A property whose values should be OSM tags must not accept hashtags. A role, `notation-scheme`, names the property that restricts the scheme ([0003](../decisions/0003-statement-ui.md) §7, in [06](06-statements-and-properties.md)). It is a `string` property, and a `wikibase-notation` property may carry one or more statements with it whose values are scheme names. A value whose scheme is not among them is refused on the write path with `ts-notation-scheme`, in the same check that refuses a value of the wrong data type. A `wikibase-notation` property with no such statement takes any registered scheme, which is what a general "has tag" property needs.
+**A property's key scheme.** A keyed data type can take more kinds of key than a given property should: with one data type for every notation scheme, a property whose values should be OSM tags must not accept hashtags, and a property that cites English Wikipedia's pages must not accept another site's, or a revision. One role, `key-scheme`, names the property that restricts them, for every keyed type that has schemes ([0110](../decisions/0110-remote-pages-and-revisions.md) A7; [0003](../decisions/0003-statement-ui.md) §7, in [06](06-statements-and-properties.md)). It is a `string` property, and a property of a keyed data type may carry one or more statements with it whose values are schemes of that type. A value in none of them is refused on the write path with `ts-key-scheme`, in the same check that refuses a value of the wrong data type. A property with no such statement takes any key of its type, which is what a general "has tag" property needs.
+
+**Each keyed type supplies the grammar of a scheme.** The role, the check and the editor's behaviour are shared; what a scheme is belongs to the type:
+
+| Keyed type | A scheme is | Examples |
+|---|---|---|
+| Notation | A registered scheme's name (§3.8) | `osm` |
+| Remote | A host's name, optionally narrowed to one site, and then to pages or to revisions (§3.11) | `wikimedia`, `wikimedia:enwiki`, `wikimedia:enwiki-p` |
+| Domain, Keyword | Nothing: the types have no schemes, and the role does not apply | |
+
+A remote scheme narrows in that order only, so "pages on any of a host's sites" is not a scheme. A scheme is written in its canonical form, lowercased as its key would be; a value that is not a scheme of the property's type is refused when the statement is written. The two registries stay separate files: a host carries what a notation scheme has not (a site list, URL templates, an alias), and a remote key is not a notation (above).
 
 **This is a type check, not a constraint** ([0031](../decisions/0031-property-constraints.md)). Constraints report and never refuse (0031 §2), and they read the graph after the fact. The scheme belongs with the data type: it is part of what kind of value the property takes, read from the property itself when its data type is read. A change to the scheme statement applies to later writes, and values already stored are left as they are.
 
-The UI's value editor ([0003](../decisions/0003-statement-ui.md) §8) offers the property's schemes. When it has exactly one, the editor hides the scheme, so an editor types `amenity=cafe` and the editor stores `notation:osm:amenity=cafe`.
+The UI's value editor ([0003](../decisions/0003-statement-ui.md) §8) offers the property's schemes. When it has exactly one, the editor hides the scheme and takes the rest of the key: an editor types `amenity=cafe` and the editor stores `notation:osm:amenity=cafe`, or types `148809` under `wikimedia:enwiki-p` and the editor stores `remote:wikimedia:enwiki-p148809`.
 
 ### 3.10 Normalizers and the libraries behind them
 
@@ -381,7 +395,7 @@ Normalizers come from `scatter-normalize`, and the keyed types' from `scatter-ke
 
 ### 3.11 Remote pages and revisions
 
-*Sources: [0110](../decisions/0110-remote-pages-and-revisions.md) §1; [0110](../decisions/0110-remote-pages-and-revisions.md) §3; [0110](../decisions/0110-remote-pages-and-revisions.md) §4; [0110](../decisions/0110-remote-pages-and-revisions.md) §8; [0110](../decisions/0110-remote-pages-and-revisions.md) A1; [0110](../decisions/0110-remote-pages-and-revisions.md) A4.*
+*Sources: [0110](../decisions/0110-remote-pages-and-revisions.md) §1; [0110](../decisions/0110-remote-pages-and-revisions.md) §3; [0110](../decisions/0110-remote-pages-and-revisions.md) §4; [0110](../decisions/0110-remote-pages-and-revisions.md) §8; [0110](../decisions/0110-remote-pages-and-revisions.md) A1; [0110](../decisions/0110-remote-pages-and-revisions.md) A4; [0110](../decisions/0110-remote-pages-and-revisions.md) A6; [0110](../decisions/0110-remote-pages-and-revisions.md) A10.*
 
 A **host** runs many sites, gives each a short name, and numbers each site's pages and revisions: Wikimedia names its wikis by database name (`enwiki`) and MediaWiki numbers their pages and revisions. A **remote key** names one page or one revision by the host, the site and the number. `remote:wikimedia:enwiki-p12` is English Wikipedia's page 12, the article *Anarchism*, whatever its title becomes; `remote:wikimedia:enwiki-r1234567` is one revision on English Wikipedia. The pattern is not particular to wikis: any host that names its sites and numbers their pages and revisions can be registered (§3.12).
 
@@ -396,17 +410,19 @@ A **host** runs many sites, gives each a short name, and numbers each site's pag
 | IRI | `https://scatter.red/remote/{key}`, content-derived and shared by every instance (§3.5) |
 | Grammar | The name of a host in the registry or declared on the tenant (§3.12); `:`; a site name in the host's site grammar (§3.12), which never admits `-`; `-`; `p` or `r`; a decimal number from 1 to 2^63 − 1 with no leading zeros |
 | Normalizer | The host's name lowercased, the site name by its grammar, and the letter lowercased; nothing else. `WIKIMEDIA:ENWIKI-P12` is `wikimedia:enwiki-p12`, while `wikimedia:enwiki-p012` and `wikimedia:en.wikipedia.org-p12` are not keys |
-| Display | Editable, as a keyword's labels are (§3.7): a stored label in the requested language always wins. Without one, the UI builds a label from what the tenant knows (below). Descriptions and aliases are stored and reconciled like an item's |
+| Display | Editable, as a keyword's labels are (§3.7): a stored label in the requested language always wins. Without one, the UI builds a label from the site and what the tenant knows of the page (below). Descriptions and aliases are stored and reconciled like an item's |
 | Clusters | Never (§4.1) |
 
 **Parsing a key.** A host's name never contains a colon, so the first colon ends it, and a site name never contains a hyphen, so the first hyphen after it ends the site. A key whose host is not registered is not a valid key, as a notation whose scheme is not registered is not (§3.8).
 
 **The key is checked by its form alone.** It is valid whether or not the site, the page or the revision exists, as a Domain is valid whether or not anyone has registered it (§3.3). No list of sites is read to decide it, so the key is the same on every instance and does not change when a host opens, closes or renames a site.
 
-**A label is built from what the tenant knows** ([0110](../decisions/0110-remote-pages-and-revisions.md) A1). Where no label is stored in the reader's language, the UI shows, in this order:
+**A label is built from what the tenant knows** ([0110](../decisions/0110-remote-pages-and-revisions.md) A1, A6). Where no label is stored in the reader's language, the UI shows the site, a colon, and what it knows of the page, in this order:
 
-1. on a tenant whose page repository indexes the site's titles ([13](13-mirrored-pages.md) §2.3), the page's current title and its site: "Judith Butler (from en.wikipedia.org)";
-2. otherwise the number and the site: "page ID 148809 (from en.wikipedia.org)", or "revision ID 1234567 (…)" for a revision key, naming the site by the domain its host's site list gives it and by its name ("from enwiki") where the list gives none.
+1. on a tenant whose page repository indexes the site's titles ([13](13-mirrored-pages.md) §2.3), the page's current title: "en.wikipedia.org: Judith Butler";
+2. otherwise "page" or "revision" and the number: "en.wikipedia.org: page 148809", or "en.wikipedia.org: revision 1234567" for a revision key.
+
+The site is named by the domain its host's site list gives it, and by its name ("enwiki: page 12") where the list gives none.
 
 The phrases are interface messages, in the reader's language. Wikibase JSON and RDF carry stored labels only, so an entity with none has no label there, and a client shows its ID, the key. The title comes from the title index whatever the repository's mode, so an option to index a site's titles without serving its pages would supply it too; there is none yet.
 
@@ -414,7 +430,7 @@ The phrases are interface messages, in the reader's language. Wikibase JSON and 
 
 The rest of what §3 says of a Domain applies unchanged: a remote key exists because it is valid, with no create, redirect or delete (§3.3); log headers carry a surrogate (§3.4); upstream items can be key-mapped onto remote keys ([05](05-providers-and-ingest.md)). Host names join the one table of keyed-type, resolver and scheme names, so `wikimedia:enwiki-p12` typed into `/resolve` or the search box means the remote key, tried after keyed IDs and with notation keys, before resolver strings.
 
-**Links come from the host's site list** ([0110](../decisions/0110-remote-pages-and-revisions.md) §4). The entity's page and its identity line link to the page or revision on its site: the site's base URL is looked up in the site list the host names, and the link is the host's page or revision URL template filled with it and the number. For Wikimedia the site list is the default site aliases, `docs/registry/sites.toml` ([0026](../decisions/0026-sitelinks.md) §2, in [06](06-statements-and-properties.md) §4.3), and the links are `https://{host}/?curid={n}` and `https://{host}/?oldid={n}`. Only the registry's lists are read, never a tenant's `site-alias` records, so no tenant can point a remote key at another site. A site the list does not name, or a host with no list, gets no link, and the page says the site is not known; the key stays valid. `scatter-wikibase-model` builds the link ([22](22-crates-and-stack.md) §2.1).
+**Links come from the host's site list** ([0110](../decisions/0110-remote-pages-and-revisions.md) §4). The entity's page and its identity line link to the page or revision on its site: the site's base URL is looked up in the site list the host names, and the link is the host's page or revision URL template filled with it and the number. For Wikimedia the site list is the default site aliases, `docs/registry/sites.toml` ([0026](../decisions/0026-sitelinks.md) §2, in [06](06-statements-and-properties.md) §4.3), and the links are `https://{host}/?curid={n}` and `https://{host}/?oldid={n}`. Only the registry's lists are read, never a tenant's `site-alias` records, so no tenant can point a remote key at another site. A site the list does not name, or a host with no list, gets no link, and the page says the site is not known; the key stays valid. `scatter-keyed` fills the host's template, and `triplespace-ui-pages` looks the site up in `scatter-wikibase-model`'s site aliases and draws the link, on the identity line where another entity shows its concept IRI ([0110](../decisions/0110-remote-pages-and-revisions.md) A10; [22](22-crates-and-stack.md) §2.1).
 
 **On a tenant that serves the site, a remote key goes to the served page** ([0110](../decisions/0110-remote-pages-and-revisions.md) §8). A tenant serves a site when one of its page repositories ([13](13-mirrored-pages.md) §1.1) belongs to the provider of that site. **The provider entry names its site** in a `remote` field, `wikimedia:enwiki` for English Wikipedia's (`providers.toml`, [05](05-providers-and-ingest.md) §1.5); where the field is empty, it is derived by looking up the host of the provider's API endpoint in each host's site list, so a Wikimedia wiki needs nothing written, and a host with no site list needs the field. The tie is a fact about the wiki, the same on every instance, and anything that knows the provider can use it. There, viewing `Remote:wikimedia:enwiki-p12` shows the repository's copy of page 12: the upstream page ID is looked up in the repository's title index ([13](13-mirrored-pages.md) §2.3), so the key finds the page under its current title after a move, and a revision key shows the served revision by its ranged `oldid` ([13](13-mirrored-pages.md) §1.6). The entity's statements are then the served page's page statements, in its Page data tab ([13](13-mirrored-pages.md) §1.7, [0110](../decisions/0110-remote-pages-and-revisions.md) §9). Where the tenant does not serve the site, or the index has no such page, `Remote:` shows the entity's page, as on any other tenant.
 
@@ -424,7 +440,7 @@ The rest of what §3 says of a Domain applies unchanged: a remote key exists bec
 
 *Sources: [0110](../decisions/0110-remote-pages-and-revisions.md) §2; [0110](../decisions/0110-remote-pages-and-revisions.md) §4; [0110](../decisions/0110-remote-pages-and-revisions.md) A2; [0110](../decisions/0110-remote-pages-and-revisions.md) A3.; [0115](../decisions/0115-publishing-the-shared-crates.md) §11*
 
-**Hosts are registry data,** in `docs/registry/hosts.toml`, to be embedded by `scatter-keyed` with the type ([0115](../decisions/0115-publishing-the-shared-crates.md) §11). Each entry has:
+**Hosts are registry data,** in `docs/registry/hosts.toml`, embedded by `scatter-keyed` with the type ([0115](../decisions/0115-publishing-the-shared-crates.md) §11). Each entry has:
 
 | Field | Meaning |
 |---|---|

@@ -4,7 +4,7 @@
 //! A keyed type's entity ID is its normalized natural key with the type's prefix, not a
 //! minted identifier. The registry names each type's namespace, data type, IRI template,
 //! ID prefix and display rule; the grammar and normalizer are implemented by name in
-//! [`scatter_normalize::domain`], [`crate::keyword`] and [`crate::notation`], because they are code,
+//! [`scatter_normalize::domain`], [`crate::keyword`], [`crate::notation`] and [`crate::remote`], because they are code,
 //! not data. A notation's normalizer and grammar are chosen by its scheme, from the scheme
 //! registry the keyed registry was built with ([`KeyedRegistry::parse_with_schemes`]). A registry entry whose name has no implementation is rejected at parse time,
 //! so a new keyed type is a registry change and a module, never a silent no-op.
@@ -21,6 +21,7 @@ use std::sync::Arc;
 use scatter_normalize::domain;
 
 use crate::notation::SchemeRegistry;
+use crate::remote::HostRegistry;
 use crate::{KEYED_TYPES_TOML, keyword};
 
 /// How a keyed type's label is produced (0009 §5, 0017 §5).
@@ -54,6 +55,21 @@ pub struct KeyedType {
     /// The notation schemes a `notation` key is normalized against: those of the registry
     /// the type was parsed with, so a caller's own schemes apply (22 §1.2 rule 3).
     schemes: Arc<SchemeRegistry>,
+    /// The hosts a `remote` key is parsed against, likewise (0110 §2).
+    hosts: Arc<HostRegistry>,
+}
+
+/// A key scheme (0110 A7): what a property of a keyed data type may narrow its values to.
+/// The type supplies the grammar: a notation's scheme name, or a remote key's host, site
+/// and kind. Domains and keywords have none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyScheme {
+    /// The canonical scheme, as a `key-scheme` statement holds it (`osm`,
+    /// `wikimedia:enwiki-p`).
+    pub scheme: String,
+    /// What every key of the scheme begins with, and so what an editor that hides the
+    /// scheme puts before the rest (`osm:`, `wikimedia:enwiki-p`).
+    pub prefix: String,
 }
 
 impl KeyedType {
@@ -71,7 +87,85 @@ impl KeyedType {
                 .schemes
                 .normalize_key(input)
                 .map_err(|e| err(e.to_string())),
+            "remote" => self
+                .hosts
+                .normalize_key(input)
+                .map_err(|e| err(e.to_string())),
             other => Err(KeyError::NoNormalizer(other.to_string())),
+        }
+    }
+
+    /// The host registry a `remote` key is parsed against.
+    #[must_use]
+    pub fn hosts(&self) -> &HostRegistry {
+        &self.hosts
+    }
+
+    /// Whether the type has key schemes at all (0110 A7): notation and remote do.
+    #[must_use]
+    pub fn has_schemes(&self) -> bool {
+        matches!(self.name.as_str(), "notation" | "remote")
+    }
+
+    /// Parses a key scheme of this type into its canonical form (0110 A7): for a notation a
+    /// registered scheme's name, for a remote key a host, `host:site`, or `host:site-p` or
+    /// `-r`. An error for a type without schemes.
+    ///
+    /// ```
+    /// use scatter_keyed::KeyedRegistry;
+    /// let r = KeyedRegistry::default_registry();
+    /// let remote = r.by_name("remote").unwrap();
+    /// let s = remote.scheme("Wikimedia:enwiki-P").unwrap();
+    /// assert_eq!((s.scheme.as_str(), s.prefix.as_str()), ("wikimedia:enwiki-p", "wikimedia:enwiki-p"));
+    /// assert!(remote.in_scheme("wikimedia:enwiki-p12", "wikimedia:enwiki-p"));
+    /// assert!(!remote.in_scheme("wikimedia:enwiki-r12", "wikimedia:enwiki-p"));
+    /// let notation = r.by_name("notation").unwrap();
+    /// assert_eq!(notation.scheme("OSM").unwrap().prefix, "osm:");
+    /// assert!(r.by_name("domain").unwrap().scheme("org").is_err());
+    /// ```
+    pub fn scheme(&self, input: &str) -> Result<KeyScheme, KeyError> {
+        let err = |e: String| KeyError::Invalid {
+            keyed_type: self.name.clone(),
+            input: input.to_string(),
+            reason: e,
+        };
+        match self.name.as_str() {
+            "notation" => {
+                let s = self
+                    .schemes
+                    .by_name(input)
+                    .ok_or_else(|| err("not a registered notation scheme".to_string()))?;
+                Ok(KeyScheme {
+                    scheme: s.name.clone(),
+                    prefix: format!("{}:", s.name),
+                })
+            }
+            "remote" => {
+                let s = self
+                    .hosts
+                    .parse_scheme(input)
+                    .map_err(|e| err(e.to_string()))?;
+                Ok(KeyScheme {
+                    scheme: s.to_string(),
+                    prefix: s.prefix(),
+                })
+            }
+            _ => Err(err("the type has no key schemes".to_string())),
+        }
+    }
+
+    /// Whether a canonical key of this type is in a scheme (0110 A7). False where either is
+    /// not valid for the type.
+    #[must_use]
+    pub fn in_scheme(&self, key: &str, scheme: &str) -> bool {
+        match self.name.as_str() {
+            "notation" => crate::notation::split(key)
+                .is_some_and(|(s, _)| self.is_key(key) && s.eq_ignore_ascii_case(scheme.trim())),
+            "remote" => match (self.hosts.parse_key(key), self.hosts.parse_scheme(scheme)) {
+                (Ok(k), Ok(s)) => s.admits(&k),
+                _ => false,
+            },
+            _ => false,
         }
     }
 
@@ -235,7 +329,7 @@ pub enum KeyedTypeError {
         display: String,
     },
     /// No normalizer is implemented for the type.
-    #[error("keyed type `{0}` has no normalizer in scatter-normalize")]
+    #[error("keyed type `{0}` has no normalizer in scatter-keyed")]
     NoNormalizer(String),
 }
 
@@ -290,7 +384,18 @@ impl KeyedRegistry {
 
     /// Parses and validates a registry, normalizing `notation` keys against `schemes`.
     pub fn parse_with_schemes(text: &str, schemes: SchemeRegistry) -> Result<Self, KeyedTypeError> {
+        Self::parse_with(text, schemes, HostRegistry::default_registry().clone())
+    }
+
+    /// Parses and validates a registry, normalizing `notation` keys against `schemes` and
+    /// `remote` keys against `hosts` (0110 §2).
+    pub fn parse_with(
+        text: &str,
+        schemes: SchemeRegistry,
+        hosts: HostRegistry,
+    ) -> Result<Self, KeyedTypeError> {
         let schemes = Arc::new(schemes);
+        let hosts = Arc::new(hosts);
         let raw: RawRegistry =
             toml::from_str(text).map_err(|e| KeyedTypeError::Toml(e.to_string()))?;
         if raw.version != 1 {
@@ -321,7 +426,7 @@ impl KeyedRegistry {
                     display: t.display,
                 });
             };
-            if !matches!(name.as_str(), "domain" | "keyword" | "notation") {
+            if !matches!(name.as_str(), "domain" | "keyword" | "notation" | "remote") {
                 return Err(KeyedTypeError::NoNormalizer(name));
             }
             types.push(KeyedType {
@@ -334,6 +439,7 @@ impl KeyedRegistry {
                 display,
                 clusters: t.clusters,
                 schemes: Arc::clone(&schemes),
+                hosts: Arc::clone(&hosts),
             });
         }
         let mut by_name = BTreeMap::new();
@@ -486,6 +592,14 @@ mod tests {
             r.by_name("osm-tag").is_none(),
             "an osm scheme now (0048 §6)"
         );
+        // 0110 §1: the remote type's row.
+        let remote = r.by_name("remote").unwrap();
+        assert_eq!(remote.id_prefix, "remote:");
+        assert_eq!(remote.data_type, "wikibase-remote");
+        assert_eq!(remote.namespace, "Remote");
+        assert_eq!(remote.display, Display::Editable);
+        assert!(!remote.clusters, "a page is not a concept (0110 §3)");
+        assert_eq!(remote.derived_label("wikimedia:enwiki-p12"), None);
         assert!(std::ptr::eq(r.by_data_type("wikibase-keyword").unwrap(), k));
         assert!(r.by_name("doi").is_none(), "DOI is a resolver (0029)");
     }
@@ -513,6 +627,17 @@ mod tests {
                 "notation:osm:addr:street=Main Street",
                 "notation:osm:addr:street=Main Street",
                 "https://scatter.red/notation/osm:addr:street=Main%20Street",
+            ),
+            // 0110 §1: the ID and the content-derived IRI.
+            (
+                "Remote:WIKIMEDIA:EnWiki-P12",
+                "remote:wikimedia:enwiki-p12",
+                "https://scatter.red/remote/wikimedia:enwiki-p12",
+            ),
+            (
+                "remote:wikimedia:zh_min_nanwiki-r345",
+                "remote:wikimedia:zh_min_nanwiki-r345",
+                "https://scatter.red/remote/wikimedia:zh_min_nanwiki-r345",
             ),
         ] {
             let id = r.parse_id(input).unwrap();
@@ -632,5 +757,69 @@ mod tests {
             KeyedRegistry::parse(&two),
             Err(KeyedTypeError::Duplicate { what: "name", .. })
         ));
+    }
+
+    /// 0110 A7: each keyed type supplies the grammar of a key scheme, and domains and
+    /// keywords have none.
+    #[test]
+    fn key_schemes() {
+        let r = reg();
+        let remote = r.by_name("remote").unwrap();
+        let notation = r.by_name("notation").unwrap();
+        assert!(remote.has_schemes() && notation.has_schemes());
+        assert!(!r.by_name("domain").unwrap().has_schemes());
+        assert!(r.by_name("keyword").unwrap().scheme("x").is_err());
+
+        let osm = notation.scheme("OSM").unwrap();
+        assert_eq!((osm.scheme.as_str(), osm.prefix.as_str()), ("osm", "osm:"));
+        assert!(notation.scheme("nope").is_err());
+        assert!(notation.in_scheme("osm:amenity=cafe", "osm"));
+        assert!(!notation.in_scheme("osm:amenity=cafe", "isil"));
+
+        for (scheme, prefix) in [
+            ("wikimedia", "wikimedia:"),
+            ("wikimedia:enwiki", "wikimedia:enwiki-"),
+            ("wikimedia:enwiki-p", "wikimedia:enwiki-p"),
+        ] {
+            let s = remote.scheme(&scheme.to_uppercase()).unwrap();
+            assert_eq!((s.scheme.as_str(), s.prefix.as_str()), (scheme, prefix));
+            // An editor that hides the scheme stores the prefix and what was typed.
+            let typed = &"wikimedia:enwiki-p148809"[prefix.len()..];
+            assert_eq!(
+                remote.normalize(&format!("{}{typed}", s.prefix)).as_deref(),
+                Ok("wikimedia:enwiki-p148809")
+            );
+            assert!(remote.in_scheme("wikimedia:enwiki-p148809", scheme));
+        }
+        assert!(!remote.in_scheme("wikimedia:dewiki-p1", "wikimedia:enwiki"));
+        assert!(!remote.in_scheme("wikimedia:enwiki-r1", "wikimedia:enwiki-p"));
+        assert!(!remote.in_scheme("not a key", "wikimedia"));
+        assert!(
+            remote.scheme("wikimedia:enwiki-p12").is_err(),
+            "a key is not a scheme"
+        );
+    }
+
+    /// 0110 §2: a registry parsed with its own hosts reads remote keys against them.
+    #[test]
+    fn remote_keys_use_the_registry_s_own_hosts() {
+        let hosts = crate::HostRegistry::parse(
+            "version = 1\n[[host]]\nname = \"examplefarm\"\nsite_grammar = \"dbname\"\n",
+        )
+        .unwrap();
+        let own = KeyedRegistry::parse_with(
+            crate::KEYED_TYPES_TOML,
+            SchemeRegistry::default_registry().clone(),
+            hosts,
+        )
+        .unwrap();
+        assert_eq!(
+            own.parse_id("remote:ExampleFarm:Docs-P7")
+                .unwrap()
+                .to_string(),
+            "remote:examplefarm:docs-p7"
+        );
+        assert!(own.parse_id("remote:wikimedia:enwiki-p12").is_err());
+        assert!(reg().parse_id("remote:examplefarm:docs-p7").is_err());
     }
 }

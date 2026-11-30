@@ -54,6 +54,8 @@ fn types() -> BTreeMap<EntityId, DataType> {
         ("P356", DataType::ExternalId),
         ("P40", DataType::String),
         ("P248", DataType::WikibaseItem),
+        ("P900", DataType::WikibaseRemote),
+        ("P901", DataType::WikibaseDomain),
     ]
     .into_iter()
     .map(|(p, t)| (id(p), t))
@@ -727,6 +729,49 @@ fn keywords_and_notations_never_join_a_cluster() {
         json!({"op": "remove", "id": "keyword:machine-learning", "link": {"op": "same-as", "ids": ["keyword:machine-learning", "Q1"]}}),
     );
     assert!(problems(&removed, "local", None).is_empty());
+}
+
+/// 0110 §1; 0009 §2: a value of a keyed data type is a canonical key of that type. A key
+/// the grammar refuses, one left unnormalized, and another keyed type's key are refused.
+#[test]
+fn keyed_values_are_canonical_keys() {
+    let with = |property: &str, datatype: &str, entity_type: &str, value: &str| {
+        op(json!({"op": "add", "id": "Q1", "claims": {property: [{
+            "mainsnak": {"snaktype": "value", "property": property, "datatype": datatype,
+                "datavalue": {"value": {"entity-type": entity_type, "id": value}, "type": "wikibase-entityid"}},
+            "type": "statement", "rank": "normal"}]}}))
+    };
+    let remote = |value: &str| with("P900", "wikibase-remote", "remote", value);
+    for good in [
+        "remote:wikimedia:enwiki-p12",
+        "remote:wikimedia:zh_min_nanwiki-r7",
+    ] {
+        assert!(problems(&remote(good), "local", None).is_empty(), "{good}");
+    }
+    for bad in [
+        "remote:wikimedia:enwiki-p012",
+        "remote:wikimedia:en.wikipedia.org-p12",
+        "remote:wikimedia:enwiki-q12",
+        "remote:nohost:enwiki-p12",
+        "remote:wikimedia:ENWIKI-p12",
+        "remote:wikimedia:enwiki-P12",
+    ] {
+        let p = problems(&remote(bad), "local", None);
+        assert!(
+            matches!(p.as_slice(), [Problem::KeyedValue { property, .. }] if *property == id("P900")),
+            "{bad}: {p:?}"
+        );
+    }
+    // The same holds for every keyed type: a Domain value is its normalized key.
+    let domain = |value: &str| with("P901", "wikibase-domain", "domain", value);
+    assert!(problems(&domain("domain:example.org"), "local", None).is_empty());
+    for bad in ["domain:Example.ORG", "domain:not a domain"] {
+        let p = problems(&domain(bad), "local", None);
+        assert!(
+            matches!(p.as_slice(), [Problem::KeyedValue { .. }]),
+            "{bad}: {p:?}"
+        );
+    }
 }
 
 #[test]

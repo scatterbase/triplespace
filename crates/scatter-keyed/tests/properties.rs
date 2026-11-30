@@ -1,5 +1,6 @@
 //! Property tests of the keyed types' normalizers (22 §4.9; 0033 §15): each is idempotent,
-//! so keyed IDs (0009 §1–2), keyword keys (0017 §5) and notation keys (0048 §2) never depend
+//! so keyed IDs (0009 §1–2), keyword keys (0017 §5), notation keys (0048 §2) and remote keys
+//! (0110 §1) never depend
 //! on how many times a value went through.
 
 use proptest::prelude::*;
@@ -22,6 +23,10 @@ fn notation_like() -> impl Strategy<Value = String> {
     "(osm|OSM|nope):[a-z_:]{0,12}(=[A-Za-z0-9 _:-]{0,12})?"
 }
 
+fn remote_like() -> impl Strategy<Value = String> {
+    "(wikimedia|WIKIMEDIA|nope):[A-Za-z_0-9.]{0,10}-[pPrRq]?[0-9]{0,20}"
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(96))]
 
@@ -36,7 +41,7 @@ proptest! {
 
     /// 0009 §1–2: every registered keyed type's normalizer is idempotent.
     #[test]
-    fn keyed_types_are_idempotent(s in prop_oneof![text(), domain_like(), keyword_like(), notation_like()]) {
+    fn keyed_types_are_idempotent(s in prop_oneof![text(), domain_like(), keyword_like(), notation_like(), remote_like()]) {
         for t in KeyedRegistry::default_registry().types() {
             if let Ok(key) = t.normalize(&s) {
                 prop_assert!(t.is_key(&key), "{}: {}", t.name, key);

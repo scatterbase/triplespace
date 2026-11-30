@@ -33,7 +33,7 @@ data:
 - Besides Wikibase's own `Q42`, `P31`, `L3-F1` and `M123`, an ID may be a three-letter prefixed
   form (`WDQ42`), a colon form (`domain:example.org`), or the tenant-relative `QQQ5` (read as
   `Q5`). Such IDs are carried as data; this crate does not decide which prefixes exist.
-- Three extra data types, `wikibase-domain`, `wikibase-keyword` and `wikibase-notation`, are known
+- Four extra data types, `wikibase-domain`, `wikibase-keyword`, `wikibase-notation` and `wikibase-remote`, are known
   by name.
 
 ## Example

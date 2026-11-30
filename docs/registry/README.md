@@ -9,9 +9,9 @@ This directory is the registry of record for the names and codes that Triplespac
 | `issuers.toml` | Issuer codes and actor models | `scatter-actors` | 0007 §1, 0054 §1 |
 | `namespaces.toml` | Default namespace numbers and kinds, each `pages` namespace's allowed and default content models, the reserved MediaWiki and Wikibase numbers, and the 210–229 and 310–329 ranges | `triplespace-titles` | 0008 §2 (amended), 0009 §11, 0017 §5, 0019 §3, 0029, 0038 §4, §8, 0039 §1, 0041 §4, 0042 §3, 0043 §2, 0045 §2, 0048 §7, 0055 §1, 0060 §2, 0061 §2, 0063 §2, 0064 §2, 0066 §2, 0078 §5, 0096 §3 |
 | `content-models.toml` | Content models: ID, origin, source, slot, entity type, serialization format and direct editing; the reserved MediaWiki and Wikibase model IDs | `scatter-pages` | 0008 §5, 0041 §2–3, 0043 §3, 0045 §3, 0055 §1, 0060 §3, 0061 §3, 0063 §3, 0064 §3, 0066 §3 |
-| `keyed-types.toml` | Keyed entity types and their ID prefixes | `scatter-normalize` | 0009 §1, 0017 §3, §5, 0048 §1 |
+| `keyed-types.toml` | Keyed entity types and their ID prefixes | `scatter-keyed` | 0009 §1, 0017 §3, §5, 0048 §1, 0110 §1 |
 | `notation-schemes.toml` | Notation schemes: name, label, normalizer and grammar, documentation template (`osm`; candidates drafted) | `scatter-normalize` | 0048 §2, §6 |
-| `hosts.toml` | Hosts of many sites, for `remote` keys: name, label, site grammar, site list, page and revision URL templates (`wikimedia`; `miraheze` drafted) | none yet (`scatter-normalize` once the type is built) | 0110 §2 |
+| `hosts.toml` | Hosts of many sites, for `remote` keys: name, label, site grammar, site list, page and revision URL templates (`wikimedia`; `miraheze` drafted) | `scatter-keyed` | 0110 §2 |
 | `groups.toml` | Default groups, their permissions (and which act on a target), inclusion, delegation and scope, and the default graph ACLs | `scatter-actors` | 0016 §2–4, A35–A38, 0019 §12, 0020 §7, 0021 §9, 0022 §12, 0023 §11, 0024 §11, 0025 §10, 0030 §12, 0047 §12, 0051 §8 |
 | `grants.toml` | API-key grants and the permissions each covers; also the OAuth scopes a consumer may request | `scatter-actors` | 0024 §4, 0025 §2, 0047 §12 |
 | `sites.toml` | Site aliases: MediaWiki site IDs, hosts, article paths and languages, for sitelink compatibility and the `wikimedia` host's links (generated from the Wikimedia site matrix by `tools/sites_gen.py`) | `scatter-wikibase-model` | 0026 §2 |
@@ -56,8 +56,6 @@ These are also listed in [`../decisions/OPEN.md`](../decisions/OPEN.md), generat
 - **Commons as the source of Wikidata's `M` type** ([0065](../decisions/0065-mediainfo-captions-and-commons.md) §2, §5): the per-type fields `api`, `entity_data` and `dumps` on `[[provider.type]]`, pointing at `commons.wikimedia.org`. They are written as comments beside the `M` type in `providers.toml` until `scatter-providers` accepts them; the registry parser rejects unknown fields.
 
 - **The `remote` field of a `pages` provider** ([0110](../decisions/0110-remote-pages-and-revisions.md) §8): the host and site whose remote keys name the provider's pages, documented in `providers.toml`'s header. No entry needs it yet, since English Wikipedia's derives it from the site aliases and its row is itself pending; `scatter-providers` rejects the field until it accepts it.
-
-- **The `remote` keyed type** ([0110](../decisions/0110-remote-pages-and-revisions.md) §1, §2, §6): its entry in `keyed-types.toml`, namespaces 314/315 in `namespaces.toml`, the `triplespace-remote` model in `content-models.toml`, and the embedding of `hosts.toml`. The first three are comments, and `hosts.toml` is embedded by nothing, until `scatter-normalize` has the type's normalizer and `scatter-wikibase-model` the entity type, since the parsers reject a keyed type, normalizer or entity type they do not implement.
 
 - **English Wikipedia as a page provider** ([0052](../decisions/0052-page-repositories-and-title-inheritance.md) §1): slug `enwiki`, provider number 9, issuer `enwiki` (in `issuers.toml`), `pages = true`, no code and no types. The number is reserved here; the `[[provider]]` row is written once `scatter-providers` accepts an entry without a code.
 

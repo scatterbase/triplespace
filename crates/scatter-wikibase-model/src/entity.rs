@@ -29,6 +29,8 @@ pub enum EntityType {
     Keyword,
     /// `notation` (0048 §1)
     Notation,
+    /// `remote` (0110 §1)
+    Remote,
     /// A type this crate does not know.
     Other(String),
 }
@@ -45,6 +47,7 @@ impl EntityType {
             "domain" => Self::Domain,
             "keyword" => Self::Keyword,
             "notation" => Self::Notation,
+            "remote" => Self::Remote,
             other => Self::Other(other.to_string()),
         }
     }
@@ -60,6 +63,7 @@ impl EntityType {
             Self::Domain => "domain",
             Self::Keyword => "keyword",
             Self::Notation => "notation",
+            Self::Remote => "remote",
             Self::Other(s) => s,
         }
     }
@@ -67,7 +71,10 @@ impl EntityType {
     /// Whether the type is a keyed type (0009 §1), whose ID is its key.
     #[must_use]
     pub fn is_keyed(&self) -> bool {
-        matches!(self, Self::Domain | Self::Keyword | Self::Notation)
+        matches!(
+            self,
+            Self::Domain | Self::Keyword | Self::Notation | Self::Remote
+        )
     }
 }
 

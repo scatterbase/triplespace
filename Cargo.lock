@@ -4315,6 +4315,7 @@ dependencies = [
  "axum",
  "minijinja",
  "percent-encoding",
+ "scatter-keyed",
  "scatter-pages",
  "scatter-titles",
  "scatter-wikibase-fusion",
