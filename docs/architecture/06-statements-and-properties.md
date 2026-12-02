@@ -28,7 +28,7 @@ Property IDs differ between Wikibases, so shape detection and the rank rules ref
 
 ### 1.2 Roles bound by other ADRs
 
-*Sources: [0003](../decisions/0003-statement-ui.md) §7; [0048](../decisions/0048-notation.md) §4; [0110](../decisions/0110-remote-pages-and-revisions.md) A4; [0110](../decisions/0110-remote-pages-and-revisions.md) A7; [0114](../decisions/0114-badges.md) §2.*
+*Sources: [0003](../decisions/0003-statement-ui.md) §7; [0048](../decisions/0048-notation.md) §4; [0110](../decisions/0110-remote-pages-and-revisions.md) A4; [0110](../decisions/0110-remote-pages-and-revisions.md) A7; [0114](../decisions/0114-badges.md) §2; [0116](../decisions/0116-inverse-properties.md) §1, §3, §9, §10.*
 
 Other ADRs bind further roles the same way:
 
@@ -40,7 +40,8 @@ Other ADRs bind further roles the same way:
 - `subject-page` and `subject-thread`, the items that stand for a document page and a thread as values of Wikidata's *allowed entity types* constraint (Q52004125) (§5.3), and `thread-status`, the `string` property that carries a thread's projected status ([0038](../decisions/0038-page-metadata-and-categories.md) §9, in [14](14-discussions.md));
 - `key-scheme`, the property that restricts which keys a property of a keyed data type takes: a `wikibase-notation` property's notation schemes, a `wikibase-remote` property's host, site and kind ([0048](../decisions/0048-notation.md) §4; [0110](../decisions/0110-remote-pages-and-revisions.md) A7, in [04](04-entities-and-identifiers.md) §3.9);
 - `revision-of`, the `wikibase-remote` property that says which page a remote revision key belongs to ([0110](../decisions/0110-remote-pages-and-revisions.md) A4, in [04](04-entities-and-identifiers.md) §3.11);
-- `instance-of` and `subclass-of`, the class statements a `class` badge is read from (`WDP31` and `WDP279` on an instance that mirrors Wikidata) ([0114](../decisions/0114-badges.md) §2, in §6.2).
+- `instance-of` and `subclass-of`, the class statements a `class` badge is read from (`WDP31` and `WDP279` on an instance that mirrors Wikidata) ([0114](../decisions/0114-badges.md) §2, in §6.2);
+- `inverse-property`, the property whose statements on a property declare its inverses (Wikidata's P1696); `subproperty-of`, the property that declares the wider property a property narrows (Wikidata's P1647); `transitive-class`, the item that is the class of transitive properties; and `inferred-from` and `inferred-from-statement`, the properties of the reference that names a projected statement's source entity (Wikidata's P3452) and source statement ([0116](../decisions/0116-inverse-properties.md) §1, §3, §9, §10, in §7).
 
 ### 1.3 Writing a binding
 
@@ -324,7 +325,7 @@ Statements use the same properties and data types as entity statements, local an
 
 ### 5.3 Asserted and projected statements
 
-*Sources: [0038](../decisions/0038-page-metadata-and-categories.md) §2.*
+*Sources: [0038](../decisions/0038-page-metadata-and-categories.md) §2; [0116](../decisions/0116-inverse-properties.md) §3.*
 
 A page's resolved statements are the union of two kinds:
 
@@ -334,6 +335,8 @@ A page's resolved statements are the union of two kinds:
 | **Projected** | Category mappings ([10](10-pages-and-content-models.md)) and a thread's status ([14](14-discussions.md)) | No. Changing the source changes them |
 
 **Projected statements are derived facts,** like constraint violations (§2.2): never records, removed when their source goes away, rebuilt with the view. The provenance response ([19](19-site-ui.md)) names their source, such as "from Category:Articles needing cleanup" or "set by Example in reply 1234", in a `derived` entry in place of a graph.
+
+**Entities carry projected statements too** ([0116](../decisions/0116-inverse-properties.md) §3). Their source is a statement whose property has a declared inverse, is a subproperty or is transitive (§7), and what this section says of a projected statement holds for them: a derived fact, never a record, fused with an identical asserted statement, its source named in a `derived` entry.
 
 **Identical statements fuse.** If an editor asserts a statement that a mapping also projects, the two are fused as statements from two graphs are ([04](04-entities-and-identifiers.md) §4.8), and the provenance lists both. Removing the category leaves the asserted statement. They are two independent claims, not one fact with two definitions, so nothing has to be reconciled.
 
@@ -382,3 +385,147 @@ A badge marks one of three things, and its **source** fixes which:
 - **`rank`:** *preferred rank* (Q71533031), the "Best value" badge (`ts-best-value`).
 
 **A tenant adds badges of its own** in the `badges.local` setting, with the same fields as a registry entry: an item of its own or a mirrored one, and the class or the stored use it stands for. A tenant badge cannot take the item of a registry badge, and cannot add a `rank` badge, since only the three ranks exist. The stored badges a sitelink may carry are the registry's and the tenant's together (§4.1).
+
+## 7. Statements projected between entities
+
+*Sources: [0116](../decisions/0116-inverse-properties.md) §1, §9, §10.*
+
+Three facts about properties let one asserted statement imply others, and Triplespace states what is implied, as **projected statements** (§5.3): a property's **inverses** (§7.1–7.6), the properties it is a **subproperty** of (§7.7), and its being **transitive** (§7.8). §7.9 says how the three combine.
+
+Two properties are **inverses** when a statement with one implies a statement with the other in the opposite direction: if a work is *cited by wiki page* a page, that page *cites work* the work. Triplespace states the implied statement itself, as a **projected statement** (§5.3) on the entity the asserted one names, so that it is written once and read from either end.
+
+### 7.1 An inverse is declared on the property, read by role
+
+*Sources: [0116](../decisions/0116-inverse-properties.md) §1.*
+
+**A pair of inverse properties is declared by a statement on either of them** whose main property plays the role `inverse-property` (§1) and whose value is the other property. This is Wikidata's *inverse property* (P1696), `WDP1696` on an instance that mirrors Wikidata; a tenant that does not mirror it binds a property of its own. Nothing new is stored to declare a pair, as nothing is to declare a constraint (§2.1).
+
+- **One statement is enough.** Inverse is a symmetric relation, so a declaration on either property holds in both directions: with *cited by wiki page* declared the inverse of *cites work*, a statement with either projects a statement with the other. A declaration on both says the same thing twice.
+- **A property may be its own inverse.** Declared the inverse of itself, a property is symmetric: *sibling* from one person to another projects *sibling* back.
+- **A property may have several inverses.** Each projects its own statement.
+- **Declarations are read from the tenant's resolved view,** so one on a mirrored property counts where the role is bound to the mirrored property, and a tenant may suppress it locally ([05](05-providers-and-ingest.md) §2.5).
+- **The role is the switch.** Where `inverse-property` is unbound, nothing is projected. A deprecated declaration declares nothing.
+- **Only statements are projected, not the declaration's absence checked.** Wikidata's *inverse* constraint (Q21510855) is a separate statement that reports a missing inverse (§2.2). The checker reads the resolved view, so a projected statement satisfies it.
+
+### 7.2 Which statements project
+
+*Sources: [0116](../decisions/0116-inverse-properties.md) §2.*
+
+A statement projects when all of these hold:
+
+- **It is in one of the tenant's own graphs:** the local graph or a derived graph ([05](05-providers-and-ingest.md) §1.2). A statement only a mirror or an entity source asserts projects nothing, so mirroring Wikidata with the role bound does not project across the mirror.
+- **Its subject is an entity or a part of one,** of any type: an item, a property, a keyed entity such as a remote page ([04](04-entities-and-identifiers.md) §3.11), a lexeme, a form or a sense. A statement on a document page or a thread (§5.1) projects nothing, since a page is not a value a statement can take.
+- **Its main snak has an entity, a form or a sense as its value.** Qualifiers and reference snaks project nothing, and neither does *unknown value* or *no value*.
+- **The inverse property can take the subject as a value:** its data type is the one that refers to the subject's entity type. *cites work*, a `wikibase-item` property, takes an item; were the subject a lexeme, nothing would be projected for that statement. A statement on a form projects through a `wikibase-form` property, and one on a sense through a `wikibase-sense` property.
+- **It is asserted, or projected by the rules of §7.9.** Those rules are applied in a fixed order and once each, so a pair of inverses does not echo, and neither does a symmetric property.
+- **Everyone who may read the target may read it.** A statement on a deleted or hidden entity, or under a `read` restriction ([09](09-security-and-moderation.md)), projects nothing: its value would otherwise be told to readers who may not see its subject.
+
+**The target may be any entity the statement names,** local, keyed or mirrored. A projected statement on a mirrored entity is the tenant's own and is seen only on that tenant (§7.4). A keyed entity is **present** ([04](04-entities-and-identifiers.md) §3.3) once it carries one, so `Remote:wikimedia:enwiki-p84699472` lists the works its page is said to cite although nothing was ever asserted about the page itself. On a tenant that serves the page's site, where a synced page's statements are its remote entity's ([13](13-mirrored-pages.md) §1.7), they are in the page's Page data tab.
+
+### 7.3 The projected statement
+
+*Sources: [0116](../decisions/0116-inverse-properties.md) §3.*
+
+For a statement *S* on entity *X* with property *P* and value *Y*, and each inverse *P′* of *P*, the projection states *P′* on *Y* with value *X*:
+
+| Part | The projected statement's |
+|---|---|
+| Subject | *Y*, the ID *S*'s value wrote, in source form ([04](04-entities-and-identifiers.md) §4.4). Where *Y* is a form or a sense, the statement is on that part, in its lexeme's body |
+| Main snak | *P′*, with *X* as an entity value of *P′*'s data type |
+| Qualifiers | *S*'s, unchanged and in *S*'s order |
+| References | *S*'s, unchanged, and one more that says where the statement came from (below) |
+| Rank | *S*'s. A deprecated statement projects a deprecated one, with its `deprecation-reason` qualifier like any other |
+| ID | `{Y}$` and a name-based UUID of *S*'s ID and *P′*, following [0002](../decisions/0002-source-graphs-and-mass-ingest.md) §8.4. It is the same after every rebuild and for as long as *S* keeps its ID |
+
+**The added reference names the source entity and the source statement.** It has two snaks. The first's property plays the role `inferred-from` (§1; Wikidata's *inferred from*, P3452) and its value is *X*. A role may bind several properties (§1.1): the first whose data type takes *X* is used, so a tenant whose sources are both items and remote pages binds one property of each type. The second's property plays the role `inferred-from-statement`, a `string` or `external-id` property of the tenant's own, since Wikidata has none, and its value is *S*'s ID, so a consumer that reads only the JSON or the RDF can find the statement and not just the entity. A snak whose role is unbound, or has no property of a fitting type, is left out; with neither, no reference is added and the statement is projected all the same. The provenance response names the source either way (§7.6).
+
+**It is a derived fact, like every projected statement** (§5.3): never a record, gone when *S* is removed, loses its entity value, changes its property or stops meeting §7.2, and rebuilt with the view. A change to *S*'s qualifiers, references or rank changes it in place, under the same ID.
+
+### 7.4 Resolution, fusion and corrections
+
+*Sources: [0116](../decisions/0116-inverse-properties.md) §4.*
+
+**Projected statements are a contribution to the target's resolved view** ([05](05-providers-and-ingest.md) §1.4), the tenant's own, after the local graph and before the derived graphs:
+
+- **Statements and references are unioned** with every other contribution's.
+- **An identical asserted statement fuses with it** ([04](04-entities-and-identifiers.md) §4.8): same main snak, same qualifiers. The fused statement has the references of both, the added one included; its rank is the local graph's where the local graph asserts it; and it takes the asserted statement's ID where the local graph asserts it. Asserting the inverse by hand is therefore never refused and never a duplicate, and removing the asserted statement leaves the projected one. They are two independent claims, as an asserted and a mapped page statement are (§5.3).
+- **A statement asserted with other qualifiers stays beside it,** as any two statements with different qualifiers do.
+- **Both ends asserted is a fused pair.** Where *X* asserts *P* of *Y* and *Y* asserts *P′* of *X*, each end carries one fused statement, asserted there and projected from the other.
+
+**A projected statement is corrected like a mirrored one** ([05](05-providers-and-ingest.md) §2.5): a local rank override or a suppression on the target, which holds across rebuilds because the ID is stable, and is reported as redundant when the source statement goes. Its value, qualifiers and references are changed at its source; a write to them is refused (§7.6).
+
+**In a cluster** ([04](04-entities-and-identifiers.md) §4.4), a statement projected onto one member is in the cluster's fused body like any other member's statement. The value *X* stays as written, and is shown by its cluster's canonical ID on the way out, as every entity value is.
+
+**The shared view never carries one.** The shared row of a mirrored entity is composed from shared graphs under the instance's policy ([03](03-storage-caches-and-search.md) §7); a projected statement comes from a tenant's graph under the tenant's role bindings, so the tenant gets an overlay row for the target, as it does for a derivation's subject.
+
+### 7.5 Recomposing the target
+
+*Sources: [0116](../decisions/0116-inverse-properties.md) §5.*
+
+**The source's composition writes what it projects; the target's composition reads it.** When an entity of the tenant is composed, the composer works out the statements its own graphs project and replaces the entity's rows of `view.projected_statement` ([03](03-storage-caches-and-search.md) §4.4), each holding one projected statement whole, keyed by its target. It then queues the composition of every target whose rows it added, removed or changed, as tier-2 work in the composition worker ([03](03-storage-caches-and-search.md) §6.2), coalesced by entity. Composing a target reads its rows by one index probe and reads no source entity.
+
+- **This is the one place a referrer's change recomposes what it refers to.** It is bounded by the statements of declared inverse pairs in the tenant's own graphs, never by what refers to an entity: a cluster change still recomposes no referrer ([04](04-entities-and-identifiers.md) §4.4), and `view.entity_ref` is still not needed for correctness.
+- **An editor sees the source at once and the target after the worker.** The written entity is composed in the write's response; its targets follow by the composition worker's lag, which is milliseconds for one edit and is reported as lag during a bulk load. A bulk load composes its targets set-based with the rest of its block.
+- **A change to a declaration is a batch job with progress,** as a change to a constraint is (§2.2): adding, removing, deprecating or suppressing an `inverse-property` statement, or rebinding the role, recomposes every entity of the tenant's own graphs that uses either property.
+- **A cycle cannot form.** Composing a target writes the rows that follow from the statements *it* asserts, which do not include what was projected onto it (§7.9), so the queue drains.
+
+### 7.6 Output and the API
+
+*Sources: [0116](../decisions/0116-inverse-properties.md) §7.*
+
+**A projected statement is output as an asserted one is.** It is in the target's Wikibase JSON, with its references, the added one among them, and in the main graph in Wikibase's statement shape, with truthy triples from its rank ([02](02-graphs-rdf-and-query.md) §4.2); the SPARQL Update stream, search and the constraint checker read it with the rest of the resolved view. A Wikibase client reads it unchanged, and reads where it came from in the reference.
+
+**The provenance response says it is projected.** `GET /entity/{id}/provenance` ([18](18-api.md) §3.2) gives a projected statement a `derived` entry in place of a graph, as a page's has (§5.3), naming the kind (`inverse`, `subproperty` or `transitive`), the source entity, the source statement's ID and its property, and for a `transitive` one the chain it follows. For a fused statement the entry stands beside the graphs that assert it.
+
+**Writes go to the source.** A write to a projected statement's value, qualifiers or references, and its removal, are refused with `ts-derived-statement` ([18](18-api.md) §2.5), which names the source statement; a rank override and a suppression are accepted, as corrections (§7.4). Where the statement is fused with an asserted one, a write is a write to the asserted one.
+
+### 7.7 Subproperties
+
+*Sources: [0116](../decisions/0116-inverse-properties.md) §9.*
+
+**A statement with a property is also a statement with each property it is a subproperty of.** A property is declared a subproperty by a statement on it whose main property plays the role `subproperty-of` (§1; Wikidata's *subproperty of*, P1647, `WDP1647` where Wikidata is mirrored) and whose value is the wider property. With *cited by wiki page* a subproperty of *cited by*, a work cited by a wiki page is cited by it.
+
+- **The projected statement is on the same entity.** It has the wider property, and the asserted statement's value, qualifiers, references and rank, and one added reference (§7.3) whose `inferred-from-statement` snak names the asserted statement; the `inferred-from` snak is left out, since the source is the entity itself. Its ID is a name-based UUID of the asserted statement's ID and the wider property.
+- **Any value projects,** not only an entity: a string, a time or a quantity is as true of the wider property. *Unknown value* and *no value* project too.
+- **The two properties have the same data type,** or nothing is projected.
+- **Chains are followed** to `entities.closure_depth` steps ([05](05-providers-and-ingest.md) §5.3): a subproperty of a subproperty projects onto both wider properties.
+- **Which statements, and how they fuse, are §7.2's and §7.4's rules:** the tenant's own graphs, entity subjects and their parts, readable sources; an asserted statement with the wider property and the same value and qualifiers fuses.
+- **Nothing is recomposed for it.** The statement is on the entity being composed, so the composer adds it in the same pass. A change to a `subproperty-of` statement is a batch job, as a change to an inverse is (§7.5).
+
+### 7.8 Transitive properties
+
+*Sources: [0116](../decisions/0116-inverse-properties.md) §10.*
+
+**Where a property is transitive, a chain of statements with it implies the statement from its first entity to its last.** A property is transitive when it is an instance (the role `instance-of`, §6.2) of the class the role `transitive-class` names (§1), which on an instance that mirrors Wikidata is Wikidata's class of transitive properties. A property with a transitive inverse is transitive, since the inverse of a transitive relation is one.
+
+**The links are the direct statements of §7.9:** statements with the property that the tenant's own graphs assert, or that an inverse or a subproperty projects from one. A link chains only if its rank is not deprecated and it has no qualifiers: a qualified statement says something narrower than the bare relation, and two links' qualifiers cannot be combined into one statement's.
+
+For a chain from *X* through one or more entities to *Z*, the projection states the property on *X* with value *Z*:
+
+| Part | The projected statement's |
+|---|---|
+| Subject, main snak | *X*; the transitive property, with *Z* as its value |
+| Qualifiers | None |
+| References | One, the added reference alone: an `inferred-from` snak for each entity the chain passes through, in order, and an `inferred-from-statement` snak for each link (§7.3) |
+| Rank | Normal |
+| ID | `{X}$` and a name-based UUID of the property and *Z*, so it is the same whichever chain supports it |
+
+- **Chains are followed to `entities.closure_depth` links,** six by default. Past that the relation is left to a query ([17](17-federation-and-publication.md)).
+- **One statement per pair, from the shortest chain;** among equally short ones, the one whose first link's statement ID sorts first. A longer chain to the same *Z* adds nothing.
+- **No statement is projected from an entity to itself,** so a loop of links projects each pair once and stops.
+- **An asserted statement from *X* to *Z* fuses with it** (§7.4) where it too has no qualifiers.
+- **The links are an index of their own.** `view.projection_link` ([03](03-storage-caches-and-search.md) §4.4) holds each link of a transitive property by both ends. Composing *X* walks it forward from *X*; when composing an entity changes its links, the entities that reach it are found by walking it backward, to the same depth, and queued for composition (§7.5). This is the second case, with inverses, in which one entity's change recomposes another, and it is bounded by the depth and by the tenant's own statements of transitive properties.
+
+### 7.9 How the three combine
+
+*Sources: [0116](../decisions/0116-inverse-properties.md) §11.*
+
+The rules are applied in three passes, each once, in this order:
+
+1. **Properties.** From each statement the tenant's own graphs assert: its subproperty statements (§7.7), its inverse statements (§7.3), and the same again from each of those, until no new property and direction is reached. The set of properties is finite, so this ends. The asserted statements and these are the **direct** statements.
+2. **Chains.** From the direct statements of each transitive property: the transitive statements (§7.8).
+3. **Properties again.** From each transitive statement: its subproperty and inverse statements, as in pass 1. These chain no further.
+
+So with *part of* transitive and *has part* its inverse, "A part of B" and "B part of C" give "A part of C", and "C has part A" on *C*; and nothing projected in pass 3 is fed back into pass 2. Every projected statement therefore follows from asserted statements by a bounded path, and the provenance response gives it (§7.6): the kind of the last rule applied and the statement it was applied to.
+
+**All of it is written by the composition of the entity the asserted statement is on** (§7.5): its rows of `view.projected_statement` and `view.projection_link`, whichever entity each row is about.

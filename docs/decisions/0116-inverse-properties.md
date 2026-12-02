@@ -1,0 +1,115 @@
+# 0116. Inverse properties, subproperties and transitive properties
+
+- **Status:** Proposed
+- **Date:** 2026-12-02
+- **Author:** James Hare / Claude Fable
+- **Uses:** [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0031](0031-property-constraints.md), [0070](0070-shallow-entity-mirroring.md), [0071](0071-derived-statements-from-mirrored-pages.md), [0082](0082-source-form-and-the-shared-view.md), [0114](0114-badges.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
+
+## Context
+
+Some properties come in pairs that say one thing from two ends. On the news-clippings tenant an item for a work carries *cited by wiki page* (`P14`) with a remote page as its value, such as `remote:wikimedia:enwiki-p84699472` ([0110](0110-remote-pages-and-revisions.md) §1); the same fact, read from the page, is that the page *cites work* the item. Wikibase leaves both ends to editors: each is asserted separately, a bot or a gadget keeps them in step, and Wikidata's *inverse* constraint reports the ones that are missing. On a stock Wikibase the remote page's entity would show nothing until someone wrote the second statement.
+
+By December 2026 Triplespace had the parts of an answer and not the answer:
+
+- **Projected statements** existed as a design for pages only ([0038](0038-page-metadata-and-categories.md) §2): derived facts that are never records, go when their source goes, fuse with an identical asserted statement and name their source in provenance. Their sources were category mappings and a thread's status. Nothing projected a statement from one entity onto another, and none of it was built.
+- **The inverse constraint** ([0031](0031-property-constraints.md) §2) reports a missing inverse and writes nothing; and it is checked for the referring entity only, "since nothing re-resolves referrers".
+- **Derived graphs** ([0071](0071-derived-statements-from-mirrored-pages.md)) had shown how a tenant's statements about an entity it does not own are stored and composed: a reverse index by subject, a tenant overlay row for a shared subject, recomposition of the subjects as tier-2 work, name-based statement IDs so that corrections survive.
+- **The reference index** `view.entity_ref` records that one entity refers to another, not by which property ([0013](0013-postgres-storage.md) A108), so it cannot answer "which statements with this property name me" without reading each referrer.
+
+James asked on 2026-12-02 whether projections could support the first case. They could not: the statement had no design. This ADR is that design. Claude put five choices to him and he made each, then confirmed the seven calls Claude had made in the first draft and answered three of its open questions, which widened the ADR from inverses to subproperties and transitive properties.
+
+### Direction
+
+James's direction, from the design discussion of 2026-12-02:
+
+- **"I would then like to go to [the remote page] and see a 'cites work' claim with a value of Q586289 that is automatically inferred because it is obviously true that if X 'cited by wiki page' Y, then Y 'cites work' X. This is one of the applications of projection."**
+- **"Materialise."** Of whether the statement is stored in the view or worked out when the target is read.
+- **"Projected claims appear in Wikibase JSON and RDF, with provenance information as reference snaks."**
+- **"Qualifiers/references/rank carry over, and deprecated source statements can project if they are marked as deprecated."**
+- **"Asserting the inverse by hand fuses."**
+- **"Mirrored entities can be targets."**
+- **"All confirmed."** Of the calls in the first draft: only the tenant's local and derived graphs project; main snaks with entity values only, on entity subjects, and page statements do not project; a projected statement never projects, so pairs cannot echo; a source that is deleted, hidden or read-restricted projects nothing; projected statements rank after the local graph and before derived graphs; `inferred-from` may bind several properties, the first whose data type takes the source being used; no cap on one target's projected statements.
+- **"Yes."** Of three open questions in the first draft: whether the reference should also name the source statement; whether statements on, or naming, forms and senses project; and whether transitive properties and subproperties are projected the same way rather than left to queries.
+
+## Decision
+
+### 1. An inverse is declared on the property, read by role (uses 0003 §7 and 0031 §1)
+
+*Current text: [06](../architecture/06-statements-and-properties.md) §1.2, §7.1.*
+
+### 2. Which statements project (extends 0110 §9)
+
+*Current text: [06](../architecture/06-statements-and-properties.md) §7.2; [13](../architecture/13-mirrored-pages.md) §1.7.*
+
+### 3. The projected statement (extends 0038 §2)
+
+*Current text: [06](../architecture/06-statements-and-properties.md) §1.2, §5.3, §7.3.*
+
+### 4. Resolution, fusion and corrections (extends 0002 §3; uses 0004 §8 and 0002 §7)
+
+*Current text: [05](../architecture/05-providers-and-ingest.md) §1.4; [06](../architecture/06-statements-and-properties.md) §7.4.*
+
+### 5. Recomposing the target (extends 0083 §2)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §6.2; [06](../architecture/06-statements-and-properties.md) §7.5.*
+
+### 6. Storage (extends 0013 §5.6 and §7)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §4.4, §5, §6.1, §7.*
+
+### 7. Output and the API (extends 0012 §5)
+
+*Current text: [06](../architecture/06-statements-and-properties.md) §7.6.*
+
+### 8. Crates (extends 0005 §2)
+
+*Current text: [22](../architecture/22-crates-and-stack.md) §2.1.*
+
+### 9. Subproperties
+
+*Current text: [06](../architecture/06-statements-and-properties.md) §1.2, §7.7.*
+
+### 10. Transitive properties (uses 0114 §2 and 0070 §2.3)
+
+*Current text: [06](../architecture/06-statements-and-properties.md) §1.2, §7.8.*
+
+### 11. How the three combine
+
+*Current text: [06](../architecture/06-statements-and-properties.md) §7.9.*
+
+## Alternatives considered
+
+- **Work the statement out when the target is read,** as a `class` badge is ([0114](0114-badges.md) §2). It needs no table and no fan-out, but the statement would be on the page and nowhere else: not in the entity's JSON or RDF, so not in SPARQL, search, constraints or a dump. James chose to materialise it.
+- **Write the inverse as a record,** by a job that asserts it in the local graph, as a bot does on Wikidata. The statement would then have two definitions that can disagree, and removing the source would leave it behind. A projected statement has one source and cannot go stale.
+- **Read the declaration from the *inverse* constraint** (Q21510855) rather than from *inverse property*. A constraint says what editors ought to assert; a mirrored Wikidata carries thousands, and binding the constraint roles would then turn projection on as a side effect. A role of its own keeps the switch separate.
+- **A reasoner run to a fixpoint,** in which every projected statement may project again until nothing new follows. It is the complete answer and has no bound a composer can keep: one edit could recompose a tenant. Three passes in a fixed order (§11) and a depth limit give statements whose every source can be named, at the cost of some that a full closure would add; those stay a query's to find.
+- **Find the sources through `view.entity_ref`.** The index has no property column since [0013](0013-postgres-storage.md) A108, and composing a target would read every source entity. Rows written by the source's composer, holding the statement whole, make the target's composition one index probe.
+- **Refuse an asserted inverse** with `ts-derived-property`, as a thread's status is refused ([0038](0038-page-metadata-and-categories.md) §9). That rule exists because a status has one place it is set. An inverse imported from Wikidata, or written before the pair was declared, is an ordinary statement, and fusing it loses nothing.
+
+## Consequences
+
+- **An inverse is stated once.** The work's item says which page cites it; the page's entity says which works it cites; an editor maintains one of them.
+- **A referrer's change now recomposes what it refers to,** for declared pairs in a tenant's own graphs only. The rule that references never drive composition ([0082](0082-source-form-and-the-shared-view.md) §5) keeps holding for clusters and for mirrors, and what is recomposed is bounded by what the tenant asserted.
+- **Keyed entities become present by being named.** A remote page that many works cite has a page with statements though nobody edited it, and is listed by `list=allpages` in its namespace.
+- **A tenant gets overlay rows it did not write.** Projecting onto a mirrored entity makes an overlay row for it, composed from the shared graphs and the projected statements.
+- **The inverse constraint is satisfied without a bot** wherever the pair is declared, since the checker reads the resolved view.
+- **A consumer of the JSON or RDF cannot tell a projected statement from an asserted one except by its reference.** That is why the reference is added, and why a tenant that wants it binds `inferred-from`.
+- **A heavily cited target is a large entity.** A page that ten thousand works are said to cite carries ten thousand statements, and nothing caps them.
+- **A transitive property multiplies statements.** A chain of *n* entities projects up to *n*²/2 statements across them, within the depth limit, and a change in the middle of a chain recomposes everything that reaches it. A tenant declares a property transitive knowing that.
+- **Projection is not complete.** Chains stop at `entities.closure_depth` links, at a qualified or deprecated link, and at the edge of the tenant's own graphs; what lies past them is true and unstated.
+- **The projection waits on what it rests on.** Role bindings exist ([0003](0003-statement-ui.md) A21); the composer's tables and the worker exist; projected statements of any kind ([0038](0038-page-metadata-and-categories.md) §2) and the `derived` entry of the provenance response are not built, and this ADR's are the first to need them.
+
+## Open questions
+
+- **Q1. Statements a mirror or an entity source asserts.** They project nothing (§2), which James confirmed. Whether a tenant may later turn projection on for a mirror's statements, as `constraints.scope` widens checking to `all` ([0031](0031-property-constraints.md) §2), and whether as a batch job over chosen properties.
+- **Q2. Page statements as sources.** They project nothing (§2), which James confirmed. A statement on a document page names an entity, and its inverse would need the page as a value, which no data type takes; whether a page's remote key or a page data type should later stand for it.
+- **Q3. Links with qualifiers, and deprecated links.** §10 chains neither. Whether a qualified link should chain with its qualifiers dropped, or where every link carries the same ones, and whether a chain through a deprecated link should project a deprecated statement, as a deprecated source does through an inverse (§3).
+- **Q4. Declaring a property transitive.** §10 reads it from the property's class, through a role that names an item. Role bindings as built take properties only ([0003](0003-statement-ui.md) A21), as `subject-page` already needs them not to; whether to widen the binding, or to declare transitivity some other way.
+- **Q5. The depth.** §9 and §10 use `entities.closure_depth`, the shallow mirror's setting ([0070](0070-shallow-entity-mirroring.md) §2.3), as `class` badges do. Whether projection wants a depth of its own.
+- **Q6. Property chains.** Whether a statement implied by two different properties in sequence (a work's author's employer) is ever projected, or always a query.
+
+## References
+
+- [0038](0038-page-metadata-and-categories.md) §2, projected statements; [0071](0071-derived-statements-from-mirrored-pages.md) §5, §7, §12, the pattern this follows.
+- [0110](0110-remote-pages-and-revisions.md), the keyed type of the first case.
+- Wikidata: *inverse property* (P1696), *subproperty of* (P1647), *inferred from* (P3452), the *inverse* constraint (Q21510855).

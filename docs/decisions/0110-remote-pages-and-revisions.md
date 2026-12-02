@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-15
-- **Updated:** 2026-11-30 (A13)
+- **Updated:** 2026-12-02 (A14)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0017](0017-entity-id-grammar.md), [0029](0029-resolver-namespaces.md), [0038](0038-page-metadata-and-categories.md), [0054](0054-forking-a-mirrored-page.md)
 
@@ -222,3 +222,10 @@ Replaced text: 04 §3.11.
 - **Source:** Direct: Claude, while building key-scheme enforcement, 2026-11-30; unconfirmed
 - **Change:** extends A7
 - **Summary:** Where a property has exactly one key scheme, the Action API reads a value that is not a whole key as the rest of one, so `remote:148809` is stored as `remote:wikimedia:enwiki-p148809`; a whole key is never reinterpreted. Proposed to James on 2026-11-30 with four other calls and built on his "Let's build SCA-620", which named none of them singly: the check runs in the Action API and in change-set validation, which fills nothing in; a scheme statement is checked and stored in canonical form, refused with `ts-key-scheme-invalid`; a deprecated scheme statement restricts nothing; and a property page's notice that no scheme is set is left for later. Chapter text: 04 §3.9.
+
+### A14. A synced remote page shows what inverse properties project onto its key
+
+- **Date:** 2026-12-02
+- **Source:** 0116 §2
+- **Change:** extends §9
+- **Summary:** A synced page's page statements are its remote entity's, so the statements inverse properties project onto the remote key are among them, and need no category membership. Chapter text: 13 §1.7; 06 §7.2.
