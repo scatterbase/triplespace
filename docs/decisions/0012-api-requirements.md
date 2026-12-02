@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-11-30 (A97)
+- **Updated:** 2026-12-02 (A98)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -848,3 +848,10 @@ Replaced text: 18 §3.2.
 - **Source:** Direct: James, design discussion of 2026-11-30
 - **Change:** extends §5
 - **Summary:** Each label `GET /labels` returns carries `origin`: `stored` for a term written in a revision, `derived` for one computed from the entity's key, `fetched` for one read from the entity's home site and cached, which a provider's label already was and a remote page's title now is (0110 A11). James chose provenance on the label over a separate map for titles, as revision metadata is the provenance of a label an editor wrote. A fetched title is in its site's language, which need not be in the chain. `property` is kept for a label taken from a statement (0110 Q15). A description is always stored. Chapter text: 18 §3.2.
+
+### A98. Provenance of statements projected between entities
+
+- **Date:** 2026-12-02
+- **Source:** 0116 §7
+- **Change:** extends §5
+- **Summary:** `GET /entity/{id}/provenance` gives a projected statement a `derived` entry of kind `inverse`, `subproperty` or `transitive` naming its source; writes to such a statement's content are refused with `ts-derived-statement`, as for a page's. Chapter text: 18 §3.2 (`routes.toml`); 06 §7.6.

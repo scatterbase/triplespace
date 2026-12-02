@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-29
-- **Updated:** 2026-10-31 (A17)
+- **Updated:** 2026-12-02 (A18)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0009](0009-keyed-entity-types-and-domain.md), [0016](0016-permissions-and-access-control.md), [0017](0017-entity-id-grammar.md), [0018](0018-tenants.md), [0023](0023-moderation.md), [0030](0030-edit-filters.md), [0031](0031-property-constraints.md), [0032](0032-sparql-update-stream.md), [0035](0035-adopting-a-wikibase.md), [0039](0039-files-and-media.md), [0041](0041-content-models.md), [0042](0042-template-expansion-and-parsoid.md), [0049](0049-boards.md)
 
@@ -249,3 +249,10 @@ Replaced text: 10 §5.3.
 - **Source:** Direct: James, design discussion of 2026-10-31
 - **Change:** extends §8
 - **Summary:** The Action API took a bare entity ID given as a page title (`action=edit&title=Q42`, `action=delete&title=Q42`, `titles=Q42`) for the entity's page, so an article titled `Q42`, which §8 allows, could not be reached through the API; and since the check went by an ID's shape, every main-namespace title beginning with three letters (`Stub`, parsed as the foreign ID `STUb`) was refused as an entity, which no wiki noticed only because none had articles yet. James: a bare `Q42` is valid where an entity is being identified, as a concept, "but insufficient when talking about an on-wiki page. Consider the distinction in example.wikibase.cloud/entity/Q6 and example.wikibase.cloud/wiki/Item:Q6. Q6 is the name of the entity, but when identifying it as a wiki page, it's Item:Q6." So a parameter that names a page takes a page title: a bare title is in the main namespace, and an entity's page is its namespace's title, `Item:Q42`; a parameter that names an entity (`ids`, `entity`, `/entity/Q42`, `Special:EntityPage/Q42`) takes the bare ID as before. A title names an entity's page when its namespace holds entities, by any of the tenant's names for it, and its ID is one the tenant serves. "On a Wikidata-style wiki where items are the main namespace, it would not coincide with titled pages, so you would be able to do strict enforcement in that context": the same rule makes a bare ID the entity's page there, since no article can share its title. The chapter text is 10 §3.3.
+
+### A18. Entities carry projected statements
+
+- **Date:** 2026-12-02
+- **Source:** 0116 §3
+- **Change:** extends §2
+- **Summary:** Projected statements, which §2 defines for pages, are also carried by entities: a statement whose property has a declared inverse, is a subproperty or is transitive projects statements onto the entity it names or its own, with the same rules (a derived fact, never a record, fused with an identical asserted statement, a `derived` entry in provenance). Chapter text: 06 §5.3, §7.3, §7.7, §7.8.

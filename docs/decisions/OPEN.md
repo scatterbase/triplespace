@@ -539,6 +539,12 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0110 Q14](0110-remote-pages-and-revisions.md) | Pasting a URL as a value | Whether the value editor turns a pasted URL into a key. |
 | [0110 Q15](0110-remote-pages-and-revisions.md) | Labels from other sources: auto-labels | A11 gives a label an origin, and a fetched title is the first label that is neither stored nor computed from the key. |
 | [0111 Q1](0111-creating-a-tenant-by-request.md) | A delay or a second approval | Requests are carried out at once. |
+| [0116 Q1](0116-inverse-properties.md) | Statements a mirror or an entity source asserts | They project nothing (§2), which James confirmed. |
+| [0116 Q2](0116-inverse-properties.md) | Page statements as sources | They project nothing (§2), which James confirmed. |
+| [0116 Q3](0116-inverse-properties.md) | Links with qualifiers, and deprecated links | §10 chains neither. |
+| [0116 Q4](0116-inverse-properties.md) | Declaring a property transitive | §10 reads it from the property's class, through a role that names an item. |
+| [0116 Q5](0116-inverse-properties.md) | The depth | §9 and §10 use `entities.closure_depth`, the shallow mirror's setting (0070 §2.3), as `class` badges do. |
+| [0116 Q6](0116-inverse-properties.md) | Property chains | Whether a statement implied by two different properties in sequence (a work's author's employer) is ever projected, or always a query. |
 
 ## Pending registry allocations
 

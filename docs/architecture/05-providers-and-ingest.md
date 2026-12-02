@@ -52,7 +52,7 @@ Individual entities can be exempted from compaction, and retained entities alway
 
 ### 1.4 The main graph is a resolved view
 
-*Sources: [0002](../decisions/0002-source-graphs-and-mass-ingest.md) §3; [0082](../decisions/0082-source-form-and-the-shared-view.md) §1, §5.*
+*Sources: [0002](../decisions/0002-source-graphs-and-mass-ingest.md) §3; [0082](../decisions/0082-source-form-and-the-shared-view.md) §1, §5; [0116](../decisions/0116-inverse-properties.md) §4.*
 
 The main graph, the Wikibase-compatible RDF of [0001](../decisions/0001-revision-metadata-rdf.md) §2, is **computed**. A reconciliation policy is applied over the source graphs to produce it. The result is still Wikibase-shaped, it is still what gets exported to QLever, and it is still rebuildable from the log. The source graphs may also be exported, for consumers who want to compare what the upstream source asserts with what the instance asserts.
 
@@ -64,7 +64,7 @@ Default reconciliation rules:
 
 | What | Rule |
 |---|---|
-| Statements, references, aliases | Union across graphs. A statement IRI that appears in two graphs is one statement. |
+| Statements, references, aliases | Union across graphs. A statement IRI that appears in two graphs is one statement. The statements projected onto an entity from a tenant's own statements, through inverse properties, subproperties and transitive properties ([0116](../decisions/0116-inverse-properties.md) §4, in [06](06-statements-and-properties.md) §7.4) join the union as the tenant's own contribution, after the local graph and before its derived graphs; such a statement's rank is its source statement's unless the local graph sets one. |
 | Labels and descriptions (one per language), statement rank | The local graph wins wherever it says anything. Otherwise the tenant's derived graphs supply it, in `reconcile` order ([0071](../decisions/0071-derived-statements-from-mirrored-pages.md) §7), and otherwise the mirror graph's value is used. |
 | Sitelinks | Union by normalized URL: a sitelink is a URL, and its site is its host. Where two graphs give one host different URLs for an entity, the local graph wins, then the provider order. Badges are the union. A denied host is left out of the resolved view ([0026](../decisions/0026-sitelinks.md) §3–4). |
 | Suppressions | An explicit local-graph assertion removes a mirrored statement or term from the resolved view. |

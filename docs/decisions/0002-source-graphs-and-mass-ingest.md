@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-24
-- **Updated:** 2026-11-09 (A48)
+- **Updated:** 2026-12-02 (A49)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -519,3 +519,10 @@ Replaced text: 05 §3.3.
 - **Source:** Direct: Claude, while fixing an empty revision written by `wbcreateclaim`, 2026-11-09; unconfirmed
 - **Change:** extends §8.5
 - **Summary:** `wbcreateclaim` with a value the entity already had appended an `add` that merged onto the existing statement: a record and a revision that changed nothing, an activity row whose diff was empty, and `"claim": null` in the answer. The difference between two states of an entity, which every interactive entity edit is written from, now leaves out a new statement that the `add` would merge onto one the local graph holds and the edit keeps, where it brings no reference that one lacks; an edit with nothing else in it appends nothing, as an edit with no difference already did. `wbcreateclaim` then answers with the existing statement under its own GUID and the current `lastrevid`, still with `success: 1`, and with a warning in MediaWiki's `warnings` block, under `wbcreateclaim`, that the entity already has the statement, naming its GUID (James, design discussion of 2026-11-09: a warning rather than an error or a flag). A statement only a mirror asserts is still added to the local graph, and one that brings a new reference is still written, the reference merged on. Wikibase would have made a second, duplicate statement; merging is this section's rule. Chapter text: 05 §3.5.
+
+### A49. Projected statements join the resolved view
+
+- **Date:** 2026-12-02
+- **Source:** 0116 §4
+- **Change:** extends §3
+- **Summary:** The statements projected onto an entity from a tenant's own statements (inverse properties, subproperties, transitive properties) are a contribution to its resolved view, the tenant's own, after the local graph and before the derived graphs; rank is the source statement's unless the local graph sets one. Chapter text: 05 §1.4; 06 §7.4.

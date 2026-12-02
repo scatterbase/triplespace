@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-11-23 (A109)
+- **Updated:** 2026-12-02 (A110)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0014](0014-caches-and-search.md)
 
@@ -1018,3 +1018,10 @@ Replaced text: 03 §4.2 (the `ref_count` column and "The counters"); 03 §4.3 (t
 - **Summary:** The lookup of the page ID a key already carries reads `log.record` as a lateral subquery under the tenant's and the shared rows of `log.partition`, the partition its parameter, for one key and for a block's keys alike. `log.record` is partitioned by `partition`, and the earlier join to `log.partition` gave the planner no partition to prune by, so every tenant's record table was opened for every lookup; naming the partitions as an array from a subquery did not prune either, which a test of the plan showed. The shared partitions are still all opened, since a key may be a mirror's. Chapter text: 03 §2.3.
 
 Replaced text: none; 03 §2.3 gains a paragraph.
+
+### A110. `view.projected_statement` and `view.projection_link`
+
+- **Date:** 2026-12-02
+- **Source:** 0116 §6
+- **Change:** extends §5.6, §7
+- **Summary:** `view.projected_statement`, one row per statement projected between entities, keyed by target and indexed by source, and `view.projection_link`, the links of transitive properties by both ends, both written by the composer in step 4; a projected statement's row is an overlay trigger. Chapter text: 03 §4.4, §5, §6.1, §7.

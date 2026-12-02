@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-09
-- **Updated:** 2026-11-23 (A9)
+- **Updated:** 2026-12-02 (A10)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0082](0082-source-form-and-the-shared-view.md), [0084](0084-wikibase-writes-against-the-resolved-view.md)
 
@@ -155,3 +155,10 @@ Replaced text: none; 03 §6.1 gains the sentences above.
 - **Summary:** An interactive write through the server is two transactions: the appending one applies the in-lock projections, and the store composes the rest when it commits, before it answers. The calls made: (1) **Which projections are in the lock** is a property of the projection (`Projection::in_lock`), by default its step: steps 1 and 2 are (registry, surrogates, actors, groups, memberships, blocks, ACLs, graph and revision state; entity cursors, keyed maps, jobs, pages, threads, moderation), and steps 3 to 5 are composed (identity, entity, activity, the fetch queue). This is not yet §1's list: the activity row is composed where §1 has it in tier 1, because the activity projection has not been checked against reading composed rows, and the page projection, link extraction included, is in the lock where §2 has the page's rows after commit. (2) **The store composes at commit.** A store given a pipeline (`PgIngest::compose_after_commit`, which the server gives its three stores) notes each partition a deferring write appended to, and its `commit` composes them after the database commit and before returning. No handler changed: each reads what it wrote once its commit returns. Inside the appending transaction the composed rows are those of before the write. (3) **One unit of work composes a partition at a time**, under a transaction-scoped advisory lock keyed by the partition, from the composed projections' positions to the head, 200 records a unit: so two writers' compositions never interleave, and a record whose writer has not composed it yet is composed by whoever takes the lock first. (4) **A write that composes inline takes the same lock** and composes what is behind before its own records (`Pipeline::apply_inline`, `apply_inline_many`), so that a job or a `triplespace` command running beside the server never moves the composed projections past a record. A bootstrap load's parallel block writers do not take it (`apply_loaded_many`): the partition is empty and theirs. A catch-up takes it too. (5) **A composition that fails does not fail the write**: the record is committed; the error goes to standard error, and the next write to the partition or the server's sweep (`App::compose_behind`, every second, one query when nothing is behind) composes it. (6) Fan-out from composition is applied within the default budget and queued past it. (7) Only the server composes after commit; the CLI's stores compose inline. **Measured** (`lock_time_of_an_edit_inline_and_split`, release build, a local item of 300 statements, 200 edits, a scratch Postgres 18 with `fsync` off on an Apple-silicon Mac): the appending transaction's median fell from 9.75 ms to 2.42 ms, and composition after commit took 8.05 ms, so the request as a whole is about 0.7 ms slower. Not built: the page's links and the activity row where §1 and §2 put them, composition on a read's miss, `composed_from`, bulk append (§5), and `Step::is_synchronous` as three tiers. Chapter text: 03 §6.2.
 
 Replaced text: none; 03 §6.2 gains a paragraph.
+
+### A10. Composition queues the entities a projection reaches
+
+- **Date:** 2026-12-02
+- **Source:** 0116 §5
+- **Change:** extends §2
+- **Summary:** Composing an entity writes the statements its own graphs project and queues, as coalesced tier-2 work, the targets of those projected onto other entities and the entities that reach it through a transitive property; the cases in which one entity's change recomposes another, bounded by declared properties in a tenant's own graphs and by `entities.closure_depth`. Chapter text: 03 §6.2; 06 §7.5, §7.8.
