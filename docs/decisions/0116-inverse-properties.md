@@ -2,6 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-02
+- **Updated:** 2026-12-03 (A1)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0031](0031-property-constraints.md), [0070](0070-shallow-entity-mirroring.md), [0071](0071-derived-statements-from-mirrored-pages.md), [0082](0082-source-form-and-the-shared-view.md), [0114](0114-badges.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -113,3 +114,14 @@ James's direction, from the design discussion of 2026-12-02:
 - [0038](0038-page-metadata-and-categories.md) §2, projected statements; [0071](0071-derived-statements-from-mirrored-pages.md) §5, §7, §12, the pattern this follows.
 - [0110](0110-remote-pages-and-revisions.md), the keyed type of the first case.
 - Wikidata: *inverse property* (P1696), *subproperty of* (P1647), *inferred from* (P3452), the *inverse* constraint (Q21510855).
+
+## Amendment log
+
+### A1. The projected contribution comes last, an entity no graph holds is served from the rows, and `derived` is a list
+
+- **Date:** 2026-12-03
+- **Source:** Direct: Claude, while building the inverse projection, 2026-12-03; unconfirmed
+- **Change:** amends §4; extends §2, §6 and §7
+- **Summary:** Four calls made while building the first slice (inverse properties only), each open for James to confirm. **Order (§4):** the projected statements are an entity's last contribution, after its mirrors and entity sources and not only after the local graph. The decision named the local graph alone; the code that checks who may read an entity takes the graph it is served from to be its first contribution, which a projected contribution placed before a mirror would become for a mirrored target, and a statement a mirror also asserts keeps the mirror's ID this way. **A target no graph holds (§2):** a keyed entity that is present only because a statement is projected onto it has no record, so no page ID and no row of `view.entity`; its statements are read from `view.projected_statement` when it is served (`wbgetentities`, the page bundle, the provenance response), and it is not in search, RDF or the reports until a graph holds it. Open: whether such an entity should be given a page ID and a row, which needs a record or a new rule for page IDs. **`source_version` (§6):** holds the offset of the source's local record when the row was written, since the composed version is not known until the source's row is written. **`derived` (§7):** the provenance entry is a list of `{kind, entity, statement, property}`, since two source statements can project the same statement. Chapter text: 06 §7.2, §7.4, §7.6; 05 §1.4; 03 §4.4.
+
+Replaced text: 06 §7.4; 05 §1.4.

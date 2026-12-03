@@ -9180,6 +9180,43 @@
               "type": "string"
             },
             "description": "The member statements' own IDs, in graph order (ADR 0004 §8)."
+          },
+          "derived": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DerivedStatement"
+            },
+            "description": "Present where the statement is projected from another entity's statement (ADR 0116 §7): what projects it, in place of a graph, beside `graphs` where it is fused with an asserted statement."
+          }
+        }
+      },
+      "DerivedStatement": {
+        "type": "object",
+        "required": [
+          "kind",
+          "entity",
+          "statement",
+          "property"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "inverse"
+            ],
+            "description": "The rule that projects it: `inverse`, through a declared inverse of the source statement's property."
+          },
+          "entity": {
+            "type": "string",
+            "description": "The entity the source statement is on."
+          },
+          "statement": {
+            "type": "string",
+            "description": "The source statement's ID."
+          },
+          "property": {
+            "type": "string",
+            "description": "The source statement's property."
           }
         }
       },

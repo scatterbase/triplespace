@@ -129,7 +129,14 @@ pub async fn entity_json_tagged(
             if !crate::pages::entity_readable(ctx, id.as_str(), None).await? {
                 return Ok((missing(), Vec::new()));
             }
-            Ok((entity_json::empty_keyed(id), Vec::new()))
+            let projected = triplespace_projections::inverse::onto_absent_keyed(
+                &ctx.client,
+                &ctx.tenant.slug,
+                id,
+            )
+            .await
+            .map_err(ApiError::internal)?;
+            Ok((entity_json::empty_keyed_with(id, projected), Vec::new()))
         }
         None => {
             let alias = read::mapped_alias(&ctx.client, registry, &ctx.tenant.slug, id)

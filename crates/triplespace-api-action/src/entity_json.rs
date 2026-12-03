@@ -338,8 +338,19 @@ pub fn is_source_id(id: &EntityId, registry: &Registry) -> bool {
 /// nothing else.
 #[must_use]
 pub fn empty_keyed(id: &EntityId) -> Value {
+    empty_keyed_with(id, None)
+}
+
+/// The served JSON of a valid keyed ID no graph holds, with the statements the tenant's
+/// own statements project onto it (06 §7.2; 0116 §2): a keyed entity
+/// is present once it carries one, although nothing was asserted about it.
+#[must_use]
+pub fn empty_keyed_with(id: &EntityId, projected: Option<Entity>) -> Value {
     let t = id.keyed_parts().map_or("domain", |(t, _)| t);
     let mut entity = Entity::new(id.clone(), EntityType::parse(t));
+    if let Some(p) = projected {
+        entity.statements = p.statements;
+    }
     add_derived_terms(&mut entity);
     let (ns, title) = title_of(&entity.id, &entity.entity_type);
     let mut v: Value = serde_json::from_str(&entity.to_wikibase_json(&Hasher::local(), None))

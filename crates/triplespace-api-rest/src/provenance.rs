@@ -29,6 +29,7 @@ use triplespace_api_action::entity_json::iso8601;
 use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::http_cache::{self, Class};
 use triplespace_api_action::tenant::Tenant;
+use triplespace_projections::inverse::{Derived, GRAPH as PROJECTED};
 use triplespace_projections::read::{self, Current, Standing};
 
 /// A REST error: `{"code": …, "message": …}` with a status.
@@ -140,6 +141,60 @@ fn upstream_urls(registry: &Registry, standing: &Standing) -> Vec<Option<String>
         .collect()
 }
 
+/// The response's `statements`: each statement of the resolved view with the graphs that
+/// assert it and, where it is projected from another entity's statement, what projects
+/// it (06 §7.6; 0116 §7).
+fn statement_rows(current: Option<&Current>, derived: &[Derived]) -> Map<String, Value> {
+    let derived_entry = |d: &Derived| {
+        json!({
+            "kind": d.kind,
+            "entity": d.source_id,
+            "statement": d.source_statement_id,
+            "property": d.source_property,
+        })
+    };
+    let mut statements = Map::new();
+    let Some(c) = current else {
+        // A keyed entity no graph holds carries only what is projected onto it.
+        for d in derived {
+            statements.insert(
+                d.statement_id.clone(),
+                json!({"graphs": [], "members": [d.statement_id], "derived": [derived_entry(d)]}),
+            );
+        }
+        return statements;
+    };
+    for (s, p) in c
+        .resolved
+        .entity
+        .all_statements()
+        .zip(&c.resolved.statements)
+    {
+        if let Some(sid) = &s.id {
+            // What projects the statement stands in place of a graph, beside the
+            // graphs that assert it where it is fused with an asserted one.
+            let from: Vec<Value> = derived
+                .iter()
+                .filter(|d| {
+                    p.members
+                        .iter()
+                        .any(|m| m.as_str().eq_ignore_ascii_case(&d.statement_id))
+                })
+                .map(derived_entry)
+                .collect();
+            let mut entry = json!({
+                "graphs": p.graphs.iter().filter(|g| *g != PROJECTED).collect::<Vec<_>>(),
+                "members": p.members.iter().map(StatementId::as_str).collect::<Vec<_>>(),
+            });
+            if !from.is_empty() {
+                entry["derived"] = json!(from);
+            }
+            statements.insert(sid.as_str().to_string(), entry);
+        }
+    }
+    statements
+}
+
 /// The response body. `urls` are [`upstream_urls`]; `registry` names the item a
 /// key-mapped provider's graph mapped onto a keyed subject.
 fn body(
@@ -149,6 +204,7 @@ fn body(
     minted: &Value,
     urls: &[Option<String>],
     registry: &Registry,
+    derived: &[Derived],
 ) -> Value {
     let mut graphs = Vec::new();
     let mut dominant: Option<(String, usize)> = None;
@@ -193,25 +249,9 @@ fn body(
         }
         graphs.push(row);
     }
-    let mut statements = Map::new();
+    let statements = statement_rows(current, derived);
     let mut corrections = Map::new();
     if let Some(c) = current {
-        for (s, p) in c
-            .resolved
-            .entity
-            .all_statements()
-            .zip(&c.resolved.statements)
-        {
-            if let Some(sid) = &s.id {
-                statements.insert(
-                    sid.as_str().to_string(),
-                    json!({
-                        "graphs": p.graphs,
-                        "members": p.members.iter().map(StatementId::as_str).collect::<Vec<_>>(),
-                    }),
-                );
-            }
-        }
         for (sid, corr) in &c.corrections {
             corrections.insert(
                 sid.as_str().to_string(),
@@ -270,7 +310,16 @@ pub(crate) async fn assemble(
         .await
         .unwrap_or_else(|_| app.registry());
     let urls = upstream_urls(registry, &standing);
-    let body = body(id, current.as_ref(), &standing, &minted, &urls, registry);
+    let derived = triplespace_projections::inverse::derived_onto(client, &tenant.slug, id).await?;
+    let body = body(
+        id,
+        current.as_ref(),
+        &standing,
+        &minted,
+        &urls,
+        registry,
+        &derived,
+    );
     Ok((body, current))
 }
 
@@ -336,6 +385,7 @@ mod tests {
             &json!({"kind": "keyed", "type": "domain"}),
             &[],
             Registry::default_registry(),
+            &[],
         );
         for key in required {
             assert!(b.get(key).is_some(), "the body lacks `{key}`: {b}");

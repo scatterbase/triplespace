@@ -241,7 +241,10 @@ async fn served_entity(
     prefer: Option<&String>,
 ) -> Result<(Value, Vec<String>), String> {
     let Some(c) = current else {
-        return Ok((entity_json::empty_keyed(&r.id), Vec::new()));
+        let projected =
+            triplespace_projections::inverse::onto_absent_keyed(&**client, &r.tenant.slug, &r.id)
+                .await?;
+        return Ok((entity_json::empty_keyed_with(&r.id, projected), Vec::new()));
     };
     let prefer = entity_json::prefer_list(prefer.map(String::as_str));
     let (rewrite, tags) =

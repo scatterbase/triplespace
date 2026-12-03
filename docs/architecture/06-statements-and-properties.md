@@ -420,7 +420,7 @@ A statement projects when all of these hold:
 - **It is asserted, or projected by the rules of §7.9.** Those rules are applied in a fixed order and once each, so a pair of inverses does not echo, and neither does a symmetric property.
 - **Everyone who may read the target may read it.** A statement on a deleted or hidden entity, or under a `read` restriction ([09](09-security-and-moderation.md)), projects nothing: its value would otherwise be told to readers who may not see its subject.
 
-**The target may be any entity the statement names,** local, keyed or mirrored. A projected statement on a mirrored entity is the tenant's own and is seen only on that tenant (§7.4). A keyed entity is **present** ([04](04-entities-and-identifiers.md) §3.3) once it carries one, so `Remote:wikimedia:enwiki-p84699472` lists the works its page is said to cite although nothing was ever asserted about the page itself. On a tenant that serves the page's site, where a synced page's statements are its remote entity's ([13](13-mirrored-pages.md) §1.7), they are in the page's Page data tab.
+**The target may be any entity the statement names,** local, keyed or mirrored. A projected statement on a mirrored entity is the tenant's own and is seen only on that tenant (§7.4). A keyed entity is **present** ([04](04-entities-and-identifiers.md) §3.3) once it carries one, so `Remote:wikimedia:enwiki-p84699472` lists the works its page is said to cite although nothing was ever asserted about the page itself. Such an entity has no record and so no page ID and no row of `view.entity`: its projected statements are read from `view.projected_statement` when it is served, in `wbgetentities`, the page bundle and the provenance response, and it is in search, RDF and the reports only once a graph holds it. On a tenant that serves the page's site, where a synced page's statements are its remote entity's ([13](13-mirrored-pages.md) §1.7), they are in the page's Page data tab.
 
 ### 7.3 The projected statement
 
@@ -445,7 +445,7 @@ For a statement *S* on entity *X* with property *P* and value *Y*, and each inve
 
 *Sources: [0116](../decisions/0116-inverse-properties.md) §4.*
 
-**Projected statements are a contribution to the target's resolved view** ([05](05-providers-and-ingest.md) §1.4), the tenant's own, after the local graph and before the derived graphs:
+**Projected statements are a contribution to the target's resolved view** ([05](05-providers-and-ingest.md) §1.4), the tenant's own and the last: after the local graph, and after the mirrors and entity sources too, so that an entity is never served from it and a statement a mirror also asserts keeps the mirror's ID:
 
 - **Statements and references are unioned** with every other contribution's.
 - **An identical asserted statement fuses with it** ([04](04-entities-and-identifiers.md) §4.8): same main snak, same qualifiers. The fused statement has the references of both, the added one included; its rank is the local graph's where the local graph asserts it; and it takes the asserted statement's ID where the local graph asserts it. Asserting the inverse by hand is therefore never refused and never a duplicate, and removing the asserted statement leaves the projected one. They are two independent claims, as an asserted and a mapped page statement are (§5.3).
@@ -475,7 +475,7 @@ For a statement *S* on entity *X* with property *P* and value *Y*, and each inve
 
 **A projected statement is output as an asserted one is.** It is in the target's Wikibase JSON, with its references, the added one among them, and in the main graph in Wikibase's statement shape, with truthy triples from its rank ([02](02-graphs-rdf-and-query.md) §4.2); the SPARQL Update stream, search and the constraint checker read it with the rest of the resolved view. A Wikibase client reads it unchanged, and reads where it came from in the reference.
 
-**The provenance response says it is projected.** `GET /entity/{id}/provenance` ([18](18-api.md) §3.2) gives a projected statement a `derived` entry in place of a graph, as a page's has (§5.3), naming the kind (`inverse`, `subproperty` or `transitive`), the source entity, the source statement's ID and its property, and for a `transitive` one the chain it follows. For a fused statement the entry stands beside the graphs that assert it.
+**The provenance response says it is projected.** `GET /entity/{id}/provenance` ([18](18-api.md) §3.2) gives a projected statement a `derived` entry in place of a graph, as a page's has (§5.3), naming the kind (`inverse`, `subproperty` or `transitive`), the source entity, the source statement's ID and its property, and for a `transitive` one the chain it follows. For a fused statement the entry stands beside the graphs that assert it. `derived` is a list, `{kind, entity, statement, property}` each, since two source statements may project the same statement.
 
 **Writes go to the source.** A write to a projected statement's value, qualifiers or references, and its removal, are refused with `ts-derived-statement` ([18](18-api.md) §2.5), which names the source statement; a rank override and a suppression are accepted, as corrections (§7.4). Where the statement is fused with an asserted one, a write is a write to the asserted one.
 

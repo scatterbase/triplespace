@@ -622,7 +622,7 @@ CREATE TABLE view.projected_statement (        -- statements projected between e
   source_id text NOT NULL, source_statement_id text NOT NULL, source_property text NOT NULL,
   property text NOT NULL,                      -- the projected statement's own property
   statement jsonb NOT NULL,                    -- the projected statement whole, as composition adds it
-  source_version bigint NOT NULL,              -- the source's composed version that wrote the row
+  source_version bigint NOT NULL,              -- the offset of the source's local record when the row was written
   PRIMARY KEY (tenant, target_id, statement_id)
 );
 CREATE INDEX projected_statement_source ON view.projected_statement (tenant, source_id);

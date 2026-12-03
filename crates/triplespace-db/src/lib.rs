@@ -244,6 +244,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0053_reader_purges",
         sql: include_str!("../migrations/0053_reader_purges.sql"),
     },
+    Migration {
+        name: "0054_projected_statement",
+        sql: include_str!("../migrations/0054_projected_statement.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.
