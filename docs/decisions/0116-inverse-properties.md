@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-02
-- **Updated:** 2026-12-03 (A3)
+- **Updated:** 2026-12-03 (A4)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0031](0031-property-constraints.md), [0070](0070-shallow-entity-mirroring.md), [0071](0071-derived-statements-from-mirrored-pages.md), [0082](0082-source-form-and-the-shared-view.md), [0114](0114-badges.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -139,3 +139,10 @@ Replaced text: 06 §7.4; 05 §1.4.
 - **Source:** Direct: Claude, while building the `ts-derived-statement` refusal, 2026-12-03; confirmed by James, 2026-12-03
 - **Change:** extends §7
 - **Summary:** Three calls made while building the refusal, which James confirmed. **Where it is checked.** In the Action API's one write path, which every statement module and `wbeditentity` goes through; the change-set API is not checked, where a `remove` of a statement ID the local graph does not assert already removes nothing and an `override` is the correction §4 allows. **What the error carries.** `derived`, the `{kind, entity, statement, property}` the provenance response gives the statement, beside the code and a message naming the source statement; and a change of rank alone is written as the rank override, not refused. **An entity no graph holds.** An edit that echoes a projected statement unchanged writes nothing for it, where it would otherwise have become a local statement under the projected ID, kept when its source went; a change of its rank is refused, since the entity has no record for a correction to stand in, which waits on A1's open point about giving such an entity a row. Chapter text: 06 §7.6.
+
+### A4. An ACL change queues what it encloses
+
+- **Date:** 2026-12-03
+- **Source:** Direct: James, review of the first slice, 2026-12-03 ("Work on this", of a source restricted after it is composed); the scope is Claude's, while building it, unconfirmed
+- **Change:** extends §2
+- **Summary:** §2 has a hidden entity project nothing, and the first slice tested that only when the entity was composed. An ACL that is written, changed or retired now queues the composition of what it encloses: an entity's own ACL the entity, a set's its members before and after, a namespace's or a graph's every entity that projects a statement or uses a property with a rule. The tenant's own ACL queues nothing, since a private tenant's entities are as private as their targets. Open for James: a restriction on one statement or on a property is not tested when projecting, and a restriction that expires has no record to queue from, so both follow only when the entity is next composed. Chapter text: 06 §7.2.

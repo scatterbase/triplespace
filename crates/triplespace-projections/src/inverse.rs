@@ -595,6 +595,60 @@ pub async fn role_changed(cx: &PgCx, tenant: &str, role: &str) -> Result<u64, St
     .map_err(|e| sql(&e))
 }
 
+/// An ACL was written, changed or retired on `tenant` (06 §7.2): the entities whose statements it may hide or show again are queued, so that
+/// what a hidden entity projects is withdrawn when the restriction is applied and comes
+/// back when it is lifted, and not only when the entity is next composed. An entity's own
+/// ACL queues the entity; a set's, its members, which the caller reports before and
+/// after it replaces them; a namespace's or a graph's, every entity that projects a
+/// statement or uses a property with a rule. The tenant's own ACL queues nothing: a
+/// private tenant's entities are as private as their targets ([`compose`]).
+///
+/// implements 0116 §2 rule 6 (A4)
+///
+/// # Errors
+///
+/// The database's.
+pub async fn acl_changed(
+    cx: &PgCx,
+    tenant: &str,
+    target: &scatter_actors::acl::Target,
+) -> Result<u64, String> {
+    use scatter_actors::acl::Target;
+    if tenant.is_empty() || !in_use(cx, tenant).await? {
+        return Ok(0);
+    }
+    match target {
+        Target::Entity(id) => queue(cx, tenant, std::slice::from_ref(id)).await,
+        Target::Set(set) => {
+            let set = i64::try_from(*set).map_err(|e| e.to_string())?;
+            cx.execute(
+                "INSERT INTO ops.projection_work (projection, tenant, partition, \"offset\", key)
+                 SELECT $1, $2, 0, 0, m.id FROM view.set_member m
+                  WHERE m.tenant = $2 AND m.set_id = $3 AND m.kind = 'entity'",
+                &[&ENTITY_PROJECTION, &tenant, &set],
+            )
+            .await
+            .map_err(|e| sql(&e))
+        }
+        Target::Namespace(_) | Target::Graph(_) => cx
+            .execute(
+                "INSERT INTO ops.projection_work (projection, tenant, partition, \"offset\", key)
+                 SELECT $1, $2, 0, 0, u.source_id FROM (
+                     SELECT e.source_id FROM view.entity_ref e
+                      WHERE e.tenant = $2 AND e.roles & 1 <> 0
+                        AND e.target_id IN (SELECT property FROM view.projection_rule
+                                             WHERE tenant = $2)
+                     UNION
+                     SELECT p.source_id FROM view.projected_statement p WHERE p.tenant = $2
+                 ) u",
+                &[&ENTITY_PROJECTION, &tenant],
+            )
+            .await
+            .map_err(|e| sql(&e)),
+        _ => Ok(0),
+    }
+}
+
 /// Whether composing `id` on `tenant` may have changed the rules: the tenant projects
 /// statements, or the rules name the entity.
 async fn may_rule<C: PgClient>(client: &C, tenant: &str) -> Result<bool, String> {

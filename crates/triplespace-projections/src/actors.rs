@@ -598,10 +598,14 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for AclProjection {
                         .map_err(|e| sql(&e))?
                 }
             };
+            // What the ACL hides or shows again is projected accordingly (06 §7.2): a
+            // set's members as they were, here, and every target as it now is, below.
+            let parsed = scatter_actors::acl::Target::parse(target).ok();
+            if let Some(t @ scatter_actors::acl::Target::Set(_)) = &parsed {
+                crate::inverse::acl_changed(cx, &tenant, t).await?;
+            }
             // A set's members, one row each, for the sets-of-a-target lookup (03 §4.14).
-            if let Ok(scatter_actors::acl::Target::Set(set)) =
-                scatter_actors::acl::Target::parse(target)
-            {
+            if let Some(scatter_actors::acl::Target::Set(set)) = parsed.clone() {
                 let set = i64::try_from(set).map_err(|e| e.to_string())?;
                 cx.execute(
                     "DELETE FROM view.set_member WHERE tenant = $1 AND set_id = $2",
@@ -625,6 +629,9 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for AclProjection {
                         .map_err(|e| sql(&e))?;
                     }
                 }
+            }
+            if let Some(t) = &parsed {
+                crate::inverse::acl_changed(cx, &tenant, t).await?;
             }
             let report_key = report_key_of(target);
             if let Some(k) = report_key {

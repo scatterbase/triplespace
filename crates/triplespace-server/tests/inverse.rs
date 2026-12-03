@@ -753,4 +753,40 @@ async fn a_statement_projects_its_inverse_onto_the_entity_it_names() {
         on_whole["claims"][&has_part][0]["mainsnak"]["datavalue"]["value"]["id"], part,
         "{on_whole}"
     );
+
+    // 0116 §2 rule 6: a deleted entity projects nothing from the moment it is deleted,
+    // and projects again once it is restored.
+    let deleted = owner
+        .post_api(
+            "action=delete",
+            &format!("title=Item:{part}&reason=test&token={}", enc(&csrf)),
+        )
+        .await;
+    assert!(deleted["error"].is_null(), "{deleted}");
+    drain(&database).await;
+    assert_eq!(count(&database, rows).await, 0, "withdrawn with its source");
+    let on_whole = read(&mut owner, &whole).await;
+    assert!(on_whole["claims"][&has_part].is_null(), "{on_whole}");
+    // Restoring is the deletion group's to do.
+    let rights = owner.api("action=query&meta=tokens&type=userrights").await["query"]["tokens"]
+        ["userrightstoken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let granted = owner
+        .post_api(
+            "action=userrights",
+            &format!("user=Owner&add=sysop&token={}", enc(&rights)),
+        )
+        .await;
+    assert!(granted["error"].is_null(), "{granted}");
+    let restored = owner
+        .post_api(
+            "action=undelete",
+            &format!("title=Item:{part}&reason=test&token={}", enc(&csrf)),
+        )
+        .await;
+    assert!(restored["error"].is_null(), "{restored}");
+    drain(&database).await;
+    assert_eq!(count(&database, rows).await, 1, "projected again");
 }
