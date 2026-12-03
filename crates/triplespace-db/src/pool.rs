@@ -1,11 +1,13 @@
 //! Connection pools (0033 §4): `deadpool-postgres` over `tokio-postgres`.
 
+use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
 use rustls_platform_verifier::BuilderVerifierExt;
-use tokio_postgres::NoTls;
 use tokio_postgres::config::SslMode;
+use tokio_postgres::{CancelToken, NoTls};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 /// Why a pool could not be built.
@@ -62,6 +64,102 @@ pub fn pool(url: &str, size: usize) -> Result<Pool, PoolError> {
         .map_err(|e| PoolError::Build(e.to_string()))
 }
 
+/// How a cancel request reaches the server pool's Postgres (0014 A32): over TLS exactly
+/// when its connections are ([`wants_tls`]), since a cancel request is a connection of
+/// its own and `tokio-postgres` refuses a plaintext one where the URL requires TLS.
+#[derive(Clone)]
+pub struct Canceller {
+    tls: Option<MakeRustlsConnect>,
+}
+
+impl Canceller {
+    /// Cancel requests in plaintext: a pool whose URL does not require TLS.
+    #[must_use]
+    pub fn plain() -> Self {
+        Self { tls: None }
+    }
+
+    /// Cancel requests as the connections to `url` are made.
+    pub fn for_url(url: &str) -> Result<Self, PoolError> {
+        let config: tokio_postgres::Config = url.parse()?;
+        Ok(Self {
+            tls: if wants_tls(&config) {
+                Some(tls()?)
+            } else {
+                None
+            },
+        })
+    }
+
+    /// Asks Postgres to cancel whatever the connection `token` came from is running.
+    ///
+    /// # Errors
+    ///
+    /// The cancel request's, when it cannot be delivered.
+    pub async fn cancel(&self, token: &CancelToken) -> Result<(), tokio_postgres::Error> {
+        match &self.tls {
+            Some(tls) => token.cancel_query(tls.clone()).await,
+            None => token.cancel_query(NoTls).await,
+        }
+    }
+}
+
+/// A [`bounded`] run that reached its limit; its query has been cancelled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimedOut(pub Duration);
+
+/// Cancels the query in flight on a connection when dropped armed (0014 A32).
+struct CancelOnDrop {
+    token: Option<CancelToken>,
+    canceller: Canceller,
+}
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        let Some(token) = self.token.take() else {
+            return;
+        };
+        let canceller = self.canceller.clone();
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                let _ = canceller.cancel(&token).await;
+            });
+        }
+    }
+}
+
+/// Runs `work`, whose queries go to `client`, for at most `limit` (0014 A32). Dropping
+/// `work` does not stop a query Postgres is running: a search whose caller has gone, or
+/// that has run too long, would hold its connection and a backend until it ended. So if
+/// `work` has not finished when the limit passes, or when this future is itself dropped
+/// (the request was), a cancel request is sent for `client`'s connection, and the query
+/// in flight on it ends with an error that nobody reads. When `work` finishes, nothing is
+/// sent.
+///
+/// `work` must have a query in flight whenever it waits, as a sequence of queries does:
+/// a cancel that arrives when the connection is idle is ignored by Postgres, but one sent
+/// as the query in flight finishes could reach the next query on that connection.
+///
+/// # Errors
+///
+/// [`TimedOut`] when `limit` passed first.
+pub async fn bounded<F: Future>(
+    client: &tokio_postgres::Client,
+    canceller: &Canceller,
+    limit: Duration,
+    work: F,
+) -> Result<F::Output, TimedOut> {
+    let mut guard = CancelOnDrop {
+        token: Some(client.cancel_token()),
+        canceller: canceller.clone(),
+    };
+    let out = tokio::time::timeout(limit, work).await;
+    if out.is_ok() {
+        guard.token = None;
+    }
+    out.map_err(|_| TimedOut(limit))
+}
+
 /// The server's pools, one for each of the roles its parts connect as (0013 §4, A99): the
 /// public API and the write path as `ts_server`, the accounts service as `ts_accounts`, the
 /// notifier as `ts_notify`. Each comes from its own URL, naming a login the deployment
@@ -78,16 +176,20 @@ pub struct Pools {
     pub accounts: Pool,
     /// The notifier: addressing and delivery: `ts_notify`.
     pub notify: Pool,
+    /// Cancel requests for the server pool's connections ([`bounded`]).
+    pub cancel: Canceller,
 }
 
 impl Pools {
-    /// One pool for every part.
+    /// One pool for every part, with cancel requests in plaintext: a pool whose URL
+    /// requires TLS is given its [`Canceller`] by [`Pools::new`].
     #[must_use]
     pub fn shared(pool: Pool) -> Self {
         Self {
             server: pool.clone(),
             accounts: pool.clone(),
             notify: pool,
+            cancel: Canceller::plain(),
         }
     }
 
@@ -98,6 +200,7 @@ impl Pools {
         notify: Option<&str>,
         size: usize,
     ) -> Result<Self, PoolError> {
+        let cancel = Canceller::for_url(server)?;
         let server = pool(server, size)?;
         let own = |url: Option<&str>| -> Result<Pool, PoolError> {
             match url {
@@ -109,6 +212,7 @@ impl Pools {
             accounts: own(accounts)?,
             notify: own(notify)?,
             server,
+            cancel,
         })
     }
 }

@@ -1,4 +1,4 @@
-//! Search without a search index (implements 0014 §8 (A31); 03 §11.6): the Postgres
+//! Search without a search index (implements 0014 §8 (A33); 03 §11.6): the Postgres
 //! fallback behind `wbsearchentities`, `list=prefixsearch`, `list=search` and the REST
 //! API's `GET /suggest`.
 //!
@@ -17,6 +17,13 @@
 //!
 //! The fallback has no `haswbstatement:`, no analysis (words are lower-cased and nothing
 //! else) and no ranking beyond the above.
+//!
+//! Every search runs its queries for at most [`TIMEOUT`], and is stopped in Postgres when
+//! its request is dropped ([`bounded`]; 0014 A32): a type-ahead box drops each search the
+//! next keystroke supersedes.
+
+use std::future::Future;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use triplespace_projections::acl_read::Hidden;
@@ -30,6 +37,43 @@ use crate::response::{ApiError, ApiResponse};
 /// matches more than is worth counting references for: the exact and shortest matches
 /// are kept, and the ranking is among them.
 pub const CANDIDATES: i64 = 2000;
+
+/// The longest a search's queries run (0014 A32). A search the fallback serves in well
+/// under a second on a tenant of 586,000 items; one still running after this is not
+/// one a caller is waiting for, and is cancelled rather than left to hold a connection.
+pub const TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The code of the error a search that ran for [`TIMEOUT`] answers with.
+pub const TIMEOUT_CODE: &str = "ts-search-timeout";
+
+/// The error a search that ran for [`TIMEOUT`] answers with.
+#[must_use]
+pub fn timed_out() -> ApiError {
+    ApiError::new(
+        TIMEOUT_CODE,
+        format!(
+            "The search ran for {} s and was stopped; a longer search text matches fewer terms",
+            TIMEOUT.as_secs()
+        ),
+    )
+}
+
+/// Runs `work`, whose queries go to `client`, a connection of the server pool, for at
+/// most [`TIMEOUT`], and cancels its query in Postgres when it runs longer or is dropped
+/// with its request ([`triplespace_db::pool::bounded`]; 0014 A32).
+///
+/// # Errors
+///
+/// `work`'s, and [`timed_out`].
+pub async fn bounded<T>(
+    client: &tokio_postgres::Client,
+    pools: &triplespace_db::pool::Pools,
+    work: impl Future<Output = Result<T, ApiError>>,
+) -> Result<T, ApiError> {
+    triplespace_db::pool::bounded(client, &pools.cancel, TIMEOUT, work)
+        .await
+        .map_err(|_| timed_out())?
+}
 
 /// An entity a search found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -299,23 +343,28 @@ pub async fn wbsearchentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let limit = u32::try_from(ctx.params.int("limit", 7, 1, 50)?).unwrap_or(7);
     let offset = u32::try_from(ctx.params.int("continue", 0, 0, 10_000)?).unwrap_or(0);
     let chain = language_chain(&language, ctx.params.flag("strictlanguage"));
-    let (mut hits, more) = entity_hits(
-        ctx.db(),
-        &ctx.tenant.slug,
-        &hidden,
-        &chain,
-        &search,
-        std::slice::from_ref(&entity_type),
-        limit,
-        offset,
-    )
-    .await?;
     let prefer = ctx.params.list("prefer");
-    if !prefer.is_empty() {
-        prefer_hits(ctx.db(), &ctx.tenant.slug, &hidden, &prefer, &mut hits)
-            .await
-            .map_err(ApiError::internal)?;
-    }
+    let c: &Ctx = ctx;
+    let (hits, more) = bounded(c.db(), c.app.pools(), async {
+        let (mut hits, more) = entity_hits(
+            c.db(),
+            &c.tenant.slug,
+            &hidden,
+            &chain,
+            &search,
+            std::slice::from_ref(&entity_type),
+            limit,
+            offset,
+        )
+        .await?;
+        if !prefer.is_empty() {
+            prefer_hits(c.db(), &c.tenant.slug, &hidden, &prefer, &mut hits)
+                .await
+                .map_err(ApiError::internal)?;
+        }
+        Ok((hits, more))
+    })
+    .await?;
     let base = ctx.tenant.base.trim_end_matches('/').to_string();
     let public = ctx.tenant.public_base.trim_end_matches('/').to_string();
     let mut results = Vec::new();
@@ -513,16 +562,19 @@ pub async fn prefixsearch(
     let namespaces = namespace_param(ctx, "psnamespace")?;
     let site = Site::load(ctx).await?;
     let hidden = crate::pages::hidden(ctx).await?;
-    let (hits, more) = page_title_hits(
-        ctx.db(),
-        &ctx.tenant.slug,
-        &site,
-        &hidden,
-        &search,
-        namespaces,
-        limit,
-        offset,
-    )
+    let (hits, more) = bounded(ctx.db(), ctx.app.pools(), async {
+        Ok(page_title_hits(
+            ctx.db(),
+            &ctx.tenant.slug,
+            &site,
+            &hidden,
+            &search,
+            namespaces,
+            limit,
+            offset,
+        )
+        .await?)
+    })
     .await?;
     if more {
         body.insert(
