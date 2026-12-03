@@ -379,11 +379,26 @@ impl Backend for PgBackend {
     ) -> Result<Vec<Queued>, ProjectionError> {
         let rows = cx
             .query(
-                "SELECT id, projection, tenant, partition, \"offset\", key, attempts
+                // The oldest `limit` items, and with them every later item for a key
+                // among them: a key queued many times is applied once (03 §6.2). The
+                // extra items are found through `projection_work_key`.
+                "WITH first AS (
+                     SELECT id, key FROM ops.projection_work
+                     WHERE projection = $1 AND tenant = $2 AND attempts < $3
+                     ORDER BY id LIMIT $4
+                     FOR UPDATE SKIP LOCKED
+                 ),
+                 same AS (
+                     SELECT w.id FROM ops.projection_work w
+                     WHERE w.projection = $1 AND w.tenant = $2 AND w.attempts < $3
+                       AND w.key IN (SELECT key FROM first)
+                       AND w.id NOT IN (SELECT id FROM first)
+                     FOR UPDATE SKIP LOCKED
+                 )
+                 SELECT id, projection, tenant, partition, \"offset\", key, attempts
                  FROM ops.projection_work
-                 WHERE projection = $1 AND tenant = $2 AND attempts < $3
-                 ORDER BY id LIMIT $4
-                 FOR UPDATE SKIP LOCKED",
+                 WHERE id IN (SELECT id FROM first UNION ALL SELECT id FROM same)
+                 ORDER BY id",
                 &[
                     &consumer,
                     &tenant,

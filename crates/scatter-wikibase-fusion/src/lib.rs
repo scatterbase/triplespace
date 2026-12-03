@@ -7,6 +7,8 @@
 //!   which carries its target's visibility set as `read_groups` (0056 §8).
 //! - **Badges** ([`badges`]): marks drawn beside an entity, a sitelink or a statement (0114),
 //!   with the registry embedded from `registry/badges.toml`.
+//! - **Inverse properties** ([`inverse`]): which of an entity's statements project onto the
+//!   entities they name, and the statement each projects (0116 §1–§3).
 //!
 //! Pure (0005 §3, rule 2).
 
@@ -17,6 +19,7 @@
 struct ReadmeDoctests;
 
 pub mod badges;
+pub mod inverse;
 pub mod key;
 pub mod search;
 

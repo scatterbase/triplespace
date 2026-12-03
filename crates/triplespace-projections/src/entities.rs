@@ -103,8 +103,12 @@ pub(crate) struct GraphOrder {
 }
 
 impl GraphOrder {
-    /// A graph's rank: the mirrors in provider order, then the sources.
+    /// A graph's rank: the mirrors in provider order, then the sources, then what is
+    /// projected onto the entity (06 §7.4; 0116 A1).
     pub(crate) fn rank(&self, graph: &str) -> (usize, usize) {
+        if graph == crate::inverse::GRAPH {
+            return (2, 0);
+        }
         if let Some(slug) = graph.strip_prefix("mirror/") {
             let at = self.slugs.iter().position(|s| s == slug);
             return (0, at.unwrap_or(usize::MAX));
@@ -381,7 +385,12 @@ impl EntityProjection {
         id: &EntityId,
         current: Option<&Record>,
     ) -> Result<Parts, String> {
-        let mut sources = Self::sources(client, tenant, id).await?;
+        // The cursors and the statements projected onto the entity go down the
+        // connection together.
+        let (mut sources, projected) = tokio::try_join!(
+            Self::sources(client, tenant, id),
+            crate::inverse::rows_onto(client, tenant, id),
+        )?;
         let foreign = sources.iter().filter(|s| s.graph != "local").count();
         if foreign > 1 {
             let order = self.graph_order(client, tenant, id).await?;
@@ -421,6 +430,19 @@ impl EntityProjection {
                     upstream_id,
                 });
             }
+        }
+        // What the tenant's statements project onto the entity is one more contribution,
+        // the last (06 §7.4; 0116 A1). An entity no graph holds has no row to carry it:
+        // its readers ask `inverse::onto_absent_keyed`.
+        if let Some(first) = contributions.first()
+            && let Some(entity) =
+                crate::inverse::holder(id, first.entity.entity_type.name(), projected)?
+        {
+            contributions.push(Contribution {
+                graph: crate::inverse::GRAPH.to_string(),
+                entity,
+                upstream_id: None,
+            });
         }
         Ok(Parts {
             sources,
@@ -484,7 +506,7 @@ impl EntityProjection {
         })
     }
 
-    async fn delete_rows(cx: &PgCx, tenant: &str, id: &EntityId) -> Result<u64, String> {
+    async fn delete_rows(&self, cx: &PgCx, tenant: &str, id: &EntityId) -> Result<u64, String> {
         let mut n = 0;
         for table in ["view.term", "view.identifier"] {
             n += cx
@@ -497,6 +519,10 @@ impl EntityProjection {
         }
         n += crate::refs::write(cx, tenant, &[id.as_str()], &[]).await?;
         crate::rdf_work::queue(cx, tenant, &[id.as_str()]).await?;
+        // An entity that is gone projects nothing (06 §7.3), and a property that is
+        // gone declares nothing.
+        crate::inverse::compose(self, cx, tenant, id, None, None).await?;
+        crate::inverse::property_removed(self, cx, tenant, id).await?;
         n += cx
             .execute(
                 "DELETE FROM view.entity WHERE tenant = $1 AND id = $2",
@@ -547,8 +573,17 @@ impl EntityProjection {
         } = own;
         let mut first_seen = sources.iter().map(|s| s.synced_at).min();
         let Some(mut resolved) = resolve_with(&contributions, &corrections, &canon) else {
-            return Self::delete_rows(cx, tenant, id).await;
+            return self.delete_rows(cx, tenant, id).await;
         };
+        // What the entity's own statements project onto the entities they name: its rows
+        // of `view.projected_statement` replaced, and each target whose rows changed
+        // queued for composition (06 §7.5; 0116 §5).
+        let local_at = local
+            .latest
+            .as_ref()
+            .and_then(|h| i64::try_from(h.offset).ok());
+        crate::inverse::compose(self, cx, tenant, id, local.state.entity.as_ref(), local_at)
+            .await?;
         // The fused body under the member's own ID.
         resolved.entity.id = id.clone();
         let page_id = headers
@@ -659,6 +694,11 @@ impl EntityProjection {
             crate::refs::write_one(cx, tenant, id, &targets),
         )?;
         crate::rdf_work::queue(cx, tenant, &[id.as_str()]).await?;
+        // A property's statements declare what is projected (06 §7.1): a change to them
+        // is reconciled once its own rows are written.
+        if resolved.entity.entity_type.name() == "property" {
+            crate::inverse::property_composed(self, cx, tenant).await?;
+        }
         Ok(n + terms + identifiers + refs)
     }
 
@@ -893,6 +933,18 @@ impl EntityProjection {
             return Ok(all());
         }
         let tenant = info.tenant.as_str();
+        // On a tenant that projects statements, the entities that project one, carry
+        // one or declare a rule are composed the per-record way, which writes what an
+        // entity projects and reads what is projected onto it; the rest of the block
+        // is taken here (0116 A5). The rules are read once for the block.
+        let rules = if crate::inverse::in_use(cx, tenant).await? {
+            let role = crate::roles::bound(cx, tenant, crate::inverse::ROLE)
+                .await
+                .map_err(|e| sql(&e))?;
+            Some(crate::inverse::rules(cx, self, tenant, &role).await?)
+        } else {
+            None
+        };
         // The block's records by subject, in the order the subjects first come.
         let mut groups: Vec<(EntityId, Vec<&Record>)> = Vec::new();
         let mut index: BTreeMap<String, usize> = BTreeMap::new();
@@ -932,9 +984,16 @@ impl EntityProjection {
             .map(|r| r.get(0))
             .collect()
         };
+        // An entity that is the source or the target of a projected statement.
+        let projected: std::collections::BTreeSet<String> =
+            if rules.is_some() && !candidates.is_empty() {
+                crate::inverse::touched(cx, tenant, &candidates).await?
+            } else {
+                std::collections::BTreeSet::new()
+            };
         let candidates: Vec<&str> = candidates
             .into_iter()
-            .filter(|id| !clustered.contains(*id))
+            .filter(|id| !clustered.contains(*id) && !projected.contains(*id))
             .collect();
         if candidates.is_empty() {
             return Ok(all());
@@ -1002,6 +1061,11 @@ impl EntityProjection {
             let Some(entity) = &state.entity else {
                 return Ok(Err(last));
             };
+            if let Some(rules) = &rules
+                && crate::inverse::concerns(id, entity, rules)
+            {
+                return Ok(Err(last));
+            }
             let contributions = [Contribution {
                 graph: "local".to_string(),
                 entity: entity.clone(),
@@ -1721,6 +1785,10 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for EntityProjection {
         key: &'a str,
     ) -> BoxFuture<'a, Result<usize, String>> {
         Box::pin(async move {
+            if key == crate::inverse::RECONCILE_KEY {
+                let n = crate::inverse::reconcile(self, cx, tenant).await?;
+                return Ok(usize::try_from(n).unwrap_or(0));
+            }
             let id = EntityId::parse(key).map_err(|e| e.to_string())?;
             // The tenant's row of the entity, and of the other members of its cluster
             // there, each of which holds the fused body.
@@ -1735,6 +1803,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for EntityProjection {
             let info = partition_info(cx, partition).await?;
             // A tenant partition resets the tenant's rows; a shared one the shared rows.
             crate::refs::reset(cx, &info.tenant).await?;
+            crate::inverse::reset(cx, &info.tenant).await?;
             for table in ["view.term", "view.identifier"] {
                 cx.execute(
                     &format!("DELETE FROM {table} WHERE tenant = $1"),

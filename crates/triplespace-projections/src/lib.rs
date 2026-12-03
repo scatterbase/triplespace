@@ -26,6 +26,7 @@ pub mod feed;
 pub mod fetch_queue;
 pub mod identity;
 pub mod inference;
+pub mod inverse;
 pub mod jobs;
 pub mod moderation;
 pub mod pages;

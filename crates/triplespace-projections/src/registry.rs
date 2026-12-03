@@ -76,6 +76,11 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for RegistryProjection {
                     .await
                     .map_err(|e| e.to_string())?,
             };
+            // A role that decides what is projected: the statements already written
+            // follow its new binding (06 §7.5; 0116 §5).
+            if kind == crate::roles::KIND {
+                crate::inverse::role_changed(cx, &tenant, code).await?;
+            }
             Ok(Applied::rows(usize::try_from(rows).unwrap_or(0)))
         })
     }

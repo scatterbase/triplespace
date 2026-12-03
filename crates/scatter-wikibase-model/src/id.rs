@@ -430,6 +430,50 @@ impl StatementId {
         }
     }
 
+    /// A name-based ID under `subject` (0002 §8.4): a version-5 UUID (SHA-1) in the
+    /// namespace `uuid5(DNS, "scatter.red")` over `name`'s parts, each followed by a zero
+    /// byte, written in uppercase as Wikibase writes GUIDs. The same name under the same
+    /// subject always gives the same ID, which is what a statement derived from other
+    /// data needs so that it keeps its ID when it is derived again (0116 §3).
+    ///
+    /// # Panics
+    ///
+    /// Never: the GUID is well formed by construction.
+    #[must_use]
+    pub fn name_based(subject: &Subject, name: &[&[u8]]) -> Self {
+        use sha1::Digest as _;
+        /// `uuid5(DNS, "scatter.red")`, `d4e715d9-4b64-5ace-b731-1f68d6664f8a`.
+        const NAMESPACE: [u8; 16] = [
+            0xd4, 0xe7, 0x15, 0xd9, 0x4b, 0x64, 0x5a, 0xce, 0xb7, 0x31, 0x1f, 0x68, 0xd6, 0x66,
+            0x4f, 0x8a,
+        ];
+        let mut h = sha1::Sha1::new();
+        h.update(NAMESPACE);
+        for part in name {
+            h.update(part);
+            h.update([0]);
+        }
+        let d = h.finalize();
+        let mut b = [0u8; 16];
+        b.copy_from_slice(&d[..16]);
+        b[6] = (b[6] & 0x0f) | 0x50;
+        b[8] = (b[8] & 0x3f) | 0x80;
+        let hex = b.iter().fold(String::with_capacity(32), |mut s, x| {
+            use std::fmt::Write as _;
+            let _ = write!(s, "{x:02X}");
+            s
+        });
+        let guid = format!(
+            "{}-{}-{}-{}-{}",
+            &hex[..8],
+            &hex[8..12],
+            &hex[12..16],
+            &hex[16..20],
+            &hex[20..]
+        );
+        Self::parse(&format!("{subject}${guid}")).expect("a well-formed GUID")
+    }
+
     /// Parses and checks the shape: the subject canonicalized, the spelling kept where it
     /// differs only in case.
     pub fn parse(s: &str) -> Result<Self, IdParseError> {
