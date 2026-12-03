@@ -256,6 +256,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0056_projection_work_key",
         sql: include_str!("../migrations/0056_projection_work_key.sql"),
     },
+    Migration {
+        name: "0057_entity_cluster",
+        sql: include_str!("../migrations/0057_entity_cluster.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.
