@@ -167,9 +167,12 @@ pub async fn entity_hits(
              ORDER BY c.exact DESC,
                       (SELECT coalesce(sum(n.refs), 0) FROM view.entity_ref_count n
                        WHERE n.tenant IN ($1, '')
-                         AND n.target_id = ANY(c.id || ARRAY(
-                               SELECT x.id FROM view.entity x
-                               WHERE x.tenant IN ($1, '') AND x.cluster_id = c.cluster))) DESC,
+                         AND n.target_id = ANY(c.id || CASE WHEN c.cluster IS NULL
+                               THEN ARRAY[]::text[]
+                               ELSE ARRAY(SELECT x.id FROM view.entity x
+                                          WHERE x.tenant IN ($1, '')
+                                            AND x.cluster_id = c.cluster)
+                             END)) DESC,
                       length(c.text), c.kind, c.id
              LIMIT $6 OFFSET $10",
             &[
