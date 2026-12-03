@@ -7,7 +7,7 @@
 //! project ([`scatter_wikibase_fusion::inverse::project`]), replaces the rows it is the
 //! source of ([`write()`]), and queues the composition of each entity whose rows changed
 //! ([`queue`]), which the worker does as the entity projection's fan-out. Whatever reads an
-//! entity's graphs ([`crate::entities::EntityProjection::parts`]) reads the rows it is the
+//! entity's graphs (`EntityProjection::parts`) reads the rows it is the
 //! target of ([`onto`]) as one more contribution, [`GRAPH`], after the local graph. An
 //! entity no graph holds has no row of `view.entity` to carry them, so a reader of a keyed
 //! entity that is valid and not present asks [`onto`] itself.
