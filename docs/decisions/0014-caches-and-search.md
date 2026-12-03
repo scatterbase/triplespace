@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-03 (A32)
+- **Updated:** 2026-12-03 (A33)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0003](0003-statement-ui.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0011](0011-logs.md), [0013](0013-postgres-storage.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -360,3 +360,12 @@ Replaced text: 03 §11.6 ("a count over `view.entity_ref`"); 03 §11.3 ("`view.e
 - **Summary:** The ranking of A31 now skips the cluster lookup for a candidate in no cluster and finds a clustered candidate's members through `entity_cluster` (0013 A111), so ranking 2,000 candidates reads no table whole. Before, each candidate read the whole of `view.entity`: on a tenant of 586,000 items, a common prefix (2,000 candidates) took about an hour, and the same searches take 0.3 to 0.4 seconds with the change. That cost showed a second gap, which is recorded and not closed: a search's query runs to its end in Postgres when its caller has gone, so a type-ahead box's superseded searches piled up, each holding a connection, until the instance slowed for every tenant. Open for James: whether the fallback should carry a statement timeout, or cancel its query when its request is dropped, or both. Chapter text: 03 §11.6.
 
 Replaced text: none; 03 §11.6 gains two sentences.
+
+### A33. A search is bounded by a timeout and cancelled with its request
+
+- **Date:** 2026-12-03
+- **Source:** Direct: James, 2026-12-03 ("both when browser drops the request and timeout", of A32's open point); the limit, the error and where the bound is applied are Claude's, while building it, unconfirmed
+- **Change:** extends §8
+- **Summary:** A search's queries run for at most 10 seconds and are cancelled in Postgres when that passes or when the request is dropped, settling the open point of A32. Dropping a request drops its future, which does not stop a query Postgres is running, so the cancel is a Postgres cancel request for the connection the search ran on, sent with the TLS mode of the server pool's URL; a search that finishes sends none. Claude's calls: the limit is 10 seconds and a constant, not a setting, since reading a setting would add a round trip to every keystroke's search and the fallback serves a common prefix on a tenant of 586,000 items in under half a second; a search stopped by it answers `ts-search-timeout`, an Action API error from `wbsearchentities`, `list=prefixsearch` and `list=search`, and status 503 from `/suggest`, rather than an empty result that would read as nothing found; the bound covers each route's lookups together, so `list=search` with an entity namespace is bounded as one search. A cancel sent as the query in flight finishes could reach the next query on that connection; the window is the cancel request's round trip, and is accepted. Chapter text: 03 §11.6; registry entries for `GET /suggest` and `wbsearchentities`.
+
+Replaced text: 03 §11.6 (the sentence of A32 that nothing bounds a search).

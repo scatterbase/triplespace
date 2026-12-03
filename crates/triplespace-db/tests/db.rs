@@ -707,3 +707,91 @@ async fn pools_connect() {
     assert_eq!(one, 1);
     assert!(triplespace_db::pool::pool("not a url", 1).is_err());
 }
+
+// 0014 A32: a bounded query that runs too long, or whose future is dropped, is cancelled
+// in Postgres, so the connection is free for the next query at once; one that finishes is
+// left alone.
+
+/// How long the next query on `client` takes: as long as the one before it still runs.
+async fn next_query_wait(client: &Client) -> std::time::Duration {
+    let start = std::time::Instant::now();
+    client
+        .query_one("SELECT 1", &[])
+        .await
+        .expect("the next query");
+    start.elapsed()
+}
+
+#[tokio::test]
+async fn a_bounded_query_past_its_limit_is_cancelled() {
+    if skipped() {
+        return;
+    }
+    let client = connect(&admin_config().unwrap()).await;
+    let out = triplespace_db::pool::bounded(
+        &client,
+        &triplespace_db::pool::Canceller::plain(),
+        std::time::Duration::from_millis(300),
+        client.query_one("SELECT pg_sleep(60)", &[]),
+    )
+    .await;
+    assert!(out.is_err(), "the limit passed first");
+    assert!(
+        next_query_wait(&client).await < std::time::Duration::from_secs(10),
+        "the sleep was cancelled, not left to run its minute"
+    );
+}
+
+#[tokio::test]
+async fn a_dropped_bounded_query_is_cancelled() {
+    if skipped() {
+        return;
+    }
+    let client = std::sync::Arc::new(connect(&admin_config().unwrap()).await);
+    let running = {
+        let client = client.clone();
+        tokio::spawn(async move {
+            let _ = triplespace_db::pool::bounded(
+                &client,
+                &triplespace_db::pool::Canceller::plain(),
+                std::time::Duration::from_mins(10),
+                client.query_one("SELECT pg_sleep(60)", &[]),
+            )
+            .await;
+        })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    // The request is dropped: its future with it.
+    running.abort();
+    let _ = running.await;
+    assert!(
+        next_query_wait(&client).await < std::time::Duration::from_secs(10),
+        "dropping the future cancelled the sleep"
+    );
+}
+
+#[tokio::test]
+async fn a_bounded_query_that_finishes_is_left_alone() {
+    if skipped() {
+        return;
+    }
+    let client = connect(&admin_config().unwrap()).await;
+    let out = triplespace_db::pool::bounded(
+        &client,
+        &triplespace_db::pool::Canceller::plain(),
+        std::time::Duration::from_secs(30),
+        client.query_one("SELECT 41 + 1", &[]),
+    )
+    .await
+    .expect("within the limit")
+    .expect("the query");
+    assert_eq!(out.get::<_, i32>(0), 42);
+    // Nothing was sent to cancel: a query started once any cancel would have arrived
+    // runs to its end.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let row = client
+        .query_one("SELECT pg_sleep(0.5), 7", &[])
+        .await
+        .expect("not cancelled");
+    assert_eq!(row.get::<_, i32>(1), 7);
+}

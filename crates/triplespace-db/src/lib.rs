@@ -12,7 +12,8 @@
 //! - [`grants`]: the roles and every grant, ensured on every migration run so that a
 //!   restored database regains them, and per-partition grants, including the accounts
 //!   partition's exclusion;
-//! - [`pool`]: `deadpool-postgres` pools from a URL;
+//! - [`pool`]: `deadpool-postgres` pools from a URL, and [`pool::bounded`], which cancels a
+//!   query that runs too long or whose caller has gone;
 //! - [`routing`]: read-your-writes across replicas by LSN (0013 §7);
 //! - [`projection_state`]: `ops.projection_state`, how far each projection has replayed.
 //!

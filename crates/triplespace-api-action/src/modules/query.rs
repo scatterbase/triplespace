@@ -117,7 +117,14 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
                 super::search::prefixsearch(ctx, &mut query, &mut body).await?;
             }
             "search" => {
-                super::search::search(ctx, &mut query, &mut body).await?;
+                // Its queries are bounded and cancelled with the request (0014 A32).
+                let c: &crate::api::Ctx = ctx;
+                super::search::bounded(
+                    c.db(),
+                    c.app.pools(),
+                    super::search::search(c, &mut query, &mut body),
+                )
+                .await?;
             }
             "backlinks" => {
                 super::backlinks::backlinks(ctx, &mut query, &mut body, &mut response).await?;

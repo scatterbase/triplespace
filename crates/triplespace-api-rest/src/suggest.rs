@@ -44,6 +44,7 @@ use triplespace_api_action::http_cache::{self, Class};
 use triplespace_api_action::modules::entities::parse_id;
 use triplespace_api_action::modules::search::{self, EntityHit};
 use triplespace_api_action::pages::Site;
+use triplespace_api_action::response::ApiError;
 use triplespace_api_action::{App, entity_json, tenant};
 use triplespace_projections::acl_read::{self, Hidden};
 
@@ -283,26 +284,53 @@ pub async fn handle(
     let mut tags: Vec<String> = Vec::new();
     let mut body = json!({"q": q, "language": chain, "groups": []});
 
+    // The lookups, bounded and cancelled with the request (0014 A32): the entity the text
+    // names, the pages whose titles begin with it, and each kind's entities.
+    let found = search::bounded(client, app.pools(), async {
+        let db = |e: tokio_postgres::Error| ApiError::internal(e);
+        let named = named_entity(client, &tenant.slug, registry, &hidden, &q)
+            .await
+            .map_err(db)?;
+        let (pages, _) = search::page_title_hits(
+            client,
+            &tenant.slug,
+            &site,
+            &hidden,
+            &q,
+            Some(Vec::new()),
+            limit,
+            0,
+        )
+        .await
+        .map_err(db)?;
+        let mut entities = Vec::new();
+        for kind in KINDS {
+            let (hits, _) = search::entity_hits(
+                client,
+                &tenant.slug,
+                &hidden,
+                &chain,
+                &q,
+                &[kind.to_string()],
+                limit,
+                0,
+            )
+            .await
+            .map_err(db)?;
+            entities.push((kind, hits));
+        }
+        Ok((named, pages, entities))
+    })
+    .await;
+    let (named, pages, entities) = match found {
+        Ok(f) => f,
+        Err(e) if e.code == search::TIMEOUT_CODE => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, &e.code, e.info);
+        }
+        Err(e) => return internal(&e.info),
+    };
+
     // Go to: the entity the text names, else the page it is the exact title of.
-    let named = match named_entity(client, &tenant.slug, registry, &hidden, &q).await {
-        Ok(n) => n,
-        Err(e) => return internal(&e),
-    };
-    let pages = match search::page_title_hits(
-        client,
-        &tenant.slug,
-        &site,
-        &hidden,
-        &q,
-        Some(Vec::new()),
-        limit,
-        0,
-    )
-    .await
-    {
-        Ok((p, _)) => p,
-        Err(e) => return internal(&e),
-    };
     if let Some((id, entity_type)) = named {
         let title = scatter_wikibase_model::id::EntityId::parse(&id).map_or_else(
             |_| id.clone(),
@@ -326,22 +354,7 @@ pub async fn handle(
     }
 
     let mut groups: Vec<Value> = Vec::new();
-    for kind in KINDS {
-        let hits = match search::entity_hits(
-            client,
-            &tenant.slug,
-            &hidden,
-            &chain,
-            &q,
-            &[kind.to_string()],
-            limit,
-            0,
-        )
-        .await
-        {
-            Ok((h, _)) => h,
-            Err(e) => return internal(&e),
-        };
+    for (kind, hits) in entities {
         if hits.is_empty() {
             continue;
         }

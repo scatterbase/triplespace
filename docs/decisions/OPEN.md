@@ -56,6 +56,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0014 A30](0014-caches-and-search.md#a30-the-postgres-fallback-as-built-ranking-the-page-text-index-and-the-suggest-response) | 2026-11-21 | The Postgres fallback as built: ranking, the page text index, and the suggest response |
 | [0014 A31](0014-caches-and-search.md#a31-entity-search-ranks-by-the-folded-reference-counter) | 2026-11-21 | Entity search ranks by the folded reference counter |
 | [0014 A32](0014-caches-and-search.md#a32-a-candidates-count-costs-index-lookups-only-and-an-abandoned-search-runs-to-its-end) | 2026-12-03 | A candidate's count costs index lookups only, and an abandoned search runs to its end |
+| [0014 A33](0014-caches-and-search.md#a33-a-search-is-bounded-by-a-timeout-and-cancelled-with-its-request) | 2026-12-03 | A search is bounded by a timeout and cancelled with its request |
 | [0015 A65](0015-record-format-and-partition-registry.md#a65-where-a-mirror-records-page-id-comes-from-when-its-content-carries-none) | 2026-11-15 | Where a mirror record's page ID comes from when its content carries none |
 | [0015 A66](0015-record-format-and-partition-registry.md#a66-a-followers-deletions-and-redirects-carry-their-page-ids-offsets-per-provider) | 2026-11-15 | A follower's deletions and redirects carry their page IDs; offsets per provider |
 | [0015 A69](0015-record-format-and-partition-registry.md#a69-a-page-id-computed-from-a-numeric-upstream-id) | 2026-11-21 | A page ID computed from a numeric upstream ID |
