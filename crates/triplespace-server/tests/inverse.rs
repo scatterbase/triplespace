@@ -498,6 +498,98 @@ async fn a_statement_projects_its_inverse_onto_the_entity_it_names() {
         on_part["claims"][&part_of][0]["rank"], "normal",
         "{on_part}"
     );
+    // 0116 §7 rule 3: a write to a projected statement goes to its source. A change of
+    // value and a removal are refused, naming the source statement.
+    let refused = owner
+        .post_api(
+            "action=wbsetclaimvalue",
+            &format!(
+                "claim={}&snaktype=value&value={}&token={}",
+                enc(&projected_id),
+                enc(&entity_value("item", &work)),
+                enc(&csrf)
+            ),
+        )
+        .await;
+    assert_eq!(
+        refused["error"]["code"], "ts-derived-statement",
+        "{refused}"
+    );
+    assert_eq!(
+        refused["error"]["derived"],
+        json!({"kind": "inverse", "entity": whole, "statement": asserted["claim"]["id"],
+            "property": has_part}),
+        "{refused}"
+    );
+    let refused = owner
+        .post_api(
+            "action=wbremoveclaims",
+            &format!("claim={}&token={}", enc(&projected_id), enc(&csrf)),
+        )
+        .await;
+    assert_eq!(
+        refused["error"]["code"], "ts-derived-statement",
+        "{refused}"
+    );
+    // A change of rank alone is a correction, and is taken.
+    let mut ranked = on_part["claims"][&part_of][0].clone();
+    for rank in ["preferred", "normal"] {
+        ranked["rank"] = json!(rank);
+        let set = owner
+            .post_api(
+                "action=wbsetclaim",
+                &format!("claim={}&token={}", enc(&ranked.to_string()), enc(&csrf)),
+            )
+            .await;
+        assert_eq!(set["success"], 1, "{set}");
+        let on_part = read(&mut owner, &part).await;
+        assert_eq!(
+            on_part["claims"][&part_of].as_array().map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(on_part["claims"][&part_of][0]["id"], projected_id.as_str());
+        assert_eq!(on_part["claims"][&part_of][0]["rank"], rank, "{on_part}");
+    }
+    // An entity no graph holds: an edit that echoes its projected statement writes
+    // nothing, and one that changes it is refused.
+    let mut echo = page_claims(&mut owner).await;
+    let echoed = owner
+        .post_api(
+            "action=wbeditentity",
+            &format!(
+                "id={}&data={}&token={}",
+                enc(PAGE),
+                enc(&json!({"claims": echo}).to_string()),
+                enc(&csrf)
+            ),
+        )
+        .await;
+    assert_eq!(echoed["success"], 1, "{echoed}");
+    assert_eq!(
+        count(
+            &database,
+            "SELECT count(*) FROM view.entity WHERE id LIKE 'remote:%'"
+        )
+        .await,
+        0,
+        "the echo asserted nothing"
+    );
+    echo[&cites][0]["mainsnak"]["datavalue"]["value"] = json!({"entity-type": "item", "id": whole});
+    let refused = owner
+        .post_api(
+            "action=wbeditentity",
+            &format!(
+                "id={}&data={}&token={}",
+                enc(PAGE),
+                enc(&json!({"claims": echo}).to_string()),
+                enc(&csrf)
+            ),
+        )
+        .await;
+    assert_eq!(
+        refused["error"]["code"], "ts-derived-statement",
+        "{refused}"
+    );
     // What is projected onto an entity projects nothing back (0116 §5 rule 5).
     let on_whole = read(&mut owner, &whole).await;
     assert_eq!(

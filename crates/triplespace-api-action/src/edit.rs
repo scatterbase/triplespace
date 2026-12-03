@@ -21,9 +21,11 @@ use scatter_ingest::write::{Attestation, Request, write_operation};
 use scatter_projection::Backend as _;
 use scatter_wikibase_changeset::Operation;
 use scatter_wikibase_model::entity::Entity;
-use scatter_wikibase_model::id::EntityId;
+use scatter_wikibase_model::hash::Hasher;
+use scatter_wikibase_model::id::{EntityId, StatementId};
 use serde_json::json;
 pub use triplespace_api_ingest::diff::{diff, operations_from};
+use triplespace_projections::inverse::{self, Derived};
 use triplespace_projections::read::{self, Current};
 
 use crate::api::Ctx;
@@ -99,6 +101,128 @@ pub fn operations(before: Option<&Current>, after: &Entity) -> Vec<Operation> {
         &|g| before.is_local_statement(g),
         after,
     )
+}
+
+/// The refusal of a write to a projected statement (06 §7.6): the code names the
+/// statement it is projected from, where the change belongs.
+fn derived_refusal(statement: &StatementId, from: &Derived, what: &str) -> ApiError {
+    ApiError::new(
+        "ts-derived-statement",
+        format!(
+            "Statement {statement} is projected from statement {} on {} and {what}: change \
+             that statement, or override this one's rank.",
+            from.source_statement_id, from.source_id
+        ),
+    )
+    .with(
+        "derived",
+        json!({
+            "kind": from.kind,
+            "entity": from.source_id,
+            "statement": from.source_statement_id,
+            "property": from.source_property,
+        }),
+    )
+}
+
+/// Writes to the statements projected onto an entity go to their sources (06 §7.6;
+/// implements 0116 §7 rule 3 (A3)). Checks `after`, the entity as the edit wants it,
+/// against the statements projected onto `id`: one whose value, qualifiers or references
+/// the edit changes, or which it removes, is refused with `ts-derived-statement`; one
+/// whose rank alone it changes is left in `after` as it was, and the change returned as
+/// an `override`, a correction, to write with the edit. A projected statement fused with
+/// one the local graph asserts is the local graph's, and is not looked at.
+///
+/// For an entity no graph holds (`before` is `None`), the projected statements an edit
+/// echoes are taken out of `after`, so that they are not written as local ones; a
+/// change of rank is refused there, since the entity has no record a correction could
+/// stand in.
+pub async fn guard_derived(
+    ctx: &Ctx,
+    id: &EntityId,
+    before: Option<&Current>,
+    after: &mut Entity,
+) -> Result<Vec<Operation>, ApiError> {
+    let derived = inverse::derived_onto(&ctx.client, &ctx.tenant.slug, id)
+        .await
+        .map_err(ApiError::internal)?;
+    if derived.is_empty() {
+        return Ok(Vec::new());
+    }
+    let absent = match before {
+        Some(_) => None,
+        None => inverse::onto_absent_keyed(&ctx.client, &ctx.tenant.slug, id)
+            .await
+            .map_err(ApiError::internal)?,
+    };
+    let Some(was) = before.map(|c| &c.resolved.entity).or(absent.as_ref()) else {
+        return Ok(Vec::new());
+    };
+    let h = Hasher::local();
+    let mut ops = Vec::new();
+    let mut echoed: Vec<StatementId> = Vec::new();
+    for d in &derived {
+        let Ok(sid) = StatementId::parse(&d.statement_id) else {
+            continue;
+        };
+        if before.is_some_and(|c| c.is_local_statement(&sid)) {
+            continue;
+        }
+        // Suppressed, or fused under another ID: not a statement the edit could name.
+        let Some(old) = was.all_statements().find(|s| s.id.as_ref() == Some(&sid)) else {
+            continue;
+        };
+        let new = after
+            .statements
+            .values_mut()
+            .flatten()
+            .find(|s| s.id.as_ref() == Some(&sid));
+        let Some(new) = new else {
+            if before.is_some() {
+                return Err(derived_refusal(&sid, d, "cannot be removed here"));
+            }
+            continue;
+        };
+        // The statement's hash covers its rank, which is compared on its own.
+        let mut ranked_as_old = new.clone();
+        ranked_as_old.rank = old.rank;
+        let same = h.statement(old) == h.statement(&ranked_as_old)
+            && old.references.len() == new.references.len()
+            && old
+                .references
+                .iter()
+                .zip(&new.references)
+                .all(|(a, b)| h.reference(a) == h.reference(b));
+        if !same {
+            return Err(derived_refusal(&sid, d, "cannot be changed here"));
+        }
+        if new.rank != old.rank {
+            if before.is_none() {
+                return Err(derived_refusal(
+                    &sid,
+                    d,
+                    "its rank cannot be overridden on an entity nothing else is said about",
+                ));
+            }
+            ops.push(Operation::Override {
+                id: Some(id.clone()),
+                statement: sid.clone(),
+                rank: Some(new.rank),
+                suppress: None,
+            });
+            new.rank = old.rank;
+        }
+        if before.is_none() {
+            echoed.push(sid);
+        }
+    }
+    if !echoed.is_empty() {
+        for group in after.statements.values_mut() {
+            group.retain(|s| s.id.as_ref().is_none_or(|g| !echoed.contains(g)));
+        }
+        after.statements.retain(|_, group| !group.is_empty());
+    }
+    Ok(ops)
 }
 
 /// What a committed edit reports.

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-02
-- **Updated:** 2026-12-03 (A2)
+- **Updated:** 2026-12-03 (A3)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0031](0031-property-constraints.md), [0070](0070-shallow-entity-mirroring.md), [0071](0071-derived-statements-from-mirrored-pages.md), [0082](0082-source-form-and-the-shared-view.md), [0114](0114-badges.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -129,6 +129,13 @@ Replaced text: 06 §7.4; 05 §1.4.
 ### A2. A changed declaration is reconciled through the composition queue
 
 - **Date:** 2026-12-03
-- **Source:** Direct: Claude, while building the declaration batch job, 2026-12-03; unconfirmed
+- **Source:** Direct: Claude, while building the declaration batch job, 2026-12-03; confirmed by James, 2026-12-03
 - **Change:** extends §5 and §6
-- **Summary:** Three calls made while building what §5 calls a batch job with progress, each open for James to confirm. **The batch is the composition queue.** No job kind is added: a new table, `view.projection_rule`, holds the rules last applied; the composer compares it with the declarations when a property of the tenant is composed or removed and when the binding of `inverse-property` changes, and queues the composition of every entity that uses a property whose rules differ. Progress is the queue's lag, as for any composition work, where a job would have had a row and a page of its own. **The reference roles.** Rebinding `inferred-from` or `inferred-from-statement` queues every entity that projects a statement. **Shared declarations.** A declaration on a property that only the shared view holds, such as a mirrored Wikidata property's, is composed for no tenant, so a change to it is seen when the tenant's rules are next compared and until then reaches a statement when its entity is next composed. A rebuild clears the table with the tenant's rows. Chapter text: 06 §7.5; 03 §4.4, §5.
+- **Summary:** Three calls made while building what §5 calls a batch job with progress, which James confirmed. **The batch is the composition queue.** No job kind is added: a new table, `view.projection_rule`, holds the rules last applied; the composer compares it with the declarations when a property of the tenant is composed or removed and when the binding of `inverse-property` changes, and queues the composition of every entity that uses a property whose rules differ. Progress is the queue's lag, as for any composition work, where a job would have had a row and a page of its own. **The reference roles.** Rebinding `inferred-from` or `inferred-from-statement` queues every entity that projects a statement. **Shared declarations.** A declaration on a property that only the shared view holds, such as a mirrored Wikidata property's, is composed for no tenant, so a change to it is seen when the tenant's rules are next compared and until then reaches a statement when its entity is next composed. A rebuild clears the table with the tenant's rows. Chapter text: 06 §7.5; 03 §4.4, §5.
+
+### A3. The refusal is the Action API's, and an echoed projected statement writes nothing
+
+- **Date:** 2026-12-03
+- **Source:** Direct: Claude, while building the `ts-derived-statement` refusal, 2026-12-03; confirmed by James, 2026-12-03
+- **Change:** extends §7
+- **Summary:** Three calls made while building the refusal, which James confirmed. **Where it is checked.** In the Action API's one write path, which every statement module and `wbeditentity` goes through; the change-set API is not checked, where a `remove` of a statement ID the local graph does not assert already removes nothing and an `override` is the correction §4 allows. **What the error carries.** `derived`, the `{kind, entity, statement, property}` the provenance response gives the statement, beside the code and a message naming the source statement; and a change of rank alone is written as the rank override, not refused. **An entity no graph holds.** An edit that echoes a projected statement unchanged writes nothing for it, where it would otherwise have become a local statement under the projected ID, kept when its source went; a change of its rank is refused, since the entity has no record for a correction to stand in, which waits on A1's open point about giving such an entity a row. Chapter text: 06 §7.6.

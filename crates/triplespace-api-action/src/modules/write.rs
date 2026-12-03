@@ -355,6 +355,9 @@ async fn save_with(
     let mut stored = after.clone();
     entity_json::value_iris(ctx.registry().await?, &ctx.tenant.base).store_entity(&mut stored);
     canonical_keyed_values(ctx, &mut stored).await?;
+    // A write to a statement projected onto the entity goes to its source (06 §7.6).
+    let overrides =
+        edit::guard_derived(ctx, &subject.id, subject.before.as_ref(), &mut stored).await?;
     let after = &stored;
     let mut ops = match &subject.before {
         Some(c) => edit::operations(Some(c), after),
@@ -366,6 +369,7 @@ async fn save_with(
         }
         None => edit::operations(None, after),
     };
+    ops.extend(overrides);
     ops.extend(extra);
     let saved = edit::commit(ctx, &ops, meta, subject.before.as_ref()).await?;
     // The write is committed; the watch follows it (16 §4.3).
