@@ -52,8 +52,10 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0013 A104](0013-postgres-storage.md#a104-the-large-tables-vacuum-after-a-hundredth-of-their-rows-change) | 2026-11-15 | The large tables vacuum after a hundredth of their rows change |
 | [0013 A108](0013-postgres-storage.md#a108-the-reference-index-as-built-keyed-by-id-with-a-folded-counter) | 2026-11-21 | The reference index as built: keyed by ID, with a folded counter |
 | [0013 A109](0013-postgres-storage.md#a109-the-page-id-lookup-opens-only-the-tenants-record-tables) | 2026-11-23 | The page ID lookup opens only the tenant's record tables |
+| [0013 A111](0013-postgres-storage.md#a111-viewentity-is-indexed-by-cluster) | 2026-12-03 | `view.entity` is indexed by cluster |
 | [0014 A30](0014-caches-and-search.md#a30-the-postgres-fallback-as-built-ranking-the-page-text-index-and-the-suggest-response) | 2026-11-21 | The Postgres fallback as built: ranking, the page text index, and the suggest response |
 | [0014 A31](0014-caches-and-search.md#a31-entity-search-ranks-by-the-folded-reference-counter) | 2026-11-21 | Entity search ranks by the folded reference counter |
+| [0014 A32](0014-caches-and-search.md#a32-a-candidates-count-costs-index-lookups-only-and-an-abandoned-search-runs-to-its-end) | 2026-12-03 | A candidate's count costs index lookups only, and an abandoned search runs to its end |
 | [0015 A65](0015-record-format-and-partition-registry.md#a65-where-a-mirror-records-page-id-comes-from-when-its-content-carries-none) | 2026-11-15 | Where a mirror record's page ID comes from when its content carries none |
 | [0015 A66](0015-record-format-and-partition-registry.md#a66-a-followers-deletions-and-redirects-carry-their-page-ids-offsets-per-provider) | 2026-11-15 | A follower's deletions and redirects carry their page IDs; offsets per provider |
 | [0015 A69](0015-record-format-and-partition-registry.md#a69-a-page-id-computed-from-a-numeric-upstream-id) | 2026-11-21 | A page ID computed from a numeric upstream ID |

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-02 (A110)
+- **Updated:** 2026-12-03 (A111)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0014](0014-caches-and-search.md)
 
@@ -1025,3 +1025,12 @@ Replaced text: none; 03 §2.3 gains a paragraph.
 - **Source:** 0116 §6
 - **Change:** extends §5.6, §7
 - **Summary:** `view.projected_statement`, one row per statement projected between entities, keyed by target and indexed by source, and `view.projection_link`, the links of transitive properties by both ends, both written by the composer in step 4; a projected statement's row is an overlay trigger. Chapter text: 03 §4.4, §5, §6.1, §7.
+
+### A111. `view.entity` is indexed by cluster
+
+- **Date:** 2026-12-03
+- **Source:** Direct: Claude, while fixing the Postgres search fallback's scan of `view.entity`, 2026-12-03; unconfirmed
+- **Change:** extends §5.1
+- **Summary:** `view.entity` gains `entity_cluster`, an index on `(cluster_id, tenant)` partial over the rows that have a cluster (migration 0057), so a cluster's members are found by its number. Two reads ask for them: the fallback's ranking, which sums a result's references over its cluster (0014 A32), and the REST label lookup's fallback to another member's label. No index served `cluster_id`, so each of those lookups read the whole table; on a tenant of 586,000 items, 850 MB, a search that ranked 2,000 candidates took about an hour. The index is partial because an entity in no cluster is never looked up by cluster, which keeps it empty where nothing is clustered. Chapter text: 03 §4.2.
+
+Replaced text: none; 03 §4.2 gains the index.
