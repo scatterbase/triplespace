@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-02
-- **Updated:** 2026-12-03 (A1)
+- **Updated:** 2026-12-03 (A2)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0031](0031-property-constraints.md), [0070](0070-shallow-entity-mirroring.md), [0071](0071-derived-statements-from-mirrored-pages.md), [0082](0082-source-form-and-the-shared-view.md), [0114](0114-badges.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -125,3 +125,10 @@ James's direction, from the design discussion of 2026-12-02:
 - **Summary:** Four calls made while building the first slice (inverse properties only), which James confirmed. **Order (§4):** the projected statements are an entity's last contribution, after its mirrors and entity sources and not only after the local graph. The decision named the local graph alone; the code that checks who may read an entity takes the graph it is served from to be its first contribution, which a projected contribution placed before a mirror would become for a mirrored target, and a statement a mirror also asserts keeps the mirror's ID this way. **A target no graph holds (§2):** a keyed entity that is present only because a statement is projected onto it has no record, so no page ID and no row of `view.entity`; its statements are read from `view.projected_statement` when it is served (`wbgetentities`, the page bundle, the provenance response), and it is not in search, RDF or the reports until a graph holds it. Open: whether such an entity should be given a page ID and a row, which needs a record or a new rule for page IDs. **`source_version` (§6):** holds the offset of the source's local record when the row was written, since the composed version is not known until the source's row is written. **`derived` (§7):** the provenance entry is a list of `{kind, entity, statement, property}`, since two source statements can project the same statement. Chapter text: 06 §7.2, §7.4, §7.6; 05 §1.4; 03 §4.4.
 
 Replaced text: 06 §7.4; 05 §1.4.
+
+### A2. A changed declaration is reconciled through the composition queue
+
+- **Date:** 2026-12-03
+- **Source:** Direct: Claude, while building the declaration batch job, 2026-12-03; unconfirmed
+- **Change:** extends §5 and §6
+- **Summary:** Three calls made while building what §5 calls a batch job with progress, each open for James to confirm. **The batch is the composition queue.** No job kind is added: a new table, `view.projection_rule`, holds the rules last applied; the composer compares it with the declarations when a property of the tenant is composed or removed and when the binding of `inverse-property` changes, and queues the composition of every entity that uses a property whose rules differ. Progress is the queue's lag, as for any composition work, where a job would have had a row and a page of its own. **The reference roles.** Rebinding `inferred-from` or `inferred-from-statement` queues every entity that projects a statement. **Shared declarations.** A declaration on a property that only the shared view holds, such as a mirrored Wikidata property's, is composed for no tenant, so a change to it is seen when the tenant's rules are next compared and until then reaches a statement when its entity is next composed. A rebuild clears the table with the tenant's rows. Chapter text: 06 §7.5; 03 §4.4, §5.

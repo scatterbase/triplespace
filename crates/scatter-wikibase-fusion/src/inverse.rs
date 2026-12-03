@@ -60,6 +60,16 @@ impl Rules {
         self.inverses.is_empty()
     }
 
+    /// Every rule, as `(property, inverse)`: a pair of inverses is two, a symmetric
+    /// property one. In property order.
+    #[must_use]
+    pub fn pairs(&self) -> Vec<(&EntityId, &EntityId)> {
+        self.inverses
+            .iter()
+            .flat_map(|(a, list)| list.iter().map(move |(b, _)| (a, b)))
+            .collect()
+    }
+
     /// The inverses of `property`, with their data types.
     #[must_use]
     pub fn inverses_of(&self, property: &EntityId) -> &[(EntityId, DataType)] {

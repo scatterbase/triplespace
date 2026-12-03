@@ -519,8 +519,10 @@ impl EntityProjection {
         }
         n += crate::refs::write(cx, tenant, &[id.as_str()], &[]).await?;
         crate::rdf_work::queue(cx, tenant, &[id.as_str()]).await?;
-        // An entity that is gone projects nothing (06 §7.3).
+        // An entity that is gone projects nothing (06 §7.3), and a property that is
+        // gone declares nothing.
         crate::inverse::compose(self, cx, tenant, id, None, None).await?;
+        crate::inverse::property_removed(self, cx, tenant, id).await?;
         n += cx
             .execute(
                 "DELETE FROM view.entity WHERE tenant = $1 AND id = $2",
@@ -692,6 +694,11 @@ impl EntityProjection {
             crate::refs::write_one(cx, tenant, id, &targets),
         )?;
         crate::rdf_work::queue(cx, tenant, &[id.as_str()]).await?;
+        // A property's statements declare what is projected (06 §7.1): a change to them
+        // is reconciled once its own rows are written.
+        if resolved.entity.entity_type.name() == "property" {
+            crate::inverse::property_composed(self, cx, tenant).await?;
+        }
         Ok(n + terms + identifiers + refs)
     }
 
@@ -1759,6 +1766,10 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for EntityProjection {
         key: &'a str,
     ) -> BoxFuture<'a, Result<usize, String>> {
         Box::pin(async move {
+            if key == crate::inverse::RECONCILE_KEY {
+                let n = crate::inverse::reconcile(self, cx, tenant).await?;
+                return Ok(usize::try_from(n).unwrap_or(0));
+            }
             let id = EntityId::parse(key).map_err(|e| e.to_string())?;
             // The tenant's row of the entity, and of the other members of its cluster
             // there, each of which holds the fused body.

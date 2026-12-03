@@ -248,6 +248,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0054_projected_statement",
         sql: include_str!("../migrations/0054_projected_statement.sql"),
     },
+    Migration {
+        name: "0055_projection_rule",
+        sql: include_str!("../migrations/0055_projection_rule.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

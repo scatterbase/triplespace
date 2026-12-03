@@ -314,10 +314,6 @@ async fn a_statement_projects_its_inverse_onto_the_entity_it_names() {
     let whole = new(&mut owner, "item", item("A scrapbook")).await;
     let part = new(&mut owner, "item", item("A page of the scrapbook")).await;
 
-    // 0116 §1: the roles are bound, and each pair is declared once, on either property.
-    bind(&database, "inverse-property", &[&inverse]).await;
-    bind(&database, "inferred-from", &[&from]).await;
-    bind(&database, "inferred-from-statement", &[&from_statement]).await;
     let claim = async |owner: &mut Browser, entity: &str, p: &str, value: String| -> Value {
         let r = owner
             .post_api(
@@ -333,6 +329,15 @@ async fn a_statement_projects_its_inverse_onto_the_entity_it_names() {
         assert_eq!(r["success"], 1, "{r}");
         r["claim"].clone()
     };
+    let page_claims = async |owner: &mut Browser| -> Value {
+        owner
+            .api(&format!("action=wbgetentities&ids={}", enc(PAGE)))
+            .await["entities"][PAGE]["claims"]
+            .clone()
+    };
+    // The statement is written first, with the pairs declared and no role bound: it
+    // projects nothing.
+    let source = claim(&mut owner, &work, &cited_by, entity_value("remote", PAGE)).await;
     claim(
         &mut owner,
         &cited_by,
@@ -347,11 +352,35 @@ async fn a_statement_projects_its_inverse_onto_the_entity_it_names() {
         entity_value("property", &has_part),
     )
     .await;
+    drain(&database).await;
+    assert!(
+        page_claims(&mut owner)
+            .await
+            .as_object()
+            .is_none_or(serde_json::Map::is_empty),
+        "the role is the switch (0116 §1)"
+    );
+    // 0116 §5 rule 3: binding the role reaches the statements already written.
+    bind(&database, "inverse-property", &[&inverse]).await;
+    drain(&database).await;
+    let unreferenced = page_claims(&mut owner).await;
+    assert_eq!(
+        unreferenced[&cites][0]["mainsnak"]["datavalue"]["value"]["id"], work,
+        "{unreferenced}"
+    );
+    assert!(
+        unreferenced[&cites][0]["references"]
+            .as_array()
+            .is_none_or(Vec::is_empty),
+        "no role, no added reference (0116 §3): {unreferenced}"
+    );
+    // And so does binding the roles the added reference is built from.
+    bind(&database, "inferred-from", &[&from]).await;
+    bind(&database, "inferred-from-statement", &[&from_statement]).await;
+    drain(&database).await;
 
     // 0116 §2 rule 7: the remote page was never written about; the item's statement makes
     // it present, with the inverse statement on it.
-    let source = claim(&mut owner, &work, &cited_by, entity_value("remote", PAGE)).await;
-    drain(&database).await;
     let got = owner
         .api(&format!("action=wbgetentities&ids={}", enc(PAGE)))
         .await;
@@ -584,5 +613,52 @@ async fn a_statement_projects_its_inverse_onto_the_entity_it_names() {
         count(&database, "SELECT count(*) FROM view.projected_statement").await,
         1,
         "the part's statement, projected onto the whole"
+    );
+
+    // 0116 §5 rule 3: a declaration that goes takes what it projected with it, and one
+    // that comes back brings it back; so does the role's binding.
+    let declarations = owner
+        .api(&format!("action=wbgetentities&ids={part_of}"))
+        .await["entities"][&part_of]["claims"][&inverse]
+        .clone();
+    remove(&mut owner, declarations[0]["id"].as_str().unwrap()).await;
+    drain(&database).await;
+    let rows = "SELECT count(*) FROM view.projected_statement";
+    assert_eq!(count(&database, rows).await, 0);
+    let on_whole = read(&mut owner, &whole).await;
+    assert!(on_whole["claims"][&has_part].is_null(), "{on_whole}");
+    // Declared from the other end this time: one statement is enough (0116 §1).
+    claim(
+        &mut owner,
+        &has_part,
+        &inverse,
+        entity_value("property", &part_of),
+    )
+    .await;
+    drain(&database).await;
+    assert_eq!(count(&database, rows).await, 1);
+    role::run(role::RoleCommand::Unset(role::Unset {
+        at: role::At {
+            database: database.clone(),
+            tenant: TENANT.into(),
+        },
+        role: "inverse-property".into(),
+        reason: "test".into(),
+    }))
+    .await
+    .expect("the role is unbound");
+    drain(&database).await;
+    assert_eq!(count(&database, rows).await, 0);
+    assert_eq!(
+        count(&database, "SELECT count(*) FROM view.projection_rule").await,
+        0
+    );
+    bind(&database, "inverse-property", &[&inverse]).await;
+    drain(&database).await;
+    assert_eq!(count(&database, rows).await, 1);
+    let on_whole = read(&mut owner, &whole).await;
+    assert_eq!(
+        on_whole["claims"][&has_part][0]["mainsnak"]["datavalue"]["value"]["id"], part,
+        "{on_whole}"
     );
 }
