@@ -423,6 +423,16 @@ async fn a_statement_projects_its_inverse_onto_the_entity_it_names() {
         bundle["entity"]["claims"][&cites][0]["mainsnak"]["datavalue"]["value"]["id"], work,
         "{bundle}"
     );
+    // The site's `Remote:` page shows the statement.
+    let html = owner
+        .get(&format!("/wiki/Remote:{}", &PAGE["remote:".len()..]))
+        .await;
+    assert_eq!(html.status, StatusCode::OK, "{}", html.body);
+    assert!(html.body.contains("cites work"), "the property's label");
+    assert!(
+        html.body.contains("A newspaper clipping"),
+        "the value's label"
+    );
     // 0116 §7 rule 2: the provenance response names the source in a `derived` entry.
     let about = &bundle["provenance"]["statements"][projected["id"].as_str().unwrap()];
     assert_eq!(
