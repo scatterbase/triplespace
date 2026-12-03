@@ -933,11 +933,18 @@ impl EntityProjection {
             return Ok(all());
         }
         let tenant = info.tenant.as_str();
-        // A tenant that projects statements composes each entity the per-record way,
-        // which writes what it projects and reads what is projected onto it (0116 A1).
-        if crate::inverse::in_use(cx, tenant).await? {
-            return Ok(all());
-        }
+        // On a tenant that projects statements, the entities that project one, carry
+        // one or declare a rule are composed the per-record way, which writes what an
+        // entity projects and reads what is projected onto it; the rest of the block
+        // is taken here (0116 A5). The rules are read once for the block.
+        let rules = if crate::inverse::in_use(cx, tenant).await? {
+            let role = crate::roles::bound(cx, tenant, crate::inverse::ROLE)
+                .await
+                .map_err(|e| sql(&e))?;
+            Some(crate::inverse::rules(cx, self, tenant, &role).await?)
+        } else {
+            None
+        };
         // The block's records by subject, in the order the subjects first come.
         let mut groups: Vec<(EntityId, Vec<&Record>)> = Vec::new();
         let mut index: BTreeMap<String, usize> = BTreeMap::new();
@@ -977,9 +984,16 @@ impl EntityProjection {
             .map(|r| r.get(0))
             .collect()
         };
+        // An entity that is the source or the target of a projected statement.
+        let projected: std::collections::BTreeSet<String> =
+            if rules.is_some() && !candidates.is_empty() {
+                crate::inverse::touched(cx, tenant, &candidates).await?
+            } else {
+                std::collections::BTreeSet::new()
+            };
         let candidates: Vec<&str> = candidates
             .into_iter()
-            .filter(|id| !clustered.contains(*id))
+            .filter(|id| !clustered.contains(*id) && !projected.contains(*id))
             .collect();
         if candidates.is_empty() {
             return Ok(all());
@@ -1047,6 +1061,11 @@ impl EntityProjection {
             let Some(entity) = &state.entity else {
                 return Ok(Err(last));
             };
+            if let Some(rules) = &rules
+                && crate::inverse::concerns(id, entity, rules)
+            {
+                return Ok(Err(last));
+            }
             let contributions = [Contribution {
                 graph: "local".to_string(),
                 entity: entity.clone(),

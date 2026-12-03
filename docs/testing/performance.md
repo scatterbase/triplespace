@@ -977,3 +977,43 @@ commit, timing the appending transaction (the write and its commit) and the comp
 - **Not measured:** `editpage` (the page projection is still inside the lock), an item fused with
   a mirrored one, concurrent writers, where the shorter lock is the point, and the Action API's
   handlers end to end.
+
+## 13. A bulk load on a tenant that projects statements (2026-12-03)
+
+What binding the role `inverse-property` ([06](../architecture/06-statements-and-properties.md)
+§7.5) costs a load, measured before and after two changes
+([0116](../decisions/0116-inverse-properties.md) A5).
+
+```sh
+cargo build --release -p triplespace-cli
+BIN=target/release tools/inverse_bench.sh 20000
+```
+
+The script adopts a generated dump of 20,000 items, each with one string statement and one
+item-valued statement naming one of 2,000 other items, three times: with the role unbound; with
+it bound and the item-valued statements using a property no rule names; and with it bound and
+every item projecting one statement, ten onto each target.
+
+| | Adopt, before | Drain, before | Adopt, after | Drain, after |
+|---|---|---|---|---|
+| Role unbound | 10.6 s | 0.1 s | 8.9 s | 0.1 s |
+| Bound, no rule used | 69.0 s | 0.5 s | 9.1 s | 0.1 s |
+| Bound, every item projects | 104.0 s | 130.0 s | 67.9 s | 15.0 s |
+
+- **Before**, a tenant that projected anything composed every local block record by record: the
+  loss of the set-based block path was about 60 s of the 20,000 items, whether or not any
+  statement projected. Reading the rules again for each entity cost nothing that showed.
+- **The fast path is kept** for the entities of a block that neither project a statement, carry a
+  projected one nor are properties, with the rules read once for the block. A load that uses no
+  ruled property costs what it does with the role unbound.
+- **A queued key is applied once.** The worker that claims an item claims every other waiting
+  item for the same key with it. Each target was queued by each of its ten sources, 20,001 items
+  for 2,000 entities, and was composed ten times before; the drain is a tenth.
+- **What is left** is the entities that do project: they are composed record by record, about
+  3.4 ms each here against 0.45 ms on the block path. Writing their projected rows set-based with
+  the rest of the block is the next step, not taken.
+- **Binding the role on data already loaded** queued the 20,000 entities and took 277 s to drain
+  before the changes; not measured again.
+- **Measured on** a cloud sandbox with a local Postgres, one run each, so the numbers are good to
+  tens of percent and no better; the two runs of the unbound case differ by 1.7 s.
+

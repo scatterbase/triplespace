@@ -259,7 +259,7 @@ pub async fn compose(
 
 /// Whether any of the entity's statements could project: one with an entity as its main
 /// value. Most entities of most tenants have none, and the rules are not read for them.
-fn may_project(entity: &Entity) -> bool {
+pub(crate) fn may_project(entity: &Entity) -> bool {
     entity.all_statements().any(|s| {
         matches!(
             &s.mainsnak.kind,
@@ -517,8 +517,51 @@ pub async fn derived_onto<C: PgClient>(
         .collect())
 }
 
+/// The role whose binding switches projection on.
+pub const ROLE: &str = ROLE_INVERSE_PROPERTY;
+
+/// Which of `ids` are the source or the target of a projected statement on `tenant`.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn touched<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    ids: &[&str],
+) -> Result<std::collections::BTreeSet<String>, String> {
+    let rows = client
+        .query(
+            "SELECT source_id FROM view.projected_statement
+              WHERE tenant = $1 AND source_id = ANY($2)
+             UNION
+             SELECT target_id FROM view.projected_statement
+              WHERE tenant = $1 AND target_id = ANY($2)",
+            &[&tenant, &ids],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    Ok(rows.iter().map(|r| r.get(0)).collect())
+}
+
+/// Whether composing `entity`, the local graph's state of `id`, is the projection's
+/// business under `rules`: it is a property, whose statements may declare a rule, or one
+/// of its statements projects.
+#[must_use]
+pub fn concerns(id: &EntityId, entity: &Entity, rules: &Rules) -> bool {
+    if entity.entity_type.name() == "property" {
+        return true;
+    }
+    if rules.is_empty() || !may_project(entity) {
+        return false;
+    }
+    let mut entity = entity.clone();
+    entity.id = id.clone();
+    !project(&entity, rules).is_empty()
+}
+
 /// Whether `tenant` projects statements: it binds a property to `inverse-property`, or
-/// holds rows from when it did.
+/// holds rows or rules from when it did.
 ///
 /// # Errors
 ///
@@ -531,7 +574,8 @@ pub async fn in_use<C: PgClient>(client: &C, tenant: &str) -> Result<bool, Strin
         .query_one(
             "SELECT EXISTS (SELECT 1 FROM view.registry
                              WHERE tenant = $1 AND kind = $2 AND code = $3)
-                 OR EXISTS (SELECT 1 FROM view.projected_statement WHERE tenant = $1)",
+                 OR EXISTS (SELECT 1 FROM view.projected_statement WHERE tenant = $1)
+                 OR EXISTS (SELECT 1 FROM view.projection_rule WHERE tenant = $1)",
             &[&tenant, &crate::roles::KIND, &ROLE_INVERSE_PROPERTY],
         )
         .await

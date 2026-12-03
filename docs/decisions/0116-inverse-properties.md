@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-02
-- **Updated:** 2026-12-03 (A4)
+- **Updated:** 2026-12-03 (A5)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0031](0031-property-constraints.md), [0070](0070-shallow-entity-mirroring.md), [0071](0071-derived-statements-from-mirrored-pages.md), [0082](0082-source-form-and-the-shared-view.md), [0114](0114-badges.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -146,3 +146,12 @@ Replaced text: 06 §7.4; 05 §1.4.
 - **Source:** Direct: James, review of the first slice, 2026-12-03 ("Work on this", of a source restricted after it is composed); the scope is Claude's, while building it, unconfirmed
 - **Change:** extends §2
 - **Summary:** §2 has a hidden entity project nothing, and the first slice tested that only when the entity was composed. An ACL that is written, changed or retired now queues the composition of what it encloses: an entity's own ACL the entity, a set's its members before and after, a namespace's or a graph's every entity that projects a statement or uses a property with a rule. The tenant's own ACL queues nothing, since a private tenant's entities are as private as their targets. Open for James: a restriction on one statement or on a property is not tested when projecting, and a restriction that expires has no record to queue from, so both follow only when the entity is next composed. Chapter text: 06 §7.2.
+
+### A5. A bulk load keeps the block path, and a queued key is applied once
+
+- **Date:** 2026-12-03
+- **Source:** Direct: James, review of the measurement, 2026-12-03 ("Go ahead with 1 and 2")
+- **Change:** amends §5
+- **Summary:** §5 had a bulk load compose its targets set-based with the rest of its block, and the first slice composed every block of a projecting tenant record by record. Measured on 20,000 items, that cost seven times the load with the role unbound where no statement projected, and twenty-two times where every item did. Two changes, which James chose from three proposed: the block path is kept for the entities that neither project a statement, carry one nor are properties, with the rules read once for the block; and the worker that claims a queued item claims every other waiting item for the same key, so a target queued by each of its sources is composed once (a new index, `projection_work_key`, on the queue, which serves every consumer). Not taken: writing the projected rows of the entities that do project set-based with the block. Measurements: `docs/testing/performance.md` §13. Chapter text: 06 §7.5; 03 §4.4.
+
+Replaced text: 06 §7.5.
