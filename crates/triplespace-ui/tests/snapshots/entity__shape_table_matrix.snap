@@ -2,7 +2,7 @@
 source: crates/triplespace-ui/tests/entity.rs
 expression: "html.replace(\"><\", \">\\n<\")"
 ---
-<section class="ts-group ts-group--table" id="WDP10685" data-region="statements/WDP10685" data-shape="table">
+<section class="ts-group ts-group--table" id="WDP10685" data-region="statements/WDP10685" data-shape="table" data-columns="WDP10764 WDP10795">
 <div class="ts-group__property">
 <a href="/wiki/Property:WDP10685">
 <span class="ts-mono">WDP10685</span>

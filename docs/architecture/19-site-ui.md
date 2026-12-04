@@ -655,20 +655,38 @@ Where there is one:
 
 ### 4.7 Editing
 
-*Sources: [0003](../decisions/0003-statement-ui.md) §8; [0084](../decisions/0084-wikibase-writes-against-the-resolved-view.md) §3, §5.*
+*Sources: [0003](../decisions/0003-statement-ui.md) §4, §8; [0084](../decisions/0084-wikibase-writes-against-the-resolved-view.md) §3, §5.*
 
 Editing happens inside the group, and the group keeps its shape. Every action maps to an existing Wikibase write, so the same UI can edit a stock Wikibase.
 
 | UI action | Behavior | Write |
 |---|---|---|
-| Add value (Table) | A new row appears with one input per column. The first column carries over the value from the row above. A "Same as the other values" checkbox attaches the shared reference and is checked by default. | New statements in one `wbeditentity` |
-| Paste rows | Tab-separated rows map to the columns in order. Each cell is parsed as its column's data type. | `wbparsevalue` for each cell, then one `wbeditentity` |
+| Add value | A new row appears with one input per column. The first column carries over the value from the row above; a column whose property plays `series-ordinal` holds the next number instead. A "Same source as the other values" checkbox attaches the shared reference and is checked by default. | New statements in one `wbeditentity` |
+| Paste rows | Tab-separated rows map to the value and then the columns, in order. Each cell is read as its column's data type. | One `wbeditentity` |
 | Save N values | Every pending row is saved as one revision, with an automatic summary. | One `wbeditentity` |
 | Make this the best value | Sets the rank to preferred | `wbsetclaim` |
 | Mark as deprecated… | Asks for a reason, then sets the rank to deprecated and adds the reason qualifier | `wbsetclaim` |
-| Add a qualifier column | Adds an empty column. The qualifier is written only to statements whose cell is filled in. | `wbsetqualifier` for each filled cell |
+| Add a qualifier column | Adds an empty column. The qualifier is written only to statements whose cell is filled in. | `wbsetqualifier` for each filled cell; in the group editor, the same `wbeditentity` |
 | Correct a mirrored value's rank or a mirrored term | Writes a local-graph override; the mirrored statement is untouched | Triplespace `override` ([0002](../decisions/0002-source-graphs-and-mass-ingest.md) §8.2; [05](05-providers-and-ingest.md); [18](18-api.md) §2.5) |
 | Replace a mirrored value | A value change on a mirror-owned statement is refused by the API with `ts-foreign-statement` ([18](18-api.md) §2.5). The editor never shows the refusal: editing the value of a statement whose source chip is a mirror's opens as **Replace here**, one action that suppresses the mirrored statement and adds the local one, with the new statement's GUID, and the row keeps its place with a "Corrected here" chip (§4.4). **Propose upstream** sits beside it (§6.10) | `override{suppress}` plus `add` in one change set |
+
+**The group editor** opens on the whole group and saves it as one `wbeditentity` with `baserevid` (0003 §8 A24):
+
+- **A Table is edited as a grid.** There is a row to a value and a column to each of the Table's columns, which are the ones the page draws (the group's region names them in `data-columns`, so the rule of §4.3 is applied in one place). Each row ends with its rank and with **More**, which opens the rest of the value under the row: its other qualifiers, its sources and, when it is deprecated, its reason. Every other shape is edited as a list of values, each with its qualifiers and sources beneath it.
+- **Add value predicts the row** in every shape, as the table above says. The shared reference is the one that every value not deprecated cites, where there are two or more such values. A predicted row that nobody types in is not saved.
+- **Paste rows** takes lines of tab-separated cells, as a spreadsheet copies them: the value, then one cell per column. The site builds each value itself, as it does for a typed one, since the API has no `wbparsevalue`:
+
+  | Data type | A cell is |
+  |---|---|
+  | Item, property or another entity | Its ID, or a label that exactly one entity of that type has (`wbsearchentities`) |
+  | Quantity | An amount, then optionally a unit's ID: `12.5` or `12.5 Q11573` |
+  | Monolingual text | `text@lang`, or the text alone in the reader's language |
+  | Coordinate | `latitude, longitude` in decimal degrees |
+  | Time | `1952-03-11`, `1952-03` or `1952` |
+  | Any | `somevalue` or `novalue` |
+
+  An empty cell after the first leaves that qualifier off. If any cell cannot be read, each one is named by row and column and no row is added; rows that are added are pending like any other and take the shared reference.
+- **A reason for a deprecated value.** Setting a value's rank to Deprecated shows a field for its reason in place, under "Reason for deprecation"; the reason is optional. It is written as a qualifier with the first property the role map binds to `deprecation-reason` ([06](06-statements-and-properties.md) §1.4) that the wiki holds; where none is bound, no reason is asked for. A reason is never one of the grid's columns. Returning the rank to Normal or Best value drops a reason that was not yet saved, and lists a saved one with the other qualifiers, where it can be removed.
 
 - **Keyboard.** Tab moves between cells, Enter adds another row, and Escape cancels the row being edited. Every input is labeled with its column's property.
 - **Conflicts.** Each save carries `baserevid`, which is the entity's newest local revision ([18](18-api.md) §1.3). A mirror advancing since the edit began is never a conflict. If the local graph has changed, the pending rows are applied to the current data as the API patches around a stale base (`wikibase-conflict-patched`, [18](18-api.md) §1.5), and only the cells that clash are marked. The rest of the save goes through.

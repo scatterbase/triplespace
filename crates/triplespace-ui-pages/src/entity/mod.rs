@@ -846,6 +846,7 @@ fn edit_data(r: &Render<'_>, cx: &Context, title: &str) -> String {
         "dir": cx.m.dir(),
         "build": cx.build_id(),
         "conceptBase": cx.site.concept_base,
+        "roles": cx.site.roles,
         "messages": cx.m.with_prefix("ts-edit-"),
     });
     format!(

@@ -1,6 +1,6 @@
 <!-- eslint-disable vue/no-mutating-props -->
 <template>
-	<fieldset class="ts-snak-editor">
+	<fieldset class="ts-snak-editor" :class="{ 'ts-snak-editor--compact': compact }">
 		<legend class="ts-snak-editor__legend">
 			{{ legend }}
 		</legend>
@@ -125,6 +125,8 @@ const props = defineProps<{
 	api: Api;
 	labels: Record<string, string>;
 	disabled?: boolean;
+	/** In a grid cell: the legend names the cell to assistive technology and is not drawn. */
+	compact?: boolean;
 }>();
 
 const t = ( key: string, ...params: string[] ): string => msg( props.data, key, ...params );

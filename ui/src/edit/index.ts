@@ -165,7 +165,11 @@ async function editGroup(
 	const [ entity, lastrevid ] = await current( api, data );
 	const claims = ( entity.claims ?? {} ) as Record<string, Statement[]>;
 	const statements = claims[ property ] ?? [];
-	const facts = await describe( api, data.lang, shown( property, statements, data.conceptBase ) );
+	const facts = await describe( api, data.lang, [
+		...shown( property, statements, data.conceptBase ),
+		...( region?.dataset.columns ?? '' ).split( ' ' ).filter( ( p ) => p !== '' ),
+		...( data.roles?.[ 'deprecation-reason' ] ?? [] ),
+	] );
 	const datatype = statements[ 0 ]?.mainsnak.datatype ?? facts.datatypes[ property ] ?? 'string';
 	const host = doc.createElement( 'div' );
 	anchor.after( host );
@@ -197,6 +201,8 @@ async function editGroup(
 		propertyLabel: facts.labels[ property ] ?? property,
 		datatype,
 		statements,
+		shape: region?.dataset.shape,
+		columns: ( region?.dataset.columns ?? '' ).split( ' ' ).filter( ( p ) => p !== '' ),
 		labels: facts.labels,
 		datatypes: facts.datatypes,
 		lastrevid,

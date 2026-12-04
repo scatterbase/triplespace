@@ -759,6 +759,90 @@
 	font-size: var( --font-size-small, 0.875rem );
 }
 
+/* A Table-shaped group in the editor: a row to a value, a column to each qualifier the
+   values mostly have, and the rest of a value under its row (19 §4.7). */
+
+.ts-group-editor__scroll {
+	overflow-x: auto;
+}
+
+.ts-group-editor__grid {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.ts-group-editor__grid th,
+.ts-group-editor__grid td {
+	padding: var( --spacing-50, 0.5rem );
+	border-bottom: 1px solid var( --border-color-muted, #dadde3 );
+	text-align: start;
+	vertical-align: top;
+}
+
+.ts-group-editor__grid th {
+	color: var( --color-subtle, #54595d );
+	font-size: var( --font-size-small, 0.875rem );
+}
+
+.ts-group-editor__grid td {
+	min-width: 9rem;
+}
+
+.ts-group-editor__removed td {
+	background-color: var( --background-color-neutral-subtle, #f8f9fa );
+	color: var( --color-subtle, #54595d );
+}
+
+.ts-group-editor__details td {
+	background-color: var( --background-color-neutral-subtle, #f8f9fa );
+}
+
+.ts-group-editor__row-actions {
+	white-space: nowrap;
+}
+
+.ts-statement-editor--bare {
+	padding: 0;
+	border: 0;
+}
+
+/* A cell's name is its column's heading; the legend stays for assistive technology. */
+.ts-snak-editor--compact .ts-snak-editor__legend {
+	position: absolute;
+	overflow: hidden;
+	clip-path: inset( 50% );
+	width: 1px;
+	height: 1px;
+	white-space: nowrap;
+}
+
+.ts-snak-editor--compact .cdx-text-input,
+.ts-snak-editor--compact .cdx-lookup {
+	flex-basis: 8rem;
+}
+
+.ts-group-editor__add,
+.ts-group-editor__paste {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: var( --spacing-50, 0.5rem );
+}
+
+.ts-group-editor__paste {
+	flex-direction: column;
+}
+
+.ts-group-editor__paste-text {
+	width: 100%;
+	font-family: var( --font-family-monospace, monospace );
+}
+
+.ts-group-editor__problems {
+	margin: 0;
+	padding-inline-start: var( --spacing-100, 1rem );
+}
+
 /* "Open full view" after a large group's first values, and the full view itself: one
    property's values as rows, with the form that filters and sorts them (19 §4.3). */
 
