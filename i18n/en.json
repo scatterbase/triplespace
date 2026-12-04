@@ -628,6 +628,8 @@
 	"ts-setting-account-request_statement-help": "Whether an account request asks for a statement of up to 1,000 characters.",
 	"ts-setting-badges-local": "Badges of this wiki",
 	"ts-setting-badges-local-help": "Badges this wiki adds to the instance's. Each names an item and either the class whose instances carry it or that sitelinks may carry it.",
+	"ts-setting-batches-idle_close": "Idle period before a batch is closed",
+	"ts-setting-batches-idle_close-help": "How long a batch may take no write before it is closed as its submitter would close it; PT0S turns this off.",
 	"ts-setting-blocks-max_per_page": "Blocks max per page",
 	"ts-setting-blocks-max_per_page-help": "Bounds blocks per render.",
 	"ts-setting-blocks-max_rows": "Blocks max rows",
