@@ -242,8 +242,8 @@ sources = "0011 §6.1, §7, A36; 0035 §2; 0104 §1, §3, §7"
 
 [[event]]
 events = ["job/reject", "job/close"]
-from = "A holder of `ts-revertjob` rejecting a batch or a running job, after which writes naming the batch are refused; a batch's submitter closing it (§2.2)"
-parameters = "`reason`; for `job/reject`, whether a revert was started and its job"
+from = "A holder of `ts-revertjob` rejecting a batch or a running job, after which writes naming the batch are refused; a batch's submitter closing it, or a batch idle for `batches.idle_close` being closed (§2.2)"
+parameters = "`reason`; for `job/reject`, whether a revert was started and its job; for `job/close`, `idle` where the batch closed itself"
 visible_to = "Everyone"
 sources = "0104 §2, §7"
 

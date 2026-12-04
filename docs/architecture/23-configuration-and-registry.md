@@ -171,6 +171,7 @@ The table is generated from `settings.toml` (§3.1). Each row cites the ADR sect
 | `account.request_expiry` | `site` | tenant | duration | 30 days | How long an account request stays open before it is deleted | [0087](../decisions/0087-account-registration-and-challenges.md) §6 |
 | `account.request_statement` | `site` | tenant | `off`, `optional`, `required` | `optional` | Whether an account request asks for a statement of up to 1,000 characters | [0087](../decisions/0087-account-registration-and-challenges.md) §6 |
 | `badges.local` | `site` | tenant | list of badges, each with the fields of a `badges.toml` entry; `source` is `stored` or `class` | empty | The tenant's own badges, beside the registry's ([06](06-statements-and-properties.md) §6.3) | [0114](../decisions/0114-badges.md) §3 |
+| `batches.idle_close` | `site` | tenant | duration | 24 hours | How long a keyed batch may take no write before it is closed as its submitter would close it; `PT0S` waives the close | [0104](../decisions/0104-batches-and-the-job-runner.md) A14, A16 |
 | `blocks.max_per_page` | `site` (by rule, §3.1) | tenant | integer | 20 | Bounds blocks per render | [0062](../decisions/0062-workspaces.md) §3 |
 | `blocks.max_rows` | `site` | tenant | integer | 200 | Bounds every list a block renders | [0062](../decisions/0062-workspaces.md) §3 |
 | `blocks.refresh_debounce` | `site` (by rule, §3.1) | tenant | duration | 60 s | Coalesces the refresh of pages whose block dependencies changed | [0062](../decisions/0062-workspaces.md) §3 |

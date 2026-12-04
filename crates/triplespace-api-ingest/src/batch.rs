@@ -12,13 +12,18 @@
 //! a later one joins the open job; one naming a rejected batch is refused. The write
 //! then carries the job's ID in its attestation, as a job's records do.
 //!
-//! implements 0104 §1 (A2)
+//! [`close_idle`] closes a batch that has taken no write for `batches.idle_close`
+//! (0104 A14, A16), which the server runs every minute.
+//!
+//! implements 0104 §1 (A16)
 //! implements 0104 §2
+
+use std::time::Duration;
 
 use scatter_ingest::IngestError;
 use scatter_ingest::job::Job;
 use scatter_ingest::write::Attestation;
-use scatter_projection::Pipeline;
+use scatter_projection::{Backend as _, Pipeline};
 use scatter_wikibase_changeset::{JobHeader, Mode};
 use sha2::Digest as _;
 use tokio_postgres::GenericClient;
@@ -134,6 +139,113 @@ pub async fn attach(
         job: job.id,
         opened: true,
     })
+}
+
+/// The registry default of `batches.idle_close`.
+pub const IDLE_CLOSE: Duration = Duration::from_hours(24);
+
+/// `batches.idle_close` for `tenant`, else the instance's, else 24 hours; `None` where
+/// the period is zero, which waives the close.
+async fn idle_period<C: GenericClient>(client: &C, tenant: &str) -> Option<Duration> {
+    let period = crate::shallow::site_value(client, tenant, "batches.idle_close")
+        .await
+        .ok()
+        .flatten()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .and_then(|s| triplespace_accounts::settings::value::duration_seconds(&s))
+        .map_or(IDLE_CLOSE, Duration::from_secs_f64);
+    (!period.is_zero()).then_some(period)
+}
+
+/// Closes every keyed batch that has taken no write for its tenant's
+/// `batches.idle_close` (0104 §1, A14, A16; 16 §2.2): a `job/close` record marked
+/// `idle`, attributed to the batch's own actor, each in its own unit of work. A batch's
+/// last write is its newest record, the one that opened it where it has no other.
+/// Returns the batches closed.
+///
+/// # Errors
+///
+/// The store's.
+// 0104 §1 (A14, A16): a keyed batch idle for the period closes itself.
+pub async fn close_idle<C: GenericClient>(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    client: &C,
+    now: u64,
+) -> Result<u64, IngestError> {
+    let store_err = |e: tokio_postgres::Error| IngestError::Store(e.to_string());
+    let rows = client
+        .query(
+            "SELECT j.tenant, j.job_id, j.actor_key,
+                    extract(epoch FROM greatest(j.started, coalesce(
+                      (SELECT max(a.time) FROM view.activity a
+                        WHERE a.tenant = j.tenant AND a.job_id = j.job_id), j.started)))::float8
+               FROM view.job j
+              WHERE j.mode = 'batch' AND j.status = 'running' AND j.batch IS NOT NULL
+              ORDER BY j.tenant, j.job_id",
+            &[],
+        )
+        .await
+        .map_err(store_err)?;
+    #[allow(clippy::cast_precision_loss)]
+    let now_secs = now as f64 / 1e6;
+    let mut periods: std::collections::BTreeMap<String, Option<Duration>> =
+        std::collections::BTreeMap::new();
+    let mut closed = 0;
+    for r in &rows {
+        let (tenant, job, actor, last): (String, i64, String, f64) =
+            (r.get(0), r.get(1), r.get(2), r.get(3));
+        let period = if let Some(p) = periods.get(&tenant) {
+            *p
+        } else {
+            let p = idle_period(client, &tenant).await;
+            periods.insert(tenant.clone(), p);
+            p
+        };
+        let Some(period) = period else { continue };
+        if now_secs - last < period.as_secs_f64() {
+            continue;
+        }
+        let mut cx = store.begin().await?;
+        // Another process's sweep, or the submitter, may have closed it meanwhile.
+        let still = cx
+            .conn()
+            .query_opt(
+                "SELECT 1 FROM view.job WHERE tenant = $1 AND job_id = $2
+                    AND status = 'running' FOR UPDATE",
+                &[&tenant as &(dyn tokio_postgres::types::ToSql + Sync), &job],
+            )
+            .await
+            .map_err(store_err);
+        let written = match still {
+            Ok(Some(_)) => {
+                let id = u64::try_from(job).unwrap_or(0);
+                match Job::handle(store, &mut cx, &tenant, id, Attestation::by(&actor)).await {
+                    Ok(handle) => handle
+                        .close_idle(store, pipeline, &mut cx, now)
+                        .await
+                        .map(Some),
+                    Err(e) => Err(e),
+                }
+            }
+            Ok(None) => Ok(None),
+            Err(e) => Err(e),
+        };
+        match written {
+            Ok(Some(_)) => {
+                store.commit(cx).await?;
+                closed += 1;
+            }
+            Ok(None) => {
+                let _ = store.rollback(cx).await;
+            }
+            Err(e) => {
+                let _ = store.rollback(cx).await;
+                return Err(e);
+            }
+        }
+    }
+    Ok(closed)
 }
 
 #[cfg(test)]

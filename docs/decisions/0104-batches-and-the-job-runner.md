@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-08
-- **Updated:** 2026-12-04 (A15)
+- **Updated:** 2026-12-04 (A16)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0007](0007-actor-identity.md), [0024](0024-subsidiary-accounts.md), [0030](0030-edit-filters.md), [0047](0047-special-pages.md)
 
@@ -213,3 +213,12 @@ Replaced text: 05 §3.3; 16 §2.2.
 - **Summary:** A14 has a revert hide a post as Nuke hides one, and Nuke is not built, so the build settles what hiding is. The revert writes an ACL on the post's record that restricts its `text` part to the tenant's deletion group, as revision deletion hides a revision's text; parts of the record hidden already stay hidden, under the group that hides them. The right is the one the ACL writer asks for such an ACL, `deleterevision`, and a reverter without it has the post listed with that right named. A post is hidden whatever was posted after it: the later posts are other people's replies, not changes to this post, so the changed-since rule does not apply. A post hidden already is listed, and nothing is written, which is what makes a second revert write nothing. A thread the job began is deleted, as a page it created is, and the changed-since rule does apply there: a thread someone else has posted in is listed and left. A page, entity or thread the revert would delete that is deleted already is listed too, where before this entry a second revert wrote the deletion again. A thread's other operations written under a batch, an edit to a post, a move, a status change, have no inverse yet and are listed. Chapter text: 05 §3.3.
 
 Replaced text: 05 §3.3.
+
+### A16. The idle period is `batches.idle_close`, and the server looks every minute
+
+- **Date:** 2026-12-04
+- **Source:** Direct: Claude, while building the idle batch's close (A14, SCA-346), 2026-12-04; confirmed by James, 2026-12-04
+- **Change:** extends §1
+- **Summary:** A14 left the idle period's setting to be named with its build. It is `batches.idle_close`, a tenant setting of type duration, `PT24H` by default, and `PT0S` waives the close, as `PT0S` turns off `follow.tail`. A running server looks once a minute for keyed batches whose newest record, the one that opened the batch where it has no other, is older than the period, and closes each in its own transaction, checking under a row lock that the batch is still running, so that two processes looking at once close it once. The `job/close` record is attributed to the batch's own actor, since the batch is closed as its submitter would close it, and carries `idle: true` so that a reader can tell it from a close the submitter made. A write that names the value before the server has looked joins the old batch, which is then no longer idle; the period is not enforced at the write. Nothing closes idle batches while no server runs. Chapter text: 16 §2.2.
+
+Replaced text: 16 §2.2.
