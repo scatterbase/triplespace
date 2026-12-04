@@ -5,9 +5,12 @@
 //! to it ([`crate::diff`]); a deletion for an entity or page the job created; the
 //! previous text as an `edit` for a page revision. A record someone has changed since,
 //! whose key has a newer record that neither the reverted job nor this revert wrote, is
-//! skipped and listed, as is a record that has no inverse yet (a move, a deletion, a
-//! post in a thread). The revert's finish record carries what was skipped and why, and a
-//! `job/revert` record under the reverted job's key names the revert.
+//! skipped and listed, as is a record that has no inverse yet (a move, a deletion). A
+//! post in a thread has no inverse and is hidden instead, its text part put under a
+//! `record` ACL to the deletion group, whatever was posted after it; where the person
+//! reverting may not hide a post it is listed (A14). A thread the job began is deleted,
+//! as a page it created is. The revert's finish record carries what was skipped and why,
+//! and a `job/revert` record under the reverted job's key names the revert.
 //!
 //! Reverting a job again writes nothing: every key's newest record is then the revert's
 //! own, so each record is skipped as changed since.
@@ -34,8 +37,11 @@ use triplespace_projections::pages::PAYLOAD as PAYLOAD_PAGE;
 use triplespace_projections::revision_state;
 
 use crate::PgIngest;
-use crate::acl::{AclWrite, write as write_acl};
+use crate::acl::{AclWrite, AclWriteError, write as write_acl};
 use crate::diff::operations_from;
+
+/// The part of a thread record that is a post's text (0019 §4).
+const POST_TEXT: &str = "text";
 
 /// A record the revert left as it was, and why.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -158,6 +164,8 @@ enum Inverse {
     PageText(u64, String, u64),
     /// Delete what the record created.
     Delete(Target),
+    /// Hide the text of the post the record is.
+    HidePost,
     /// Nothing: left as it is, for the reason given.
     Skip(String),
 }
@@ -300,7 +308,83 @@ pub async fn run_revert<C: GenericClient + PgClient>(
                     .await
                     .map(|_| 1)
             }
+            Inverse::HidePost => {
+                // 0104 §3 (A14, A15): a post is hidden, as revision deletion hides
+                // one; what is already hidden of the record stays hidden.
+                let target = Target::Record {
+                    partition: r.partition,
+                    offset: r.offset,
+                };
+                let existing = match crate::acl::current(&cx, tenant, &target).await {
+                    Ok(e) => e,
+                    Err(e) => {
+                        let _ = store.rollback(cx).await;
+                        return Err(store_err(e));
+                    }
+                };
+                let whole = existing.as_ref().is_some_and(|a| a.parts.is_empty());
+                let mut parts = existing
+                    .as_ref()
+                    .map(|a| a.parts.clone())
+                    .unwrap_or_default();
+                if whole || parts.iter().any(|p| p == POST_TEXT) {
+                    let _ = store.rollback(cx).await;
+                    skipped.push(skip("the post is already hidden".into()));
+                    continue;
+                }
+                parts.push(POST_TEXT.into());
+                parts.sort();
+                let group = existing
+                    .as_ref()
+                    .and_then(|a| a.restrictions.get(scatter_actors::acl::READ))
+                    .and_then(|r| r.group.clone())
+                    .unwrap_or_else(|| delete_group.clone());
+                let mut acl = Acl::read(target.clone(), ReadKind::Moderation, &group, None);
+                acl.parts = parts;
+                let wrote = write_acl(
+                    store,
+                    pipeline,
+                    &mut cx,
+                    tenant,
+                    actor,
+                    &who,
+                    AclWrite {
+                        target,
+                        acl: Some(acl),
+                        reason: comment.clone(),
+                        suppress_group: suppress_group.clone(),
+                        reserve: None,
+                        enclosing: Vec::new(),
+                        job: Some(job.id),
+                    },
+                    now(),
+                )
+                .await;
+                match wrote {
+                    Ok(_) => Ok(1),
+                    Err(AclWriteError::Denied(right)) => {
+                        let _ = store.rollback(cx).await;
+                        skipped.push(skip(format!("hiding a post needs the \"{right}\" right")));
+                        continue;
+                    }
+                    Err(e) => Err(store_err(e.to_string())),
+                }
+            }
             Inverse::Delete(target) => {
+                // 0104 §3 (A15): what is deleted already is listed, so that a second
+                // revert writes nothing.
+                match crate::acl::current(&cx, tenant, &target).await {
+                    Ok(Some(a)) if crate::acl::deletes(&a, now()) => {
+                        let _ = store.rollback(cx).await;
+                        skipped.push(skip("already deleted".into()));
+                        continue;
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        let _ = store.rollback(cx).await;
+                        return Err(store_err(e));
+                    }
+                }
                 let acl = Acl::read(target.clone(), ReadKind::Moderation, &delete_group, None);
                 write_acl(
                     store,
@@ -379,6 +463,7 @@ pub async fn run_revert<C: GenericClient + PgClient>(
 }
 
 /// The inverse of one record, or why there is none.
+#[allow(clippy::too_many_lines)]
 async fn inverse_of<C: GenericClient + PgClient>(
     store: &PgIngest,
     client: &C,
@@ -391,6 +476,30 @@ async fn inverse_of<C: GenericClient + PgClient>(
     let Some(key) = r.target_id.clone() else {
         return Ok(Inverse::Skip("the record names no target".into()));
     };
+    // A thread's records share its key, and a post stands apart from the posts after
+    // it: it is hidden whatever came since.
+    let mut thread_begun = false;
+    if r.graph == "pages"
+        && let Some(record) = store.read(cx, r.partition, r.offset).await?
+        && record.header().payload_type == scatter_threads::PAYLOAD_THREAD
+    {
+        use scatter_threads::ThreadOp;
+        let Some(read) =
+            triplespace_projections::threads::read_record(&record).map_err(store_err)?
+        else {
+            return Ok(Inverse::Skip("the record's content is erased".into()));
+        };
+        match read.op {
+            ThreadOp::Post { .. } => return Ok(Inverse::HidePost),
+            ThreadOp::Create { .. } => thread_begun = true,
+            other => {
+                return Ok(Inverse::Skip(format!(
+                    "no inverse for a thread's `{}` yet",
+                    other.name()
+                )));
+            }
+        }
+    }
     // Changed since: a newer record under the key that neither job wrote.
     let Some((latest_offset, _)) = store.latest_for_key(cx, r.partition, &key).await? else {
         return Ok(Inverse::Skip("the key has no record".into()));
@@ -406,6 +515,10 @@ async fn inverse_of<C: GenericClient + PgClient>(
         return Ok(Inverse::Skip("the record was compacted away".into()));
     };
     match (r.graph.as_str(), r.target_kind) {
+        ("pages", Some(target_kind::PAGE)) if thread_begun => match key.parse::<u64>() {
+            Ok(page_id) => Ok(Inverse::Delete(Target::Page(page_id))),
+            Err(_) => Ok(Inverse::Skip("the thread's ID could not be read".into())),
+        },
         ("local", Some(target_kind::ENTITY)) => {
             let before = state_before(client, tenant, &key, r.offset).await?;
             let Some(before) = before else {

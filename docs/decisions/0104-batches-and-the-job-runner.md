@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-08
-- **Updated:** 2026-12-03 (A14)
+- **Updated:** 2026-12-04 (A15)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0007](0007-actor-identity.md), [0024](0024-subsidiary-accounts.md), [0030](0030-edit-filters.md), [0047](0047-special-pages.md)
 
@@ -204,3 +204,12 @@ Replaced text: 16 §2.2 ("put back the same way, so that a follower outlives a b
 - **Summary:** Three open questions are settled. (Q1) A job's revert hides a post in a thread, as Nuke hides one (0047 §7), where the person reverting may hide posts, and lists it on the revert's page where they may not: hiding can be undone, and a revert that leaves a batch's posts standing has not undone the batch. (Q2) A keyed batch that has taken no write for a period closes itself, as its submitter would close it; the period is a setting, 24 hours by default and waivable, so that `Special:Jobs` does not fill with open batches. (Q3) Several server processes share the queue as claimers and nothing more: any of them claims any job its runners carry, and nothing divides the work between them. What keeps that safe is built: one running job per partition under an advisory lock and a cap on claims (A7), a job that lost its claim stopped (A8), and a stale heartbeat marking a dead run (A1). None of the three is built at this entry: the inverses are SCA-343, the two-process test SCA-344, and the idle period's setting is named and registered with its build. Chapter text: 05 §3.3; 16 §2.2.
 
 Replaced text: 05 §3.3; 16 §2.2.
+
+### A15. How a revert hides a post, and what it does with a thread's other records
+
+- **Date:** 2026-12-04
+- **Source:** Direct: Claude, while building the revert's post hiding (A14, SCA-343), 2026-12-04; confirmed by James, 2026-12-04
+- **Change:** extends §3
+- **Summary:** A14 has a revert hide a post as Nuke hides one, and Nuke is not built, so the build settles what hiding is. The revert writes an ACL on the post's record that restricts its `text` part to the tenant's deletion group, as revision deletion hides a revision's text; parts of the record hidden already stay hidden, under the group that hides them. The right is the one the ACL writer asks for such an ACL, `deleterevision`, and a reverter without it has the post listed with that right named. A post is hidden whatever was posted after it: the later posts are other people's replies, not changes to this post, so the changed-since rule does not apply. A post hidden already is listed, and nothing is written, which is what makes a second revert write nothing. A thread the job began is deleted, as a page it created is, and the changed-since rule does apply there: a thread someone else has posted in is listed and left. A page, entity or thread the revert would delete that is deleted already is listed too, where before this entry a second revert wrote the deletion again. A thread's other operations written under a batch, an edit to a post, a move, a status change, have no inverse yet and are listed. Chapter text: 05 §3.3.
+
+Replaced text: 05 §3.3.

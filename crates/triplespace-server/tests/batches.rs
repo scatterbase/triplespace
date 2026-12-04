@@ -621,3 +621,219 @@ async fn batches_are_keyed_rejected_closed_and_reverted() {
     let done = owner.rest("GET", &format!("/jobs/{r3}"), None).await.json();
     assert_eq!(done["counts"]["reverted"], 1, "{done}");
 }
+
+// 0104 §3 (A14, A15); 05 §3.3: a revert hides a batch's post, whatever was posted after
+// it, and deletes a thread the batch began; where the person reverting may not hide
+// posts, the post is listed and left.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_revert_hides_a_batchs_posts() {
+    let Some((database, key_file)) = setup("tsbatches_posts_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let (app, api) = app(&database, &key_file).await;
+    let client = |router: &Router| Client {
+        router: router.clone(),
+        cookie: None,
+    };
+    let mut owner = client(&api);
+    owner.login("Owner", "owner-secret-1234").await;
+    let mut alice = client(&api);
+    alice.register("Alice", "alice-secret-1234").await;
+    let mut carol = client(&api);
+    carol.register("Carol", "carol-secret-1234").await;
+
+    // A page, and a thread on it that the owner began outside any batch.
+    let page = owner.edit_page("Project:Talked", "about", "").await;
+    let page_id = page["edit"]["pageid"].as_u64().expect("the page");
+    let csrf = owner.token("csrf").await;
+    let began = owner
+        .rest(
+            "POST",
+            "/thread",
+            Some(
+                json!({"subject": "A question", "target": {"kind": "page", "id": page_id},
+                        "text": "Why?", "token": csrf}),
+            ),
+        )
+        .await;
+    assert_eq!(began.status, StatusCode::CREATED, "{}", began.text());
+    let thread = began.json()["thread"].as_u64().unwrap();
+    let opening = began.json()["revid"].as_u64().unwrap();
+
+    // Alice's batch: a reply in the owner's thread, and a thread of her own.
+    let csrf = alice.token("csrf").await;
+    let reply = alice
+        .rest(
+            "POST",
+            &format!("/thread/{thread}/post"),
+            Some(
+                json!({"inReplyTo": opening, "text": "Buy my thing", "token": csrf,
+                        "batch": "spam-1"}),
+            ),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text());
+    let spam = reply.json()["revid"].as_u64().unwrap();
+    let j = reply.json()["batch"].as_u64().expect("the batch's job");
+    let hers = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(
+                json!({"subject": "Buy more", "target": {"kind": "page", "id": page_id},
+                        "text": "Really", "token": csrf, "batch": "spam-1"}),
+            ),
+        )
+        .await;
+    assert_eq!(hers.status, StatusCode::CREATED, "{}", hers.text());
+    assert_eq!(hers.json()["batch"], j);
+    let her_thread = hers.json()["thread"].as_u64().unwrap();
+    // The owner answers after her, outside the batch: a newer record under the thread.
+    let csrf = owner.token("csrf").await;
+    let answer = owner
+        .rest(
+            "POST",
+            &format!("/thread/{thread}/post"),
+            Some(json!({"inReplyTo": spam, "text": "No.", "token": csrf})),
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text());
+    let answered = answer.json()["revid"].as_u64().unwrap();
+
+    // Alice closes her batch, so that it may be reverted.
+    let csrf = alice.token("csrf").await;
+    let closed = alice
+        .rest(
+            "POST",
+            &format!("/jobs/{j}/close"),
+            Some(json!({"token": csrf})),
+        )
+        .await;
+    assert_eq!(closed.status, StatusCode::OK, "{}", closed.text());
+    let csrf = owner.token("csrf").await;
+
+    // Carol may revert jobs and may not hide posts: the post is listed and left, and so
+    // is the thread, which she may not delete.
+    let made = owner
+        .rest(
+            "PUT",
+            "/group/reverters",
+            Some(json!({"permissions": ["ts-revertjob"], "token": csrf})),
+        )
+        .await;
+    assert_eq!(made.status, StatusCode::OK, "{}", made.text());
+    let rights = owner.token("userrights").await;
+    let added = owner
+        .post(
+            "action=userrights",
+            &format!("user=Carol&add=reverters&token={}", enc(&rights)),
+        )
+        .await;
+    assert_eq!(added["error"], Value::Null, "{added}");
+    let csrf = carol.token("csrf").await;
+    let revert = carol
+        .rest(
+            "POST",
+            &format!("/jobs/{j}/revert"),
+            Some(json!({"token": csrf})),
+        )
+        .await;
+    assert_eq!(revert.status, StatusCode::OK, "{}", revert.text());
+    let r1 = revert.json()["job"].as_u64().unwrap();
+    let ran = run_runner(&app).await;
+    assert_eq!((ran.job_id, ran.error.clone()), (r1, None), "{ran:?}");
+    let done = owner.rest("GET", &format!("/jobs/{r1}"), None).await.json();
+    assert_eq!(done["counts"]["reverted"], 0, "{done}");
+    let skipped = done["counts"]["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 2, "{skipped:?}");
+    assert!(
+        skipped
+            .iter()
+            .any(|s| s["reason"] == "hiding a post needs the \"deleterevision\" right"),
+        "{skipped:?}"
+    );
+    let post_of = |thread: &Value, revid: u64| -> Value {
+        thread["posts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == revid)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let seen = owner
+        .rest("GET", &format!("/thread/{thread}"), None)
+        .await
+        .json();
+    assert_eq!(post_of(&seen, spam)["texthidden"], Value::Null, "{seen}");
+
+    // The owner may: the post's text is hidden, the answer after it stands, and the
+    // thread the batch began is deleted.
+    let csrf = owner.token("csrf").await;
+    let revert = owner
+        .rest(
+            "POST",
+            &format!("/jobs/{j}/revert"),
+            Some(json!({"reason": "spam", "token": csrf})),
+        )
+        .await;
+    assert_eq!(revert.status, StatusCode::OK, "{}", revert.text());
+    let r2 = revert.json()["job"].as_u64().unwrap();
+    let ran = run_runner(&app).await;
+    assert_eq!((ran.job_id, ran.error.clone()), (r2, None), "{ran:?}");
+    let done = owner.rest("GET", &format!("/jobs/{r2}"), None).await.json();
+    assert_eq!(done["counts"]["reverted"], 2, "{done}");
+    assert_eq!(done["counts"]["skipped"], json!([]), "{done}");
+    let mut anon = client(&api);
+    let seen = anon
+        .rest("GET", &format!("/thread/{thread}"), None)
+        .await
+        .json();
+    assert_eq!(post_of(&seen, spam)["texthidden"], true, "{seen}");
+    assert!(post_of(&seen, spam)["content"].is_null(), "{seen}");
+    assert_eq!(
+        post_of(&seen, answered)["texthidden"],
+        Value::Null,
+        "{seen}"
+    );
+    assert_eq!(
+        anon.rest("GET", &format!("/thread/{her_thread}"), None)
+            .await
+            .status,
+        StatusCode::GONE,
+        "the thread the batch began is deleted"
+    );
+
+    // Again: the post is hidden already, and nothing is written.
+    let csrf = owner.token("csrf").await;
+    let again = owner
+        .rest(
+            "POST",
+            &format!("/jobs/{j}/revert"),
+            Some(json!({"token": csrf})),
+        )
+        .await;
+    let r3 = again.json()["job"].as_u64().unwrap();
+    let ran = run_runner(&app).await;
+    assert_eq!(ran.job_id, r3);
+    let third = owner.rest("GET", &format!("/jobs/{r3}"), None).await.json();
+    assert_eq!(third["counts"]["reverted"], 0, "{third}");
+    assert!(
+        third["counts"]["skipped"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["reason"] == "the post is already hidden"),
+        "{third}"
+    );
+    assert!(
+        third["counts"]["skipped"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["reason"] == "already deleted"),
+        "{third}"
+    );
+}
