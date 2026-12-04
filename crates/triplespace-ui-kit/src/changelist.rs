@@ -519,6 +519,33 @@ fn settings_summary(m: &Messages, row: &ActivityRow) -> Option<String> {
         .reduce(|list, next| m.with("ts-log-settings-list", &[&list, &next]))
 }
 
+/// A `rights/includes` event in words (16 §2.3; 09 §3.2): the group and what it now
+/// includes and no longer includes.
+fn includes_summary(m: &Messages, row: &ActivityRow) -> Option<String> {
+    let log = row
+        .log
+        .as_ref()
+        .filter(|l| l.r#type == "rights" && l.action == "includes")?;
+    let params = log.params.as_ref()?;
+    let group = params.get("group")?.as_str()?;
+    let part = |field: &str, key: &str| {
+        let names: Vec<&str> = params
+            .get(field)?
+            .as_array()?
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        (!names.is_empty()).then(|| m.with(key, &[group, &names.join(", ")]))
+    };
+    [
+        part("added", "ts-log-includes-added"),
+        part("removed", "ts-log-includes-removed"),
+    ]
+    .into_iter()
+    .flatten()
+    .reduce(|list, next| m.with("ts-log-settings-list", &[&list, &next]))
+}
+
 /// The summary: the user's comment, and the automatic part muted.
 fn summary_model(m: &Messages, row: &ActivityRow, here: Option<u64>) -> SummaryModel {
     let mut out = SummaryModel {
@@ -545,6 +572,8 @@ fn summary_model(m: &Messages, row: &ActivityRow, here: Option<u64>) -> SummaryM
     {
         Some(t)
     } else if let Some(t) = settings_summary(m, row) {
+        Some(t)
+    } else if let Some(t) = includes_summary(m, row) {
         Some(t)
     } else {
         auto
@@ -879,6 +908,34 @@ mod tests {
             Some(
                 "site.name: librarybase → Library Base; site.language: — → de; search.limit: 20 → —"
             )
+        );
+    }
+
+    // 0016 §3 (A47); 09 §3.2: a change of a group's `includes` reads as what the group now
+    // includes and no longer includes.
+    #[test]
+    fn an_includes_change_names_the_group_and_what_changed() {
+        let m = Messages::for_language("en");
+        let row = |added: &[&str], removed: &[&str]| -> ActivityRow {
+            serde_json::from_value(serde_json::json!({
+                "kind": "log", "time": "2026-12-04T10:00:00Z", "source": "log",
+                "record": {"partition": 1, "offset": 2}, "logid": 9,
+                "actor": {"key": "local:7", "name": "Alice", "kind": "registered"},
+                "summary": {"op": "rights/includes"},
+                "log": {"type": "rights", "action": "includes", "params": {
+                    "group": "auditors", "added": added, "removed": removed}},
+            }))
+            .unwrap()
+        };
+        assert_eq!(
+            summary_model(&m, &row(&["hr", "legal"], &["board"]), None)
+                .auto
+                .as_deref(),
+            Some("auditors now includes hr, legal; auditors no longer includes board")
+        );
+        assert_eq!(
+            summary_model(&m, &row(&[], &["*"]), None).auto.as_deref(),
+            Some("auditors no longer includes *")
         );
     }
 

@@ -290,6 +290,13 @@ visible_to = "Everyone"
 sources = "0011 §6.1; 0040 §7"
 
 [[event]]
+events = ["rights/includes"]
+from = "A log event record in the tenant's `log`, written with a `group` record that changes the group's `includes` ([09](09-security-and-moderation.md) §3.2)"
+parameters = "`group`, and `added` and `removed`: the groups added to and removed from its `includes`"
+visible_to = "Everyone"
+sources = "0016 §3"
+
+[[event]]
 events = ["oauth/propose", "oauth/update", "oauth/approve", "oauth/reject", "oauth/disable"]
 from = "A consumer record in the instance `log`, with the consumer slug as target and the reason in the comment part ([07](07-actors-and-accounts.md) §7.6). Authorizations and revocations are not logged"
 parameters = "—"

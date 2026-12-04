@@ -233,6 +233,7 @@ This is the one table of every log type and action the ADRs name, generated from
 | `key/register`, `key/rotate`, `key/revoke` | A `key` record in `actors` ([07](07-actors-and-accounts.md) §5.4) | — | Everyone | 0011 §6.1 |
 | `tag/update` | A record whose attestation tags were changed by `action=tag` | — | Everyone | 0011 §6.1; 0030 §5 |
 | `block/*`, `rights/*` | `block` and `membership` records in the `actors` partition ([09](09-security-and-moderation.md) §3.3) | — | Everyone | 0011 §6.1; 0040 §7 |
+| `rights/includes` | A log event record in the tenant's `log`, written with a `group` record that changes the group's `includes` ([09](09-security-and-moderation.md) §3.2) | `group`, and `added` and `removed`: the groups added to and removed from its `includes` | Everyone | 0016 §3 |
 | `oauth/propose`, `oauth/update`, `oauth/approve`, `oauth/reject`, `oauth/disable` | A consumer record in the instance `log`, with the consumer slug as target and the reason in the comment part ([07](07-actors-and-accounts.md) §7.6). Authorizations and revocations are not logged | — | Everyone | 0011 §6.1; 0025 §5 |
 <!-- /catalogues.py -->
 

@@ -1489,6 +1489,8 @@
 	"ts-log-settings-change": "$1: $2 → $3",
 	"ts-log-settings-unset": "—",
 	"ts-log-settings-list": "$1; $2",
+	"ts-log-includes-added": "$1 now includes $2",
+	"ts-log-includes-removed": "$1 no longer includes $2",
 	"ts-log-setting": "Setting",
 	"ts-log-user": "Performer",
 	"ts-log-page": "Page",

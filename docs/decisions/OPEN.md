@@ -170,7 +170,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0015 Q2](0015-record-format-and-partition-registry.md) | Whether `site` settings should each be a record, | or one record per settings group. |
 | [0015 Q3](0015-record-format-and-partition-registry.md) | Revision IDs beyond 2^40 upstream | No provider is near it; if one ever is, its number is re-registered with a wider split, which is a format version. |
 | [0016 Q2](0016-permissions-and-access-control.md) | `autoconfirmed` thresholds | and whether they should follow Wikimedia's defaults. |
-| [0016 Q8](0016-permissions-and-access-control.md) | The log event for a change of `includes` | (A46): its type and action, and whether any other change to a group's record writes one. |
 | [0017 Q1](0017-entity-id-grammar.md) | Keyword keys in scripts without word boundaries | The normalizer produces one hyphen per run of whitespace or punctuation; a CJK phrase becomes its own key unchanged. |
 | [0017 Q2](0017-entity-id-grammar.md) | Keyword score | Which role carries OpenAlex's per-work keyword score, and whether it should be a qualifier or dropped. |
 | [0017 Q4](0017-entity-id-grammar.md) | MusicBrainz edit history | Whether to mirror MusicBrainz edits as log events (0011), which would give its issuer numeric editors. |
