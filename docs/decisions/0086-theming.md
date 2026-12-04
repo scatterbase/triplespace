@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-17
-- **Updated:** 2026-12-03 (A13)
+- **Updated:** 2026-12-04 (A14)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0053](0053-mirrored-pages.md), [0054](0054-forking-a-mirrored-page.md), [0077](0077-special-version.md), [0085](0085-settings-and-preferences.md)
 
@@ -242,3 +242,12 @@ Replaced text: §1 of this ADR; §2 of this ADR; §4 of this ADR; §5 of this AD
 - **Summary:** The shipped `opendyslexic` type set serves OpenDyslexic Mono for code, as it serves OpenDyslexic for text. A9 recorded that the set's `font-family-monospace` names OpenDyslexic Mono first while no such typeface is served, so code fell through to IBM Plex Mono; of serving the typeface or dropping its name, James chose serving it, since a reader who picks the set wants it in code too. Not built at this entry: the font file and its entry in `themes.toml` come with the build. Chapter text: 19 §5.9.
 
 Replaced text: none; 19 §5.9 gains the sentence.
+
+### A14. The OpenDyslexic type set names no OpenDyslexic Mono
+
+- **Date:** 2026-12-04
+- **Source:** Direct: James, 2026-12-04, when the build of A13 found no file to serve
+- **Change:** amends §3
+- **Summary:** This reverses A13, which chose to serve OpenDyslexic Mono. Building it found nothing to serve under the type set's licence: no package carries the face; the project's release (v0.91.12) holds the four text styles and no Mono; its repository has Mono as a Glyphs source alone at every tag, and a file compiled here from that source would be a Modified Version under the OFL, which may not carry the reserved name OpenDyslexic; and the compiled Mono of the project's older repository (version 1.001, 2012) is under CC BY 3.0, an earlier design. The project's own site could not be reached from the build to see whether it offers another download. Of supplying a file, building from source, serving the 2012 file and dropping the name, James chose dropping the name: the shipped `opendyslexic` type set's `font-family-monospace` begins with IBM Plex Mono, which it lists and serves, as `hyperlegible` does, and its entry for OpenDyslexic Mono is removed. What a reader sees does not change, since code fell through to IBM Plex Mono already. Chapter text: 19 §5.9; `themes.toml`.
+
+Replaced text: none in the chapter, which never gained A13's sentence; 19 §5.9 gains what the set serves for code.
