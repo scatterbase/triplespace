@@ -8,7 +8,7 @@
       "cache-control": "private, no-cache",
       "content-length": "254",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 21 Nov 2026 21:13:21 GMT",
+      "date": "Fri, 04 Dec 2026 06:21:22 GMT",
       "etag": "\"3b6c324b8fc028cd312f959bb84282c0\"",
       "vary": "Accept, Accept-Language"
     },
@@ -46,7 +46,7 @@
       "cache-control": "private, no-cache",
       "content-length": "356",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 21 Nov 2026 21:13:21 GMT",
+      "date": "Fri, 04 Dec 2026 06:21:22 GMT",
       "etag": "\"02fefb3cb24dbbf1fa3c2496eb4746d8\"",
       "vary": "Accept, Accept-Language"
     },
@@ -95,10 +95,10 @@
     "status": 200,
     "headers": {
       "cache-control": "private, no-cache",
-      "content-length": "89216",
+      "content-length": "89309",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 21 Nov 2026 21:13:21 GMT",
-      "etag": "\"7f6300eed5bd9bc1b8232fe038cba080\"",
+      "date": "Fri, 04 Dec 2026 06:21:22 GMT",
+      "etag": "\"52d824874f3edfb83a45a6c8b11d70b7\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -113,9 +113,9 @@
           "case": "first-letter",
           "centralidlookupprovider": "local",
           "dbtype": "postgres",
-          "dbversion": "18.7 (Homebrew)",
+          "dbversion": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
           "fallback": [],
-          "generator": "MediaWiki 1.43.9 (Triplespace 0.0.1)",
+          "generator": "MediaWiki 1.43.9 (Triplespace 0.1.0)",
           "imagelimits": {
             "0": {
               "height": 240,
@@ -164,7 +164,7 @@
             "4": 250,
             "5": 300
           },
-          "time": "2026-11-21T21:13:21Z",
+          "time": "2026-12-04T06:21:22Z",
           "timeoffset": 0,
           "timezone": "UTC",
           "uploadsenabled": false,
@@ -208,6 +208,9 @@
               "valuetype": "wikibase-entityid"
             },
             "wikibase-property": {
+              "valuetype": "wikibase-entityid"
+            },
+            "wikibase-remote": {
               "valuetype": "wikibase-entityid"
             }
           },
@@ -603,9 +606,9 @@
           "api_version": 6,
           "at_farm": true,
           "build": {
-            "commit": "f59a497590235e8cacf8572dc0f0c14d9812530d",
+            "commit": "a0f484810351e3d6b82078df5b52eeba4286a382",
             "modified": true,
-            "version": "0.0.1"
+            "version": "0.1.0"
           },
           "capabilities": [
             "wbgetentities",
@@ -650,12 +653,13 @@
               "badlogin"
             ]
           },
+          "entity_sources": [],
           "export": {
             "from_namespaces": false,
             "history": true
           },
           "farm": "scatter",
-          "farm_code": "fxoscfiize3udkip7obvitp4yo",
+          "farm_code": "3ctpg6lm53sdyjsqmbejsmzxmc",
           "grants": [
             "basic",
             "highvolume",
@@ -679,8 +683,9 @@
           "interface": {
             "messages": {}
           },
-          "issuer": "dkl5ddjcqbi6fovfvxncwj7nor",
+          "issuer": "dcjrqt5zbq45zs7ybw2crhcbqt",
           "login": [],
+          "own_namespaces": [],
           "primary": "librarybase",
           "providers": [
             "wikidata",
@@ -3172,16 +3177,17 @@
                     ]
                   },
                   {
-                    "family": "OpenDyslexic Mono",
+                    "family": "IBM Plex Mono",
                     "licence": "OFL-1.1",
                     "weights": [
-                      400
+                      400,
+                      500
                     ]
                   }
                 ],
                 "font-family-base": "'OpenDyslexic', system-ui, sans-serif",
                 "font-family-heading-main": "'OpenDyslexic', system-ui, sans-serif",
-                "font-family-monospace": "'OpenDyslexic Mono', 'IBM Plex Mono', Menlo, Consolas, monospace",
+                "font-family-monospace": "'IBM Plex Mono', Menlo, Consolas, monospace",
                 "label": "OpenDyslexic",
                 "name": "opendyslexic"
               },
@@ -3240,7 +3246,7 @@
       "cache-control": "private, no-cache",
       "content-length": "3271",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 21 Nov 2026 21:13:21 GMT",
+      "date": "Fri, 04 Dec 2026 06:21:22 GMT",
       "etag": "\"5521b11244b84dbc1856dea2a0fe8081\"",
       "vary": "Accept, Accept-Language"
     },
@@ -3505,15 +3511,15 @@
       "cache-control": "private, no-cache",
       "content-length": "93",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 21 Nov 2026 21:13:21 GMT",
-      "etag": "\"28e40ea33af2610bdc0a6babed5abb2d\"",
+      "date": "Fri, 04 Dec 2026 06:21:22 GMT",
+      "etag": "\"f994a91f424f1531d1f14f9ea6f41195\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
       "batchcomplete": true,
       "query": {
         "tokens": {
-          "csrftoken": "mN1Wocd8uehIvGLomUi5X6FMtJo6iuD7+\\"
+          "csrftoken": "ML5McK-znPfzOWH6Q_cuFOvOsSEAcJPz+\\"
         }
       }
     }
@@ -3527,8 +3533,8 @@
       "cache-control": "private, no-cache",
       "content-length": "3143",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 21 Nov 2026 21:13:21 GMT",
-      "etag": "\"35cebb4b2f011b0547ace116c7b1d86e\"",
+      "date": "Fri, 04 Dec 2026 06:21:22 GMT",
+      "etag": "\"6b37ee63ea249507a301b67bd7bfd0ef\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -3536,7 +3542,7 @@
       "query": {
         "notifications": {
           "alert": {
-            "continue": "1795295574|11",
+            "continue": "1796365227|11",
             "count": "7",
             "list": [
               {
@@ -3549,17 +3555,17 @@
                 "revid": 248274,
                 "section": "alert",
                 "timestamp": {
-                  "mw": "20261121211254",
-                  "unix": "1795295574",
-                  "utciso8601": "2026-11-21T21:12:54Z",
-                  "utcmw": "20261121211254",
-                  "utcunix": "1795295574"
+                  "mw": "20261204062027",
+                  "unix": "1796365227",
+                  "utciso8601": "2026-12-04T06:20:27Z",
+                  "utcmw": "20261204062027",
+                  "utcunix": "1796365227"
                 },
                 "title": {
-                  "full": "Thread:2026-11-21/Is five a city?",
+                  "full": "Thread:2026-12-04/Is five a city?",
                   "namespace": "Thread",
                   "namespace-key": 214,
-                  "text": "2026-11-21/Is five a city?"
+                  "text": "2026-12-04/Is five a city?"
                 },
                 "ts-params": null,
                 "ts-reason": "reply",
@@ -3575,14 +3581,14 @@
               }
             ],
             "rawcount": 7,
-            "seenTime": "2026-11-21T21:13:19Z"
+            "seenTime": "2026-12-04T06:21:19Z"
           },
           "count": "7",
           "message": {
             "count": "0",
             "list": [],
             "rawcount": 0,
-            "seenTime": "2026-11-21T21:13:19Z"
+            "seenTime": "2026-12-04T06:21:19Z"
           },
           "rawcount": 7
         },
@@ -3736,7 +3742,7 @@
       "cache-control": "private, no-cache",
       "content-length": "57",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 21 Nov 2026 21:13:21 GMT",
+      "date": "Fri, 04 Dec 2026 06:21:22 GMT",
       "etag": "\"7d2e80cb2e677e36ba0d82df92df964f\"",
       "vary": "Accept, Accept-Language"
     },
@@ -3758,7 +3764,7 @@
       "cache-control": "private, no-cache",
       "content-length": "193",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 21 Nov 2026 21:13:21 GMT",
+      "date": "Fri, 04 Dec 2026 06:21:22 GMT",
       "etag": "\"bc2d7cf79d1bbbc2940e44c79c4d114c\"",
       "vary": "Accept, Accept-Language"
     },
@@ -3788,10 +3794,10 @@
     "status": 200,
     "headers": {
       "cache-control": "private, no-cache",
-      "content-length": "11741",
+      "content-length": "11957",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 21 Nov 2026 21:13:21 GMT",
-      "etag": "\"967b9d006478e7c5e22c3d94a872fd2d\"",
+      "date": "Fri, 04 Dec 2026 06:21:22 GMT",
+      "etag": "\"072332b12e14b34c499fb18d889b540d\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -3803,7 +3809,7 @@
           "origin": "tenant",
           "record": {
             "offset": 10,
-            "partition": "0xb5433354ca023f7a"
+            "partition": "0x17046ef93e8bead4"
           },
           "value": true
         },
@@ -3821,6 +3827,16 @@
           "can_change": true,
           "origin": "registry",
           "value": "optional"
+        },
+        "badges.local": {
+          "can_change": true,
+          "origin": "registry",
+          "value": []
+        },
+        "batches.idle_close": {
+          "can_change": true,
+          "origin": "registry",
+          "value": "PT24H"
         },
         "blocks.max_per_page": {
           "can_change": true,
@@ -3847,7 +3863,7 @@
           "origin": "tenant",
           "record": {
             "offset": 8,
-            "partition": "0xb5433354ca023f7a"
+            "partition": "0x17046ef93e8bead4"
           },
           "value": 10
         },
@@ -3856,7 +3872,7 @@
           "origin": "tenant",
           "record": {
             "offset": 9,
-            "partition": "0xb5433354ca023f7a"
+            "partition": "0x17046ef93e8bead4"
           },
           "value": 14
         },
@@ -3889,7 +3905,7 @@
           "instance_default": 14,
           "origin": "instance",
           "record": {
-            "offset": 199,
+            "offset": 202,
             "partition": "0x0000000000000000"
           },
           "value": 14
@@ -4023,6 +4039,11 @@
           "can_change": true,
           "origin": "registry",
           "value": "PT1M"
+        },
+        "follow.max_failures": {
+          "can_change": true,
+          "origin": "registry",
+          "value": 10
         },
         "follow.retention": {
           "can_change": true,
@@ -4552,7 +4573,7 @@
           "locked": true,
           "origin": "locked",
           "record": {
-            "offset": 200,
+            "offset": 203,
             "partition": "0x0000000000000000"
           },
           "value": 5
@@ -4602,10 +4623,10 @@
     "status": 200,
     "headers": {
       "cache-control": "private, no-cache",
-      "content-length": "63516",
+      "content-length": "65004",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 21 Nov 2026 21:13:21 GMT",
-      "etag": "\"0ad73be36eb6e8dd1517257390486a47\"",
+      "date": "Fri, 04 Dec 2026 06:21:22 GMT",
+      "etag": "\"c3da407f931f3b03a1b1f05f7bbf1519\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -4717,6 +4738,33 @@
           "scope": "tenant",
           "source": "[0087](../decisions/0087-account-registration-and-challenges.md) §6",
           "type": "choice"
+        },
+        {
+          "bound": "tenant",
+          "default": [],
+          "default_text": "empty",
+          "group": "entities",
+          "help": "ts-setting-badges-local-help",
+          "key": "badges.local",
+          "label": "ts-setting-badges-local",
+          "meaning": "The tenant's own badges, beside the registry's ([06](06-statements-and-properties.md) §6.3)",
+          "scope": "tenant",
+          "source": "[0114](../decisions/0114-badges.md) §3",
+          "type": "json",
+          "values": "list of badges, each with the fields of a `badges.toml` entry; `source` is `stored` or `class`"
+        },
+        {
+          "bound": "tenant",
+          "default": "PT24H",
+          "default_text": "24 hours",
+          "group": "exchange",
+          "help": "ts-setting-batches-idle_close-help",
+          "key": "batches.idle_close",
+          "label": "ts-setting-batches-idle_close",
+          "meaning": "How long a keyed batch may take no write before it is closed as its submitter would close it; `PT0S` waives the close",
+          "scope": "tenant",
+          "source": "[0104](../decisions/0104-batches-and-the-job-runner.md) A14, A16",
+          "type": "duration"
         },
         {
           "bound": "tenant",
@@ -5235,6 +5283,20 @@
           "scope_note": "`site`, per follower: the instance record for a registry provider or a page repository, the tenant's for its entity sources",
           "source": "[0092](../decisions/0092-following-recent-changes.md) §6",
           "type": "duration"
+        },
+        {
+          "bound": "tenant",
+          "default": 10,
+          "group": "mirrors",
+          "help": "ts-setting-follow-max_failures-help",
+          "key": "follow.max_failures",
+          "label": "ts-setting-follow-max_failures",
+          "meaning": "How many passes in a row a queued follower may fail before its job fails. After each failed pass it waits twice as long as after the last, starting from `follow.interval` and up to an hour; a pass that succeeds starts the count again",
+          "scope": "tenant",
+          "scope_note": "`site`, per follower, as `follow.interval`",
+          "source": "[0104](../decisions/0104-batches-and-the-job-runner.md) A12",
+          "type": "integer",
+          "values": "1 to 1000"
         },
         {
           "bound": "tenant",

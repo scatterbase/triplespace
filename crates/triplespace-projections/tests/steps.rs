@@ -233,7 +233,7 @@ async fn seed(client: Client) -> Client {
                 &json!({"type": "job", "action": "start", "time": 1_790_000_000_000_000u64,
                     "target": {"kind": "job", "id": 7},
                     "params": {"source": "internetdomains", "version": "2026-10-01", "mode": "upsert",
-                               "graph": "mirror/internetdomains", "adapter": "scatter-adapter-internetdomains 0.0.1",
+                               "graph": "mirror/internetdomains", "adapter": "scatter-adapter-internetdomains 0.1.0",
                                "args": {"subset": "all", "follow": true}}}),
                 None,
                 None,
@@ -455,7 +455,7 @@ async fn steps_two_to_five_project_and_rebuild() {
     assert_eq!(job7.get::<_, String>(4), "mirror/internetdomains");
     assert_eq!(
         job7.get::<_, Option<String>>(5).as_deref(),
-        Some("scatter-adapter-internetdomains 0.0.1")
+        Some("scatter-adapter-internetdomains 0.1.0")
     );
     let counts: serde_json::Value = serde_json::from_str(&job7.get::<_, String>(6)).unwrap();
     assert_eq!(counts["created"], 2);

@@ -407,7 +407,7 @@ mod tests {
             "developer": {"name": "Scatter LLC", "place": "Portland, Oregon", "source": "https://github.com/scatterbase/triplespace"},
             "contributors": [], "funders": [],
             "license": {"spdx": "GPL-3.0-or-later", "source": null, "modified": true},
-            "build": {"version": "0.0.1", "commit": "abc", "modified": true},
+            "build": {"version": "0.1.0", "commit": "abc", "modified": true},
             "services": [{"name": "PostgreSQL", "role": "Log store", "state": "connected", "version": "16.4"}],
             "components_listed": false, "workspace": [], "crates": [], "packages": [], "vendored": [],
             "features": {"tenant": [{"key": "query.enabled", "set": false, "value": false}], "providers": ["wikidata"]},

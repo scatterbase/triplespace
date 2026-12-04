@@ -6,10 +6,10 @@
     "status": 200,
     "headers": {
       "cache-control": "private, no-cache",
-      "content-length": "89215",
+      "content-length": "89308",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 21 Nov 2026 21:13:20 GMT",
-      "etag": "\"dc2a08535dbb19e760adbd3eaf5de83e\"",
+      "date": "Fri, 04 Dec 2026 06:21:21 GMT",
+      "etag": "\"194ecff3c1ffacc060dbd1425111f6ba\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -24,9 +24,9 @@
           "case": "first-letter",
           "centralidlookupprovider": "local",
           "dbtype": "postgres",
-          "dbversion": "18.7 (Homebrew)",
+          "dbversion": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
           "fallback": [],
-          "generator": "MediaWiki 1.43.9 (Triplespace 0.0.1)",
+          "generator": "MediaWiki 1.43.9 (Triplespace 0.1.0)",
           "imagelimits": {
             "0": {
               "height": 240,
@@ -75,7 +75,7 @@
             "4": 250,
             "5": 300
           },
-          "time": "2026-11-21T21:13:20Z",
+          "time": "2026-12-04T06:21:21Z",
           "timeoffset": 0,
           "timezone": "UTC",
           "uploadsenabled": false,
@@ -119,6 +119,9 @@
               "valuetype": "wikibase-entityid"
             },
             "wikibase-property": {
+              "valuetype": "wikibase-entityid"
+            },
+            "wikibase-remote": {
               "valuetype": "wikibase-entityid"
             }
           },
@@ -514,9 +517,9 @@
           "api_version": 6,
           "at_farm": true,
           "build": {
-            "commit": "f59a497590235e8cacf8572dc0f0c14d9812530d",
+            "commit": "a0f484810351e3d6b82078df5b52eeba4286a382",
             "modified": true,
-            "version": "0.0.1"
+            "version": "0.1.0"
           },
           "capabilities": [
             "wbgetentities",
@@ -561,12 +564,13 @@
               "badlogin"
             ]
           },
+          "entity_sources": [],
           "export": {
             "from_namespaces": false,
             "history": true
           },
           "farm": "scatter",
-          "farm_code": "fxoscfiize3udkip7obvitp4yo",
+          "farm_code": "3ctpg6lm53sdyjsqmbejsmzxmc",
           "grants": [
             "basic",
             "highvolume",
@@ -590,8 +594,9 @@
           "interface": {
             "messages": {}
           },
-          "issuer": "dkl5ddjcqbi6fovfvxncwj7nor",
+          "issuer": "dcjrqt5zbq45zs7ybw2crhcbqt",
           "login": [],
+          "own_namespaces": [],
           "primary": "librarybase",
           "providers": [
             "wikidata",
@@ -3083,16 +3088,17 @@
                     ]
                   },
                   {
-                    "family": "OpenDyslexic Mono",
+                    "family": "IBM Plex Mono",
                     "licence": "OFL-1.1",
                     "weights": [
-                      400
+                      400,
+                      500
                     ]
                   }
                 ],
                 "font-family-base": "'OpenDyslexic', system-ui, sans-serif",
                 "font-family-heading-main": "'OpenDyslexic', system-ui, sans-serif",
-                "font-family-monospace": "'OpenDyslexic Mono', 'IBM Plex Mono', Menlo, Consolas, monospace",
+                "font-family-monospace": "'IBM Plex Mono', Menlo, Consolas, monospace",
                 "label": "OpenDyslexic",
                 "name": "opendyslexic"
               },
@@ -3151,15 +3157,15 @@
       "cache-control": "private, no-cache",
       "content-length": "93",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 21 Nov 2026 21:13:20 GMT",
-      "etag": "\"28e40ea33af2610bdc0a6babed5abb2d\"",
+      "date": "Fri, 04 Dec 2026 06:21:21 GMT",
+      "etag": "\"f994a91f424f1531d1f14f9ea6f41195\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
       "batchcomplete": true,
       "query": {
         "tokens": {
-          "csrftoken": "mN1Wocd8uehIvGLomUi5X6FMtJo6iuD7+\\"
+          "csrftoken": "ML5McK-znPfzOWH6Q_cuFOvOsSEAcJPz+\\"
         }
       }
     }
@@ -3173,8 +3179,8 @@
       "cache-control": "private, no-cache",
       "content-length": "3143",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 21 Nov 2026 21:13:20 GMT",
-      "etag": "\"35cebb4b2f011b0547ace116c7b1d86e\"",
+      "date": "Fri, 04 Dec 2026 06:21:21 GMT",
+      "etag": "\"6b37ee63ea249507a301b67bd7bfd0ef\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -3182,7 +3188,7 @@
       "query": {
         "notifications": {
           "alert": {
-            "continue": "1795295574|11",
+            "continue": "1796365227|11",
             "count": "7",
             "list": [
               {
@@ -3195,17 +3201,17 @@
                 "revid": 248274,
                 "section": "alert",
                 "timestamp": {
-                  "mw": "20261121211254",
-                  "unix": "1795295574",
-                  "utciso8601": "2026-11-21T21:12:54Z",
-                  "utcmw": "20261121211254",
-                  "utcunix": "1795295574"
+                  "mw": "20261204062027",
+                  "unix": "1796365227",
+                  "utciso8601": "2026-12-04T06:20:27Z",
+                  "utcmw": "20261204062027",
+                  "utcunix": "1796365227"
                 },
                 "title": {
-                  "full": "Thread:2026-11-21/Is five a city?",
+                  "full": "Thread:2026-12-04/Is five a city?",
                   "namespace": "Thread",
                   "namespace-key": 214,
-                  "text": "2026-11-21/Is five a city?"
+                  "text": "2026-12-04/Is five a city?"
                 },
                 "ts-params": null,
                 "ts-reason": "reply",
@@ -3221,14 +3227,14 @@
               }
             ],
             "rawcount": 7,
-            "seenTime": "2026-11-21T21:13:19Z"
+            "seenTime": "2026-12-04T06:21:19Z"
           },
           "count": "7",
           "message": {
             "count": "0",
             "list": [],
             "rawcount": 0,
-            "seenTime": "2026-11-21T21:13:19Z"
+            "seenTime": "2026-12-04T06:21:19Z"
           },
           "rawcount": 7
         },
@@ -3382,7 +3388,7 @@
       "cache-control": "private, no-cache",
       "content-length": "25",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 21 Nov 2026 21:13:20 GMT",
+      "date": "Fri, 04 Dec 2026 06:21:21 GMT",
       "etag": "\"1b93036d44139baa5e61a025acae2959\"",
       "vary": "Accept, Accept-Language"
     },

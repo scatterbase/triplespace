@@ -5,10 +5,10 @@
     "status": 200,
     "headers": {
       "cache-control": "public, max-age=60, s-maxage=60, stale-while-revalidate=300",
-      "content-length": "79750",
+      "content-length": "79729",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 21 Nov 2026 21:13:20 GMT",
-      "etag": "\"a2714e4960fb516e32069fadf528e95a\"",
+      "date": "Fri, 04 Dec 2026 06:21:21 GMT",
+      "etag": "\"4d02c3a1e69b4d0c7b8f6afb7e257d59\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -2495,16 +2495,17 @@
                     ]
                   },
                   {
-                    "family": "OpenDyslexic Mono",
+                    "family": "IBM Plex Mono",
                     "licence": "OFL-1.1",
                     "weights": [
-                      400
+                      400,
+                      500
                     ]
                   }
                 ],
                 "font-family-base": "'OpenDyslexic', system-ui, sans-serif",
                 "font-family-heading-main": "'OpenDyslexic', system-ui, sans-serif",
-                "font-family-monospace": "'OpenDyslexic Mono', 'IBM Plex Mono', Menlo, Consolas, monospace",
+                "font-family-monospace": "'IBM Plex Mono', Menlo, Consolas, monospace",
                 "label": "OpenDyslexic",
                 "name": "opendyslexic"
               },
@@ -2560,7 +2561,7 @@
       "cache-tag": "entity:Q6",
       "content-length": "52",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 21 Nov 2026 21:13:20 GMT",
+      "date": "Fri, 04 Dec 2026 06:21:21 GMT",
       "etag": "\"ee54dc6b1d179c30f9663e1a0e8ce3af\"",
       "vary": "Accept, Accept-Language"
     },
