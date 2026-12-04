@@ -446,6 +446,26 @@
             }
         ],
         "triplespace": {
+            "roles": {
+                "deprecation-reason": [
+                    "WDP2241"
+                ],
+                "reference-work": [
+                    "WDP248"
+                ],
+                "series-ordinal": [
+                    "WDP1545"
+                ],
+                "time-end": [
+                    "WDP582"
+                ],
+                "time-point": [
+                    "WDP585"
+                ],
+                "time-start": [
+                    "WDP580"
+                ]
+            },
             "api_version": 1,
             "capabilities": [
                 "wbgetentities",

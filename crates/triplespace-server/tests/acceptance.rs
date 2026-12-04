@@ -884,6 +884,25 @@ async fn a_bot_logs_in_reads_and_edits() {
     bind("key-scheme", vec![key_scheme.clone()])
         .await
         .expect("the role is bound");
+    // 06 §1.4 (0003 §7): `siprop=triplespace` reports the role map. A bound role lists
+    // its properties, whatever it is for; a role of the statement UI lists the tenant's
+    // property first, then Wikidata's in its mirrored form; an unbound one of those lists
+    // the mirrored form alone.
+    bind("time-point", vec![key_scheme.clone()])
+        .await
+        .expect("a statement-UI role is bound");
+    let si = c
+        .get("action=query&meta=siteinfo&siprop=triplespace&format=json")
+        .await;
+    let roles = &si["query"]["triplespace"]["roles"];
+    assert_eq!(roles["key-scheme"], json!([key_scheme]), "{roles}");
+    assert_eq!(
+        roles["time-point"],
+        json!([key_scheme, "WDP585"]),
+        "{roles}"
+    );
+    assert_eq!(roles["time-start"], json!(["WDP580"]), "{roles}");
+    assert_eq!(roles["deprecation-reason"], json!(["WDP2241"]), "{roles}");
     let claim_form = |entity: &str, property: &str, value: &str| {
         format!(
             "entity={}&property={property}&snaktype=value&value={}&token={}",

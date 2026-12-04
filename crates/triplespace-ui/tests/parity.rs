@@ -490,6 +490,17 @@ async fn profile_entity_rendering() {
             name: "Wikidata".into(),
             ..Default::default()
         }],
+        roles: [
+            ("time-point", "WDP585"),
+            ("time-start", "WDP580"),
+            ("time-end", "WDP582"),
+            ("deprecation-reason", "WDP2241"),
+            ("reference-work", "WDP248"),
+            ("series-ordinal", "WDP1545"),
+        ]
+        .into_iter()
+        .map(|(role, p)| (role.to_string(), vec![p.to_string()]))
+        .collect(),
         ..Default::default()
     };
     let lookup = Lookup::from_entities(&api.entities, &m.term_chain());

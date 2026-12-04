@@ -300,6 +300,84 @@ async fn large_groups_show_ten_values_then_the_rest() {
     assert!(names.contains(">Show 18 more values</summary>"));
 }
 
+/// 19 §4.3 (0003 §3, A23): "Open full view" follows a large group's first values, and the
+/// full view is the group's property on the entity's own address, every value a row,
+/// paged, sorted and filtered as the address asks.
+#[tokio::test]
+async fn a_large_group_links_to_its_full_view() {
+    let html = wd_group("Q1520", "P1448").await;
+    assert!(
+        html.contains("<a href=\"/wiki/Item:WDQ1520?property=WDP1448\">Open full view</a>"),
+        "{html}"
+    );
+    // A group that is not large has no such link.
+    let small = wd_group("Q900001", "P2093").await;
+    assert!(!small.contains("Open full view"));
+    let get = |uri: &'static str| get_from(FixtureApi::wikidata(), uri);
+
+    let (status, _, page) = get("/wiki/Item:WDQ1520?property=WDP1448&limit=10").await;
+    assert_eq!(status, StatusCode::OK);
+    let main = main_of(&page);
+    assert!(main.contains("Values 1 to 10 of 28"), "{main}");
+    assert_eq!(main.matches("<th scope=\"row\"").count(), 10);
+    assert!(
+        main.contains("offset=10\" rel=\"next\">Next 10</a>"),
+        "{main}"
+    );
+    assert!(!main.contains("rel=\"prev\""));
+    assert!(main.contains("Back to all statements"));
+    // The form keeps the entity and the property, and works by GET.
+    assert!(main.contains("<input type=\"hidden\" name=\"property\" value=\"WDP1448\">"));
+    // No editing here.
+    assert!(!page.contains("ts-edit-data"));
+
+    // The last page, and a page past the end, which is the last page.
+    for offset in ["20", "5000"] {
+        let (_, _, last) = get_from(
+            FixtureApi::wikidata(),
+            &format!("/wiki/Item:WDQ1520?property=WDP1448&limit=10&offset={offset}"),
+        )
+        .await;
+        let last = main_of(&last);
+        assert!(last.contains("Values 21 to 28 of 28"), "{last}");
+        assert!(last.contains("rel=\"prev\">Previous 10</a>"));
+        assert!(!last.contains("rel=\"next\""));
+    }
+
+    // Sorting by a qualifier column, each way: the rows change places and none is lost.
+    let rows = |html: &str| -> Vec<String> {
+        main_of(html)
+            .split("<tr id=\"")
+            .skip(1)
+            .map(|r| r.split('"').next().unwrap().to_string())
+            .collect()
+    };
+    let (_, _, shown) = get("/wiki/Item:WDQ1520?property=WDP1448").await;
+    let (_, _, up) = get("/wiki/Item:WDQ1520?property=WDP1448&sort=WDP580").await;
+    let (_, _, down) = get("/wiki/Item:WDQ1520?property=WDP1448&sort=WDP580&dir=desc").await;
+    let (shown, up, down) = (rows(&shown), rows(&up), rows(&down));
+    assert_eq!(shown.len(), 28);
+    assert_eq!(up.len(), 28);
+    assert_ne!(up, down);
+    assert_ne!(up, shown, "the page's order is newest first");
+    let mut sorted = up.clone();
+    sorted.sort();
+    let mut all = shown.clone();
+    all.sort();
+    assert_eq!(sorted, all, "sorting loses no row");
+
+    // Filtering keeps the rows that contain the text, and says when none does.
+    let (_, _, none) = get("/wiki/Item:WDQ1520?property=WDP1448&filter=zzzznothing").await;
+    let none = main_of(&none);
+    assert!(none.contains("No value matches."), "{none}");
+    assert!(!none.contains("<table"));
+
+    // A property the entity has no statements for reads as an empty group.
+    let (status, _, empty) = get("/wiki/Item:WDQ1520?property=WDP99999999").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!main_of(&empty).contains("<table"));
+}
+
 #[tokio::test]
 async fn authors_by_ordinal_are_a_numbered_list_and_deprecated_only_is_no_current_value() {
     let html = wd_group("Q900001", "P2093").await;

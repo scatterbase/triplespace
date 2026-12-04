@@ -278,6 +278,12 @@ pub enum CellContent {
         /// The value.
         value: Value,
     },
+    /// Several values, one to a line: a qualifier a statement has more than once, in the
+    /// full view.
+    Values {
+        /// The values.
+        values: Vec<Value>,
+    },
     /// A message with parameters.
     Rich {
         /// The message.
@@ -501,6 +507,8 @@ pub struct GroupModel {
     pub edit: Option<Edit>,
     /// The body.
     pub body: Body,
+    /// "Open full view", after the first values of a large group (19 §4.3).
+    pub full_view: Option<triplespace_ui_kit::choice::Choice>,
     /// The deprecated values.
     pub deprecated: Option<Deprecated>,
     /// The footer.
@@ -971,13 +979,13 @@ impl Render<'_> {
 
     // ---- statements ----
 
-    fn label_of(&self, property: &str) -> String {
+    pub(super) fn label_of(&self, property: &str) -> String {
         self.lookup
             .label(property)
             .map_or_else(|| property.to_string(), |(t, _)| t.to_string())
     }
 
-    fn mark(&self, n: usize) -> Mark {
+    pub(super) fn mark(&self, n: usize) -> Mark {
         Mark {
             n,
             label: self.m.with("ts-footnote-label", &[&n.to_string()]),
@@ -1713,6 +1721,7 @@ impl Render<'_> {
                 text: self.m.get("ts-edit-group"),
             }),
             body,
+            full_view: c.g.inline.is_some().then(|| self.full_view_link(property)),
             deprecated: self.deprecated_model(&c),
             footer: self.footer_model(&c),
         }
@@ -1769,7 +1778,7 @@ impl Render<'_> {
 
     /// The tab's endnotes: each reference its groups cite, once, with the groups that
     /// cite it. None where nothing is cited.
-    fn endnotes_model(&self) -> Option<EndnotesModel> {
+    pub(super) fn endnotes_model(&self) -> Option<EndnotesModel> {
         let notes = self.notes.all();
         if notes.is_empty() {
             return None;

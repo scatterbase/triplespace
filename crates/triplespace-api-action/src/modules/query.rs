@@ -542,6 +542,43 @@ fn property_types() -> Value {
     Value::Object(m)
 }
 
+/// The role map `siprop=triplespace` reports as `roles` (06 §1.4): each role with the
+/// properties that play it. A role's properties are the ones the tenant's `role` record
+/// binds, in its order, then, for a role of the statement UI (06 §1.1), Wikidata's
+/// property in the mirrored form of each provider that copies Wikidata's properties
+/// (`WDP585`). A role with no property is left out.
+// 0003 §7 (A22)
+async fn role_map<C: scatter_log_postgres::PgClient>(
+    db: &C,
+    tenant: &str,
+) -> Result<std::collections::BTreeMap<String, Vec<String>>, ApiError> {
+    let mut map: std::collections::BTreeMap<String, Vec<String>> =
+        triplespace_projections::roles::all(db, tenant)
+            .await
+            .map_err(ApiError::internal)?
+            .into_iter()
+            .map(|(role, properties)| {
+                (
+                    role,
+                    properties.iter().map(|p| p.as_str().to_string()).collect(),
+                )
+            })
+            .collect();
+    for provider in Registry::default_registry().providers() {
+        if provider.slug != "wikidata" {
+            continue;
+        }
+        for role in scatter_wikibase_shape::Role::ALL {
+            let mirrored = format!("{}{}", provider.code, role.wikidata());
+            let properties = map.entry(role.name().to_string()).or_default();
+            if !properties.contains(&mirrored) {
+                properties.push(mirrored);
+            }
+        }
+    }
+    Ok(map)
+}
+
 /// `siprop=providers` (0012 §4): codes, entity types, namespaces, IRI templates, whether
 /// upstream history can be fetched, and the colours of each provider's chip (0010 §2).
 fn providers() -> Value {
@@ -1088,6 +1125,8 @@ async fn siteinfo(ctx: &mut Ctx, query: &mut Map<String, Value>) -> Result<(), A
                         }))
                         .collect::<Vec<_>>()
                 );
+                // The role map (06 §1.4): the site reads it here and keeps no copy.
+                t["roles"] = json!(role_map(ctx.db(), &slug).await?);
                 // The tenant's entity sources (0078 §10), as `GET /entity-sources` lists them.
                 t["entity_sources"] = triplespace_projections::entity_sources::public(
                     &triplespace_projections::entity_sources::declared(ctx.db(), &slug)

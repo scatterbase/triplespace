@@ -146,6 +146,9 @@ pub struct SiteInfo {
     /// `triplespace.own_namespaces`: the tenant's own namespaces, numbered outside the
     /// registry (10 §1.3 rule 4), each subject followed by its talk namespace.
     pub own_namespaces: Vec<OwnNamespace>,
+    /// `triplespace.roles`: the role map, each role with the properties that play it
+    /// (06 §1.4); empty from an API that reports none, such as a stock Wikibase.
+    pub roles: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 /// A namespace of the tenant's own, as `triplespace.own_namespaces` reports it.
@@ -596,6 +599,7 @@ impl Client {
             } else {
                 Vec::new()
             },
+            roles: section(&ts["roles"], "triplespace.roles")?,
         };
         Ok(Fetched { value, cache })
     }
