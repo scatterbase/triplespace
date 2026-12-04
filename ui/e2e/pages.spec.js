@@ -304,8 +304,9 @@ test( 'style attributes apply under the security policy; style elements do not',
 
 test( 'recent changes mark accounts and show the instance as the Server Operator', async ( { page } ) => {
 	// ADR 0095 §3: the instance's own key is a badge, an account target an icon and a
-	// name linked to its contributions, and no key for this wiki's own accounts.
-	await page.goto( '/wiki/Special:RecentChanges' );
+	// name linked to its contributions, and no key for this wiki's own accounts. The
+	// longest page, since the specs before this one fill the default one with edits.
+	await page.goto( '/wiki/Special:RecentChanges?limit=500' );
 	const badge = page.locator( '.ts-chip--operator' ).first();
 	await expect( badge ).toHaveText( 'Server Operator' );
 	await expect( badge ).toHaveAttribute( 'title', /^instance:/ );
