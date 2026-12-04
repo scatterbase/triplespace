@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-11-30 (A21)
+- **Updated:** 2026-12-04 (A23)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [0001](0001-revision-metadata-rdf.md), [0002](0002-source-graphs-and-mass-ingest.md), [MediaWiki API contract](../api/mediawiki-compat.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -258,3 +258,19 @@ Replaced text: 06 §1.2.
 - **Source:** Direct: Claude, while building key-scheme enforcement, 2026-11-30; unconfirmed
 - **Change:** extends §7
 - **Summary:** A tenant's binding is the `config` record `{"kind": "role", "name", "properties"}`, keyed `role:{name}`, written with `ts-config` by `triplespace role set`, `unset` and `show`, and validated: the role's name (`ts-role-invalid`), each property being the tenant's, and a `key-scheme` property being a `string` one (`ts-role-property`). §7 said that a role is bound and never how; this is the smallest writer that lets the `key-scheme` check read a binding. The instance-scope record, the refusal of a tenant write that rebinds an instance role, and a page in the site are not built. Chapter text: 06 §1.3.
+
+### A22. The role map is reported in `siteinfo`
+
+- **Date:** 2026-12-04
+- **Source:** Direct: Claude, while building the role map in `siteinfo` (SCA-406), 2026-12-04; unconfirmed
+- **Change:** extends §7
+- **Summary:** `meta=siteinfo&siprop=triplespace` reports the role map as `roles`, an object of role names with the properties that play each: the properties the tenant's `role` record binds, in its order, then, for the six roles of the statement UI, Wikidata's property in the mirrored form of each registry provider that copies Wikidata's properties. The site reads it there and keeps no copy; before this the site computed the mirrored forms itself and could not see a tenant's binding, so a local property never played a role. Three calls: every bound role is reported, not only the statement UI's, since the record is public configuration and other clients need the others; the mirrored defaults are added by the API under the tenant's own bindings, which cannot remove them, until the instance-scope record of §7 exists to hold them; and a site talking to an API that reports no `roles` has none, with no fallback to the copy it used to keep. `api_version` rises to 7. Chapter text: 06 §1.4.
+
+### A23. The full view is `?property=` on the entity's address, and the rest of a large group stays folded on the page
+
+- **Date:** 2026-12-04
+- **Source:** Direct: Claude, while building "Open full view" (SCA-406), 2026-12-04; unconfirmed
+- **Change:** amends §3
+- **Summary:** A large group shows its first 10 values, then keeps the rest folded under "Show N more values" as it was built, and "Open full view" follows. §3 had the link in place of the rest; the fold is kept because the group editor and links to a statement's anchor read the values from the page, and removing it is a separate decision. The full view is `?property={P}` on the entity's own address: every statement of the group as a row, the deprecated last, with a column for the value and for every qualifier any statement has, a Rank column where ranks differ, and the page's own endnotes. `limit` (50, at most 500) and `offset` page it; `sort` (`value` or a qualifier's property) with `dir=desc` sorts it, entities by label and an empty cell last; `filter` keeps rows whose value or qualifiers contain the text. It is rendered by the site from the entity it already fetches, works without JavaScript, and is read-only. Not built: sorting or filtering by reference, charts (0034 Q4), and a full view served by a query of its own for a group too large to fetch whole. Chapter text: 19 §4.3.
+
+Replaced text: 19 §4.3.

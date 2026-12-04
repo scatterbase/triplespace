@@ -69,7 +69,8 @@ pub use app::{App, Config, MailSettings, Mode};
 ///   `GET /auth/{issuer}/callback`, `GET /auth/pending` and `GET /account` in REST v0;
 ///   `login` in `siprop=triplespace`; `action=linkaccount` and `action=unlinkaccount`;
 ///   `createpreservestate` (0088).
-pub const API_VERSION: u32 = 6;
+/// - 7: `roles` in `siprop=triplespace`, the role map the statement UI reads (06 §1.4).
+pub const API_VERSION: u32 = 7;
 pub use modules::query::observe_modules;
 pub use response::ApiError;
 

@@ -29,6 +29,7 @@
 
 mod chart;
 pub mod diff;
+pub mod full;
 pub mod history;
 pub mod model;
 mod notes;
@@ -50,7 +51,7 @@ use serde_json::Value;
 use triplespace_client::{CacheInfo, ClientError, Provenance, SiteInfo};
 
 use scatter_wikibase_ids::TriplespaceId as _;
-use scatter_wikibase_shape::Roles;
+use scatter_wikibase_shape::{Role, Roles};
 
 pub use notes::Endnotes;
 
@@ -323,16 +324,19 @@ pub struct Render<'a> {
     pub notes: Endnotes,
 }
 
-/// The role map: Wikidata's roles in their mirrored form for each provider that copies
-/// Wikidata's properties (`WDP585`). A local property plays a role only where the
-/// instance maps it, which the API does not report yet, so local groups take the shapes
-/// that need no role (Table, Chips, List).
+/// The role map, as the API reports it (`triplespace.roles`; 06 §1.4): the properties the
+/// wiki binds to each role of the statement UI, with Wikidata's in their mirrored form
+/// (`WDP585`). The site keeps no copy of its own, so where the API reports none, as a
+/// stock Wikibase does, groups take the shapes that need no role (Table, Chips, List). A
+/// role the statement UI does not use (06 §1.2) is passed over.
 #[must_use]
 pub fn site_roles(site: &SiteInfo) -> Roles {
     let mut roles = Roles::empty();
-    for p in &site.providers {
-        if p.slug == "wikidata" {
-            roles = roles.with_mirror(&p.code);
+    for (name, properties) in &site.roles {
+        if let Some(role) = Role::parse(name) {
+            for p in properties {
+                roles.add(role, p);
+            }
         }
     }
     roles
@@ -711,6 +715,7 @@ pub(super) enum Part {
     Labels,
     Identity(Option<model::Restricted>),
     GroupAlone(String),
+    FullView(full::Ask),
 }
 
 /// What each template of `entity/` takes.
@@ -739,6 +744,9 @@ enum Ctx {
     },
     Group {
         group: model::GroupModel,
+    },
+    FullView {
+        view: full::FullView,
     },
 }
 
@@ -790,6 +798,12 @@ pub(super) fn draw(r: &Render<'_>, cx: &Context, part: &Part) -> String {
             "entity/group.html",
             Ctx::Group {
                 group: r.group_alone_model(p),
+            },
+        ),
+        Part::FullView(ask) => (
+            "entity/full.html",
+            Ctx::FullView {
+                view: r.full_view_model(ask),
             },
         ),
     };
@@ -858,7 +872,16 @@ fn page(
         TabName::History if !has_history => TabName::Statements,
         t => t,
     };
+    // `?property=` on the Statements tab is one group's full view (19 §4.3).
+    let full_view = (tab == TabName::Statements)
+        .then(|| full::Ask::of(query))
+        .flatten();
     let mut body = match tab {
+        TabName::Statements if full_view.is_some() => draw(
+            r,
+            cx,
+            &Part::FullView(full_view.clone().expect("checked above")),
+        ),
         // The Protect form is its own page (`action=protect`, `moderation`); the entity
         // page never shows it as current.
         TabName::Statements => draw(r, cx, &Part::Statements),
@@ -870,7 +893,7 @@ fn page(
             None => cx.message(MessageKind::Warning, &cx.m.get("ts-history-none")),
         },
     };
-    if r.editable {
+    if r.editable && full_view.is_none() {
         body.push_str(&edit_data(r, cx, &canonical_title));
     }
     let title_lang = r
@@ -971,6 +994,26 @@ mod tests {
             }],
             ..SiteInfo::default()
         }
+    }
+
+    /// 06 §1.4: the role map is the one the API reports. A role of the statement UI takes
+    /// its properties from it, local and mirrored alike; a role bound for something else
+    /// is passed over; and a site told of no roles has none, whatever providers it has.
+    #[test]
+    fn the_role_map_is_the_one_siteinfo_reports() {
+        let mut s = site();
+        assert!(
+            !site_roles(&s).is("WDP585", Role::TimePoint),
+            "a Wikidata provider alone maps nothing: the site keeps no copy"
+        );
+        s.roles
+            .insert("time-point".into(), vec!["P12".into(), "WDP585".into()]);
+        s.roles.insert("key-scheme".into(), vec!["P17".into()]);
+        let roles = site_roles(&s);
+        assert!(roles.is("P12", Role::TimePoint));
+        assert!(roles.is("WDP585", Role::TimePoint));
+        assert!(!roles.is("WDP580", Role::TimeStart));
+        assert_eq!(roles.of("P17").count(), 0);
     }
 
     /// 0110 A11; 0012 A97: a fetched label is a remote page's title, which the site's name

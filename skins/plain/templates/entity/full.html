@@ -1,0 +1,16 @@
+{#- The full view of one statement group (19 §4.3, Large groups): every value of one
+    property on one entity as a row, with the form that filters and sorts them, the pager,
+    and the references the page's rows cite. -#}
+{%- import "entity.html" as entity -%}
+{%- import "forms.html" as forms -%}
+<div class="ts-entity ts-full-view" data-property="{{ view.pid }}"><div class="ts-entity__main">
+<h2 class="ts-full-view__heading">{{ view.heading }}</h2>
+<p class="ts-full-view__back"><a href="{{ view.back.href }}">{{ view.back.label }}</a></p>
+<form class="ts-changes-form ts-full-view__form" action="/w/index.php" method="get" aria-label="{{ view.form.label }}"><input type="hidden" name="title" value="{{ view.form.title }}"><input type="hidden" name="property" value="{{ view.form.property }}">{% for i in view.form.items %}{{ forms.item(i) }}{% endfor %} <button class="cdx-button cdx-button--action-progressive cdx-button--weight-primary" type="submit">{{ view.form.apply }}</button></form>
+<p class="ts-subtle ts-full-view__summary" role="status">{{ view.summary }}</p>
+{%- if view.grid %}{{ entity.grid(view.grid) }}{% endif -%}
+{%- if view.pager %}<nav class="ts-pager" aria-label="{{ view.pager.label }}">{% if view.pager.previous %}<a href="{{ view.pager.previous.href }}" rel="prev">{{ view.pager.previous.label }}</a> {% endif %}{% if view.pager.next %}<a href="{{ view.pager.next.href }}" rel="next">{{ view.pager.next.label }}</a>{% endif %}</nav>{% endif -%}
+{%- if view.endnotes %}<section class="ts-endnotes" aria-labelledby="ts-endnotes-title"><h2 class="ts-endnotes__title" id="ts-endnotes-title">{{ view.endnotes.title }}</h2><ol class="ts-endnotes__list">
+{%- for n in view.endnotes.notes %}<li id="ts-ref-{{ loop.index }}">{{ entity.snaks(n.snaks, "ts-snaks") }}</li>{% endfor -%}
+</ol></section>{% endif -%}
+</div></div>

@@ -53,6 +53,22 @@ A tenant's binding is the record `{"kind": "role", "name": …, "properties": [�
 
 What is built is the tenant's record and the readers that need it. The instance-scope record of §1, with the refusal of a tenant write that rebinds one of its roles, has no writer yet, and neither has a page in the site: until they do, a binding is made from the command line.
 
+### 1.4 The role map in `siteinfo`
+
+*Sources: [0003](../decisions/0003-statement-ui.md) A22.*
+
+`meta=siteinfo&siprop=triplespace` reports the tenant's role map as `roles`: an object of role names, each with the list of property IDs that play it ([18](18-api.md) §2.2).
+
+```json
+"roles": {"time-point": ["P12", "WDP585"], "time-start": ["WDP580"], "key-scheme": ["P17"]}
+```
+
+- A role's list holds first the properties the tenant's `role` record binds (§1.3), in the record's order, whatever the role is for.
+- For each role of the statement UI (§1.1) it then holds Wikidata's property in its mirrored form, once for each registry provider that copies Wikidata's properties, so `WDP585` plays `time-point` without anyone binding it. A tenant's binding adds to these; it does not replace them.
+- A role with no property is left out.
+
+The site reads the role map from here and keeps no copy: shape detection ([19](19-site-ui.md) §4.3) takes the statement UI's roles from `roles` and passes over the others. Where an API reports none, as a stock Wikibase or an earlier Triplespace does, no property plays a role, and groups take the shapes that need none (Table, Chips, List). The field arrived with `api_version` 7. A private tenant does not report it to an outsider.
+
 ## 2. Property constraints
 
 *Sources: [0031](../decisions/0031-property-constraints.md) §1; [0031](../decisions/0031-property-constraints.md) §2; [0031](../decisions/0031-property-constraints.md) §8; [0082](../decisions/0082-source-form-and-the-shared-view.md) §5.2; [0083](../decisions/0083-write-path-in-three-tiers.md) §3.*

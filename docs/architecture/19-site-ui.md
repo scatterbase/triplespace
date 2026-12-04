@@ -581,7 +581,14 @@ Terms:
 
 In the Matrix, a cell with no statement reads "no value".
 
-**Large groups.** When n > 25, the first 10 values are shown inline, followed by "Open full view". The full view is a page for that one property on that one entity, with paging, sorting and filtering. Because an item is a view and not a page, the full view is just another query.
+**Large groups.** When n > 25, the first 10 values are shown inline, followed by "Open full view" ([0003](../decisions/0003-statement-ui.md) A23). The rest stay on the page too, folded under "Show N more values", so that a reader without the second request, and the editor, still have every value. The full view is a page for that one property on that one entity, with paging, sorting and filtering. Because an item is a view and not a page, the full view is just another query: `?property={P}` on the entity's own address.
+
+- **Rows.** Every statement of the group is a row, in the order the group has on the page, the deprecated ones last. The columns are the value, one for every qualifier any statement has (in the order they first appear, with no coverage threshold), a Rank column where some value is preferred or deprecated, and a Sources column of markers into the page's own endnotes, which number the references its rows cite.
+- **Paging.** 50 rows a page; `limit` asks for another number, up to 500, and `offset` for the first row. A page past the end is the last page.
+- **Sorting.** `sort=value` or `sort={qualifier property}` sorts by that column and `dir=desc` reverses it. Values compare as the shapes order them (numbers as numbers, dates in time), except that entities compare by the labels they are shown under; a statement with nothing in the column sorts last in either direction.
+- **Filtering.** `filter=` keeps the rows whose value or qualifiers contain the text, whatever the case; an entity matches on its label or its ID.
+
+The form that sets these works by `GET`, without JavaScript. The full view is read-only: editing stays in the group on the entity's page.
 
 **Overrides.** An editor can pin a different shape for a property, for the whole instance or for one entity. The pin is stored as a view preference, never as a statement. A viewer's own pin is the `shapes.pins` preference, and a tenant-wide pin is a `view-pin` config record ([0027](../decisions/0027-preferences-and-portability.md) §5; [07](07-actors-and-accounts.md), [23](23-configuration-and-registry.md)).
 

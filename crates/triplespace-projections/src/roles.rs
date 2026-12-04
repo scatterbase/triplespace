@@ -66,6 +66,32 @@ pub async fn bound<C: PgClient>(
         .unwrap_or_default())
 }
 
+/// Every role a tenant binds, by name, with the properties of each in the order its
+/// record names them (06 §1.4). A record that binds nothing is left out.
+///
+/// # Errors
+///
+/// If the store fails.
+pub async fn all<C: PgClient>(
+    client: &C,
+    tenant: &str,
+) -> Result<std::collections::BTreeMap<String, Vec<EntityId>>, tokio_postgres::Error> {
+    let rows = client
+        .query(
+            "SELECT code, config FROM view.registry WHERE tenant = $1 AND kind = $2",
+            &[&tenant, &KIND],
+        )
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let config: serde_json::Value = r.get(1);
+            (r.get::<_, String>(0), properties_of(&config))
+        })
+        .filter(|(_, properties)| !properties.is_empty())
+        .collect())
+}
+
 /// The key schemes a property's own statements give it (04 §3.9): the string values of
 /// its statements with a property bound to `key-scheme`, as written, each once. A
 /// deprecated statement gives none: it records a scheme the property no longer takes.

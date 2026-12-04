@@ -109,6 +109,7 @@
 {%- if c.kind == "text" %}{{ c.text }}
 {%- elif c.kind == "link" %}{{ link(c.link) }}
 {%- elif c.kind == "value" %}{{ value(c.value) }}
+{%- elif c.kind == "values" %}<ul class="ts-grid__values">{% for v in c.values %}<li>{{ value(v) }}</li>{% endfor %}</ul>
 {%- elif c.kind == "rich" %}{{ rich(c.rich) }}
 {%- elif c.kind == "marks" %}{{ marks(c.marks) }}
 {%- elif c.kind == "statement" %}{% if c.span %}<span class="ts-statement__main">{{ value(c.main) }}</span>{% else %}{{ value(c.main) }}{% endif %}{% if c.badge %} {{ codex.badge(c.badge) }}{% endif %}{% if c.chips %}{{ chips(c.chips) }}{% endif %}{% if c.qualifiers %}{{ snaks(c.qualifiers, "ts-qualifiers") }}{% endif %}{% if c.marks %}{{ marks(c.marks) }}{% endif %}
@@ -159,6 +160,7 @@
 {%- elif b.shape == "table" %}{% if b.views %}{{ views(b.views, split_grid(b.table), grid(b.matrix)) }}{% else %}{{ split_grid(b.table) }}{% endif %}
 {%- elif b.shape == "numbered" %}{{ split_list(b.visible, b.more, false, "ts-numbered") }}
 {%- endif -%}
+{%- if g.full_view %}<p class="ts-group__full-view"><a href="{{ g.full_view.href }}">{{ g.full_view.label }}</a></p>{% endif -%}
 {%- if g.deprecated %}<details class="ts-fold ts-fold--deprecated"{% if g.deprecated.open %} open{% endif %}><summary>{{ g.deprecated.summary }}</summary><ol class="ts-group__values">
 {%- for s in g.deprecated.items %}<li class="ts-statement ts-statement--deprecated"{% if s.id %} id="{{ s.id }}"{% endif %}><div class="ts-statement__value"><span class="ts-statement__main">{{ value(s.main) }}</span>{% if s.reason %} <span class="ts-deprecated__reason">{{ value(s.reason) }}</span>{% endif %}{{ marks(s.marks) }}{{ chips(s.chips) }}</div>{{ snaks(s.qualifiers, "ts-qualifiers") }}</li>{% endfor -%}
 </ol></details>{% endif -%}
