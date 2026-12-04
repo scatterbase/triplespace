@@ -352,6 +352,8 @@ pub struct ChangesPage {
     pub form: FormModel,
     /// The sync strip, when syncs are off.
     pub strip: Option<Strip>,
+    /// The Live updates switch, on the first page of a feed (16 §4.4).
+    pub live: Option<triplespace_ui_kit::changelist::LiveModel>,
     /// What the API refused.
     pub error: Option<MessageModel>,
     /// What the page says when it has no rows.
@@ -611,7 +613,7 @@ async fn fetch(
     cx: &mut Context,
     incoming: &triplespace_client::Incoming,
     ask: &Ask,
-) -> Result<ActivityPage, ClientError> {
+) -> Result<(ActivityPage, Option<ActivityQuery>), ClientError> {
     let lang = cx.m.lang().to_string();
     // The log's page, as a target: an entity by its ID, a page by the ID `prop=info`
     // gives it; a title with no page the viewer may see has no rows.
@@ -623,20 +625,21 @@ async fn fetch(
             match t.value {
                 Some(t) => Some(t),
                 None => {
-                    return Ok(ActivityPage {
-                        rows: Vec::new(),
-                        next: None,
-                    });
+                    return Ok((
+                        ActivityPage {
+                            rows: Vec::new(),
+                            next: None,
+                        },
+                        None,
+                    ));
                 }
             }
         }
     };
-    let f = site
-        .client()
-        .activity(incoming, &ask.query(now_micros(), &lang, target))
-        .await?;
+    let query = ask.query(now_micros(), &lang, target);
+    let f = site.client().activity(incoming, &query).await?;
     cx.inputs.push(f.cache);
-    Ok(f.value)
+    Ok((f.value, Some(query)))
 }
 
 /// The sync strip of 19 §3.9: when syncs are off, says so and offers them.
@@ -677,10 +680,14 @@ async fn serve_page(
     }
     let ask = Ask::of(which, params, subpage);
     let mut page = None;
+    let mut query = None;
     let mut error = None;
     if which != Which::Contributions || ask.user.is_some() {
         match fetch(site, &mut cx, &incoming, &ask).await {
-            Ok(p) => page = Some(p),
+            Ok((p, q)) => {
+                page = Some(p);
+                query = q;
+            }
             Err(ClientError::Api { code, info }) if code == "bad-parameter" => {
                 error = Some(info);
             }
@@ -715,6 +722,9 @@ async fn serve_page(
             strip: (which == Which::RecentChanges)
                 .then(|| strip_model(m, &ask))
                 .flatten(),
+            live: query
+                .as_ref()
+                .and_then(|q| triplespace_ui_kit::changelist::live_model(m, q)),
             error: error
                 .as_deref()
                 .map(|e| Message::block(MessageKind::Error, e).model()),

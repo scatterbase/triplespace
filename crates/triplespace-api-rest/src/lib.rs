@@ -142,6 +142,7 @@ rest_operations! {
     get "/version" => version::handle;
     get "/version/licenses/{id}" => version::license;
     get "/activity" => activity::handle;
+    get "/activity/stream" => activity::stream;
     get "/entity/{id}/history" => history::handle;
     get "/entity/{id}/changes/{partition}/{offset}" => diff::change;
     get "/entity/{id}/compare" => diff::compare;

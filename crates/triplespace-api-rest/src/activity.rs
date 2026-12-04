@@ -27,13 +27,26 @@
 //! - `continue` — the `next` token of the previous page.
 //! - `lang` — the language of the targets' labels, with `mul` and `en` as fallbacks.
 //!
-//! The response is `{"rows": [...], "next": token?}`. The *related* set and the stream
-//! wait for their projections (16 §4.2–4.4).
+//! The response is `{"rows": [...], "next": token?}`. The *related* set waits for its
+//! projection (16 §4.2).
+//!
+//! `GET /activity/stream` is the same feed as server-sent events (16 §4.4; 0020 §5,
+//! A23): [`stream`]. It takes the parameters above but `dir`, `limit` and `continue`.
+//! It opens with a `ready` event and then sends a `change` event per row written from
+//! then on, its `data` the row as `GET /activity` gives it, in commit order within each
+//! partition. Every event's `id` is the vector of per-partition high-water marks,
+//! `{"partition": offset, …}`, which `Last-Event-ID` (or `from`) resumes after. What
+//! the caller may read, and a watchlist's members, are those of the moment it
+//! subscribed; the stream is polled from `view.activity` once a second, and ends on a
+//! database failure, for the consumer to resume.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
+use std::convert::Infallible;
+use std::time::Duration;
 
 use axum::extract::{Extension, Query, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use triplespace_api_action::App;
@@ -251,45 +264,61 @@ pub async fn handle(
     serve(app, origin, &method, &headers, &q, None).await
 }
 
-/// Serves a feed: the one the query names, or the `preset` target set, which
-/// `GET /entity/{id}/history` passes ([`crate::history`]).
+/// A caller's watch set as a feed reads it: the holder, the watches and their expansion.
+type Holding = (
+    String,
+    Vec<triplespace_accounts::watch::Watch>,
+    triplespace_projections::watched::Expanded,
+);
+
+/// A request for a feed, checked: who asks, what they asked for and what they may see.
+struct Asked {
+    ctx: triplespace_api_action::api::Ctx,
+    feed: Feed,
+    viewer: feed::Viewer,
+    /// The caller's watch set, for `set=watchlist`.
+    holding: Option<Holding>,
+    credentialed: bool,
+}
+
+/// Checks a request for a feed: the tenant, the caller's right to read, the watch set
+/// when it is asked for, the feed and the viewer. `Err` is the answer to give instead.
 #[allow(clippy::too_many_lines)]
-pub(crate) async fn serve(
+async fn asked(
     app: App,
     origin: Origin,
-    method: &Method,
     headers: &HeaderMap,
     q: &BTreeMap<String, String>,
     preset: Option<TargetSet>,
-) -> Response {
+) -> Result<Asked, Response> {
     let internal = |e: &dyn std::fmt::Display| {
         error(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())
     };
     let client = match app.pool().get().await {
         Ok(c) => c,
-        Err(e) => return internal(&e),
+        Err(e) => return Err(internal(&e)),
     };
     let tenant = match tenant::resolve(&app, &**client, &origin, headers).await {
         Ok(Some(t)) => t,
         Ok(None) => {
-            return error(
+            return Err(error(
                 StatusCode::MISDIRECTED_REQUEST,
                 "misdirected",
                 "not a tenant of this instance",
-            );
+            ));
         }
-        Err(e) => return internal(&e),
+        Err(e) => return Err(internal(&e)),
     };
     let caller = match Caller::resolve(&**client, &tenant.slug, headers).await {
         Ok(c) => c,
-        Err(e) => return internal(&e.info),
+        Err(e) => return Err(internal(&e.info)),
     };
     if caller.require("read").is_err() {
-        return error(
+        return Err(error(
             StatusCode::FORBIDDEN,
             "permissiondenied",
             "reading needs the \"read\" right",
-        );
+        ));
     }
     let credentialed = caller.has_session() || bearer(headers).is_some();
     let ctx = triplespace_api_action::api::Ctx {
@@ -314,40 +343,92 @@ pub(crate) async fn serve(
     let mut preset = preset;
     if q.get("set").map(String::as_str) == Some("watchlist") {
         let Some(holder) = ctx.caller.identity.actor_key.clone() else {
-            return error(
+            return Err(error(
                 StatusCode::FORBIDDEN,
                 "notloggedin",
                 "a watchlist needs an account",
-            );
+            ));
         };
         if ctx.caller.require("viewmywatchlist").is_err() {
-            return error(
+            return Err(error(
                 StatusCode::FORBIDDEN,
                 "permissiondenied",
                 "reading a watchlist needs the \"viewmywatchlist\" right",
-            );
+            ));
         }
         match triplespace_api_action::watching::watch_set(&ctx, &holder).await {
             Ok((watches, x)) => {
                 preset = Some(triplespace_api_action::watching::target_set(&x));
                 holding = Some((holder, watches, x));
             }
-            Err(e) => return internal(&e.info),
+            Err(e) => return Err(internal(&e.info)),
         }
     } else if let Some(s) = q.get("set") {
-        return error(
+        return Err(error(
             StatusCode::BAD_REQUEST,
             "bad-parameter",
             format!("\"{s}\" is not a value for set"),
-        );
+        ));
     }
     let feed = match feed_of(&ctx, q, preset).await {
         Ok(f) => f,
-        Err(r) => return r,
+        Err(r) => return Err(r),
     };
     let viewer = match viewer(&ctx).await {
         Ok(v) => v,
-        Err(e) => return internal(&e.info),
+        Err(e) => return Err(internal(&e.info)),
+    };
+    Ok(Asked {
+        ctx,
+        feed,
+        viewer,
+        holding,
+        credentialed,
+    })
+}
+
+/// Marks each row of a watchlist with whether its holder has seen it (16 §4.3).
+fn mark_unseen(rows: &mut [Value], read: &[feed::Row], holding: &Holding) {
+    let (holder, watches, x) = holding;
+    for (v, r) in rows.iter_mut().zip(read) {
+        let unseen = match (r.target.kind, r.target.id.as_deref()) {
+            (Some(k), Some(id)) => triplespace_api_action::watching::unseen(
+                watches,
+                x,
+                k,
+                id,
+                i64::try_from(r.time).unwrap_or(i64::MAX),
+                r.actor.key.as_deref(),
+                holder,
+            ),
+            _ => false,
+        };
+        v["unseen"] = json!(unseen);
+    }
+}
+
+/// Serves a feed: the one the query names, or the `preset` target set, which
+/// `GET /entity/{id}/history` passes ([`crate::history`]).
+pub(crate) async fn serve(
+    app: App,
+    origin: Origin,
+    method: &Method,
+    headers: &HeaderMap,
+    q: &BTreeMap<String, String>,
+    preset: Option<TargetSet>,
+) -> Response {
+    let internal = |e: &dyn std::fmt::Display| {
+        error(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())
+    };
+    let Asked {
+        ctx,
+        feed,
+        viewer,
+        holding,
+        credentialed,
+    } = match asked(app, origin, headers, q, preset).await {
+        Ok(a) => a,
+        Err(r) => return r,
     };
     let page = match feed::query(ctx.db(), &ctx.tenant.slug, &feed, &viewer).await {
         Ok(p) => p,
@@ -359,23 +440,9 @@ pub(crate) async fn serve(
             Err(e) => return internal(&e),
         };
     let mut body = body(&ctx.tenant, &names, &feed, &page);
-    if let Some((holder, watches, x)) = &holding {
+    if let Some(holding) = &holding {
         if let Some(rows) = body["rows"].as_array_mut() {
-            for (v, r) in rows.iter_mut().zip(&page.rows) {
-                let unseen = match (r.target.kind, r.target.id.as_deref()) {
-                    (Some(k), Some(id)) => triplespace_api_action::watching::unseen(
-                        watches,
-                        x,
-                        k,
-                        id,
-                        i64::try_from(r.time).unwrap_or(i64::MAX),
-                        r.actor.key.as_deref(),
-                        holder,
-                    ),
-                    _ => false,
-                };
-                v["unseen"] = json!(unseen);
-            }
+            mark_unseen(rows, &page.rows, holding);
         }
         body["set"] = json!("watchlist");
     }
@@ -391,6 +458,11 @@ pub(crate) async fn serve(
         TargetSet::Target { id, kind } if *kind == target_kind::ENTITY => {
             vec![format!("entity:{id}")]
         }
+        // A cluster's history changes with any member's.
+        TargetSet::Cluster { id, members } => std::iter::once(id)
+            .chain(members)
+            .map(|m| format!("entity:{m}"))
+            .collect(),
         _ => vec!["activity".into()],
     };
     http_cache::respond(
@@ -401,6 +473,158 @@ pub(crate) async fn serve(
         class,
         &tags,
     )
+}
+
+/// How often an idle stream looks for new rows.
+const POLL: Duration = Duration::from_secs(1);
+
+/// What a stream holds between polls: no connection, so an idle subscriber costs the
+/// pool nothing.
+struct Subscription {
+    app: App,
+    tenant: Tenant,
+    names: triplespace_projections::pages::TenantNames,
+    feed: Feed,
+    viewer: feed::Viewer,
+    holding: Option<Holding>,
+    /// Where the next poll reads from.
+    marks: feed::Marks,
+    /// The marks as of the last event sent: the next event's ID once its row is added.
+    sent: feed::Marks,
+    queue: VecDeque<(feed::Row, Value)>,
+}
+
+/// The next `change` event of a stream: the next row read, or, when none is left, the
+/// rows written since the marks, looked for once a [`POLL`] until there are some. `None`
+/// ends the stream, on a database failure; the consumer resumes from its last event's ID.
+async fn next_change(
+    mut sub: Subscription,
+) -> Option<(Result<SseEvent, Infallible>, Subscription)> {
+    loop {
+        if let Some((row, data)) = sub.queue.pop_front() {
+            sub.sent
+                .insert(row.partition, i64::try_from(row.offset).unwrap_or(i64::MAX));
+            let event = SseEvent::default()
+                .id(feed::marks_token(&sub.sent))
+                .event("change")
+                .data(data.to_string());
+            return Some((Ok(event), sub));
+        }
+        // Every row read is sent: what the filters passed over is passed too.
+        sub.sent.clone_from(&sub.marks);
+        let client = sub.app.pool().get().await.ok()?;
+        let (rows, next) = feed::since(
+            &**client,
+            &sub.tenant.slug,
+            &sub.feed,
+            &sub.viewer,
+            &sub.marks,
+        )
+        .await
+        .ok()?;
+        drop(client);
+        sub.marks = next;
+        if rows.is_empty() {
+            tokio::time::sleep(POLL).await;
+            continue;
+        }
+        let namespaces = sub.names.namespaces();
+        let mut values: Vec<Value> = rows
+            .iter()
+            .map(|r| ts_row(&sub.tenant, &namespaces, r))
+            .collect();
+        if let Some(holding) = &sub.holding {
+            mark_unseen(&mut values, &rows, holding);
+        }
+        sub.queue.extend(rows.into_iter().zip(values));
+    }
+}
+
+/// `GET /activity/stream` (16 §4.4; 0020 §5, A23): a feed as server-sent events.
+pub async fn stream(
+    State(app): State<App>,
+    Extension(origin): Extension<Origin>,
+    headers: HeaderMap,
+    Query(q): Query<BTreeMap<String, String>>,
+) -> Response {
+    let internal = |e: &dyn std::fmt::Display| {
+        error(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())
+    };
+    // A stream has no page: the paging parameters are refused, not ignored.
+    for name in ["dir", "limit", "continue"] {
+        if q.contains_key(name) {
+            return error(
+                StatusCode::BAD_REQUEST,
+                "bad-parameter",
+                format!("a stream takes no {name}"),
+            );
+        }
+    }
+    let given = headers
+        .get("last-event-id")
+        .and_then(|v| v.to_str().ok())
+        .or_else(|| q.get("from").map(String::as_str));
+    let resumed = match given.map(feed::parse_marks) {
+        None => None,
+        Some(Some(m)) => Some(m),
+        Some(None) => {
+            return error(
+                StatusCode::BAD_REQUEST,
+                "bad-parameter",
+                "a stream resumes from the ID of one of its events",
+            );
+        }
+    };
+    let Asked {
+        ctx,
+        mut feed,
+        viewer,
+        holding,
+        ..
+    } = match asked(app.clone(), origin, &headers, &q, None).await {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    feed.limit = feed::MAX_LIMIT;
+    let names =
+        match triplespace_projections::pages::TenantNames::load(ctx.db(), &ctx.tenant.slug).await {
+            Ok(n) => n,
+            Err(e) => return internal(&e),
+        };
+    let marks = match resumed {
+        Some(m) => m,
+        None => match feed::marks_now(ctx.db(), &ctx.tenant.slug).await {
+            Ok(m) => m,
+            Err(e) => return internal(&e),
+        },
+    };
+    let sub = Subscription {
+        app,
+        tenant: ctx.tenant.clone(),
+        names,
+        feed,
+        viewer,
+        holding,
+        sent: marks.clone(),
+        marks,
+        queue: VecDeque::new(),
+    };
+    drop(ctx);
+    let ready = SseEvent::default()
+        .id(feed::marks_token(&sub.sent))
+        .event("ready")
+        .data("{}");
+    let changes = futures_util::stream::unfold(sub, next_change);
+    let events = futures_util::StreamExt::chain(futures_util::stream::iter([Ok(ready)]), changes);
+    let mut response = Sse::new(events)
+        .keep_alive(KeepAlive::default())
+        .into_response();
+    // Not to be stored or buffered on the way (18 §3.1).
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("private, no-store"),
+    );
+    response
 }
 
 /// The response body.
@@ -427,6 +651,9 @@ fn body(
                 target_kind::JOB => "job",
                 _ => "record",
             }, "id": id}),
+            // The members are not named here: a row names the member it is keyed to,
+            // and only the rows pass the viewer's restrictions.
+            TargetSet::Cluster { id, .. } => json!({"kind": "entity", "id": id}),
             TargetSet::Actor(key) => json!({"actor": key}),
             TargetSet::Talk(id) => json!({"kind": "page", "id": id.to_string(), "threads": true}),
             TargetSet::Watched { .. } => json!("watchlist"),

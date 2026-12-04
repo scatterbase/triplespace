@@ -20,8 +20,13 @@
 //!   mirror's syncs have no revision ID to compare yet, and a discussion's history has no
 //!   form.
 //!
-//! The upstream-edit fold, cluster members' rows, "History of this value"
-//! and the log-only view come with the later Phase 4 pull requests.
+//! - **Cluster members** (19 §3.3): the history lists the records keyed to the entity or
+//!   to any other member of its identity cluster; a row keyed to another member carries
+//!   a chip naming it, and has no compare buttons, since a diff is within one entity's
+//!   revisions.
+//!
+//! The upstream-edit fold, "History of this value" and the log-only view come with the
+//! later Phase 4 pull requests.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -33,6 +38,7 @@ use serde::Serialize;
 
 use triplespace_ui_kit::changelist::{self, ListModel, Pick, Radio};
 use triplespace_ui_kit::choice::{Choice, Pager, Switch};
+use triplespace_ui_kit::codex::{Chip, ChipKind};
 use triplespace_ui_kit::frame::title_url;
 use triplespace_ui_kit::html::esc;
 use triplespace_ui_kit::i18n::Messages;
@@ -436,6 +442,27 @@ pub struct CompareForm {
     pub button: String,
 }
 
+/// The other member of the cluster a row of `entity`'s history is keyed to (19 §3.3):
+/// the row's target, where it is an entity and not the one the history is of.
+fn other_member<'a>(entity: Option<&str>, row: &'a ActivityRow) -> Option<&'a str> {
+    let entity = entity?;
+    let t = row.target.as_ref()?;
+    (t.kind == "entity" && t.id != entity).then_some(t.id.as_str())
+}
+
+/// Marks the rows keyed to another member of the cluster with a chip naming it.
+fn mark_members(m: &Messages, entity: Option<&str>, rows: &[ActivityRow], list: &mut ListModel) {
+    let models = list.days.iter_mut().flat_map(|d| d.rows.iter_mut());
+    for (row, model) in rows.iter().zip(models) {
+        if let Some(id) = other_member(entity, row) {
+            let title = m.with("ts-history-member-title", &[id]);
+            let mut chip = Chip::new(ChipKind::Namespace, id);
+            chip.title = Some(&title);
+            model.member = Some(chip.model());
+        }
+    }
+}
+
 /// Adds the compare column to a history's rows: each row that has a local revision gets
 /// radio buttons for the older side (`oldid`) and the newer (`diff`), the newest two
 /// chosen to begin with, and the newest of the history no older-side button, since nothing
@@ -444,10 +471,14 @@ fn compare_model(
     m: &Messages,
     title: &str,
     ask: &Ask,
+    entity: Option<&str>,
     rows: &[ActivityRow],
     list: &mut ListModel,
 ) -> Option<CompareForm> {
-    let revids: Vec<Option<u64>> = rows.iter().map(changelist::comparable).collect();
+    let revids: Vec<Option<u64>> = rows
+        .iter()
+        .map(|r| changelist::comparable(r).filter(|_| other_member(entity, r).is_none()))
+        .collect();
     if revids.iter().flatten().count() < 2 {
         return None;
     }
@@ -555,11 +586,14 @@ fn pager_model(m: &Messages, title: &str, ask: &Ask, next: Option<&str>) -> Opti
     })
 }
 
-/// The tab's model: the rows read relative to the talk page `here` when there is one.
+/// The tab's model: the rows read relative to the talk page `here` when there is one,
+/// and as the history of `entity` when it is an entity's.
+#[allow(clippy::too_many_arguments)]
 fn model(
     cx: &Context,
     title: &str,
     ask: &Ask,
+    entity: Option<&str>,
     provenance: Option<&Provenance>,
     here: Option<u64>,
     page: &ActivityPage,
@@ -574,10 +608,13 @@ fn model(
         here,
         triplespace_ui_kit::changelist::RowActions::of(cx),
     );
+    if let Some(l) = list.as_mut() {
+        mark_members(m, entity, &page.rows, l);
+    }
     // A discussion's history has no diffs to compare (16 §6.1).
     let compare = if switch {
         list.as_mut()
-            .and_then(|l| compare_model(m, title, ask, &page.rows, l))
+            .and_then(|l| compare_model(m, title, ask, entity, &page.rows, l))
     } else {
         None
     };
@@ -619,22 +656,23 @@ pub fn body_here(
 ) -> String {
     cx.draw(
         "entity/history.html",
-        model(cx, title, ask, None, here, page, false),
+        model(cx, title, ask, None, None, here, page, false),
     )
 }
 
-/// The tab's content.
+/// The tab's content: the history of the entity `entity`, or of a page when `None`.
 #[must_use]
 pub fn body(
     cx: &Context,
     title: &str,
     ask: &Ask,
+    entity: Option<&str>,
     provenance: Option<&Provenance>,
     page: &ActivityPage,
 ) -> String {
     cx.draw(
         "entity/history.html",
-        model(cx, title, ask, provenance, None, page, true),
+        model(cx, title, ask, entity, provenance, None, page, true),
     )
 }
 
@@ -642,6 +680,52 @@ pub fn body(
 mod tests {
     use super::*;
     use triplespace_client::entity::GraphStanding;
+
+    // 19 §3.3 (0020 A22): a row keyed to another member of the entity's cluster carries
+    // a chip naming the member and is not offered for comparison.
+    #[test]
+    fn a_row_of_another_member_is_chipped_and_not_compared() {
+        let m = Messages::for_language("en");
+        let row = |id: &str, revid: u64| -> ActivityRow {
+            serde_json::from_value(serde_json::json!({
+                "kind": "edit", "time": "2026-12-04T10:00:00Z", "source": "local",
+                "record": {"partition": 1, "offset": revid}, "revid": revid,
+                "target": {"kind": "entity", "id": id, "entity_type": "item"},
+                "actor": {"key": "local:7", "name": "Alice", "kind": "registered"},
+                "summary": {"op": "wbsetdescription"},
+            }))
+            .unwrap()
+        };
+        let rows = [row("Q6", 9), row("lb:Q1", 8), row("Q6", 7)];
+        let site = SiteInfo::default();
+        let mut list =
+            changelist::list_model(&m, &site, &rows, changelist::RowActions::default()).unwrap();
+        mark_members(&m, Some("Q6"), &rows, &mut list);
+        let ask = Ask::of(&BTreeMap::new());
+        compare_model(&m, "Item:Q6", &ask, Some("Q6"), &rows, &mut list).expect("two to compare");
+        let models = &list.days[0].rows;
+        assert!(models[0].member.is_none() && models[2].member.is_none());
+        let chip = models[1].member.as_ref().expect("the member's chip");
+        assert_eq!(chip.text, "lb:Q1");
+        assert!(chip.title.as_deref().unwrap().contains("lb:Q1"), "{chip:?}");
+        assert_eq!(models[1].pick, Some(Pick::default()), "nothing to compare");
+        assert!(models[0].pick.as_ref().unwrap().new.is_some());
+        assert!(
+            models[2]
+                .pick
+                .as_ref()
+                .unwrap()
+                .old
+                .as_ref()
+                .unwrap()
+                .checked
+        );
+        // A page's history marks nothing.
+        let mut plain =
+            changelist::list_model(&m, &site, &rows, changelist::RowActions::default()).unwrap();
+        mark_members(&m, None, &rows, &mut plain);
+        assert!(plain.days[0].rows.iter().all(|r| r.member.is_none()));
+    }
 
     #[test]
     fn the_ask_reads_the_query() {

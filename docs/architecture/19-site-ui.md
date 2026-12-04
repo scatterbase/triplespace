@@ -756,7 +756,7 @@ Not yet: detailed mobile layouts stay open ([0034](../decisions/0034-frontend-st
 
 ### 5.3 Interactive components
 
-*Sources: [0034](../decisions/0034-frontend-stack.md) §4.*
+*Sources: [0034](../decisions/0034-frontend-stack.md) §4; [0020](../decisions/0020-change-feeds.md) A23.*
 
 Vue 3 with Codex's Vue components, written in TypeScript, mounted into placeholders in the server-rendered HTML. Each component reads its initial data from a `<script type="application/json">` block the server writes beside the placeholder.
 
@@ -767,7 +767,7 @@ Vue 3 with Codex's Vue components, written in TypeScript, mounted into placehold
 | Source editor with live preview (§3.2) | CodeMirror 6 (§5.5), Tabs | the edit view |
 | Search box with "Go to" suggestions (§2.1) | Lookup, in the header's own form, loaded when the box is first used; TypeaheadSearch once Codex's passes the accessibility checks of §5.7 ([0034](../decisions/0034-frontend-stack.md) A20) | the global header |
 | Notifications bell and inbox (§6.2) | Popover, Menu | the account area |
-| Live updates switch ([16](16-logs-feeds-and-notifications.md)) | ToggleSwitch | feed pages |
+| Live updates switch ([16](16-logs-feeds-and-notifications.md) §4.4) | ToggleSwitch, in Codex's CSS-only form with the site's script, so a reader loads no Vue for it | feed pages |
 | Recent changes filters | Checkbox, Lookup, MultiselectLookup | the filter panel |
 | Job progress (§3.10) | ProgressBar, indeterminate on a running job's page, since a job reports what it has done and not how much is left ([0034](../decisions/0034-frontend-stack.md) A18) | `Special:Jobs/{id}` |
 | User, group and consumer pickers on special pages | Lookup | the form field |
