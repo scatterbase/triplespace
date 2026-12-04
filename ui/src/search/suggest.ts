@@ -177,10 +177,17 @@ export async function suggest( api: Api, data: SearchData, text: string ): Promi
 			const rest = out.filter( ( r ) => r !== lead );
 			return [ lead, ...rest ].slice( 0, MOST );
 		}
-		// An entity is named by its ID, as the reader typed it; a page by its title.
+		// A page is named by its title. An entity is named by the text that was typed,
+		// with the ID it resolves to beside it (ADR 0014 A34, A35): a bare domain key
+		// tells the reader more than the ID it stands for. A text that is the ID or the
+		// title, however cased, is shown as the ID alone.
+		const typed = query.toUpperCase();
+		const differs = go?.id !== undefined &&
+			typed !== go.id.toUpperCase() && typed !== go.title.toUpperCase();
 		out.unshift( go ? {
 			value: `goto:${ go.title }`,
-			label: message( data, 'ts-typeahead-goto', go.id ?? go.title ),
+			label: message( data, 'ts-typeahead-goto', differs ? query : go.id ?? go.title ),
+			supportingText: differs ? `(${ go.id })` : undefined,
 			url: pagePath( go.title ),
 		} : {
 			value: `goto:${ query }`,

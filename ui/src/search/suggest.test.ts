@@ -85,6 +85,21 @@ describe( 'the header suggestions', () => {
 			[ 'goto:Item:Q42', 'Go to Q42', '/wiki/Item:Q42' ],
 			[ 'Q7', 'Q42 the film', '/wiki/Item:Q7' ],
 		] );
+		// 0014 §8 (A34, A35): a text that names an entity otherwise than by its ID is
+		// shown as typed, with the ID beside it; its title, like its ID, is not.
+		const keyed = await suggest( api( {
+			goto: { kind: 'entity', id: 'Q812', title: 'Item:Q812' },
+			groups: [],
+		} ), data, ' Wikipedia.org ' );
+		expect( keyed.map( ( r ) => [ r.value, r.label, r.supportingText, r.url ] ) ).toEqual( [
+			[ 'goto:Item:Q812', 'Go to Wikipedia.org', '(Q812)', '/wiki/Item:Q812' ],
+		] );
+		const byTitle = await suggest( api( {
+			goto: { kind: 'entity', id: 'Q42', title: 'Item:Q42' },
+			groups: [],
+		} ), data, 'item:q42' );
+		expect( byTitle.map( ( r ) => [ r.label, r.supportingText ] ) )
+			.toEqual( [ [ 'Go to Q42', undefined ] ] );
 		// One that is also listed leads the list, once.
 		const named = await suggest( api( {
 			goto: { kind: 'entity', id: 'Q6', title: 'Item:Q6' },

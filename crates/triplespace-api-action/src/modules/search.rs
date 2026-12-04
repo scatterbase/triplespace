@@ -1,4 +1,4 @@
-//! Search without a search index (implements 0014 §8 (A33); 03 §11.6): the Postgres
+//! Search without a search index (implements 0014 §8 (A35); 03 §11.6): the Postgres
 //! fallback behind `wbsearchentities`, `list=prefixsearch`, `list=search` and the REST
 //! API's `GET /suggest`.
 //!
