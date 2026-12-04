@@ -2373,12 +2373,13 @@ licence = "OFL-1.1"
 # A type set for readers with dyslexia (0086 §3), shipped first of several options (James, 2026-10-17).
 # OpenDyslexic, by Abbie Gonzalez, under the SIL OFL 1.1. Studies have not shown it to speed reading; readers
 # who prefer it ask for it by name.
+# Code is IBM Plex Mono: upstream publishes no build of OpenDyslexic Mono under the OFL (0086 A14).
 [typeset.opendyslexic]
 label = "OpenDyslexic"
 accessibility = true
 font-family-base = "'OpenDyslexic', system-ui, sans-serif"
 font-family-heading-main = "'OpenDyslexic', system-ui, sans-serif"
-font-family-monospace = "'OpenDyslexic Mono', 'IBM Plex Mono', Menlo, Consolas, monospace"
+font-family-monospace = "'IBM Plex Mono', Menlo, Consolas, monospace"
 fallback = "noto"
 
 [[typeset.opendyslexic.font]]
@@ -2387,8 +2388,8 @@ weights = [400, 700]
 licence = "OFL-1.1"
 
 [[typeset.opendyslexic.font]]
-family = "OpenDyslexic Mono"
-weights = [400]
+family = "IBM Plex Mono"
+weights = [400, 500]
 licence = "OFL-1.1"
 
 # Vector 2022's default stacks on Wikimedia wikis, named `basic` (James, 2026-10-25; 0086 A2), as MediaWiki
