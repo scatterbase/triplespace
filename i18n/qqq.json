@@ -1489,6 +1489,8 @@
 	"ts-log-settings-change": "Special:Log (19 §2.8). One setting a settings change changed. Parameters:\n* $1 - the setting's key, such as <code>site.name</code>\n* $2 - its value before\n* $3 - its value after",
 	"ts-log-settings-unset": "Special:Log (19 §2.8). Stands for a setting's value where it had none, or has none now.\n{{Optional}}",
 	"ts-log-settings-list": "Special:Log (19 §2.8). Joins the settings one change changed, two at a time. Parameters:\n* $1 - the settings so far\n* $2 - the next setting, as {{msg-ts|ts-log-settings-change}} words it",
+	"ts-log-includes-added": "Special:Log (19 §2.8). What a change to a user group's <code>includes</code> added. Parameters:\n* $1 - the group's name\n* $2 - the names of the groups it now includes, separated by commas",
+	"ts-log-includes-removed": "Special:Log (19 §2.8). What a change to a user group's <code>includes</code> removed. Parameters:\n* $1 - the group's name\n* $2 - the names of the groups it no longer includes, separated by commas",
 	"ts-log-setting": "Special:Log (19 §2.8). Label of the field that narrows the log to one setting's changes.",
 	"ts-log-user": "Special:Log (19 §6.3). Label of the user field.",
 	"ts-log-page": "Special:Log (19 §6.3). Label of the page field.",

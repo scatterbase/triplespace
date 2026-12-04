@@ -2282,6 +2282,64 @@ async fn delegated_administration() {
         assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
         assert_eq!(r.body["code"], "ts-invalid-group");
     }
+    // 0016 §3 (A47); 09 §3.2: a change of `includes` is a `rights/includes` event anyone
+    // can read, naming the group and what was added and removed; a write that leaves
+    // `includes` alone writes none, and retiring the record removes what it included.
+    let r = bob
+        .rest(
+            "PUT",
+            "/group/hr-readers",
+            Some(json!({"permissions": [], "includes": ["hr"], "reason": "auditors", "token": bt})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = bob
+        .rest(
+            "PUT",
+            "/group/hr-readers",
+            Some(json!({"permissions": ["read"], "includes": ["hr"], "token": bt})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = bob
+        .rest(
+            "PUT",
+            "/group/hr-readers",
+            Some(json!({"permissions": [], "includes": ["hr-admins"], "token": bt})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = bob
+        .rest("DELETE", "/group/hr-readers", Some(json!({"token": bt})))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let l = anon
+        .api("action=query&list=logevents&letype=rights&leprop=type|user|comment|details&lelimit=500")
+        .await;
+    let mut events: Vec<Value> = l["query"]["logevents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["action"] == "includes")
+        .cloned()
+        .collect();
+    events.reverse();
+    let told: Vec<&Value> = events.iter().map(|e| &e["params"]).collect();
+    assert_eq!(
+        told,
+        [
+            &json!({"group": "hr-readers", "added": ["hr"], "removed": []}),
+            &json!({"group": "hr-readers", "added": ["hr-admins"], "removed": ["hr"]}),
+            &json!({"group": "hr-readers", "added": [], "removed": ["hr-admins"]}),
+        ],
+        "{events:?}"
+    );
+    assert_eq!(events[0]["user"], "Bob", "{events:?}");
+    assert_eq!(
+        events[0]["comment"], "/* rights/includes */ auditors",
+        "{events:?}"
+    );
+
     let ct = carol.csrf().await;
     let r = carol
         .rest(

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-03 (A46)
+- **Updated:** 2026-12-04 (A47)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -75,7 +75,7 @@ The two agree on the shape: users, groups, memberships, named permissions, and r
 - **Q5. Abuse filters.** *Settled by [0030](0030-edit-filters.md).*
 - **Q6. Whether `owner` should be a single account rather than a group.** *Settled by A11.*
 - **Q7. Group membership privacy.** *Settled by A11: no. Every membership is public, as `list=users&usprop=groups` and the `rights/rights` event ([0011](0011-logs.md) §6.1) promise; an instance that wants a discreet suppression team keeps it small.*
-- **Q8. The log event for a change of `includes`** (A46): its type and action, and whether any other change to a group's record writes one.
+- **Q8. The log event for a change of `includes`.** *Settled by A47.*
 
 ## References
 
@@ -477,5 +477,21 @@ Replaced text: 09 §2.2, the lead.
 - **Source:** Direct: James, design discussion of 2026-12-03, reviewing A42 before the red-team pass (SCA-484)
 - **Change:** amends §3
 - **Summary:** Changing a group's `includes` writes a log event that everyone can read, naming the group and the groups added and removed. It overturns A42's call that group records have no log event of their own and that a change of `includes` is announced nowhere public. The reason: `includes` may name the suppression group, so an administrator can grant themselves what it reads, and 0056 A27 accepts that because the self-grant is logged; that holds only if the change that made it possible can be seen too. Not built at this entry, and the event's name is Q8. Chapter text: 09 §3.2.
+
+Replaced text: 09 §3.2.
+
+### A47. The `includes` event is `rights/includes`, and no other field has one
+
+- **Date:** 2026-12-04
+- **Source:** Direct: Claude, while building the `includes` log event (A46), 2026-12-04; confirmed by James, 2026-12-04
+- **Change:** extends §3
+- **Summary:** Builds A46 and settles Q8 with these calls:
+  - The event is `rights/includes`: the existing `rights` log type, since the change alters what members of a group may read, and a new action beside `rights/rights`. No new log type is added, so `letype=rights` and the user rights log show it.
+  - It is a log event record in the tenant's `log` partition, keyed `group:{name}`, appended in the same unit of work as the group's `config` record. Its parameters are `group`, `added` and `removed`, the lists as the records write them, `"*"` included; its comment is the writer's reason. It has no target, there being no target kind for a group.
+  - What counts as a change is the difference between the group's definition in force before the write and after it. So creating a group whose record has `includes` writes an event, and so does retiring a record, where the default it falls back to includes something else or nothing. A write that leaves `includes` as it was writes none.
+  - No other change to a group's record writes a log event; the `config` record remains the account of those.
+  - The change list words the event as "*group* now includes *names*; *group* no longer includes *names*".
+
+  Chapter text: 09 §3.2; 16 §2.3.
 
 Replaced text: 09 §3.2.
