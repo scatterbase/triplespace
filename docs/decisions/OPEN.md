@@ -48,6 +48,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0013 A104](0013-postgres-storage.md#a104-the-large-tables-vacuum-after-a-hundredth-of-their-rows-change) | 2026-11-15 | The large tables vacuum after a hundredth of their rows change |
 | [0013 A109](0013-postgres-storage.md#a109-the-page-id-lookup-opens-only-the-tenants-record-tables) | 2026-11-23 | The page ID lookup opens only the tenant's record tables |
 | [0013 A111](0013-postgres-storage.md#a111-viewentity-is-indexed-by-cluster) | 2026-12-03 | `view.entity` is indexed by cluster |
+| [0013 A113](0013-postgres-storage.md#a113-how-compaction-erases-a-tombstoned-keys-kept-record) | 2026-12-04 | How compaction erases a tombstoned key's kept record |
 | [0018 A33](0018-tenants.md#a33-multi-tenant-round-1-the-assumptions-the-implementation-made) | 2026-10-30 | Multi-tenant round 1: the assumptions the implementation made |
 | [0018 A36](0018-tenants.md#a36-instances-and-tenants-created-by-question-and-answer) | 2026-11-12 | Instances and tenants created by question and answer |
 | [0019 A31](0019-discussions.md#a31-a-threads-actions-from-the-page-the-calls-made-building-them) | 2026-11-05 | A thread's actions from the page: the calls made building them |
@@ -162,6 +163,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0013 Q5](0013-postgres-storage.md) | Vacuum policy | How soon after an `erase` the affected child table is vacuumed, and whether `VACUUM FULL` is the default for reason class `legal`. |
 | [0013 Q8](0013-postgres-storage.md) | Partition count at farm scale | and whether small tenants share physical child tables (0018 Q1). |
 | [0013 Q9](0013-postgres-storage.md) | The addressing projection's role | §7 runs it under the notifier's role because it writes to `private`; whether `ops.projection_state` should record its position like the others, or `private.inbox` should carry its own high-water mark, is an implementatio… |
+| [0013 Q12](0013-postgres-storage.md) | A redirected key's kept record | (A113): where a key's newest record is a redirect without a revision ID, compaction keeps the older record that claims its highest revision whole, so the merged entity's last state stays in the mirror. |
 | [0014 Q1](0014-caches-and-search.md) | TTL ceilings and `s-maxage` | in §4 and §6 are starting values. |
 | [0014 Q2](0014-caches-and-search.md) | Analysis configuration | Whether to vendor CirrusSearch's per-language analyzer settings, which are extensive and depend on plugins, or start from OpenSearch's built-in language analyzers and grow. |
 | [0014 Q3](0014-caches-and-search.md) | `statement_keywords` scope | Which properties are indexed for `haswbstatement:` at Wikidata scale; indexing all of them is what makes that field large. |

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-03 (A112)
+- **Updated:** 2026-12-04 (A113)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0014](0014-caches-and-search.md)
 
@@ -142,6 +142,7 @@ PostgreSQL is already part of the deployment stack, and the only question the st
 - **Q9. The addressing projection's role.** §7 runs it under the notifier's role because it writes to `private`; whether `ops.projection_state` should record its position like the others, or `private.inbox` should carry its own high-water mark, is an implementation choice to settle with [0021](0021-notifications.md).
 - **Q10. A `NULL` tenant in a key.** *Settled by A11.*
 - **Q11. The accounts partition read through `log.record`.** *Settled by A98.*
+- **Q12. A redirected key's kept record** (A113): where a key's newest record is a redirect without a revision ID, compaction keeps the older record that claims its highest revision whole, so the merged entity's last state stays in the mirror. Whether that record should lose its parts as a tombstoned key's does (A112).
 
 ## References
 
@@ -1043,3 +1044,21 @@ Replaced text: none; 03 §4.2 gains the index.
 - **Summary:** For a tombstoned entity that is not retained, compaction keeps the record that claims the key's highest revision ID (A96) and erases its content, comment and attestation parts, so the header stays with its revision ID and nothing of the entity's data does. This settles what A96 left open. James chose it over two others: keeping that record whole, which leaves a deleted entity's last state in the log until someone erases it by hand, against 05 §2.1's "a faithful mirror really forgets deleted data" and 01 §5.4; and removing every record for the key, as the text said, which takes from the sync the revisions the key has claimed (0092 §2) unless something else remembers them. As built before this entry, compaction keeps the record whole (`scatter_log_postgres::log::compact_keys`); how compaction writes the erasure, and when, is for the build. Chapter text: 01 §5.4, §6.
 
 Replaced text: 01 §5.4, §6.
+
+### A113. How compaction erases a tombstoned key's kept record
+
+- **Date:** 2026-12-04
+- **Source:** Direct: Claude, while building A112, 2026-12-04; unconfirmed
+- **Change:** extends §3
+- **Summary:** Builds A112 with these calls:
+  - The erasure happens in the compaction pass that compacts the key, in its unit of work (`IngestStore::compact_range`): once the keys of a range have lost their other records, each key whose newest record is not the one claiming its highest revision ID is looked at, and where the newest is a tombstone the older record's content, comment and attestation parts are erased. A pass over the same range again finds them erased and does nothing.
+  - A key is tombstoned when its newest record is a change-set whose operation is `tombstone`. A record that does not read as an operation is not one.
+  - A tombstone that carries a revision ID, as a follower writes where upstream names the deleting revision, is itself the record that claims the key's highest: it is the only record kept and nothing is erased.
+  - No `erase` record is written and the row names none: compaction is the cause, as it is of the records it removes.
+  - A key whose newest record is a redirect without a revision ID keeps its older record whole, A112 speaking of tombstoned entities; whether it should lose its parts too is Q12.
+  - The tombstone record itself stays, as before: nothing yet removes a tombstone "once its retention policy has been applied", so §3 is not built in full.
+  - The memory store used in tests does the same.
+
+  Chapter text: 01 §6.
+
+Replaced text: 01 §6.

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::future::Future;
 
 use scatter_ingest::{Cursor, IngestError, IngestStore, Sequence};
+use scatter_log::body::{ATTESTATION, COMMENT, CONTENT};
 use scatter_log::header::Header;
 use scatter_log::record::Record;
 use scatter_log::store::{Appended, Draft, Slot};
@@ -1022,6 +1023,7 @@ impl IngestStore for PgIngest {
         from: u64,
         to: u64,
     ) -> Result<u64, IngestError> {
+        const PARTS: [usize; 3] = [CONTENT, COMMENT, ATTESTATION];
         let latest = cx
             .query_opt(
                 "SELECT 1 FROM log.partition WHERE partition = $1 AND history = 'latest'",
@@ -1055,6 +1057,30 @@ impl IngestStore for PgIngest {
             return Ok(0);
         }
         let removed = log::compact_keys(&*cx, partition, &keys).await?;
+        // 0013 §3 (A112, A113): a tombstoned key keeps the record that claims its
+        // highest revision ID, and nothing of what that record said.
+        let all = log::erased_mask(PARTS);
+        for (newest, claim, erased) in log::older_claims(&*cx, partition, &keys).await? {
+            if erased & all == all {
+                continue;
+            }
+            let Slot::Record(record) = log::read(&*cx, partition, newest).await? else {
+                continue;
+            };
+            // A record that does not read as an operation is no tombstone.
+            let tombstoned = record.header().payload_type
+                == triplespace_projections::common::PAYLOAD_CHANGESET
+                && matches!(
+                    triplespace_projections::common::operation(&record)
+                        .ok()
+                        .flatten()
+                        .as_deref(),
+                    Some(Operation::Tombstone { .. })
+                );
+            if tombstoned {
+                log::erase_parts(&*cx, partition, claim, &PARTS, None).await?;
+            }
+        }
         Ok(removed.len() as u64)
     }
 }
