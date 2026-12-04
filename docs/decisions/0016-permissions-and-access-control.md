@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-11-16 (A45)
+- **Updated:** 2026-12-03 (A46)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -75,6 +75,7 @@ The two agree on the shape: users, groups, memberships, named permissions, and r
 - **Q5. Abuse filters.** *Settled by [0030](0030-edit-filters.md).*
 - **Q6. Whether `owner` should be a single account rather than a group.** *Settled by A11.*
 - **Q7. Group membership privacy.** *Settled by A11: no. Every membership is public, as `list=users&usprop=groups` and the `rights/rights` event ([0011](0011-logs.md) §6.1) promise; an instance that wants a discreet suppression team keeps it small.*
+- **Q8. The log event for a change of `includes`** (A46): its type and action, and whether any other change to a group's record writes one.
 
 ## References
 
@@ -427,7 +428,7 @@ Replaced text: 09 §2.2, the lead.
 ### A42. Delegated administration: the calls made while drafting and building tier 4
 
 - **Date:** 2026-10-30
-- **Source:** Direct: Claude, while building the permission model's drafting and tier 4, 2026-10-22 and 23; unconfirmed
+- **Source:** Direct: Claude, while building the permission model's drafting and tier 4, 2026-10-22 and 23; confirmed by James, 2026-12-03, but for a change of `includes` being announced nowhere public, which A46 overturns
 - **Change:** extends §3
 - **Summary:** Logged from the working notes on their retirement (0099 §5, 24 §15); each call stands as decided until James confirms or overturns it, and the chapter text that states it is folded on confirmation where it is not already there. The calls:
   - `includes` is one level deep (no chains, no cycles).
@@ -469,3 +470,12 @@ Replaced text: 09 §2.2, the lead.
 - **Source:** 0052 §9
 - **Change:** extends §2
 - **Summary:** The permission catalogue's rows for reading, editing and configuration name what page repositories add: viewing a foreign page, forking one, and the repository settings. This records an extension made when 0052 was written, on 2026-10-01: its heading has said so since then and the chapter text has carried it, but this log had no entry. No text changes with this entry. Chapter text: 09 §2.2.
+
+### A46. A change to a group's `includes` writes a public log event
+
+- **Date:** 2026-12-03
+- **Source:** Direct: James, design discussion of 2026-12-03, reviewing A42 before the red-team pass (SCA-484)
+- **Change:** amends §3
+- **Summary:** Changing a group's `includes` writes a log event that everyone can read, naming the group and the groups added and removed. It overturns A42's call that group records have no log event of their own and that a change of `includes` is announced nowhere public. The reason: `includes` may name the suppression group, so an administrator can grant themselves what it reads, and 0056 A27 accepts that because the self-grant is logged; that holds only if the change that made it possible can be seen too. Not built at this entry, and the event's name is Q8. Chapter text: 09 §3.2.
+
+Replaced text: 09 §3.2.

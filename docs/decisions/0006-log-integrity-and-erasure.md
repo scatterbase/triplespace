@@ -330,7 +330,7 @@ Replaced text: 01 §4.1.
 ### A26. A nesting-depth limit for canonical CBOR
 
 - **Date:** 2026-11-06
-- **Source:** Direct: Claude, while building the CBOR depth limit, 2026-11-06; unconfirmed
+- **Source:** Direct: Claude, while building the CBOR depth limit, 2026-11-06; confirmed by James, 2026-12-03
 - **Change:** extends §2
 - **Summary:** Arrays and maps may nest at most 128 deep. The codec recurses once per level with nothing else to bound it, and fuzzing found that a release build on a 2 MiB thread stack, tokio's default for a worker, aborts the whole process at a few thousand levels, about 3 KB of nested empty-array heads or 200 KB of nested one-pair maps; records reach the decoder from imports and the ingest API, so that was a remote denial of service. An item that opens an array or map inside 128 containers is rejected at the level that crosses the limit, by the encoder and the decoder alike, so no stored record exceeds it and the bound is part of the format rather than a site setting. 128 is serde_json's recursion limit, so JSON that reaches the codec through its parser already meets it; Wikibase's deepest structure is about ten levels. Three calls were made while building and are for James to confirm: that a bound exists at all, its value, and that it is a fixed format constant instead of a waivable setting. Folded at 01 §3.1.
 

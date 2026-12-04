@@ -522,7 +522,7 @@ Replaced text: 19 §2.3, §2.4.
 ### A47. The ACL site UI: the calls made building it
 
 - **Date:** 2026-10-30
-- **Source:** Direct: Claude, while building the moderation site UI, 2026-10-24; unconfirmed
+- **Source:** Direct: Claude, while building the moderation site UI, 2026-10-24; confirmed by James, 2026-12-03
 - **Change:** extends §2
 - **Summary:** Logged from the working notes on their retirement (0099 §5, 24 §15); each call stands as decided until James confirms or overturns it, and the chapter text that states it is folded on confirmation where it is not already there. The calls:
   - One expiry for the whole Protect form, not MediaWiki's per-row expiries, since `action=protect` takes one `expiry`.

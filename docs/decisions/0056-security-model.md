@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-01
-- **Updated:** 2026-11-07 (A29)
+- **Updated:** 2026-12-03 (A30)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [0015](0015-record-format-and-partition-registry.md), [0019](0019-discussions.md), [0020](0020-change-feeds.md), [0022](0022-federation.md), [0024](0024-subsidiary-accounts.md), [0025](0025-oauth-server.md), [0030](0030-edit-filters.md), [0032](0032-sparql-update-stream.md), [0039](0039-files-and-media.md), [0040](0040-instance-prerogatives.md), [0045](0045-table-content-model.md), [0046](0046-primary-tenant.md), [0047](0047-special-pages.md), [0049](0049-boards.md), [0052](0052-page-repositories-and-title-inheritance.md), [0053](0053-mirrored-pages.md), [0054](0054-forking-a-mirrored-page.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -375,7 +375,7 @@ Replaced text: 09 §4.5.
 ### A27. Entities, the live attack and tiers 7–8: the calls made building them
 
 - **Date:** 2026-10-30
-- **Source:** Direct: Claude, while building entity ACLs, the live attack and tiers 7–8, 2026-10-24; unconfirmed
+- **Source:** Direct: Claude, while building entity ACLs, the live attack and tiers 7–8, 2026-10-24; confirmed by James, 2026-12-03, but for the search fallback's exception for a `graph` restriction and the purge queue without a consumer, which A30 overturns
 - **Change:** extends §4
 - **Summary:** Logged from the working notes on their retirement (0099 §5, 24 §15); each call stands as decided until James confirms or overturns it, and the chapter text that states it is folded on confirmation where it is not already there. The calls:
   - Deleting an entity is a moderation `read` restriction on `acl:entity:{id}` (0023 §4), so the entity is `missing` outside the deletion group and the deletion is in the public log; a mirrored entity is its provider's to moderate (`ts-not-supported`).
@@ -408,3 +408,11 @@ Replaced text: 09 §4.5.
 
 Replaced text: 09 §5.4.
 
+### A30. The search fallback applies a graph restriction, and the purge queue is consumed
+
+- **Date:** 2026-12-03
+- **Source:** Direct: James, design discussion of 2026-12-03, reviewing A27 before the red-team pass (SCA-484)
+- **Change:** extends §7, §8
+- **Summary:** Two of A27's calls are overturned. (1) The Postgres search fallback applies a `read` restriction on a graph as it applies every other: an entity a graph restriction hides from the caller is not a result of `wbsearchentities`, `/suggest` or `list=search`. A27 left it out because the fallback cannot tell which graph serves a row; James's answer is "Fix it", since a restricted entity surfacing in search is a read leak and no design choice. (2) The purge queue gets a consumer, so a restriction reaches the HTTP caches when it is made and does not wait out the proxy's `s-maxage`. A27 had the queue as the record "until a cache layer exists"; James's answer is "Create a consumer". Neither is built at this entry: how the fallback learns a row's graph, and what reads the queue for the web tier's cache and for a proxy, are for the build. Chapter text: 03 §9.6, §11.6.
+
+Replaced text: none; 03 §9.6 and §11.6 gain the two rules.

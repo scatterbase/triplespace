@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-03 (A111)
+- **Updated:** 2026-12-03 (A112)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0014](0014-caches-and-search.md)
 
@@ -912,7 +912,7 @@ Replaced text: 03 §6.
 ### A96. Compaction keeps the record that claims a key's highest revision, and runs by a range of offsets
 
 - **Date:** 2026-11-11
-- **Source:** Direct: Claude, while building the follower's compaction, 2026-11-11; unconfirmed (James asked for the whole-dump mirror to be compacted, which nothing did)
+- **Source:** Direct: Claude, while building the follower's compaction, 2026-11-11; confirmed by James, 2026-12-03, what it left open is settled by A112 (James asked for the whole-dump mirror to be compacted, which nothing did)
 - **Change:** amends §3
 - **Summary:** Nothing called compaction: the whole-dump Wikidata mirror, a `latest` partition, held 125,513,063 records for 122,231,562 entities, every followed edit adding a whole state and none removed, about 7.2 KB an edit with the record's body and index entries. Building it found that "every record for a key but the newest" would break the guard 0092 §2 relies on: a mirror's sync reads the highest revision ID any record under a key carries, so as never to claim a revision twice, and a deletion or redirect is written without one, so a key whose newest record is a tombstone or redirect would lose every revision it had claimed, and an entity undeleted at a revision already recorded would claim it again. On the mirror, 150 of 99,661 keys written in a run of 100,000 offsets were such keys. The calls made: (1) compaction keeps a key's newest record and, where it is an older record, the one carrying the key's highest revision ID (ties to the newer), and removes the rest (`scatter_log_postgres::log::compact_keys`). (2) It is asked of a range of offsets: the keys of the records at `from..to`, less any key a tenant retains (`view.entity.retention = 'retain'`, matched on the entity ID the key names), wherever their other records are (`IngestStore::compact_range`); a partition whose history policy is `full` is left alone. (3) It runs 10,000 offsets to a unit of work, each under the partition's append lock (`scatter_ingest::compact`), so that appends wait at most one window. (4) `triplespace compact --provider {slug} [--from] [--to] [--window]` runs it by hand over a registry provider's mirror. Left open: a tombstoned entity that is not retained still keeps the record that claims its highest revision, which the text's "loses every record for its key" does not allow for; until tombstones are removed, which nothing does yet, the two do not meet. The space removed rows held is reused once the table is vacuumed; the files do not shrink. Chapter text: 01 §6.
 
@@ -1034,3 +1034,12 @@ Replaced text: none; 03 §2.3 gains a paragraph.
 - **Summary:** `view.entity` gains `entity_cluster`, an index on `(cluster_id, tenant)` partial over the rows that have a cluster (migration 0057), so a cluster's members are found by its number. Two reads ask for them: the fallback's ranking, which sums a result's references over its cluster (0014 A32), and the REST label lookup's fallback to another member's label. No index served `cluster_id`, so each of those lookups read the whole table; on a tenant of 586,000 items, 850 MB, a search that ranked 2,000 candidates took about an hour. The index is partial because an entity in no cluster is never looked up by cluster, which keeps it empty where nothing is clustered. Chapter text: 03 §4.2.
 
 Replaced text: none; 03 §4.2 gains the index.
+
+### A112. Compaction erases the parts of the record it keeps for a tombstoned entity
+
+- **Date:** 2026-12-03
+- **Source:** Direct: James, design discussion of 2026-12-03
+- **Change:** amends §3
+- **Summary:** For a tombstoned entity that is not retained, compaction keeps the record that claims the key's highest revision ID (A96) and erases its content, comment and attestation parts, so the header stays with its revision ID and nothing of the entity's data does. This settles what A96 left open. James chose it over two others: keeping that record whole, which leaves a deleted entity's last state in the log until someone erases it by hand, against 05 §2.1's "a faithful mirror really forgets deleted data" and 01 §5.4; and removing every record for the key, as the text said, which takes from the sync the revisions the key has claimed (0092 §2) unless something else remembers them. As built before this entry, compaction keeps the record whole (`scatter_log_postgres::log::compact_keys`); how compaction writes the erasure, and when, is for the build. Chapter text: 01 §5.4, §6.
+
+Replaced text: 01 §5.4, §6.
