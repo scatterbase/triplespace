@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-04 (A23)
+- **Updated:** 2026-12-04 (A24)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [0001](0001-revision-metadata-rdf.md), [0002](0002-source-graphs-and-mass-ingest.md), [MediaWiki API contract](../api/mediawiki-compat.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -274,3 +274,12 @@ Replaced text: 06 §1.2.
 - **Summary:** A large group shows its first 10 values, then keeps the rest folded under "Show N more values" as it was built, and "Open full view" follows. §3 had the link in place of the rest; the fold is kept because the group editor and links to a statement's anchor read the values from the page, and removing it is a separate decision. The full view is `?property={P}` on the entity's own address: every statement of the group as a row, the deprecated last, with a column for the value and for every qualifier any statement has, a Rank column where ranks differ, and the page's own endnotes. `limit` (50, at most 500) and `offset` page it; `sort` (`value` or a qualifier's property) with `dir=desc` sorts it, entities by label and an empty cell last; `filter` keeps rows whose value or qualifiers contain the text. It is rendered by the site from the entity it already fetches, works without JavaScript, and is read-only. Not built: sorting or filtering by reference, charts (0034 Q4), and a full view served by a query of its own for a group too large to fetch whole. Chapter text: 19 §4.3.
 
 Replaced text: 19 §4.3.
+
+### A24. The group editor keeps a Table's shape as a grid, predicts the row "Add value" adds, takes pasted rows, and asks a deprecated value for its reason in place
+
+- **Date:** 2026-12-04
+- **Source:** Direct: Claude, while building the group editor's shapes, paste rows and deprecation reasons (SCA-407), 2026-12-04; unconfirmed
+- **Change:** extends §4; amends §8
+- **Summary:** The group editor edits a Table as a grid whose columns are the ones the page draws, read from `data-columns` on the group's region so that the column rule stays in one place; the rest of a value (other qualifiers, sources, reason) opens under its row behind "More", and every other shape is still edited as a list. "Add value" predicts the row in every shape: a cell per column, the first carried over from the row above, a `series-ordinal` column counting on instead, and the shared reference behind a checked "Same source as the other values"; the shared reference is defined as the one every value not deprecated cites, with two or more such values, and an untouched predicted row is not saved. "Paste rows" builds each cell's value in the site, because the API has no `wbparsevalue` (§8 had named it): 19 §4.7 lists the cell format per data type, an entity cell being an ID or a label exactly one entity has, and a paste with any unreadable cell adds nothing and names each by row and column. In the group editor, "Add a qualifier column" and a rank change save with the group's one `wbeditentity`, not `wbsetqualifier` or `wbsetclaim`, which remain the writes of the per-value actions. A deprecated value is asked for its reason in place when its rank is set, not in a dialog before; the reason is optional, is written with the first property bound to `deprecation-reason` that the wiki holds, is never a grid column, and is not asked for where no property is bound. The role map reaches the editor in the page's edit data. Not built here and still as §8 and 0084 §3 have them: correcting or replacing a mirrored value, because no API yet says which statements a mirror owns, and the per-value menu actions.
+
+Replaced text: 19 §4.7.

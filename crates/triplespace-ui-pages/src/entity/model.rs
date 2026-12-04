@@ -499,6 +499,9 @@ pub struct GroupModel {
     pub pid: String,
     /// The shape's name.
     pub shape: String,
+    /// A Table's columns, as property IDs separated by spaces: what the group editor's
+    /// grid takes its columns from (0003 §8 (A24)). Empty for every other shape.
+    pub columns: String,
     /// The property, linked.
     pub property: Link,
     /// "N values", for more than one.
@@ -1712,6 +1715,13 @@ impl Render<'_> {
         GroupModel {
             pid: property.to_string(),
             shape: c.g.shape.name().to_string(),
+            columns: c
+                .g
+                .columns
+                .iter()
+                .map(EntityId::as_str)
+                .collect::<Vec<_>>()
+                .join(" "),
             property: self.property_link_model(property),
             count: (st.len() > 1).then(|| self.m.with("ts-values-count", &[&st.len().to_string()])),
             edit: self.editable.then(|| Edit {

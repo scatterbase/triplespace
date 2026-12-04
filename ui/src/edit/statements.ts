@@ -4,7 +4,7 @@
  * changed or not, so the group keeps its order; removed ones are sent with `remove`.
  */
 
-import { emptyForm, formOf, isInvalid, snakOf } from './values';
+import { emptyForm, formOf, isInvalid, kindOf, snakOf } from './values';
 import type { Form, Snak } from './values';
 
 /** A reference's Wikibase JSON. */
@@ -31,6 +31,15 @@ export interface SnakRow {
 	datatype: string;
 	form: Form;
 	original?: Snak;
+	/**
+	 * A cell the editor offered and nobody has to fill: a column's cell, a deprecated
+	 * value's reason. Left empty, it is not saved.
+	 */
+	optional?: boolean;
+	/** What the editor put in the cell itself: a value carried over, the next ordinal. */
+	prefilled?: Form;
+	/** Whether the cell is a deprecated value's reason. */
+	reason?: boolean;
 }
 
 /** One reference in the editor. */
@@ -49,6 +58,19 @@ export interface StatementRow {
 	references: ReferenceRow[];
 	removed: boolean;
 	original?: Statement;
+	/**
+	 * On a new row, the reference every other value cites, attached when the row is
+	 * saved unless "Same as the other values" is unchecked (ADR 0003 §8).
+	 */
+	shared?: Reference;
+	/** Whether the row's qualifiers and sources are shown, in the grid layout. */
+	open?: boolean;
+}
+
+/** A column of the group: a qualifier's property and its data type. */
+export interface Column {
+	property: string;
+	datatype: string;
 }
 
 /** What the editor needs to know of the site. */
@@ -145,6 +167,26 @@ export interface RowProblem {
 	problem: string;
 }
 
+/**
+ * Whether a form holds nothing: a value asked for and no field filled in.
+ *
+ * @param form The form
+ * @return Whether it is empty
+ */
+export function isEmptyForm( form: Form ): boolean {
+	return JSON.stringify( form ) === JSON.stringify( emptyForm() );
+}
+
+/**
+ * Whether a cell is one the editor offered and nobody filled in, which is not saved.
+ *
+ * @param r The cell
+ * @return Whether to leave it out
+ */
+export function isUnfilled( r: SnakRow ): boolean {
+	return r.optional === true && r.original === undefined && isEmptyForm( r.form );
+}
+
 function snakOfRow( r: SnakRow, cx: Context ): Snak | string {
 	const s = snakOf( r.form, r.property, r.datatype, cx.conceptBase, r.original );
 	return isInvalid( s ) ? s.problem : s;
@@ -180,7 +222,8 @@ export function statementOf( row: StatementRow, cx: Context ): Statement | RowPr
 		return { key: row.key, problem: main };
 	}
 	const qualifiers: Snak[] = [];
-	for ( const qr of row.qualifiers ) {
+	const kept = row.qualifiers.filter( ( qr ) => !isUnfilled( qr ) );
+	for ( const qr of kept ) {
 		const built = snakOfRow( qr, cx );
 		if ( typeof built === 'string' ) {
 			return { key: row.key, problem: built };
@@ -210,10 +253,13 @@ export function statementOf( row: StatementRow, cx: Context ): Statement | RowPr
 			references.push( { snaks: g, 'snaks-order': snakOrder } );
 		}
 	}
+	if ( row.shared && !row.original ) {
+		references.push( row.shared );
+	}
 	const o = row.original;
 	const unchanged = o !== undefined && main === o.mainsnak && row.rank === o.rank &&
 		qualifiers.length === grouped( o.qualifiers, o[ 'qualifiers-order' ] ).length &&
-		unchangedSnaks( row.qualifiers, qualifiers ) &&
+		unchangedSnaks( kept, qualifiers ) &&
 		references.length === ( o.references ?? [] ).length &&
 		references.every( ( r, i ) => r === ( o.references ?? [] )[ i ] );
 	if ( unchanged && o ) {
@@ -256,9 +302,15 @@ export function claimsEdit(
 			}
 			continue;
 		}
-		const pristine = !row.original && row.main.form.snaktype === 'value' &&
-			JSON.stringify( row.main.form ) === JSON.stringify( emptyForm() ) &&
-			row.qualifiers.length === 0 && row.references.length === 0;
+		// A new row is dropped while its value is empty and nothing was typed beside it;
+		// cells the editor filled in itself (a value carried over, the next ordinal) do
+		// not count.
+		const same = ( a: Form, b: Form | undefined ): boolean => b !== undefined &&
+			JSON.stringify( a ) === JSON.stringify( b );
+		const untouched = ( q: SnakRow ): boolean => q.optional === true &&
+			( isEmptyForm( q.form ) || same( q.form, q.prefilled ) );
+		const pristine = !row.original && isEmptyForm( row.main.form ) &&
+			row.qualifiers.every( untouched ) && row.references.length === 0;
 		if ( pristine ) {
 			continue;
 		}
@@ -272,4 +324,193 @@ export function claimsEdit(
 		claims.push( s );
 	}
 	return { claims, changed };
+}
+
+// ---------------------------------------------------------------------------------------
+// The group's shape in the editor (ADR 0003 §8): its columns, the row "Add value"
+// predicts, and rows pasted from a spreadsheet.
+// ---------------------------------------------------------------------------------------
+
+/** The roles the editor reads from the role map (`siteinfo`'s `roles`; 06 §1.4). */
+export type RoleMap = Record<string, string[]>;
+
+/**
+ * The reference every current value of a group cites, if two or more values do and all
+ * agree: what "Same as the other values" attaches to a new value.
+ *
+ * @param statements The group's statements
+ * @return The reference, or null
+ */
+export function sharedReference( statements: Statement[] ): Reference | null {
+	const current = statements.filter( ( s ) => s.rank !== 'deprecated' );
+	if ( current.length < 2 ) {
+		return null;
+	}
+	for ( const candidate of current[ 0 ].references ?? [] ) {
+		const cites = ( s: Statement ): boolean => ( s.references ?? [] )
+			.some( ( r ) => r.hash === candidate.hash );
+		if ( candidate.hash && current.every( cites ) ) {
+			return candidate;
+		}
+	}
+	return null;
+}
+
+/**
+ * Gives a row an empty, optional cell for every column it has no qualifier for.
+ *
+ * @param row The row
+ * @param columns The group's columns
+ */
+export function fillColumns( row: StatementRow, columns: Column[] ): void {
+	for ( const c of columns ) {
+		if ( !row.qualifiers.some( ( q ) => q.property === c.property ) ) {
+			row.qualifiers.push( { ...newSnak( c.property, c.datatype ), optional: true } );
+		}
+	}
+}
+
+/**
+ * The row "Add value" adds (ADR 0003 §8): a cell for each column, the first column
+ * carrying over what the row above has, a `series-ordinal` column holding the next
+ * number instead, and the reference the other values share.
+ *
+ * @param property The group's property
+ * @param datatype Its data type
+ * @param rows The rows the editor holds, in order
+ * @param columns The group's columns
+ * @param roles The role map
+ * @param shared The reference every other value cites, if any
+ * @return The row
+ */
+export function predictedRow(
+	property: string,
+	datatype: string,
+	rows: StatementRow[],
+	columns: Column[],
+	roles: RoleMap,
+	shared: Reference | null,
+): StatementRow {
+	const row = newRow( property, datatype );
+	const above = [ ...rows ].reverse().find( ( r ) => !r.removed );
+	const ordinals = roles[ 'series-ordinal' ] ?? [];
+	columns.forEach( ( c, i ) => {
+		const cell: SnakRow = { ...newSnak( c.property, c.datatype ), optional: true };
+		const from = above?.qualifiers.find( ( q ) => q.property === c.property );
+		if ( from && ordinals.includes( c.property ) ) {
+			const last = Math.max( ...rows.filter( ( r ) => !r.removed )
+				.flatMap( ( r ) => r.qualifiers )
+				.filter( ( q ) => q.property === c.property )
+				.map( ( q ) => Number( q.form.text ) )
+				.filter( ( n ) => Number.isInteger( n ) ) );
+			if ( Number.isFinite( last ) ) {
+				cell.form.text = String( last + 1 );
+			}
+		} else if ( from && i === 0 ) {
+			cell.form = { ...from.form };
+		}
+		cell.prefilled = { ...cell.form };
+		row.qualifiers.push( cell );
+	} );
+	if ( shared ) {
+		row.shared = shared;
+	}
+	return row;
+}
+
+/**
+ * Rows pasted from a spreadsheet: lines of cells separated by tabs. Blank lines are
+ * dropped; a cell keeps its inner spaces.
+ *
+ * @param text The pasted text
+ * @return The rows of cells
+ */
+export function pastedRows( text: string ): string[][] {
+	return text.split( /\r\n|\n|\r/ )
+		.filter( ( line ) => line.trim() !== '' )
+		.map( ( line ) => line.split( '\t' ).map( ( cell ) => cell.trim() ) );
+}
+
+/**
+ * The form a pasted cell fills in, by the column's data type. An entity is its ID here;
+ * a label is looked up by the caller, which has the API.
+ *
+ * - a quantity is its amount, then optionally a unit's ID: `12.5` or `12.5 Q11573`;
+ * - a monolingual text is `text@lang`, or the text alone in `lang`;
+ * - a coordinate is `latitude, longitude` in decimal degrees;
+ * - a time is `1952-03-11`, `1952-03` or `1952`;
+ * - `somevalue` and `novalue` are "unknown value" and "no value".
+ *
+ * @param text The cell
+ * @param datatype The column's data type
+ * @param lang The language of a monolingual text that names none
+ * @return The form, or null for a data type the editor cannot write
+ */
+export function formOfText( text: string, datatype: string, lang: string ): Form | null {
+	const f = emptyForm();
+	if ( text === 'somevalue' || text === 'novalue' ) {
+		f.snaktype = text;
+		return f;
+	}
+	switch ( kindOf( datatype ) ) {
+		case 'text':
+		case 'keyed':
+		case 'time':
+			f.text = text;
+			return f;
+		case 'entity':
+			f.id = text;
+			return f;
+		case 'monolingual': {
+			const at = text.lastIndexOf( '@' );
+			const tagged = at > 0 && /^[a-z]{2,3}(-[a-z0-9]+)*$/i.test( text.slice( at + 1 ) );
+			f.text = tagged ? text.slice( 0, at ) : text;
+			f.lang = tagged ? text.slice( at + 1 ) : lang;
+			return f;
+		}
+		case 'quantity': {
+			const [ amount, unit ] = text.split( /\s+/, 2 );
+			f.amount = amount.replace( /,(?=\d{3}\b)/g, '' );
+			f.unit = unit ?? '';
+			return f;
+		}
+		case 'coordinate': {
+			const [ lat, lon ] = text.split( /\s*[,;]\s*|\s+/ );
+			f.lat = lat ?? '';
+			f.lon = lon ?? '';
+			return f;
+		}
+		default:
+			return null;
+	}
+}
+
+/**
+ * Keeps a row's reason in step with its rank (ADR 0003 §4): a deprecated value has a
+ * cell for its reason, the `deprecation-reason` qualifier, which is optional; a value
+ * that is no longer deprecated loses a reason the editor added and nobody saved.
+ *
+ * @param row The row
+ * @param reason The property that plays `deprecation-reason` here, if one does
+ * @param reasons Every property that plays it
+ */
+export function syncReason( row: StatementRow, reason: Column | null, reasons: string[] ): void {
+	if ( row.rank === 'deprecated' ) {
+		if ( reason && !row.qualifiers.some( ( q ) => reasons.includes( q.property ) ) ) {
+			row.qualifiers.push( {
+				property: reason.property,
+				datatype: reason.datatype,
+				form: emptyForm(),
+				optional: true,
+				reason: true,
+			} );
+		}
+		return;
+	}
+	for ( let i = row.qualifiers.length - 1; i >= 0; i-- ) {
+		const q = row.qualifiers[ i ];
+		if ( q.reason && !q.original ) {
+			row.qualifiers.splice( i, 1 );
+		}
+	}
 }

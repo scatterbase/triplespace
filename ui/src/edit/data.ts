@@ -20,6 +20,11 @@ export interface EditData {
 	build: string;
 	/** The base of the site's concept IRIs, for units. */
 	conceptBase: string;
+	/**
+	 * The role map (`siteinfo`'s `roles`; docs/architecture/06 §1.4): the properties that
+	 * play each role, of which the editor reads `deprecation-reason` and `series-ordinal`.
+	 */
+	roles?: Record<string, string[]>;
 	/** The `ts-edit-*` messages, unexpanded. */
 	messages: Record<string, string>;
 }

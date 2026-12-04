@@ -12,6 +12,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0003 A21](0003-statement-ui.md#a21-a-tenants-role-record-written-from-the-command-line) | 2026-11-30 | A tenant's role record, written from the command line |
 | [0003 A22](0003-statement-ui.md#a22-the-role-map-is-reported-in-siteinfo) | 2026-12-04 | The role map is reported in `siteinfo` |
 | [0003 A23](0003-statement-ui.md#a23-the-full-view-is-property-on-the-entitys-address-and-the-rest-of-a-large-group-stays-folded-on-the-page) | 2026-12-04 | The full view is `?property=` on the entity's address, and the rest of a large group stays folded on the page |
+| [0003 A24](0003-statement-ui.md#a24-the-group-editor-keeps-a-tables-shape-as-a-grid-predicts-the-row-add-value-adds-takes-pasted-rows-and-asks-a-deprecated-value-for-its-reason-in-place) | 2026-12-04 | The group editor keeps a Table's shape as a grid, predicts the row "Add value" adds, takes pasted rows, and asks a deprecated value for its reason in place |
 | [0004 A24](0004-identity-clusters-and-equivalence.md#a24-tier-1-clusters-and-which-links-a-conflict-holds) | 2026-11-23 | Tier-1 clusters, and which links a conflict holds |
 | [0004 A25](0004-identity-clusters-and-equivalence.md#a25-a-clusters-members-read-as-its-fused-body) | 2026-11-23 | A cluster's members read as its fused body |
 | [0004 A26](0004-identity-clusters-and-equivalence.md#a26-the-first-rewriting-of-responses) | 2026-11-23 | The first rewriting of responses |

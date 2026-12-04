@@ -49,6 +49,9 @@ yesterday="$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ)"
 sed "s/2026-09-20T14:02:11Z/$yesterday/g" "$fixtures/site-entities.xml" > "$work/site-entities.xml"
 "$bin/triplespace" adopt --tenant librarybase --dump "$work/site-entities.xml" \
 	--source https://librarybase.org/ --version test --frozen --counters item=6,property=12 >/dev/null
+# The wiki's own "note" (P12) is what a deprecated value's reason is written with (ADR 0003
+# §4, §7), which group-shapes.spec.js edits.
+"$bin/triplespace" role set --tenant librarybase --role deprecation-reason --property P12 >/dev/null
 "$bin/triplespace" sync --provider internetdomains --dump "$fixtures/internetdomains.json" \
 	--version 20261001 >/dev/null
 # A load writes no activity rows for its records (ADR 0013 §5.5); the follower's records are

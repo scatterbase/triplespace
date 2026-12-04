@@ -146,7 +146,7 @@
 
 {#- A statement group in its shape. -#}
 {%- macro group(g) -%}
-<section class="ts-group ts-group--{{ g.shape }}" id="{{ g.pid }}" data-region="statements/{{ g.pid }}" data-shape="{{ g.shape }}"><div class="ts-group__property">{{ link(g.property) }}
+<section class="ts-group ts-group--{{ g.shape }}" id="{{ g.pid }}" data-region="statements/{{ g.pid }}" data-shape="{{ g.shape }}"{% if g.columns %} data-columns="{{ g.columns }}"{% endif %}><div class="ts-group__property">{{ link(g.property) }}
 {%- if g.count %}<span class="ts-group__count">{{ g.count }}</span>{% endif -%}
 {%- if g.edit %}<button type="button" class="cdx-button cdx-button--action-progressive cdx-button--weight-quiet ts-edit" data-ts-edit="group" data-property="{{ g.pid }}" aria-label="{{ g.edit.label }}" hidden>{{ g.edit.text }}</button>{% endif -%}
 </div><div class="ts-group__body">
