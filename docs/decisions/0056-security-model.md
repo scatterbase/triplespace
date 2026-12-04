@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-01
-- **Updated:** 2026-12-03 (A30)
+- **Updated:** 2026-12-04 (A31)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [0015](0015-record-format-and-partition-registry.md), [0019](0019-discussions.md), [0020](0020-change-feeds.md), [0022](0022-federation.md), [0024](0024-subsidiary-accounts.md), [0025](0025-oauth-server.md), [0030](0030-edit-filters.md), [0032](0032-sparql-update-stream.md), [0039](0039-files-and-media.md), [0040](0040-instance-prerogatives.md), [0045](0045-table-content-model.md), [0046](0046-primary-tenant.md), [0047](0047-special-pages.md), [0049](0049-boards.md), [0052](0052-page-repositories-and-title-inheritance.md), [0053](0053-mirrored-pages.md), [0054](0054-forking-a-mirrored-page.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -416,3 +416,12 @@ Replaced text: 09 §5.4.
 - **Summary:** Two of A27's calls are overturned. (1) The Postgres search fallback applies a `read` restriction on a graph as it applies every other: an entity a graph restriction hides from the caller is not a result of `wbsearchentities`, `/suggest` or `list=search`. A27 left it out because the fallback cannot tell which graph serves a row; James's answer is "Fix it", since a restricted entity surfacing in search is a read leak and no design choice. (2) The purge queue gets a consumer, so a restriction reaches the HTTP caches when it is made and does not wait out the proxy's `s-maxage`. A27 had the queue as the record "until a cache layer exists"; James's answer is "Create a consumer". Neither is built at this entry: how the fallback learns a row's graph, and what reads the queue for the web tier's cache and for a proxy, are for the build. Chapter text: 03 §9.6, §11.6.
 
 Replaced text: none; 03 §9.6 and §11.6 gain the two rules.
+
+### A31. The search fallback reads an entity's serving graph from `view.entity_source`
+
+- **Date:** 2026-12-04
+- **Source:** Direct: Claude, while building A30's graph restriction in the search fallback, 2026-12-04; confirmed by James, 2026-12-04
+- **Change:** extends §8
+- **Summary:** A30's first rule is built: `wbsearchentities`, `/suggest` and the entities of `list=search` leave out an entity whose serving graph is restricted for the caller, both the member that matched and the member a result is named by, and `prefer` does not name a result by one. The calls made: (1) the serving graph is read from `view.entity_source`, `local` where the tenant holds the entity and else the first mirror graph by name, as the REST label lookup already reads it; A27's "cannot tell which graph serves a row" no longer held once that table could be read by entity. (2) For an entity two mirrors hold, the first by name stands for the serving graph, where the resolver takes the first in provider order; the two can differ only when one of the mirrors is restricted and the other is not. (3) An entity no graph holds is under no graph's restriction. (4) The filter reads nothing when no graph is hidden from the caller. No route writes a graph's `read` restriction yet (`/acl/graph/{name}` answers `ts-not-supported`), so the test puts the row into `view.acl` directly. Chapter text: 03 §11.6.
+
+Replaced text: none; 03 §11.6 gains where the graph is read.

@@ -2693,7 +2693,7 @@ async fn entities_under_acls() {
         eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
         return;
     }
-    let (_database, app, mut alice) = instance("entities").await;
+    let (database, app, mut alice) = instance("entities").await;
     let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
     let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
     let mut anon = Client {
@@ -2947,6 +2947,56 @@ async fn entities_under_acls() {
         ))
         .await;
     assert_eq!(r["error"]["code"], "ts-restricted-title", "{r}");
+
+    // A restricted graph hides the entities it serves from search as from every read
+    // (0056 §8, A30; 03 §11.6). No route writes a graph's `read` restriction yet, so the
+    // row goes into view.acl directly.
+    let find = "action=wbsearchentities&search=Goner&language=en";
+    let s = anon.api(find).await;
+    assert_eq!(s["search"][0]["id"], gone.as_str(), "{s}");
+    let (db, conn) = database
+        .parse::<Config>()
+        .unwrap()
+        .connect(NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    let frontier: i64 = db
+        .query_one(
+            "SELECT coalesce(max(\"offset\"), 0) + 1 FROM view.acl WHERE tenant = $1",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    db.execute(
+        "INSERT INTO view.acl (tenant, target, restrictions, read_kind, extra, \"offset\")
+         VALUES ($1, 'acl:graph:local', $2, 'confidential', NULL, $3)",
+        &[&TENANT, &json!({"read": {"group": "board"}}), &frontier],
+    )
+    .await
+    .unwrap();
+    for who in [&mut anon, &mut bob] {
+        let e = who.api(&get(&gone)).await;
+        assert!(e["entities"][&gone].get("missing").is_some(), "{e}");
+        let s = who.api(find).await;
+        assert_eq!(s["search"], json!([]), "{s}");
+        let s = who
+            .api("action=query&list=search&srsearch=Goner&srnamespace=120")
+            .await;
+        assert!(!s.to_string().contains(&gone), "{s}");
+        let s = who.rest("GET", "/suggest?q=Goner&language=en", None).await;
+        assert!(!s.body.to_string().contains(&gone), "{}", s.body);
+    }
+    // The group finds it.
+    let s = carol.api(find).await;
+    assert_eq!(s["search"][0]["id"], gone.as_str(), "{s}");
+    let s = carol
+        .rest("GET", "/suggest?q=Goner&language=en", None)
+        .await;
+    assert!(s.body.to_string().contains(&gone), "{}", s.body);
 }
 
 /// A confidential restriction may take the talk page and its threads (09 §4.4; 0056

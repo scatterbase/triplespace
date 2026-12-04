@@ -202,6 +202,12 @@ impl Hidden {
         self.entities.iter().cloned().collect()
     }
 
+    /// The restricted graphs, for an `= ANY($n)` parameter over an entity's serving graph.
+    #[must_use]
+    pub fn graph_list(&self) -> Vec<String> {
+        self.graphs.iter().cloned().collect()
+    }
+
     /// The hidden entity namespaces, for an `= ANY($n)` parameter over `view.entity.type`:
     /// the types whose namespace is hidden.
     #[must_use]
