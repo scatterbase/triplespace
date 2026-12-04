@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-03 (A34)
+- **Updated:** 2026-12-04 (A35)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0003](0003-statement-ui.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0011](0011-logs.md), [0013](0013-postgres-storage.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -378,3 +378,12 @@ Replaced text: 03 §11.6 (the sentence of A32 that nothing bounds a search).
 - **Summary:** Three things left by the search build are settled. (1) The header box's "Go to" option shows the text that was typed with the ID it resolves to beside it, where as built it shows the ID alone: for a text that names an entity by something other than its ID, a bare domain key for one, the typed text is how the person knows the target. Not built at this entry. (2) Q4: the pages index does not hold entity pages' rendered text, and on Postgres `view.page_text` has no rows for them; entities are found by their terms, and indexing their rendering would double the indexing for little. (3) Q7: in suggest, domains rank as items do, by the entities that refer to them, until use shows it wrong. (2) and (3) are as built and change no text. Chapter text: 19 §2.1.
 
 Replaced text: none; 19 §2.1 gains what "Go to" shows.
+
+### A35. When the typed text and the ID differ, and how "Go to" shows both
+
+- **Date:** 2026-12-04
+- **Source:** Direct: Claude, while building what "Go to" shows (A34, SCA-465), 2026-12-04; confirmed by James, 2026-12-04
+- **Change:** extends §8
+- **Summary:** A34 has the header box's "Go to" option show the typed text with the ID beside it where the two differ. As built: the option reads "Go to" and the text as it was typed, trimmed, and the ID follows in parentheses, as an entity suggestion's ID follows its label. A text that is the entity's ID or its title, however cased (`q42`, `item:q42`), does not differ: the option shows the ID alone, as before, since the typed text says nothing the ID does not. A "Go to" for a page shows the page's title, as before, and so does the "Go to" link on `Special:Search`, which A34 did not name. Chapter text: 19 §2.1.
+
+Replaced text: 19 §2.1.
