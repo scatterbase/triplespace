@@ -27,7 +27,7 @@
 //! waits, and holds nothing else back. A follower's row is put back after each pass
 //! ([`Outcome::Again`]), to be claimed again when its interval has passed.
 //!
-//! implements 0104 §4 (A9)
+//! implements 0104 §4 (A14)
 //! implements 0104 §8 (A1)
 
 use std::path::{Path, PathBuf};
