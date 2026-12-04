@@ -70,6 +70,8 @@ pub const OPS_TABLES: &[(&str, Backup)] = &[
     ("projection_work", Backup::Left),
     // Purges for caches a restored instance does not have.
     ("purge", Backup::Left),
+    // A position in that queue, for a cache the restored instance may not be behind.
+    ("purge_hook", Backup::Left),
 ];
 
 /// Why the live schema disagrees with [`OPS_TABLES`].

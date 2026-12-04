@@ -196,7 +196,7 @@ pub async fn entity_hits(
     if hidden.every_entity() || search.trim().is_empty() {
         return Ok((Vec::new(), false));
     }
-    // implements 0056 §8 (A30)
+    // implements 0056 §8 (A31)
     let (e_graph, x_graph) = (graph_filter("e.id", "$11"), graph_filter("x.id", "$11"));
     let rows = db
         .query(
