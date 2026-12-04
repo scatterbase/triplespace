@@ -13,7 +13,9 @@ week, not a day.
 
 Three viewers: anonymous; Bob, a user reading in German with dark mode; Alice, the owner.
 Each gets one recording (`exchanges/<set>.json`) and its cases are written to
-`cases.recorded.json`, which the harness reads beside `cases.json`.
+`cases.recorded.json`, which the harness reads beside `cases.json`. The anonymous
+`librarybase` set, whose cases `cases.json` holds by hand, is recorded from the same
+instance into `exchanges/librarybase.json`.
 """
 
 import argparse
@@ -654,6 +656,13 @@ def record(clients, facts, out_dir):
         must("private", alice.rest("PUT", "/acl/tenant/librarybase",
                                    {"restrictions": {"read": {"group": "user"}}, "token": alice.token()}))
 
+    # The hand-written `librarybase` set of `cases.json` is recorded here too, anonymously
+    # and before the seed's request is approved, so its recording is not left behind; its
+    # cases stay in `cases.json`, which names its paths.
+    hand = json.loads((out_dir / "cases.json").read_text())["cases"]
+    public.append(("anon", "librarybase",
+                   [(c["group"], c["path"]) for c in hand if c["set"] == "librarybase"]))
+
     for i, (viewer, set_name, ps) in enumerate(public + done + private):
         if i == len(public):
             approve()
@@ -675,6 +684,9 @@ def record(clients, facts, out_dir):
             m = re.match(r"(\d{3}) [A-Za-z ]+ (/\S+)$", line)
             if m:
                 statuses[m.group(2)] = int(m.group(1))
+        if set_name == "librarybase":
+            print(f"{set_name}: {len(ps)} pages recorded", file=sys.stderr)
+            continue
         for group, p in ps:
             name = re.sub(r"[^a-z0-9]+", "-", p.lower().replace("/wiki/", "").replace("/w/index.php?title=", "")).strip("-")
             case = {"name": f"{set_name}-{name}"[:80], "set": set_name, "path": p, "group": group}

@@ -7,7 +7,7 @@
       "cache-control": "public, max-age=60, s-maxage=60, stale-while-revalidate=300",
       "content-length": "79729",
       "content-type": "application/json; charset=utf-8",
-      "date": "Fri, 04 Dec 2026 06:21:21 GMT",
+      "date": "Fri, 04 Dec 2026 06:40:52 GMT",
       "etag": "\"4d02c3a1e69b4d0c7b8f6afb7e257d59\"",
       "vary": "Accept, Accept-Language"
     },
@@ -2561,7 +2561,7 @@
       "cache-tag": "entity:Q6",
       "content-length": "52",
       "content-type": "application/json; charset=utf-8",
-      "date": "Fri, 04 Dec 2026 06:21:21 GMT",
+      "date": "Fri, 04 Dec 2026 06:40:51 GMT",
       "etag": "\"ee54dc6b1d179c30f9663e1a0e8ce3af\"",
       "vary": "Accept, Accept-Language"
     },
