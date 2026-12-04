@@ -964,6 +964,34 @@ pub async fn compact_keys<C: PgClient>(
     Ok(out)
 }
 
+/// The keys among `keys` whose newest record is not the one carrying their highest
+/// revision ID (0013 §3, A96): for each, the offsets of the newest record and of that
+/// older one, and the older one's mask of erased parts. Must run inside a transaction.
+pub async fn older_claims<C: PgClient>(
+    client: &C,
+    partition: u64,
+    keys: &[String],
+) -> Result<Vec<(u64, u64, i16)>, StoreError> {
+    let rows = client
+        .query(
+            "SELECT k.keep, k.claim, c.erased
+               FROM (SELECT key, max(\"offset\") AS keep,
+                            (array_agg(\"offset\" ORDER BY revid DESC, \"offset\" DESC)
+                               FILTER (WHERE revid IS NOT NULL))[1] AS claim
+                       FROM log.record
+                      WHERE partition = $1 AND key = ANY($2) GROUP BY key) k
+               JOIN log.record c ON c.partition = $1 AND c.\"offset\" = k.claim
+              WHERE k.claim < k.keep
+              ORDER BY k.claim",
+            &[&partition_to_db(partition), &keys],
+        )
+        .await
+        .map_err(|e| storage_error(&e))?;
+    rows.iter()
+        .map(|r| Ok((from_db(r.get(0))?, from_db(r.get(1))?, r.get(2))))
+        .collect()
+}
+
 impl LogStore for PgLog<Client> {
     async fn create_partition(
         &mut self,

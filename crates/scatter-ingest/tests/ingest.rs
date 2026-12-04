@@ -3080,6 +3080,72 @@ fn a_follower_compacts_its_mirror_as_the_day_closes() {
     });
 }
 
+// 0013 §3 (A112): a tombstoned key keeps the record that claims its highest revision ID,
+// for the sync to read, and that record keeps nothing of the entity: its content, comment
+// and attestation parts are erased. A key whose newest record is a state keeps it whole.
+#[test]
+fn compaction_erases_the_parts_of_a_tombstoned_keys_kept_record() {
+    pollster::block_on(async {
+        const DAY: u64 = 86_400_000_000;
+        let (store, pipeline) = setup();
+        let mut source = Scripted {
+            store: &store,
+            batches: std::collections::VecDeque::new(),
+            read: 0,
+            log: Log::default(),
+            fail_save: None,
+        };
+        follow_at(
+            (&store, &pipeline),
+            &mut source,
+            vec![
+                vec![xd_state("XDQ1", "One", 10), xd_state("XDQ2", "Two", 20)],
+                vec![SyncItem::Deleted {
+                    id: EntityId::parse("XDQ1").unwrap(),
+                    // A deletion that names no revision, so the state before it is the
+                    // record that claims the key's highest.
+                    upstream: Upstream::version("deleted"),
+                }],
+            ],
+            NOW,
+        )
+        .await;
+        follow_at(
+            (&store, &pipeline),
+            &mut source,
+            vec![vec![xd_state("XDQ3", "Three", 30)]],
+            NOW + DAY,
+        )
+        .await;
+        let live = store.records(MIRROR_XD);
+        let erased = |r: &Record| -> Vec<bool> {
+            r.body()
+                .parts()
+                .iter()
+                .map(scatter_log::body::Part::is_erased)
+                .collect()
+        };
+        let claim = live.iter().find(|r| r.header().offset == 0).unwrap();
+        assert_eq!(claim.header().key.as_deref(), Some("XDQ1"));
+        let claimed = claim.header().revid;
+        assert!(claimed.is_some(), "the revision it claims stays");
+        assert_eq!(erased(claim), [true, true, true]);
+        claim.body().verify(&claim.header().commitment).unwrap();
+        for r in live.iter().filter(|r| r.header().offset != 0) {
+            assert_eq!(erased(r), [false, false, false], "{:?}", r.header());
+        }
+        let mut cx = store.begin().await.unwrap();
+        assert_eq!(
+            store
+                .highest_revid(&mut cx, MIRROR_XD, "XDQ1")
+                .await
+                .unwrap(),
+            claimed
+        );
+        store.rollback(cx).await.unwrap();
+    });
+}
+
 // 0092 A8: a closed day's compaction left part done, by a crash or a stop, goes on from
 // where it got to, and the job's finish counts what the earlier run removed as well.
 #[test]

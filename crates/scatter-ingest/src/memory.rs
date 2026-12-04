@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use scatter_log::body::{ATTESTATION, COMMENT, CONTENT};
 use scatter_log::cbor::Value;
 use scatter_log::header::Header;
 use scatter_log::record::Record;
@@ -855,7 +856,37 @@ impl IngestStore for MemoryIngest {
                 (!kept).then_some(h.offset)
             })
             .collect();
+        // A tombstoned or redirected key's older record, kept for its revision ID, loses
+        // its parts (A112, A114).
+        let forget: Vec<u64> = claim
+            .iter()
+            .filter(|(key, (_, at))| {
+                newest.get(*key).is_some_and(|n| {
+                    n > at
+                        && p.records[usize::try_from(*n).unwrap_or(usize::MAX)]
+                            .body()
+                            .content()
+                            .value()
+                            .ok()
+                            .flatten()
+                            .and_then(|v| scatter_log::cbor::from_value::<Operation>(v).ok())
+                            .is_some_and(|op| {
+                                matches!(
+                                    op,
+                                    Operation::Tombstone { .. } | Operation::Redirect { .. }
+                                )
+                            })
+                })
+            })
+            .map(|(_, (_, at))| *at)
+            .collect();
         p.compacted.extend(gone.iter().copied());
+        for at in forget {
+            let body = p.records[usize::try_from(at).map_err(store)?].body_mut();
+            for part in [CONTENT, COMMENT, ATTESTATION] {
+                body.erase(part).map_err(store)?;
+            }
+        }
         Ok(gone.len() as u64)
     }
 }
