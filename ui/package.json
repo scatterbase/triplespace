@@ -1,7 +1,7 @@
 {
 	"name": "triplespace-ui",
 	"private": true,
-	"version": "0.0.1",
+	"version": "0.1.0",
 	"description": "The site's assets: Codex, the shipped type sets' typefaces, and the Vue components of ADR 0034 §4",
 	"license": "GPL-3.0-or-later",
 	"type": "module",

@@ -11,7 +11,7 @@
             "centralidlookupprovider": "local",
             "dbtype": "postgres",
             "fallback": [],
-            "generator": "Triplespace 0.0.1",
+            "generator": "Triplespace 0.1.0",
             "lang": "en",
             "legaltitlechars": " %!\"$&'()*,\\-.\\/0-9:;=?@A-Z\\\\^_`a-z~\\x80-\\xFF+",
             "mainpage": "Project:Home",

@@ -2778,7 +2778,7 @@ dependencies = [
 
 [[package]]
 name = "scatter-actors"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.3.4",
@@ -2792,11 +2792,11 @@ dependencies = [
 
 [[package]]
 name = "scatter-adapter-mediawiki"
-version = "0.0.1"
+version = "0.1.0"
 
 [[package]]
 name = "scatter-adapter-wikibase"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "bzip2",
  "flate2",
@@ -2814,7 +2814,7 @@ dependencies = [
 
 [[package]]
 name = "scatter-blob"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "bytes",
  "futures",
@@ -2828,7 +2828,7 @@ dependencies = [
 
 [[package]]
 name = "scatter-challenge"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "hmac",
@@ -2838,11 +2838,11 @@ dependencies = [
 
 [[package]]
 name = "scatter-identity"
-version = "0.0.1"
+version = "0.1.0"
 
 [[package]]
 name = "scatter-ingest"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "mwdump",
  "pollster",
@@ -2859,7 +2859,7 @@ dependencies = [
 
 [[package]]
 name = "scatter-integrity"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "chacha20poly1305",
@@ -2894,7 +2894,7 @@ dependencies = [
 
 [[package]]
 name = "scatter-log"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "getrandom 0.3.4",
  "minicbor",
@@ -2910,7 +2910,7 @@ dependencies = [
 
 [[package]]
 name = "scatter-log-postgres"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "deadpool-postgres",
  "ed25519-dalek",
@@ -2923,7 +2923,7 @@ dependencies = [
 
 [[package]]
 name = "scatter-mail"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "lettre",
  "percent-encoding",
@@ -2952,7 +2952,7 @@ dependencies = [
 
 [[package]]
 name = "scatter-pages"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "comrak",
  "serde",
@@ -2963,7 +2963,7 @@ dependencies = [
 
 [[package]]
 name = "scatter-projection"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "pollster",
  "scatter-log",
@@ -2997,7 +2997,7 @@ dependencies = [
 
 [[package]]
 name = "scatter-talk-import"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "bzip2",
  "quick-xml",
@@ -3009,7 +3009,7 @@ dependencies = [
 
 [[package]]
 name = "scatter-threads"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "scatter-pages",
  "serde",
@@ -3019,7 +3019,7 @@ dependencies = [
 
 [[package]]
 name = "scatter-titles"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "scatter-pages",
  "serde",
@@ -3036,7 +3036,7 @@ dependencies = [
 
 [[package]]
 name = "scatter-wikibase-changeset"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "indexmap",
  "scatter-keyed",
@@ -3108,7 +3108,7 @@ dependencies = [
 
 [[package]]
 name = "scatter-wikibase-resolve"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "scatter-normalize",
  "scatter-wikibase-fusion",
@@ -3118,7 +3118,7 @@ dependencies = [
 
 [[package]]
 name = "scatter-wikibase-shape"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "flate2",
  "getrandom 0.3.4",
@@ -3870,7 +3870,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-accounts"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -3896,7 +3896,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-api-action"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -3946,7 +3946,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-api-ingest"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "deadpool-postgres",
  "ed25519-dalek",
@@ -3987,7 +3987,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-api-rest"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -4025,7 +4025,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-cli"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -4072,7 +4072,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-client"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "axum",
  "http-body-util",
@@ -4089,7 +4089,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-db"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "deadpool-postgres",
  "rustls",
@@ -4105,7 +4105,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-notify"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "getrandom 0.3.4",
  "scatter-log",
@@ -4120,7 +4120,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-projections"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "deadpool-postgres",
  "ed25519-dalek",
@@ -4153,7 +4153,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-rdf"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "bzip2",
  "flate2",
@@ -4182,7 +4182,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-server"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4228,7 +4228,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-ui"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "axum",
  "html5ever",
@@ -4252,7 +4252,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-ui-accounts"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "axum",
  "serde",
@@ -4266,7 +4266,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-ui-admin"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -4283,7 +4283,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-ui-kit"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "axum",
  "html5ever",
@@ -4310,7 +4310,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-ui-pages"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "axum",
  "minijinja",
@@ -4331,7 +4331,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-ui-special"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -4352,7 +4352,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-upstream"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "reqwest",
  "serde_json",
@@ -4362,7 +4362,7 @@ dependencies = [
 
 [[package]]
 name = "triplespace-web"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",

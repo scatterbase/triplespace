@@ -278,7 +278,7 @@ mod tests {
     fn components_and_their_texts() {
         let b = BuildInfo::parse(Some(
             &json!({
-                "build": {"version": "0.0.1", "commit": "abc", "modified": false},
+                "build": {"version": "0.1.0", "commit": "abc", "modified": false},
                 "listed": true,
                 "crates": [{"id": "url@2.5.0", "name": "url", "version": "2.5.0", "license": "MIT OR Apache-2.0",
                             "texts": [{"file": "LICENSE-MIT", "hash": "h1"}]}],
