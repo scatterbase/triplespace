@@ -132,7 +132,7 @@ James's direction, from the design discussion of 2026-10-17:
 ### A2. Settings: the calls made building the backend slice
 
 - **Date:** 2026-10-30
-- **Source:** Direct: Claude, while building the settings backend (b6ca54d), 2026-10; unconfirmed
+- **Source:** Direct: Claude, while building the settings backend (b6ca54d), 2026-10; confirmed by James, 2026-12-03
 - **Change:** extends §2
 - **Summary:** Logged from the working notes on their retirement (0099 §5, 24 §15); each call stands as decided until James confirms or overturns it, and the chapter text that states it is folded on confirmation where it is not already there. The calls:
   - Instance rights apply at `scope=instance`. Ceilings apply only with a `tenancy:` record. `follows` falls back to the tenant account; `follows = farm` for language, time zone and date format.
@@ -151,13 +151,13 @@ James's direction, from the design discussion of 2026-10-17:
 ### A4. Preferences: controls that suit their keys, and tabs as panes
 
 - **Date:** 2026-11-09
-- **Source:** Direct: James, ticket SCA-276; which control each key takes Claude, while building it, 2026-11-09; unconfirmed
+- **Source:** Direct: James, ticket SCA-276; which control each key takes Claude, while building it, 2026-11-09; confirmed by James, 2026-12-03
 - **Change:** extends §5
 - **Summary:** James asked that with JavaScript the tabs of `Special:Preferences` be separate panes, and that a preference be a drop-down, radio buttons or, best, a graphical selector where possible (SCA-276). Calls made in the building: colour mode, contrast and text size are the Appearance menu's icon buttons with each choice named; a choice of up to five values that always has a value is radio buttons, and one that may have none keeps its select; `feeds.period` and `rc.limit` are selects of the feeds' own values, keeping a value that is none of them; `ui.skin` is a select of the skins the wiki offers, its empty choice resetting the key; the languages, the time zone and the JSON keys stay as they were, there being no list of languages or zones to offer; the pane in view is the one the address names, else the one a save answered, else the first. Chapter text: 19 §2.6.
 
 ### A5. A setting's history is the log narrowed to it
 
 - **Date:** 2026-11-15
-- **Source:** Direct: Claude, while building per-setting history (SCA-273), 2026-11-15; unconfirmed
+- **Source:** Direct: Claude, while building per-setting history (SCA-273), 2026-11-15; confirmed by James, 2026-12-03
 - **Change:** extends §4
 - **Summary:** The link from a settings row to the setting's history is built, with these calls. (1) The history is `Special:Log` with `type=settings&setting={key}`, not a page of its own: the log of `settings/change` events, narrowed to those whose changes name the key. (2) `GET /activity` takes `setting={key}` for it, matching the key whole against the event's `changes`, whatever their scope (a tenant's value, the instance's default for it, its lock, a tenancy switch of that name). (3) A `settings/change` row reads as what it changed: each setting as `key: before → after`, an absent value as a dash. (4) Narrowed to a setting, the log is not cut off at its period of days. (5) Every row of `Special:WikiSettings` and `Special:InstanceSettings` has the link, the instance's defaults for wikis included, also a setting nobody has changed, whose log is empty. (6) The log offers **Settings log** among its types. Chapter text: 19 §2.8; `routes.toml`, shown in 18 §3.2.

@@ -194,6 +194,6 @@ Replaced text: 21 §5.2, §5.3; 22 §7.2.
 ### A8. The licence header on built JavaScript and CSS
 
 - **Date:** 2026-11-15
-- **Source:** Direct: Claude, while building the `@license` headers (SCA-273), 2026-11-15; unconfirmed
+- **Source:** Direct: Claude, while building the `@license` headers (SCA-273), 2026-11-15; confirmed by James, 2026-12-03
 - **Change:** extends §3
 - **Summary:** Every JavaScript and CSS file the front-end build writes opens with `/*! @license GPL-3.0-or-later. Triplespace; licence texts and source: Special:Version */`. The calls: one header for a whole file, although a bundled file also holds third-party code under its own licence, which `Special:Version` lists with its texts; the comment opens with `/*!`, which minifiers keep; it is written after the files are named, so a file's hashed name does not cover it; font files, the manifest and the package list carry none. Not built: the header on wasm files, which the front-end build does not write. Chapter text: 21 §5.3.

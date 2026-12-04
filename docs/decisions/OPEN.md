@@ -27,7 +27,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0012 A90](0012-api-requirements.md#a90-an-action-that-changes-nothing-warns) | 2026-11-09 | An action that changes nothing warns |
 | [0012 A92](0012-api-requirements.md#a92-the-page-bundle-and-bulk-labels-are-built-their-shapes-and-the-public-form) | 2026-11-15 | The page bundle and bulk labels are built: their shapes and the public form |
 | [0012 A93](0012-api-requirements.md#a93-the-viewers-session-facts-are-one-call) | 2026-11-15 | The viewer's session facts are one call |
-| [0012 A96](0012-api-requirements.md#a96-the-suggest-routes-parameters-and-response) | 2026-11-21 | The suggest route's parameters and response |
 | [0013 A70](0013-postgres-storage.md#a70-how-a-load-enters-bootstrap-mode) | 2026-11-05 | How a load enters bootstrap mode |
 | [0013 A71](0013-postgres-storage.md#a71-bootstrap-projections-run-per-block-during-the-load) | 2026-11-05 | Bootstrap projections run per block, during the load |
 | [0013 A73](0013-postgres-storage.md#a73-a-bootstrap-load-refreshes-the-planners-statistics-as-its-tables-double) | 2026-11-05 | A bootstrap load refreshes the planner's statistics as its tables double |
@@ -47,13 +46,8 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0013 A95](0013-postgres-storage.md#a95-three-projections-write-a-tenants-block-a-table-at-a-time) | 2026-11-11 | Three projections write a tenant's block a table at a time |
 | [0013 A103](0013-postgres-storage.md#a103-the-followers-runner-is-the-one-on-the-accounts-login) | 2026-11-13 | The followers' runner is the one on the accounts login |
 | [0013 A104](0013-postgres-storage.md#a104-the-large-tables-vacuum-after-a-hundredth-of-their-rows-change) | 2026-11-15 | The large tables vacuum after a hundredth of their rows change |
-| [0013 A108](0013-postgres-storage.md#a108-the-reference-index-as-built-keyed-by-id-with-a-folded-counter) | 2026-11-21 | The reference index as built: keyed by ID, with a folded counter |
 | [0013 A109](0013-postgres-storage.md#a109-the-page-id-lookup-opens-only-the-tenants-record-tables) | 2026-11-23 | The page ID lookup opens only the tenant's record tables |
 | [0013 A111](0013-postgres-storage.md#a111-viewentity-is-indexed-by-cluster) | 2026-12-03 | `view.entity` is indexed by cluster |
-| [0014 A30](0014-caches-and-search.md#a30-the-postgres-fallback-as-built-ranking-the-page-text-index-and-the-suggest-response) | 2026-11-21 | The Postgres fallback as built: ranking, the page text index, and the suggest response |
-| [0014 A31](0014-caches-and-search.md#a31-entity-search-ranks-by-the-folded-reference-counter) | 2026-11-21 | Entity search ranks by the folded reference counter |
-| [0014 A32](0014-caches-and-search.md#a32-a-candidates-count-costs-index-lookups-only-and-an-abandoned-search-runs-to-its-end) | 2026-12-03 | A candidate's count costs index lookups only, and an abandoned search runs to its end |
-| [0014 A33](0014-caches-and-search.md#a33-a-search-is-bounded-by-a-timeout-and-cancelled-with-its-request) | 2026-12-03 | A search is bounded by a timeout and cancelled with its request |
 | [0018 A33](0018-tenants.md#a33-multi-tenant-round-1-the-assumptions-the-implementation-made) | 2026-10-30 | Multi-tenant round 1: the assumptions the implementation made |
 | [0018 A36](0018-tenants.md#a36-instances-and-tenants-created-by-question-and-answer) | 2026-11-12 | Instances and tenants created by question and answer |
 | [0019 A31](0019-discussions.md#a31-a-threads-actions-from-the-page-the-calls-made-building-them) | 2026-11-05 | A thread's actions from the page: the calls made building them |
@@ -85,19 +79,11 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0057 A10](0057-web-tier.md#a10-stopping-on-sigterm-and-the-build-id-a-component-sends) | 2026-11-15 | Stopping on `SIGTERM`, and the build ID a component sends |
 | [0066 A3](0066-lexemes.md#a3-the-part-suffix-belongs-to-the-lexeme-entity-type-not-to-a-grammar) | 2026-11-04 | The part suffix belongs to the lexeme entity type, not to a grammar |
 | [0077 A6](0077-special-version.md#a6-licensing-loose-ends-from-building-specialversion) | 2026-10-30 | Licensing: loose ends from building Special:Version |
-| [0077 A8](0077-special-version.md#a8-the-licence-header-on-built-javascript-and-css) | 2026-11-15 | The licence header on built JavaScript and CSS |
 | [0078 A8](0078-entity-sources.md#a8-retiring-keeps-the-record-a-later-record-is-checked-against-it) | 2026-11-20 | Retiring keeps the record; a later record is checked against it |
 | [0078 A10](0078-entity-sources.md#a10-the-sources-namespace-its-resolution-and-minting-as-built) | 2026-11-23 | The source's namespace, its resolution and minting, as built |
 | [0082 A2](0082-source-form-and-the-shared-view.md#a2-the-instances-content-languages) | 2026-11-04 | The instance's content languages |
 | [0083 A8](0083-write-path-in-three-tiers.md#a8-the-workers-commands-and-the-first-fan-out-on-the-queue) | 2026-11-23 | The worker's commands, and the first fan-out on the queue |
 | [0083 A9](0083-write-path-in-three-tiers.md#a9-the-write-in-two-transactions-as-built) | 2026-11-23 | The write in two transactions, as built |
-| [0085 A2](0085-settings-and-preferences.md#a2-settings-the-calls-made-building-the-backend-slice) | 2026-10-30 | Settings: the calls made building the backend slice |
-| [0085 A4](0085-settings-and-preferences.md#a4-preferences-controls-that-suit-their-keys-and-tabs-as-panes) | 2026-11-09 | Preferences: controls that suit their keys, and tabs as panes |
-| [0085 A5](0085-settings-and-preferences.md#a5-a-settings-history-is-the-log-narrowed-to-it) | 2026-11-15 | A setting's history is the log narrowed to it |
-| [0086 A9](0086-theming.md#a9-theming-loose-ends-from-building-it) | 2026-10-30 | Theming: loose ends from building it |
-| [0086 A10](0086-theming.md#a10-gruvbox-nord-and-catppuccin-with-type-sets-made-for-them) | 2026-11-01 | Gruvbox, Nord and Catppuccin, with type sets made for them |
-| [0086 A11](0086-theming.md#a11-greenbar-and-cyanotype-original-palettes-with-type-sets-made-for-them) | 2026-11-01 | Greenbar and Cyanotype, original palettes with type sets made for them |
-| [0086 A12](0086-theming.md#a12-links-on-the-pages-canvas-and-codexs-values-under-every-palette) | 2026-11-04 | Links on the page's canvas, and Codex's values under every palette |
 | [0087 A6](0087-account-registration-and-challenges.md#a6-registration-loose-ends-from-building-the-challenge) | 2026-10-30 | Registration: loose ends from building the challenge |
 | [0091 A3](0091-one-wikibase-adapter.md#a3-concept-links-name-wikidata-items-deprecated-properties-are-skipped) | 2026-11-21 | Concept links name Wikidata items; deprecated properties are skipped |
 | [0092 A3](0092-following-recent-changes.md#a3-a-state-that-will-not-parse-is-rejected-and-the-follower-goes-on) | 2026-11-09 | A state that will not parse is rejected, and the follower goes on |
@@ -179,9 +165,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0014 Q1](0014-caches-and-search.md) | TTL ceilings and `s-maxage` | in §4 and §6 are starting values. |
 | [0014 Q2](0014-caches-and-search.md) | Analysis configuration | Whether to vendor CirrusSearch's per-language analyzer settings, which are extensive and depend on plugins, or start from OpenSearch's built-in language analyzers and grow. |
 | [0014 Q3](0014-caches-and-search.md) | `statement_keywords` scope | Which properties are indexed for `haswbstatement:` at Wikidata scale; indexing all of them is what makes that field large. |
-| [0014 Q4](0014-caches-and-search.md) | Whether the pages index should hold entity pages' rendered text, | so that a full-text search over an entity's descriptions and statement values in the viewer's language is possible without a statement table. |
 | [0014 Q6](0014-caches-and-search.md) | Proxy support for tag purges | Which reverse proxies and CDNs in the deployment stack honour `Cache-Tag`, and what `s-maxage` is safe where none does. |
-| [0014 Q7](0014-caches-and-search.md) | Suggest ranking for keyed types | Whether domains should rank by `incoming_links` like items, or by their depth in the hierarchy. |
 | [0014 Q8](0014-caches-and-search.md) | Label caching per language at scale | Whether `t:` keys for hundreds of languages are worth holding, or whether label batches should be cached per request language only. |
 | [0015 Q2](0015-record-format-and-partition-registry.md) | Whether `site` settings should each be a record, | or one record per settings group. |
 | [0015 Q3](0015-record-format-and-partition-registry.md) | Revision IDs beyond 2^40 upstream | No provider is near it; if one ever is, its number is re-registered with a wider split, which is a format version. |

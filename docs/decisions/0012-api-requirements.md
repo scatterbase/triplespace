@@ -838,7 +838,7 @@ Replaced text: 18 §3.2.
 ### A96. The suggest route's parameters and response
 
 - **Date:** 2026-11-21
-- **Source:** Direct: Claude, while building search on Postgres (SCA-274), 2026-11-21; unconfirmed
+- **Source:** Direct: Claude, while building search on Postgres (SCA-274), 2026-11-21; confirmed by James, 2026-12-03
 - **Change:** extends §5
 - **Summary:** `GET /suggest` takes `q`, an optional `language` chain separated by `|` to which no fallback is added, and `limit` per group, and answers the text's Go to, where it names a page, and its hits grouped by kind: items, properties, domains, pages. It is filtered for its caller, so public only without credentials. The decision is 0014 A30; the chapter text is 03 §11.6 and the catalogue row in 18 §3.2, and the OpenAPI document holds the schema.
 

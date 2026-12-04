@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-17
-- **Updated:** 2026-11-04 (A12)
+- **Updated:** 2026-12-03 (A13)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0053](0053-mirrored-pages.md), [0054](0054-forking-a-mirrored-page.md), [0077](0077-special-version.md), [0085](0085-settings-and-preferences.md)
 
@@ -168,7 +168,7 @@ Replaced text: §1 of this ADR; §2 of this ADR; §4 of this ADR; §5 of this AD
 ### A9. Theming: loose ends from building it
 
 - **Date:** 2026-10-30
-- **Source:** Direct: Claude, while building theming, 2026-10; unconfirmed
+- **Source:** Direct: Claude, while building theming, 2026-10; confirmed by James, 2026-12-03, but for the type set that names OpenDyslexic Mono and does not serve it, which A13 settles
 - **Change:** extends §5
 - **Summary:** Logged from the working notes on their retirement (0099 §5, 24 §15); each call stands as decided until James confirms or overturns it, and the chapter text that states it is folded on confirmation where it is not already there. The calls:
   - §7 still says the theme is "not yet served"; it is served (c288df8, fee0708), so the sentence needs a `corrects` entry.
@@ -178,21 +178,21 @@ Replaced text: §1 of this ADR; §2 of this ADR; §4 of this ADR; §5 of this AD
 ### A10. Gruvbox, Nord and Catppuccin, with type sets made for them
 
 - **Date:** 2026-11-01
-- **Source:** Direct: Claude, while building the palettes James asked for, 2026-11-01; unconfirmed
+- **Source:** Direct: Claude, while building the palettes James asked for, 2026-11-01; confirmed by James, 2026-12-03
 - **Change:** extends §1, §3
 - **Summary:** James asked on 2026-11-01: "Come up with Triplespace palettes for gruvbox, nord, and catpuccin, with complementing type sets. Font reuse is allowed." Three palettes and three type sets ship as options beside the defaults, which stay `parchment` and `default26`. The colours and faces are Claude's choices, unconfirmed. **`gruvbox`** (morhetz/gruvbox, MIT): `light` is gruvbox light on its cream `bg0` with the faded accents, `dark` gruvbox dark on its neutral grey `bg0`, kept grey so it reads apart from parchment's walnut, `dark-more` on `bg0_h`; links in blue, visited in purple, buttons in the faded blue `#076678`. **`nord`** (nordtheme/nord, MIT): `dark` Polar Night with Snow Storm text, `light` Snow Storm with Polar Night text, links in Frost; Nord's mid-tone accents are darkened in their own hue in `light`, warnings there in Aurora orange, and buttons in a darkened Frost blue. **`catppuccin`** (catppuccin/catppuccin, MIT): `light` the Latte flavour, `dark` the Mocha flavour, `dark-more` on Crust; buttons in Latte Blue in both, since Mocha's pastels cannot carry a white label. Each palette sets all four variants, so none falls back to parchment's, and keys its own `rg` and `by` alternates: parchment's hues moved in lightness to meet the floors of §2 on its backgrounds, which parchment's own miss on gruvbox's and Nord's darks, with subtle backgrounds tinted from its own. Every accent is the scheme's own, lightened or darkened in its own hue only where it misses a floor. The type sets, none for accessibility, each with the layer `noto`: **`retro`** for `gruvbox`, Bitter headings over IBM Plex Sans with IBM Plex Mono (`hyperlegible`'s); **`nordic`** for `nord`, Rubik, the face of Nord's own site, over Inter with JetBrains Mono; **`cozy`** for `catppuccin`, Fraunces over Nunito with Lilex (`default26`'s). All are OFL-1.1, from Fontsource 5.3.0, with the body face's 400 italic served. A palette and a type set remain separate choices; the pairing is a suggestion in the registry's comments. The chapter text is 19 §5.9; the registry is `themes.toml`.
 
 ### A11. Greenbar and Cyanotype, original palettes with type sets made for them
 
 - **Date:** 2026-11-01
-- **Source:** Direct: Claude, while building the palettes James asked for, 2026-11-01; unconfirmed
+- **Source:** Direct: Claude, while building the palettes James asked for, 2026-11-01; confirmed by James, 2026-12-03
 - **Change:** extends §1, §3
 - **Summary:** Asked for a wildcard palette and type set, Claude proposed Greenbar, with Cyanotype and a card-catalogue palette as runners-up, and James answered on 2026-11-01: "Add Greenbar and Cyanotype to the collection." Two original palettes and two type sets ship as options, built as A10's are: all four variants, their own `rg` and `by` alternates from parchment's hues moved to meet the floors of §2, subtle backgrounds tinted from their own. The colours and faces are Claude's, unconfirmed. **`greenbar`**: `light` fanfold computer paper, near-white with the pale green of the printed bands for shaded boxes, carbon-black text and ribbon-blue links, `light-more` on white; `dark` a green phosphor screen, near-black with pale green text, amber links after amber-screen terminals, `dark-more` on black; buttons a deep green. **`cyanotype`**: `light` a whiteprint, navy text on a blue-white ground with teal links; `dark` a blueprint, off-white on Prussian blue `#1B3F73` with marking-pencil yellow links; buttons a deep teal in both. Type sets, OFL-1.1 from Fontsource 5.3.0, with the layer `noto`: **`mainframe`** for `greenbar`, VT323 headings (one weight, Latin only) over Overpass with Overpass Mono; **`drafting`** for `cyanotype`, Barlow Condensed over Barlow with JetBrains Mono (`nordic`'s). The chapter text is 19 §5.9; the registry is `themes.toml`.
 
 ### A12. Links on the page's canvas, and Codex's values under every palette
 
 - **Date:** 2026-11-04
-- **Source:** Direct: Claude, while fixing the red-link and link-in-text findings of the end-to-end axe checks, 2026-11-04; unconfirmed
+- **Source:** Direct: Claude, while fixing the red-link and link-in-text findings of the end-to-end axe checks, 2026-11-04; confirmed by James, 2026-12-03
 - **Change:** extends §2
 - **Summary:** axe found two failures on a page of content: a red link at 4.25:1, and a link in a sentence told apart from its text by colour alone. Three changes follow.
   - **Codex's values are served.** A palette's sheet held only the tokens the palette names in `light`, so a token it left alone, `color-destructive` among them, was undefined in light mode and showed whatever fallback a stylesheet wrote beside `var()` (the red link's `#d73333`), not Codex's value, which the contrast check had assumed. The `light` rule is now Codex's light values with the palette's over them, as the dark rule already was for dark mode. This makes the sheet do what §2 states; it changes no decision.
@@ -233,3 +233,12 @@ Replaced text: §1 of this ADR; §2 of this ADR; §4 of this ADR; §5 of this AD
   - `nord.alternate.rg.light-more` `color-visited`: `#6A3D7A` → `#653A75`, with `color-visited--active`, `color-visited--hover`.
   - `nord.alternate.rg.dark-more` `color-visited`: `#C9A9D4` → `#D4BADC`, with `color-visited--active`, `color-visited--hover`.
   - **Links in content are underlined.** A link inside rendered wikitext or Markdown (`.mw-parser-output`, `.ts-markdown`) is underlined as well as coloured, since a link's colour is not 3:1 against the text around it in every palette (WCAG 1.4.1), as report rows already were; links in the frame, menus and lists of the site's own pages are not. A red link takes `color-link-red`.
+
+### A13. The OpenDyslexic type set serves OpenDyslexic Mono
+
+- **Date:** 2026-12-03
+- **Source:** Direct: James, design discussion of 2026-12-03 (SCA-396)
+- **Change:** extends §3
+- **Summary:** The shipped `opendyslexic` type set serves OpenDyslexic Mono for code, as it serves OpenDyslexic for text. A9 recorded that the set's `font-family-monospace` names OpenDyslexic Mono first while no such typeface is served, so code fell through to IBM Plex Mono; of serving the typeface or dropping its name, James chose serving it, since a reader who picks the set wants it in code too. Not built at this entry: the font file and its entry in `themes.toml` come with the build. Chapter text: 19 §5.9.
+
+Replaced text: none; 19 §5.9 gains the sentence.
