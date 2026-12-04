@@ -1,6 +1,6 @@
 //! Compacting a mirror over Postgres (0013 §3, A96): the keys of a range of offsets keep
 //! their newest record and the one carrying their highest revision ID, which a tombstoned
-//! key keeps with its parts erased (A112); a retained key and a `full` partition are left
+//! or redirected key keeps with its parts erased (A112, A114); a retained key and a `full` partition are left
 //! whole. Named by `TRIPLESPACE_TEST_DATABASE_URL`; vacuous
 //! without it.
 
@@ -104,12 +104,23 @@ fn record(n: u64, key: &str, revid: Option<u64>) -> Draft {
     }
 }
 
-/// A deletion as a mirror's sync writes it: a tombstone, without a revision ID.
-fn tombstone(n: u64, key: &str) -> Draft {
+/// A deletion, or a merge into `to`, as a mirror's sync writes it: a tombstone or a
+/// redirect, without a revision ID.
+fn gone(n: u64, key: &str, to: Option<&str>) -> Draft {
+    use scatter_wikibase_changeset::{Operation, Upstream};
+    use scatter_wikibase_model::id::EntityId;
     let mut d = record(n, key, None);
-    let op = scatter_wikibase_changeset::Operation::Tombstone {
-        id: scatter_wikibase_model::id::EntityId::parse(key).unwrap(),
-        upstream: scatter_wikibase_changeset::Upstream::revision(n, None),
+    let id = EntityId::parse(key).unwrap();
+    let op = match to {
+        None => Operation::Tombstone {
+            id,
+            upstream: Upstream::revision(n, None),
+        },
+        Some(to) => Operation::Redirect {
+            from: id,
+            to: EntityId::parse(to).unwrap(),
+            upstream: Some(Upstream::revision(n, None)),
+        },
     };
     d.body = Body::core(
         &scatter_log::cbor::to_value(&op).unwrap(),
@@ -161,6 +172,7 @@ async fn compact_range(store: &PgIngest, partition: u64, from: u64, to: u64) -> 
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn a_mirror_compacts_by_the_keys_of_a_range() {
     let Some(admin) = admin_config() else {
         eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
@@ -179,17 +191,19 @@ async fn a_mirror_compacts_by_the_keys_of_a_range() {
         ("Q4", Some(40)), // 6: Q4 is outside the range
         ("Q4", Some(41)), // 7
         ("Q5", Some(50)), // 8
-        ("Q5", None),     // 9: Q5 redirected, say: not a tombstone
+        ("Q5", None),     // 9: Q5 merged into Q4
         ("Q6", Some(60)), // 10
         ("Q6", None),     // 11: Q6 retained and deleted
+        ("Q7", Some(70)), // 12
+        ("Q7", None),     // 13: neither a tombstone nor a redirect
     ];
     let mut log = PgLog::new(client);
     for p in [MIRROR, FULL] {
         for (n, (key, revid)) in (0u64..).zip(records) {
-            let draft = if n == 4 || n == 11 {
-                tombstone(n, key)
-            } else {
-                record(n, key, revid)
+            let draft = match n {
+                4 | 11 => gone(n, key, None),
+                9 => gone(n, key, Some("Q4")),
+                _ => record(n, key, revid),
             };
             log.append(p, draft).await.unwrap();
         }
@@ -209,13 +223,13 @@ async fn a_mirror_compacts_by_the_keys_of_a_range() {
     assert_eq!(compact_range(&store, MIRROR, 3, 6).await, 1);
     assert_eq!(
         offsets(&client, MIRROR).await,
-        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     );
     // Again: nothing more goes.
     assert_eq!(compact_range(&store, MIRROR, 3, 6).await, 0);
     // A `full` partition keeps everything.
-    assert_eq!(compact_range(&store, FULL, 0, 12).await, 0);
-    assert_eq!(offsets(&client, FULL).await.len(), 12);
+    assert_eq!(compact_range(&store, FULL, 0, 14).await, 0);
+    assert_eq!(offsets(&client, FULL).await.len(), 14);
     assert!(erased(&client, FULL).await.iter().all(|(_, e)| *e == 0));
     // The highest revision a key claims survives its deletion.
     let mut cx = store.begin().await.unwrap();
@@ -225,10 +239,10 @@ async fn a_mirror_compacts_by_the_keys_of_a_range() {
     );
     store.rollback(cx).await.unwrap();
 
-    // 0013 §3 (A112): the record a tombstoned key keeps for its revision ID keeps its
-    // header and loses its content, comment and attestation; a key whose newest record is
-    // not a tombstone keeps that record whole, and so does a retained key.
-    assert_eq!(compact_range(&store, MIRROR, 8, 12).await, 0);
+    // 0013 §3 (A112, A114): the record a tombstoned or redirected key keeps for its
+    // revision ID keeps its header and loses its content, comment and attestation; a key
+    // whose newest record is neither keeps that record whole, and so does a retained key.
+    assert_eq!(compact_range(&store, MIRROR, 8, 14).await, 0);
     assert_eq!(
         erased(&client, MIRROR).await,
         [
@@ -239,10 +253,12 @@ async fn a_mirror_compacts_by_the_keys_of_a_range() {
             (5, 0),
             (6, 0),
             (7, 0),
-            (8, 0),
+            (8, 0b111),
             (9, 0),
             (10, 0),
-            (11, 0)
+            (11, 0),
+            (12, 0),
+            (13, 0)
         ]
     );
     let log = PgLog::new(client);
@@ -257,4 +273,15 @@ async fn a_mirror_compacts_by_the_keys_of_a_range() {
             .all(scatter_log::body::Part::is_erased)
     );
     kept.body().verify(&kept.header().commitment).unwrap();
+    let scatter_log::store::Slot::Record(merged) = log.read(MIRROR, 8).await.unwrap() else {
+        panic!("offset 8 is kept");
+    };
+    assert_eq!(merged.header().revid, Some(50));
+    assert!(
+        merged
+            .body()
+            .parts()
+            .iter()
+            .all(scatter_log::body::Part::is_erased)
+    );
 }

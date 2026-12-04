@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-04 (A113)
+- **Updated:** 2026-12-04 (A114)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0014](0014-caches-and-search.md)
 
@@ -142,7 +142,7 @@ PostgreSQL is already part of the deployment stack, and the only question the st
 - **Q9. The addressing projection's role.** §7 runs it under the notifier's role because it writes to `private`; whether `ops.projection_state` should record its position like the others, or `private.inbox` should carry its own high-water mark, is an implementation choice to settle with [0021](0021-notifications.md).
 - **Q10. A `NULL` tenant in a key.** *Settled by A11.*
 - **Q11. The accounts partition read through `log.record`.** *Settled by A98.*
-- **Q12. A redirected key's kept record** (A113): where a key's newest record is a redirect without a revision ID, compaction keeps the older record that claims its highest revision whole, so the merged entity's last state stays in the mirror. Whether that record should lose its parts as a tombstoned key's does (A112).
+- **Q12. A redirected key's kept record.** *Settled by A114.*
 
 ## References
 
@@ -1048,7 +1048,7 @@ Replaced text: 01 §5.4, §6.
 ### A113. How compaction erases a tombstoned key's kept record
 
 - **Date:** 2026-12-04
-- **Source:** Direct: Claude, while building A112, 2026-12-04; unconfirmed
+- **Source:** Direct: Claude, while building A112, 2026-12-04; confirmed by James, 2026-12-04, but for a redirected key's older record staying whole, which A114 overturns
 - **Change:** extends §3
 - **Summary:** Builds A112 with these calls:
   - The erasure happens in the compaction pass that compacts the key, in its unit of work (`IngestStore::compact_range`): once the keys of a range have lost their other records, each key whose newest record is not the one claiming its highest revision ID is looked at, and where the newest is a tombstone the older record's content, comment and attestation parts are erased. A pass over the same range again finds them erased and does nothing.
@@ -1060,5 +1060,14 @@ Replaced text: 01 §5.4, §6.
   - The memory store used in tests does the same.
 
   Chapter text: 01 §6.
+
+Replaced text: 01 §6.
+
+### A114. Compaction erases a redirected key's kept record too
+
+- **Date:** 2026-12-04
+- **Source:** Direct: James, reviewing A113, 2026-12-04
+- **Change:** amends §3
+- **Summary:** Where a key's newest record is a redirect and an older record claims its highest revision ID, compaction erases that older record's content, comment and attestation parts, as it does for a tombstoned key (A112). It overturns A113's call that such a record stays whole, and settles Q12: upstream merged the entity away, and the mirror should not go on holding its last state. Chapter text: 01 §6.
 
 Replaced text: 01 §6.

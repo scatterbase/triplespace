@@ -1057,7 +1057,7 @@ impl IngestStore for PgIngest {
             return Ok(0);
         }
         let removed = log::compact_keys(&*cx, partition, &keys).await?;
-        // 0013 §3 (A112, A113): a tombstoned key keeps the record that claims its
+        // 0013 §3 (A112–A114): a tombstoned or redirected key keeps the record that claims its
         // highest revision ID, and nothing of what that record said.
         let all = log::erased_mask(PARTS);
         for (newest, claim, erased) in log::older_claims(&*cx, partition, &keys).await? {
@@ -1067,17 +1067,17 @@ impl IngestStore for PgIngest {
             let Slot::Record(record) = log::read(&*cx, partition, newest).await? else {
                 continue;
             };
-            // A record that does not read as an operation is no tombstone.
-            let tombstoned = record.header().payload_type
+            // A record that does not read as an operation is neither.
+            let gone = record.header().payload_type
                 == triplespace_projections::common::PAYLOAD_CHANGESET
                 && matches!(
                     triplespace_projections::common::operation(&record)
                         .ok()
                         .flatten()
                         .as_deref(),
-                    Some(Operation::Tombstone { .. })
+                    Some(Operation::Tombstone { .. } | Operation::Redirect { .. })
                 );
-            if tombstoned {
+            if gone {
                 log::erase_parts(&*cx, partition, claim, &PARTS, None).await?;
             }
         }

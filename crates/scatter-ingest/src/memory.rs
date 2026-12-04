@@ -856,7 +856,8 @@ impl IngestStore for MemoryIngest {
                 (!kept).then_some(h.offset)
             })
             .collect();
-        // A tombstoned key's older record, kept for its revision ID, loses its parts (A112).
+        // A tombstoned or redirected key's older record, kept for its revision ID, loses
+        // its parts (A112, A114).
         let forget: Vec<u64> = claim
             .iter()
             .filter(|(key, (_, at))| {
@@ -869,7 +870,12 @@ impl IngestStore for MemoryIngest {
                             .ok()
                             .flatten()
                             .and_then(|v| scatter_log::cbor::from_value::<Operation>(v).ok())
-                            .is_some_and(|op| matches!(op, Operation::Tombstone { .. }))
+                            .is_some_and(|op| {
+                                matches!(
+                                    op,
+                                    Operation::Tombstone { .. } | Operation::Redirect { .. }
+                                )
+                            })
                 })
             })
             .map(|(_, (_, at))| *at)
