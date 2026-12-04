@@ -207,7 +207,9 @@ fn provider_dump(example_label: &str, wikipedia_description: &str) -> String {
     format!("[\n{}\n]\n", lines.join(",\n"))
 }
 
-async fn mirror(database: &str, dir: &Path, version: &str, dump: String, first: bool) {
+/// A dump load of the provider's mirror. `keep` leaves the update stream on, so that the
+/// load's changes are deltas; without it the load is a reload (0032 A18, A19).
+async fn mirror(database: &str, dir: &Path, version: &str, dump: String, first: bool, keep: bool) {
     let file = dir.join(format!("internetdomains-{version}.json"));
     std::fs::write(&file, dump).unwrap();
     sync::run(sync::Sync {
@@ -225,6 +227,7 @@ async fn mirror(database: &str, dir: &Path, version: &str, dump: String, first: 
         no_bootstrap: !first,
         writers: sync::WRITERS,
         no_gap_check: true,
+        keep_stream: keep,
     })
     .await
     .expect("sync");
@@ -284,6 +287,7 @@ async fn shared_deltas_reach_a_tenant_until_it_overlays_the_entity() {
         "20261001",
         provider_dump("example.org", "the free encyclopedia"),
         true,
+        true,
     )
     .await;
     let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
@@ -333,6 +337,7 @@ async fn shared_deltas_reach_a_tenant_until_it_overlays_the_entity() {
         "20261002",
         provider_dump("example.org, renamed", "an encyclopedia"),
         false,
+        true,
     )
     .await;
     app.work_until_idle(100_000).await.unwrap();
@@ -449,6 +454,7 @@ async fn shared_deltas_reach_a_tenant_until_it_overlays_the_entity() {
         "20261003",
         provider_dump("example.org, again", "a free encyclopedia"),
         false,
+        true,
     )
     .await;
     app.work_until_idle(100_000).await.unwrap();
@@ -466,4 +472,75 @@ async fn shared_deltas_reach_a_tenant_until_it_overlays_the_entity() {
         &want,
         "after the provider's change under an overlay",
     );
+
+    // 4. 0032 §2 (A18): a load that does not keep the stream is a reload. It stores no
+    // delta; when it ends, the shared stream and the tenant's are filled again, each from
+    // a new epoch, with the tenant's overlay recorded as it stands.
+    let epochs = async |c: &tokio_postgres::Client| -> Vec<(String, i64, bool)> {
+        c.query(
+            "SELECT tenant, epoch, filled FROM ops.tenant_epoch ORDER BY tenant",
+            &[],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| (r.get(0), r.get(1), r.get(2)))
+        .collect()
+    };
+    let before = epochs(&client).await;
+    assert_eq!(before.len(), 2);
+    mirror(
+        &database,
+        &dir,
+        "20261004",
+        provider_dump("example.org, reloaded", "a reloaded encyclopedia"),
+        false,
+        false,
+    )
+    .await;
+    assert!(
+        epochs(&client).await.iter().all(|(_, _, filled)| !filled),
+        "the load's end leaves every stream to be filled"
+    );
+    app.work_until_idle(100_000).await.unwrap();
+    let after = epochs(&client).await;
+    for ((tenant, was, _), (_, is, filled)) in before.iter().zip(&after) {
+        assert_eq!(*is, was + 1, "a new epoch for `{tenant}`");
+        assert!(filled, "`{tenant}` is filled");
+    }
+    let stored: i64 = client
+        .query_one("SELECT count(*) FROM view.rdf_delta", &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(stored, 0, "a reload stores no delta");
+    assert_eq!(
+        spans(&client).await,
+        [("domain:wikipedia.org".to_string(), true)]
+    );
+    // From the reload's dump the contract holds again.
+    dump(&database, &dumps).await;
+    let (cursor, mut resolved) = dump_lines(&dumps, "wikibase-skolem.nt.gz");
+    let at = updates::Cursor::parse(&cursor.expect("a stamped dump")).unwrap();
+    assert_eq!(at.epoch, after[1].1);
+    assert!(
+        resolved
+            .iter()
+            .any(|l| l.contains("\"example.org, reloaded\"@en"))
+    );
+    mirror(
+        &database,
+        &dir,
+        "20261005",
+        provider_dump("example.org, after the reload", "an encyclopedia once more"),
+        false,
+        true,
+    )
+    .await;
+    app.work_until_idle(100_000).await.unwrap();
+    let (n, _) = follow(&client, at, &mut resolved).await;
+    assert!(n > 0);
+    dump(&database, &dumps).await;
+    let (_, want) = dump_lines(&dumps, "wikibase-skolem.nt.gz");
+    same(&resolved, &want, "after a change that follows a reload");
 }

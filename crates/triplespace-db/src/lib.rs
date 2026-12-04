@@ -265,6 +265,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0058_purge_hook",
         sql: include_str!("../migrations/0058_purge_hook.sql"),
     },
+    Migration {
+        name: "0059_stream_fill",
+        sql: include_str!("../migrations/0059_stream_fill.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

@@ -227,6 +227,7 @@ async fn a_bot_logs_in_reads_and_edits() {
         no_bootstrap: false,
         writers: sync::WRITERS,
         no_gap_check: true,
+        keep_stream: false,
     })
     .await
     .expect("sync");

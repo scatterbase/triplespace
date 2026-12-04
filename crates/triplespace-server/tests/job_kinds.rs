@@ -224,6 +224,7 @@ async fn an_adoption_and_a_sync_run_through_the_queue() {
         no_bootstrap: false,
         writers: sync::WRITERS,
         no_gap_check: true,
+        keep_stream: false,
     }))
     .await;
     let synced = queued(&database).await;

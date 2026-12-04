@@ -62,8 +62,7 @@ pub const RESERVED_BASE: &str = "https://tenant.invalid/";
 /// a byte-identical triple (03 §4.11). It is part of every epoch.
 pub const RENDERING_VERSION: i32 = 1;
 
-/// The work key that asks for a tenant's fill.
-pub const FILL_KEY: &str = "0:*";
+pub use triplespace_projections::rdf_work::FILL_KEY;
 
 /// The graphs the stream carries today.
 pub const GRAPHS: [&str; 2] = ["resolved", "local"];
@@ -594,76 +593,168 @@ async fn apply_entity(cx: &PgCx, ctx: &Context, change: &Change) -> Result<usize
     Ok(written)
 }
 
-/// Records what every entity of the tenant shows, with no deltas, and starts its epoch
-/// there (0032 A15).
-async fn fill(cx: &PgCx, ctx: &Context) -> Result<usize, String> {
+/// How many entities a fill records in one unit of work, by default.
+pub const FILL_BATCH: i64 = 1000;
+
+static FILL_BATCH_NOW: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(FILL_BATCH);
+
+/// Sets how many entities a fill records in one unit of work, for the process: a test's
+/// way to a fill of several batches over a handful of entities.
+pub fn set_fill_batch(entities: i64) {
+    FILL_BATCH_NOW.store(entities.max(1), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Records what one entity shows now, with no delta: a fill's step. `again` is for an
+/// entity the fill has already recorded and that changed since, whose earlier record is
+/// replaced.
+async fn fill_entity(
+    cx: &PgCx,
+    ctx: &Context,
+    raw: &str,
+    start: i64,
+    again: bool,
+) -> Result<bool, String> {
     let tenant = ctx.tenant.as_str();
-    for table in [
-        "view.rdf_delta",
-        "view.rdf_shown",
-        "view.rdf_node",
-        "view.rdf_overlay",
-    ] {
+    let Ok(id) = EntityId::parse(raw) else {
+        return Ok(false);
+    };
+    let now = render(cx, ctx, &id).await?;
+    let (own, shared) = rows_of(cx, tenant, raw).await?;
+    let overlays = !tenant.is_empty() && own && shared;
+    if again {
         cx.execute(
-            &format!("DELETE FROM {table} WHERE tenant = $1"),
-            &[&tenant],
+            "DELETE FROM view.rdf_overlay WHERE tenant = $1 AND entity_id = $2",
+            &[&tenant, &raw],
         )
         .await
         .map_err(e)?;
     }
-    let start = next_seq(cx).await?;
-    let ids: Vec<String> = cx
+    if overlays {
+        cx.execute(
+            "INSERT INTO view.rdf_overlay (tenant, entity_id, from_seq) VALUES ($1, $2, $3)",
+            &[&tenant, &raw, &start],
+        )
+        .await
+        .map_err(e)?;
+    }
+    for graph in GRAPHS {
+        let new = now.graphs.get(graph).cloned().unwrap_or_default();
+        let old = if again {
+            shown_row(cx, tenant, graph, raw)
+                .await?
+                .map(|(l, _)| l)
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let keep = !new.is_empty() || (overlays && graph == "resolved");
+        if !keep && old.is_empty() && !again {
+            continue;
+        }
+        let mut none = Delta::default();
+        count_nodes(cx, tenant, graph, &old, &new, &mut none).await?;
+        store_shown(
+            cx,
+            tenant,
+            graph,
+            raw,
+            now.provider.as_deref(),
+            keep.then_some(new.as_slice()),
+        )
+        .await?;
+    }
+    Ok(true)
+}
+
+/// One batch of a fill (0032 A15, A19): records what the next entities of the tenant
+/// show, with no deltas, and what the entities in `changed` show where the fill had
+/// already recorded them. The first batch empties what the stream stored for the tenant;
+/// the last starts the tenant's epoch where the fill began. A batch that is not the last
+/// queues the next, so each is a unit of work of its own and a large mirror's fill
+/// commits as it goes.
+async fn fill(
+    cx: &PgCx,
+    ctx: &Context,
+    at: Option<String>,
+    start: Option<i64>,
+    changed: &[String],
+) -> Result<usize, String> {
+    let tenant = ctx.tenant.as_str();
+    let (at, start) = if let (Some(at), Some(start)) = (at, start) {
+        (at, start)
+    } else {
+        for table in [
+            "view.rdf_delta",
+            "view.rdf_shown",
+            "view.rdf_node",
+            "view.rdf_overlay",
+        ] {
+            cx.execute(
+                &format!("DELETE FROM {table} WHERE tenant = $1"),
+                &[&tenant],
+            )
+            .await
+            .map_err(e)?;
+        }
+        (String::new(), next_seq(cx).await?)
+    };
+    let mut n = 0;
+    // What changed behind the fill is recorded again; what changed ahead of it is read
+    // when the fill gets there.
+    let behind: Vec<String> = cx
         .query(
-            "SELECT id FROM view.entity WHERE tenant = $1 ORDER BY id",
-            &[&tenant],
+            "SELECT DISTINCT x FROM unnest($1::text[]) x WHERE x <= $2 AND $2 <> ''",
+            &[&changed, &at],
         )
         .await
         .map_err(e)?
         .iter()
         .map(|r| r.get(0))
         .collect();
-    let mut n = 0;
-    for raw in &ids {
-        let Ok(id) = EntityId::parse(raw) else {
-            continue;
-        };
-        let now = render(cx, ctx, &id).await?;
-        let overlays: bool = !tenant.is_empty()
-            && cx
-                .query_one(
-                    "SELECT EXISTS (SELECT 1 FROM view.entity WHERE tenant = '' AND id = $1)",
-                    &[&raw],
-                )
-                .await
-                .map_err(e)?
-                .get(0);
-        if overlays {
-            cx.execute(
-                "INSERT INTO view.rdf_overlay (tenant, entity_id, from_seq) VALUES ($1, $2, $3)",
-                &[&tenant, &raw, &start],
-            )
-            .await
-            .map_err(e)?;
-        }
-        for graph in GRAPHS {
-            let new = now.graphs.get(graph).cloned().unwrap_or_default();
-            if new.is_empty() && !(overlays && graph == "resolved") {
-                continue;
-            }
-            let mut none = Delta::default();
-            count_nodes(cx, tenant, graph, &[], &new, &mut none).await?;
-            store_shown(cx, tenant, graph, raw, now.provider.as_deref(), Some(&new)).await?;
-        }
-        n += 1;
+    for raw in &behind {
+        n += usize::from(fill_entity(cx, ctx, raw, start, true).await?);
     }
-    cx.execute(
-        "UPDATE ops.tenant_epoch
-            SET epoch = epoch + 1, filled = true, rendering_version = $2, horizon = $3
-          WHERE tenant = $1",
-        &[&tenant, &RENDERING_VERSION, &start],
-    )
-    .await
-    .map_err(e)?;
+    let batch = FILL_BATCH_NOW.load(std::sync::atomic::Ordering::Relaxed);
+    let ids: Vec<String> = cx
+        .query(
+            "SELECT id FROM view.entity WHERE tenant = $1 AND id > $2 ORDER BY id LIMIT $3",
+            &[&tenant, &at, &batch],
+        )
+        .await
+        .map_err(e)?
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    for raw in &ids {
+        n += usize::from(fill_entity(cx, ctx, raw, start, false).await?);
+    }
+    let done = i64::try_from(ids.len()).unwrap_or(i64::MAX) < batch;
+    if done {
+        cx.execute(
+            "UPDATE ops.tenant_epoch
+                SET epoch = epoch + 1, filled = true, rendering_version = $2, horizon = $3,
+                    fill_at = NULL, fill_start = NULL
+              WHERE tenant = $1",
+            &[&tenant, &RENDERING_VERSION, &start],
+        )
+        .await
+        .map_err(e)?;
+    } else {
+        cx.execute(
+            "UPDATE ops.tenant_epoch SET filled = false, fill_at = $2, fill_start = $3
+              WHERE tenant = $1",
+            &[&tenant, &ids.last(), &start],
+        )
+        .await
+        .map_err(e)?;
+        cx.execute(
+            "INSERT INTO ops.projection_work (projection, tenant, partition, \"offset\", key)
+             VALUES ($1, $2, 0, 0, $3)",
+            &[&CONSUMER, &tenant, &FILL_KEY],
+        )
+        .await
+        .map_err(e)?;
+    }
     Ok(n)
 }
 
@@ -690,7 +781,8 @@ impl<B: Backend<Cx = PgCx>> Consumer<B> for DeltaConsumer {
                 .map_err(e)?;
             let state = cx
                 .query_opt(
-                    "SELECT filled, rendering_version FROM ops.tenant_epoch
+                    "SELECT filled, rendering_version, loading, fill_at, fill_start
+                       FROM ops.tenant_epoch
                       WHERE tenant = $1 AND enabled FOR UPDATE",
                     &[&tenant],
                 )
@@ -699,6 +791,11 @@ impl<B: Backend<Cx = PgCx>> Consumer<B> for DeltaConsumer {
             let Some(state) = state else {
                 return Ok(0);
             };
+            // 0032 §2 (A18, A19): a load has the stream off; its end queues the
+            // fill that covers whatever was queued before it began.
+            if state.get::<_, bool>(2) {
+                return Ok(0);
+            }
             let Some(ctx) = Context::load(cx, tenant).await? else {
                 return Ok(0);
             };
@@ -708,9 +805,21 @@ impl<B: Backend<Cx = PgCx>> Consumer<B> for DeltaConsumer {
             let filled: bool = state.get(0);
             let version: i32 = state.get(1);
             if !filled || version != RENDERING_VERSION {
-                // The fill reads every entity as it stands, which covers the work queued
-                // with it.
-                return fill(cx, &ctx).await;
+                // A fill reads every entity as it stands, a batch to a unit of work; an
+                // entity that changes behind it is recorded again, without a delta.
+                let changed: Vec<String> = keys
+                    .iter()
+                    .filter_map(|k| Change::parse(k))
+                    .filter(|c| c.entity_id != "*")
+                    .map(|c| c.entity_id)
+                    .collect();
+                // A rendering that changed under a stream that was filled starts over.
+                let (at, start) = if filled {
+                    (None, None)
+                } else {
+                    (state.get(3), state.get(4))
+                };
+                return fill(cx, &ctx, at, start, &changed).await;
             }
             // One transaction's changes together and in the order they were queued, each
             // entity once, so that an edit's deltas are contiguous in `seq`.
@@ -806,7 +915,9 @@ pub async fn set_enabled<C: PgClient>(client: &C, tenant: &str, on: bool) -> Res
             .execute(
                 "INSERT INTO ops.tenant_epoch (tenant, rendering_version, enabled, filled)
                  VALUES ($1, $2, true, false)
-                 ON CONFLICT (tenant) DO UPDATE SET enabled = true, filled = false",
+                 ON CONFLICT (tenant) DO UPDATE
+                   SET enabled = true, filled = false, loading = false,
+                       fill_at = NULL, fill_start = NULL",
                 &[&tenant, &RENDERING_VERSION],
             )
             .await
@@ -822,7 +933,10 @@ pub async fn set_enabled<C: PgClient>(client: &C, tenant: &str, on: bool) -> Res
     } else {
         client
             .execute(
-                "UPDATE ops.tenant_epoch SET enabled = false, filled = false WHERE tenant = $1",
+                "UPDATE ops.tenant_epoch
+                    SET enabled = false, filled = false, loading = false,
+                        fill_at = NULL, fill_start = NULL
+                  WHERE tenant = $1",
                 &[&tenant],
             )
             .await

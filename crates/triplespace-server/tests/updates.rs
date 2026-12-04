@@ -18,6 +18,7 @@ use tower::ServiceExt as _;
 use triplespace_accounts::Secret;
 use triplespace_api_action::{App, Config as ServerConfig, Mode, router_with};
 use triplespace_cli::instance;
+use triplespace_projections::rdf_work;
 use triplespace_rdf::updates;
 
 const DB: &str = "tsupdates_test";
@@ -192,6 +193,8 @@ async fn a_dump_with_the_stream_applied_is_the_later_dump() {
         eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
         return;
     };
+    // A fill of one entity to a unit of work, so that every fill here is several batches.
+    updates::set_fill_batch(1);
     let dumps = dir.join("dumps");
     let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
     let signing = triplespace_cli::common::signing_key(&key_file).unwrap();
@@ -649,6 +652,102 @@ async fn a_dump_with_the_stream_applied_is_the_later_dump() {
     assert_eq!(swept.horizon, events.last().unwrap().seq);
     let r = fetch(format!("{REST}/updates?from={from}"), None).await;
     assert_eq!(r.status(), StatusCode::GONE);
+
+    // 0032 §2 (A18, A19): a load switches the stream off, so what it writes is neither
+    // queued nor stored; its end queues a fill, done a batch to a unit of work, which
+    // records an entity that changes behind it again, and ends in a new epoch from which
+    // a dump with the stream applied is again the later dump.
+    let before = updates::head(&client, TENANT).await.unwrap().unwrap();
+    let stored = deltas(&client).await;
+    let queued = async |c: &tokio_postgres::Client| -> i64 {
+        c.query_one(
+            "SELECT count(*) FROM ops.projection_work WHERE projection = 'rdf_delta'",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0)
+    };
+    assert_eq!(rdf_work::load_begins(&client, TENANT).await.unwrap(), 1);
+    assert_eq!(updates::head(&client, TENANT).await.unwrap(), None);
+    let _ = write(
+        &format!("id={q1_id}"),
+        serde_json::json!({"labels": {"en": {"language": "en", "value": "First, loaded"}}}),
+    )
+    .await;
+    assert_eq!(queued(&client).await, 0, "a load queues no delta work");
+    app.work_until_idle(100_000).await.unwrap();
+    assert_eq!(deltas(&client).await, stored, "and stores no delta");
+    assert_eq!(
+        rdf_work::load_ends(&client, TENANT).await.unwrap(),
+        [TENANT.to_string()]
+    );
+    assert!(
+        rdf_work::load_ends(&client, TENANT)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // One batch: the fill has begun and is not done.
+    app.work_until_idle(1).await.unwrap();
+    let fill = client
+        .query_one(
+            "SELECT filled, fill_at FROM ops.tenant_epoch WHERE tenant = $1",
+            &[&TENANT],
+        )
+        .await
+        .unwrap();
+    assert!(!fill.get::<_, bool>(0), "not filled after one batch");
+    assert_eq!(
+        fill.get::<_, Option<String>>(1).as_deref(),
+        Some(p.as_str())
+    );
+    assert_eq!(updates::head(&client, TENANT).await.unwrap(), None);
+    // The property, which the fill has recorded, changes behind it.
+    let _ = write(
+        &format!("id={p}"),
+        serde_json::json!({"labels": {"en": {"language": "en", "value": "note, behind the fill"}}}),
+    )
+    .await;
+    app.work_until_idle(100_000).await.unwrap();
+    let refilled = updates::head(&client, TENANT)
+        .await
+        .unwrap()
+        .expect("filled again");
+    assert_eq!(refilled.cursor.epoch, before.cursor.epoch + 1);
+    assert_eq!(queued(&client).await, 0);
+    let r = fetch(format!("{REST}/updates?from={}", before.cursor), None).await;
+    assert_eq!(r.status(), StatusCode::GONE, "the old epoch's cursor");
+    dump(&database, &dumps).await;
+    let (cursor, mut reloaded) = dump_lines(&dumps, "wikibase-skolem.nt.gz");
+    let from = updates::Cursor::parse(&cursor.expect("a stamped dump")).unwrap();
+    assert_eq!(from.epoch, refilled.cursor.epoch);
+    for (target, label) in [(&q1_id, "First, after"), (&p, "note, after")] {
+        let _ = write(
+            &format!("id={target}"),
+            serde_json::json!({"labels": {"en": {"language": "en", "value": label}}}),
+        )
+        .await;
+    }
+    app.work_until_idle(100_000).await.unwrap();
+    let resolved_only = vec!["resolved".to_string()];
+    let after = updates::events(&client, TENANT, &base, &resolved_only, from.seq, 1000)
+        .await
+        .unwrap();
+    assert_eq!(after.len(), 2, "{after:#?}");
+    for event in &after {
+        for (_, delta) in &event.parts {
+            for l in &delta.deleted {
+                assert!(
+                    reloaded.remove(l),
+                    "deleted what the dump did not hold: {l}"
+                );
+            }
+            reloaded.extend(delta.inserted.iter().cloned());
+        }
+    }
+    dump(&database, &dumps).await;
+    assert_eq!(reloaded, dump_lines(&dumps, "wikibase-skolem.nt.gz").1);
 
     // Off again: nothing is stored and nothing more is queued.
     updates::set_enabled(&client, TENANT, false).await.unwrap();
