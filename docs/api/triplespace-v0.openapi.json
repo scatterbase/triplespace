@@ -944,6 +944,241 @@
         }
       }
     },
+    "/activity/stream": {
+      "get": {
+        "operationId": "streamActivity",
+        "summary": "A feed, as server-sent events",
+        "description": "The feed `GET /activity` reads with the same parameters, less its paging, delivered as it is written (architecture 16 §4.4; ADR 0020 §5). The stream opens with a `ready` event and then sends a `change` event for each row written from then on, in commit order within each partition; a `change` event's `data` is the row as `GET /activity` gives it (`ActivityRow`). Every event's `id` is the vector of per-partition high-water marks, `{\"partition\": offset, …}`, which `Last-Event-ID` or `from` resumes after. What the caller may read, and the members of a watchlist, are those of the moment it subscribed. Needs `read`; `set=watchlist` needs an account and `viewmywatchlist`.",
+        "parameters": [
+          {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "description": "The one-target set: `{kind}:{id}` with kind `entity`, `page`, `actor`, `job` or `record`, such as `entity:Q6`, `page:12`, `actor:local:7`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "set",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "watchlist"
+              ]
+            },
+            "description": "`watchlist`: the caller's watch set (architecture 16 §4.3), each row with `unseen`; needs an account and `viewmywatchlist`, and the response is private."
+          },
+          {
+            "name": "actor",
+            "in": "query",
+            "required": false,
+            "description": "Rows by one actor, by user name or actor key: the contributions set when no `target` is given, an actor filter on the target's history otherwise.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "Row kinds, `|`-separated: `edit`, `sync`, `log`, `job`, `erased`. Default: every kind but `sync` for the everything set, every kind for a target.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "Only rows from these graphs, `|`-separated: `local`, `pages`, `mirror/wikidata`, …; a history's source switch (chapter 19 §3.5).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "syncs",
+            "in": "query",
+            "required": false,
+            "description": "`on` or `off`: whether mirror syncs are included; a shorthand on `kind`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "on",
+                "off"
+              ]
+            }
+          },
+          {
+            "name": "namespace",
+            "in": "query",
+            "required": false,
+            "description": "Entity namespaces, `|`-separated (`120`, `122`, `210`, …), or `*`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "description": "Only rows carrying this change tag.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "changed",
+            "in": "query",
+            "required": false,
+            "description": "Only entity edits whose change set touched one of these parts, several with `|`: `labels`, `descriptions`, `aliases`, `sitelinks`, `claims`, `statements`, `references` or `qualifiers`, each optionally with a key after a colon: a language (`labels:en`), a site (`sitelinks:enwiki`) or a property (`claims:P31`). A row that records no parts (a page edit, a log event, a sync) matches none (chapter 16 §4.1).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "job",
+            "in": "query",
+            "required": false,
+            "description": "Only rows written by this job.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "exclude_actor",
+            "in": "query",
+            "required": false,
+            "description": "No rows by this actor (name or key).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "log_type",
+            "in": "query",
+            "required": false,
+            "description": "Only log events of this type.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "log_action",
+            "in": "query",
+            "required": false,
+            "description": "… and this action.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "setting",
+            "in": "query",
+            "required": false,
+            "description": "Only the `settings/change` events that changed this setting or tenancy switch (`site.name`): one setting's history (ADR 0085 §4).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "show",
+            "in": "query",
+            "required": false,
+            "description": "Flag filters, `|`-separated: `bot`, `!bot`, `minor`, `!minor`, `new`, `!new`, `patrolled`, `!patrolled`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "description": "Rows at or after this time: ISO 8601 or MediaWiki's `YYYYMMDDHHMMSS`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "description": "Rows at or before this time.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "description": "The language of the targets' labels; `mul` and `en` are fallbacks.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The ID of the event to resume after, as `Last-Event-ID` gives it: the vector of per-partition marks, `{\"partition\": offset, …}`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "description": "The ID of the last event received; the stream resumes after it. An `EventSource` sends it when it reconnects.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A `ready` event, then each new row of the feed as a `change` event.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter the route does not take a value of (`bad-parameter`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read (`permissiondenied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "The host is not a tenant of this instance (`misdirected`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/entity/{id}/history": {
       "get": {
         "operationId": "getEntityHistory",

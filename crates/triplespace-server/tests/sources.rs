@@ -878,6 +878,56 @@ async fn clusters(c: &Client) {
         .await;
     assert_eq!(status, StatusCode::OK, "{bundle}");
     assert_eq!(bundle["entity"]["canonical"], local.as_str());
+    cluster_history(c, &local).await;
+}
+
+/// The history of a member of the cluster `local` and `lb:Q1` are in.
+async fn cluster_history(c: &Client, local: &str) {
+    // 16 §4.2; 19 §3.3 (0020 A22): a member's history lists the records keyed to any
+    // member of its cluster, each row's target naming the member it is keyed to. The
+    // source's entity came from a load, which is a job row and no row of its own, so
+    // the edits its history shows are the local item's.
+    for id in [local, "lb:Q1"] {
+        let (status, history) = c
+            .raw(&format!("/w/rest.php/triplespace/v0/entity/{id}/history"))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{history}");
+        assert_eq!(
+            history["set"],
+            serde_json::json!({"kind": "entity", "id": id})
+        );
+        let keyed: std::collections::BTreeSet<&str> = history["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["kind"] == "edit")
+            .filter_map(|r| r["target"]["id"].as_str())
+            .collect();
+        assert_eq!(
+            keyed,
+            [local].into_iter().collect(),
+            "the history of {id}: {history}"
+        );
+    }
+    // The one-target feed stays one target's: the source's entity has no edit of its own.
+    let (_, one) = c
+        .raw("/w/rest.php/triplespace/v0/activity?target=entity:lb:Q1&kind=edit")
+        .await;
+    assert_eq!(one["rows"], serde_json::json!([]), "{one}");
+    // The one-target feed stays one target's.
+    let (_, one) = c
+        .raw(&format!(
+            "/w/rest.php/triplespace/v0/activity?target=entity:{local}"
+        ))
+        .await;
+    assert!(
+        one["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["target"]["id"] == local),
+        "{one}"
+    );
 }
 
 /// The tenant's `reconcile:default` record (04 §4.10; 0004 §9, A29): it may order and link

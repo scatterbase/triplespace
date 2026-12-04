@@ -82,6 +82,23 @@ expression: main
 </select>
 </label> <button class="cdx-button cdx-button--action-progressive cdx-button--weight-primary" type="submit">Show changes</button>
 </form>
+<div class="ts-live" data-ts-live data-stream="/w/rest.php/triplespace/v0/activity/stream?actor=Alice%20bot&amp;kind=edit%7Cjob%7Clog%7Cerased&amp;lang=en" data-updated="List updated at $1" hidden>
+<span class="cdx-toggle-switch">
+<input id="ts-live-switch" class="cdx-toggle-switch__input" type="checkbox" role="switch" autocomplete="off">
+<span class="cdx-toggle-switch__switch">
+<span class="cdx-toggle-switch__switch__grip">
+</span>
+</span>
+<div class="cdx-toggle-switch__label cdx-label">
+<label class="cdx-label__label" for="ts-live-switch">
+<span class="cdx-label__label__text">Live updates</span>
+</label>
+</div>
+</span>
+<span class="ts-live__status" role="status">
+</span>
+</div>
+<div class="ts-changes__rows" data-ts-live-region>
 <div class="ts-changes__scroll">
 <table class="ts-changes__table">
 <thead>
@@ -139,6 +156,7 @@ expression: main
 <nav class="ts-pager" aria-label="More results">
 <a href="/w/index.php?title=Special:Contributions/Alice%5Fbot&amp;filtered=1&amp;kind=edit&amp;kind=job&amp;kind=log&amp;bots=1&amp;days=30&amp;limit=50&amp;continue=1700000000000000%7C4098%7C2" rel="next">Older</a>
 </nav>
+</div>
 </div>
 		</div>
 	</div>

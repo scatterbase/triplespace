@@ -192,6 +192,9 @@ pub struct RowModel {
     pub flags: Vec<Flag>,
     /// The target.
     pub target: Option<TargetModel>,
+    /// In an entity's history, the chip naming the other member of its identity cluster
+    /// the record is keyed to (19 §3.3); the history sets it.
+    pub member: Option<ChipModel>,
     /// The size change.
     pub size: Option<Size>,
     /// The actor.
@@ -277,6 +280,32 @@ pub struct ListModel {
     pub columns: Vec<(&'static str, String)>,
     /// The days.
     pub days: Vec<Day>,
+}
+
+/// The Live updates switch of a feed page (16 §4.4; 19 §5.3): the page's script shows
+/// it and, switched on, subscribes to the stream and reads the page again on a change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LiveModel {
+    /// The address of the page's own stream.
+    pub stream: String,
+    /// "Live updates".
+    pub label: String,
+    /// What the status line says after an update, with `$1` for the time.
+    pub updated: String,
+}
+
+/// The switch for the first page of a feed: the newest rows are there, so a later page
+/// has none.
+#[must_use]
+pub fn live_model(
+    m: &Messages,
+    query: &triplespace_client::activity::ActivityQuery,
+) -> Option<LiveModel> {
+    query.cursor.is_none().then(|| LiveModel {
+        stream: query.stream_path(),
+        label: m.get("ts-live-updates"),
+        updated: m.get("ts-live-updated"),
+    })
 }
 
 /// The chip that says where a row came from.
@@ -770,6 +799,7 @@ fn row_model(
             )),
             flags: Vec::new(),
             target: None,
+            member: None,
             size: None,
             actor: ActorModel::None,
             summary: SummaryModel {
@@ -815,6 +845,7 @@ fn row_model(
         erased: None,
         flags,
         target,
+        member: None,
         job: row
             .job
             .filter(|_| row.kind == "edit" && row.upstream.is_some())

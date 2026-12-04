@@ -47,6 +47,8 @@ pub struct ButtonForm {
 pub struct WatchlistPage {
     /// The tabs: the changes, and editing the list.
     pub tabs: Switch,
+    /// The Live updates switch, on the first page (16 §4.4).
+    pub live: Option<triplespace_ui_kit::changelist::LiveModel>,
     /// **Mark all changes as seen**, when any is unseen.
     pub seen: Option<ButtonForm>,
     /// What the page says when it has no rows.
@@ -209,6 +211,7 @@ pub async fn serve(site: &Site, headers: &HeaderMap, peer: Peer, params: &Params
         "special/watchlist.html",
         WatchlistPage {
             tabs: tabs(m, WATCHLIST),
+            live: triplespace_ui_kit::changelist::live_model(m, &query),
             seen: rows.iter().any(|r| r.unseen).then(|| ButtonForm {
                 action: format!("/w/index.php?title={WATCHLIST}"),
                 token: token.clone(),

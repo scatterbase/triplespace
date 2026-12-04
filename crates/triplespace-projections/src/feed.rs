@@ -15,11 +15,18 @@
 //!
 //! The *watched* set is [`TargetSet::Watched`], expanded by [`crate::watched`].
 //!
+//! An entity's history is [`TargetSet::Cluster`]: the entity with the other members of its
+//! identity cluster (16 §4.2; 19 §3.3), which the caller reads from
+//! [`crate::identity::members`].
+//!
+//! The stream delivery (16 §4.4) is [`since`]: the rows of a feed past a vector of
+//! per-partition high-water marks ([`Marks`]), in commit order within each partition.
+//!
 //! What is not here yet, and where the design puts it: the *related* set (16 §4.2),
-//! cluster expansion of the one-target set (`cluster_member` does not
-//! exist), `view.entity_history` for a mirrored entity's upstream events, the stream and
-//! Atom deliveries (16 §4.4). Each is a further target set or delivery over this query.
+//! `view.entity_history` for a mirrored entity's upstream events, and the Atom delivery
+//! (16 §4.4). Each is a further target set or delivery over this query.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -45,6 +52,15 @@ pub enum TargetSet {
         kind: i16,
         /// The entity ID, page ID, actor key, job ID or `{partition}:{offset}`.
         id: String,
+    },
+    /// An entity with the other members of its identity cluster: an entity's history
+    /// (16 §4.2; 19 §3.3). Each row keeps the member it is keyed to as its target, and,
+    /// like a single target's history, a deleted member's rows.
+    Cluster {
+        /// The entity the history is of.
+        id: String,
+        /// The other members of its cluster; none when it is in no cluster.
+        members: Vec<String>,
     },
     /// Records attested by one actor: contributions.
     Actor(String),
@@ -604,7 +620,16 @@ struct Built {
     params: Vec<Param>,
 }
 
-/// Builds the query. Every condition is a parameter, never interpolated text, so the
+/// The rows a stream reads next: for each partition, the offsets after `lo` up to `hi`.
+struct Window {
+    partitions: Vec<i64>,
+    lo: Vec<i64>,
+    hi: Vec<i64>,
+}
+
+/// Builds the query. With a [`Window`], the rows inside it in commit order, by partition
+/// and offset, whatever the feed's direction and cursor; the window joins on the primary
+/// key, so a stream reads only what was written since it last looked. Every condition is a parameter, never interpolated text, so the
 /// statement cache (`PgClient::statement`) holds one entry per filter shape. A page's
 /// row is found by its key, `page_id = target_id::bigint` behind a digits guard (a
 /// `page_id::text` comparison would scan every page per row). A tenant's feed covers its own rows and the instance's (`tenant = ''`): the shared mirror
@@ -619,12 +644,17 @@ struct Built {
 /// quiet it is. Each branch stops at the limit, so the joins run for at most twice the
 /// page. Both branches share the parameters, so the statement keeps one shape per filter
 /// set. A tenant of `''` is read as one branch, or each row would be read twice.
-#[allow(clippy::too_many_lines)]
+#[cfg(test)]
 fn build(tenant: &str, feed: &Feed, viewer: &Viewer) -> Built {
+    build_in(tenant, feed, viewer, None)
+}
+
+#[allow(clippy::too_many_lines)]
+fn build_in(tenant: &str, feed: &Feed, viewer: &Viewer, window: Option<&Window>) -> Built {
     let mut params: Vec<Param> = vec![Box::new(tenant.to_string())];
     // The conditions after `a.tenant = …`, shared by both branches.
     let mut sql = String::new();
-    let head = String::from(
+    let mut head = String::from(
         "SELECT a.time, a.partition, a.\"offset\", a.kind, a.source, a.revid, a.logid,
                 a.target_kind, a.target_id, a.target_member, a.actor_key, a.operator,
                 a.requested_by, a.job_id, a.summary_op, a.summary_args, a.comment, a.tags,
@@ -653,6 +683,20 @@ fn build(tenant: &str, feed: &Feed, viewer: &Viewer) -> Built {
            ORDER BY array_position($2, x.lang), (x.tenant = a.tenant) DESC LIMIT 1) t ON true",
     );
     params.push(Box::new(feed.languages.clone()));
+    if let Some(w) = window {
+        params.push(Box::new(w.partitions.clone()));
+        params.push(Box::new(w.lo.clone()));
+        params.push(Box::new(w.hi.clone()));
+        let n = params.len();
+        let _ = write!(
+            head,
+            "
+         JOIN unnest(${}::bigint[], ${}::bigint[], ${n}::bigint[]) AS w(p, lo, hi)
+           ON a.partition = w.p AND a.\"offset\" > w.lo AND a.\"offset\" <= w.hi",
+            n - 2,
+            n - 1
+        );
+    }
     let mut push = |sql: &mut String, clause: &str, p: Param| {
         params.push(p);
         let _ = write!(
@@ -666,6 +710,15 @@ fn build(tenant: &str, feed: &Feed, viewer: &Viewer) -> Built {
         TargetSet::Target { kind, id } => {
             push(&mut sql, "a.target_kind = $n", Box::new(*kind));
             push(&mut sql, "a.target_id = $n", Box::new(id.clone()));
+        }
+        TargetSet::Cluster { id, members } => {
+            push(
+                &mut sql,
+                "a.target_kind = $n",
+                Box::new(target_kind::ENTITY),
+            );
+            let ids: Vec<String> = std::iter::once(id).chain(members).cloned().collect();
+            push(&mut sql, "a.target_id = ANY($n)", Box::new(ids));
         }
         TargetSet::Actor(key) => push(&mut sql, "a.actor_key = $n", Box::new(key.clone())),
         TargetSet::Talk(id) => {
@@ -703,7 +756,10 @@ fn build(tenant: &str, feed: &Feed, viewer: &Viewer) -> Built {
     // single target's history keeps them: `prop=deletedrevisions` reads it there, for the
     // deletion group (0023 §8). Read-time, so an undeletion brings them back (16 §4.1;
     // 0020 §1, A19).
-    if !matches!(feed.set, TargetSet::Target { .. } | TargetSet::Talk(_)) {
+    if !matches!(
+        feed.set,
+        TargetSet::Target { .. } | TargetSet::Cluster { .. } | TargetSet::Talk(_)
+    ) {
         sql.push_str(DELETED_TARGETS_LEFT_OUT);
     }
     let f = &feed.filters;
@@ -813,7 +869,7 @@ fn build(tenant: &str, feed: &Feed, viewer: &Viewer) -> Built {
     if let Some(targets) = visible_targets(&viewer.hidden, &mut params) {
         let _ = write!(sql, " AND {targets}");
     }
-    if let Some(c) = feed.cursor {
+    if let Some(c) = feed.cursor.filter(|_| window.is_none()) {
         let cmp = match feed.direction {
             Direction::Older => "<",
             Direction::Newer => ">",
@@ -837,16 +893,25 @@ fn build(tenant: &str, feed: &Feed, viewer: &Viewer) -> Built {
     params.push(Box::new(
         i64::try_from(feed.limit.clamp(1, MAX_LIMIT) + 1).unwrap_or(i64::MAX),
     ));
-    let branch = |tenant: &str| {
-        format!(
-            "({head} WHERE a.tenant = {tenant}{sql} ORDER BY a.time {order}, a.partition {order}, a.\"offset\" {order} LIMIT ${limit})"
+    let (inner, outer) = if window.is_some() {
+        (
+            "a.partition, a.\"offset\"".to_string(),
+            "partition, \"offset\"".to_string(),
         )
+    } else {
+        (
+            format!("a.time {order}, a.partition {order}, a.\"offset\" {order}"),
+            format!("time {order}, partition {order}, \"offset\" {order}"),
+        )
+    };
+    let branch = |tenant: &str| {
+        format!("({head} WHERE a.tenant = {tenant}{sql} ORDER BY {inner} LIMIT ${limit})")
     };
     let sql = if tenant.is_empty() {
         branch("$1")
     } else {
         format!(
-            "{} UNION ALL {} ORDER BY time {order}, partition {order}, \"offset\" {order} LIMIT ${limit}",
+            "{} UNION ALL {} ORDER BY {outer} LIMIT ${limit}",
             branch("$1"),
             branch("''")
         )
@@ -953,7 +1018,21 @@ pub async fn query<C: PgClient>(
     feed: &Feed,
     viewer: &Viewer,
 ) -> Result<Page, String> {
-    let built = build(tenant, feed, viewer);
+    let (out, more) = run(client, tenant, feed, viewer, None).await?;
+    let next = more.then(|| out.last().map(Row::cursor)).flatten();
+    Ok(Page { rows: out, next })
+}
+
+/// Runs a feed's query, in a stream's window when there is one: the page's rows, with
+/// hidden usernames withheld, and whether more rows follow.
+async fn run<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    feed: &Feed,
+    viewer: &Viewer,
+    window: Option<&Window>,
+) -> Result<(Vec<Row>, bool), String> {
+    let built = build_in(tenant, feed, viewer, window);
     let refs: Vec<&(dyn ToSql + Sync)> = built
         .params
         .iter()
@@ -1024,10 +1103,131 @@ pub async fn query<C: PgClient>(
             }
         }
     }
-    let next = (rows.len() > limit)
-        .then(|| out.last().map(Row::cursor))
-        .flatten();
-    Ok(Page { rows: out, next })
+    Ok((out, rows.len() > limit))
+}
+
+/// Where a stream has read to (16 §4.4): for each partition, the highest offset it has
+/// passed, `-1` when none. A partition it does not name is read from its start.
+pub type Marks = BTreeMap<u64, i64>;
+
+/// The marks as a stream's event ID carries them: `{"partition": offset, …}`.
+#[must_use]
+pub fn marks_token(marks: &Marks) -> String {
+    let fields: Vec<String> = marks.iter().map(|(p, o)| format!("\"{p}\":{o}")).collect();
+    format!("{{{}}}", fields.join(","))
+}
+
+/// Parses an event ID; `None` for one a stream did not issue.
+#[must_use]
+pub fn parse_marks(token: &str) -> Option<Marks> {
+    let v: Value = serde_json::from_str(token).ok()?;
+    let mut marks = Marks::new();
+    for (p, o) in v.as_object()? {
+        marks.insert(p.parse().ok()?, o.as_i64().filter(|o| *o >= -1)?);
+    }
+    Some(marks)
+}
+
+/// For each partition `tenant` reads, its own and the instance's, the highest offset of
+/// an activity row past its mark in `from`; a partition with no such row keeps its mark,
+/// and one `from` does not name starts at `-1`.
+async fn tops<C: PgClient>(client: &C, tenant: &str, from: &Marks) -> Result<Marks, String> {
+    let partitions: Vec<i64> = client
+        .query(
+            "SELECT partition FROM log.partition WHERE tenant = $1 OR tenant IS NULL",
+            &[&tenant],
+        )
+        .await
+        .map_err(|e| e.to_string())?
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    let lo: Vec<i64> = partitions
+        .iter()
+        .map(|p| {
+            from.get(&scatter_log_postgres::ids::partition_from_db(*p))
+                .copied()
+                .unwrap_or(-1)
+        })
+        .collect();
+    // Two index-only probes of the primary key per partition.
+    let rows = client
+        .query(
+            "SELECT m.p, m.o, greatest(
+                      (SELECT max(a.\"offset\") FROM view.activity a
+                        WHERE a.tenant = $1 AND a.partition = m.p AND a.\"offset\" > m.o),
+                      (SELECT max(a.\"offset\") FROM view.activity a
+                        WHERE a.tenant = '' AND a.partition = m.p AND a.\"offset\" > m.o))
+               FROM unnest($2::bigint[], $3::bigint[]) AS m(p, o)",
+            &[&tenant, &partitions, &lo],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let top: Option<i64> = r.get(2);
+            (
+                scatter_log_postgres::ids::partition_from_db(r.get(0)),
+                top.unwrap_or_else(|| r.get(1)),
+            )
+        })
+        .collect())
+}
+
+/// Where a stream that starts now starts: the newest activity row of each partition the
+/// tenant reads.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn marks_now<C: PgClient>(client: &C, tenant: &str) -> Result<Marks, String> {
+    tops(client, tenant, &Marks::new()).await
+}
+
+/// The rows of a feed written since `marks`, for a stream (16 §4.4): at most the feed's
+/// limit, in commit order within each partition, with the marks to read from next. The
+/// feed's direction and cursor do not apply. The marks pass every row read, the ones the
+/// feed's filters left out included, so an idle or narrow stream does not read them
+/// again; when the page is full they stop at the last row returned of each partition.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn since<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    feed: &Feed,
+    viewer: &Viewer,
+    marks: &Marks,
+) -> Result<(Vec<Row>, Marks), String> {
+    let tops = tops(client, tenant, marks).await?;
+    let moved: Vec<(u64, i64, i64)> = tops
+        .iter()
+        .map(|(p, hi)| (*p, marks.get(p).copied().unwrap_or(-1), *hi))
+        .filter(|(_, lo, hi)| hi > lo)
+        .collect();
+    if moved.is_empty() {
+        return Ok((Vec::new(), tops));
+    }
+    let window = Window {
+        partitions: moved.iter().map(|m| partition_to_db(m.0)).collect(),
+        lo: moved.iter().map(|m| m.1).collect(),
+        hi: moved.iter().map(|m| m.2).collect(),
+    };
+    let (rows, more) = run(client, tenant, feed, viewer, Some(&window)).await?;
+    if !more {
+        return Ok((rows, tops));
+    }
+    // A full page: only what was returned is passed.
+    let mut next = tops;
+    for (p, lo, _) in &moved {
+        next.insert(*p, *lo);
+    }
+    for r in &rows {
+        next.insert(r.partition, i64::try_from(r.offset).unwrap_or(i64::MAX));
+    }
+    Ok((rows, next))
 }
 
 /// Parses a timestamp as MediaWiki's API takes them (compat §2.4): ISO 8601 with a `Z`
@@ -1156,6 +1356,60 @@ mod tests {
         );
     }
 
+    // 16 §4.4 (0020 A23): a stream's event ID is the vector of per-partition marks.
+    #[test]
+    fn marks_round_trip() {
+        let marks: Marks = [(u64::MAX, 41), (7, -1)].into_iter().collect();
+        let token = marks_token(&marks);
+        assert_eq!(token, "{\"7\":-1,\"18446744073709551615\":41}");
+        assert_eq!(parse_marks(&token), Some(marks));
+        assert_eq!(parse_marks("{}"), Some(Marks::new()));
+        assert_eq!(parse_marks("{\"x\":1}"), None);
+        assert_eq!(parse_marks("{\"1\":-2}"), None);
+        assert_eq!(parse_marks("1|2|3"), None);
+    }
+
+    // 16 §4.4: a stream's query reads its window by the primary key, in commit order,
+    // under the feed's filters and without its cursor.
+    #[test]
+    fn a_window_is_read_in_commit_order() {
+        let mut feed = Feed::everything(50);
+        feed.filters.kinds = vec!["edit".into()];
+        feed.cursor = Some(Cursor {
+            time: 5,
+            partition: 2,
+            offset: 3,
+        });
+        let w = Window {
+            partitions: vec![2],
+            lo: vec![10],
+            hi: vec![12],
+        };
+        let b = build_in("librarybase", &feed, &Viewer::default(), Some(&w));
+        assert!(
+            b.sql
+                .contains("JOIN unnest($3::bigint[], $4::bigint[], $5::bigint[]) AS w(p, lo, hi)"),
+            "{}",
+            b.sql
+        );
+        assert!(b.sql.contains("a.kind = ANY($6)"), "{}", b.sql);
+        assert!(
+            b.sql.contains("ORDER BY a.partition, a.\"offset\" LIMIT"),
+            "{}",
+            b.sql
+        );
+        assert!(
+            b.sql.contains(" ORDER BY partition, \"offset\" LIMIT"),
+            "{}",
+            b.sql
+        );
+        assert!(
+            !b.sql.contains("(a.time, a.partition"),
+            "no cursor: {}",
+            b.sql
+        );
+    }
+
     #[test]
     fn cursors_round_trip() {
         let c = Cursor {
@@ -1222,6 +1476,26 @@ mod tests {
         let b = build("librarybase", &feed, &Viewer::default());
         assert!(b.sql.contains("> ($8, $9, $10)"));
         assert!(b.sql.contains("ORDER BY a.time ASC"));
+    }
+
+    // 16 §4.2; 19 §3.3 (0020 A22): an entity's history is the entity and its cluster's
+    // other members in one condition, and keeps a deleted member's rows.
+    #[test]
+    fn a_cluster_is_one_condition_over_its_members() {
+        let mut feed = Feed::everything(50);
+        feed.set = TargetSet::Cluster {
+            id: "Q6".into(),
+            members: vec!["WDQ42".into()],
+        };
+        let b = build("librarybase", &feed, &Viewer::default());
+        assert!(
+            b.sql
+                .contains("a.target_kind = $3 AND a.target_id = ANY($4)"),
+            "{}",
+            b.sql
+        );
+        assert!(!b.sql.contains("de.deleted"), "{}", b.sql);
+        assert!(!b.sql.contains("WDQ42"), "no interpolated values");
     }
 
     #[test]

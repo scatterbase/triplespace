@@ -1437,7 +1437,7 @@ async fn page_history(
         actions: actions(m, &info.title, true, cx.moderation_tabs()),
         tools: tools(m, &info.title, true),
         action: Some("history"),
-        body: history::body(&cx, &info.title, &ask, None, &rows.value),
+        body: history::body(&cx, &info.title, &ask, None, None, &rows.value),
         ..Page::default()
     })
 }

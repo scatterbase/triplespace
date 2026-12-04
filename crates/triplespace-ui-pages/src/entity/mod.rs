@@ -890,7 +890,14 @@ fn page(
         TabName::Sitelinks => draw(r, cx, &Part::Sitelinks),
         TabName::Labels => draw(r, cx, &Part::Labels),
         TabName::History => match history {
-            Some((ask, page)) => history::body(cx, &canonical_title, ask, r.provenance, page),
+            Some((ask, page)) => history::body(
+                cx,
+                &canonical_title,
+                ask,
+                Some(entity.id.as_str()),
+                r.provenance,
+                page,
+            ),
             None => cx.message(MessageKind::Warning, &cx.m.get("ts-history-none")),
         },
     };

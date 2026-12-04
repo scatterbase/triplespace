@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-11-09 (A21)
+- **Updated:** 2026-12-04 (A23)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0011](0011-logs.md), [0018](0018-tenants.md), [0022](0022-federation.md)
 
@@ -246,3 +246,19 @@ Replaced text: 18 §2.3, `action-api.toml`.
 - **Source:** Direct: James, design discussion of 2026-11-09
 - **Change:** extends §1
 - **Summary:** `GET /activity` and the history routes take `changed`: the parts a local change set touched, `labels`, `descriptions`, `aliases`, `sitelinks`, `claims`, `statements`, `references` or `qualifiers`, each optionally with a language, site or property after a colon, several with `|` as alternatives. It is matched against the row's stored summary arguments, so a row that records none matches nothing, and a removed statement, recorded by its ID, is not found by property. James approved the parameter as an API change made for the history's filter panel (0010 A56). The feed's tag filter, already served, is named in the chapter. Chapter text: 16 §4.1.
+
+### A22. An entity's history reads its cluster when it is read
+
+- **Date:** 2026-12-04
+- **Source:** Direct: Claude, while building the cluster expansion of an entity's history (SCA-408), 2026-12-04; unconfirmed
+- **Change:** extends §2
+- **Summary:** Until composition writes `view.entity_history`, `GET /entity/{id}/history` serves the one-target set of an entity from `view.activity`: the rows keyed to the entity or to any other member of its identity cluster, the members read from `cluster_member` when the history is read, so a link made or broken changes the next read and nothing is stored per history. Each row's target is the member its record is keyed to; the response names the entity asked for and not the other members, since only the rows pass the viewer's restrictions. Like a single target's history it keeps a deleted member's rows. `GET /activity?target=entity:{id}` stays the one entity's rows. On the History tab a row keyed to another member carries a chip naming that member and has no compare buttons, a diff being within one entity's revisions. Chapter text: 16 §4.2.
+
+### A23. The activity stream as built, and the Live updates switch
+
+- **Date:** 2026-12-04
+- **Source:** Direct: Claude, while building `GET /activity/stream` and the Live updates switch (SCA-408), 2026-12-04; unconfirmed
+- **Change:** extends §4
+- **Summary:** `GET /activity/stream` takes `GET /activity`'s parameters less `dir`, `limit` and `continue`, which it refuses. It opens with a `ready` event and then sends one `change` event per activity row written from then on, the event's data being the row as `GET /activity` gives it, in commit order within each partition and in no promised order between partitions. Every event's ID is the vector of marks as JSON, `{"partition": offset, …}`, naming every partition the tenant reads; `Last-Event-ID`, or `from` for a client that cannot set the header, resumes after it, and a partition the vector does not name is read from its start. The marks pass the rows a feed's filters leave out, so a narrow stream does not read them again. The route reads `view.activity` once a second and holds no database connection between reads. What the caller may read, and the members of a watchlist, are those of the moment it subscribed; a change of either needs a new subscription. A change to a row already sent (its erasure, a visibility change) is not sent again as that row, though the log event that records it is a row and is sent; record bodies for a consumer tenant are not carried yet. The Live updates switch is Codex's ToggleSwitch in its CSS-only form, shown by the site's script on the first page of `Special:RecentChanges`, `Special:NewPages`, `Special:Log`, `Special:Contributions` and `Special:Watchlist`; switched on, it subscribes to the page's own feed as a stream and, when a change arrives, reads the page again and puts the server's rows in place of the old, so a reader loads no Vue for it. History tabs and later pages of a feed have no switch. Chapter text: 16 §4.4; 19 §5.3.
+
+Replaced text: 19 §5.3.

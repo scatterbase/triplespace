@@ -1,12 +1,14 @@
 //! `GET /entity/{id}/history` (0012 §5, A71; 0020 §4; 19 §3.3): an entity's history as
 //! activity rows, the one-target feed of [`crate::activity`] with the target fixed.
 //!
-//! Served from `view.activity`'s target index for now: every record keyed to the entity
-//! in any partition the tenant reads, local edits and mirror syncs alike (`syncs` is on
-//! for a history, 16 §4.2), and the log events keyed to it. The design's one backing,
-//! `view.entity_history` — one row per record of every cluster member and per upstream
-//! log event, written by composition — takes over when composition writes it and
-//! clusters exist; the route and its parameters do not change.
+//! Served from `view.activity`'s target index: every record keyed to the entity or to
+//! another member of its identity cluster (16 §4.2; 19 §3.3), in any partition the
+//! tenant reads, local edits and mirror syncs alike (`syncs` is on for a history), and
+//! the log events keyed to them. The members are read from the cluster when the history
+//! is, so a link made or broken changes the next read (0020 A22). Each row's target is
+//! the member its record is keyed to. The design's further backing, `view.entity_history` with a row per upstream
+//! log event, takes over when composition writes it; the route and its parameters do
+//! not change.
 //!
 //! Parameters are `GET /activity`'s, less `target` and `actor`'s set-making meaning:
 //! `source` (the source switch of 19 §3.5), `kind`, `since`, `until`, `dir`, `limit`,
@@ -20,7 +22,7 @@ use axum::http::{HeaderMap, Method};
 use axum::response::Response;
 use triplespace_api_action::App;
 use triplespace_api_action::forwarded::Origin;
-use triplespace_projections::feed::{TargetSet, target_kind};
+use triplespace_projections::feed::TargetSet;
 
 use crate::entity_route;
 
@@ -34,19 +36,30 @@ pub async fn handle(
     Query(q): Query<BTreeMap<String, String>>,
 ) -> Response {
     // Does the entity exist for this viewer? The same answer as `/provenance` gives.
-    let id = {
+    let (id, members) = {
         let client = match app.pool().get().await {
             Ok(c) => c,
             Err(e) => return entity_route::internal(&e),
         };
-        match entity_route::resolve(&app, &client, &origin, &headers, &id_text).await {
-            Ok(r) => r.id,
+        let r = match entity_route::resolve(&app, &client, &origin, &headers, &id_text).await {
+            Ok(r) => r,
             Err(r) => return r,
-        }
+        };
+        let members = match triplespace_projections::identity::members(
+            &**client,
+            &r.tenant.slug,
+            r.id.as_str(),
+        )
+        .await
+        {
+            Ok(m) => m,
+            Err(e) => return entity_route::internal(&e),
+        };
+        (r.id, members)
     };
-    let preset = TargetSet::Target {
-        kind: target_kind::ENTITY,
+    let preset = TargetSet::Cluster {
         id: id.as_str().to_string(),
+        members,
     };
     crate::activity::serve(app, origin, &method, &headers, &q, Some(preset)).await
 }

@@ -9,13 +9,18 @@
 # -p triplespace-web`; BIN overrides target/debug) and `ui/dist` built before them.
 #
 # `E2E_WORK` names the working directory and keeps it, with `api.log` and `web-*.log`.
+# `E2E_PORT` moves the suite's ports, the edge's (18100 by default) and the others after
+# it, and `E2E_DB` names its database (`tse2e`), so that two runs can share a machine.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 bin="${BIN:-$root/target/debug}"
 admin="${TRIPLESPACE_TEST_DATABASE_URL:?set TRIPLESPACE_TEST_DATABASE_URL}"
-db=tse2e
+db="${E2E_DB:-tse2e}"
+edge="${E2E_PORT:-18100}"
+api_port=$((edge + 80))
+wiki_port=$((edge + 90))
 url="${admin%/*}/$db"
 work="${E2E_WORK:-$(mktemp -d)}"
 mkdir -p "$work"
@@ -57,39 +62,39 @@ sed "s/2026-09-20T14:02:11Z/$yesterday/g" "$fixtures/site-entities.xml" > "$work
 # A load writes no activity rows for its records (ADR 0013 §5.5); the follower's records are
 # the `sync` rows the history tab and recent changes show. So the follower then reads one
 # upstream edit from a stand-in for the wiki's api.php (wiki.mjs), and stops.
-node "$here/wiki.mjs" 18190 "$fixtures/internetdomains.json" &
+node "$here/wiki.mjs" "$wiki_port" "$fixtures/internetdomains.json" &
 wiki=$!
 pids+=($wiki)
 for _ in $(seq 50); do
-	if curl -sf -o /dev/null 'http://127.0.0.1:18190/w/api.php?action=query&meta=siteinfo'; then break; fi
+	if curl -sf -o /dev/null "http://127.0.0.1:$wiki_port/w/api.php?action=query&meta=siteinfo"; then break; fi
 	sleep 0.2
 done
-"$bin/triplespace" follow --provider internetdomains --api http://127.0.0.1:18190/w/api.php \
+"$bin/triplespace" follow --provider internetdomains --api "http://127.0.0.1:$wiki_port/w/api.php" \
 	--once --anonymous --key-file "$work/k.key" >"$work/follow.log" 2>&1 || {
 	echo "--- follow log"; cat "$work/follow.log"
 	exit 1
 }
 kill "$wiki" 2>/dev/null || true
 
-"$bin/triplespace-server" --listen 127.0.0.1:18180 --key-file "$work/k.key" --mode development \
+"$bin/triplespace-server" --listen "127.0.0.1:$api_port" --key-file "$work/k.key" --mode development \
 	--dev-tenant librarybase --trusted-proxy 127.0.0.1 --ui off >"$work/api.log" 2>&1 &
 pids+=($!)
-for port in 18181 18182; do
-	"$bin/triplespace-web" --api http://127.0.0.1:18180 --listen "127.0.0.1:$port" >"$work/web-$port.log" 2>&1 &
+for port in $((edge + 81)) $((edge + 82)); do
+	"$bin/triplespace-web" --api "http://127.0.0.1:$api_port" --listen "127.0.0.1:$port" >"$work/web-$port.log" 2>&1 &
 	pids+=($!)
 done
 "$bin/triplespace-web" routes --format json >"$work/routes.json"
-node "$here/edge.mjs" 18100 "$work/routes.json" http://127.0.0.1:18180 \
-	http://127.0.0.1:18181 http://127.0.0.1:18182 &
+node "$here/edge.mjs" "$edge" "$work/routes.json" "http://127.0.0.1:$api_port" \
+	"http://127.0.0.1:$((edge + 81))" "http://127.0.0.1:$((edge + 82))" &
 pids+=($!)
 
 for _ in $(seq 50); do
-	if curl -sf -o /dev/null http://127.0.0.1:18100/wiki/Main_Page; then break; fi
+	if curl -sf -o /dev/null "http://127.0.0.1:$edge/wiki/Main_Page"; then break; fi
 	sleep 0.2
 done
 
 cd "$here/.."
-E2E_BASE=http://127.0.0.1:18100 E2E_OWNER_PASSWORD="$(cat "$work/owner.pw")" npx playwright test "$@" || {
+E2E_BASE="http://127.0.0.1:$edge" E2E_OWNER_PASSWORD="$(cat "$work/owner.pw")" npx playwright test "$@" || {
 	status=$?
 	echo "--- API log"; tail -n 50 "$work/api.log"
 	exit $status

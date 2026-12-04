@@ -68,6 +68,25 @@
 	align-self: flex-end;
 }
 
+/* The Live updates switch of a feed page (chapter 16 §4.4; 19 §5.3): the script shows
+ * it, since it does nothing without one. */
+.ts-live {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var( --spacing-75, 0.75rem );
+	margin: var( --spacing-50, 0.5rem ) 0;
+}
+
+.ts-live[ hidden ] {
+	display: none;
+}
+
+.ts-live__status {
+	color: var( --color-subtle, #54595d );
+	font-size: var( --font-size-small, 0.875rem );
+}
+
 .ts-changes__strip {
 	margin: 0;
 	color: var( --color-subtle, #54595d );

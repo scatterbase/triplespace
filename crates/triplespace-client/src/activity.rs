@@ -286,6 +286,25 @@ impl ActivityQuery {
         )
     }
 
+    /// The path and query of `GET /activity/stream`: this feed as server-sent events
+    /// (16 §4.4), which has no page, so no direction, limit or cursor, and sends what is
+    /// written from now on, so none of the page's bounds in time.
+    #[must_use]
+    pub fn stream_path(&self) -> String {
+        let q = Self {
+            since: None,
+            until: None,
+            newer_first: false,
+            limit: 0,
+            cursor: None,
+            ..self.clone()
+        };
+        format!(
+            "/w/rest.php/triplespace/v0/activity/stream?{}",
+            q.query_string()
+        )
+    }
+
     /// The query string, without its `?`.
     fn query_string(&self) -> String {
         let mut q = String::new();

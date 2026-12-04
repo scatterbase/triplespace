@@ -311,7 +311,7 @@ Its rows are the activity rows of §3.1, redacted for the viewer as [0012](../de
 
 ### 4.2 Target sets
 
-*Sources: [0020](../decisions/0020-change-feeds.md) §2; [0028](../decisions/0028-tenancy-policy.md) §9; [0030](../decisions/0030-edit-filters.md) §6; [0060](../decisions/0060-scopes.md) §7; [0045](../decisions/0045-table-content-model.md) §8; [0069](../decisions/0069-synchronized-talk-pages.md) §8; [0051](../decisions/0051-page-redirects.md) §9.*
+*Sources: [0020](../decisions/0020-change-feeds.md) §2, A22; [0028](../decisions/0028-tenancy-policy.md) §9; [0030](../decisions/0030-edit-filters.md) §6; [0060](../decisions/0060-scopes.md) §7; [0045](../decisions/0045-table-content-model.md) §8; [0069](../decisions/0069-synchronized-talk-pages.md) §8; [0051](../decisions/0051-page-redirects.md) §9.*
 
 | Set | Members | Source |
 |---|---|---|
@@ -323,6 +323,8 @@ Its rows are the activity rows of §3.1, redacted for the viewer as [0012](../de
 | **All tenants** | the union of every tenant's everything set, each row carrying its tenant, served at the farm base under `feeds.farm_wide` (§4.5) | every tenant's `view.activity` |
 | **Filter hits** | the hits of one edit filter, of all filters, or of one actor, filtered by action taken (§4.6) | `view.filter_hit` |
 | **Scope** | the one-target sets of every member of a scope, from its materialized members; bounded by `scopes.max_members` rather than `feeds.related_limit`, and carrying the scope's truncation notice | `view.scope_member` |
+
+**An entity's cluster is read when its history is.** Until composition writes `view.entity_history` (§3.2), `GET /entity/{id}/history` serves an entity's one-target set from `view.activity`: the rows keyed to the entity or to any other member of its identity cluster, the members read from `cluster_member` at that moment, so a link made or broken changes the next read and nothing is stored per history. Each row's target is the member its record is keyed to, and the response names the entity asked for and not the other members, since only the rows pass the viewer's restrictions. Like any single target's history it keeps a deleted member's rows (§4.1). `GET /activity?target=entity:{id}` remains the one entity's rows. On the History tab a row keyed to another member carries the chip naming it ([19](19-site-ui.md) §3.3) and no compare buttons, since a diff is within one entity's revisions.
 
 **A subject and its talk page are one target.** The one-target set for `Item:Q42` includes `Item talk:Q42` and every thread attached to it, home or listing; for `User:Example`, the user page and `User talk:Example`; for a board, the board and its threads ([14](14-discussions.md)). A thread is its own target, and a thread that moves, is listed or is detached leaves or joins a talk page's set at query time, so history and watches follow the talk page, not the thread.
 
@@ -377,7 +379,7 @@ CREATE TABLE private.watch_token (actor_key text PRIMARY KEY, token text NOT NUL
 
 ### 4.4 Delivery: page, Atom, stream
 
-*Sources: [0020](../decisions/0020-change-feeds.md) §4; [0083](../decisions/0083-write-path-in-three-tiers.md) §7.*
+*Sources: [0020](../decisions/0020-change-feeds.md) §4, A23; [0083](../decisions/0083-write-path-in-three-tiers.md) §7.*
 
 Every feed can be delivered three ways.
 
@@ -393,7 +395,9 @@ Every feed can be delivered three ways.
 
 **The activity stream is for consumers of change sets and events.** A triplestore that wants to follow the resolved view as triples uses the SPARQL Update stream, `GET /updates/stream`, which shares this route's transport and `Last-Event-ID` discipline and carries `DELETE DATA`/`INSERT DATA` bodies instead of activity rows ([02](02-graphs-rdf-and-query.md) §6.4).
 
-**Pages may go live.** A feed page has a *live updates* switch that subscribes to its own stream, as MediaWiki's recent changes does.
+**The stream's events.** `GET /activity/stream` takes the parameters of `GET /activity` less its paging (`dir`, `limit`, `continue`), which it refuses. It opens with a `ready` event and then sends one `change` event for each activity row written from then on, whose data is the row as `GET /activity` gives it, in commit order within each partition; between partitions no order is promised. Every event's ID is the vector of marks as JSON, `{"partition": offset, …}`, naming every partition the tenant reads, its own and the instance's; `Last-Event-ID` resumes after it, as does `from` for a client that cannot set the header, and a partition the vector does not name is read from its start. The marks pass the rows a feed's filters leave out, so a narrow stream does not read them again. The route reads `view.activity` once a second and holds no database connection in between. What the caller may read, and the members of a watchlist, are those of the moment it subscribed; a change of either needs a new subscription. A change to a row already sent, its erasure or a change of its visibility, is not sent again as that row; the log event that records it is a row, and is sent. Record bodies for a consumer tenant are not carried yet.
+
+**Pages may go live.** A feed page has a *live updates* switch that subscribes to its own stream, as MediaWiki's recent changes does. The switch is on the first page of `Special:RecentChanges`, `Special:NewPages`, `Special:Log`, `Special:Contributions` and `Special:Watchlist`, where the newest rows are; a later page and a History tab have none. It is shown by the site's script, since it does nothing without one. Switched on, the page subscribes to its own feed as a stream and, when a change arrives, reads itself again and puts the server's rows in place of the old, several changes in quick succession being one read; the rows are therefore always the ones the server draws, and a status line says when the list was last renewed. Switched off, or when the page is left, the stream is closed.
 
 ### 4.5 Farm-wide feeds
 

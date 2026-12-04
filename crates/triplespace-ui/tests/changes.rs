@@ -171,6 +171,18 @@ async fn recent_changes_read_without_javascript() {
     assert!(main.contains("An edit was erased."));
     assert!(main.contains("rel=\"next\""), "a pager to the older page");
     assert!(!main.contains("ts-change--sync"));
+    // 16 §4.4; 19 §5.3 (0020 A23): the first page carries the Live updates switch,
+    // hidden until the script shows it, with the address of the feed's own stream: the
+    // page's filters without its paging and its window of days.
+    assert!(
+        main.contains(
+            "data-ts-live data-stream=\"/w/rest.php/triplespace/v0/activity/stream?kind=edit%7Cjob%7Clog%7Cerased&amp;lang=en\""
+        ),
+        "{main}"
+    );
+    assert!(main.contains("role=\"switch\""), "{main}");
+    assert!(main.contains(">Live updates</span>"), "{main}");
+    assert!(main.contains("data-ts-live-region"), "{main}");
     insta::assert_snapshot!("recent_changes", main);
 }
 
@@ -197,6 +209,10 @@ async fn filters_and_paging_carry_through() {
     assert!(
         main.contains("ts-change--sync"),
         "syncs asked for are shown"
+    );
+    assert!(
+        !main.contains("data-ts-live "),
+        "an older page has no Live updates switch: {main}"
     );
     assert!(!main.contains("Mirror syncs are not shown."));
     assert!(main.contains(">Newest</a>"), "a way back from a later page");

@@ -51,6 +51,7 @@
 {%- elif t.kind == "labelled" %}<span class="ts-change__part"><a href="{{ t.href }}" class="ts-change__target"><span{% if t.lang %} lang="{{ t.lang }}" dir="auto"{% endif %}>{{ t.label }}</span></a></span><span class="ts-change__part ts-change__id ts-mono">{{ t.id }}</span>
 {%- else %}<span class="ts-change__part"><a href="{{ t.href }}" class="ts-change__target">{{ t.text }}</a></span>{% endif -%}
 {%- endif -%}
+{%- if r.member %}<span class="ts-change__part ts-change__member"><span class="{{ r.member.classes }}"{% if r.member.title %} title="{{ r.member.title }}"{% endif %}>{{ r.member.text }}</span></span>{% endif -%}
 </td>
 <td class="ts-change__cell ts-change__cell--size">{% if r.size %}<span class="ts-change__delta{% if r.size.class %} ts-change__delta--{{ r.size.class }}{% endif %}" dir="ltr">{{ r.size.text }}</span>{% endif %}</td>
 <td class="ts-change__cell ts-change__cell--user">{% if r.actor.kind == "hidden" %}<span class="ts-change__part ts-change__hidden">{{ r.actor.text }}</span>{% elif r.actor.kind == "account" %}{% set a = r.actor.account %}{% if a.kind == "operator" %}<span class="ts-change__part"><span class="{{ a.badge.classes }}"{% if a.badge.title %} title="{{ a.badge.title }}"{% endif %}>{{ a.badge.text }}</span></span>{% else %}<span class="ts-change__part"{% if a.title %} title="{{ a.title }}"{% endif %}><a href="{{ a.href }}" class="ts-change__actor">{{ a.shown }}</a></span>{% if a.key %}<span class="ts-change__part ts-change__id ts-mono">{{ a.key }}</span>{% endif %}{% endif %}{% endif %}</td>
@@ -70,6 +71,12 @@
 <div class="ts-changes__scroll"><table class="ts-changes__table"><thead><tr>{% for c in l.columns %}<th scope="col" class="ts-change__head ts-change__head--{{ c[0] }}">{{ c[1] }}</th>{% endfor %}</tr></thead>
 {%- for d in l.days %}<tbody><tr class="ts-changes__dayrow"><th scope="rowgroup" colspan="{{ l.columns|length }}" class="ts-changes__day">{{ d.date }}</th></tr>{% for r in d.rows %}{{ row(r) }}{% endfor %}</tbody>{% endfor -%}
 </table></div>
+{%- endmacro -%}
+
+{#- The Live updates switch (16 §4.4; 19 §5.3): Codex's ToggleSwitch, hidden until the
+    page's script shows it. The rows it renews are the page's `data-ts-live-region`. -#}
+{%- macro live(l) -%}
+<div class="ts-live" data-ts-live data-stream="{{ l.stream }}" data-updated="{{ l.updated }}" hidden><span class="cdx-toggle-switch"><input id="ts-live-switch" class="cdx-toggle-switch__input" type="checkbox" role="switch" autocomplete="off"><span class="cdx-toggle-switch__switch"><span class="cdx-toggle-switch__switch__grip"></span></span><div class="cdx-toggle-switch__label cdx-label"><label class="cdx-label__label" for="ts-live-switch"><span class="cdx-label__label__text">{{ l.label }}</span></label></div></span><span class="ts-live__status" role="status"></span></div>
 {%- endmacro -%}
 
 {#- The filter form. -#}
