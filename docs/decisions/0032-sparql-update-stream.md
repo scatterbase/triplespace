@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-11-22 (A17)
+- **Updated:** 2026-12-03 (A18)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0018](0018-tenants.md), [0022](0022-federation.md), [0024](0024-subsidiary-accounts.md), [Wikibase contract](../api/wikibase-compat.md)
 
@@ -224,6 +224,15 @@ Replaced text: 02 §6.2; 03 §4.11.
 ### A17. Calls made building the stream: shared nodes, the epoch row, the head, the routes
 
 - **Date:** 2026-11-22
-- **Source:** Direct: Claude, while building the update stream (SCA-239), 2026-11-22; calls 1, 2, 4, 5 and 10 confirmed by James, 2026-11-22; the rest unconfirmed
+- **Source:** Direct: Claude, while building the update stream (SCA-239), 2026-11-22; calls 1, 2, 4, 5 and 10 confirmed by James, 2026-11-22; the rest confirmed by James, 2026-12-03
 - **Change:** extends §2, §3, §6
 - **Summary:** Ten calls made writing the consumer and its routes. (1) Reference and value nodes are named by the hash of their content and shared between entities, so a per-entity difference would delete a node another entity still shows; the consumer counts the entities showing each node per tenant and graph in `view.rdf_node` and deletes a node's triples only with the last. Across the shared stream and a tenant's own rows the count errs toward keeping a node, so an overlay can leave an orphan node behind and never a missing one. (2) The transaction of A15 travels in the work key, `{txn}:{entity ID}`, and `ops.projection_work` gains no column, since a consumer is handed keys and nothing else. (3) `ops.tenant_epoch` gains `enabled`, `filled` and `horizon`: work is queued for a tenant while its row is enabled, the server brings the rows in line with `updates.enabled` every minute, the shared stream is on while any tenant's is, and `horizon` is the `seq` before which a cursor is refused, set by the fill and moved by the sweep. (4) A stream's head is the last delta stored, read in the reader's snapshot, and that is the cursor a dump is stamped with; a dump taken while work is queued holds changes whose deltas follow its cursor, which is harmless because both operations are set operations. (5) Changes to one entity that are queued together are one delta, and an event is the deltas of one composing transaction within one batch of the consumer. (6) A change to the rendering version refills the tenant and begins a new epoch. (7) Both sides are sorted N-Triples lines under TOAST's lz4, not N-Quads and not a codec of the crates'; `seq` is a sequence drawn under one advisory lock; the sweep runs hourly, per tenant, with `updates.retention`. (8) `GET /updates` gives the next cursor in an `Updates-Cursor` header beside the `Link`; a tenant whose stream is off answers `404` `ts-updates-off`; the `410` body names `{base}/dumps/` and the current cursor rather than one dump. (9) An entity's read restriction queues it for the consumer from the moderation projection, since no composition follows one. (10) A backup carries `ops.tenant_epoch`, so that a cursor from before a restore cannot pass as current, and a restore begins a new epoch for every stream and has it record its graphs again, since the rebuild left no deltas. Not built by this change, and still §1–§6 as written: the metadata graph and `graphs=full`, mirror source graphs, the batch files, the erasure purge of stored rows, the record in an event's provenance line, the `412`, the `stream` rate class, a tenant's own provider list, and `sparql-sync` loading the dump on its first run; it polls `GET /updates`, posts each document with the marker triple of A7 as one more request, and commits its cursor once the store has answered. Chapter text: 02 §6.2, §6.4; 03 §4.11.
+
+### A18. A bulk load turns the stream's fill off, and ends with a refill and a new epoch
+
+- **Date:** 2026-12-03
+- **Source:** Direct: James, design discussion of 2026-12-03 (SCA-477)
+- **Change:** extends §2
+- **Summary:** A bulk or bootstrap load on a tenant whose stream is on turns the stream's fill off for the load; when the load ends, the tenant is refilled and a new epoch begins, so a consumer reloads from the dump. The text already said such a load produces no deltas; as built, a bulk sync queues every entity for the delta consumer and produces them, because skipping them alone would leave `view.rdf_shown` stale and every later delta for those entities wrong. James chose the text over amending it to the code: choosing bulk mode is the operator saying the load is a reload, and a delta for every entity of such a load is work no consumer reads. The refill is what keeps `view.rdf_shown` right. Not built at this entry; the refill is one transaction today and needs batching for a large mirror (SCA-477). Chapter text: 02 §6.2.
+
+Replaced text: none; 02 §6.2 gains the refill and the new epoch.

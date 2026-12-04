@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-03 (A33)
+- **Updated:** 2026-12-03 (A34)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0003](0003-statement-ui.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0011](0011-logs.md), [0013](0013-postgres-storage.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -79,10 +79,10 @@ MediaWiki's search is CirrusSearch, which Wikimedia now runs on OpenSearch after
 - **Q1. TTL ceilings and `s-maxage`** in §4 and §6 are starting values. They should be set once cache hit rates and erasure obligations are known.
 - **Q2. Analysis configuration.** Whether to vendor CirrusSearch's per-language analyzer settings, which are extensive and depend on plugins, or start from OpenSearch's built-in language analyzers and grow.
 - **Q3. `statement_keywords` scope.** Which properties are indexed for `haswbstatement:` at Wikidata scale; indexing all of them is what makes that field large.
-- **Q4. Whether the pages index should hold entity pages' rendered text,** so that a full-text search over an entity's descriptions and statement values in the viewer's language is possible without a statement table.
+- **Q4. Whether the pages index should hold entity pages' rendered text.** *Settled by A34.*
 - **Q5. Session store.** *Settled by A14.*
 - **Q6. Proxy support for tag purges.** Which reverse proxies and CDNs in the deployment stack honour `Cache-Tag`, and what `s-maxage` is safe where none does.
-- **Q7. Suggest ranking for keyed types.** Whether domains should rank by `incoming_links` like items, or by their depth in the hierarchy.
+- **Q7. Suggest ranking for keyed types.** *Settled by A34.*
 - **Q8. Label caching per language at scale.** Whether `t:` keys for hundreds of languages are worth holding, or whether label batches should be cached per request language only.
 
 ## References
@@ -337,7 +337,7 @@ Replaced text: 03 §12.1.
 ### A30. The Postgres fallback as built: ranking, the page text index, and the suggest response
 
 - **Date:** 2026-11-21
-- **Source:** Direct: Claude, while building search on Postgres (SCA-274), 2026-11-21; unconfirmed
+- **Source:** Direct: Claude, while building search on Postgres (SCA-274), 2026-11-21; confirmed by James, 2026-12-03
 - **Change:** amends §8
 - **Summary:** The fallback's open points are settled as built. (1) Entity results are ordered by an exact match, then by a count of references over `view.entity_ref`, then by the shorter text, among the 2,000 best-matching terms; there is no `ref_count` column to order by yet. (2) A result is its cluster's canonical member where the caller may read it, else the member that matched. (3) The fallbacks of a requested language are the shorter prefixes of its code, then `mul` and `en`. (4) `view.page_text` holds the title's words at weight A and the first 256 KiB of the latest text at weight D, in the `simple` configuration, written by the page projection. (5) `list=search` matches a page by its words or by a prefix of its title, leaves out redirects, and reads `srnamespace=*` as the document namespaces, listing entities only for an entity namespace it names; its snippet is cut from the stored text with the commonest markup removed, not from a rendering. (6) `list=prefixsearch` stays a search of document pages: the table's "`list=prefixsearch` for entities" is dropped in favour of 0010 A51, by which entities are found by their labels. (7) `GET /suggest` takes `q`, a `language` chain as `GET /labels` does, and `limit`, and answers `{q, language, goto?, groups}`, groups by kind in a fixed order, a foreign hit naming its `provider` rather than providers being groups of their own. (8) Special:Search's Pages group reads `list=search`, and the header's box reads `/suggest`. The chapter text is 03 §11.6 and 19 §2.1.
 
@@ -346,7 +346,7 @@ Replaced text: 03 §11.6; 19 §2.1.
 ### A31. Entity search ranks by the folded reference counter
 
 - **Date:** 2026-11-21
-- **Source:** Direct: Claude, while building the reference index and its counter (SCA-464), 2026-11-21; unconfirmed
+- **Source:** Direct: Claude, while building the reference index and its counter (SCA-464), 2026-11-21; confirmed by James, 2026-12-03
 - **Change:** amends §7, §8
 - **Summary:** Entity results are ordered by the reference counter of 0013 A108, `view.entity_ref_count` for the tenant and for the shared rows, summed over the result's cluster, in place of a count over `view.entity_ref` at query time; `incoming_links` in the search document is the same number. This also corrects what A30 left unsaid: when A30 was written nothing wrote `view.entity_ref`, so its ordering by references had no references to order by on a real instance, and results fell to the exact match and the shorter text; the tests of A30 wrote the table directly. The ranking stays among the 2,000 best-matching terms. The counter makes each candidate's count one lookup, but ordering every entity that matches a short prefix by its count needs an index ordered by the count, which is the search index's job (§7) and not the fallback's. A count lags an edit by the worker. Chapter text: 03 §11.3, §11.6.
 
@@ -355,7 +355,7 @@ Replaced text: 03 §11.6 ("a count over `view.entity_ref`"); 03 §11.3 ("`view.e
 ### A32. A candidate's count costs index lookups only, and an abandoned search runs to its end
 
 - **Date:** 2026-12-03
-- **Source:** Direct: Claude, while fixing the Postgres search fallback's scan of `view.entity`, 2026-12-03; unconfirmed
+- **Source:** Direct: Claude, while fixing the Postgres search fallback's scan of `view.entity`, 2026-12-03; confirmed by James, 2026-12-03
 - **Change:** extends §8
 - **Summary:** The ranking of A31 now skips the cluster lookup for a candidate in no cluster and finds a clustered candidate's members through `entity_cluster` (0013 A111), so ranking 2,000 candidates reads no table whole. Before, each candidate read the whole of `view.entity`: on a tenant of 586,000 items, a common prefix (2,000 candidates) took about an hour, and the same searches take 0.3 to 0.4 seconds with the change. That cost showed a second gap, which is recorded and not closed: a search's query runs to its end in Postgres when its caller has gone, so a type-ahead box's superseded searches piled up, each holding a connection, until the instance slowed for every tenant. Open for James: whether the fallback should carry a statement timeout, or cancel its query when its request is dropped, or both. Chapter text: 03 §11.6.
 
@@ -364,8 +364,17 @@ Replaced text: none; 03 §11.6 gains two sentences.
 ### A33. A search is bounded by a timeout and cancelled with its request
 
 - **Date:** 2026-12-03
-- **Source:** Direct: James, 2026-12-03 ("both when browser drops the request and timeout", of A32's open point); the limit, the error and where the bound is applied are Claude's, while building it, unconfirmed
+- **Source:** Direct: James, 2026-12-03 ("both when browser drops the request and timeout", of A32's open point); the limit, the error and where the bound is applied are Claude's, while building it, confirmed by James, 2026-12-03
 - **Change:** extends §8
 - **Summary:** A search's queries run for at most 10 seconds and are cancelled in Postgres when that passes or when the request is dropped, settling the open point of A32. Dropping a request drops its future, which does not stop a query Postgres is running, so the cancel is a Postgres cancel request for the connection the search ran on, sent with the TLS mode of the server pool's URL; a search that finishes sends none. Claude's calls: the limit is 10 seconds and a constant, not a setting, since reading a setting would add a round trip to every keystroke's search and the fallback serves a common prefix on a tenant of 586,000 items in under half a second; a search stopped by it answers `ts-search-timeout`, an Action API error from `wbsearchentities`, `list=prefixsearch` and `list=search`, and status 503 from `/suggest`, rather than an empty result that would read as nothing found; the bound covers each route's lookups together, so `list=search` with an entity namespace is bounded as one search. A cancel sent as the query in flight finishes could reach the next query on that connection; the window is the cancel request's round trip, and is accepted. Chapter text: 03 §11.6; registry entries for `GET /suggest` and `wbsearchentities`.
 
 Replaced text: 03 §11.6 (the sentence of A32 that nothing bounds a search).
+
+### A34. "Go to" shows what was typed, entity pages' text is not indexed, and domains rank as items do
+
+- **Date:** 2026-12-03
+- **Source:** Direct: James, design discussion of 2026-12-03 (SCA-465)
+- **Change:** extends §8
+- **Summary:** Three things left by the search build are settled. (1) The header box's "Go to" option shows the text that was typed with the ID it resolves to beside it, where as built it shows the ID alone: for a text that names an entity by something other than its ID, a bare domain key for one, the typed text is how the person knows the target. Not built at this entry. (2) Q4: the pages index does not hold entity pages' rendered text, and on Postgres `view.page_text` has no rows for them; entities are found by their terms, and indexing their rendering would double the indexing for little. (3) Q7: in suggest, domains rank as items do, by the entities that refer to them, until use shows it wrong. (2) and (3) are as built and change no text. Chapter text: 19 §2.1.
+
+Replaced text: none; 19 §2.1 gains what "Go to" shows.

@@ -16,9 +16,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0004 A27](0004-identity-clusters-and-equivalence.md#a27-clusters-in-search-on-the-site-across-properties-and-through-deletion) | 2026-11-23 | Clusters in search, on the site, across properties, and through deletion |
 | [0004 A28](0004-identity-clusters-and-equivalence.md#a28-mirror-derived-links-and-the-shared-clusters) | 2026-11-24 | Mirror-derived links and the shared clusters |
 | [0004 A29](0004-identity-clusters-and-equivalence.md#a29-inferred-links-the-two-records-retired-ids-and-what-is-left-of-the-rewrite) | 2026-11-23 | Inferred links, the two records, retired IDs and what is left of the rewrite |
-| [0006 A26](0006-log-integrity-and-erasure.md#a26-a-nesting-depth-limit-for-canonical-cbor) | 2026-11-06 | A nesting-depth limit for canonical CBOR |
 | [0009 A17](0009-keyed-entity-types-and-domain.md#a17-only-same-as-with-a-keyword-or-notation-is-refused) | 2026-11-20 | Only `same-as` with a keyword or notation is refused |
-| [0010 A47](0010-site-ui.md#a47-the-acl-site-ui-the-calls-made-building-it) | 2026-10-30 | The ACL site UI: the calls made building it |
 | [0010 A49](0010-site-ui.md#a49-the-compare-form-and-the-diff-views-the-calls-made-building-them) | 2026-11-04 | The compare form and the diff views: the calls made building them |
 | [0010 A50](0010-site-ui.md#a50-a-document-pages-tabs-its-about-panel-and-its-format-selector-the-calls-made-building-them) | 2026-11-05 | A document page's tabs, its About panel and its Format selector: the calls made building them |
 | [0010 A53](0010-site-ui.md#a53-name-tombstones-and-renameuser-the-calls-made-building-them) | 2026-11-07 | Name tombstones and `renameuser`: the calls made building them |
@@ -29,7 +27,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0012 A90](0012-api-requirements.md#a90-an-action-that-changes-nothing-warns) | 2026-11-09 | An action that changes nothing warns |
 | [0012 A92](0012-api-requirements.md#a92-the-page-bundle-and-bulk-labels-are-built-their-shapes-and-the-public-form) | 2026-11-15 | The page bundle and bulk labels are built: their shapes and the public form |
 | [0012 A93](0012-api-requirements.md#a93-the-viewers-session-facts-are-one-call) | 2026-11-15 | The viewer's session facts are one call |
-| [0012 A96](0012-api-requirements.md#a96-the-suggest-routes-parameters-and-response) | 2026-11-21 | The suggest route's parameters and response |
 | [0013 A70](0013-postgres-storage.md#a70-how-a-load-enters-bootstrap-mode) | 2026-11-05 | How a load enters bootstrap mode |
 | [0013 A71](0013-postgres-storage.md#a71-bootstrap-projections-run-per-block-during-the-load) | 2026-11-05 | Bootstrap projections run per block, during the load |
 | [0013 A73](0013-postgres-storage.md#a73-a-bootstrap-load-refreshes-the-planners-statistics-as-its-tables-double) | 2026-11-05 | A bootstrap load refreshes the planner's statistics as its tables double |
@@ -47,20 +44,10 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0013 A93](0013-postgres-storage.md#a93-the-projections-apply-a-tenants-block-a-key-at-a-time-the-keys-together) | 2026-11-11 | The projections apply a tenant's block a key at a time, the keys together |
 | [0013 A94](0013-postgres-storage.md#a94-the-page-projection-applies-a-run-of-one-pages-revisions-as-one) | 2026-11-11 | The page projection applies a run of one page's revisions as one |
 | [0013 A95](0013-postgres-storage.md#a95-three-projections-write-a-tenants-block-a-table-at-a-time) | 2026-11-11 | Three projections write a tenant's block a table at a time |
-| [0013 A96](0013-postgres-storage.md#a96-compaction-keeps-the-record-that-claims-a-keys-highest-revision-and-runs-by-a-range-of-offsets) | 2026-11-11 | Compaction keeps the record that claims a key's highest revision, and runs by a range of offsets |
 | [0013 A103](0013-postgres-storage.md#a103-the-followers-runner-is-the-one-on-the-accounts-login) | 2026-11-13 | The followers' runner is the one on the accounts login |
 | [0013 A104](0013-postgres-storage.md#a104-the-large-tables-vacuum-after-a-hundredth-of-their-rows-change) | 2026-11-15 | The large tables vacuum after a hundredth of their rows change |
-| [0013 A108](0013-postgres-storage.md#a108-the-reference-index-as-built-keyed-by-id-with-a-folded-counter) | 2026-11-21 | The reference index as built: keyed by ID, with a folded counter |
 | [0013 A109](0013-postgres-storage.md#a109-the-page-id-lookup-opens-only-the-tenants-record-tables) | 2026-11-23 | The page ID lookup opens only the tenant's record tables |
 | [0013 A111](0013-postgres-storage.md#a111-viewentity-is-indexed-by-cluster) | 2026-12-03 | `view.entity` is indexed by cluster |
-| [0014 A30](0014-caches-and-search.md#a30-the-postgres-fallback-as-built-ranking-the-page-text-index-and-the-suggest-response) | 2026-11-21 | The Postgres fallback as built: ranking, the page text index, and the suggest response |
-| [0014 A31](0014-caches-and-search.md#a31-entity-search-ranks-by-the-folded-reference-counter) | 2026-11-21 | Entity search ranks by the folded reference counter |
-| [0014 A32](0014-caches-and-search.md#a32-a-candidates-count-costs-index-lookups-only-and-an-abandoned-search-runs-to-its-end) | 2026-12-03 | A candidate's count costs index lookups only, and an abandoned search runs to its end |
-| [0014 A33](0014-caches-and-search.md#a33-a-search-is-bounded-by-a-timeout-and-cancelled-with-its-request) | 2026-12-03 | A search is bounded by a timeout and cancelled with its request |
-| [0015 A65](0015-record-format-and-partition-registry.md#a65-where-a-mirror-records-page-id-comes-from-when-its-content-carries-none) | 2026-11-15 | Where a mirror record's page ID comes from when its content carries none |
-| [0015 A66](0015-record-format-and-partition-registry.md#a66-a-followers-deletions-and-redirects-carry-their-page-ids-offsets-per-provider) | 2026-11-15 | A follower's deletions and redirects carry their page IDs; offsets per provider |
-| [0015 A69](0015-record-format-and-partition-registry.md#a69-a-page-id-computed-from-a-numeric-upstream-id) | 2026-11-21 | A page ID computed from a numeric upstream ID |
-| [0016 A42](0016-permissions-and-access-control.md#a42-delegated-administration-the-calls-made-while-drafting-and-building-tier-4) | 2026-10-30 | Delegated administration: the calls made while drafting and building tier 4 |
 | [0018 A33](0018-tenants.md#a33-multi-tenant-round-1-the-assumptions-the-implementation-made) | 2026-10-30 | Multi-tenant round 1: the assumptions the implementation made |
 | [0018 A36](0018-tenants.md#a36-instances-and-tenants-created-by-question-and-answer) | 2026-11-12 | Instances and tenants created by question and answer |
 | [0019 A31](0019-discussions.md#a31-a-threads-actions-from-the-page-the-calls-made-building-them) | 2026-11-05 | A thread's actions from the page: the calls made building them |
@@ -69,14 +56,12 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0021 A26](0021-notifications.md#a26-the-bell-opens-a-panel) | 2026-11-09 | The bell opens a panel |
 | [0021 A27](0021-notifications.md#a27-the-preference-matrix-is-honoured-on-the-web-and-the-inbox-filters-by-reason) | 2026-11-10 | The preference matrix is honoured on the web, and the inbox filters by reason |
 | [0021 A28](0021-notifications.md#a28-mentions-in-document-pages-the-rename-reason-and-bundling) | 2026-11-10 | Mentions in document pages, the `rename` reason, and bundling |
-| [0023 A17](0023-moderation.md#a17-partial-undelete-and-hidden-events-the-calls-made-building-them) | 2026-10-30 | Partial undelete and hidden events: the calls made building them |
 | [0024 A23](0024-subsidiary-accounts.md#a23-the-account-pages-subsidiaries-section-and-its-routes) | 2026-11-19 | The account page's Subsidiaries section and its routes |
 | [0024 A24](0024-subsidiary-accounts.md#a24-a-subsidiarys-user-page-reads-its-operator-from-listusers) | 2026-11-19 | A subsidiary's user page reads its operator from `list=users` |
 | [0024 A25](0024-subsidiary-accounts.md#a25-the-contributions-headers-operator-relation) | 2026-11-19 | The Contributions header's operator relation |
 | [0026 A8](0026-sitelinks.md#a8-a-stray-does-not-gain-an-escape-from-a-decoded-digit) | 2026-11-06 | A stray `%` does not gain an escape from a decoded digit |
 | [0029 A11](0029-resolver-namespaces.md#a11-a-doi-is-percent-decoded-only-when-written-as-a-uri) | 2026-11-06 | A DOI is percent-decoded only when written as a URI |
 | [0029 A12](0029-resolver-namespaces.md#a12-resolver-pages-and-get-resolve-as-built) | 2026-11-22 | Resolver pages and `GET /resolve`, as built |
-| [0032 A17](0032-sparql-update-stream.md#a17-calls-made-building-the-stream-shared-nodes-the-epoch-row-the-head-the-routes) | 2026-11-22 | Calls made building the stream: shared nodes, the epoch row, the head, the routes |
 | [0033 A25](0033-backend-stack.md#a25-tls-to-postgres-when-the-url-says-sslmoderequire) | 2026-10-31 | TLS to Postgres when the URL says `sslmode=require` |
 | [0033 A28](0033-backend-stack.md#a28-dependabot-keeps-dependency-versions-current) | 2026-11-09 | Dependabot keeps dependency versions current |
 | [0033 A30](0033-backend-stack.md#a30-dependabot-ignores-a-major-release-that-cannot-be-taken-yet) | 2026-11-10 | Dependabot ignores a major release that cannot be taken yet |
@@ -91,29 +76,17 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0042 A22](0042-template-expansion-and-parsoid.md#a22-which-template-drew-a-block) | 2026-11-04 | Which template drew a block |
 | [0048 A7](0048-notation.md#a7-a-notation-propertys-only-scheme-is-filled-in) | 2026-11-30 | A notation property's only scheme is filled in |
 | [0051 A8](0051-page-redirects.md#a8-actionmove-the-calls-made-building-it) | 2026-10-30 | `action=move`: the calls made building it |
-| [0056 A27](0056-security-model.md#a27-entities-the-live-attack-and-tiers-78-the-calls-made-building-them) | 2026-10-30 | Entities, the live attack and tiers 7–8: the calls made building them |
 | [0057 A10](0057-web-tier.md#a10-stopping-on-sigterm-and-the-build-id-a-component-sends) | 2026-11-15 | Stopping on `SIGTERM`, and the build ID a component sends |
 | [0066 A3](0066-lexemes.md#a3-the-part-suffix-belongs-to-the-lexeme-entity-type-not-to-a-grammar) | 2026-11-04 | The part suffix belongs to the lexeme entity type, not to a grammar |
 | [0077 A6](0077-special-version.md#a6-licensing-loose-ends-from-building-specialversion) | 2026-10-30 | Licensing: loose ends from building Special:Version |
-| [0077 A8](0077-special-version.md#a8-the-licence-header-on-built-javascript-and-css) | 2026-11-15 | The licence header on built JavaScript and CSS |
 | [0078 A8](0078-entity-sources.md#a8-retiring-keeps-the-record-a-later-record-is-checked-against-it) | 2026-11-20 | Retiring keeps the record; a later record is checked against it |
 | [0078 A10](0078-entity-sources.md#a10-the-sources-namespace-its-resolution-and-minting-as-built) | 2026-11-23 | The source's namespace, its resolution and minting, as built |
 | [0082 A2](0082-source-form-and-the-shared-view.md#a2-the-instances-content-languages) | 2026-11-04 | The instance's content languages |
 | [0083 A8](0083-write-path-in-three-tiers.md#a8-the-workers-commands-and-the-first-fan-out-on-the-queue) | 2026-11-23 | The worker's commands, and the first fan-out on the queue |
 | [0083 A9](0083-write-path-in-three-tiers.md#a9-the-write-in-two-transactions-as-built) | 2026-11-23 | The write in two transactions, as built |
-| [0085 A2](0085-settings-and-preferences.md#a2-settings-the-calls-made-building-the-backend-slice) | 2026-10-30 | Settings: the calls made building the backend slice |
-| [0085 A4](0085-settings-and-preferences.md#a4-preferences-controls-that-suit-their-keys-and-tabs-as-panes) | 2026-11-09 | Preferences: controls that suit their keys, and tabs as panes |
-| [0085 A5](0085-settings-and-preferences.md#a5-a-settings-history-is-the-log-narrowed-to-it) | 2026-11-15 | A setting's history is the log narrowed to it |
-| [0086 A9](0086-theming.md#a9-theming-loose-ends-from-building-it) | 2026-10-30 | Theming: loose ends from building it |
-| [0086 A10](0086-theming.md#a10-gruvbox-nord-and-catppuccin-with-type-sets-made-for-them) | 2026-11-01 | Gruvbox, Nord and Catppuccin, with type sets made for them |
-| [0086 A11](0086-theming.md#a11-greenbar-and-cyanotype-original-palettes-with-type-sets-made-for-them) | 2026-11-01 | Greenbar and Cyanotype, original palettes with type sets made for them |
-| [0086 A12](0086-theming.md#a12-links-on-the-pages-canvas-and-codexs-values-under-every-palette) | 2026-11-04 | Links on the page's canvas, and Codex's values under every palette |
 | [0087 A6](0087-account-registration-and-challenges.md#a6-registration-loose-ends-from-building-the-challenge) | 2026-10-30 | Registration: loose ends from building the challenge |
 | [0091 A3](0091-one-wikibase-adapter.md#a3-concept-links-name-wikidata-items-deprecated-properties-are-skipped) | 2026-11-21 | Concept links name Wikidata items; deprecated properties are skipped |
 | [0092 A3](0092-following-recent-changes.md#a3-a-state-that-will-not-parse-is-rejected-and-the-follower-goes-on) | 2026-11-09 | A state that will not parse is rejected, and the follower goes on |
-| [0092 A7](0092-following-recent-changes.md#a7-a-follower-compacts-its-mirror-as-the-days-job-closes) | 2026-11-11 | A follower compacts its mirror as the day's job closes |
-| [0092 A8](0092-following-recent-changes.md#a8-a-days-compaction-runs-beside-the-next-days-batches) | 2026-11-15 | A day's compaction runs beside the next day's batches |
-| [0092 A9](0092-following-recent-changes.md#a9-a-run-that-stops-when-caught-up-leaves-the-rest-of-the-days-compaction-to-the-next) | 2026-11-18 | A run that stops when caught up leaves the rest of the day's compaction to the next |
 | [0092 A10](0092-following-recent-changes.md#a10-the-position-and-the-jobs-commit-with-what-they-describe) | 2026-11-19 | The position and the jobs commit with what they describe |
 | [0092 A11](0092-following-recent-changes.md#a11-a-lost-position-is-rebuilt-from-the-newest-revision-the-graph-holds) | 2026-11-20 | A lost position is rebuilt from the newest revision the graph holds |
 | [0092 A14](0092-following-recent-changes.md#a14-sync-asks-the-wiki-whether-a-follower-can-take-over) | 2026-11-20 | `sync` asks the wiki whether a follower can take over |
@@ -132,13 +105,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0103 A11](0103-export-transfer-and-backup.md#a11-a-backup-of-an-older-schema-is-migrated-forward) | 2026-11-12 | A backup of an older schema is migrated forward |
 | [0103 A12](0103-export-transfer-and-backup.md#a12-what-a-restore-refuses-before-it-starts) | 2026-11-12 | What a restore refuses before it starts |
 | [0103 A13](0103-export-transfer-and-backup.md#a13-a-bundle-says-what-it-holds-and-no-table-is-held-whole) | 2026-11-13 | A bundle says what it holds, and no table is held whole |
-| [0104 A1](0104-batches-and-the-job-runner.md#a1-calls-made-while-building-the-runner) | 2026-11-08 | Calls made while building the runner |
-| [0104 A2](0104-batches-and-the-job-runner.md#a2-calls-made-while-building-the-batches) | 2026-11-08 | Calls made while building the batches |
-| [0104 A3](0104-batches-and-the-job-runner.md#a3-calls-made-while-building-specialcreateentities) | 2026-11-08 | Calls made while building `Special:CreateEntities` |
-| [0104 A6](0104-batches-and-the-job-runner.md#a6-dumps-join-the-queue-and-a-runner-claims-only-its-kinds) | 2026-11-12 | Dumps join the queue, and a runner claims only its kinds |
-| [0104 A7](0104-batches-and-the-job-runner.md#a7-claims-are-one-per-partition-and-capped-and-a-job-that-fails-before-it-starts-is-a-failed-job) | 2026-11-13 | Claims are one per partition and capped, and a job that fails before it starts is a failed job |
-| [0104 A8](0104-batches-and-the-job-runner.md#a8-a-job-that-lost-its-claim-is-stopped-and-an-imports-talk-pages-are-its-own-work) | 2026-11-13 | A job that lost its claim is stopped, and an import's talk pages are its own work |
-| [0104 A9](0104-batches-and-the-job-runner.md#a9-exports-adoptions-syncs-and-followers-join-the-queue) | 2026-11-13 | Exports, adoptions, syncs and followers join the queue |
 | [0106 A5](0106-create-entities-grid-and-drafts.md#a5-what-a-draft-needed-to-hold-the-tables-text-found-while-building) | 2026-11-10 | What a draft needed to hold the table's text, found while building |
 | [0106 A6](0106-create-entities-grid-and-drafts.md#a6-how-the-grid-and-the-mapping-step-are-built-found-while-building) | 2026-11-10 | How the grid and the mapping step are built, found while building |
 | [0106 A7](0106-create-entities-grid-and-drafts.md#a7-a-quantitys-unit-in-the-text-found-while-building) | 2026-11-10 | A quantity's unit in the text, found while building |
@@ -199,13 +165,12 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0014 Q1](0014-caches-and-search.md) | TTL ceilings and `s-maxage` | in §4 and §6 are starting values. |
 | [0014 Q2](0014-caches-and-search.md) | Analysis configuration | Whether to vendor CirrusSearch's per-language analyzer settings, which are extensive and depend on plugins, or start from OpenSearch's built-in language analyzers and grow. |
 | [0014 Q3](0014-caches-and-search.md) | `statement_keywords` scope | Which properties are indexed for `haswbstatement:` at Wikidata scale; indexing all of them is what makes that field large. |
-| [0014 Q4](0014-caches-and-search.md) | Whether the pages index should hold entity pages' rendered text, | so that a full-text search over an entity's descriptions and statement values in the viewer's language is possible without a statement table. |
 | [0014 Q6](0014-caches-and-search.md) | Proxy support for tag purges | Which reverse proxies and CDNs in the deployment stack honour `Cache-Tag`, and what `s-maxage` is safe where none does. |
-| [0014 Q7](0014-caches-and-search.md) | Suggest ranking for keyed types | Whether domains should rank by `incoming_links` like items, or by their depth in the hierarchy. |
 | [0014 Q8](0014-caches-and-search.md) | Label caching per language at scale | Whether `t:` keys for hundreds of languages are worth holding, or whether label batches should be cached per request language only. |
 | [0015 Q2](0015-record-format-and-partition-registry.md) | Whether `site` settings should each be a record, | or one record per settings group. |
 | [0015 Q3](0015-record-format-and-partition-registry.md) | Revision IDs beyond 2^40 upstream | No provider is near it; if one ever is, its number is re-registered with a wider split, which is a format version. |
 | [0016 Q2](0016-permissions-and-access-control.md) | `autoconfirmed` thresholds | and whether they should follow Wikimedia's defaults. |
+| [0016 Q8](0016-permissions-and-access-control.md) | The log event for a change of `includes` | (A46): its type and action, and whether any other change to a group's record writes one. |
 | [0017 Q1](0017-entity-id-grammar.md) | Keyword keys in scripts without word boundaries | The normalizer produces one hyphen per run of whitespace or punctuation; a CJK phrase becomes its own key unchanged. |
 | [0017 Q2](0017-entity-id-grammar.md) | Keyword score | Which role carries OpenAlex's per-work keyword score, and whether it should be a qualifier or dropped. |
 | [0017 Q4](0017-entity-id-grammar.md) | MusicBrainz edit history | Whether to mirror MusicBrainz edits as log events (0011), which would give its issuer numeric editors. |
@@ -536,9 +501,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0102 Q2](0102-strict-names-from-the-provider.md) | Farm accounts | What a farm account (08 §3.5) is named under strict names: the same derived name is the natural answer, and the farm name registry then holds one name per login. |
 | [0102 Q3](0102-strict-names-from-the-provider.md) | A provider's username grammar | Wikimedia's follows MediaWiki's, which the local grammar matches; a later provider (0088 Q1) may allow what the local grammar forbids, and would need a mapping or a refusal. |
 | [0102 Q4](0102-strict-names-from-the-provider.md) | The stale window | Whether an instance may ask the provider's users API for the current name on a schedule, so that renames land before the next login, at the cost of a request per account. |
-| [0104 Q1](0104-batches-and-the-job-runner.md) | Reverting page and thread records | A page revision reverts by restoring the previous text as an edit; a post in a thread has no inverse but hiding its text, as Nuke does (0047 §7). |
-| [0104 Q2](0104-batches-and-the-job-runner.md) | Idle batches | A keyed batch stays open until its submitter closes it or it is rejected. |
-| [0104 Q3](0104-batches-and-the-job-runner.md) | The queue beyond one process | The runner claims queued jobs with the database's row locks, so several server processes could share the queue; nothing partitions the work between them yet, and a job that one process started is finished by that process… |
 | [0109 Q1](0109-the-documentation-site.md) | Rustdoc and the command line's reference | Both need the workspace compiled, which may not fit Read the Docs' build time. |
 | [0110 Q14](0110-remote-pages-and-revisions.md) | Pasting a URL as a value | Whether the value editor turns a pasted URL into a key. |
 | [0110 Q15](0110-remote-pages-and-revisions.md) | Labels from other sources: auto-labels | A11 gives a label an origin, and a fetched title is the first label that is neither stored nor computed from the key. |

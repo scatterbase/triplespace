@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-03
-- **Updated:** 2026-11-30 (A11)
+- **Updated:** 2026-12-03 (A12)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0003](0003-statement-ui.md), [0039](0039-files-and-media.md), [0045](0045-table-content-model.md), [0047](0047-special-pages.md), [0053](0053-mirrored-pages.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -218,3 +218,12 @@ Replaced text: 20 §4.
 - **Summary:** `action=purge` is built for local pages and entities without a render epoch: it queues the target's `Cache-Tag` in the purge queue with the reason `purge` and no record, and on an entity reads again the titles of the remote pages it shows (0110 A12). James asked for purge to be built so that a stale title could be refreshed, and accepted leaving the epoch out: it exists to lapse a server-side render cache, which nothing serves from yet, and an `ETag` is a hash of the response until then. `forcelinkupdate` and `forcerecursivelinkupdate` are accepted and answered with a warning; a foreign title waits for mirrored pages. The confirmation page on the page's own URL is built with it, with no token on its form. A row of the purge queue may now name no record. Chapter text: 11 §4.6.
 
 Replaced text: 11 §4.6.
+
+### A12. A return URL on another origin is refused at the Action API's door
+
+- **Date:** 2026-12-03
+- **Source:** Direct: James, design discussion of 2026-12-03 (SCA-402)
+- **Change:** amends §7
+- **Summary:** `action=clientlogin` and `action=createaccount` answer `FAIL` with `ts-oauth-returnurl` for a `loginreturnurl` or `createreturnurl` on another origin, where §7 said any `returnto` off the request's own origin is ignored. The code already refused, and a test holds it (`external_identity.rs`); the text is brought to it. The reason: the Action API's door hands `state` back to the tool that began the flow through the return URL, so ignoring a foreign one leaves a flow the tool cannot finish, and a clear refusal serves it better. The site's door (`POST /auth/{issuer}/start`) is unchanged: its `returnto` is a title, never a URL. Chapter text: 18 §2.3; 20 §3.1.
+
+Replaced text: 18 §2.3; 20 §3.1.

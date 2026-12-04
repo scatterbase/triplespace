@@ -259,7 +259,7 @@ Replaced text: 09 §4.3.
 ### A17. Partial undelete and hidden events: the calls made building them
 
 - **Date:** 2026-10-30
-- **Source:** Direct: Claude, while building partial undelete, `type=logging` and the hidden-set measurement, 2026-10-24; unconfirmed
+- **Source:** Direct: Claude, while building partial undelete, `type=logging` and the hidden-set measurement, 2026-10-24; confirmed by James, 2026-12-03
 - **Change:** extends §4
 - **Summary:** Logged from the working notes on their retirement (0099 §5, 24 §15); each call stands as decided until James confirms or overturns it, and the chapter text that states it is folded on confirmation where it is not already there. The calls:
   - Partial undeletion writes the `record` ACLs first, then retires the page ACL, so the `delete/restore` event can list what stays hidden as `params.kept`; 09 §4.3 says the reverse order, same outcome in one transaction.
