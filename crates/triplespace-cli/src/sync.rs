@@ -37,6 +37,7 @@ use crate::common::{connect, farm_of, now, store_sized};
 
 /// `sync`.
 #[derive(Debug, Clone, Args, serde::Serialize, serde::Deserialize)]
+#[allow(clippy::struct_excessive_bools)] // one per flag
 pub struct Sync {
     /// The job ID the queue minted, where the runner runs this (0104 §4).
     #[arg(skip)]
@@ -89,6 +90,12 @@ pub struct Sync {
     #[arg(long)]
     #[serde(default)]
     pub no_gap_check: bool,
+    /// Leaves the update stream on (0032 A19): the load's changes are delivered as deltas,
+    /// as a follower's are. Without it a load is a reload: the stream stores nothing while
+    /// it runs, is refilled when it ends, and begins a new epoch (0032 A18).
+    #[arg(long)]
+    #[serde(default)]
+    pub keep_stream: bool,
 }
 
 impl Sync {
@@ -436,7 +443,8 @@ async fn run_sync(args: Sync) -> Result<()> {
     ));
     let attestation = Attestation::by(&farm.operator().to_string());
     let bootstrap = bootstraps(&client, &args, provider, &tenant).await?;
-    let (outcome, unreadable, latest) = load(
+    stream_off(&client, &args, &tenant).await?;
+    let loaded = load(
         &store,
         &pipeline,
         &args,
@@ -448,7 +456,9 @@ async fn run_sync(args: Sync) -> Result<()> {
         &mut watch,
         bootstrap,
     )
-    .await?;
+    .await;
+    stream_refill(&client, &args, &tenant).await?;
+    let (outcome, unreadable, latest) = loaded?;
     // Flushes the rejects file; on the ordinary path it also saw every state's time.
     let latest = latest.or(watch.finish()?);
     // Where the load ended (0092 §5), for a follower to continue from.
@@ -673,6 +683,47 @@ async fn load_bootstrapped(
     .context("bootstrap")?;
     let latest = Some(tally.latest.load(Ordering::Relaxed)).filter(|t| *t > 0);
     Ok((outcome, tally.unreadable.load(Ordering::Relaxed), latest))
+}
+
+/// A dump load is a reload for whoever follows the update stream (0032 A18): unless the
+/// load keeps the stream, it stores nothing while the load runs.
+async fn stream_off(client: &tokio_postgres::Client, args: &Sync, tenant: &str) -> Result<()> {
+    if !args.keep_stream {
+        triplespace_projections::rdf_work::load_begins(client, tenant)
+            .await
+            .map_err(anyhow::Error::msg)
+            .context("switch the update stream off for the load")?;
+    }
+    Ok(())
+}
+
+/// The other end of [`stream_off`], for a load that finished or failed: queues the fill
+/// that records what the graphs now show and begins a new epoch, and says so.
+async fn stream_refill(client: &tokio_postgres::Client, args: &Sync, tenant: &str) -> Result<()> {
+    if args.keep_stream {
+        return Ok(());
+    }
+    let refilled = triplespace_projections::rdf_work::load_ends(client, tenant)
+        .await
+        .map_err(anyhow::Error::msg)
+        .context("queue the update stream's fill after the load")?;
+    if !refilled.is_empty() {
+        let streams: Vec<&str> = refilled
+            .iter()
+            .map(|t| {
+                if t.is_empty() {
+                    "the shared stream"
+                } else {
+                    t.as_str()
+                }
+            })
+            .collect();
+        println!(
+            "  update stream: {} refilled, each from a new epoch; consumers reload from the next dump",
+            streams.join(", ")
+        );
+    }
+    Ok(())
 }
 
 /// Loads the dump the way it allows: in bootstrap mode ([`load_bootstrapped`]) when

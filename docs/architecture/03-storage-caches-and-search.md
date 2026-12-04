@@ -1015,11 +1015,14 @@ CREATE TABLE ops.tenant_epoch (            -- the stream epoch per tenant
   epoch bigint NOT NULL DEFAULT 0, rendering_version integer NOT NULL,
   enabled boolean NOT NULL DEFAULT true,   -- work is queued while it is
   filled boolean NOT NULL DEFAULT false,   -- the consumer has recorded what the graphs show
-  horizon bigint NOT NULL DEFAULT 0        -- the seq before which the stream cannot be resumed
+  horizon bigint NOT NULL DEFAULT 0,       -- the seq before which the stream cannot be resumed
+  loading boolean NOT NULL DEFAULT false,  -- a load is running: nothing is queued or stored (0032 A18)
+  fill_at text,                            -- the last entity a fill under way has recorded (0032 A19)
+  fill_start bigint                        -- the seq at which that fill began
 );
 ```
 
-- **The delta is a tier-3 consumer** (§6.1), behind the `site` setting `updates.enabled` (default off). It consumes composition events, renders the entity's public form as a dump would, compares it with what the stream last showed (`view.rdf_shown`, which it then replaces) and stores the difference; the first thing it does for a tenant is the fill that records every entity without a delta (02 §6.2; 0032 A15). It is computed in no write and in no composition; an instance that does not serve the stream pays nothing for it, and bootstrap and bulk modes produce no deltas.
+- **The delta is a tier-3 consumer** (§6.1), behind the `site` setting `updates.enabled` (default off). It consumes composition events, renders the entity's public form as a dump would, compares it with what the stream last showed (`view.rdf_shown`, which it then replaces) and stores the difference; the first thing it does for a tenant is the fill that records every entity without a delta, a batch of entities to a unit of work (02 §6.2; 0032 A15, A19). A dump load sets `loading`, which stops the queueing and the storing until the load's end queues a fill (0032 A18). It is computed in no write and in no composition; an instance that does not serve the stream pays nothing for it, and bootstrap and bulk modes produce no deltas.
 - **`seq` is the cursor, assigned by a single sequencer.** The one delta consumer assigns `seq` as it writes, so insert order is commit order and a consumer reading `seq > cursor` never skips a row that committed late; it is one sequence for the instance, so every tenant's stream is a filter over one total order, and it can be served from a replica. Consumers apply events in `seq` order and never see two events for one entity out of order.
 - **A transaction is one event.** Every row carries the `txn` of the appending transaction whose records caused it (`txn bigint NOT NULL`, indexed with `seq`); the consumer delivers the deltas of one transaction, an edit or one block of a bulk job, as one event whose cursor is the transaction's last `seq`, so a consumer applies an edit atomically and never sees half of it.
 - **Retention is a window.** Rows older than `updates.retention` (`site` configuration, default 30 days) are deleted by a daily sweep. A consumer whose cursor has fallen out of the window is told to reload ([0032](../decisions/0032-sparql-update-stream.md) §6). This is how a Kafka-fed updater behaves, with the window as the topic's retention.

@@ -790,7 +790,9 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
     // starts a new epoch and records its graphs again before it serves.
     client
         .execute(
-            "UPDATE ops.tenant_epoch SET epoch = epoch + 1, filled = false",
+            "UPDATE ops.tenant_epoch
+                SET epoch = epoch + 1, filled = false, loading = false,
+                    fill_at = NULL, fill_start = NULL",
             &[],
         )
         .await?;

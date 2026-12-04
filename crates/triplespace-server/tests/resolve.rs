@@ -258,6 +258,7 @@ async fn a_doi_reaches_the_item_that_carries_it() {
         no_bootstrap: true,
         writers: 1,
         no_gap_check: true,
+        keep_stream: false,
     })
     .await
     .expect("sync");

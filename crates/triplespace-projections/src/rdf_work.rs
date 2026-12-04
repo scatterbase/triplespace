@@ -10,6 +10,11 @@
 //! per composition statement and nothing else. A shared row's work is queued under the
 //! empty-string tenant, whose epoch row exists while any tenant's stream is on.
 //!
+//! A bulk or bootstrap load switches the queueing off for its duration ([`load_begins`])
+//! and ends with a fill ([`load_ends`]), which records what every entity shows and begins
+//! a new epoch (0032 A18): a load is a reload, and a delta for each of its entities is
+//! work no consumer reads.
+//!
 //! The work key carries what the consumer needs beyond the entity: the transaction that
 //! composed the change, which becomes `rdf_delta.txn`, so that the deltas of one edit are
 //! one event (0032 A15), and the record that caused it.
@@ -20,6 +25,9 @@ use crate::backend::PgCx;
 
 /// The consumer's name in `ops.projection_work`.
 pub const CONSUMER: &str = "rdf_delta";
+
+/// The work key that asks for a fill of the tenant's graphs.
+pub const FILL_KEY: &str = "0:*";
 
 /// One queued change, as its work key names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,11 +64,58 @@ pub async fn queue(cx: &PgCx, tenant: &str, ids: &[&str]) -> Result<u64, String>
         "INSERT INTO ops.projection_work (projection, tenant, partition, \"offset\", key)
          SELECT $1, $2, 0, 0, (pg_current_xact_id()::text::bigint)::text || ':' || id
            FROM unnest($3::text[]) id
-          WHERE EXISTS (SELECT 1 FROM ops.tenant_epoch WHERE tenant = $2 AND enabled)",
+          WHERE EXISTS (SELECT 1 FROM ops.tenant_epoch
+                         WHERE tenant = $2 AND enabled AND NOT loading)",
         &[&CONSUMER, &tenant, &ids.to_vec()],
     )
     .await
     .map_err(|e| e.to_string())
+}
+
+/// Switches the stream's fill off for a load on `tenant` (0032 A18): until
+/// [`load_ends`], no work is queued for the delta consumer and it stores nothing. A load
+/// into the instance's own partitions (`""`) writes shared rows, which every tenant's
+/// stream reads, so it switches every stream off; a tenant's load switches its own.
+/// Returns how many streams were switched off: none where no stream is on.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn load_begins<C: PgClient>(client: &C, tenant: &str) -> Result<u64, String> {
+    client
+        .execute(
+            "UPDATE ops.tenant_epoch
+                SET loading = true, filled = false, fill_at = NULL, fill_start = NULL
+              WHERE enabled AND ($1 = '' OR tenant = $1)",
+            &[&tenant],
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Ends what [`load_begins`] began, whether the load finished or failed: each stream it
+/// switched off is switched on again with a fill queued, which records what the graphs
+/// show now, without deltas, and begins a new epoch (0032 A18). Returns the streams.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn load_ends<C: PgClient>(client: &C, tenant: &str) -> Result<Vec<String>, String> {
+    let rows = client
+        .query(
+            "WITH ended AS (
+               UPDATE ops.tenant_epoch SET loading = false
+                WHERE loading AND ($1 = '' OR tenant = $1)
+               RETURNING tenant),
+             queued AS (
+               INSERT INTO ops.projection_work (projection, tenant, partition, \"offset\", key)
+               SELECT $2, tenant, 0, 0, $3 FROM ended)
+             SELECT tenant FROM ended ORDER BY tenant",
+            &[&tenant, &CONSUMER, &FILL_KEY],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(rows.iter().map(|r| r.get(0)).collect())
 }
 
 #[cfg(test)]

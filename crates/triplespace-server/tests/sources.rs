@@ -363,6 +363,7 @@ async fn a_source_is_declared_loaded_and_read_on_its_tenant() {
         no_bootstrap: false,
         writers: sync::WRITERS,
         no_gap_check: true,
+        keep_stream: false,
     })
     .await
     .expect("sync into the source");
@@ -731,6 +732,7 @@ async fn a_source_is_declared_loaded_and_read_on_its_tenant() {
         no_bootstrap: false,
         writers: sync::WRITERS,
         no_gap_check: true,
+        keep_stream: false,
     })
     .await;
     assert!(

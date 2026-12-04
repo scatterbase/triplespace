@@ -268,6 +268,7 @@ async fn a_crawl_queues_what_the_wiki_lists_and_what_it_no_longer_does() {
         no_bootstrap: false,
         writers: 1,
         no_gap_check: false,
+        keep_stream: false,
     };
     // Q3 is not listed: one more than a threshold of none.
     let refused = sync::run(crawl(0)).await.unwrap_err();

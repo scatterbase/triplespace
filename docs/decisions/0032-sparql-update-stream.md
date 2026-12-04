@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-03 (A18)
+- **Updated:** 2026-12-04 (A19)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0018](0018-tenants.md), [0022](0022-federation.md), [0024](0024-subsidiary-accounts.md), [Wikibase contract](../api/wikibase-compat.md)
 
@@ -236,3 +236,20 @@ Replaced text: 02 §6.2; 03 §4.11.
 - **Summary:** A bulk or bootstrap load on a tenant whose stream is on turns the stream's fill off for the load; when the load ends, the tenant is refilled and a new epoch begins, so a consumer reloads from the dump. The text already said such a load produces no deltas; as built, a bulk sync queues every entity for the delta consumer and produces them, because skipping them alone would leave `view.rdf_shown` stale and every later delta for those entities wrong. James chose the text over amending it to the code: choosing bulk mode is the operator saying the load is a reload, and a delta for every entity of such a load is work no consumer reads. The refill is what keeps `view.rdf_shown` right. Not built at this entry; the refill is one transaction today and needs batching for a large mirror (SCA-477). Chapter text: 02 §6.2.
 
 Replaced text: none; 02 §6.2 gains the refill and the new epoch.
+
+### A19. Which loads switch the stream off, and a fill in batches
+
+- **Date:** 2026-12-04
+- **Source:** Direct: Claude, while building A18 (SCA-477), 2026-12-04; confirmed by James, 2026-12-04
+- **Change:** extends §2
+- **Summary:** Builds A18 with these calls:
+  - The load that switches the stream off is a dump sync, `triplespace sync --dump`, whether it runs in bootstrap mode or as the ordinary sync. A crawl, which only queues entities for the follower, does not, and neither does a tenant's bulk job over an NDJSON batch, which may be a handful of entities.
+  - A load into a provider's mirror switches off every stream that is on, the shared one and each tenant's, and its end refills each from a new epoch: its shared rows are read by every tenant's stream, and a tenant that overlays a mirrored entity has rows of its own that the load recomposes. A load into a tenant's source does so for that tenant alone.
+  - The switch is a column, `ops.tenant_epoch.loading`. While it is set, composition queues no work for the delta consumer and the consumer stores nothing; the stream serves nothing for the tenant, as before its first fill. The load's end clears it and queues the fill, and so does a load that fails. A load that is killed leaves it set until the load is run again and ends, or the stream is turned off and on.
+  - `sync --keep-stream` leaves the stream on, so that the load's changes are deltas as a follower's are. A18 has choosing a bulk load be the operator saying it is a reload; nothing let the operator say otherwise, and a weekly re-sync that changes little would send every consumer back to the dump.
+  - A fill is done in batches of a thousand entities, in entity-ID order, each a unit of work that queues the next (`fill_at`, `fill_start`). The stream's epoch and horizon are set by the last batch, at the `seq` where the fill began. An entity that changes while a fill is under way is recorded again without a delta where the fill has passed it, and left for the fill where it has not. Emptying what the stream stored for the tenant is still one statement, in the first batch.
+  - Not done here: measuring `view.rdf_shown`, `view.rdf_node` and `view.rdf_delta` in the bootstrap audit (SCA-477), and a fill at Wikidata's size, which has not been run.
+
+  Chapter text: 02 §6.2; 03 §4.11.
+
+Replaced text: 02 §6.2; 03 §4.11.

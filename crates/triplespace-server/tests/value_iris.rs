@@ -363,6 +363,7 @@ async fn value_iris_are_stored_as_ids_and_served_as_iris() {
         no_bootstrap: true,
         writers: 1,
         no_gap_check: true,
+        keep_stream: false,
     })
     .await
     .expect("sync");
