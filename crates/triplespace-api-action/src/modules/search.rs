@@ -12,8 +12,9 @@
 //!   their title and latest text in `view.page_text`.
 //! - Every result filters by the caller's hidden set (09 §5.3; 03 §11.5): a confidential
 //!   entity or page, one in a hidden set or namespace, and a deleted one are not found.
-//!   A graph restriction is not applied here (the fallback does not know which graph
-//!   serves a row); the resolver's reads do.
+//!   Nor is an entity whose serving graph is restricted (0056 A30): the graph is read
+//!   from `view.entity_source`, `local` where the tenant holds the entity and else a
+//!   mirror's, as the label lookup reads it.
 //!
 //! The fallback has no `haswbstatement:`, no analysis (words are lower-cased and nothing
 //! else) and no ranking beyond the above.
@@ -159,6 +160,21 @@ fn prefix_pattern(search: &str) -> String {
     )
 }
 
+/// Whether the graph serving the entity `$id` is none of the graphs in the array
+/// parameter `$graphs`: the filter a restricted graph puts on an entity query (09 §5.3;
+/// 03 §11.6). The serving graph is `local` where the tenant (`$1`) holds the entity and
+/// else the first mirror's, read from `view.entity_source` by its primary key; an entity
+/// no graph holds is under no graph's restriction. Nothing is read when no graph is
+/// hidden.
+fn graph_filter(id: &str, graphs: &str) -> String {
+    format!(
+        "(cardinality({graphs}::text[]) = 0 OR NOT coalesce(
+           (SELECT s.graph FROM view.entity_source s
+            WHERE s.entity_id = {id} AND s.tenant IN ($1, '')
+            ORDER BY s.graph <> 'local', s.graph LIMIT 1) = ANY({graphs}), false))"
+    )
+}
+
 /// The entities of `types` with a label or alias that begins with `search` in a language
 /// of `chain`, from `offset`, at most `limit`; and whether there are more. One per
 /// cluster, the best first (the module's ordering).
@@ -180,9 +196,12 @@ pub async fn entity_hits(
     if hidden.every_entity() || search.trim().is_empty() {
         return Ok((Vec::new(), false));
     }
+    // implements 0056 §8 (A31)
+    let (e_graph, x_graph) = (graph_filter("e.id", "$11"), graph_filter("x.id", "$11"));
     let rows = db
         .query(
-            "WITH m AS (
+            &format!(
+                "WITH m AS (
                SELECT t.entity_id, t.kind, t.lang, t.text, lower(t.text) = $4 AS exact
                FROM view.term t
                WHERE t.tenant IN ($1, '') AND t.kind IN (1, 3) AND t.lang = ANY($2)
@@ -197,11 +216,11 @@ pub async fn entity_hits(
                  AND (e.tenant = $1 OR NOT EXISTS (
                    SELECT 1 FROM view.entity o WHERE o.tenant = $1 AND o.id = e.id))
                  AND NOT e.deleted AND e.type = ANY($5)
-                 AND NOT (e.id = ANY($7)) AND NOT (e.type = ANY($8))
+                 AND NOT (e.id = ANY($7)) AND NOT (e.type = ANY($8)) AND {e_graph}
                JOIN LATERAL (
                  SELECT x.id, x.type, x.page_id FROM view.entity x
                  WHERE x.tenant IN ($1, '') AND x.id IN (e.canonical_id, e.id) AND NOT x.deleted
-                   AND NOT (x.id = ANY($7)) AND NOT (x.type = ANY($8))
+                   AND NOT (x.id = ANY($7)) AND NOT (x.type = ANY($8)) AND {x_graph}
                  ORDER BY (x.id = e.canonical_id) DESC, (x.tenant = $1) DESC
                  LIMIT 1) r ON true
                ORDER BY r.id, m.exact DESC, m.kind, array_position($2, m.lang), length(m.text)
@@ -218,7 +237,8 @@ pub async fn entity_hits(
                                             AND x.cluster_id = c.cluster)
                              END)) DESC,
                       length(c.text), c.kind, c.id
-             LIMIT $6 OFFSET $10",
+             LIMIT $6 OFFSET $10"
+            ),
             &[
                 &tenant,
                 &chain,
@@ -230,6 +250,7 @@ pub async fn entity_hits(
                 &hidden.entity_types(),
                 &CANDIDATES,
                 &i64::from(offset),
+                &hidden.graph_list(),
             ],
         )
         .await?;
@@ -298,17 +319,21 @@ async fn prefer_hits(
         return Ok(());
     }
     let wanted: Vec<&String> = forms.values().collect();
+    let graph = graph_filter("id", "$5");
     let rows = db
         .query(
-            "SELECT DISTINCT ON (id) id, type, page_id FROM view.entity
+            &format!(
+                "SELECT DISTINCT ON (id) id, type, page_id FROM view.entity
               WHERE tenant IN ($1, '') AND id = ANY($2) AND NOT deleted
-                AND NOT (id = ANY($3)) AND NOT (type = ANY($4))
-              ORDER BY id, (tenant = $1) DESC",
+                AND NOT (id = ANY($3)) AND NOT (type = ANY($4)) AND {graph}
+              ORDER BY id, (tenant = $1) DESC"
+            ),
             &[
                 &tenant,
                 &wanted,
                 &hidden.entity_ids(),
                 &hidden.entity_types(),
+                &hidden.graph_list(),
             ],
         )
         .await

@@ -114,6 +114,23 @@ struct Args {
     /// The relay's password, read from a file (`mail.smtp.password_file`).
     #[arg(long, env = "TRIPLESPACE_MAIL_SMTP_PASSWORD_FILE")]
     mail_smtp_password_file: Option<PathBuf>,
+    /// Where the purge queue is sent (`purge.url`; 03 §9.6): the purge address of the
+    /// caching proxy or CDN in front of the instance, `{tenant}` standing for a tenant's
+    /// slug. Unset, nothing is sent and the queue is read by `GET /purges` alone.
+    #[arg(long, env = "TRIPLESPACE_PURGE_URL")]
+    purge_url: Option<String>,
+    /// The method of a purge request (`purge.method`): `POST`, or what the cache asks
+    /// for, such as `PURGE`.
+    #[arg(long, env = "TRIPLESPACE_PURGE_METHOD", default_value = "POST")]
+    purge_method: String,
+    /// The header that carries a purge's tags, space-separated (`purge.tags_header`);
+    /// unset, they are the JSON body `{"tags": [...]}`.
+    #[arg(long, env = "TRIPLESPACE_PURGE_TAGS_HEADER")]
+    purge_tags_header: Option<String>,
+    /// The `Authorization` header of a purge request, read from a file
+    /// (`purge.authorization_file`).
+    #[arg(long, env = "TRIPLESPACE_PURGE_AUTHORIZATION_FILE")]
+    purge_authorization_file: Option<PathBuf>,
     /// Postmark's server token, read from a file (`mail.postmark.token_file`).
     #[arg(long, env = "TRIPLESPACE_MAIL_POSTMARK_TOKEN_FILE")]
     mail_postmark_token_file: Option<PathBuf>,
@@ -517,6 +534,31 @@ async fn run() -> Result<()> {
         tokio::spawn(deliver(app.clone(), notify.clone(), transport));
     }
     background(&app, args.workers).await;
+    // The purge queue's consumer (03 §9.6; 0056 A30): the cache in front of the instance
+    // is told what a restriction, an erasure or a purge made stale.
+    if let Some(url) = &args.purge_url {
+        let authorization = args
+            .purge_authorization_file
+            .as_ref()
+            .map(|p| {
+                std::fs::read_to_string(p)
+                    .map(|s| s.trim().to_string())
+                    .with_context(|| format!("--purge-authorization-file {}", p.display()))
+            })
+            .transpose()?;
+        let hook = triplespace_api_action::purge_hook::Hook::new(
+            url,
+            &args.purge_method,
+            args.purge_tags_header.as_deref(),
+            authorization.as_deref(),
+        )
+        .map_err(|e| anyhow::anyhow!(e))?;
+        eprintln!("purge hook: {} requests to the configured URL", hook.method);
+        tokio::spawn(triplespace_api_action::purge_hook::run_forever(
+            app.pool().clone(),
+            hook,
+        ));
+    }
     // The queued kinds, import and revert, write public partitions only: the runners
     // connect as the public API (0013 §4, A101). An adoption, which appends to accounts
     // partitions, is run by `triplespace adopt` as the owner until it joins the queue.

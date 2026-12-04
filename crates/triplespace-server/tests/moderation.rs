@@ -1736,6 +1736,175 @@ async fn a_page_response_and_its_purge_share_a_tag() {
     assert_eq!(queued, [carried.as_str()], "{}", q.body);
 }
 
+/// The purge queue's consumer (03 §9.6; 0056 §7, A30, A32): a hook seen for the first
+/// time starts at the queue's end; a restriction's tag is then sent to it, as a JSON
+/// body or in a header; a hook that fails keeps its position and is sent the tag again.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn the_purge_hook_sends_what_is_queued() {
+    use std::sync::{Arc, Mutex};
+    use triplespace_api_action::purge_hook::{Hook, client, pass};
+    type Seen = Arc<Mutex<Vec<(String, String, String, String)>>>;
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("purgehook").await;
+    grant(&app, "Alice", "board").await;
+    let at = alice.csrf().await;
+    let t = enc(&at);
+    let mut pages = Vec::new();
+    for title in ["Project:One", "Project:Two", "Project:Three"] {
+        let e = alice
+            .api_post(&format!("action=edit&title={title}&text=Hello.&token={t}"))
+            .await;
+        pages.push(e["edit"]["pageid"].as_u64().unwrap());
+    }
+
+    // A cache's purge address: it records each request, and fails while told to.
+    let seen: Seen = Arc::default();
+    let failing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let cache = {
+        let (seen, failing) = (seen.clone(), failing.clone());
+        Router::new().fallback(move |req: Request<Body>| {
+            let (seen, failing) = (seen.clone(), failing.clone());
+            async move {
+                let (parts, body) = req.into_parts();
+                let header = |n: &str| {
+                    parts
+                        .headers
+                        .get(n)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("")
+                        .to_string()
+                };
+                let line = format!("{} {}", parts.method, parts.uri.path());
+                let (auth, keys) = (header("authorization"), header("xkey-purge"));
+                let body = body.collect().await.unwrap().to_bytes();
+                let body = String::from_utf8_lossy(&body).into_owned();
+                seen.lock().unwrap().push((line, auth, keys, body));
+                if failing.load(std::sync::atomic::Ordering::SeqCst) {
+                    StatusCode::BAD_GATEWAY
+                } else {
+                    StatusCode::OK
+                }
+            }
+        })
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, cache).await;
+    });
+    let http = client();
+    let restrict = |page: u64| {
+        (
+            format!("/acl/page/{page}"),
+            json!({"restrictions": {"read": {"group": "board"}}, "token": at}),
+        )
+    };
+
+    // The first pass of a new hook sends nothing: what was queued before it existed was
+    // never in the cache it purges.
+    let (path, body) = restrict(pages[0]);
+    let r = alice.rest("PUT", &path, Some(body)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let json_hook = Hook::new(
+        &format!("http://{address}/purge/{{tenant}}"),
+        "POST",
+        None,
+        Some("Bearer s3cret"),
+    )
+    .unwrap();
+    assert_eq!(pass(app.pool(), &http, &json_hook).await, Ok(0));
+    assert!(seen.lock().unwrap().is_empty());
+
+    // A restriction after that is sent: the page's tag, in a JSON body, with the
+    // tenant in the URL and the Authorization header.
+    let (path, body) = restrict(pages[1]);
+    let r = alice.rest("PUT", &path, Some(body)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let sent = pass(app.pool(), &http, &json_hook).await.unwrap();
+    assert!(sent >= 1, "{sent}");
+    {
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        let (path, auth, _, body) = &seen[0];
+        assert_eq!(path, &format!("POST /purge/{TENANT}"));
+        assert_eq!(auth, "Bearer s3cret");
+        let body: Value = serde_json::from_str(body).unwrap();
+        let tags: Vec<&str> = body["tags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(
+            tags.contains(&format!("page:{}", pages[1]).as_str()),
+            "{tags:?}"
+        );
+        assert!(
+            !tags.contains(&format!("page:{}", pages[0]).as_str()),
+            "{tags:?}"
+        );
+    }
+    // Nothing new: nothing sent.
+    assert_eq!(pass(app.pool(), &http, &json_hook).await, Ok(0));
+    assert_eq!(seen.lock().unwrap().len(), 1);
+
+    // A hook that fails keeps its position, and is sent the same tag when it answers.
+    let (path, body) = restrict(pages[2]);
+    let r = alice.rest("PUT", &path, Some(body)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    failing.store(true, std::sync::atomic::Ordering::SeqCst);
+    let e = pass(app.pool(), &http, &json_hook).await.unwrap_err();
+    assert!(e.contains("502"), "{e}");
+    assert!(
+        !e.contains("s3cret") && !e.contains(&address.to_string()),
+        "{e}"
+    );
+    failing.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(pass(app.pool(), &http, &json_hook).await.unwrap() >= 1);
+    {
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 3, "{seen:?}");
+        let third = format!("page:{}", pages[2]);
+        assert!(
+            seen[1].3.contains(&third) && seen[2].3.contains(&third),
+            "{seen:?}"
+        );
+    }
+
+    // The same tags in a header, for a cache that takes them so: another address is
+    // another hook, with a position of its own.
+    let header_hook = Hook::new(
+        &format!("http://{address}/keys"),
+        "PURGE",
+        Some("xkey-purge"),
+        None,
+    )
+    .unwrap();
+    assert_eq!(pass(app.pool(), &http, &header_hook).await, Ok(0));
+    let r = alice
+        .api_post(&format!("action=purge&pageids={}", pages[0]))
+        .await;
+    assert_eq!(r["purge"][0]["purged"], true, "{r}");
+    assert_eq!(pass(app.pool(), &http, &header_hook).await, Ok(1));
+    {
+        let seen = seen.lock().unwrap();
+        let (path, auth, keys, body) = seen.last().unwrap();
+        assert_eq!(path, "PURGE /keys");
+        assert_eq!(auth, "");
+        assert_eq!(keys, &format!("page:{}", pages[0]));
+        assert_eq!(body, "");
+    }
+
+    // What a hook is refused for.
+    assert!(Hook::new("ftp://cache/purge", "POST", None, None).is_err());
+    assert!(Hook::new("http://cache/purge", "PO ST", None, None).is_err());
+    assert!(Hook::new("http://cache/purge", "POST", Some("bad header"), None).is_err());
+}
+
 /// Subpages and sets (09 §4.4, §4.7): a confidential page hides its subpages, and a create
 /// under it is a restricted title; a confidential set hides its members and their
 /// subpages, its own log events, and itself; members come and go with the record.
@@ -2693,7 +2862,7 @@ async fn entities_under_acls() {
         eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
         return;
     }
-    let (_database, app, mut alice) = instance("entities").await;
+    let (database, app, mut alice) = instance("entities").await;
     let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
     let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
     let mut anon = Client {
@@ -2947,6 +3116,56 @@ async fn entities_under_acls() {
         ))
         .await;
     assert_eq!(r["error"]["code"], "ts-restricted-title", "{r}");
+
+    // A restricted graph hides the entities it serves from search as from every read
+    // (0056 §8, A30; 03 §11.6). No route writes a graph's `read` restriction yet, so the
+    // row goes into view.acl directly.
+    let find = "action=wbsearchentities&search=Goner&language=en";
+    let s = anon.api(find).await;
+    assert_eq!(s["search"][0]["id"], gone.as_str(), "{s}");
+    let (db, conn) = database
+        .parse::<Config>()
+        .unwrap()
+        .connect(NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    let frontier: i64 = db
+        .query_one(
+            "SELECT coalesce(max(\"offset\"), 0) + 1 FROM view.acl WHERE tenant = $1",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    db.execute(
+        "INSERT INTO view.acl (tenant, target, restrictions, read_kind, extra, \"offset\")
+         VALUES ($1, 'acl:graph:local', $2, 'confidential', NULL, $3)",
+        &[&TENANT, &json!({"read": {"group": "board"}}), &frontier],
+    )
+    .await
+    .unwrap();
+    for who in [&mut anon, &mut bob] {
+        let e = who.api(&get(&gone)).await;
+        assert!(e["entities"][&gone].get("missing").is_some(), "{e}");
+        let s = who.api(find).await;
+        assert_eq!(s["search"], json!([]), "{s}");
+        let s = who
+            .api("action=query&list=search&srsearch=Goner&srnamespace=120")
+            .await;
+        assert!(!s.to_string().contains(&gone), "{s}");
+        let s = who.rest("GET", "/suggest?q=Goner&language=en", None).await;
+        assert!(!s.body.to_string().contains(&gone), "{}", s.body);
+    }
+    // The group finds it.
+    let s = carol.api(find).await;
+    assert_eq!(s["search"][0]["id"], gone.as_str(), "{s}");
+    let s = carol
+        .rest("GET", "/suggest?q=Goner&language=en", None)
+        .await;
+    assert!(s.body.to_string().contains(&gone), "{}", s.body);
 }
 
 /// A confidential restriction may take the talk page and its threads (09 §4.4; 0056

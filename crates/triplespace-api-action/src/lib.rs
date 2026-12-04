@@ -38,6 +38,7 @@ pub mod modules;
 pub mod pages;
 pub mod params;
 pub mod prefs;
+pub mod purge_hook;
 pub mod reports;
 pub mod response;
 pub mod talk_text;

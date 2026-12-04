@@ -297,6 +297,31 @@ Two settings must not be in production files:
 **Sessions are per host.** The session cookie is set without a `Domain`, so a sign-in on
 `alpha.example.net` does not carry over to `meta.example.net` or any other host.
 
+### If a cache sits in front
+
+The Caddy and nginx configurations above pass every request through and keep no copies, so
+they need nothing here. If you put a caching proxy or a CDN in front of the instance, it may
+hold a copy of a page for a short while after someone restricts or erases that page. Tell
+the server where the cache takes purges, and it sends the cache the `Cache-Tag` of each such
+page within a few seconds:
+
+```sh
+TRIPLESPACE_PURGE_URL=https://cache.example.net/purge
+TRIPLESPACE_PURGE_AUTHORIZATION_FILE=purge.auth
+```
+
+- By default each request is a `POST` whose body is JSON, `{"tags": ["page:17", "entity:Q42"]}`.
+- `TRIPLESPACE_PURGE_TAGS_HEADER=Name` sends the tags in that header, separated by spaces,
+  with no body. `TRIPLESPACE_PURGE_METHOD` changes the method, for a cache that expects
+  `PURGE`.
+- The file holds the whole `Authorization` header value, such as `Bearer …`. Keep secrets
+  out of the URL, which the server stores.
+- `{tenant}` in the URL is replaced by the slug of the wiki a request is for.
+
+If the cache is down, the server keeps the tags and sends them again when it answers. This
+has been tested against a stand-in, not against any particular proxy or CDN, so check with
+yours that a purged page is really fetched again.
+
 ## 5. Create the instance and the wikis
 
 Create the instance and its primary tenant, interactively with `triplespace instance setup`, or
