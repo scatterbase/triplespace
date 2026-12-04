@@ -837,3 +837,77 @@ async fn a_revert_hides_a_batchs_posts() {
         "{third}"
     );
 }
+
+// 0104 §1 (A14, A16); 16 §2.2: a keyed batch that has taken no write for
+// `batches.idle_close` is closed as its submitter would close it, a write counts from
+// when it was made, and a period of zero waives the close.
+#[tokio::test]
+async fn an_idle_batch_closes_itself() {
+    let Some((database, key_file)) = setup("tsbatches_idle_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let (app, api) = app(&database, &key_file).await;
+    let mut owner = Client {
+        router: api.clone(),
+        cookie: None,
+    };
+    owner.login("Owner", "owner-secret-1234").await;
+    let hour: u64 = 3_600_000_000;
+    let sweep = |at: u64| {
+        let app = app.clone();
+        async move {
+            let client = app.pool().get().await.expect("a connection");
+            triplespace_api_ingest::batch::close_idle(app.store(), app.pipeline(), &**client, at)
+                .await
+                .expect("the sweep")
+        }
+    };
+    let now = triplespace_api_ingest::tenant_requests::now_micros;
+
+    let first = owner.edit_page("Project:One", "x", "run-1").await;
+    let j = first["batch"].as_u64().expect("the batch's job");
+    // Under the default, 24 hours: 23 hours on it stands, 25 hours on it is closed.
+    assert_eq!(sweep(now() + 23 * hour).await, 0);
+    let shown = owner.rest("GET", &format!("/jobs/{j}"), None).await.json();
+    assert_eq!(shown["status"], "running", "{shown}");
+    assert_eq!(sweep(now() + 25 * hour).await, 1);
+    let shown = owner.rest("GET", &format!("/jobs/{j}"), None).await.json();
+    assert_eq!(shown["status"], "closed", "{shown}");
+    // Closed once: a second sweep finds nothing, and the value opens a new batch.
+    assert_eq!(sweep(now() + 25 * hour).await, 0);
+    let second = owner.edit_page("Project:Two", "x", "run-1").await;
+    let j2 = second["batch"].as_u64().unwrap();
+    assert_ne!(j2, j);
+
+    // The tenant's own period: one hour.
+    let token = owner.token("csrf").await;
+    let base = owner.rest("GET", "/settings", None).await.json()["base"].clone();
+    let set = owner
+        .rest(
+            "PATCH",
+            "/settings",
+            Some(json!({"set": {"batches.idle_close": "PT1H"}, "base": base, "token": token})),
+        )
+        .await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.text());
+    assert_eq!(sweep(now() + hour / 2).await, 0);
+    assert_eq!(sweep(now() + 2 * hour).await, 1);
+
+    // Zero waives the close.
+    let third = owner.edit_page("Project:Three", "x", "run-1").await;
+    let j3 = third["batch"].as_u64().unwrap();
+    let token = owner.token("csrf").await;
+    let base = owner.rest("GET", "/settings", None).await.json()["base"].clone();
+    let set = owner
+        .rest(
+            "PATCH",
+            "/settings",
+            Some(json!({"set": {"batches.idle_close": "PT0S"}, "base": base, "token": token})),
+        )
+        .await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.text());
+    assert_eq!(sweep(now() + 1000 * hour).await, 0);
+    let shown = owner.rest("GET", &format!("/jobs/{j3}"), None).await.json();
+    assert_eq!(shown["status"], "running", "{shown}");
+}

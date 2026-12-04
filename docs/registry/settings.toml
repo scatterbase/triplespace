@@ -163,6 +163,17 @@ meaning = "Bounds every list a block renders"
 source = "[0062](../decisions/0062-workspaces.md) §3"
 
 [[setting]]
+key = "batches.idle_close"
+scope = "tenant"
+bound = "tenant"
+group = "exchange"
+type = "duration"
+default = "PT24H"
+default_text = "24 hours"
+meaning = "How long a keyed batch may take no write before it is closed as its submitter would close it; `PT0S` waives the close"
+source = "[0104](../decisions/0104-batches-and-the-job-runner.md) A14, A16"
+
+[[setting]]
 key = "blocks.refresh_debounce"
 scope = "tenant"
 bound = "tenant"

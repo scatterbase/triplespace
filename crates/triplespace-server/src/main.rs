@@ -326,6 +326,36 @@ async fn listen(database: &str, wake: &tokio::sync::Notify) -> Result<()> {
 /// How long an idle worker waits before looking again.
 const WORKER_IDLE: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// Idle batches (16 §2.2; 0104 A14): a keyed batch that has taken no write for its
+/// tenant's `batches.idle_close` is closed, looked for every minute.
+fn idle_batches(app: &triplespace_api_action::App) {
+    let app = app.clone();
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(PROBE_EVERY);
+        loop {
+            every.tick().await;
+            let client = match app.pool().get().await {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("idle batches: {e}");
+                    continue;
+                }
+            };
+            let now = triplespace_api_ingest::tenant_requests::now_micros();
+            if let Err(e) = triplespace_api_ingest::batch::close_idle(
+                app.store(),
+                app.pipeline(),
+                &**client,
+                now,
+            )
+            .await
+            {
+                eprintln!("idle batches: {e}");
+            }
+        }
+    });
+}
+
 /// The background work of a running server: the services' states for Special:Version,
 /// the asynchronous projection steps, and the workers.
 async fn background(app: &triplespace_api_action::App, workers: usize) {
@@ -401,6 +431,7 @@ async fn background(app: &triplespace_api_action::App, workers: usize) {
             }
         });
     }
+    idle_batches(app);
     // The workers over the work queue (03 §6.1). Each runs a pass, then goes again at once
     // while there is work and waits when there is none; the queue's per-tenant locks share
     // the tenants between them. A consumer's failure is logged once per batch and recorded

@@ -472,6 +472,24 @@ impl Job {
         Ok(record.header().offset)
     }
 
+    /// Appends a `job/close` record marked `idle` under this job's key (0104 §1, A14):
+    /// the batch took no write for the tenant's idle period and is closed as its
+    /// submitter would close it.
+    pub async fn close_idle<S: IngestStore>(
+        &self,
+        store: &S,
+        pipeline: &Pipeline<S>,
+        cx: &mut S::Cx,
+        now: u64,
+    ) -> Result<u64, IngestError> {
+        let draft = self
+            .event(store, cx, "close", serde_json::json!({"idle": true}), now)
+            .await?;
+        let (record, _) =
+            append_projected(store, pipeline, cx, self.log_partition, draft, Budget::NONE).await?;
+        Ok(record.header().offset)
+    }
+
     /// Appends a `job/revert` record under this job's key (0104 §3): the revert job
     /// `reverted_by` wrote the inverse of its records, `skipped` of them left as they
     /// were because something changed them since.
