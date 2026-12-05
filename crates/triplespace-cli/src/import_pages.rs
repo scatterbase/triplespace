@@ -53,10 +53,12 @@ pub struct Import {
     pub skip_talk: bool,
 }
 
-/// Opens the file as an iterator of its pages, errors written to stderr and counted.
-fn pages(path: &std::path::Path, errors: &mut u64) -> Result<Vec<Page>> {
+/// Reads the file's pages, errors written to stderr and counted, and the site its
+/// `<siteinfo>` describes (0090 §5).
+fn pages(path: &std::path::Path, errors: &mut u64) -> Result<(Vec<Page>, scatter_talk::Site)> {
     let mut out = Vec::new();
-    for page in xml_dump::open(path).context("open file")? {
+    let mut dump = xml_dump::open(path).context("open file")?;
+    for page in dump.by_ref() {
         match page {
             Ok(p) => out.push(p),
             Err(e) => {
@@ -65,7 +67,8 @@ fn pages(path: &std::path::Path, errors: &mut u64) -> Result<Vec<Page>> {
             }
         }
     }
-    Ok(out)
+    let site = talk_import::site_of(dump.site_info());
+    Ok((out, site))
 }
 
 /// Prints a census as the command reports it.
@@ -165,7 +168,7 @@ pub async fn run(args: Import) -> Result<()> {
 
     // Pass 1: the census.
     let mut errors = 0u64;
-    let all = pages(&args.file, &mut errors)?;
+    let (all, site) = pages(&args.file, &mut errors)?;
     let c = census(&client, &args.tenant, all.iter()).await?;
     print_census(&c);
     if errors > 0 {
@@ -261,7 +264,6 @@ pub async fn run(args: Import) -> Result<()> {
                 return Ok(extra);
             }
             eprintln!("converting {} talk pages", talk_pages.len());
-            let site = scatter_talk::Site::english();
             let ctx = TalkContext {
                 tenant: &args.tenant,
                 source: &args.source,
@@ -317,6 +319,13 @@ pub async fn run(args: Import) -> Result<()> {
         if n > 0 {
             println!("  deferred   {n} talk pages:");
             for (why, k) in &talk.deferred {
+                println!("    {k} × {why}");
+            }
+        }
+        let n: u64 = talk.fallbacks.values().sum();
+        if n > 0 {
+            println!("  unsplit    {n} sections or pages kept as one post:");
+            for (why, k) in &talk.fallbacks {
                 println!("    {k} × {why}");
             }
         }

@@ -444,6 +444,33 @@ impl Walk<'_> {
     }
 }
 
+/// The split's own checks (0090 §4): no line of the section lies in two posts or outside
+/// it, and every reply, and every collapsed range, points at posts that come before it.
+/// A split that fails one is not trusted, and its section falls back to one post.
+///
+/// The text says "every line in exactly one post"; a line in none is not a failure here,
+/// since the splitter leaves blank lines, wrapper calls and outdent marks out by design.
+pub(crate) fn check(posts: &[Post], body: &Range<usize>) -> Option<Fallback> {
+    let mut taken = vec![false; body.len()];
+    for (k, post) in posts.iter().enumerate() {
+        for line in post.lines.clone() {
+            match line.checked_sub(body.start).and_then(|i| taken.get_mut(i)) {
+                Some(t) if !*t => *t = true,
+                _ => return Some(Fallback::LineTwice),
+            }
+        }
+        if post.parent.is_some_and(|p| p >= k) {
+            return Some(Fallback::ReplyBeforeParent);
+        }
+        if let PostKind::Collapse { first, last, .. } = &post.kind
+            && (first > last || *last >= posts.len())
+        {
+            return Some(Fallback::ReplyBeforeParent);
+        }
+    }
+    None
+}
+
 /// Splits one thread (0090 §1–§4). `headings` is the page's heading plan; a span with no
 /// heading is the comments before the first heading.
 pub(crate) fn split_thread(
@@ -525,6 +552,7 @@ pub(crate) fn split_thread(
         dt: None,
         dropped_parent_anchor: None,
     };
+    thread.fallback = thread.fallback.or_else(|| check(&thread.posts, &span.body));
     if let Some(why) = thread.fallback {
         let r = trim_lines(lines, span.body.clone());
         let r = if r.is_empty() {
@@ -535,4 +563,40 @@ pub(crate) fn split_thread(
         thread.posts = vec![new_post(PostKind::Section(why), lines, r, 0)];
     }
     thread
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn post(lines: Range<usize>, parent: Option<usize>) -> Post {
+        let mut p = new_post(PostKind::Comment, &["a", "b", "c", "d"], lines, 0);
+        p.parent = parent;
+        p
+    }
+
+    /// 0090 §4: the split's own checks. A line in two posts, a line outside the section
+    /// and a reply before its parent each fail; a line in no post does not.
+    #[test]
+    fn the_splits_own_checks() {
+        let body = 0..4;
+        assert_eq!(check(&[post(0..1, None), post(2..3, Some(0))], &body), None);
+        assert_eq!(
+            check(&[post(0..2, None), post(1..3, Some(0))], &body),
+            Some(Fallback::LineTwice)
+        );
+        assert_eq!(
+            check(&[post(0..1, None)], &(1..4)),
+            Some(Fallback::LineTwice)
+        );
+        assert_eq!(
+            check(&[post(0..1, Some(1)), post(1..2, None)], &body),
+            Some(Fallback::ReplyBeforeParent)
+        );
+        assert_eq!(
+            check(&[post(0..1, Some(0))], &body),
+            Some(Fallback::ReplyBeforeParent)
+        );
+        assert_eq!(Fallback::LineTwice.reason(), "check-line-twice");
+    }
 }

@@ -108,6 +108,9 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0084 A2](0084-wikibase-writes-against-the-resolved-view.md#a2-the-refusal-of-a-value-change-names-its-statements-and-graphs-in-a-foreign-member-and-a-revert-is-not-refused) | 2026-12-05 | The refusal of a value change names its statements and graphs in a `foreign` member, and a revert is not refused |
 | [0086 A15](0086-theming.md#a15-control-boundaries-and-the-focus-outline-on-the-pages-canvas) | 2026-12-05 | Control boundaries and the focus outline on the page's canvas |
 | [0087 A6](0087-account-registration-and-challenges.md#a6-registration-loose-ends-from-building-the-challenge) | 2026-10-30 | Registration: loose ends from building the challenge |
+| [0090 A5](0090-converting-talk-pages-comment-by-comment.md#a5-what-a-dumps-siteinfo-gives-the-site) | 2026-12-05 | What a dump's `<siteinfo>` gives the site |
+| [0090 A6](0090-converting-talk-pages-comment-by-comment.md#a6-the-splits-own-checks-as-built) | 2026-12-05 | The split's own checks, as built |
+| [0090 A7](0090-converting-talk-pages-comment-by-comment.md#a7-fallback-counts-in-the-job-report) | 2026-12-05 | Fallback counts in the job report |
 | [0091 A3](0091-one-wikibase-adapter.md#a3-concept-links-name-wikidata-items-deprecated-properties-are-skipped) | 2026-11-21 | Concept links name Wikidata items; deprecated properties are skipped |
 | [0092 A3](0092-following-recent-changes.md#a3-a-state-that-will-not-parse-is-rejected-and-the-follower-goes-on) | 2026-11-09 | A state that will not parse is rejected, and the follower goes on |
 | [0092 A10](0092-following-recent-changes.md#a10-the-position-and-the-jobs-commit-with-what-they-describe) | 2026-11-19 | The position and the jobs commit with what they describe |

@@ -418,7 +418,10 @@ pub async fn run(args: Adopt) -> Result<()> {
     // Pass 3: the talk pages, comment by comment (0090 §10).
     if talk_pages > 0 {
         eprintln!("converting {talk_pages} talk pages");
-        let site = scatter_talk::Site::english();
+        // The site is the dump's own (0090 §5), known once its first page is read.
+        let mut dump = xml_dump::open(&args.dump).context("open dump")?;
+        let first = dump.next();
+        let site = talk_import::site_of(dump.site_info());
         let ctx = talk_import::TalkContext {
             tenant: &args.tenant,
             source: &args.source,
@@ -430,8 +433,9 @@ pub async fn run(args: Adopt) -> Result<()> {
             job: Some(outcome.job_id),
             site: &site,
         };
-        let pages = xml_dump::open(&args.dump)
-            .context("open dump")?
+        let pages = first
+            .into_iter()
+            .chain(dump)
             .filter_map(Result::ok)
             .filter(talk_import::is_talk_page);
         let talk = talk_import::convert_all(&store, &pipeline, &ctx, pages, now()).await?;
@@ -443,6 +447,13 @@ pub async fn run(args: Adopt) -> Result<()> {
         if n > 0 {
             println!("  deferred   {n} talk pages:");
             for (why, k) in &talk.deferred {
+                println!("    {k} × {why}");
+            }
+        }
+        let n: u64 = talk.fallbacks.values().sum();
+        if n > 0 {
+            println!("  unsplit    {n} sections or pages kept as one post:");
+            for (why, k) in &talk.fallbacks {
                 println!("    {k} × {why}");
             }
         }

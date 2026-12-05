@@ -41,6 +41,10 @@ pub enum Fallback {
     PartialWrapper,
     /// The page is larger than [`Options::max_bytes`].
     TooLarge,
+    /// The split failed its own check that every line lies in at most one post.
+    LineTwice,
+    /// The split failed its own check that every reply comes after its parent.
+    ReplyBeforeParent,
 }
 
 impl Fallback {
@@ -51,6 +55,8 @@ impl Fallback {
             Fallback::Construct(what) => what,
             Fallback::PartialWrapper => "partial-wrapper",
             Fallback::TooLarge => "too-large",
+            Fallback::LineTwice => "check-line-twice",
+            Fallback::ReplyBeforeParent => "check-reply-before-parent",
         }
     }
 }

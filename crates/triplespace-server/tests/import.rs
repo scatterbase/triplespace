@@ -755,6 +755,8 @@ async fn action_import_takes_an_upload_and_shows_the_census_first() {
     assert_eq!(done["job"]["counts"]["created"], 33);
     assert_eq!(done["job"]["counts"]["revisions"], 140);
     assert_eq!(done["job"]["talk"]["pages"], 4);
+    // Nothing fell back to one post, so the report carries no fallback counts (0090 §4).
+    assert!(done["job"]["talk"].get("fallbacks").is_none(), "{done}");
     assert!(
         done["warnings"]["import"].to_string().contains("rootpage"),
         "{done}"

@@ -1074,11 +1074,13 @@ async fn run_kind(
                 .as_deref()
                 .ok_or_else(|| store_err("an import job carries its file"))?;
             let mut pages = Vec::new();
-            for page in mwdump::DumpReader::new(bytes).pages() {
+            let mut dump = mwdump::DumpReader::new(bytes).pages();
+            for page in dump.by_ref() {
                 pages.push(page.map_err(|e| {
                     store_err(format!("the file is not a MediaWiki XML export: {e}"))
                 })?);
             }
+            let site = crate::talk_import::site_of(dump.site_info());
             let total = pages.len();
             let pool = store.backend().pool().clone();
             let client = pool.get().await.map_err(store_err)?;
@@ -1106,6 +1108,7 @@ async fn run_kind(
                 &request,
                 Some(claimed.job_id),
                 pages,
+                &site,
                 now(),
                 &mut progress,
             )
