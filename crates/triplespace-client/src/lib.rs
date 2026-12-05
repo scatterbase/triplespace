@@ -37,6 +37,7 @@ pub mod import;
 pub mod issuers;
 pub mod jobs;
 pub mod notifications;
+pub mod nuke;
 pub mod pages;
 pub mod register;
 pub mod replay;

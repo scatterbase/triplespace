@@ -52,6 +52,8 @@ pub enum Feature {
     Move,
     /// The Rollback form and the links to it (`action=rollback`; 09 §6.7).
     Rollback,
+    /// `Special:Nuke` (`GET /nuke/preview`, `POST /nuke`; 21 §4.1).
+    Nuke,
     /// The bell, the orange bar and `Special:Notifications` (`meta=notifications`; 19 §6.2).
     Notifications,
     /// The star, `Special:Watchlist` and `Special:EditWatchlist` (`action=watch`; 19 §6.2).
@@ -89,6 +91,7 @@ impl Feature {
             Self::Delete => "delete",
             Self::Move => "move",
             Self::Rollback => "rollback",
+            Self::Nuke => "nuke",
             Self::Notifications => "notifications",
             Self::Watchlist => "watchlist",
             Self::Reports => "reports",
@@ -118,6 +121,7 @@ pub const BUILT: &[Feature] = &[
     Feature::Delete,
     Feature::Move,
     Feature::Rollback,
+    Feature::Nuke,
     Feature::Notifications,
     Feature::Watchlist,
     Feature::Reports,

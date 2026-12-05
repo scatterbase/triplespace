@@ -42,7 +42,7 @@ fn siteinfo() -> Value {
     json!({"query": {
         "general": {"sitename": "librarybase", "server": "https://librarybase.org", "lang": "en", "mainpage": "Project:Home"},
         "triplespace": {"api_version": 1, "tenant": "librarybase",
-            "capabilities": ["wbgetentities", "clientlogin", "pages", "parse", "edit", "history", "recentchanges", "activity", "protect", "userrights", "renameuser", "block", "delete", "move", "rollback", "settings"]},
+            "capabilities": ["wbgetentities", "clientlogin", "pages", "parse", "edit", "history", "recentchanges", "activity", "protect", "userrights", "renameuser", "block", "delete", "move", "rollback", "nuke", "settings"]},
         "usergroups": [
             {"name": "*", "rights": ["read"], "implicit": ""},
             {"name": "user", "rights": ["read", "edit"], "implicit": ""},
@@ -57,7 +57,7 @@ fn siteinfo() -> Value {
 fn userinfo(s: Option<&str>) -> Value {
     match s {
         Some("alice") => json!({"query": {"userinfo": {"id": 7, "name": "Alice",
-            "rights": ["read", "edit", "protect", "delete", "undelete", "userrights", "renameuser", "block", "hideuser", "ts-config", "move", "suppressredirect", "move-subpages", "rollback"],
+            "rights": ["read", "edit", "protect", "delete", "undelete", "userrights", "renameuser", "block", "hideuser", "ts-config", "move", "suppressredirect", "move-subpages", "rollback", "nuke"],
             "groups": ["*", "user", "owner", "board"],
             "changeablegroups": {"add": ["sysop", "board", "suppress"], "remove": ["sysop", "board", "suppress"], "add-self": ["sysop", "board", "suppress"], "remove-self": ["board"]}}}}),
         Some("bob") => json!({"query": {"userinfo": {"id": 8, "name": "Bob",
@@ -340,6 +340,41 @@ impl FakeApi {
                 );
             }
             return (StatusCode::OK, json!({(action): {"result": "ok"}}));
+        }
+        if q.contains("/nuke/preview") {
+            if q.contains("target=Nobody") {
+                return (
+                    StatusCode::NOT_FOUND,
+                    json!({"code": "nosuchuser", "message": "no such user"}),
+                );
+            }
+            let threshold = if q.contains("pattern=big") { 2 } else { 500 };
+            return (
+                StatusCode::OK,
+                json!({"named": "Mallory", "confirm_threshold": threshold, "actionable": 3,
+                "candidates": [
+                    {"id": "page:1", "group": "created-page", "title": "Project:Spam", "records": 1},
+                    {"id": "page:3", "group": "edited-page", "title": "Project:Mixed", "records": 1,
+                     "left": "edited since by someone else"},
+                    {"id": "entity:Q9", "group": "edited-entity", "title": "Q9", "records": 2},
+                    {"id": "post:5:8", "group": "post", "title": "Welcome", "records": 1},
+                ]}),
+            );
+        }
+        if q.ends_with("/nuke") {
+            let sent: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
+            let fields: BTreeMap<String, String> = sent
+                .as_object()
+                .map(|o| o.iter().map(|(k, v)| (k.clone(), v.to_string())).collect())
+                .unwrap_or_default();
+            self.writes.lock().unwrap().push((q.clone(), fields));
+            if sent["pattern"] == "big" && sent["confirm"] != "Mallory" {
+                return (
+                    StatusCode::CONFLICT,
+                    json!({"code": "nuke-confirm", "message": "repeat the name"}),
+                );
+            }
+            return (StatusCode::OK, json!({"job": 12, "status": "queued"}));
         }
         if q.contains("/acl/") {
             let f: BTreeMap<String, String> = serde_json::from_slice::<Value>(&r.body)
@@ -1145,4 +1180,104 @@ async fn renameuser_sends_one_rename() {
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains("That name is reserved"), "{body}");
     assert!(body.contains("value=\"Dave\""), "{body}");
+}
+
+/// 21 §4.1 (0047 §7): `Special:Nuke` asks a holder of `nuke` for an account, lists what
+/// it did by kind with a checkbox each and the reason beside what will be left alone,
+/// and starts the job with the boxes that were ticked, landing on the job's page; a
+/// large Nuke comes back asking for the name.
+#[tokio::test]
+async fn special_nuke_lists_then_starts_the_job() {
+    let api = FakeApi::default();
+    let (status, _) = get(&api, "/wiki/Special:Nuke", Some("bob")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (_, body) = get(&api, "/wiki/Special:Nuke", None).await;
+    assert!(body.contains("Log in to do this."), "{body}");
+
+    // Nothing named: the search form alone, the subsidiaries box ticked.
+    let (status, body) = get(&api, "/wiki/Special:Nuke", Some("alice")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("name=\"target\""), "{body}");
+    assert!(body.contains("name=\"pattern\""), "{body}");
+    assert!(!body.contains("ts-nuke__form"), "{body}");
+
+    let listed = "/w/index.php?title=Special:Nuke&listed=1&subsidiaries=1&target=Mallory";
+    let (status, body) = get(&api, listed, Some("alice")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("Pages it created, to delete"), "{body}");
+    assert!(
+        body.contains("Posts in others&#39; threads, to hide")
+            || body.contains("Posts in others' threads, to hide"),
+        "{body}"
+    );
+    assert!(body.contains("name=\"s:page:1\""), "{body}");
+    assert!(body.contains("name=\"s:entity:Q9\""), "{body}");
+    assert!(body.contains("2 changes"), "{body}");
+    // What will be left alone has its reason and no checkbox.
+    assert!(!body.contains("name=\"s:page:3\""), "{body}");
+    assert!(
+        body.contains("left alone: edited since by someone else"),
+        "{body}"
+    );
+    assert!(body.contains("value=\"csrf-alice+\\\""), "{body}");
+    assert!(body.contains("/wiki/Special:Block/Mallory"), "{body}");
+    assert!(!body.contains("name=\"confirm\""), "{body}");
+
+    let (_, body) = get(
+        &api,
+        "/w/index.php?title=Special:Nuke&listed=1&target=Nobody",
+        Some("alice"),
+    )
+    .await;
+    assert!(body.contains("There is no account by that name."), "{body}");
+
+    // Starting it sends the boxes ticked and lands on the job.
+    let (status, headers, _) = post(
+        &api,
+        "/wiki/Special:Nuke",
+        "alice",
+        &[
+            ("token", "csrf-alice+\\"),
+            ("target", "Mallory"),
+            ("listed", "1"),
+            ("subsidiaries", "1"),
+            ("s:page:1", "1"),
+            ("s:post:5:8", "1"),
+            ("reason", "Spam"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(headers[header::LOCATION], "/wiki/Special:Jobs/12");
+    let (path, f) = api.writes.lock().unwrap().last().unwrap().clone();
+    assert!(path.ends_with("/nuke"), "{path}");
+    assert_eq!(f["target"], "\"Mallory\"");
+    assert_eq!(f["select"], "[\"page:1\",\"post:5:8\"]");
+    assert_eq!(f["reason"], "\"Spam\"");
+    assert!(!f.contains_key("subsidiaries"), "{f:?}");
+
+    // A large Nuke without the name comes back with the field, the ticks kept.
+    let (status, _, body) = post(
+        &api,
+        "/wiki/Special:Nuke",
+        "alice",
+        &[
+            ("token", "csrf-alice+\\"),
+            ("target", "Mallory"),
+            ("pattern", "big"),
+            ("listed", "1"),
+            ("s:page:1", "1"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains("Type the target&#39;s name to confirm")
+            || body.contains("Type the target's name to confirm"),
+        "{body}"
+    );
+    assert!(body.contains("name=\"confirm\""), "{body}");
+    assert_eq!(f.get("confirm"), None);
+    let last = api.writes.lock().unwrap().last().unwrap().1.clone();
+    assert_eq!(last["subsidiaries"], "\"0\"");
 }

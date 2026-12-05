@@ -355,6 +355,8 @@ The REST routes `GET /nuke/preview` and `POST /nuke`, and the revert `POST /jobs
 
 **Edits to others' entities are rolled back as text edits are:** where the target's records are the latest under the entity, the operations that take it back to the state the previous other actor left; otherwise the entity is listed and left alone. With subsidiaries, the run of latest records by the account and its subsidiaries together is one run. For a change-tag target, edits are listed and left alone, since a rollback undoes an actor's run; what the tag's records created is deleted and their posts are hidden.
 
+**As the page draws it.** The page opens with a form for the account or the change tag, the title pattern, the namespace, the window and whether subsidiaries go with the account. Once one is named it lists the candidates under a heading per group, each with a checkbox that starts ticked and the count of records it stands for; what will be left alone has its reason in place of a box. Below are the reason, the name to type again where the list is above the threshold, the button that starts the job and, for an account, a link to `Special:Block`. Starting the job lands on its page at `Special:Jobs`, which shows the counts and what was left alone.
+
 ### 4.2 Special:Export
 
 *Sources: [0047](../decisions/0047-special-pages.md) §8.1, A37.*
