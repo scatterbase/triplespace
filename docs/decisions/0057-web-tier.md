@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-03
-- **Updated:** 2026-12-05 (A17)
+- **Updated:** 2026-12-05 (A18)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0003](0003-statement-ui.md), [0039](0039-files-and-media.md), [0045](0045-table-content-model.md), [0047](0047-special-pages.md), [0053](0053-mirrored-pages.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -262,3 +262,10 @@ Replaced text: 18 §2.3; 20 §3.1.
 - **Source:** Direct: Claude, while bounding the `Cache-Tag`s of every page kind (SCA-401), 2026-12-05; unconfirmed
 - **Change:** extends §6
 - **Summary:** Two calls. (1) Against the running API an entity page, its history and a search result still carried a tag for every entity the subject's values name, up to the 200 the API puts on its own responses (0004 A27), since the page took every tag of every response it used. The web tier now keeps, of a response's `entity:` tags, those of the entities the response was asked for; a cluster formed or dissolved around a value reaches the page at `s-maxage`, as a label does. (2) The stated cap is 128 tags and 4096 bytes. Over it the page is `private, no-cache` with no tags, since a truncated list would hide a kept page from a purge. `region=row/{id}` waits on Table pages. Chapter text: 03 §10.3.
+
+### A18. Reading `api_version` without a tenant, the version the site is built against, and the release before's files
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building `api_version` as a semantic version, `/readyz` and the previous release's assets (SCA-403), 2026-12-05; unconfirmed
+- **Change:** extends §9
+- **Summary:** Four calls. (1) `/readyz` has no tenant's host, and `siteinfo` and `GET /version` both need one, so the API reports `api_version` in a `Triplespace-Api-Version` header on `/healthz`, whose body stays `ok`. An API that sends no such header predates it and is reported as older than the tier. (2) The site is built against `0.1.0`, the level it has required until now, and not `0.7.0`, the API's own: the recorded parity corpus is of level 6 and the site hides what an API lacks by capability, so the minor rises when the site stops working without something. (3) The release before's files are a second embedded folder, `ui/dist-previous`, filled by `tools/keep_previous_assets.sh` when a release is cut and served where this build has no file of the name. No release procedure runs the script yet. (4) The `action=parse` fallback has nothing to fall back from: no page renders wikitext in the browser, the edit form previews through `action=parse` every time, and `action=parse` reports no renderer version yet. The comparison is built with the first preview that uses `scatter-wasm`. Chapter text: 20 §4.

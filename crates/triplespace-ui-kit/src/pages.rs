@@ -338,7 +338,7 @@ pub async fn context_watching(
     }
     // An API that is not the instance's (`web.upstream_host = fixed`, 0057 §4) reports no
     // version; what it lacks is hidden by capability discovery (0012 §1.4).
-    if si.value.api_version < MIN_API_VERSION && !client.transport().fixed_host() {
+    if !si.value.api_version.serves(MIN_API_VERSION) && !client.transport().fixed_host() {
         return Err(unavailable(
             site,
             incoming,

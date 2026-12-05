@@ -91,6 +91,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0057 A15](0057-web-tier.md#a15-how-the-web-tier-knows-it-is-at-the-auth-base) | 2026-12-05 | How the web tier knows it is at the auth base |
 | [0057 A16](0057-web-tier.md#a16-the-response-cache-as-built-bounds-defaults-what-is-stable-and-the-notice-cookie) | 2026-12-05 | The response cache as built: bounds, defaults, what is stable, and the notice cookie |
 | [0057 A17](0057-web-tier.md#a17-a-pages-tags-are-its-subjects-under-a-cap-that-drops-the-caching-and-never-a-tag) | 2026-12-05 | A page's tags are its subjects', under a cap that drops the caching and never a tag |
+| [0057 A18](0057-web-tier.md#a18-reading-apiversion-without-a-tenant-the-version-the-site-is-built-against-and-the-release-befores-files) | 2026-12-05 | Reading `api_version` without a tenant, the version the site is built against, and the release before's files |
 | [0066 A3](0066-lexemes.md#a3-the-part-suffix-belongs-to-the-lexeme-entity-type-not-to-a-grammar) | 2026-11-04 | The part suffix belongs to the lexeme entity type, not to a grammar |
 | [0077 A6](0077-special-version.md#a6-licensing-loose-ends-from-building-specialversion) | 2026-10-30 | Licensing: loose ends from building Special:Version |
 | [0078 A8](0078-entity-sources.md#a8-retiring-keeps-the-record-a-later-record-is-checked-against-it) | 2026-11-20 | Retiring keeps the record; a later record is checked against it |
@@ -110,6 +111,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0097 A4](0097-versioning-and-skins.md#a4-drawings-are-svg-the-binary-makes) | 2026-10-30 | Drawings are SVG the binary makes |
 | [0097 A6](0097-versioning-and-skins.md#a6-a-part-of-a-later-group-is-carried-as-html-until-that-group-switches) | 2026-10-30 | A part of a later group is carried as HTML until that group switches |
 | [0097 A16](0097-versioning-and-skins.md#a16-the-operators-extra-links-are-the-wikis-sidebar) | 2026-11-22 | The operator's extra links are the wiki's sidebar |
+| [0097 A18](0097-versioning-and-skins.md#a18-apiversion-is-a-string-read-as-the-minor-where-an-api-still-sends-the-integer) | 2026-12-05 | `api_version` is a string, read as the minor where an API still sends the integer |
 | [0100 A1](0100-email-addresses-and-verification-codes.md#a1-the-login-an-address-belongs-to-until-instance-logins-exist) | 2026-11-06 | The login an address belongs to, until instance logins exist |
 | [0100 A2](0100-email-addresses-and-verification-codes.md#a2-the-postmark-transport-built-with-bounce-and-complaint-handling) | 2026-11-06 | The Postmark transport, built with bounce and complaint handling |
 | [0100 A3](0100-email-addresses-and-verification-codes.md#a3-addresses-keyed-by-the-login) | 2026-11-06 | Addresses keyed by the login |

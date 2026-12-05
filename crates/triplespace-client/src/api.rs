@@ -108,8 +108,9 @@ pub struct SiteInfo {
     pub server: String,
     /// `general.lang`.
     pub lang: String,
-    /// `triplespace.api_version`; 0 against a stock Wikibase, which has no such field.
-    pub api_version: u32,
+    /// `triplespace.api_version`; `0.0.0` against a stock Wikibase, which has no such
+    /// field.
+    pub api_version: crate::version::ApiVersion,
     /// `triplespace.theme`: the palettes and type sets offered and the theme settings
     /// (0086 §5); `None` from an API that reports none, such as a stock Wikibase.
     pub theme: Option<crate::theme::ThemeInfo>,
@@ -547,10 +548,7 @@ impl Client {
             sitename: general["sitename"].as_str().unwrap_or_default().to_string(),
             server: general["server"].as_str().unwrap_or_default().to_string(),
             lang: general["lang"].as_str().unwrap_or("en").to_string(),
-            api_version: ts["api_version"]
-                .as_u64()
-                .and_then(|n| u32::try_from(n).ok())
-                .unwrap_or(0),
+            api_version: crate::version::ApiVersion::of(&ts["api_version"]),
             theme: section(&ts["theme"], "triplespace.theme")?,
             insecure: ts["insecure"].as_bool().unwrap_or(false),
             property_types: general["wikibase-propertytypes"]

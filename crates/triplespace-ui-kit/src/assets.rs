@@ -21,6 +21,15 @@ use sha2::{Digest as _, Sha256};
 #[allow_missing = true]
 struct Dist;
 
+/// The files of the release before (0057 §9): `ui/dist-previous`, which
+/// `tools/keep_previous_assets.sh` fills from a build before the next one replaces it.
+/// A page the release before drew still finds its stylesheet and script here during a
+/// rolling deploy and after it; nothing of this release links to them.
+#[derive(rust_embed::Embed)]
+#[folder = "../../ui/dist-previous"]
+#[allow_missing = true]
+struct Previous;
+
 /// The entries of the manifest the site links to.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Entries {
@@ -424,13 +433,20 @@ pub fn build_id() -> &'static str {
     &MANIFEST.1
 }
 
-/// A file of the build, by its path under `/ui/assets/`, with its content type.
+/// A file of the build, by its path under `/ui/assets/`, with its content type; or,
+/// where this build has none of that name, the release before's (0057 §9). Names are
+/// hashes of what they name, so a name both hold is the same file.
 #[must_use]
 pub fn get(path: &str) -> Option<(Cow<'static, [u8]>, &'static str)> {
     if path == "manifest.json" || path.contains("..") {
         return None;
     }
-    let file = Dist::get(path)?;
+    let file = Dist::get(path).or_else(|| {
+        // The release before's lists are its own, not files a page links.
+        (path != "packages.json")
+            .then(|| Previous::get(path))
+            .flatten()
+    })?;
     Some((file.data, content_type(path)))
 }
 
@@ -451,6 +467,29 @@ pub fn content_type(path: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    // 0057 §9: a file of the release before, which this build no longer has, is still
+    // served. A debug build reads both folders from disk, so the test can put one there.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn the_release_befores_files_stay_served() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist-previous");
+        let name = format!("site-previous-test-{}.css", std::process::id());
+        assert!(super::get(&name).is_none(), "not there yet");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(&name), "body{color:red}").unwrap();
+        std::fs::write(dir.join("manifest.json"), "{}").unwrap();
+        let got = super::get(&name);
+        let listed = super::get("manifest.json");
+        let _ = std::fs::remove_file(dir.join(&name));
+        let _ = std::fs::remove_file(dir.join("manifest.json"));
+        // Only if the test made it: a kept build's directory is not empty.
+        let _ = std::fs::remove_dir(&dir);
+        let (data, content_type) = got.expect("the release before's file is served");
+        assert_eq!(&*data, b"body{color:red}");
+        assert_eq!(content_type, "text/css; charset=utf-8");
+        assert!(listed.is_none(), "its manifest is not a file a page links");
+    }
+
     use super::*;
 
     // 0034 §8: under a dev server a page links Vite's client and the sources.

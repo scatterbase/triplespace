@@ -566,22 +566,80 @@ async fn shutdown_signal() {
     }
 }
 
-/// Ready when the API answers its health check. The API's version is checked on every
-/// page instead, since `siteinfo` needs a tenant's host (0057 §9).
+/// The header the API's `/healthz` reports its `api_version` in, which needs no tenant's
+/// host to ask (0057 §9).
+const API_VERSION_HEADER: &str = "triplespace-api-version";
+
+/// Why the tier is not ready, or `None` when it is (0057 §9; 0097 §5): the API answers
+/// its health check, and reports an `api_version` of the major this tier was built
+/// against, at its minor or above. An API that is not the instance's
+/// (`web.upstream_host = fixed`) has no version to check: it is ready when it answers.
+fn not_ready(
+    status: StatusCode,
+    reported: Option<&str>,
+    built: triplespace_client::version::ApiVersion,
+    fixed_host: bool,
+) -> Option<String> {
+    if fixed_host {
+        return status
+            .is_server_error()
+            .then(|| format!("the API answered {status}"));
+    }
+    if status != StatusCode::OK {
+        return Some(format!("the API answered {status}"));
+    }
+    let Some(reported) = reported else {
+        return Some(format!(
+            "the API does not report its api_version: it is older than this web tier, \
+             which was built against {built}"
+        ));
+    };
+    let Some(api) = triplespace_client::version::ApiVersion::parse(reported) else {
+        return Some(format!(
+            "the API reports the api_version `{reported}`, which is not one"
+        ));
+    };
+    if api.major != built.major {
+        return Some(format!(
+            "the API's api_version is {api}; this web tier was built against {built}, \
+             another major"
+        ));
+    }
+    if api.minor < built.minor {
+        return Some(format!(
+            "the API's api_version is {api}, older than the {built} this web tier was \
+             built against"
+        ));
+    }
+    None
+}
+
+/// `/readyz`: `200 ok`, or `503` with the reason ([`not_ready`]).
 async fn ready(client: &Client) -> axum::response::Response {
     match client.get(&Incoming::default(), "/healthz").await {
-        Ok(r) if r.status == StatusCode::OK => "ok".into_response(),
-        Ok(r) => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            format!("the API answered {}\n", r.status),
-        )
-            .into_response(),
-        Err(e) => (StatusCode::SERVICE_UNAVAILABLE, format!("{e}\n")).into_response(),
+        Ok(r) => {
+            let reported = r
+                .headers
+                .get(API_VERSION_HEADER)
+                .and_then(|v| v.to_str().ok());
+            match not_ready(
+                r.status,
+                reported,
+                triplespace_ui::MIN_API_VERSION,
+                client.transport().fixed_host(),
+            ) {
+                None => "ok\n".into_response(),
+                Some(why) => (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    format!("not ready: {why}\n"),
+                )
+                    .into_response(),
+            }
+        }
+        Err(e) => (StatusCode::SERVICE_UNAVAILABLE, format!("not ready: {e}\n")).into_response(),
     }
 }
 
-/// This binary's build and its part of the component manifest (0077 §15), written by
-/// `build.rs`: Special:Version shows the web tier's build beside the API server's.
 const VERSION_JSON: &str = include_str!(concat!(env!("OUT_DIR"), "/version.json"));
 
 #[cfg(test)]
@@ -689,5 +747,34 @@ mod tests {
         assert!(check(&serve_args(&["--cache-max-ttl", "0"])).is_ok());
         let e = check(&serve_args(&["--cache-max-ttl", "61"])).unwrap_err();
         assert!(e.to_string().contains("60 seconds at most"), "{e}");
+    }
+
+    // 0057 §9; 0097 §5: not ready unless the API's major is the one the tier was built
+    // against and its minor at least that, and the reason is said.
+    #[test]
+    fn readiness_follows_the_apis_version() {
+        use triplespace_client::version::ApiVersion;
+        let built = ApiVersion::new(0, 7, 0);
+        let ok = StatusCode::OK;
+        assert_eq!(not_ready(ok, Some("0.7.0"), built, false), None);
+        assert_eq!(not_ready(ok, Some("0.9.3"), built, false), None);
+        let older = not_ready(ok, Some("0.6.0"), built, false).unwrap();
+        assert!(
+            older.contains("0.6.0") && older.contains("older than the 0.7.0"),
+            "{older}"
+        );
+        let major = not_ready(ok, Some("1.0.0"), built, false).unwrap();
+        assert!(major.contains("another major"), "{major}");
+        let silent = not_ready(ok, None, built, false).unwrap();
+        assert!(
+            silent.contains("does not report its api_version"),
+            "{silent}"
+        );
+        assert!(not_ready(ok, Some("seven"), built, false).is_some());
+        let down = not_ready(StatusCode::BAD_GATEWAY, Some("0.7.0"), built, false).unwrap();
+        assert!(down.contains("502"), "{down}");
+        // An API that is not the instance's has no version: ready when it answers.
+        assert_eq!(not_ready(StatusCode::NOT_FOUND, None, built, true), None);
+        assert!(not_ready(StatusCode::BAD_GATEWAY, None, built, true).is_some());
     }
 }

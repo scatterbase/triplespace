@@ -65,8 +65,12 @@ pub fn hex(bytes: &[u8]) -> String {
         })
 }
 
-/// The lowest `api_version` this build of the site works with (0057 §9).
-pub const MIN_API_VERSION: u32 = 1;
+/// The `api_version` this build of the site is built against (0057 §9; 0097 §5): it
+/// works with an API of the same major whose minor is at least this one. What later
+/// minors added, the site uses where the API's capabilities say it is there
+/// (0012 §1.4), so the minor rises only when the site stops working without something.
+pub const MIN_API_VERSION: triplespace_client::version::ApiVersion =
+    triplespace_client::version::ApiVersion::new(0, 1, 0);
 
 /// The site's state: its client of the API, the skins it has, and, in the web tier, the
 /// tier's own build. Cheap to clone.
