@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-09
-- **Updated:** 2026-10-30 (A1)
+- **Updated:** 2026-12-05 (A2)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [Wikibase data model and ontology contract](../api/wikibase-compat.md), [MediaWiki compatibility contract](../api/mediawiki-compat.md), [0082](0082-source-form-and-the-shared-view.md), [0083](0083-write-path-in-three-tiers.md)
 
@@ -78,3 +78,10 @@ James's direction, from the design review of 2026-10-09:
 - **Date:** 2026-10-30
 - **Source:** 0050 §14
 - **Change:** relocates §1–§6
+
+### A2. The refusal of a value change names its statements and graphs in a `foreign` member, and a revert is not refused
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building the refusal of a value change on a mirror-owned statement (SCA-407), 2026-12-05; unconfirmed
+- **Change:** extends §3
+- **Summary:** The `ts-foreign-statement` error carries a `foreign` member: `statement`, the first mirror-owned statement whose value the submission changes; `graphs`, the graphs that assert it; and `statements`, every such statement. §3 said the refusal names the statement's graph and did not say how, and the site's editor and the client libraries need it as data, not as a sentence. The refusal is made by the Action API's write modules before the diff; a revert builds its change set with the same diff and is not refused, so a revert that takes a mirror-owned statement's value back suppresses it and adds the earlier state under a new local GUID, which is what the diff did for every caller before the refusal was built. A change to such a statement's rank alone is now written as `override{rank}`, as §2 says, where the diff had suppressed and re-added it. Text added to 18 §2.5.

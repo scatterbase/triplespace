@@ -13,6 +13,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0003 A22](0003-statement-ui.md#a22-the-role-map-is-reported-in-siteinfo) | 2026-12-04 | The role map is reported in `siteinfo` |
 | [0003 A23](0003-statement-ui.md#a23-the-full-view-is-property-on-the-entitys-address-and-the-rest-of-a-large-group-stays-folded-on-the-page) | 2026-12-04 | The full view is `?property=` on the entity's address, and the rest of a large group stays folded on the page |
 | [0003 A24](0003-statement-ui.md#a24-the-group-editor-keeps-a-tables-shape-as-a-grid-predicts-the-row-add-value-adds-takes-pasted-rows-and-asks-a-deprecated-value-for-its-reason-in-place) | 2026-12-04 | The group editor keeps a Table's shape as a grid, predicts the row "Add value" adds, takes pasted rows, and asks a deprecated value for its reason in place |
+| [0003 A25](0003-statement-ui.md#a25-the-group-editor-corrects-or-replaces-a-value-another-source-owns-and-says-which-under-the-row) | 2026-12-05 | The group editor corrects or replaces a value another source owns, and says which under the row |
 | [0004 A24](0004-identity-clusters-and-equivalence.md#a24-tier-1-clusters-and-which-links-a-conflict-holds) | 2026-11-23 | Tier-1 clusters, and which links a conflict holds |
 | [0004 A25](0004-identity-clusters-and-equivalence.md#a25-a-clusters-members-read-as-its-fused-body) | 2026-11-23 | A cluster's members read as its fused body |
 | [0004 A26](0004-identity-clusters-and-equivalence.md#a26-the-first-rewriting-of-responses) | 2026-11-23 | The first rewriting of responses |
@@ -89,6 +90,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0082 A2](0082-source-form-and-the-shared-view.md#a2-the-instances-content-languages) | 2026-11-04 | The instance's content languages |
 | [0083 A8](0083-write-path-in-three-tiers.md#a8-the-workers-commands-and-the-first-fan-out-on-the-queue) | 2026-11-23 | The worker's commands, and the first fan-out on the queue |
 | [0083 A9](0083-write-path-in-three-tiers.md#a9-the-write-in-two-transactions-as-built) | 2026-11-23 | The write in two transactions, as built |
+| [0084 A2](0084-wikibase-writes-against-the-resolved-view.md#a2-the-refusal-of-a-value-change-names-its-statements-and-graphs-in-a-foreign-member-and-a-revert-is-not-refused) | 2026-12-05 | The refusal of a value change names its statements and graphs in a `foreign` member, and a revert is not refused |
 | [0087 A6](0087-account-registration-and-challenges.md#a6-registration-loose-ends-from-building-the-challenge) | 2026-10-30 | Registration: loose ends from building the challenge |
 | [0091 A3](0091-one-wikibase-adapter.md#a3-concept-links-name-wikidata-items-deprecated-properties-are-skipped) | 2026-11-21 | Concept links name Wikidata items; deprecated properties are skipped |
 | [0092 A3](0092-following-recent-changes.md#a3-a-state-that-will-not-parse-is-rejected-and-the-follower-goes-on) | 2026-11-09 | A state that will not parse is rejected, and the follower goes on |

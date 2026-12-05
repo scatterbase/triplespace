@@ -359,6 +359,10 @@ async fn save_with(
     let overrides =
         edit::guard_derived(ctx, &subject.id, subject.before.as_ref(), &mut stored).await?;
     let after = &stored;
+    // A mirror's statement is corrected or replaced, never rewritten (18 §2.5).
+    if let Some(before) = &subject.before {
+        edit::guard_foreign(before, after)?;
+    }
     let mut ops = match &subject.before {
         Some(c) => edit::operations(Some(c), after),
         None if subject.id.form() == IdForm::Keyed => {

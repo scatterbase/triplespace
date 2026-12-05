@@ -65,6 +65,12 @@ export interface StatementRow {
 	shared?: Reference;
 	/** Whether the row's qualifiers and sources are shown, in the grid layout. */
 	open?: boolean;
+	/**
+	 * On a statement a mirror or an entity source owns, and the local graph does not:
+	 * what the source is called. Such a statement is corrected or replaced here, never
+	 * rewritten (docs/architecture/18 §2.5).
+	 */
+	foreign?: string;
 }
 
 /** A column of the group: a qualifier's property and its data type. */
@@ -281,8 +287,43 @@ export function statementOf( row: StatementRow, cx: Context ): Statement | RowPr
 }
 
 /**
+ * What saving does to a row whose statement another source owns (docs/architecture/18
+ * §2.5; 19 §4.7): nothing; `rank`, a correction of its rank here; `replace`, which hides
+ * it here and adds the row as a statement of this wiki's own; or `hide`, for a removed
+ * row.
+ *
+ * @param row The row
+ * @param cx The context
+ * @return What saving does, or null for a row that is not another source's or cannot
+ * be built yet
+ */
+export function foreignChange(
+	row: StatementRow,
+	cx: Context,
+): 'none' | 'rank' | 'replace' | 'hide' | null {
+	const o = row.original;
+	if ( row.foreign === undefined || !o ) {
+		return null;
+	}
+	if ( row.removed ) {
+		return 'hide';
+	}
+	const content = statementOf( { ...row, rank: o.rank }, cx );
+	if ( 'problem' in content ) {
+		return null;
+	}
+	if ( content !== o ) {
+		return 'replace';
+	}
+	return row.rank === o.rank ? 'none' : 'rank';
+}
+
+/**
  * The `claims` of the `wbeditentity` that saves a group, in order: every statement,
- * and `remove` for the removed ones. A new row left empty is dropped.
+ * and `remove` for the removed ones. A new row left empty is dropped. A changed value
+ * that another source owns is replaced: removed, which hides it here, and added without
+ * its ID, as a statement of this wiki's own; a change to its rank alone keeps its ID,
+ * and the API writes a correction.
  *
  * @param rows The rows
  * @param cx The context
@@ -321,7 +362,15 @@ export function claimsEdit(
 		if ( s !== row.original ) {
 			changed = true;
 		}
-		claims.push( s );
+		const foreign = foreignChange( row, cx );
+		if ( foreign === 'rank' && row.original ) {
+			claims.push( { ...row.original, rank: row.rank } );
+		} else if ( foreign === 'replace' ) {
+			const { id, ...own } = s;
+			claims.push( { id, remove: '' }, own );
+		} else {
+			claims.push( s );
+		}
 	}
 	return { claims, changed };
 }

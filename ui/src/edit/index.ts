@@ -144,6 +144,39 @@ function shown( property: string, statements: Statement[], conceptBase: string )
 }
 
 /**
+ * The statements of the entity that another source owns and this wiki does not: each
+ * one's ID with what its source is called. The provenance route says which graphs assert
+ * each statement (docs/architecture/18 §3.2); one the local graph asserts too is this
+ * wiki's. If the route does not answer, nothing is marked, and the API still refuses a
+ * rewrite of such a statement.
+ *
+ * @param api The API client
+ * @param data The edit data
+ * @return The source's name by statement ID
+ */
+export async function foreignStatements(
+	api: Api, data: EditData,
+): Promise<Record<string, string>> {
+	const out: Record<string, string> = {};
+	let body: Record<string, unknown>;
+	try {
+		body = await api.rest( `entity/${ encodeURIComponent( data.id ) }/provenance`, {} );
+	} catch {
+		return out;
+	}
+	const statements = ( body.statements ?? {} ) as Record<string, { graphs?: string[] }>;
+	const theirs = ( g: string ): boolean => g.startsWith( 'mirror/' ) || g.startsWith( 'source/' );
+	for ( const [ id, { graphs = [] } ] of Object.entries( statements ) ) {
+		if ( graphs.length > 0 && graphs.every( theirs ) ) {
+			out[ id ] = graphs
+				.map( ( g ) => data.sources?.[ g ] ?? g.replace( /^source\//, '' ) )
+				.join( ', ' );
+		}
+	}
+	return out;
+}
+
+/**
  * Opens a group's editor after `anchor`, hiding `region` (the group as drawn) while it
  * is open; for a new group, `region` is null and the saved group goes before `anchor`.
  *
@@ -162,7 +195,10 @@ async function editGroup(
 	anchor: HTMLElement,
 	region: HTMLElement | null,
 ): Promise<void> {
-	const [ entity, lastrevid ] = await current( api, data );
+	const [ [ entity, lastrevid ], foreign ] = await Promise.all( [
+		current( api, data ),
+		foreignStatements( api, data ),
+	] );
 	const claims = ( entity.claims ?? {} ) as Record<string, Statement[]>;
 	const statements = claims[ property ] ?? [];
 	const facts = await describe( api, data.lang, [
@@ -201,6 +237,7 @@ async function editGroup(
 		propertyLabel: facts.labels[ property ] ?? property,
 		datatype,
 		statements,
+		foreign,
 		shape: region?.dataset.shape,
 		columns: ( region?.dataset.columns ?? '' ).split( ' ' ).filter( ( p ) => p !== '' ),
 		labels: facts.labels,

@@ -2,7 +2,7 @@
 // row "Add value" predicts, pasted rows, and a deprecated value's reason (0003 §4).
 import { describe, expect, it } from 'vitest';
 import {
-	claimsEdit, fillColumns, formOfText, pastedRows, predictedRow, rowOf,
+	claimsEdit, fillColumns, foreignChange, formOfText, pastedRows, predictedRow, rowOf,
 	sharedReference, syncReason,
 } from './statements';
 import type { Reference, Statement } from './statements';
@@ -129,5 +129,57 @@ describe( 'a deprecated value', () => {
 		row.rank = 'deprecated';
 		syncReason( row, null, [] );
 		expect( row.qualifiers ).toHaveLength( 1 );
+	} );
+} );
+
+describe( 'a value another source owns', () => {
+	// docs/architecture/18 §2.5; 19 §4.7 (0084 §3).
+	const theirs = (): ReturnType<typeof rowOf> => ( {
+		...rowOf( group[ 0 ], cx ), foreign: 'Wikidata',
+	} );
+
+	it( 'is sent as it is while nothing changes', () => {
+		const row = theirs();
+		expect( foreignChange( row, cx ) ).toBe( 'none' );
+		expect( claimsEdit( [ row ], cx ) ).toEqual( { claims: [ group[ 0 ] ], changed: false } );
+	} );
+
+	it( 'keeps its ID and everything but its rank when its rank is corrected', () => {
+		const row = theirs();
+		row.rank = 'preferred';
+		expect( foreignChange( row, cx ) ).toBe( 'rank' );
+		expect( claimsEdit( [ row ], cx ) ).toEqual( {
+			claims: [ { ...group[ 0 ], rank: 'preferred' } ], changed: true,
+		} );
+	} );
+
+	it( 'is replaced when its value changes: removed, and added without its ID', () => {
+		const row = theirs();
+		row.main.form.amount = '7';
+		expect( foreignChange( row, cx ) ).toBe( 'replace' );
+		const edit = claimsEdit( [ row ], cx ) as { claims: Statement[]; changed: boolean };
+		expect( edit.changed ).toBe( true );
+		expect( edit.claims[ 0 ] ).toEqual( { id: group[ 0 ].id, remove: '' } );
+		expect( edit.claims[ 1 ].id ).toBeUndefined();
+		expect( edit.claims[ 1 ].mainsnak.datavalue?.value ).toMatchObject( { amount: '+7' } );
+		expect( edit.claims[ 1 ].qualifiers ).toEqual( group[ 0 ].qualifiers );
+	} );
+
+	it( 'is hidden when it is removed', () => {
+		const row = theirs();
+		row.removed = true;
+		expect( foreignChange( row, cx ) ).toBe( 'hide' );
+		expect( claimsEdit( [ row ], cx ) ).toEqual( {
+			claims: [ { id: group[ 0 ].id, remove: '' } ], changed: true,
+		} );
+	} );
+
+	it( 'is rewritten in place when this wiki asserts it too', () => {
+		const row = rowOf( group[ 0 ], cx );
+		row.main.form.amount = '7';
+		expect( foreignChange( row, cx ) ).toBeNull();
+		const edit = claimsEdit( [ row ], cx ) as { claims: Statement[] };
+		expect( edit.claims ).toHaveLength( 1 );
+		expect( edit.claims[ 0 ].id ).toBe( group[ 0 ].id );
 	} );
 } );

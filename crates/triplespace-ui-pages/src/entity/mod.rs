@@ -42,7 +42,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use scatter_wikibase_fusion::badges::BadgeRegistry;
-use scatter_wikibase_ids::IdForm;
 use scatter_wikibase_model::entity::Entity;
 use scatter_wikibase_model::id::EntityId;
 use scatter_wikibase_model::statement::{Snak, SnakKind};
@@ -50,7 +49,6 @@ use scatter_wikibase_model::value::DataValue;
 use serde_json::Value;
 use triplespace_client::{CacheInfo, ClientError, Provenance, SiteInfo};
 
-use scatter_wikibase_ids::TriplespaceId as _;
 use scatter_wikibase_shape::{Role, Roles};
 
 pub use notes::Endnotes;
@@ -671,8 +669,9 @@ pub async fn serve(
         None
     };
     let roles = site_roles(&cx.site);
-    let editable =
-        cx.user.is_some() && cx.features.has(Feature::Edit) && entity.id.form() == IdForm::Local;
+    // A mirrored entity is edited too: the editor corrects or replaces what a mirror owns
+    // (19 §4.7).
+    let editable = cx.user.is_some() && cx.features.has(Feature::Edit);
     let r = Render {
         m: &cx.m,
         site: &cx.site,
@@ -838,6 +837,14 @@ fn region(
 /// content, which the browser reads only when it has script. `</` is escaped so the
 /// block cannot end early.
 fn edit_data(r: &Render<'_>, cx: &Context, title: &str) -> String {
+    // What the editor calls each graph a value may come from: a mirror's provider by its
+    // name.
+    let sources: BTreeMap<String, &str> = cx
+        .site
+        .providers
+        .iter()
+        .map(|p| (format!("mirror/{}", p.slug), p.name.as_str()))
+        .collect();
     let data = serde_json::json!({
         "id": r.entity.id.as_str(),
         "type": r.entity.entity_type.name(),
@@ -847,6 +854,7 @@ fn edit_data(r: &Render<'_>, cx: &Context, title: &str) -> String {
         "build": cx.build_id(),
         "conceptBase": cx.site.concept_base,
         "roles": cx.site.roles,
+        "sources": sources,
         "messages": cx.m.with_prefix("ts-edit-"),
     });
     format!(

@@ -5,7 +5,7 @@
 		:class="{ 'ts-statement-editor--removed': row.removed, 'ts-statement-editor--bare': bare }">
 		<template v-if="row.removed && !bare">
 			<p class="ts-statement-editor__removed">
-				{{ t( 'ts-edit-removed' ) }}
+				{{ removedNote ?? t( 'ts-edit-removed' ) }}
 			</p>
 			<CdxButton
 				type="button"
@@ -194,6 +194,8 @@ const props = defineProps<{
 	skip?: string[];
 	/** The properties that play `deprecation-reason`. */
 	reasons?: string[];
+	/** What a removed value's place says, where it is not the usual. */
+	removedNote?: string;
 	/** The source every other value cites, which a new value takes unless unchecked. */
 	shared?: Reference | null;
 }>();
