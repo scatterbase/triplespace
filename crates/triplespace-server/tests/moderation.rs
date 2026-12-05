@@ -4967,3 +4967,131 @@ async fn autoblocks() {
     let e = api_from(&mut carol, CAFE, "POST", &edit.replace("Hello.", "Fourth.")).await;
     assert_eq!(e["edit"]["result"], "Success", "{e}");
 }
+
+/// 09 §3.5 (0016 §3, A50): a block set by hand on an address or a range applies to
+/// anonymous requests from it and to nobody logged in; it is kept out of the log, listed
+/// with its address only for holders of `block`, and lifted by address or by ID.
+#[tokio::test]
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)] // one story, told in order
+async fn ip_blocks() {
+    const HOME: &str = "203.0.113.9";
+    const CAFE: &str = "198.51.100.7";
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, _app, mut alice) = instance("ipblock").await;
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    let t = enc(&alice.csrf().await);
+    let ct = enc(&carol.csrf().await);
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let rights = |v: &Value| -> Vec<String> {
+        v["query"]["userinfo"]["rights"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r.as_str().unwrap().to_string())
+            .collect()
+    };
+    let info = "action=query&meta=userinfo&uiprop=rights|blockinfo";
+    let before = rights(&api_from(&mut anon, CAFE, "GET", info).await);
+    assert!(before.contains(&"createaccount".to_string()), "{before:?}");
+    let events = alice.api("action=query&list=logevents&letype=block").await;
+
+    // A range wider than a /16 is refused; a /24 is set, once.
+    let b = alice
+        .api_post(&format!("action=block&user=10.0.0.0/8&token={t}"))
+        .await;
+    assert_eq!(b["error"]["code"], "rangeblock-toolarge", "{b}");
+    let block = format!(
+        "action=block&user=198.51.100.0/24&reason=Spam+range&expiry=1+day&nocreate=1&token={t}"
+    );
+    let b = alice.api_post(&block).await;
+    assert_eq!(b["block"]["user"], "198.51.100.0/24", "{b}");
+    assert_eq!(b["block"]["anononly"], true, "{b}");
+    assert_eq!(b["block"]["nocreate"], true, "{b}");
+    let id = b["block"]["id"].as_i64().unwrap();
+    let again = alice.api_post(&block).await;
+    assert_eq!(again["error"]["code"], "alreadyblocked", "{again}");
+    let again = alice.api_post(&format!("{block}&reblock=1")).await;
+    assert_eq!(again["block"]["id"].as_i64(), Some(id), "{again}");
+    // Nothing of it is in the log.
+    assert_eq!(
+        alice.api("action=query&list=logevents&letype=block").await,
+        events
+    );
+
+    // An anonymous caller in the range loses what the block removes, and is told why.
+    let there = api_from(&mut anon, CAFE, "GET", info).await;
+    let now = rights(&there);
+    for p in ["edit", "createpage", "createaccount"] {
+        assert!(!now.contains(&p.to_string()), "{p}: {there}");
+    }
+    assert!(now.contains(&"read".to_string()), "{there}");
+    let u = &there["query"]["userinfo"];
+    assert_eq!(u["blockid"].as_i64(), Some(id), "{there}");
+    assert_eq!(u["blockreason"], "Spam range", "{there}");
+    assert_eq!(u["blockanononly"], true, "{there}");
+    assert!(u.get("blockautomatic").is_none(), "{there}");
+    let e = api_from(
+        &mut anon,
+        CAFE,
+        "POST",
+        "action=edit&title=Project:Spam&text=Buy.&token=%2B%5C",
+    )
+    .await;
+    assert_eq!(e["error"]["code"], "blocked", "{e}");
+    // Outside the range nothing changed, and an account inside it is not touched.
+    assert_eq!(
+        rights(&api_from(&mut anon, HOME, "GET", info).await),
+        before
+    );
+    let e = api_from(
+        &mut carol,
+        CAFE,
+        "POST",
+        &format!("action=edit&title=Project:Notes&text=Hello.&token={ct}"),
+    )
+    .await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+
+    // The list tells the address to those who may block, and to nobody else.
+    let l = alice.api("action=query&list=blocks").await;
+    let row = &l["query"]["blocks"][0];
+    assert_eq!(row["user"], "198.51.100.0/24", "{l}");
+    assert_eq!(row["by"], "Alice", "{l}");
+    assert_eq!(row["reason"], "Spam range", "{l}");
+    assert_eq!(row["anononly"], true, "{l}");
+    let l = carol.api("action=query&list=blocks").await;
+    assert_eq!(l["query"]["blocks"][0]["ts-address-withheld"], true, "{l}");
+    assert!(!l.to_string().contains("198.51.100"), "{l}");
+
+    // One address, lifted by naming it; the range, by its ID.
+    let b = alice
+        .api_post(&format!("action=block&user=198.51.100.7&token={t}"))
+        .await;
+    assert_eq!(b["block"]["user"], "198.51.100.7", "{b}");
+    let u = alice
+        .api_post(&format!("action=unblock&user=198.51.100.7&token={t}"))
+        .await;
+    assert_eq!(u["unblock"]["user"], "198.51.100.7", "{u}");
+    let u = alice
+        .api_post(&format!("action=unblock&user=198.51.100.7&token={t}"))
+        .await;
+    assert_eq!(u["error"]["code"], "cantunblock", "{u}");
+    let u = alice
+        .api_post(&format!("action=unblock&user=%23{id}&token={t}"))
+        .await;
+    assert_eq!(u["unblock"]["id"].as_i64(), Some(id), "{u}");
+    assert_eq!(
+        rights(&api_from(&mut anon, CAFE, "GET", info).await),
+        before
+    );
+    assert_eq!(
+        alice.api("action=query&list=blocks").await["query"]["blocks"],
+        json!([])
+    );
+}

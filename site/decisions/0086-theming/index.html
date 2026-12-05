@@ -1,0 +1,7480 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Wikibase reimagined as an append-only log, in Rust">
+      
+      
+      
+        <link rel="canonical" href="https://triplespace.readthedocs.io/decisions/0086-theming/">
+      
+      
+        <link rel="prev" href="../0085-settings-and-preferences/">
+      
+      
+        <link rel="next" href="../0087-account-registration-and-challenges/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>0086. Theming: palettes, type sets and modes - Triplespace</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#0086-theming-palettes-type-sets-and-modes" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Triplespace" class="md-header__button md-logo" aria-label="Triplespace" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Triplespace
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              0086. Theming: palettes, type sets and modes
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/scatterbase/triplespace" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    scatterbase/triplespace
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Triplespace" class="md-nav__button md-logo" aria-label="Triplespace" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Triplespace
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/scatterbase/triplespace" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    scatterbase/triplespace
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../guides/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/hosting-several-wikis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Hosting several wikis on one instance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/moving-an-instance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Moving an instance to another installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../architecture/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/00-overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    00. Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/01-log-and-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    01. Log and records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/02-graphs-rdf-and-query/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    02. Graphs, RDF and the query service
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/03-storage-caches-and-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    03. Storage, caches and search
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/04-entities-and-identifiers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    04. Entities and identifiers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/05-providers-and-ingest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    05. Providers and ingest
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/06-statements-and-properties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    06. Statements and properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/07-actors-and-accounts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    07. Actors and accounts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/08-tenants-and-instances/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    08. Tenants and instances
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/09-security-and-moderation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    09. Security and moderation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/10-pages-and-content-models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. Pages and content models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/11-rendering-templates-and-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Rendering, templates and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/12-files-and-media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Files and media
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/13-mirrored-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Mirrored pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/14-discussions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Discussions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/15-structured-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Structured pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/16-logs-feeds-and-notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    16. Logs, feeds and notifications
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/17-federation-and-publication/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    17. Federation and publication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/18-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    18. API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/19-site-ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    19. Site UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/20-web-tier/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    20. Web tier
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/21-special-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    21. Special pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/22-crates-and-stack/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    22. Crates and stack
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/23-configuration-and-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    23. Configuration and registry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/24-documentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    24. Documentation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../built/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    As built
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    As built
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/00-overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    00. Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/01-log-and-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    01. Log and records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/02-graphs-rdf-and-query/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    02. Graphs, RDF and the query service
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/03-storage-caches-and-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    03. Storage, caches and search
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/04-entities-and-identifiers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    04. Entities and identifiers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/05-providers-and-ingest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    05. Providers and ingest
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/06-statements-and-properties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    06. Statements and properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/07-actors-and-accounts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    07. Actors and accounts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/08-tenants-and-instances/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    08. Tenants and instances
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/09-security-and-moderation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    09. Security and moderation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/10-pages-and-content-models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. Pages and content models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/11-rendering-templates-and-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Rendering, templates and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/12-files-and-media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Files and media
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/13-mirrored-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Mirrored pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/14-discussions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Discussions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/15-structured-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Structured pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/16-logs-feeds-and-notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    16. Logs, feeds and notifications
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/17-federation-and-publication/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    17. Federation and publication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/18-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    18. API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/19-site-ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    19. Site UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/20-web-tier/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    20. Web tier
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/21-special-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    21. Special pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/22-crates-and-stack/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    22. Crates and stack
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/23-configuration-and-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    23. Configuration and registry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/24-documentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    24. Documentation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Decisions
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../INDEX/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../OPEN/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Open
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0000-init/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0000. Triplespace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0001-revision-metadata-rdf/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0001. Revision metadata in RDF
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0002-source-graphs-and-mass-ingest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0002. Source graphs and mass ingest
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0003-statement-ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0003. Statement UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0004-identity-clusters-and-equivalence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0004. Identity clusters and equivalence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0005-crate-organization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0005. Crate organization for reuse by Scatterbase
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0006-log-integrity-and-erasure/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0006. Log integrity and erasure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0007-actor-identity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0007. Actor identity
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0008-namespaces-and-document-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0008. Namespaces and document pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0009-keyed-entity-types-and-domain/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0009. Keyed entity types and Domain
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0010-site-ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0010. Site UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0011-logs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0011. Upstream and local logs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0012-api-requirements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0012. API requirements for the site UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0013-postgres-storage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0013. Postgres as the log store and serving model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0014-caches-and-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0014. Cache layers and search
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0015-record-format-and-partition-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0015. Record format and partition registry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0016-permissions-and-access-control/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0016. Permissions and access control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0017-entity-id-grammar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0017. Entity ID grammar
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0018-tenants/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0018. Tenants
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0019-discussions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0019. Discussions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0020-change-feeds/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0020. Change feeds: recent changes, related changes and watchlists
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0021-notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0021. Notifications
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0022-federation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0022. Federation: verified data sync and ActivityPub
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0023-moderation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0023. Protection, deletion, hiding and patrolling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0024-subsidiary-accounts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0024. Subsidiary accounts, API keys and rate limits
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0025-oauth-server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0025. The instance as an OAuth server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0026-sitelinks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0026. Sitelinks are URLs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0027-preferences-and-portability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0027. Preferences, private state and portability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0028-tenancy-policy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0028. Tenancy policy: what crosses a tenant boundary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0029-resolver-namespaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0029. Resolver namespaces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0030-edit-filters/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0030. Edit filters
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0031-property-constraints/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0031. Property constraints
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0032-sparql-update-stream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0032. The SPARQL Update stream
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0033-backend-stack/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0033. Backend technology stack
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0034-frontend-stack/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0034. Frontend technology stack
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0035-adopting-a-wikibase/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0035. Adopting an existing Wikibase as a tenant
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0036-openstreetmap-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0036. OpenStreetMap: map data, the wiki vocabulary and the osm notation scheme
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0037-gdelt-provider/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0037. GDELT as a provider
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0038-page-metadata-and-categories/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0038. Page metadata, legacy categories and articles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0039-files-and-media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0039. Files, blob storage and foreign file repositories
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0040-instance-prerogatives/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0040. Instance prerogatives
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0041-content-models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0041. Content models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0042-template-expansion-and-parsoid/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0042. Template expansion and the Parsoid renderer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0043-lua-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0043. Lua modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0044-tenant-relative-ids/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0044. Tenant-relative IDs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0045-table-content-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0045. Tables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0046-primary-tenant/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0046. The primary tenant
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0047-special-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0047. Special pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0048-notation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0048. Notation: one keyed type for strings from outside vocabularies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0049-boards/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0049. Boards; threads on several pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0050-adr-format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0050. ADR format
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0051-page-redirects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0051. Page redirects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0052-page-repositories-and-title-inheritance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0052. Page repositories and title inheritance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0053-mirrored-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0053. Mirrored pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0054-forking-a-mirrored-page/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0054. Forking a mirrored page
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0055-templatestyles-templatedata-and-page-properties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0055. TemplateStyles, TemplateData and page properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0056-security-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0056. The security model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0057-web-tier/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0057. The web tier
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0058-packed-record-storage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0058. Packed record storage: fragments and dictionaries
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0059-query-service/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0059. The query service
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0060-scopes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0060. Scopes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0061-sprints-and-tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0061. Sprints and tasks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0062-workspaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0062. Workspaces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0063-query-namespace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0063. The Query namespace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0064-entityschema-and-validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0064. EntitySchema and validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0065-mediainfo-captions-and-commons/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0065. MediaInfo: captions, and Commons as a source
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0066-lexemes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0066. Lexemes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0067-proposals/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0067. Proposals: offering local changes to the wiki they came from
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0068-merging-with-upstream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0068. Merging a fork with upstream, in both directions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0069-synchronized-talk-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0069. Synchronized talk pages; pinned threads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0070-shallow-entity-mirroring/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0070. Shallow entity mirroring
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0071-derived-statements-from-mirrored-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0071. Derived statements from mirrored pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0072-template-mappings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0072. Template mappings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0073-lines-links-and-url-patterns/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0073. Lines, links and URL patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0074-publishing-a-scope-to-an-external-wiki/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0074. Publishing a scope to an external wiki
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0075-mcp-server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0075. MCP server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0076-dataset-publication/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0076. Dataset publication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0077-special-version/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0077. Special:Version
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0078-entity-sources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0078. Entity sources: foreign graphs a tenant declares
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0079-derived-issuer-codes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0079. Issuer codes derived from the founding record
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0080-tenants-as-entity-sources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0080. Provider tenants are entity sources
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0081-recovery-keys-and-continuations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0081. Recovery keys, continuations and witnessed key chains
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0082-source-form-and-the-shared-view/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0082. Source form, identifier normalization and the shared view
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0083-write-path-in-three-tiers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0083. The write path in three tiers: recording, composition, consumers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0084-wikibase-writes-against-the-resolved-view/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0084. Wikibase writes against the resolved view
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0085-settings-and-preferences/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0085. Settings and preferences: registries, resolution and pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0086. Theming: palettes, type sets and modes
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0086. Theming: palettes, type sets and modes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#context" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Context
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Context">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#direction" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Direction
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#decision" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decision
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Decision">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1-palettes-and-type-sets-are-configuration-amends-0034-1-extends-0015-3-0012-5-0011-61-0018-10-and-0040-6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Palettes and type sets are configuration (amends 0034 §1; extends 0015 §3, 0012 §5, 0011 §6.1, 0018 §10 and 0040 §6)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-variants-and-contrast-amends-0010-2-settles-0034-q2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Variants and contrast (amends 0010 §2; settles 0034 Q2)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-type-sets-extends-0039-5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Type sets (extends 0039 §5)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#4-who-chooses-uses-0085-1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Who chooses (uses 0085 §1)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#5-serving-amends-0034-1-extends-0034-11-amends-0012-4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Serving (amends 0034 §1; extends 0034 §11; amends 0012 §4)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#6-content-written-for-night-mode-amends-0055-2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Content written for night mode (amends 0055 §2)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#7-crates-extends-0005-2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Crates (extends 0005 §2)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#alternatives-considered" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Alternatives considered
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#consequences" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Consequences
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#open-questions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Open questions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#references" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        References
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#amendment-log" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment log
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Amendment log">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a1-a-name-taken-later-is-keyed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A1. A name taken later is keyed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a2-encyclopedia-and-basic-inspired-by-vector-2022" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A2. Encyclopedia and Basic, inspired by Vector 2022
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a3-colour-vision-palettes-named-for-the-deficiency" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A3. Colour-vision palettes named for the deficiency
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a4-default-26-set-in-source-serif-4-source-sans-3-and-lilex" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A4. Default 26 set in Source Serif 4, Source Sans 3 and Lilex
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a5-a-fallback-layer-for-every-script" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A5. A fallback layer for every script
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a6-colour-vision-palettes-become-keyed-alternates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A6. Colour-vision palettes become keyed alternates
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a7-the-token-contract-is-codexs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A7. The token contract is Codex's
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a8-current-text-relocated-to-the-architecture-chapters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A8. Current text relocated to the architecture chapters
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a9-theming-loose-ends-from-building-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A9. Theming: loose ends from building it
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a10-gruvbox-nord-and-catppuccin-with-type-sets-made-for-them" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A10. Gruvbox, Nord and Catppuccin, with type sets made for them
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a11-greenbar-and-cyanotype-original-palettes-with-type-sets-made-for-them" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A11. Greenbar and Cyanotype, original palettes with type sets made for them
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a12-links-on-the-pages-canvas-and-codexs-values-under-every-palette" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A12. Links on the page's canvas, and Codex's values under every palette
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a13-the-opendyslexic-type-set-serves-opendyslexic-mono" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A13. The OpenDyslexic type set serves OpenDyslexic Mono
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a14-the-opendyslexic-type-set-names-no-opendyslexic-mono" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A14. The OpenDyslexic type set names no OpenDyslexic Mono
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a15-control-boundaries-and-the-focus-outline-on-the-pages-canvas" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A15. Control boundaries and the focus outline on the page's canvas
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0087-account-registration-and-challenges/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0087. Account registration and challenges
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0088-external-identity-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0088. External identity providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0089-the-auth-host-and-instance-logins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0089. The auth host and instance logins
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0090-converting-talk-pages-comment-by-comment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0090. Converting talk pages comment by comment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0091-one-wikibase-adapter/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0091. One Wikibase adapter; key maps are configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0092-following-recent-changes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0092. Following a wiki by its recent changes; loading a source
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0093-fallback-typefaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0093. Fallback typefaces for every script
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0094-accessibility-alternates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0094. Accessibility alternates of palettes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0095-the-interface-namespace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0095. The Interface namespace: messages and names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0096-adopting-any-mediawiki/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0096. Adopting any MediaWiki, and converting Semantic MediaWiki and Cargo data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0097-versioning-and-skins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0097. Versioning, and skins apart from the binary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0098-pointers-from-birth/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0098. Pointers from birth
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0099-status-from-the-code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0099. Status from the code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0100-email-addresses-and-verification-codes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0100. Email addresses and verification codes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0101-requiring-an-external-sign-in-method/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0101. Requiring an external sign-in method
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0102-strict-names-from-the-provider/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0102. Strict names: the provider's username is the account's name
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0103-export-transfer-and-backup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0103. Export, transfer and backup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0104-batches-and-the-job-runner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0104. Batches and the job runner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0105-catalogues-checked-against-the-running-code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0105. Catalogues checked against the running code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0106-create-entities-grid-and-drafts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0106. Special:CreateEntities: a grid over the table, and drafts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0107-settings-and-log-events-checked-against-the-running-code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0107. Settings and log events checked against the running code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0108-routes-modules-and-tenancy-switches-checked-against-the-running-code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0108. Routes, modules and tenancy switches checked against the running code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0109-the-documentation-site/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0109. The documentation site
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0110-remote-pages-and-revisions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0110. Remote: a keyed type for pages and revisions on multi-site hosts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0111-creating-a-tenant-by-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0111. Creating a tenant by request
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0112-triplespace-links-revisionchests-library-crates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0112. Triplespace links RevisionChest's library crates
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0113-the-sites-rendering-in-six-crates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0113. The site's rendering in six crates
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0114-badges/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0114. Badges
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0115-publishing-the-shared-crates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0115. Publishing the shared crates
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0116-inverse-properties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0116. Inverse properties, subproperties and transitive properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0117-rollback/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0117. Rollback
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/mediawiki-compat/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MediaWiki + Wikibase API compatibility contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/payloads-actors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Actor-side payloads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/payloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Record and payload shapes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/wikibase-compat/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wikibase data model and ontology compatibility contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/rest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    REST reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../registry/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Registry
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Registry
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Testing
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../testing/demofarm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Demofarm: one instance, four tenants, two real Wikibases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../testing/gotchas/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Gotchas: the sandbox, the test environment and the checkout
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../testing/performance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write-path performance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../testing/real-dumps/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing against real dumps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    More
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    More
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../clients/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wikibase client libraries against Triplespace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#context" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Context
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Context">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#direction" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Direction
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#decision" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decision
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Decision">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1-palettes-and-type-sets-are-configuration-amends-0034-1-extends-0015-3-0012-5-0011-61-0018-10-and-0040-6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Palettes and type sets are configuration (amends 0034 §1; extends 0015 §3, 0012 §5, 0011 §6.1, 0018 §10 and 0040 §6)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-variants-and-contrast-amends-0010-2-settles-0034-q2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Variants and contrast (amends 0010 §2; settles 0034 Q2)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-type-sets-extends-0039-5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Type sets (extends 0039 §5)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#4-who-chooses-uses-0085-1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Who chooses (uses 0085 §1)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#5-serving-amends-0034-1-extends-0034-11-amends-0012-4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Serving (amends 0034 §1; extends 0034 §11; amends 0012 §4)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#6-content-written-for-night-mode-amends-0055-2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Content written for night mode (amends 0055 §2)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#7-crates-extends-0005-2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Crates (extends 0005 §2)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#alternatives-considered" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Alternatives considered
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#consequences" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Consequences
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#open-questions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Open questions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#references" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        References
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#amendment-log" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment log
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Amendment log">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a1-a-name-taken-later-is-keyed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A1. A name taken later is keyed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a2-encyclopedia-and-basic-inspired-by-vector-2022" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A2. Encyclopedia and Basic, inspired by Vector 2022
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a3-colour-vision-palettes-named-for-the-deficiency" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A3. Colour-vision palettes named for the deficiency
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a4-default-26-set-in-source-serif-4-source-sans-3-and-lilex" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A4. Default 26 set in Source Serif 4, Source Sans 3 and Lilex
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a5-a-fallback-layer-for-every-script" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A5. A fallback layer for every script
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a6-colour-vision-palettes-become-keyed-alternates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A6. Colour-vision palettes become keyed alternates
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a7-the-token-contract-is-codexs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A7. The token contract is Codex's
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a8-current-text-relocated-to-the-architecture-chapters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A8. Current text relocated to the architecture chapters
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a9-theming-loose-ends-from-building-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A9. Theming: loose ends from building it
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a10-gruvbox-nord-and-catppuccin-with-type-sets-made-for-them" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A10. Gruvbox, Nord and Catppuccin, with type sets made for them
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a11-greenbar-and-cyanotype-original-palettes-with-type-sets-made-for-them" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A11. Greenbar and Cyanotype, original palettes with type sets made for them
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a12-links-on-the-pages-canvas-and-codexs-values-under-every-palette" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A12. Links on the page's canvas, and Codex's values under every palette
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a13-the-opendyslexic-type-set-serves-opendyslexic-mono" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A13. The OpenDyslexic type set serves OpenDyslexic Mono
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a14-the-opendyslexic-type-set-names-no-opendyslexic-mono" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A14. The OpenDyslexic type set names no OpenDyslexic Mono
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a15-control-boundaries-and-the-focus-outline-on-the-pages-canvas" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A15. Control boundaries and the focus outline on the page's canvas
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/scatterbase/triplespace/edit/main/docs/decisions/0086-theming.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="0086-theming-palettes-type-sets-and-modes">0086. Theming: palettes, type sets and modes<a class="headerlink" href="#0086-theming-palettes-type-sets-and-modes" title="Permanent link">&para;</a></h1>
+<ul>
+<li><strong>Status:</strong> Proposed</li>
+<li><strong>Date:</strong> 2026-10-17</li>
+<li><strong>Updated:</strong> 2026-12-05 (A15)</li>
+<li><strong>Author:</strong> James Hare / Claude Opus</li>
+<li><strong>Uses:</strong> <a href="../0053-mirrored-pages/">0053</a>, <a href="../0054-forking-a-mirrored-page/">0054</a>, <a href="../0077-special-version/">0077</a>, <a href="../0085-settings-and-preferences/">0085</a></li>
+</ul>
+<h2 id="context">Context<a class="headerlink" href="#context" title="Permanent link">&para;</a></h2>
+<p><a href="../0034-frontend-stack/">0034</a> A7 kept Codex for its accessible components and let the instance or a tenant give Codex's design tokens values of its own, as one flat theme in the <code>ui.theme</code> setting, checked for WCAG 2.1 AA contrast and served as a stylesheet named by its hash. A8 shipped the canvases' colours with Newsreader headings over IBM Plex Sans and IBM Plex Mono as the default, <code>default</code> in <code>docs/registry/themes.toml</code>. That theme had one set of colours, so it had no dark mode (<a href="../0034-frontend-stack/">0034</a> Q2), no high-contrast mode, and no choice for the reader, and colours and typefaces could not be chosen apart.</p>
+<p>Codex 2.7.0 ships the tokens a dark mode needs (<code>theme-wikimedia-ui-mode-dark.css</code>) and the text-size modes MediaWiki's reading preferences use (<code>mode-small</code>, <code>mode-large</code>, <code>mode-x-large</code>). Wikipedia's night mode has taught its editors a convention for content: TemplateStyles rules keyed on <code>html.skin-theme-clientpref-night</code> and <code>html.skin-theme-clientpref-os</code>, and the classes <code>notheme</code>, <code>skin-invert</code> and <code>skin-invert-image</code>; mirrored and forked pages (<a href="../0053-mirrored-pages/">0053</a>, <a href="../0054-forking-a-mirrored-page/">0054</a>) bring that convention with them.</p>
+<p><a href="../0085-settings-and-preferences/">0085</a> settled the machinery this ADR uses: the settings registry and how a value resolves from instance to tenant, preferences that resolve from the reader down to the farm, the Appearance menu and how a reader who is not logged in keeps choices in the browser, and site assets, the files that are public because the site needs them, such as a typeface.</p>
+<h3 id="direction">Direction<a class="headerlink" href="#direction" title="Permanent link">&para;</a></h3>
+<p>James's direction, from the design discussion of 2026-10-16 and 2026-10-17:</p>
+<ul>
+<li><strong>"It would be great if an instance, or a tenant on an instance, or a user, can specify a preferred palette and font set. In terms of palettes, you can have different ones for light mode, dark mode, accessibility, and other things for customization. Different instances/tenants/users will also want different font sets depending on branding, accessibility, and other needs."</strong></li>
+<li><strong>"Yes, palette and type set are separate choices. Palette with no dark variant falls back to the default dark mode. Accessibility choices cannot be locked. I would defer on personal palettes. Yes, ship a dark variant. I want the current palette Triplespace has to be called "parchment"."</strong></li>
+<li><strong>"For the theming ADR, palette and type-set definitions live in config records. The default type-set should be called "default26" and I think the dark variant should be some kind of brown; you can fill in the gaps from there."</strong></li>
+<li><strong>"Palette and type set are per-wiki unless the user specifies they want it to follow across all wikis."</strong></li>
+<li>On the walnut-brown dark variant, shown beside the light one: <strong>"The color scheme looks good to me. You may draft when ready."</strong></li>
+<li>On accessibility: <strong>"What if instead of variants for color-vision deficiencies we had specialized palettes? I do like including a dyslexia type set. Atkinson Hyperlegible is SIL OFL 1.1."</strong></li>
+<li><strong>"I would call the alternative palette for those with red-green deficiencies "parchment-ob", named after the orange and blue used instead. … As for type, I would start with opendyslexic and add other options later."</strong></li>
+<li>On the blue–yellow palette, shown simulated beside <code>parchment</code> and <code>parchment-ob</code>: <strong>"The colors are good and parchment-co is a good name."</strong></li>
+<li>On the draft: <strong>"Thank you for adding the extends rule; it's a good way of implementing variants. You are right that color cannot be the only cue. ui.theme can be retired with no migration. Palette and type set should be like the logo, favicon, fonts, etc. in that they are inherently public."</strong></li>
+<li><strong>"Your font licence allow list is good. Yes, widen the security policy to allow fonts and images from the media domain. Wiki palettes and type sets cannot have names which conflict with the instance's. Palettes and type sets are not changeable by users or instance operators."</strong></li>
+</ul>
+<h2 id="decision">Decision<a class="headerlink" href="#decision" title="Permanent link">&para;</a></h2>
+<h3 id="1-palettes-and-type-sets-are-configuration-amends-0034-1-extends-0015-3-0012-5-0011-61-0018-10-and-0040-6">1. Palettes and type sets are configuration (amends 0034 §1; extends 0015 §3, 0012 §5, 0011 §6.1, 0018 §10 and 0040 §6)<a class="headerlink" href="#1-palettes-and-type-sets-are-configuration-amends-0034-1-extends-0015-3-0012-5-0011-61-0018-10-and-0040-6" title="Permanent link">&para;</a></h3>
+<p><em>Current text: <a href="../../architecture/02-graphs-rdf-and-query/">02</a> §1.4; <a href="../../architecture/08-tenants-and-instances/">08</a> §6.3, §8.6; <a href="../../architecture/16-logs-feeds-and-notifications/">16</a> §2.3; <a href="../../architecture/18-api/">18</a> §3.2; <a href="../../architecture/19-site-ui/">19</a> §5.1, §5.9; <a href="../../architecture/23-configuration-and-registry/">23</a> §2.2.</em></p>
+<h3 id="2-variants-and-contrast-amends-0010-2-settles-0034-q2">2. Variants and contrast (amends 0010 §2; settles 0034 Q2)<a class="headerlink" href="#2-variants-and-contrast-amends-0010-2-settles-0034-q2" title="Permanent link">&para;</a></h3>
+<p><em>Current text: <a href="../../architecture/19-site-ui/">19</a> §1.5, §5.9.</em></p>
+<h3 id="3-type-sets-extends-0039-5">3. Type sets (extends 0039 §5)<a class="headerlink" href="#3-type-sets-extends-0039-5" title="Permanent link">&para;</a></h3>
+<p><em>Current text: <a href="../../architecture/12-files-and-media/">12</a> §4.5; <a href="../../architecture/19-site-ui/">19</a> §5.2, §5.9.</em></p>
+<h3 id="4-who-chooses-uses-0085-1">4. Who chooses (uses 0085 §1)<a class="headerlink" href="#4-who-chooses-uses-0085-1" title="Permanent link">&para;</a></h3>
+<p><em>Current text: <a href="../../architecture/07-actors-and-accounts/">07</a> §8.1; <a href="../../architecture/19-site-ui/">19</a> §2.7, §5.9.</em></p>
+<h3 id="5-serving-amends-0034-1-extends-0034-11-amends-0012-4">5. Serving (amends 0034 §1; extends 0034 §11; amends 0012 §4)<a class="headerlink" href="#5-serving-amends-0034-1-extends-0034-11-amends-0012-4" title="Permanent link">&para;</a></h3>
+<p><em>Current text: <a href="../../architecture/09-security-and-moderation/">09</a> §1.4; <a href="../../architecture/18-api/">18</a> §2.2; <a href="../../architecture/19-site-ui/">19</a> §5.9.</em></p>
+<h3 id="6-content-written-for-night-mode-amends-0055-2">6. Content written for night mode (amends 0055 §2)<a class="headerlink" href="#6-content-written-for-night-mode-amends-0055-2" title="Permanent link">&para;</a></h3>
+<p><em>Current text: <a href="../../architecture/11-rendering-templates-and-modules/">11</a> §6.2.</em></p>
+<h3 id="7-crates-extends-0005-2">7. Crates (extends 0005 §2)<a class="headerlink" href="#7-crates-extends-0005-2" title="Permanent link">&para;</a></h3>
+<p><em>Current text: <a href="../../architecture/22-crates-and-stack/">22</a> §2.1.</em></p>
+<h2 id="alternatives-considered">Alternatives considered<a class="headerlink" href="#alternatives-considered" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Palettes and type sets as pages</strong>, with a JSON content model, would give them history, diffs and talk pages. James chose config records: a palette is configuration, its history is the config log, and records need no page stack.</li>
+<li><strong>Codex's dark tokens as they are</strong>, as the dark mode of every palette. They are cool grey; a warm palette in light mode turning grey in dark mode reads as a different site. They remain the base a palette's <code>dark</code> overlays.</li>
+<li><strong>A dark mode derived by computation</strong>, inverting lightness in OKLCH. It passes contrast checks unpredictably and gives a brand no say; a palette states its dark colours, and one that does not takes the default's.</li>
+<li><strong>Colour-vision variants of every palette</strong>, beside <code>light</code> and <code>dark</code> (Q1 as first drafted). Every branded palette would need them or borrow the default's, and a reader would choose a deficiency and a palette apart. James chose palettes made for a deficiency: one choice, which a wiki may extend for its brand.</li>
+<li><strong>Text size inside the type set.</strong> A reader who needs larger text needs it whatever the wiki's typeface is.</li>
+</ul>
+<h2 id="consequences">Consequences<a class="headerlink" href="#consequences" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Every wiki has a dark mode and a high-contrast mode</strong>, its own or the default palette's, and every reader can reach both, logged in or not, with or without JavaScript.</li>
+<li>~~<strong>A reader with a colour-vision deficiency or dyslexia has a palette or type set for it on every wiki</strong>, which no instance or tenant can withhold; where they choose one, it takes the place of the wiki's brand.~~ <em>A colour-vision alternate is worn over the wiki's palette, not in its place (A6).</em></li>
+<li><strong>A reader with a colour-vision deficiency or dyslexia has an alternate or a type set for it on every wiki</strong>, which no instance or tenant can withhold; a type set takes the place of the wiki's, an alternate is worn over the wiki's palette (A6).</li>
+<li><strong>A wiki's brand is two records and two settings.</strong> An instance can set or lock the defaults for every wiki through <a href="../0085-settings-and-preferences/">0085</a> §2.1.</li>
+<li><strong>A private wiki's palettes, type sets, stylesheets and typeface files are public</strong>, as its logo is: they are what its landing page is made of, and a wiki that would keep a palette's colours or a typeface secret has to keep them off the wiki.</li>
+<li><strong>Content written for Wikipedia's night mode renders as its authors intended</strong>, through the classes MediaWiki uses.</li>
+<li><strong>Every colour the site draws is a token</strong>, which a test enforces; a design that needs a new colour needs a token for it in every variant.</li>
+<li><strong><code>ui.theme</code> records written before this ADR stop applying</strong>, without migration, as James decided; <code>instance check</code> names them.</li>
+<li><strong>A palette or type set can be renamed under a wiki by its instance</strong>, to <code>{name}~{slug}</code>, when the instance or a release takes its name; every setting and reader's choice that named it is rewritten with it, and the wiki's history shows the instance's act (A1).</li>
+<li><strong>Pages written without night mode in mind read poorly in the dark variants</strong> where they colour backgrounds inline: light backgrounds under the dark variant's light text. Wikipedia has the same problem; <code>notheme</code> and night-mode TemplateStyles are the remedies its editors use.</li>
+</ul>
+<h2 id="open-questions">Open questions<a class="headerlink" href="#open-questions" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Q1. Named variants beyond the four.</strong> <em>Withdrawn: James chose accessibility palettes on 2026-10-17 (§2).</em></li>
+<li><strong>Q2. TemplateStyles' exact rule</strong> for <code>html</code>-prefixed selectors, to be checked against css-sanitizer's source so §6 keeps what TemplateStyles keeps and no more.</li>
+<li><strong>Q3. A type set for readers with dyslexia.</strong> <em>Settled by §3.</em></li>
+<li><strong>Q4. Bundling Atkinson Hyperlegible.</strong> <em>Withdrawn: James confirmed on 2026-10-17 that Atkinson Hyperlegible is under the SIL OFL 1.1.</em></li>
+<li><strong>Q5. Personal palettes</strong>, written by a reader for themselves, deferred by James.</li>
+<li><strong>Q6. Verifying a font's licence</strong> against the licence fields inside the font file, rather than trusting the record's declaration.</li>
+<li><strong>Q7. Further type sets for readers with dyslexia</strong>, such as Lexend, and whether a type set may set letter, word and line spacing, which the British Dyslexia Association's style guide stresses more than the typeface.</li>
+<li><strong>Q8. A name taken by another level later.</strong> <em>Settled by A1.</em></li>
+<li><strong>Q9. Codex's own colours under a palette.</strong> A palette leaves most of Codex's colour tokens alone, and some of those hold a colour of their own that no palette token reaches: the checked fill of checkboxes and radio buttons and <code>accent-color-base</code>, the neutral button fills, disabled fills, the notice message, the icon colours, and the hover and active colours of destructive text (A15 lists them, with the three pairs that fall below a high-contrast floor no check holds). Whether a palette should set each of them, whether the served sheet should derive each from the palette token Codex's value matches (which would be wrong for the tokens that are fixed on purpose, <code>color-inverted-fixed</code> among them), or whether Codex's values are meant to show; and whether hover and active text colours join the checked pairs.</li>
+</ul>
+<h2 id="references">References<a class="headerlink" href="#references" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Codex design tokens 2.7.0: <code>theme-wikimedia-ui.css</code>, <code>theme-wikimedia-ui-mode-dark.css</code>, and the text-size modes.</li>
+<li>MediaWiki's night mode and its client preferences: the <code>skin-theme-clientpref-*</code> classes, and the <code>notheme</code>, <code>skin-invert</code> and <code>skin-invert-image</code> classes for content.</li>
+<li>WCAG 2.1: 1.4.3 (contrast, minimum), 1.4.6 (contrast, enhanced), 1.4.11 (non-text contrast).</li>
+<li>Atkinson Hyperlegible, Braille Institute of America.</li>
+</ul>
+<h2 id="amendment-log">Amendment log<a class="headerlink" href="#amendment-log" title="Permanent link">&para;</a></h2>
+<h3 id="a1-a-name-taken-later-is-keyed">A1. A name taken later is keyed<a class="headerlink" href="#a1-a-name-taken-later-is-keyed" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-18</li>
+<li><strong>Source:</strong> Direct: James, design discussion of 2026-10-18</li>
+<li><strong>Change:</strong> amends §1</li>
+<li><strong>Summary:</strong> Where a palette's or type set's name comes to collide across levels, the colliding record is renamed rather than the change refused, which settles Q8. James's direction: "if an instance has a pre-existing palette or type set "foo", and a tenant with their own "foo" wants to be imported, the conflict would resolve by keying the name to the tenant e.g. "foo~tenantname". If an instance wants to introduce a new palette or type set with a name in use by a tenant, it is blocked until the instance renames it with the key or gives it a new name altogether." James then chose, on 2026-10-18: the key is the tenant's slug, and a keyed name stays with the tenant when it leaves; when the instance takes a name a tenant uses, it is the tenant's record that is keyed and the instance takes the bare name; <code>registry sync</code> keys a colliding instance or tenant record, the instance's with the farm slug, rather than being refused; and keying in a tenant is a written provision that rewrites every reference to the record in the same act (<code>theme.palette</code> and <code>theme.typeset</code>, <code>extends</code>, and readers' <code>ui.palette</code> and <code>ui.typeset</code>). Claude proposed reserving <code>~</code> for keying, <code>key=tenants</code> as the way an instance write keys the tenants' records, and a job record listing the renames as the authority, which also maps the preferences of accounts reclaimed after a join. The join is in 08 §6.3 (0018 A30) and the written act in 08 §8.6 (0040 A8).</li>
+</ul>
+<p>Replaced text: §1 of this ADR.</p>
+<h3 id="a2-encyclopedia-and-basic-inspired-by-vector-2022">A2. Encyclopedia and Basic, inspired by Vector 2022<a class="headerlink" href="#a2-encyclopedia-and-basic-inspired-by-vector-2022" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-25</li>
+<li><strong>Source:</strong> Direct: James, design discussion of 2026-10-24 and 2026-10-25</li>
+<li><strong>Change:</strong> extends §1, §3, §7</li>
+<li><strong>Summary:</strong> A palette and a type set inspired by Vector 2022 ship as options beside the defaults, which stay <code>parchment</code> and <code>default26</code>. James asked on 2026-10-24 for "a theme and type set option (not the default) inspired by Vector 2022", and on 2026-10-25, having seen it on the site: "I would like for the palette to be called "encyclopedia" and the type set "basic". It should use the same default font stack that Vector 2022 uses on Wikimedia wikis." The palette <strong><code>encyclopedia</code></strong> is Codex's light and dark values, which Vector 2022 wears, with only the tokens that miss the floors of §2 changed: <code>border-color-base</code> in <code>light</code> from <code>#A2A9B1</code> (2.37:1) to <code>#8C959F</code>, and in <code>dark</code> the placeholder (<code>#797F85</code>) and the focus outline (<code>#6485D1</code>), which Codex leaves at their light values; its <code>light-more</code> and <code>dark-more</code> deepen or lighten Codex's hues to 7:1 for text and 4.5:1 for boundaries, and its radius is Codex's <code>2px</code>. The type set <strong><code>basic</code></strong> is MediaWiki core's defaults as Vector 2022 uses them (<code>mediawiki.skin.defaults.less</code>, <code>mediawiki.skinning/elements.less</code>): <code>sans-serif</code> for text, <code>'Linux Libertine', 'Georgia', 'Times', 'Source Serif Pro', serif</code> for headings and <code>monospace, monospace</code> for code; it serves no typeface, which §3 now allows. Claude first drafted both as <code>vector22</code>, with Libertinus Serif served for headings; James chose the names and the stacks. The values are in <code>themes.toml</code>.</li>
+</ul>
+<h3 id="a3-colour-vision-palettes-named-for-the-deficiency">A3. Colour-vision palettes named for the deficiency<a class="headerlink" href="#a3-colour-vision-palettes-named-for-the-deficiency" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-25</li>
+<li><strong>Source:</strong> Direct: James, design discussion of 2026-10-25</li>
+<li><strong>Change:</strong> amends §1, §2, §7</li>
+<li><strong>Summary:</strong> The accessibility palettes are named and labelled for the deficiency each serves, not for the colours it uses, so that a reader who has it finds it. James asked: "Might we come up with clearer names for the colorblind variants of the parchment theme? If I were a colorblind user looking for these settings, under what name(s) would I expect them?" He then chose the labels "Parchment (protanopia and deuteranopia)" and "Parchment (tritanopia)", and decided to change the slugs too: "I think it's fine to change the slug names since these aren't in use yet." The slugs become <code>parchment-rg</code> (red–green), from <code>parchment-ob</code>, and <code>parchment-by</code> (blue–yellow), from <code>parchment-co</code>; Claude proposed these slugs. Neither palette had been served, so no reader's or wiki's choice names the old slugs, and they are changed rather than retired. The colours are unchanged. The values are in <code>themes.toml</code>.</li>
+</ul>
+<p>Replaced text: §1 of this ADR; §2 of this ADR.</p>
+<p>Replaced text: §7 of this ADR.</p>
+<h3 id="a4-default-26-set-in-source-serif-4-source-sans-3-and-lilex">A4. Default 26 set in Source Serif 4, Source Sans 3 and Lilex<a class="headerlink" href="#a4-default-26-set-in-source-serif-4-source-sans-3-and-lilex" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-27</li>
+<li><strong>Source:</strong> Direct: James, design discussion of 2026-10-27 and 2026-10-28</li>
+<li><strong>Change:</strong> amends §1</li>
+<li><strong>Summary:</strong> The type set <code>default26</code> changes its typefaces; its name, label and role as the default type set do not change. James first asked on 2026-10-27: "For the default26 type set, I would like the serif font to be Source Serif 4, with Rubik as the sans-serif font and Lilex as the monospace font." Before that shipped he tried Libre Baskerville and Mukta Mahee on 2026-10-28, then chose for the coverage of writing systems: "Let's go with Source Serif 4 and Source Sans 3." Source Serif 4 replaces Newsreader for headings (<code>font-family-heading-main</code>, weights 400 and 500), Source Sans 3 replaces IBM Plex Sans for text (<code>font-family-base</code>, weights 400, 500 and 600), and Lilex replaces IBM Plex Mono for code and IDs (<code>font-family-monospace</code>, weights 400 and 500), each before the fallback stack it had. All three are under the SIL OFL 1.1 and are served from the site's own origin, as before. <code>hyperlegible</code> and <code>opendyslexic</code> keep IBM Plex Mono for code. <code>docs/registry/themes.toml</code> is the authority.</li>
+</ul>
+<p>Replaced text: §1 of this ADR.</p>
+<h3 id="a5-a-fallback-layer-for-every-script">A5. A fallback layer for every script<a class="headerlink" href="#a5-a-fallback-layer-for-every-script" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-28</li>
+<li><strong>Source:</strong> 0093 §1, §2, §3, §4</li>
+<li><strong>Change:</strong> extends §1, §3, §5, §7</li>
+<li><strong>Summary:</strong> A type set may name a shipped fallback layer, whose typefaces fill its stacks for the scripts its own lack. The text is in git (<code>tools/adr.py log 0086 A5 --diff</code>).</li>
+</ul>
+<h3 id="a6-colour-vision-palettes-become-keyed-alternates">A6. Colour-vision palettes become keyed alternates<a class="headerlink" href="#a6-colour-vision-palettes-become-keyed-alternates" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-28</li>
+<li><strong>Source:</strong> 0094 §1, §2, §3, §4, §5, §6, §7</li>
+<li><strong>Change:</strong> amends §1, §2, §4, §5; extends §7</li>
+<li><strong>Summary:</strong> Colour-vision accessibility becomes alternates of any palette, turned on with <code>ui.vision</code>, in place of the palettes <code>parchment-rg</code> and <code>parchment-by</code>, whose colours become <code>parchment</code>'s alternates and whose names are retired and read as <code>parchment</code> with the alternate. The text as it stood is in git (<code>tools/adr.py log 0086 A6 --diff</code>).</li>
+</ul>
+<p>Replaced text: §1 of this ADR; §2 of this ADR; §4 of this ADR; §5 of this ADR; §7 of this ADR.</p>
+<h3 id="a7-the-token-contract-is-codexs">A7. The token contract is Codex's<a class="headerlink" href="#a7-the-token-contract-is-codexs" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-29</li>
+<li><strong>Source:</strong> 0097 §14</li>
+<li><strong>Change:</strong> extends §5</li>
+<li><strong>Summary:</strong> The token contract's version is the release of Codex's design tokens the binary pins; the binary owns the choice, skins declare the token major they need, and a Codex major that renames or removes tokens is a product major unless the binary maps the old names. The chapter text is 19 §5.9.</li>
+</ul>
+<h3 id="a8-current-text-relocated-to-the-architecture-chapters">A8. Current text relocated to the architecture chapters<a class="headerlink" href="#a8-current-text-relocated-to-the-architecture-chapters" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-30</li>
+<li><strong>Source:</strong> 0050 §14</li>
+<li><strong>Change:</strong> relocates §1–§7</li>
+</ul>
+<h3 id="a9-theming-loose-ends-from-building-it">A9. Theming: loose ends from building it<a class="headerlink" href="#a9-theming-loose-ends-from-building-it" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-30</li>
+<li><strong>Source:</strong> Direct: Claude, while building theming, 2026-10; confirmed by James, 2026-12-03, but for the type set that names OpenDyslexic Mono and does not serve it, which A13 settles</li>
+<li><strong>Change:</strong> extends §5</li>
+<li><strong>Summary:</strong> Logged from the working notes on their retirement (0099 §5, 24 §15); each call stands as decided until James confirms or overturns it, and the chapter text that states it is folded on confirmation where it is not already there. The calls:</li>
+<li>§7 still says the theme is "not yet served"; it is served (c288df8, fee0708), so the sentence needs a <code>corrects</code> entry.</li>
+<li>The registry lists OpenDyslexic Mono, but IBM Plex Mono is what's served; one of them is wrong.</li>
+<li><code>theme.choice</code> and the chip swap are as built and unconfirmed.</li>
+</ul>
+<h3 id="a10-gruvbox-nord-and-catppuccin-with-type-sets-made-for-them">A10. Gruvbox, Nord and Catppuccin, with type sets made for them<a class="headerlink" href="#a10-gruvbox-nord-and-catppuccin-with-type-sets-made-for-them" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-11-01</li>
+<li><strong>Source:</strong> Direct: Claude, while building the palettes James asked for, 2026-11-01; confirmed by James, 2026-12-03</li>
+<li><strong>Change:</strong> extends §1, §3</li>
+<li><strong>Summary:</strong> James asked on 2026-11-01: "Come up with Triplespace palettes for gruvbox, nord, and catpuccin, with complementing type sets. Font reuse is allowed." Three palettes and three type sets ship as options beside the defaults, which stay <code>parchment</code> and <code>default26</code>. The colours and faces are Claude's choices, unconfirmed. <strong><code>gruvbox</code></strong> (morhetz/gruvbox, MIT): <code>light</code> is gruvbox light on its cream <code>bg0</code> with the faded accents, <code>dark</code> gruvbox dark on its neutral grey <code>bg0</code>, kept grey so it reads apart from parchment's walnut, <code>dark-more</code> on <code>bg0_h</code>; links in blue, visited in purple, buttons in the faded blue <code>#076678</code>. <strong><code>nord</code></strong> (nordtheme/nord, MIT): <code>dark</code> Polar Night with Snow Storm text, <code>light</code> Snow Storm with Polar Night text, links in Frost; Nord's mid-tone accents are darkened in their own hue in <code>light</code>, warnings there in Aurora orange, and buttons in a darkened Frost blue. <strong><code>catppuccin</code></strong> (catppuccin/catppuccin, MIT): <code>light</code> the Latte flavour, <code>dark</code> the Mocha flavour, <code>dark-more</code> on Crust; buttons in Latte Blue in both, since Mocha's pastels cannot carry a white label. Each palette sets all four variants, so none falls back to parchment's, and keys its own <code>rg</code> and <code>by</code> alternates: parchment's hues moved in lightness to meet the floors of §2 on its backgrounds, which parchment's own miss on gruvbox's and Nord's darks, with subtle backgrounds tinted from its own. Every accent is the scheme's own, lightened or darkened in its own hue only where it misses a floor. The type sets, none for accessibility, each with the layer <code>noto</code>: <strong><code>retro</code></strong> for <code>gruvbox</code>, Bitter headings over IBM Plex Sans with IBM Plex Mono (<code>hyperlegible</code>'s); <strong><code>nordic</code></strong> for <code>nord</code>, Rubik, the face of Nord's own site, over Inter with JetBrains Mono; <strong><code>cozy</code></strong> for <code>catppuccin</code>, Fraunces over Nunito with Lilex (<code>default26</code>'s). All are OFL-1.1, from Fontsource 5.3.0, with the body face's 400 italic served. A palette and a type set remain separate choices; the pairing is a suggestion in the registry's comments. The chapter text is 19 §5.9; the registry is <code>themes.toml</code>.</li>
+</ul>
+<h3 id="a11-greenbar-and-cyanotype-original-palettes-with-type-sets-made-for-them">A11. Greenbar and Cyanotype, original palettes with type sets made for them<a class="headerlink" href="#a11-greenbar-and-cyanotype-original-palettes-with-type-sets-made-for-them" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-11-01</li>
+<li><strong>Source:</strong> Direct: Claude, while building the palettes James asked for, 2026-11-01; confirmed by James, 2026-12-03</li>
+<li><strong>Change:</strong> extends §1, §3</li>
+<li><strong>Summary:</strong> Asked for a wildcard palette and type set, Claude proposed Greenbar, with Cyanotype and a card-catalogue palette as runners-up, and James answered on 2026-11-01: "Add Greenbar and Cyanotype to the collection." Two original palettes and two type sets ship as options, built as A10's are: all four variants, their own <code>rg</code> and <code>by</code> alternates from parchment's hues moved to meet the floors of §2, subtle backgrounds tinted from their own. The colours and faces are Claude's, unconfirmed. <strong><code>greenbar</code></strong>: <code>light</code> fanfold computer paper, near-white with the pale green of the printed bands for shaded boxes, carbon-black text and ribbon-blue links, <code>light-more</code> on white; <code>dark</code> a green phosphor screen, near-black with pale green text, amber links after amber-screen terminals, <code>dark-more</code> on black; buttons a deep green. <strong><code>cyanotype</code></strong>: <code>light</code> a whiteprint, navy text on a blue-white ground with teal links; <code>dark</code> a blueprint, off-white on Prussian blue <code>#1B3F73</code> with marking-pencil yellow links; buttons a deep teal in both. Type sets, OFL-1.1 from Fontsource 5.3.0, with the layer <code>noto</code>: <strong><code>mainframe</code></strong> for <code>greenbar</code>, VT323 headings (one weight, Latin only) over Overpass with Overpass Mono; <strong><code>drafting</code></strong> for <code>cyanotype</code>, Barlow Condensed over Barlow with JetBrains Mono (<code>nordic</code>'s). The chapter text is 19 §5.9; the registry is <code>themes.toml</code>.</li>
+</ul>
+<h3 id="a12-links-on-the-pages-canvas-and-codexs-values-under-every-palette">A12. Links on the page's canvas, and Codex's values under every palette<a class="headerlink" href="#a12-links-on-the-pages-canvas-and-codexs-values-under-every-palette" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-11-04</li>
+<li><strong>Source:</strong> Direct: Claude, while fixing the red-link and link-in-text findings of the end-to-end axe checks, 2026-11-04; confirmed by James, 2026-12-03</li>
+<li><strong>Change:</strong> extends §2</li>
+<li><strong>Summary:</strong> axe found two failures on a page of content: a red link at 4.25:1, and a link in a sentence told apart from its text by colour alone. Three changes follow.</li>
+<li><strong>Codex's values are served.</strong> A palette's sheet held only the tokens the palette names in <code>light</code>, so a token it left alone, <code>color-destructive</code> among them, was undefined in light mode and showed whatever fallback a stylesheet wrote beside <code>var()</code> (the red link's <code>#d73333</code>), not Codex's value, which the contrast check had assumed. The <code>light</code> rule is now Codex's light values with the palette's over them, as the dark rule already was for dark mode. This makes the sheet do what §2 states; it changes no decision.</li>
+<li><strong>Two more pairs.</strong> Content sits on the page's canvas, <code>background-color-neutral-subtle</code>, as well as on the base, so the check adds <code>color-visited</code> and <code>color-destructive</code> (which Codex's <code>color-link-red</code> is) on it. 35 variants of five palettes failed them, the worst at 3.94:1; asked how to treat them, James chose on 2026-11-04 to "nudge the colours": each failing value keeps its hue and saturation and moves its lightness away from the background until it meets its floor plus 0.05, in the table that sets it, or in the failing variant's own table where it was inherited. Parchment's own variants and Greenbar pass unchanged; parchment's red–green and blue–yellow alternates change in <code>dark-more</code>, which Encyclopedia borrows. Where a table set a visited link's hover and active colours, or <code>color-error</code> and the destructive and error borders, to the same value, they moved with it. The changes:</li>
+<li><code>catppuccin.light</code> <code>color-visited</code>: <code>#8839EF</code> → <code>#8636EF</code>.</li>
+<li><code>catppuccin.light-more</code> <code>color-visited</code>: <code>#6711D7</code> → <code>#6110CB</code>.</li>
+<li><code>catppuccin.alternate.by.dark</code> <code>color-visited</code>: <code>#CE64AE</code> → <code>#D06AB1</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>catppuccin.alternate.by.light-more</code> <code>color-visited</code>: <code>#892C6D</code> → <code>#812966</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>catppuccin.alternate.rg.dark</code> <code>color-visited</code>: <code>#A977BB</code> → <code>#AC7CBD</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>catppuccin.alternate.rg.light-more</code> <code>color-visited</code>: <code>#6A3D7A</code> → <code>#663B75</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>cyanotype.light-more</code> <code>color-visited</code>: Codex's or the inherited value → <code>#693E8C</code>.</li>
+<li><code>cyanotype.alternate.by.dark</code> <code>color-visited</code>: <code>#DD93C6</code> → <code>#E3A5CF</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>cyanotype.alternate.by.dark-more</code> <code>color-visited</code>: <code>#E4ABD3</code> → <code>#E8B8DA</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>cyanotype.alternate.rg.dark</code> <code>color-visited</code>: <code>#C29ECE</code> → <code>#CBADD6</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>cyanotype.alternate.rg.dark</code> <code>color-destructive</code>: <code>#FF9C59</code> → <code>#FFA161</code>, with <code>color-error</code>, <code>border-color-destructive</code>, <code>border-color-error</code>.</li>
+<li><code>cyanotype.alternate.rg.dark-more</code> <code>color-visited</code>: <code>#CFB2D8</code> → <code>#D6BEDE</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>encyclopedia.light-more</code> <code>color-visited</code>: <code>#574D9C</code> → <code>#544A97</code>.</li>
+<li><code>parchment.alternate.by.dark-more</code> <code>color-visited</code>: <code>#DB8EC4</code> → <code>#DD95C8</code>, with <code>color-visited--hover</code>.</li>
+<li><code>parchment.alternate.by.dark-more</code> <code>color-destructive</code>: <code>#E78C9C</code> → <code>#E994A3</code>, with <code>color-error</code>, <code>border-color-error</code>, <code>border-color-destructive</code>.</li>
+<li><code>parchment.alternate.rg.dark-more</code> <code>color-visited</code>: <code>#BF99CC</code> → <code>#C39FCF</code>, with <code>color-visited--hover</code>.</li>
+<li><code>parchment.alternate.rg.dark-more</code> <code>color-destructive</code>: <code>#FF8B3E</code> → <code>#FF8E43</code>, with <code>color-error</code>, <code>border-color-error</code>, <code>border-color-destructive</code>.</li>
+<li><code>gruvbox.light-more</code> <code>color-visited</code>: <code>#7E3764</code> → <code>#73325C</code>.</li>
+<li><code>gruvbox.dark-more</code> <code>color-visited</code>: <code>#D998A9</code> → <code>#DEA5B4</code>.</li>
+<li><code>gruvbox.alternate.by.dark</code> <code>color-visited</code>: <code>#D06CB2</code> → <code>#D47AB9</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>gruvbox.alternate.by.light-more</code> <code>color-visited</code>: <code>#882C6D</code> → <code>#7C2864</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>gruvbox.alternate.by.dark-more</code> <code>color-visited</code>: <code>#DC93C6</code> → <code>#E0A0CD</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>gruvbox.alternate.rg.dark</code> <code>color-visited</code>: <code>#AD7DBE</code> → <code>#B489C4</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>gruvbox.alternate.rg.light-more</code> <code>color-visited</code>: <code>#6A3D7A</code> → <code>#633972</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>gruvbox.alternate.rg.dark-more</code> <code>color-visited</code>: <code>#C29DCE</code> → <code>#C9A9D4</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>nord.light</code> <code>color-visited</code>: <code>#8C5D84</code> → <code>#86597F</code>.</li>
+<li><code>nord.dark</code> <code>color-visited</code>: <code>#B691AF</code> → <code>#BD9BB6</code>.</li>
+<li><code>nord.light-more</code> <code>color-visited</code>: <code>#674461</code> → <code>#63415D</code>.</li>
+<li><code>nord.dark-more</code> <code>color-visited</code>: <code>#C8ACC2</code> → <code>#D3BCCE</code>.</li>
+<li><code>nord.alternate.by.dark</code> <code>color-visited</code>: <code>#D67FBC</code> → <code>#DA8DC3</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>nord.alternate.by.light-more</code> <code>color-visited</code>: <code>#872B6C</code> → <code>#802966</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>nord.alternate.by.dark-more</code> <code>color-visited</code>: <code>#E1A0CD</code> → <code>#E7B4D8</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>nord.alternate.rg.dark</code> <code>color-visited</code>: <code>#B78DC6</code> → <code>#BE98CB</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>nord.alternate.rg.light-more</code> <code>color-visited</code>: <code>#6A3D7A</code> → <code>#653A75</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><code>nord.alternate.rg.dark-more</code> <code>color-visited</code>: <code>#C9A9D4</code> → <code>#D4BADC</code>, with <code>color-visited--active</code>, <code>color-visited--hover</code>.</li>
+<li><strong>Links in content are underlined.</strong> A link inside rendered wikitext or Markdown (<code>.mw-parser-output</code>, <code>.ts-markdown</code>) is underlined as well as coloured, since a link's colour is not 3:1 against the text around it in every palette (WCAG 1.4.1), as report rows already were; links in the frame, menus and lists of the site's own pages are not. A red link takes <code>color-link-red</code>.</li>
+</ul>
+<h3 id="a13-the-opendyslexic-type-set-serves-opendyslexic-mono">A13. The OpenDyslexic type set serves OpenDyslexic Mono<a class="headerlink" href="#a13-the-opendyslexic-type-set-serves-opendyslexic-mono" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-12-03</li>
+<li><strong>Source:</strong> Direct: James, design discussion of 2026-12-03 (SCA-396)</li>
+<li><strong>Change:</strong> extends §3</li>
+<li><strong>Summary:</strong> The shipped <code>opendyslexic</code> type set serves OpenDyslexic Mono for code, as it serves OpenDyslexic for text. A9 recorded that the set's <code>font-family-monospace</code> names OpenDyslexic Mono first while no such typeface is served, so code fell through to IBM Plex Mono; of serving the typeface or dropping its name, James chose serving it, since a reader who picks the set wants it in code too. Not built at this entry: the font file and its entry in <code>themes.toml</code> come with the build. Chapter text: 19 §5.9.</li>
+</ul>
+<p>Replaced text: none; 19 §5.9 gains the sentence.</p>
+<h3 id="a14-the-opendyslexic-type-set-names-no-opendyslexic-mono">A14. The OpenDyslexic type set names no OpenDyslexic Mono<a class="headerlink" href="#a14-the-opendyslexic-type-set-names-no-opendyslexic-mono" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-12-04</li>
+<li><strong>Source:</strong> Direct: James, 2026-12-04, when the build of A13 found no file to serve</li>
+<li><strong>Change:</strong> amends §3</li>
+<li><strong>Summary:</strong> This reverses A13, which chose to serve OpenDyslexic Mono. Building it found nothing to serve under the type set's licence: no package carries the face; the project's release (v0.91.12) holds the four text styles and no Mono; its repository has Mono as a Glyphs source alone at every tag, and a file compiled here from that source would be a Modified Version under the OFL, which may not carry the reserved name OpenDyslexic; and the compiled Mono of the project's older repository (version 1.001, 2012) is under CC BY 3.0, an earlier design. The project's own site could not be reached from the build to see whether it offers another download. Of supplying a file, building from source, serving the 2012 file and dropping the name, James chose dropping the name: the shipped <code>opendyslexic</code> type set's <code>font-family-monospace</code> begins with IBM Plex Mono, which it lists and serves, as <code>hyperlegible</code> does, and its entry for OpenDyslexic Mono is removed. What a reader sees does not change, since code fell through to IBM Plex Mono already. Chapter text: 19 §5.9; <code>themes.toml</code>.</li>
+</ul>
+<p>Replaced text: none in the chapter, which never gained A13's sentence; 19 §5.9 gains what the set serves for code.</p>
+<h3 id="a15-control-boundaries-and-the-focus-outline-on-the-pages-canvas">A15. Control boundaries and the focus outline on the page's canvas<a class="headerlink" href="#a15-control-boundaries-and-the-focus-outline-on-the-pages-canvas" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-12-05</li>
+<li><strong>Source:</strong> Direct: Claude, while checking Codex's components on the page's canvas under every palette, 2026-12-05; unconfirmed</li>
+<li><strong>Change:</strong> extends §2</li>
+<li><strong>Summary:</strong> The risk left open after A12 was that a Codex component, drawn in Codex's own values or in a palette's, sits on the page's canvas (<code>background-color-neutral-subtle</code>, the body's colour) and reads badly there, since every pair but the links of A12 was checked on the base alone. Each of the 72 served sets (six palettes, their red–green and blue–yellow alternates, four variants each) was measured, as served, for what a component puts on the canvas. What follows is what was found.</li>
+<li><strong>Nothing to fix.</strong> Text passes its floor on the canvas in every set: <code>color-neutral</code>, <code>color-emphasized</code>, <code>color-error</code>, <code>color-success</code>, and the hover and active colours of progressive and visited links. So does <code>color-base</code> on every fill Codex gives a component that a palette leaves alone or sets: <code>background-color-interactive-subtle</code> and its hover, <code>background-color-interactive</code>, <code>background-color-neutral</code>, and the notice, warning, error, success, progressive and destructive subtle backgrounds. The fills of primary buttons (<code>background-color-progressive</code>, <code>background-color-destructive</code>) do not reach 3:1 against the canvas in many dark variants, the lowest 1.29:1; a button is told by its label, which is checked on its fill, so this is no failure of WCAG 1.4.11. <code>color-placeholder</code> falls below its floor on the canvas in Encyclopedia's dark variants, and is only ever shown inside an input, on the base.</li>
+<li><strong>Fixed: boundaries and focus.</strong> The boundaries of controls (<code>border-color-base</code>, <code>border-color-interactive</code>) and the focus outline (<code>outline-color-progressive--focus</code>) were held to 3:1, and 4.5:1 in the high-contrast variants, on the base alone, and a control sits on the canvas as often. The check now holds the three on the canvas too. 30 values of five palettes failed, the lowest at 2.72:1 against 3 and 3.87:1 against 4.5; parchment passed unchanged. Each was nudged as A12's were: its hue and saturation kept, its lightness moved away from the canvas until it meets its floor plus 0.05, in the table that sets it or in the failing variant's own where it was inherited; where a table set the progressive border and focus colours to the outline's value, they moved with it. The alternates inherit all of these and pass with them. The changes:</li>
+<li><code>catppuccin.light</code> <code>border-color-base</code>: <code>#868A9E</code> → <code>#7F8399</code>.</li>
+<li><code>catppuccin.light</code> <code>border-color-interactive</code>: <code>#868A9D</code> → <code>#7F8398</code>.</li>
+<li><code>catppuccin.light</code> <code>outline-color-progressive--focus</code>: <code>#6A80FD</code> → <code>#6178FD</code>, with <code>border-color-progressive</code>, <code>border-color-progressive--focus</code>, <code>box-shadow-color-progressive--focus</code>.</li>
+<li><code>catppuccin.light-more</code> <code>border-color-base</code>: <code>#686D83</code> → <code>#63677C</code>.</li>
+<li><code>catppuccin.light-more</code> <code>border-color-interactive</code>: <code>#696D81</code> → <code>#64677A</code>.</li>
+<li><code>catppuccin.light-more</code> <code>outline-color-progressive--focus</code>: <code>#3E5BFC</code> → <code>#3553FC</code>, with <code>border-color-progressive</code>, <code>border-color-progressive--focus</code>, <code>box-shadow-color-progressive--focus</code>.</li>
+<li><code>catppuccin.dark-more</code> <code>border-color-base</code>: <code>#777C92</code> → <code>#7D8197</code>.</li>
+<li><code>cyanotype.light</code> <code>border-color-base</code>: <code>#7D8FB0</code> → <code>#7689AC</code>.</li>
+<li><code>cyanotype.light-more</code> <code>border-color-base</code>: <code>#61769F</code> → <code>#5B6E95</code>.</li>
+<li><code>cyanotype.light-more</code> <code>border-color-interactive</code>: the inherited <code>#5F7399</code> → <code>#5B6E93</code>.</li>
+<li><code>cyanotype.dark-more</code> <code>border-color-base</code>: the inherited <code>#7FA0CC</code> → <code>#81A2CD</code>.</li>
+<li><code>encyclopedia.light</code> <code>border-color-base</code>: <code>#8C959F</code> → <code>#87909B</code>.</li>
+<li><code>encyclopedia.light-more</code> <code>border-color-base</code>: <code>#6E7783</code> → <code>#6A737F</code>.</li>
+<li><code>encyclopedia.dark-more</code> <code>border-color-base</code>: <code>#80868C</code> → <code>#83898E</code>.</li>
+<li><code>encyclopedia.dark-more</code> <code>border-color-interactive</code>: <code>#80868C</code> → <code>#83898E</code>.</li>
+<li><code>greenbar.light</code> <code>border-color-base</code>: <code>#7F8F82</code> → <code>#7B8B7E</code>.</li>
+<li><code>greenbar.light-more</code> <code>border-color-base</code>: <code>#6B7A6E</code> → <code>#637166</code>.</li>
+<li><code>greenbar.light-more</code> <code>border-color-interactive</code>: the inherited <code>#66766A</code> → <code>#627166</code>.</li>
+<li><code>greenbar.dark-more</code> <code>border-color-base</code>: <code>#4F8059</code> → <code>#53875E</code>.</li>
+<li><code>gruvbox.light</code> <code>border-color-base</code>: <code>#928374</code> → <code>#8F7F70</code>.</li>
+<li><code>gruvbox.light-more</code> <code>border-color-base</code>: <code>#796B5E</code> → <code>#716458</code>.</li>
+<li><code>gruvbox.light-more</code> <code>border-color-interactive</code>: <code>#786B61</code> → <code>#70645B</code>.</li>
+<li><code>gruvbox.dark-more</code> <code>border-color-base</code>: <code>#938475</code> → <code>#9B8D7F</code>.</li>
+<li><code>nord.light</code> <code>border-color-base</code>: <code>#7B88A1</code> → <code>#77859E</code>.</li>
+<li><code>nord.dark</code> <code>border-color-base</code>: <code>#727D96</code> → <code>#7B869D</code>.</li>
+<li><code>nord.light-more</code> <code>border-color-base</code>: <code>#606D86</code> → <code>#5C6880</code>.</li>
+<li><code>nord.light-more</code> <code>border-color-interactive</code>: <code>#606D86</code> → <code>#5C6880</code>.</li>
+<li><code>nord.light-more</code> <code>outline-color-progressive--focus</code>: <code>#4E6E97</code> → <code>#4B6A92</code>, with <code>border-color-progressive</code>, <code>border-color-progressive--focus</code>, <code>box-shadow-color-progressive--focus</code>.</li>
+<li><code>nord.dark-more</code> <code>border-color-base</code>: <code>#8590A4</code> → <code>#939DAE</code>.</li>
+<li><code>nord.dark-more</code> <code>border-color-interactive</code>: <code>#8390A7</code> → <code>#919DB1</code>.</li>
+<li><strong>Left open (Q9).</strong> A palette names at most some fifty-five of Codex's 152 colour tokens, and the rest keep Codex's values. Where Codex gives one of those a colour of its own rather than a reference to a token the palette set, a component shows Codex's colour beside the palette's: a checked checkbox or radio button and the native <code>accent-color</code> are Codex's blue (<code>background-color-input-binary--checked</code>, <code>accent-color-base</code>, <code>#36c</code>; 1.70:1 against Cyanotype's dark canvas, though the white mark on it is clear), a neutral button's fill is Codex's grey (<code>background-color-interactive-subtle</code> and its hover and active), as are disabled fills, the notice message and the icon colours, and a red link's hover is Codex's red (<code>color-destructive--hover</code>, which falls to 5.55:1 against 7 in 27 high-contrast variants; no hover or active text colour is among the checked pairs). <code>border-color-error</code> in the light high-contrast variants of Parchment and Encyclopedia is 3.30:1 to 3.59:1 against 4.5, and <code>color-warning</code> in Encyclopedia's blue–yellow <code>dark-more</code> is 6.90:1 against 7 on the canvas. None of these is a failure of the floors §2 states; whether the palettes should follow, and by what rule, is a design choice.</li>
+</ul>
+<p>Replaced text: none; 19 §5.9 gains the canvas pairs.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../0085-settings-and-preferences/" class="md-footer__link md-footer__link--prev" aria-label="Previous: 0085. Settings and preferences: registries, resolution and pages">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                0085. Settings and preferences: registries, resolution and pages
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../0087-account-registration-and-challenges/" class="md-footer__link md-footer__link--next" aria-label="Next: 0087. Account registration and challenges">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                0087. Account registration and challenges
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      The documentation is CC0-1.0; the samples keep their own licences.
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.indexes", "navigation.top", "navigation.footer", "search.highlight", "search.suggest", "content.action.edit", "content.code.copy", "toc.follow"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

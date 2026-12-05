@@ -55,6 +55,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0013 A109](0013-postgres-storage.md#a109-the-page-id-lookup-opens-only-the-tenants-record-tables) | 2026-11-23 | The page ID lookup opens only the tenant's record tables |
 | [0013 A111](0013-postgres-storage.md#a111-viewentity-is-indexed-by-cluster) | 2026-12-03 | `view.entity` is indexed by cluster |
 | [0016 A49](0016-permissions-and-access-control.md#a49-autoblocks) | 2026-12-05 | Autoblocks |
+| [0016 A50](0016-permissions-and-access-control.md#a50-blocks-on-addresses-as-built) | 2026-12-05 | Blocks on addresses, as built |
 | [0018 A33](0018-tenants.md#a33-multi-tenant-round-1-the-assumptions-the-implementation-made) | 2026-10-30 | Multi-tenant round 1: the assumptions the implementation made |
 | [0018 A36](0018-tenants.md#a36-instances-and-tenants-created-by-question-and-answer) | 2026-11-12 | Instances and tenants created by question and answer |
 | [0018 A41](0018-tenants.md#a41-viewpartition-joins-the-registry-to-the-view-tables) | 2026-12-05 | `view.partition` joins the registry to the `view` tables |

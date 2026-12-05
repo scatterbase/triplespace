@@ -47,6 +47,7 @@ pub const PRIVATE_TABLES: &[(&str, Portability)] = &[
     ("challenge_spent", Portability::NeverLeaves),
     ("rate_event", Portability::NeverLeaves),
     ("autoblock", Portability::NeverLeaves),
+    ("ip_block", Portability::NeverLeaves),
     ("account_request", Portability::NeverLeaves),
     ("oauth_client", Portability::NeverLeaves),
     ("oauth_flow", Portability::NeverLeaves),

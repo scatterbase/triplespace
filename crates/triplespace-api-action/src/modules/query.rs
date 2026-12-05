@@ -335,6 +335,28 @@ fn scoped_rights(e: &scatter_actors::Effective) -> Option<Value> {
     (!scoped.is_empty()).then_some(Value::Object(scoped))
 }
 
+/// A block on the request's address (09 §3.5), in MediaWiki's fields. An
+/// account's own block is not reported here yet.
+fn blockinfo(ctx: &Ctx, u: &mut Map<String, Value>) {
+    let Some(b) = &ctx.caller.address_block else {
+        return;
+    };
+    u.insert("blockid".into(), json!(b.id));
+    u.insert(
+        "blockexpiry".into(),
+        match b.expires {
+            Some(t) => json!(crate::entity_json::iso8601(t)),
+            None => json!("infinite"),
+        },
+    );
+    if b.automatic {
+        u.insert("blockautomatic".into(), json!(true));
+    } else {
+        u.insert("blockreason".into(), json!(b.reason));
+        u.insert("blockanononly".into(), json!(true));
+    }
+}
+
 async fn userinfo(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiError> {
     let id = &ctx.caller.identity;
     let mut u = Map::new();
@@ -388,16 +410,7 @@ async fn userinfo(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiEr
         );
     }
     if want("blockinfo") {
-        // An autoblock on the request's address (09 §3.5), in MediaWiki's fields. An
-        // account's own block is not reported here yet.
-        if let Some(b) = &ctx.caller.autoblocked {
-            u.insert("blockid".into(), json!(b.id));
-            u.insert(
-                "blockexpiry".into(),
-                json!(crate::entity_json::iso8601(b.expires)),
-            );
-            u.insert("blockautomatic".into(), json!(true));
-        }
+        blockinfo(ctx, &mut u);
     }
     if want("ratelimits") {
         u.insert("ratelimits".into(), json!({}));

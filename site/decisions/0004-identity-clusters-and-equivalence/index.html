@@ -1,0 +1,7789 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Wikibase reimagined as an append-only log, in Rust">
+      
+      
+      
+        <link rel="canonical" href="https://triplespace.readthedocs.io/decisions/0004-identity-clusters-and-equivalence/">
+      
+      
+        <link rel="prev" href="../0003-statement-ui/">
+      
+      
+        <link rel="next" href="../0005-crate-organization/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>0004. Identity clusters and equivalence - Triplespace</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#0004-identity-clusters-and-equivalence" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Triplespace" class="md-header__button md-logo" aria-label="Triplespace" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Triplespace
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              0004. Identity clusters and equivalence
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/scatterbase/triplespace" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    scatterbase/triplespace
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Triplespace" class="md-nav__button md-logo" aria-label="Triplespace" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Triplespace
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/scatterbase/triplespace" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    scatterbase/triplespace
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../guides/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/hosting-several-wikis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Hosting several wikis on one instance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/moving-an-instance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Moving an instance to another installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../architecture/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/00-overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    00. Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/01-log-and-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    01. Log and records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/02-graphs-rdf-and-query/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    02. Graphs, RDF and the query service
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/03-storage-caches-and-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    03. Storage, caches and search
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/04-entities-and-identifiers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    04. Entities and identifiers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/05-providers-and-ingest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    05. Providers and ingest
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/06-statements-and-properties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    06. Statements and properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/07-actors-and-accounts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    07. Actors and accounts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/08-tenants-and-instances/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    08. Tenants and instances
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/09-security-and-moderation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    09. Security and moderation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/10-pages-and-content-models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. Pages and content models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/11-rendering-templates-and-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Rendering, templates and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/12-files-and-media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Files and media
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/13-mirrored-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Mirrored pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/14-discussions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Discussions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/15-structured-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Structured pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/16-logs-feeds-and-notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    16. Logs, feeds and notifications
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/17-federation-and-publication/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    17. Federation and publication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/18-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    18. API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/19-site-ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    19. Site UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/20-web-tier/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    20. Web tier
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/21-special-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    21. Special pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/22-crates-and-stack/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    22. Crates and stack
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/23-configuration-and-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    23. Configuration and registry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/24-documentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    24. Documentation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../built/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    As built
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    As built
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/00-overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    00. Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/01-log-and-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    01. Log and records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/02-graphs-rdf-and-query/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    02. Graphs, RDF and the query service
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/03-storage-caches-and-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    03. Storage, caches and search
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/04-entities-and-identifiers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    04. Entities and identifiers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/05-providers-and-ingest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    05. Providers and ingest
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/06-statements-and-properties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    06. Statements and properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/07-actors-and-accounts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    07. Actors and accounts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/08-tenants-and-instances/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    08. Tenants and instances
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/09-security-and-moderation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    09. Security and moderation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/10-pages-and-content-models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. Pages and content models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/11-rendering-templates-and-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Rendering, templates and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/12-files-and-media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Files and media
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/13-mirrored-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Mirrored pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/14-discussions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Discussions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/15-structured-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Structured pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/16-logs-feeds-and-notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    16. Logs, feeds and notifications
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/17-federation-and-publication/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    17. Federation and publication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/18-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    18. API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/19-site-ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    19. Site UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/20-web-tier/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    20. Web tier
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/21-special-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    21. Special pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/22-crates-and-stack/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    22. Crates and stack
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/23-configuration-and-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    23. Configuration and registry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/24-documentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    24. Documentation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Decisions
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../INDEX/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../OPEN/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Open
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0000-init/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0000. Triplespace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0001-revision-metadata-rdf/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0001. Revision metadata in RDF
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0002-source-graphs-and-mass-ingest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0002. Source graphs and mass ingest
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0003-statement-ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0003. Statement UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0004. Identity clusters and equivalence
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0004. Identity clusters and equivalence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#context" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Context
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#decision" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decision
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Decision">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1-identity-clusters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Identity clusters
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-clusters-are-strictly-one-to-one" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Clusters are strictly one-to-one
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-where-links-come-from" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Where links come from
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#4-the-canonical-id" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. The canonical ID
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#5-conversion-joins-a-cluster-amends-0002-6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Conversion joins a cluster (amends 0002 §6)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#6-properties" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Properties
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#7-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Values
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#8-fusing-equivalent-statements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Fusing equivalent statements
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#9-operations-amends-0002-82" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Operations (amends 0002 §8.2)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#10-conflicts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. Conflicts
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#consequences" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Consequences
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#open-questions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Open questions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#amendment-log" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment log
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Amendment log">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a1-keyed-types-rank-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A1. Keyed types rank first
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a2-keywords-never-cluster" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A2. Keywords never cluster
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a3-tenants-links-and-overlays" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A3. Tenants: links and overlays
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a4-decisions-in-review" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A4. Decisions in review
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a5-deleted-members-leave-the-cluster" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A5. Deleted members leave the cluster
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a6-the-url-normalizer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A6. The url normalizer
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a7-openstreetmap-tags-are-not-concepts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A7. OpenStreetMap tags are not concepts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a8-conflict-and-linking-forms" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A8. Conflict and linking forms
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a9-notations-never-cluster" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A9. Notations never cluster
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a10-converted-to-the-0050-format" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A10. Converted to the 0050 format
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a11-lexeme-parts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A11. Lexeme parts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a12-one-member-per-namespace-the-tenant-reads-provider-number-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A12. One member per namespace the tenant reads; provider-number order
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a13-reconcile-is-tenant-configuration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A13. reconcile is tenant configuration
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a14-inference-properties-are-instance-configuration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A14. Inference properties are instance configuration
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a15-current-text-relocated-to-the-architecture-chapters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A15. Current text relocated to the architecture chapters
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a16-source-form-rewriting-in-responses-and-the-instance-policy-record" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A16. Source form, rewriting in responses and the instance policy record
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a17-composition-is-a-pure-function-run-after-commit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A17. Composition is a pure function run after commit
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a18-wbmergeitems-between-a-local-and-a-mirrored-item-is-a-same-as" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A18. wbmergeitems between a local and a mirrored item is a same-as
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a19-adapters-never-map-onto-a-tenants-properties" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A19. Adapters never map onto a tenant's properties
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a20-unit-globe-and-calendarmodel-are-prefixed-entity-ids" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A20. unit, globe and calendarmodel are prefixed entity IDs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a21-a-normalizer-change-is-a-rebuild-not-a-rewrite" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A21. A normalizer change is a rebuild, not a rewrite
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a22-linking-properties-needs-ts-linkproperty" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A22. Linking properties needs ts-linkproperty
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a23-how-value-iris-are-stored-served-and-hashed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A23. How value IRIs are stored, served and hashed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a24-tier-1-clusters-and-which-links-a-conflict-holds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A24. Tier-1 clusters, and which links a conflict holds
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a25-a-clusters-members-read-as-its-fused-body" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A25. A cluster's members read as its fused body
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a26-the-first-rewriting-of-responses" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A26. The first rewriting of responses
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a27-clusters-in-search-on-the-site-across-properties-and-through-deletion" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A27. Clusters in search, on the site, across properties, and through deletion
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a28-mirror-derived-links-and-the-shared-clusters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A28. Mirror-derived links and the shared clusters
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a29-inferred-links-the-two-records-retired-ids-and-what-is-left-of-the-rewrite" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A29. Inferred links, the two records, retired IDs and what is left of the rewrite
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0005-crate-organization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0005. Crate organization for reuse by Scatterbase
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0006-log-integrity-and-erasure/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0006. Log integrity and erasure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0007-actor-identity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0007. Actor identity
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0008-namespaces-and-document-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0008. Namespaces and document pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0009-keyed-entity-types-and-domain/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0009. Keyed entity types and Domain
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0010-site-ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0010. Site UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0011-logs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0011. Upstream and local logs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0012-api-requirements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0012. API requirements for the site UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0013-postgres-storage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0013. Postgres as the log store and serving model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0014-caches-and-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0014. Cache layers and search
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0015-record-format-and-partition-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0015. Record format and partition registry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0016-permissions-and-access-control/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0016. Permissions and access control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0017-entity-id-grammar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0017. Entity ID grammar
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0018-tenants/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0018. Tenants
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0019-discussions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0019. Discussions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0020-change-feeds/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0020. Change feeds: recent changes, related changes and watchlists
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0021-notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0021. Notifications
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0022-federation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0022. Federation: verified data sync and ActivityPub
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0023-moderation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0023. Protection, deletion, hiding and patrolling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0024-subsidiary-accounts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0024. Subsidiary accounts, API keys and rate limits
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0025-oauth-server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0025. The instance as an OAuth server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0026-sitelinks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0026. Sitelinks are URLs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0027-preferences-and-portability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0027. Preferences, private state and portability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0028-tenancy-policy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0028. Tenancy policy: what crosses a tenant boundary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0029-resolver-namespaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0029. Resolver namespaces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0030-edit-filters/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0030. Edit filters
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0031-property-constraints/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0031. Property constraints
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0032-sparql-update-stream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0032. The SPARQL Update stream
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0033-backend-stack/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0033. Backend technology stack
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0034-frontend-stack/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0034. Frontend technology stack
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0035-adopting-a-wikibase/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0035. Adopting an existing Wikibase as a tenant
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0036-openstreetmap-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0036. OpenStreetMap: map data, the wiki vocabulary and the osm notation scheme
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0037-gdelt-provider/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0037. GDELT as a provider
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0038-page-metadata-and-categories/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0038. Page metadata, legacy categories and articles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0039-files-and-media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0039. Files, blob storage and foreign file repositories
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0040-instance-prerogatives/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0040. Instance prerogatives
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0041-content-models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0041. Content models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0042-template-expansion-and-parsoid/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0042. Template expansion and the Parsoid renderer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0043-lua-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0043. Lua modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0044-tenant-relative-ids/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0044. Tenant-relative IDs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0045-table-content-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0045. Tables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0046-primary-tenant/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0046. The primary tenant
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0047-special-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0047. Special pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0048-notation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0048. Notation: one keyed type for strings from outside vocabularies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0049-boards/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0049. Boards; threads on several pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0050-adr-format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0050. ADR format
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0051-page-redirects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0051. Page redirects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0052-page-repositories-and-title-inheritance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0052. Page repositories and title inheritance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0053-mirrored-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0053. Mirrored pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0054-forking-a-mirrored-page/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0054. Forking a mirrored page
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0055-templatestyles-templatedata-and-page-properties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0055. TemplateStyles, TemplateData and page properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0056-security-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0056. The security model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0057-web-tier/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0057. The web tier
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0058-packed-record-storage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0058. Packed record storage: fragments and dictionaries
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0059-query-service/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0059. The query service
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0060-scopes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0060. Scopes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0061-sprints-and-tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0061. Sprints and tasks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0062-workspaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0062. Workspaces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0063-query-namespace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0063. The Query namespace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0064-entityschema-and-validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0064. EntitySchema and validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0065-mediainfo-captions-and-commons/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0065. MediaInfo: captions, and Commons as a source
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0066-lexemes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0066. Lexemes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0067-proposals/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0067. Proposals: offering local changes to the wiki they came from
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0068-merging-with-upstream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0068. Merging a fork with upstream, in both directions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0069-synchronized-talk-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0069. Synchronized talk pages; pinned threads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0070-shallow-entity-mirroring/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0070. Shallow entity mirroring
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0071-derived-statements-from-mirrored-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0071. Derived statements from mirrored pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0072-template-mappings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0072. Template mappings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0073-lines-links-and-url-patterns/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0073. Lines, links and URL patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0074-publishing-a-scope-to-an-external-wiki/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0074. Publishing a scope to an external wiki
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0075-mcp-server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0075. MCP server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0076-dataset-publication/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0076. Dataset publication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0077-special-version/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0077. Special:Version
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0078-entity-sources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0078. Entity sources: foreign graphs a tenant declares
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0079-derived-issuer-codes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0079. Issuer codes derived from the founding record
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0080-tenants-as-entity-sources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0080. Provider tenants are entity sources
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0081-recovery-keys-and-continuations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0081. Recovery keys, continuations and witnessed key chains
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0082-source-form-and-the-shared-view/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0082. Source form, identifier normalization and the shared view
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0083-write-path-in-three-tiers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0083. The write path in three tiers: recording, composition, consumers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0084-wikibase-writes-against-the-resolved-view/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0084. Wikibase writes against the resolved view
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0085-settings-and-preferences/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0085. Settings and preferences: registries, resolution and pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0086-theming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0086. Theming: palettes, type sets and modes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0087-account-registration-and-challenges/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0087. Account registration and challenges
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0088-external-identity-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0088. External identity providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0089-the-auth-host-and-instance-logins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0089. The auth host and instance logins
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0090-converting-talk-pages-comment-by-comment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0090. Converting talk pages comment by comment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0091-one-wikibase-adapter/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0091. One Wikibase adapter; key maps are configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0092-following-recent-changes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0092. Following a wiki by its recent changes; loading a source
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0093-fallback-typefaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0093. Fallback typefaces for every script
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0094-accessibility-alternates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0094. Accessibility alternates of palettes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0095-the-interface-namespace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0095. The Interface namespace: messages and names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0096-adopting-any-mediawiki/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0096. Adopting any MediaWiki, and converting Semantic MediaWiki and Cargo data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0097-versioning-and-skins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0097. Versioning, and skins apart from the binary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0098-pointers-from-birth/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0098. Pointers from birth
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0099-status-from-the-code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0099. Status from the code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0100-email-addresses-and-verification-codes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0100. Email addresses and verification codes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0101-requiring-an-external-sign-in-method/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0101. Requiring an external sign-in method
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0102-strict-names-from-the-provider/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0102. Strict names: the provider's username is the account's name
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0103-export-transfer-and-backup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0103. Export, transfer and backup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0104-batches-and-the-job-runner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0104. Batches and the job runner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0105-catalogues-checked-against-the-running-code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0105. Catalogues checked against the running code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0106-create-entities-grid-and-drafts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0106. Special:CreateEntities: a grid over the table, and drafts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0107-settings-and-log-events-checked-against-the-running-code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0107. Settings and log events checked against the running code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0108-routes-modules-and-tenancy-switches-checked-against-the-running-code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0108. Routes, modules and tenancy switches checked against the running code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0109-the-documentation-site/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0109. The documentation site
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0110-remote-pages-and-revisions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0110. Remote: a keyed type for pages and revisions on multi-site hosts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0111-creating-a-tenant-by-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0111. Creating a tenant by request
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0112-triplespace-links-revisionchests-library-crates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0112. Triplespace links RevisionChest's library crates
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0113-the-sites-rendering-in-six-crates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0113. The site's rendering in six crates
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0114-badges/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0114. Badges
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0115-publishing-the-shared-crates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0115. Publishing the shared crates
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0116-inverse-properties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0116. Inverse properties, subproperties and transitive properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0117-rollback/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0117. Rollback
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/mediawiki-compat/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MediaWiki + Wikibase API compatibility contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/payloads-actors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Actor-side payloads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/payloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Record and payload shapes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/wikibase-compat/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wikibase data model and ontology compatibility contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/rest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    REST reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../registry/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Registry
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Registry
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Testing
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../testing/demofarm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Demofarm: one instance, four tenants, two real Wikibases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../testing/gotchas/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Gotchas: the sandbox, the test environment and the checkout
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../testing/performance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write-path performance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../testing/real-dumps/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing against real dumps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    More
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    More
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../clients/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wikibase client libraries against Triplespace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#context" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Context
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#decision" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decision
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Decision">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1-identity-clusters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Identity clusters
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-clusters-are-strictly-one-to-one" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Clusters are strictly one-to-one
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-where-links-come-from" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Where links come from
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#4-the-canonical-id" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. The canonical ID
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#5-conversion-joins-a-cluster-amends-0002-6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Conversion joins a cluster (amends 0002 §6)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#6-properties" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Properties
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#7-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Values
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#8-fusing-equivalent-statements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Fusing equivalent statements
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#9-operations-amends-0002-82" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Operations (amends 0002 §8.2)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#10-conflicts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. Conflicts
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#consequences" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Consequences
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#open-questions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Open questions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#amendment-log" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment log
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Amendment log">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a1-keyed-types-rank-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A1. Keyed types rank first
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a2-keywords-never-cluster" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A2. Keywords never cluster
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a3-tenants-links-and-overlays" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A3. Tenants: links and overlays
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a4-decisions-in-review" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A4. Decisions in review
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a5-deleted-members-leave-the-cluster" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A5. Deleted members leave the cluster
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a6-the-url-normalizer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A6. The url normalizer
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a7-openstreetmap-tags-are-not-concepts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A7. OpenStreetMap tags are not concepts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a8-conflict-and-linking-forms" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A8. Conflict and linking forms
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a9-notations-never-cluster" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A9. Notations never cluster
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a10-converted-to-the-0050-format" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A10. Converted to the 0050 format
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a11-lexeme-parts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A11. Lexeme parts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a12-one-member-per-namespace-the-tenant-reads-provider-number-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A12. One member per namespace the tenant reads; provider-number order
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a13-reconcile-is-tenant-configuration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A13. reconcile is tenant configuration
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a14-inference-properties-are-instance-configuration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A14. Inference properties are instance configuration
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a15-current-text-relocated-to-the-architecture-chapters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A15. Current text relocated to the architecture chapters
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a16-source-form-rewriting-in-responses-and-the-instance-policy-record" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A16. Source form, rewriting in responses and the instance policy record
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a17-composition-is-a-pure-function-run-after-commit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A17. Composition is a pure function run after commit
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a18-wbmergeitems-between-a-local-and-a-mirrored-item-is-a-same-as" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A18. wbmergeitems between a local and a mirrored item is a same-as
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a19-adapters-never-map-onto-a-tenants-properties" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A19. Adapters never map onto a tenant's properties
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a20-unit-globe-and-calendarmodel-are-prefixed-entity-ids" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A20. unit, globe and calendarmodel are prefixed entity IDs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a21-a-normalizer-change-is-a-rebuild-not-a-rewrite" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A21. A normalizer change is a rebuild, not a rewrite
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a22-linking-properties-needs-ts-linkproperty" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A22. Linking properties needs ts-linkproperty
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a23-how-value-iris-are-stored-served-and-hashed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A23. How value IRIs are stored, served and hashed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a24-tier-1-clusters-and-which-links-a-conflict-holds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A24. Tier-1 clusters, and which links a conflict holds
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a25-a-clusters-members-read-as-its-fused-body" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A25. A cluster's members read as its fused body
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a26-the-first-rewriting-of-responses" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A26. The first rewriting of responses
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a27-clusters-in-search-on-the-site-across-properties-and-through-deletion" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A27. Clusters in search, on the site, across properties, and through deletion
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a28-mirror-derived-links-and-the-shared-clusters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A28. Mirror-derived links and the shared clusters
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a29-inferred-links-the-two-records-retired-ids-and-what-is-left-of-the-rewrite" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A29. Inferred links, the two records, retired IDs and what is left of the rewrite
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/scatterbase/triplespace/edit/main/docs/decisions/0004-identity-clusters-and-equivalence.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="0004-identity-clusters-and-equivalence">0004. Identity clusters and equivalence<a class="headerlink" href="#0004-identity-clusters-and-equivalence" title="Permanent link">&para;</a></h1>
+<ul>
+<li><strong>Status:</strong> Proposed</li>
+<li><strong>Date:</strong> 2026-09-25</li>
+<li><strong>Updated:</strong> 2026-11-23 (A29)</li>
+<li><strong>Author:</strong> James Hare / Claude Opus</li>
+<li><strong>Uses:</strong> <a href="../0000-init/">0000</a>, <a href="../../api/wikibase-compat/">Wikibase data model and ontology contract</a></li>
+</ul>
+<h2 id="context">Context<a class="headerlink" href="#context" title="Permanent link">&para;</a></h2>
+<p>The same thing often exists in several sources. A journal article can have a Wikidata item, an OpenAlex work and a local entity at once. <a href="../0002-source-graphs-and-mass-ingest/">0002</a> lets entities from different sources sit side by side, but it does not say how they come to be known as one thing. Two of its open questions depend on this:</p>
+<ul>
+<li>how to reconcile two mirror graphs whose entities are linked by same-as;</li>
+<li>what happens when a local alias conflicts with an upstream redirect.</li>
+</ul>
+<p>There are three needs:</p>
+<ol>
+<li><strong>A canonical identifier</strong> for a thing that has several.</li>
+<li><strong>Equivalent properties</strong> across sources.</li>
+<li><strong>Equivalent values</strong> for a property across sources.</li>
+</ol>
+<h2 id="decision">Decision<a class="headerlink" href="#decision" title="Permanent link">&para;</a></h2>
+<h3 id="1-identity-clusters">1. Identity clusters<a class="headerlink" href="#1-identity-clusters" title="Permanent link">&para;</a></h3>
+<p><em>Current text: <a href="../../architecture/04-entities-and-identifiers/">04</a> §4.1.</em></p>
+<h3 id="2-clusters-are-strictly-one-to-one">2. Clusters are strictly one-to-one<a class="headerlink" href="#2-clusters-are-strictly-one-to-one" title="Permanent link">&para;</a></h3>
+<p><em>Current text: <a href="../../architecture/04-entities-and-identifiers/">04</a> §4.2.</em></p>
+<h3 id="3-where-links-come-from">3. Where links come from<a class="headerlink" href="#3-where-links-come-from" title="Permanent link">&para;</a></h3>
+<p><em>Current text: <a href="../../architecture/04-entities-and-identifiers/">04</a> §4.3.</em></p>
+<h3 id="4-the-canonical-id">4. The canonical ID<a class="headerlink" href="#4-the-canonical-id" title="Permanent link">&para;</a></h3>
+<p><em>Current text: <a href="../../architecture/04-entities-and-identifiers/">04</a> §4.4, §4.12.</em></p>
+<h3 id="5-conversion-joins-a-cluster-amends-0002-6">5. Conversion joins a cluster (amends 0002 §6)<a class="headerlink" href="#5-conversion-joins-a-cluster-amends-0002-6" title="Permanent link">&para;</a></h3>
+<p><em>Current text: <a href="../../architecture/04-entities-and-identifiers/">04</a> §4.5.</em></p>
+<h3 id="6-properties">6. Properties<a class="headerlink" href="#6-properties" title="Permanent link">&para;</a></h3>
+<p><em>Current text: <a href="../../architecture/04-entities-and-identifiers/">04</a> §4.6.</em></p>
+<h3 id="7-values">7. Values<a class="headerlink" href="#7-values" title="Permanent link">&para;</a></h3>
+<p><em>Current text: <a href="../../architecture/04-entities-and-identifiers/">04</a> §4.7.</em></p>
+<h3 id="8-fusing-equivalent-statements">8. Fusing equivalent statements<a class="headerlink" href="#8-fusing-equivalent-statements" title="Permanent link">&para;</a></h3>
+<p><em>Current text: <a href="../../architecture/04-entities-and-identifiers/">04</a> §4.8.</em></p>
+<h3 id="9-operations-amends-0002-82">9. Operations (amends 0002 §8.2)<a class="headerlink" href="#9-operations-amends-0002-82" title="Permanent link">&para;</a></h3>
+<p><em>Current text: <a href="../../architecture/04-entities-and-identifiers/">04</a> §4.10.</em></p>
+<h3 id="10-conflicts">10. Conflicts<a class="headerlink" href="#10-conflicts" title="Permanent link">&para;</a></h3>
+<p><em>Current text: <a href="../../architecture/04-entities-and-identifiers/">04</a> §4.11.</em></p>
+<h2 id="consequences">Consequences<a class="headerlink" href="#consequences" title="Permanent link">&para;</a></h2>
+<ul>
+<li>~~<strong>Canonical IRIs in the resolved view can change.</strong> External consumers must follow <code>owl:sameAs</code>. Any change in membership re-resolves every entity that refers to any member. This needs a reverse index from each member to the statements that refer to it. Linking a heavily cited author can fan out to many works.~~ <em>The stored graph is in source form and the fused body is emitted under every member, so a cluster change recomposes the cluster's members and no referrer; <code>entity_ref</code> serves "Links here", not correctness (A16).</em></li>
+<li><strong>Clusters are cheap to maintain.</strong> Their size is bounded by the number of namespaces, so a cluster is recomputed from its links whenever one changes. Retracting a link does not require an incremental union-find that supports deletion.</li>
+<li><strong>Conflicts are handled conservatively, and that can take data away.</strong> A held conflict can detach statements an entity used to have. An example is the upstream-merge case in §5. The conflict is visible, but the entity's resolved view has lost those statements until it is resolved.</li>
+<li>~~<strong>An OpenAlex mirror depends on Wikidata properties.</strong> An instance that mirrors OpenAlex must import at least the mapped <code>WDP</code> properties, for example as a terms-only subset (<a href="../0002-source-graphs-and-mass-ingest/">0002</a> §8.4). It must also bind the adapter's local roles.~~ <em>The import of the mapped <code>WDP</code> properties still holds; the roles an adapter reads are the instance-scope <code>role</code> record's, bound to registry-provider properties or to the provider's own property type, never a tenant's local ones (A19).</em></li>
+<li><strong>Link coverage depends on upstream.</strong> An OpenAlex work that no Wikidata item links to, and that no local assertion links, stays canonical under its <code>OAW</code> ID.</li>
+<li><strong>The two property forms in <a href="../0003-statement-ui/">0003</a> §7 can be linked.</strong> 0003 lets one role name both a local and a mirrored property. If the two are linked by <code>equivalent-property</code>, a role map can name either one.</li>
+<li><strong>Resolution costs more.</strong> Every statement key requires normalizing values and looking up clusters, and this adds to the reconciliation cost noted in 0002.</li>
+</ul>
+<h2 id="open-questions">Open questions<a class="headerlink" href="#open-questions" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Q1. Provider order per entity type.</strong> <em>Settled by A4: yes. The <code>reconcile</code> record (<a href="../0015-record-format-and-partition-registry/">0015</a> §3) gains an optional <code>order_by_type</code> map (<code>work: [openalex, wikidata]</code>) that overrides the default order for clusters whose members are of that type; a cluster's members share a type by construction, so the order is well defined. Keyed members still rank first (<a href="../0009-keyed-entity-types-and-domain/">0009</a> §8) and local members next.</em> <em>Extended by A16.</em></li>
+<li><strong>Q2. Inferred links.</strong> <em>Settled by A4.</em> <em>Changed by A14.</em></li>
+<li><strong>Q3. Time precision.</strong> <em>Settled by A4.</em></li>
+<li><strong>Q4. Retiring a local property.</strong> <em>Settled by A4: for properties only, a local <code>redirect</code> may cross namespaces: <code>redirect P12 → WDP585</code> retires <code>P12</code>, makes <code>WDP585</code> the canonical predicate, rewrites the resolved view as §6 rewrites a linked pair, and emits <code>owl:equivalentProperty</code> for each predicate family with the redirect-form <code>owl:sameAs</code>; existing local statements keep <code>P12</code> in the log and read as <code>WDP585</code>. It needs <code>property-create</code> (<a href="../0016-permissions-and-access-control/">0016</a> §2) and a matching data type. Items keep §2's rule: no redirect across namespaces, and a local item stays canonical.</em> <em>Extended by A16.</em></li>
+<li><strong>Q5. Sub-properties.</strong> Whether <code>rdfs:subPropertyOf</code> should be recorded, and whether it should affect resolution.</li>
+<li><strong>Q6. Permissions.</strong> <em>Settled by <a href="../0016-permissions-and-access-control/">0016</a> §5.</em></li>
+<li><strong>Q7. A stable external IRI.</strong> <em>Settled by A4: the recommended stable handle is the <strong>document node</strong> of any member, <code>{base}/wiki/Special:EntityData/{id}</code> (<a href="../0015-record-format-and-partition-registry/">0015</a> §6), which exists for every member whatever minted its ID and never moves. The resolved view already carries <code>schema:about</code> from each document node to the current canonical concept IRI (<a href="../../api/wikibase-compat/">wikibase-compat.md</a> §5.2), so a consumer that cites the document node reaches the concept through one triple that the update stream (<a href="../0032-sparql-update-stream/">0032</a>) keeps current; concept IRIs stay canonical-and-changing as §4 says, and no new IRI kind enters the main graph. The dump and stream documentation says so; <a href="../0029-resolver-namespaces/">0029</a> §4's <code>DOI:{key}</code> is the same recommendation for a thing known by an identifier.</em> <em>Extended by A16.</em></li>
+<li><strong>Q8. Statement IDs after conversion.</strong> <em>Settled by <a href="../0018-tenants/">0018</a> §7.</em> <em>Extended by A16.</em></li>
+</ul>
+<h2 id="amendment-log">Amendment log<a class="headerlink" href="#amendment-log" title="Permanent link">&para;</a></h2>
+<h3 id="a1-keyed-types-rank-first">A1. Keyed types rank first<a class="headerlink" href="#a1-keyed-types-rank-first" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-09-26</li>
+<li><strong>Source:</strong> 0009 §8</li>
+<li><strong>Change:</strong> extends §1; amends §4</li>
+<li><strong>Summary:</strong> A keyed type is a namespace of its own. Keyed members rank first in a cluster, ahead of local members.</li>
+</ul>
+<p>Replaced text: §4 of this ADR.</p>
+<h3 id="a2-keywords-never-cluster">A2. Keywords never cluster<a class="headerlink" href="#a2-keywords-never-cluster" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-09-27</li>
+<li><strong>Source:</strong> 0017 §5</li>
+<li><strong>Change:</strong> extends §1</li>
+<li><strong>Summary:</strong> <code>same-as</code> with a keyword on either side is rejected at write time, and no tier-2 or tier-3 link may produce one. A keyword may carry an ordinary statement pointing at the concept it usually denotes.</li>
+</ul>
+<h3 id="a3-tenants-links-and-overlays">A3. Tenants: links and overlays<a class="headerlink" href="#a3-tenants-links-and-overlays" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-09-27</li>
+<li><strong>Source:</strong> 0018 §5–6</li>
+<li><strong>Change:</strong> extends §3</li>
+<li><strong>Summary:</strong> Tier-2 and tier-3 links come from shared graphs and are instance-wide; tier-1 links and <code>different-from</code> blocks are each tenant's own. A tenant's clusters are the shared clusters with its overlay applied. A provider tenant's <code>same-as</code> and <code>convert</code> records are tier-1 links for it and tier-2 links for everyone else. 0018 §7 also settled Q8.</li>
+</ul>
+<h3 id="a4-decisions-in-review">A4. Decisions in review<a class="headerlink" href="#a4-decisions-in-review" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-09-27</li>
+<li><strong>Source:</strong> Direct: James, review of 2026-09-27</li>
+<li><strong>Change:</strong> extends §3, §4, §7; amends §9</li>
+<li><strong>Summary:</strong> For <strong>properties only</strong>, a local <code>redirect</code> may cross namespaces (<code>{"op":"redirect","from":"P12","to":"WDP585"}</code>), retiring the local property in favour of the mirrored one; see the open-questions note on retiring a local property. The <code>reconcile</code> record may carry <code>order_by_type</code> to rank providers differently per entity type. The same review settled Q1–Q4 and Q7: providers may be ordered per entity type; inferred links apply at once for the properties the <code>reconcile</code> record names; a coarser time does not fuse with a finer one; properties, not items, may redirect across namespaces; and the stable external handle is a member's document node.</li>
+</ul>
+<p>Replaced text: §9 of this ADR.</p>
+<h3 id="a5-deleted-members-leave-the-cluster">A5. Deleted members leave the cluster<a class="headerlink" href="#a5-deleted-members-leave-the-cluster" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-09-27</li>
+<li><strong>Source:</strong> 0023 §4</li>
+<li><strong>Change:</strong> extends §4</li>
+<li><strong>Summary:</strong> A deleted local entity leaves its identity cluster, as a member tombstoned under <code>orphan</code> does; the next member becomes canonical. Its <code>same-as</code> and <code>different-from</code> records are kept but not applied, and apply again on undelete.</li>
+</ul>
+<h3 id="a6-the-url-normalizer">A6. The url normalizer<a class="headerlink" href="#a6-the-url-normalizer" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-09-27</li>
+<li><strong>Source:</strong> 0026 §1</li>
+<li><strong>Change:</strong> extends §7</li>
+<li><strong>Summary:</strong> The sitelink URL normalizer is the <code>url</code> data type's normalized key.</li>
+</ul>
+<h3 id="a7-openstreetmap-tags-are-not-concepts">A7. OpenStreetMap tags are not concepts<a class="headerlink" href="#a7-openstreetmap-tags-are-not-concepts" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-09-28</li>
+<li><strong>Source:</strong> 0036 §6</li>
+<li><strong>Change:</strong> extends §1</li>
+<li><strong>Summary:</strong> <code>osm-tag</code> entities never join an identity cluster. 0048 later moved the rule to notations of every scheme (A9).</li>
+</ul>
+<h3 id="a8-conflict-and-linking-forms">A8. Conflict and linking forms<a class="headerlink" href="#a8-conflict-and-linking-forms" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-09-30</li>
+<li><strong>Source:</strong> 0047 §5–6</li>
+<li><strong>Change:</strong> extends §10</li>
+<li><strong>Summary:</strong> The review list is <code>Special:IdentityConflicts</code>, with these resolutions as row actions. <code>Special:LinkEntities</code> is the form for <code>same-as</code>, <code>different-from</code> and <code>equivalent-property</code>; <code>Special:MergeItems</code> writes a merging <code>redirect</code> within one namespace and refuses a merge across namespaces.</li>
+</ul>
+<h3 id="a9-notations-never-cluster">A9. Notations never cluster<a class="headerlink" href="#a9-notations-never-cluster" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-01</li>
+<li><strong>Source:</strong> 0048 §3</li>
+<li><strong>Change:</strong> extends §1</li>
+<li><strong>Summary:</strong> No notation of any scheme joins an identity cluster, as A7 decided for OpenStreetMap tags and A2 for keywords.</li>
+</ul>
+<h3 id="a10-converted-to-the-0050-format">A10. Converted to the 0050 format<a class="headerlink" href="#a10-converted-to-the-0050-format" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-01</li>
+<li><strong>Source:</strong> 0050 §13</li>
+<li><strong>Change:</strong> consolidates §1–10</li>
+<li><strong>Summary:</strong> A1–A9 were folded into the Decision and the open questions were numbered; the review decisions that settled Q1–Q4 and Q7 are A4. No decision changed. Before this, A4's §9 part and A8 were blockquotes, and the other entries were recorded only in this ADR's header, its open questions or other ADRs. The file before conversion is commit <code>0b26a3a</code>.</li>
+</ul>
+<h3 id="a11-lexeme-parts">A11. Lexeme parts<a class="headerlink" href="#a11-lexeme-parts" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-05</li>
+<li><strong>Source:</strong> 0066 §4</li>
+<li><strong>Change:</strong> extends §1</li>
+<li><strong>Summary:</strong> Clusters hold lexemes; forms and senses never join one and keep their IDs across a cluster.</li>
+</ul>
+<h3 id="a12-one-member-per-namespace-the-tenant-reads-provider-number-order">A12. One member per namespace the tenant reads; provider-number order<a class="headerlink" href="#a12-one-member-per-namespace-the-tenant-reads-provider-number-order" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-08</li>
+<li><strong>Source:</strong> Direct: James, design discussion of 2026-10-08</li>
+<li><strong>Change:</strong> amends §1, §2, §4</li>
+<li><strong>Summary:</strong> A cluster has at most one member per namespace the tenant reads: the registry's providers, the keyed types and the entity sources, not "the local instance, Wikidata or OpenAlex" and not "three today". The default provider order, after keyed and local members, is provider-number order in <code>providers.toml</code>, overridable by <code>reconcile</code>; "Wikidata, then OpenAlex" is no longer stated as the default. (PENDING A16)</li>
+</ul>
+<p>Replaced text: §1 of this ADR; §2 of this ADR; §4 of this ADR.</p>
+<h3 id="a13-reconcile-is-tenant-configuration">A13. <code>reconcile</code> is tenant configuration<a class="headerlink" href="#a13-reconcile-is-tenant-configuration" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-08</li>
+<li><strong>Source:</strong> Direct: James, design discussion of 2026-10-08</li>
+<li><strong>Change:</strong> corrects §4, §9</li>
+<li><strong>Summary:</strong> The <code>reconcile</code> record is tenant configuration (0018 §3), not "an instance's configuration": the provider order, link properties and normalizer overrides of §9 are set per tenant. The inference properties are the exception, which A14 states. The §4 sentence this corrects is the one A12 also replaced ("Each instance sets the order of the providers after them."); it is quoted under A12. (PENDING A17)</li>
+</ul>
+<p>Replaced text: §9 of this ADR.</p>
+<h3 id="a14-inference-properties-are-instance-configuration">A14. Inference properties are instance configuration<a class="headerlink" href="#a14-inference-properties-are-instance-configuration" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-08</li>
+<li><strong>Source:</strong> Direct: James, design discussion of 2026-10-08</li>
+<li><strong>Change:</strong> amends §3</li>
+<li><strong>Summary:</strong> The identifier properties that drive tier-3 inference are <strong>instance</strong> configuration, named in the instance <code>reconcile</code> record, so tier-3 links stay instance-wide (§3's farm rule). A tenant's <code>reconcile</code> may switch inference off for itself and set its provider order and link properties, but may not add inference properties. 0015 §3 (<code>reconcile</code>) and 0018 §3 are amended the same way. Q2's settlement is extended accordingly. (PENDING B6)</li>
+</ul>
+<p>Replaced text: §3 of this ADR.</p>
+<h3 id="a15-current-text-relocated-to-the-architecture-chapters">A15. Current text relocated to the architecture chapters<a class="headerlink" href="#a15-current-text-relocated-to-the-architecture-chapters" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-09</li>
+<li><strong>Source:</strong> 0050 §14</li>
+<li><strong>Change:</strong> relocates §1–§10</li>
+</ul>
+<h3 id="a16-source-form-rewriting-in-responses-and-the-instance-policy-record">A16. Source form, rewriting in responses and the instance policy record<a class="headerlink" href="#a16-source-form-rewriting-in-responses-and-the-instance-policy-record" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-09</li>
+<li><strong>Source:</strong> 0082 §1, §3, §4, §5, §5.1</li>
+<li><strong>Change:</strong> amends §3, §4, §5, §6, §9</li>
+<li><strong>Summary:</strong> The internal graph is in source form: the canonical ID is an attribute of the cluster, named by <code>view.cluster</code>, and never applied to data; statement subjects, entity values, <code>entity_ref</code>, <code>identifier</code>, the search documents, the dump and the stream keep the IDs their sources wrote, and nothing rewrites an ID in storage because a cluster formed, changed or dissolved. The form a consumer sees is a property of the response: a layer on the way out rewrites entity IDs, the entity part of statement GUIDs and <code>unit</code>, <code>globe</code> and <code>calendarmodel</code> to the consumer's preferred namespace order (<code>prefer</code>, defaulting to the form of the request; local for the site UI), using exact matches only (tier 1, tier 2 and <code>equivalent-property</code>, never tier-3 inference or anything a <code>different-from</code> split), after the cache, never inside literals; <code>wbgetentities</code> answers under the requested ID with a <code>canonical</code> field, and the Wikibase redirect shape is reserved for true redirects. So a converted <code>WDQ123</code> no longer "resolves to" <code>Q456</code> (§5); the two are one cluster, and a property <code>redirect</code> across namespaces makes the old ID an alias served under the new one (§9). The fused body treats an <code>equivalent-property</code> pair as one property, with stored predicates keeping their IDs (§6). 0082's table listed §3, §4 and §9; the chapter also folds §5 (04 §4.5) and §6 (04 §4.6), and the table was extended. Chapter text: 04 §4.3, §4.4, §4.5, §4.6, §4.10. (REVIEW G1, G2, G3, G5, G6)</li>
+</ul>
+<p>Replaced text: 04 §4.3, §4.4.</p>
+<p>Replaced text: 04 §4.5, §4.6, §4.10.</p>
+<h3 id="a17-composition-is-a-pure-function-run-after-commit">A17. Composition is a pure function run after commit<a class="headerlink" href="#a17-composition-is-a-pure-function-run-after-commit" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-09</li>
+<li><strong>Source:</strong> 0083 §2</li>
+<li><strong>Change:</strong> extends §4</li>
+<li><strong>Summary:</strong> The fused body of a cluster is composed by the resolver as a deterministic function of the contributing graphs' states, the policy record's offset and the cluster map version, recorded on the composed row as <code>composed_from</code>; it runs after the write that changed one of them, never inside its transaction: inline for the written entity, in the composition worker for the other members of a changed cluster and the overlays of tenants that hold one, on miss on the read path, and set-based in bootstrap and bulk modes. 0083's table said <code>amends</code>; the chapter text under §4 (04 §4.4) said nothing about when or where composition ran, so nothing is contradicted and this entry extends. (REVIEW G9)</li>
+</ul>
+<h3 id="a18-wbmergeitems-between-a-local-and-a-mirrored-item-is-a-same-as">A18. <code>wbmergeitems</code> between a local and a mirrored item is a <code>same-as</code><a class="headerlink" href="#a18-wbmergeitems-between-a-local-and-a-mirrored-item-is-a-same-as" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-09</li>
+<li><strong>Source:</strong> 0084 §2</li>
+<li><strong>Change:</strong> extends §9</li>
+<li><strong>Summary:</strong> A Wikibase write is reduced to the local-graph operations by ownership of what it touches, and <code>wbmergeitems</code> between a local and a mirrored item is a <code>same-as</code>, never a copy; between two foreign entities it is a <code>redirect</code>. The chapter carries the module table at 18 §3. (REVIEW G16)</li>
+</ul>
+<h3 id="a19-adapters-never-map-onto-a-tenants-properties">A19. Adapters never map onto a tenant's properties<a class="headerlink" href="#a19-adapters-never-map-onto-a-tenants-properties" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-09</li>
+<li><strong>Source:</strong> Direct: James, design review of 2026-10-09</li>
+<li><strong>Change:</strong> amends §6</li>
+<li><strong>Summary:</strong> A mirror partition is an instance partition read by every tenant, a local <code>P12</code> means a different entity on each tenant, and an instance job cannot mint from a tenant's sequence; so no adapter writes a local property or item ID into a mirror graph, and none creates a local entity on import. A provider that needs vocabulary of its own has a provider <strong>property type</strong> in the registry, a <code>[[provider.type]]</code> row with <code>entity_type = "property"</code> under its code, its letter allocated when the adapter is built (OpenAlex already uses <code>P</code> for publishers; OpenStreetMap and GDELT likewise), with its properties minted by the adapter under deterministic IDs and the mapping versioned with the adapter. Enumerated values map onto Wikidata items where one fits, else onto a provider type of the provider's own. Where an adapter names a property by role, the binding it reads is the instance-scope <code>role</code> record's, never a tenant's (0003 A14). "Otherwise onto a local property", "the adapter can create them on first import" and "local properties that an adapter maps onto are protected from deletion" are struck. (REVIEW G26)</li>
+</ul>
+<p>Replaced text: 04 §4.6.</p>
+<h3 id="a20-unit-globe-and-calendarmodel-are-prefixed-entity-ids">A20. <code>unit</code>, <code>globe</code> and <code>calendarmodel</code> are prefixed entity IDs<a class="headerlink" href="#a20-unit-globe-and-calendarmodel-are-prefixed-entity-ids" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-09</li>
+<li><strong>Source:</strong> Direct: James, design review of 2026-10-09</li>
+<li><strong>Change:</strong> extends §7</li>
+<li><strong>Summary:</strong> The <code>unit</code> of a quantity, the <code>globe</code> of a coordinate and the <code>calendarmodel</code> of a time are stored as prefixed entity IDs (<code>"unit": "WDQ11573"</code>, <code>"unit": "Q7"</code>, <code>"unit": "1"</code> unchanged for a dimensionless quantity), never as a concept IRI under some base; they are expanded through the current IRI template on output, the adapter rewrites them on ingest as it rewrites every other ID, the content hash is over the stored form, and they participate in <code>entity_ref</code> and in the response rewrite as entity values do. <code>wikibase-compat.md</code> §4 describes the serialization. The ledger also named 0003 §7, which holds none of this text; the fold is at 04 §4.7, and the ledger row was corrected. (REVIEW G21)</li>
+</ul>
+<h3 id="a21-a-normalizer-change-is-a-rebuild-not-a-rewrite">A21. A normalizer change is a rebuild, not a rewrite<a class="headerlink" href="#a21-a-normalizer-change-is-a-rebuild-not-a-rewrite" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-09</li>
+<li><strong>Source:</strong> Direct: James, design review of 2026-10-09</li>
+<li><strong>Change:</strong> extends §7</li>
+<li><strong>Summary:</strong> The normalized keys are stored beside the values in <code>view.value_key</code>, and each row carries the version of the normalizer that produced it. Changing a normalizer, whether a data type's, a property's override or a resolver's, enqueues a per-property rebuild job that recomputes the keys of every value of the affected properties and bumps the rendering version of the update stream, since the normalized (<code>wdtn:</code>) triples change lexical form; until the job completes, rows of the old version are compared by the old key. The sitelink half of the ledger row is under 0026 §5. (REVIEW G33)</li>
+</ul>
+<h3 id="a22-linking-properties-needs-ts-linkproperty">A22. Linking properties needs <code>ts-linkproperty</code><a class="headerlink" href="#a22-linking-properties-needs-ts-linkproperty" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-10-09</li>
+<li><strong>Source:</strong> 0016 A32</li>
+<li><strong>Change:</strong> amends §9</li>
+<li><strong>Summary:</strong> A local property's <code>redirect</code> across namespaces (A4) needs <code>ts-linkproperty</code>, not <code>property-create</code>, which every registered account now holds by default; <code>equivalent-property</code> needs it too (09 §2.4). Both change predicates for every consumer, so the right stays with <code>propertycreator</code> and <code>sysop</code>.</li>
+</ul>
+<p>Replaced text: 04 §4.10.</p>
+<h3 id="a23-how-value-iris-are-stored-served-and-hashed">A23. How value IRIs are stored, served and hashed<a class="headerlink" href="#a23-how-value-iris-are-stored-served-and-hashed" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-11-21</li>
+<li><strong>Source:</strong> Direct: Claude, while building A20 for SCA-282 on James's go-ahead (2026-11-21, "You may proceed to the next thing"); confirmed by James, 2026-11-21</li>
+<li><strong>Change:</strong> extends §7</li>
+<li><strong>Summary:</strong> A20 stores a value's <code>unit</code>, <code>globe</code> and <code>calendarmodel</code> as the entity ID it names and expands it on output, but does not say how an IRI is read, what happens to one no template matches, or which hashes see the expanded form. The calls made: (1) The map is the provider registry's concept IRI templates, a type's <code>{iri before {upstream_id}}{upstream prefix}</code> read as <code>{code}{type letter}</code> (a source's as <code>{name}:{upstream prefix}</code>), with the upstream ID's digits after either, and the tenant's <code>{base}/entity/</code> for its own IDs, checked first: a tenant whose base is a registered provider's template is that provider's own wiki, and its IRIs are its local IDs. Key-mapped types are not mapped. (2) An IRI no template matches is kept as written and served as it is, and so is a value stored before A20 was built; existing records are not converted, and a mirror written before is loaded again, as 0015 A64 has it. (3) The adapter stores them on ingest, and in adoption mode the source's own IRIs become local IDs. A local edit through the Action API stores them before it is compared with the stored entity, since the client writes IRIs; the bulk batch job of 0002 §8.5, which no surface runs yet, must do the same when one does. (4) Wherever a hash reaches a client or is matched against one a client sends, it is taken over the expanded form, as Wikibase takes it: the served JSON, the RDF value nodes, the hashes a claim or reference edit names, and the ingest guard against upstream's hashes. Hashes no client sees (a deterministic statement ID, the fusing of statements, a diff) are taken over the stored form. (5) A value's unit, globe or calendar model names its entity for the <code>fetch_queue</code> projection as an entity value does (0070 A10), so a linked unit is mirrored and labelled. Chapter text: 04 §4.7.</li>
+</ul>
+<p>Replaced text: none; 04 §4.7 gains a paragraph.</p>
+<h3 id="a24-tier-1-clusters-and-which-links-a-conflict-holds">A24. Tier-1 clusters, and which links a conflict holds<a class="headerlink" href="#a24-tier-1-clusters-and-which-links-a-conflict-holds" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-11-23</li>
+<li><strong>Source:</strong> Direct: James, 2026-11-23, asking for SCA-244 to be built after SCA-460. How it is built, Claude, while building SCA-244's first part, 2026-11-23; call (1) confirmed by James, 2026-11-23, the rest unconfirmed</li>
+<li><strong>Change:</strong> extends §2, §3, §10</li>
+<li><strong>Summary:</strong> The first clusters are a tenant's own: tier-1 links (<code>same-as</code>, and <code>convert</code> as the link it makes) and <code>different-from</code> from its graphs that are not mirrors, projected into <code>view.link</code>, <code>view.different_from</code>, <code>view.cluster</code> and <code>view.cluster_member</code> by the pure crate <code>scatter-identity</code>. The calls made: (1) <strong>Which links a conflict holds.</strong> The links of one tier are grouped by the would-be cluster they join, on top of what the higher tiers formed; a group that would hold two members of one namespace, or two IDs a <code>different-from</code> keeps apart, is held whole, every link of the group, not only those on the path between the two members. So <code>Q6 = WDQ1</code>, <code>WDQ1 = OAW1</code> and <code>OAW1 = WDQ2</code> are all held, and <code>Q6</code> and <code>WDQ1</code> stay apart until the conflict is resolved. This is the widest reading of "the links involved" (§2); it keeps the result independent of the order links arrive in, and never applies a link the conflict might be about. (2) A cluster's <code>cluster_id</code> is a stable 63-bit hash of its canonical ID, and a conflict's of the smallest ID its links name, so that a rebuild gives the same numbers. (3) <code>view.link</code> and <code>view.different_from</code> carry the <code>partition</code> and <code>offset</code> of the record that wrote a local link, so that a reset or an erasure removes it and the clusters around it are recomputed. (4) The interim <code>view.same_as</code> of 0078 A10 is dropped; the resolution of an entity source's ID finds the local item minted for it as a member of its cluster. Not built yet: tiers 2 and 3 and the shared rows, <code>equivalent-property</code>, aliases, members that are deleted or tombstoned leaving a cluster, <code>view.entity</code>'s <code>cluster_id</code> and <code>canonical_id</code>, and the fused body and rewriting in responses (§4, §8). Chapter text: 04 §4.2; 03 §4.4; 05 §6.5.</li>
+</ul>
+<p>Replaced text: in 04 §4.2, "The links involved are held, not applied."; in 03 §4.4, the paragraph and DDL of <code>view.same_as</code>; in 05 §6.5, "Until clusters are projected, a local item the tenant's own <code>same-as</code> links to <code>mhc:Q1</code> is found through <code>view.same_as</code> instead (03 §4.4; 0078 A10)."</p>
+<h3 id="a25-a-clusters-members-read-as-its-fused-body">A25. A cluster's members read as its fused body<a class="headerlink" href="#a25-a-clusters-members-read-as-its-fused-body" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-11-23</li>
+<li><strong>Source:</strong> Direct: James, 2026-11-23, asking for SCA-244's next part on the same branch. How it is built, Claude, while building it, 2026-11-23; unconfirmed</li>
+<li><strong>Change:</strong> extends §4, §8</li>
+<li><strong>Summary:</strong> A member of a tenant's cluster is resolved from every member's graphs, and so is read through the API and the site as the cluster's fused body. The calls made: (1) <strong>Every member's row holds the fused body</strong>, under the member's own ID, with the cluster's <code>cluster_id</code> and <code>canonical_id</code>; it is composed once for each member rather than once for the cluster, since each member's row keeps its own page ID, revision and local offset. A foreign member gets a tenant row of its own, as an entity the tenant asserts something about does. (2) <strong>Graph order across members:</strong> the local graphs first, the canonical member's before the others', then the mirrors and entity sources in provider order, members of equal rank in member order. Every member's local corrections apply. (3) A member's page ID, <code>lastrevid</code> and base revision stay its own, and a member no graph holds reads as nothing; its own local state is what a write takes as local. (4) Resolving one member resolves the others on the tenant, and a link, or its removal, resolves every entity it reaches; nothing else is fanned out. (5) Statement GUIDs stay in source form (<code>XDQ10$…</code> under <code>Q6</code>) until responses are rewritten (§4.9, §4.12); terms and identifiers are written for each member, so a resolver finds the canonical member, and search may list several members until it collapses clusters. Not built yet: rewriting in responses and the <code>canonical</code> field, RDF's <code>owl:sameAs</code>, search's collapsing, and resolving again what an erased link reached. Chapter text: 04 §4.4.</li>
+</ul>
+<p>Replaced text: none; 04 §4.4 gains a paragraph.</p>
+<h3 id="a26-the-first-rewriting-of-responses">A26. The first rewriting of responses<a class="headerlink" href="#a26-the-first-rewriting-of-responses" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-11-23</li>
+<li><strong>Source:</strong> Direct: James, 2026-11-23 ("Commit, push, move on to the next part"), for SCA-244. How it is built, Claude, while building it, 2026-11-23; unconfirmed</li>
+<li><strong>Change:</strong> extends §4</li>
+<li><strong>Summary:</strong> A member of a cluster is served as §4.9 and §4.12 say, in part. The calls made: (1) <strong>Statement GUIDs.</strong> A fused statement whose GUID's subject is another member of the cluster is served under the member asked for, its UUID kept; any other GUID is served as stored. The provenance keeps the GUIDs as stored, and RDF names a mirrored statement after the member that holds it, as its upstream does. (2) <strong><code>canonical</code></strong> is written beside the entity's JSON wherever an entity is served as Wikibase JSON (<code>wbgetentities</code>, <code>Special:EntityData</code>'s JSON) for a member that is not its cluster's canonical member. (3) <strong><code>prefer</code></strong> is read by those two, a list of namespace names (<code>local</code>, a provider code, a keyed type's or an entity source's name) compared without case; without it, the namespace of the ID asked for. It rewrites entity values in main snaks, qualifiers and references; a rewritten value's snak hash is recomputed over the value served, since upstream's was of the stored value. Not built yet: <code>unit</code>, <code>globe</code> and <code>calendarmodel</code>, property IDs (which wait for <code>equivalent-property</code>), the REST routes, the site's page bundle, search and SPARQL bindings, and a write that names another member's statement by the GUID it was served under. Chapter text: 04 §4.12.</li>
+</ul>
+<p>Replaced text: none; 04 §4.12 gains a paragraph.</p>
+<h3 id="a27-clusters-in-search-on-the-site-across-properties-and-through-deletion">A27. Clusters in search, on the site, across properties, and through deletion<a class="headerlink" href="#a27-clusters-in-search-on-the-site-across-properties-and-through-deletion" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-11-23</li>
+<li><strong>Source:</strong> Direct: James, 2026-11-23 ("You may work on the remaining tasks for SCA 244"). How it is built, Claude, while building it, 2026-11-23; unconfirmed</li>
+<li><strong>Change:</strong> extends §4, §6, §7, §8</li>
+<li><strong>Summary:</strong> The calls made: (1) <strong>A member is indexed by its own graphs.</strong> Its terms, identifiers and references are written from what its own graphs say, not from the fused body, so a search finds either member by its own label, and a reference is counted once, by the member that makes it; this replaces A25 (5)'s writing of the fused body's. (2) <strong>Search</strong> reads a shared row of <code>view.entity</code> only where the tenant has no row of its own, as the resolver lookup does, so that a cluster collapses to one hit, its canonical member. (3) <strong>The page bundle</strong> takes <code>prefer</code> as <code>wbgetentities</code> does, <code>|</code> or <code>,</code> between names, and the site asks for <code>local</code>. A response is tagged with the entities its values and properties name, at most 200, so that a cluster formed or dissolved around one purges it. (4) <strong>Property IDs</strong> are rewritten with values: a statement, qualifier or reference snak whose property is rewritten moves to that property's group. In the fused body itself a statement stays grouped under the property it was stored with. (5) <strong>Resolution compares by cluster:</strong> a property or entity value that is a non-canonical member of one of the tenant's clusters is compared as its canonical member, so statements that say the same thing through two members fuse (<code>P4 = "x"</code> and <code>XDP4 = "x"</code> once <code>P4</code> and <code>XDP4</code> are equivalent properties). <code>read::current()</code> resolves live, so reads see the clusters as they stand; a stored row of an entity that merely refers to a member is not resolved again when the cluster changes (§4). The bulk path for local-only entities compares by ID alone. (6) <strong><code>equivalent-property</code></strong> is a tier-1 link of the identity projection, as <code>same-as</code> is. (7) <strong>A deleted member leaves its cluster:</strong> the identity projection reads entity ACLs, a link touching a deleted entity is kept with <code>status = 'inactive'</code> and left out of the clusters, and undeleting it applies the link again; the entities the change reaches are resolved again. Not built yet: tiers 2 and 3 and the shared rows, which wait on the <code>reconcile</code> record's form; aliases, since no projection holds an entity redirect's target yet; a tombstoned member leaving its cluster; <code>unit</code>, <code>globe</code> and <code>calendarmodel</code>, search and SPARQL in the rewrite. Chapter text: 04 §4.4, §4.6, §4.7; 03 §4.4; 18 §1.4.</li>
+</ul>
+<p>Replaced text: in 03 §4.4, "status text NOT NULL,                         -- applied | held"; A25 (5), as above.</p>
+<h3 id="a28-mirror-derived-links-and-the-shared-clusters">A28. Mirror-derived links and the shared clusters<a class="headerlink" href="#a28-mirror-derived-links-and-the-shared-clusters" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-11-24</li>
+<li><strong>Source:</strong> Direct: James, 2026-11-24, choosing the form of the link properties: <code>links</code> in the instance <code>reconcile:default</code> record, a map from a provider's code to a list of <code>{property, target}</code>, with no links on by default. How it is built, Claude, while building it, 2026-11-24; unconfirmed</li>
+<li><strong>Change:</strong> extends §3, §9</li>
+<li><strong>Summary:</strong> Tier 2 is built. <strong>The record:</strong> <code>"links": {"WD": [{"property": "P10283", "target": "OA"}]}</code> in <code>reconcile:default</code>; the property is the provider's own ID (or its stored form, <code>WDP10283</code>), and a value of it names the target provider's entity as the target's code followed by the value (<code>W123</code> as <code>OAW123</code>). The registry ships no record, so no links are on. The calls made: (1) A statement of deprecated rank makes no link, and neither does a value that is not an ID of the target provider. (2) <strong>The links are shared rows</strong> of <code>view.link</code>, tier 2, naming the statement in <code>source</code> and its entity in a new <code>subject</code> column; a mirror's new state of an entity replaces the links its statements make, and its tombstone or upstream redirect removes them. (3) <strong>The shared clusters</strong> (<code>tenant = ''</code>) are made of the shared links alone; <strong>a tenant's</strong> of the shared links and its own, so a tenant's <code>same-as</code> builds on a shared cluster in its own view without changing the shared one. A tenant's own cluster rows decide an ID that one of its links, blocks or clusters touches; the shared rows decide the rest. A shared link's status is the shared view's; whether a tenant's view holds it shows only in that tenant's clusters. (4) A change to the shared links recomputes the shared clusters around it and those of every tenant that reaches them, and resolves again every entity it reaches, shared and in each tenant that holds a row of it; the bulk path for a mirror's entities leaves out any entity in a cluster. (5) The record is read once for each block of a mirror's records, and nothing more is read for a provider it names no properties for; a change to the record applies to each entity's next state, or to all at a rebuild. Not built yet: inferred links (tier 3), a tenant's <code>reconcile</code> record (its own sources' link properties, declining inference), and the record's provider order and <code>order_by_type</code>, which still default. Chapter text: 04 §4.3; 23 §2.3; 03 §4.4.</li>
+</ul>
+<p>Replaced text: none; the three sections gain the paragraphs above.</p>
+<h3 id="a29-inferred-links-the-two-records-retired-ids-and-what-is-left-of-the-rewrite">A29. Inferred links, the two records, retired IDs and what is left of the rewrite<a class="headerlink" href="#a29-inferred-links-the-two-records-retired-ids-and-what-is-left-of-the-rewrite" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-11-23</li>
+<li><strong>Source:</strong> Direct: James, 2026-11-23 ("Let's bring SCA-244 to completion"). How it is built, Claude, while building the rest of SCA-244, 2026-11-23; confirmed by James, 2026-11-23: the field names of both records and a link's targets, that tier 3 links only shared mirrors' entities, that a statement GUID is served under the member asked for in a cluster an inferred link joins, and that a change to the instance's record reaches existing rows at their next state or a rebuild; the rest unconfirmed</li>
+<li><strong>Change:</strong> extends §1, §3, §4, §7, §9</li>
+<li><strong>Summary:</strong> Tier 3, the rest of the instance's record, a tenant's record, aliases, upstream deletions and the last parts of the rewrite are built. The calls made: (1) <strong>The instance record's other fields</strong> are <code>order</code> (a list of provider codes, highest first), <code>order_by_type</code> (an entity type's name to such a list) and <code>infer</code> (a list of identifier properties as stored, <code>WDP356</code>); the order decides a cluster's canonical member and the order of an entity's mirror graphs in resolution, and is read when a cluster is recomputed or an entity resolved, so a change to it reaches existing rows as they next change, or all at a rebuild. (2) <strong>A tenant's record</strong> is <code>reconcile:default</code> in its own <code>config</code>: <code>links</code> keyed by the name of one of its entity sources, each entry's <code>property</code> the source's own and its <code>target</code> a provider code, <code>local</code> or another source's name, the links being the tenant's rows of <code>view.link</code>; <code>order</code>, a list of its source names; and <code>infer</code>, which only <code>false</code> changes. Anything else (a provider in <code>order</code> or <code>links</code>, <code>order_by_type</code>, a list in <code>infer</code>) is refused with <code>ts-instance-policy</code> and nothing is written. (3) <strong>The record is written by <code>triplespace-cli reconcile set|unset|show</code></strong>, an instance act needing <code>ts-config</code>, for the instance or with <code>--tenant</code>; no API route writes it yet. (4) <strong>Tier 3</strong> reads the normalized keys of external-id values, as <code>view.identifier</code> holds them for shared rows, for the properties in <code>infer</code>. The holders of a value are grouped by namespace; each namespace with exactly one holder is eligible, and every eligible holder is linked to the least of them, as shared rows of tier 3 whose <code>source</code> is <code>{property}={value key}</code>. It is worked out in the identity step from the record's state, with the block's entities' values kept in memory, since the entity projection writes <code>view.identifier</code> afterwards. Only shared mirrors' entities are linked this way, never a tenant's local ones. (5) <strong>A cluster an inferred link joins is marked <code>inferred</code>.</strong> Its members read as one fused body, and a statement GUID is served under the member asked for as in any cluster, but a value, property or unit is rewritten only to a member the links of tiers 1 and 2 connect it to. (6) <strong>A tenant that declines inferred links</strong> has clusters of its own, without them, for every ID in a shared cluster an inferred link joins, and a row of its own in <code>view.entity</code> for each such member; writing or changing its record recomputes these at once. (7) <strong>Retired IDs</strong> are a new table, <code>view.retired</code>: an ID a redirect retired (upstream's in a mirror, a local <code>redirect</code>, an adopted one) with its target, and an entity upstream tombstoned with none. An alias is resolved to its target, through a chain, when clusters are computed, so a link naming it is a link to the target and the alias is no member; a later state of the ID takes it out of the table. Serving a request for an alias as a redirect is not part of this. (8) <strong>A tombstoned member leaves</strong> as a deleted one does, its links <code>inactive</code>, unless the tenant's local graph sets <code>retain</code> on it or sets nothing and the tenant's <code>retention.default</code> is <code>retain</code>; the shared view keeps none. Applying the retention policy itself (0002 §5) is not built. (9) <strong>A tenant that deprecates or suppresses the mirrored statement a shared tier-2 link comes from</strong> declines that link: a row of its own in <code>view.link</code> with the link's key and <code>status = 'declined'</code>, removed when the correction no longer holds. (10) A link value must be an ID in the target's own grammar. (11) <strong><code>unit</code>, <code>globe</code> and <code>calendarmodel</code></strong> are rewritten with entity values, and <code>wbsearchentities</code> takes <code>prefer</code> and names each hit by the exact match it selects. (12) <strong>A tenant has cluster rows of its own only where something of its own touches a member</strong>: a link or declined link, a block, a retired ID, an entity it retains, or its declining of inferred links. A cluster made of shared links alone is read from the shared rows, so a rebuild writes the rows the records wrote one at a time. Not built: the rewrite of SPARQL result bindings, since no <code>/sparql</code> route is served yet; the REST entity routes other than the page bundle; a write that names another member's statement by the GUID it was served under; <code>owl:sameAs</code> in RDF; an API route for the record. Chapter text: 04 §4.1, §4.3, §4.4, §4.10, §4.12; 03 §4.4; 23 §2.3.</li>
+</ul>
+<p>Replaced text: none; the sections gain the paragraphs above.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../0003-statement-ui/" class="md-footer__link md-footer__link--prev" aria-label="Previous: 0003. Statement UI">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                0003. Statement UI
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../0005-crate-organization/" class="md-footer__link md-footer__link--next" aria-label="Next: 0005. Crate organization for reuse by Scatterbase">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                0005. Crate organization for reuse by Scatterbase
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      The documentation is CC0-1.0; the samples keep their own licences.
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.indexes", "navigation.top", "navigation.footer", "search.highlight", "search.suggest", "content.action.edit", "content.code.copy", "toc.follow"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

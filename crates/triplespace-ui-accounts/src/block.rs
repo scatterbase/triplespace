@@ -84,6 +84,7 @@ fn refusal_text(m: &Messages, code: &str, info: &str) -> String {
         "ipb_expiry_temp" => m.get("ts-block-hide-indefinite"),
         "ts-cantblock-self" => m.get("ts-block-self"),
         "cantunblock" => m.get("ts-block-not-blocked"),
+        "rangeblock-toolarge" => m.get("ts-block-range-too-wide"),
         "nosuchuser" | "nosuchuserid" => m.get("ts-userrights-nosuchuser"),
         "invalidexpiry" => m.get("ts-protect-invalid-expiry"),
         "badtoken" => m.get("ts-login-expired"),
@@ -532,13 +533,22 @@ pub async fn list(
         rows: listed
             .iter()
             .map(|b| BlockRow {
-                user: b.user.as_ref().map(|u| {
+                user: b.user.as_ref().filter(|_| !b.address).map(|u| {
                     link_to(
                         format!("/wiki/Special:Contributions/{}", title_url(u)),
                         u.clone(),
                     )
                 }),
-                hidden: if b.automatic {
+                hidden: if b.address {
+                    // A block on an address: the address for those told it, else its ID.
+                    Some(match &b.user {
+                        Some(address) => m.with("ts-blocklist-address", &[address]),
+                        None => m.with(
+                            "ts-blocklist-address-withheld",
+                            &[&b.id.unwrap_or(0).to_string()],
+                        ),
+                    })
+                } else if b.automatic {
                     // An autoblock has no name to show: its ID, and for those told, the
                     // account it follows. Its address is never here.
                     let id = b.id.unwrap_or(0).to_string();
@@ -568,7 +578,7 @@ pub async fn list(
                 },
                 unblock: may_unblock
                     .then(|| {
-                        let named = if b.automatic {
+                        let named = if b.automatic || (b.address && b.user.is_none()) {
                             b.id.map(|id| format!("%23{id}"))
                         } else {
                             b.user.as_ref().map(|u| title_url(u))

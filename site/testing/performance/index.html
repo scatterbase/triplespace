@@ -1,0 +1,8398 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Wikibase reimagined as an append-only log, in Rust">
+      
+      
+      
+        <link rel="canonical" href="https://triplespace.readthedocs.io/testing/performance/">
+      
+      
+        <link rel="prev" href="../gotchas/">
+      
+      
+        <link rel="next" href="../real-dumps/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Write-path performance - Triplespace</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#write-path-performance" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Triplespace" class="md-header__button md-logo" aria-label="Triplespace" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Triplespace
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Write-path performance
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/scatterbase/triplespace" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    scatterbase/triplespace
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Triplespace" class="md-nav__button md-logo" aria-label="Triplespace" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Triplespace
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/scatterbase/triplespace" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    scatterbase/triplespace
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../guides/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/hosting-several-wikis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Hosting several wikis on one instance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/moving-an-instance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Moving an instance to another installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../architecture/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/00-overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    00. Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/01-log-and-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    01. Log and records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/02-graphs-rdf-and-query/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    02. Graphs, RDF and the query service
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/03-storage-caches-and-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    03. Storage, caches and search
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/04-entities-and-identifiers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    04. Entities and identifiers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/05-providers-and-ingest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    05. Providers and ingest
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/06-statements-and-properties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    06. Statements and properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/07-actors-and-accounts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    07. Actors and accounts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/08-tenants-and-instances/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    08. Tenants and instances
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/09-security-and-moderation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    09. Security and moderation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/10-pages-and-content-models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. Pages and content models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/11-rendering-templates-and-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Rendering, templates and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/12-files-and-media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Files and media
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/13-mirrored-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Mirrored pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/14-discussions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Discussions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/15-structured-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Structured pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/16-logs-feeds-and-notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    16. Logs, feeds and notifications
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/17-federation-and-publication/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    17. Federation and publication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/18-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    18. API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/19-site-ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    19. Site UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/20-web-tier/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    20. Web tier
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/21-special-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    21. Special pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/22-crates-and-stack/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    22. Crates and stack
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/23-configuration-and-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    23. Configuration and registry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/24-documentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    24. Documentation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../built/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    As built
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    As built
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/00-overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    00. Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/01-log-and-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    01. Log and records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/02-graphs-rdf-and-query/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    02. Graphs, RDF and the query service
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/03-storage-caches-and-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    03. Storage, caches and search
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/04-entities-and-identifiers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    04. Entities and identifiers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/05-providers-and-ingest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    05. Providers and ingest
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/06-statements-and-properties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    06. Statements and properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/07-actors-and-accounts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    07. Actors and accounts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/08-tenants-and-instances/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    08. Tenants and instances
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/09-security-and-moderation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    09. Security and moderation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/10-pages-and-content-models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. Pages and content models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/11-rendering-templates-and-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Rendering, templates and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/12-files-and-media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Files and media
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/13-mirrored-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Mirrored pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/14-discussions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Discussions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/15-structured-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Structured pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/16-logs-feeds-and-notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    16. Logs, feeds and notifications
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/17-federation-and-publication/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    17. Federation and publication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/18-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    18. API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/19-site-ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    19. Site UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/20-web-tier/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    20. Web tier
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/21-special-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    21. Special pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/22-crates-and-stack/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    22. Crates and stack
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/23-configuration-and-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    23. Configuration and registry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/24-documentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    24. Documentation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Decisions
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/INDEX/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/OPEN/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Open
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0000-init/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0000. Triplespace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0001-revision-metadata-rdf/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0001. Revision metadata in RDF
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0002-source-graphs-and-mass-ingest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0002. Source graphs and mass ingest
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0003-statement-ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0003. Statement UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0004-identity-clusters-and-equivalence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0004. Identity clusters and equivalence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0005-crate-organization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0005. Crate organization for reuse by Scatterbase
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0006-log-integrity-and-erasure/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0006. Log integrity and erasure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0007-actor-identity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0007. Actor identity
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0008-namespaces-and-document-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0008. Namespaces and document pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0009-keyed-entity-types-and-domain/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0009. Keyed entity types and Domain
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0010-site-ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0010. Site UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0011-logs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0011. Upstream and local logs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0012-api-requirements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0012. API requirements for the site UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0013-postgres-storage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0013. Postgres as the log store and serving model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0014-caches-and-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0014. Cache layers and search
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0015-record-format-and-partition-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0015. Record format and partition registry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0016-permissions-and-access-control/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0016. Permissions and access control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0017-entity-id-grammar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0017. Entity ID grammar
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0018-tenants/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0018. Tenants
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0019-discussions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0019. Discussions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0020-change-feeds/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0020. Change feeds: recent changes, related changes and watchlists
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0021-notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0021. Notifications
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0022-federation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0022. Federation: verified data sync and ActivityPub
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0023-moderation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0023. Protection, deletion, hiding and patrolling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0024-subsidiary-accounts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0024. Subsidiary accounts, API keys and rate limits
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0025-oauth-server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0025. The instance as an OAuth server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0026-sitelinks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0026. Sitelinks are URLs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0027-preferences-and-portability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0027. Preferences, private state and portability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0028-tenancy-policy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0028. Tenancy policy: what crosses a tenant boundary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0029-resolver-namespaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0029. Resolver namespaces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0030-edit-filters/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0030. Edit filters
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0031-property-constraints/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0031. Property constraints
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0032-sparql-update-stream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0032. The SPARQL Update stream
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0033-backend-stack/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0033. Backend technology stack
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0034-frontend-stack/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0034. Frontend technology stack
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0035-adopting-a-wikibase/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0035. Adopting an existing Wikibase as a tenant
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0036-openstreetmap-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0036. OpenStreetMap: map data, the wiki vocabulary and the osm notation scheme
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0037-gdelt-provider/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0037. GDELT as a provider
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0038-page-metadata-and-categories/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0038. Page metadata, legacy categories and articles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0039-files-and-media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0039. Files, blob storage and foreign file repositories
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0040-instance-prerogatives/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0040. Instance prerogatives
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0041-content-models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0041. Content models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0042-template-expansion-and-parsoid/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0042. Template expansion and the Parsoid renderer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0043-lua-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0043. Lua modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0044-tenant-relative-ids/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0044. Tenant-relative IDs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0045-table-content-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0045. Tables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0046-primary-tenant/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0046. The primary tenant
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0047-special-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0047. Special pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0048-notation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0048. Notation: one keyed type for strings from outside vocabularies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0049-boards/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0049. Boards; threads on several pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0050-adr-format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0050. ADR format
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0051-page-redirects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0051. Page redirects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0052-page-repositories-and-title-inheritance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0052. Page repositories and title inheritance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0053-mirrored-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0053. Mirrored pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0054-forking-a-mirrored-page/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0054. Forking a mirrored page
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0055-templatestyles-templatedata-and-page-properties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0055. TemplateStyles, TemplateData and page properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0056-security-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0056. The security model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0057-web-tier/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0057. The web tier
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0058-packed-record-storage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0058. Packed record storage: fragments and dictionaries
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0059-query-service/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0059. The query service
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0060-scopes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0060. Scopes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0061-sprints-and-tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0061. Sprints and tasks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0062-workspaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0062. Workspaces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0063-query-namespace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0063. The Query namespace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0064-entityschema-and-validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0064. EntitySchema and validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0065-mediainfo-captions-and-commons/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0065. MediaInfo: captions, and Commons as a source
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0066-lexemes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0066. Lexemes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0067-proposals/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0067. Proposals: offering local changes to the wiki they came from
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0068-merging-with-upstream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0068. Merging a fork with upstream, in both directions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0069-synchronized-talk-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0069. Synchronized talk pages; pinned threads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0070-shallow-entity-mirroring/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0070. Shallow entity mirroring
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0071-derived-statements-from-mirrored-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0071. Derived statements from mirrored pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0072-template-mappings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0072. Template mappings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0073-lines-links-and-url-patterns/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0073. Lines, links and URL patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0074-publishing-a-scope-to-an-external-wiki/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0074. Publishing a scope to an external wiki
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0075-mcp-server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0075. MCP server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0076-dataset-publication/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0076. Dataset publication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0077-special-version/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0077. Special:Version
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0078-entity-sources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0078. Entity sources: foreign graphs a tenant declares
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0079-derived-issuer-codes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0079. Issuer codes derived from the founding record
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0080-tenants-as-entity-sources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0080. Provider tenants are entity sources
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0081-recovery-keys-and-continuations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0081. Recovery keys, continuations and witnessed key chains
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0082-source-form-and-the-shared-view/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0082. Source form, identifier normalization and the shared view
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0083-write-path-in-three-tiers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0083. The write path in three tiers: recording, composition, consumers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0084-wikibase-writes-against-the-resolved-view/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0084. Wikibase writes against the resolved view
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0085-settings-and-preferences/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0085. Settings and preferences: registries, resolution and pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0086-theming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0086. Theming: palettes, type sets and modes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0087-account-registration-and-challenges/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0087. Account registration and challenges
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0088-external-identity-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0088. External identity providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0089-the-auth-host-and-instance-logins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0089. The auth host and instance logins
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0090-converting-talk-pages-comment-by-comment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0090. Converting talk pages comment by comment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0091-one-wikibase-adapter/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0091. One Wikibase adapter; key maps are configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0092-following-recent-changes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0092. Following a wiki by its recent changes; loading a source
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0093-fallback-typefaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0093. Fallback typefaces for every script
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0094-accessibility-alternates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0094. Accessibility alternates of palettes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0095-the-interface-namespace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0095. The Interface namespace: messages and names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0096-adopting-any-mediawiki/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0096. Adopting any MediaWiki, and converting Semantic MediaWiki and Cargo data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0097-versioning-and-skins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0097. Versioning, and skins apart from the binary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0098-pointers-from-birth/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0098. Pointers from birth
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0099-status-from-the-code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0099. Status from the code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0100-email-addresses-and-verification-codes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0100. Email addresses and verification codes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0101-requiring-an-external-sign-in-method/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0101. Requiring an external sign-in method
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0102-strict-names-from-the-provider/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0102. Strict names: the provider's username is the account's name
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0103-export-transfer-and-backup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0103. Export, transfer and backup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0104-batches-and-the-job-runner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0104. Batches and the job runner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0105-catalogues-checked-against-the-running-code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0105. Catalogues checked against the running code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0106-create-entities-grid-and-drafts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0106. Special:CreateEntities: a grid over the table, and drafts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0107-settings-and-log-events-checked-against-the-running-code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0107. Settings and log events checked against the running code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0108-routes-modules-and-tenancy-switches-checked-against-the-running-code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0108. Routes, modules and tenancy switches checked against the running code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0109-the-documentation-site/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0109. The documentation site
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0110-remote-pages-and-revisions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0110. Remote: a keyed type for pages and revisions on multi-site hosts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0111-creating-a-tenant-by-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0111. Creating a tenant by request
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0112-triplespace-links-revisionchests-library-crates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0112. Triplespace links RevisionChest's library crates
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0113-the-sites-rendering-in-six-crates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0113. The site's rendering in six crates
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0114-badges/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0114. Badges
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0115-publishing-the-shared-crates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0115. Publishing the shared crates
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0116-inverse-properties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0116. Inverse properties, subproperties and transitive properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0117-rollback/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0117. Rollback
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/mediawiki-compat/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MediaWiki + Wikibase API compatibility contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/payloads-actors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Actor-side payloads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/payloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Record and payload shapes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/wikibase-compat/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wikibase data model and ontology compatibility contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/rest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    REST reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../registry/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Registry
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Registry
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Testing
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../demofarm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Demofarm: one instance, four tenants, two real Wikibases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gotchas/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Gotchas: the sandbox, the test environment and the checkout
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write-path performance
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write-path performance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-librarybase-adoption-before-and-after" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Librarybase adoption, before and after
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-what-the-cost-was-and-the-fixes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. What the cost was, and the fixes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-measuring" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Measuring
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-postgres-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Postgres settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-open-problems-on-the-write-path" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Open problems on the write path
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-a-wikidata-sized-load" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. A Wikidata-sized load
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-the-hidden-set-read-side" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. The hidden set (read side)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-the-2m-wikidata-baseline-2026-11-04" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. The 2M Wikidata baseline (2026-11-04)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-restoring-a-backup-the-log-load-2026-11-12" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Restoring a backup: the log load (2026-11-12)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#10-the-block-writes-on-real-data-2026-11-1213" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. The block writes on real data (2026-11-12/13)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#11-build-times-of-the-site-crates-2026-11-20" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11. Build times of the site crates (2026-11-20)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#12-an-edits-appending-transaction-inline-and-split-2026-11-23" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12. An edit's appending transaction, inline and split (2026-11-23)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#13-a-bulk-load-on-a-tenant-that-projects-statements-2026-12-03" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13. A bulk load on a tenant that projects statements (2026-12-03)
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../real-dumps/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing against real dumps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    More
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    More
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../clients/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wikibase client libraries against Triplespace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-librarybase-adoption-before-and-after" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Librarybase adoption, before and after
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-what-the-cost-was-and-the-fixes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. What the cost was, and the fixes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-measuring" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Measuring
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-postgres-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Postgres settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-open-problems-on-the-write-path" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Open problems on the write path
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-a-wikidata-sized-load" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. A Wikidata-sized load
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-the-hidden-set-read-side" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. The hidden set (read side)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-the-2m-wikidata-baseline-2026-11-04" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. The 2M Wikidata baseline (2026-11-04)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-restoring-a-backup-the-log-load-2026-11-12" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Restoring a backup: the log load (2026-11-12)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#10-the-block-writes-on-real-data-2026-11-1213" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. The block writes on real data (2026-11-12/13)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#11-build-times-of-the-site-crates-2026-11-20" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11. Build times of the site crates (2026-11-20)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#12-an-edits-appending-transaction-inline-and-split-2026-11-23" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12. An edit's appending transaction, inline and split (2026-11-23)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#13-a-bulk-load-on-a-tenant-that-projects-statements-2026-12-03" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13. A bulk load on a tenant that projects statements (2026-12-03)
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/scatterbase/triplespace/edit/main/docs/testing/performance.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="write-path-performance">Write-path performance<a class="headerlink" href="#write-path-performance" title="Permanent link">&para;</a></h1>
+<p>How fast the write path is, how it was measured, what was fixed, and what a Wikidata-sized load
+still needs. The procedure for the real-dump runs themselves is <a href="../real-dumps/"><code>real-dumps.md</code></a>.</p>
+<p>Moved into the repo on 2026-10-21 from working notes of 2026-10-05/06. Figures are from those
+runs; re-measure before relying on them.</p>
+<h2 id="1-librarybase-adoption-before-and-after">1. Librarybase adoption, before and after<a class="headerlink" href="#1-librarybase-adoption-before-and-after" title="Permanent link">&para;</a></h2>
+<p>Full Librarybase dump (<code>librarybase-20261005.xml.gz</code>, 247,011 entities), <code>adopt --batch 200</code>,
+one connection. "Before" is <code>main</code> before #56; "after" is <code>3d84c87</code> + #56 + migration 0008.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>before</th>
+<th>after</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>wall</td>
+<td>51m44s</td>
+<td><strong>11m56s</strong> (4.3×)</td>
+</tr>
+<tr>
+<td>per entity</td>
+<td>12.6 ms</td>
+<td><strong>2.9 ms</strong></td>
+</tr>
+<tr>
+<td>entities/s</td>
+<td>80</td>
+<td><strong>345</strong></td>
+</tr>
+<tr>
+<td>user CPU</td>
+<td>10m50s (2.6 ms/entity)</td>
+<td>4m58s (1.2 ms/entity)</td>
+</tr>
+<tr>
+<td>sys CPU</td>
+<td>11m31s (2.8 ms/entity)</td>
+<td>1m58s (0.5 ms/entity)</td>
+</tr>
+<tr>
+<td>SQL statements</td>
+<td>44.5 per entity</td>
+<td><strong>17.05 per entity</strong> (4,212,753)</td>
+</tr>
+<tr>
+<td>server exec / plan</td>
+<td>9.1 s / 13.6 s per 10k entities</td>
+<td>102.8 s / 16.8 s for the full run</td>
+</tr>
+<tr>
+<td><code>view.identifier</code> rows</td>
+<td>0 (bug, fixed in <code>3d84c87</code>)</td>
+<td>246,453</td>
+</tr>
+</tbody>
+</table>
+<p><code>rebuild</code> of the same log took <strong>10m01s</strong> (3m45s user, 1m28s sys) and produced an identical <code>view</code>
+schema (1,481,456 rows). The catch-up path costs about what inline adoption does.</p>
+<p><strong>Where the 716 s went after the fixes:</strong> client CPU 416 s (58%), Postgres 120 s (17%), the wire
+about 180 s (25%). The database is no longer the bottleneck; the client's per-entity CPU is, and it
+has not been profiled.</p>
+<p>The per-entity statement mix on the full run matched the 10k slice, so nothing grew with table
+size. The remaining planning time is the <code>read_by_key</code> select on the partitioned <code>log.record</code>,
+which Postgres re-plans per call despite the prepared statement (it prefers a custom plan for
+plan-time pruning). That is 2% of the run; <code>plan_cache_mode = force_generic_plan</code> on the writer's
+connection would remove it.</p>
+<h2 id="2-what-the-cost-was-and-the-fixes">2. What the cost was, and the fixes<a class="headerlink" href="#2-what-the-cost-was-and-the-fixes" title="Permanent link">&para;</a></h2>
+<p>Before #56, every entity cost about 45 SQL statements, each sent unprepared, so each was two round
+trips (Parse+Describe, then Bind+Execute): about 90 round trips per entity at roughly 140 µs each
+over loopback TCP. Postgres spent more time <em>planning</em> these point lookups than running them (60% of
+server time), and <code>page_id_of</code> alone was 15% of server time in planning.</p>
+<table>
+<thead>
+<tr>
+<th>Fix</th>
+<th>Statements removed per entity</th>
+<th>What it did</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3.1 Projection positions in memory</td>
+<td>12</td>
+<td><code>set_applied</code> writes to a map on <code>PgCx</code>; <code>commit</code> flushes all positions in one <code>unnest</code> upsert (<code>projection_state::set_applied_many</code>).</td>
+</tr>
+<tr>
+<td>3.2 Merkle frontier in memory</td>
+<td>8–10</td>
+<td><code>Frontier::push_leaf_completing</code> returns the nodes a leaf completes; <code>merkle::put_nodes</code> inserts them in one statement; <code>Frontiers</code> carries one frontier per partition per unit of work, checked against <code>next_offset</code> under the row lock.</td>
+</tr>
+<tr>
+<td>3.3 Partition metadata cached</td>
+<td>6</td>
+<td>The <code>Partitions</code> trait: <code>PgCx</code> answers <code>partition_info</code>/<code>partition_of</code> from a per-transaction cache (positive results only).</td>
+</tr>
+<tr>
+<td>3.4 Prepared statements</td>
+<td>(planning)</td>
+<td><code>scatter_log_postgres::PgClient</code>; deadpool's <code>prepare_cached</code>. <code>PgCx</code> no longer derefs to the raw client, so a forgotten trait import fails to compile.</td>
+</tr>
+<tr>
+<td>3.5 Multi-row inserts, pipelining</td>
+<td>T + I − 4</td>
+<td>Terms and identifiers are one <code>DELETE</code> + one <code>unnest</code> <code>INSERT</code> each; the entity upsert and both writes are pipelined with <code>tokio::try_join!</code>.</td>
+</tr>
+<tr>
+<td>3.6 Dead work</td>
+<td>1</td>
+<td><code>read_by_key</code> no longer re-reads the partition row.</td>
+</tr>
+<tr>
+<td>Migration 0008</td>
+<td>—</td>
+<td><code>entity_by_id</code>, <code>entity_source_by_entity</code>, <code>identifier_entity</code>. <code>DELETE FROM view.identifier</code> went from a sequential scan (about 300 µs and growing) to 6 µs.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Partial dumps need every property page.</strong> XML dumps store entity JSON without <code>datatype</code> on snaks;
+<code>adopt</code> types snaks from the dump's own property pages (<code>3d84c87</code>). Pywikibot and
+WikidataIntegrator also fetch every property an item uses, so a slice must carry all property pages
+(<code>tools/dump_slice.py --all-properties</code>, with <code>--defined-only</code> to drop items a prefix slice cannot
+type).</p>
+<h2 id="3-measuring">3. Measuring<a class="headerlink" href="#3-measuring" title="Permanent link">&para;</a></h2>
+<ol>
+<li>In <code>postgresql.conf</code>: <code>shared_preload_libraries = 'pg_stat_statements'</code> and
+   <code>pg_stat_statements.track_planning = on</code>. Restart.</li>
+<li><code>CREATE DATABASE ts_lb_10k;</code>, run <code>instance create</code> into it, then <code>CREATE EXTENSION
+   pg_stat_statements;</code> there.</li>
+<li><code>python3 tools/dump_slice.py data/librarybase-20261005.xml data/librarybase-slice-10k.xml.gz --limit 10000</code></li>
+<li><code>SELECT pg_stat_statements_reset();</code>, then <code>adopt</code> the slice with the same flags as the full run.</li>
+<li><code>pg_stat_statements</code> is cluster-wide, so filter by database:</li>
+</ol>
+<div class="highlight"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="k">sum</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">statements</span><span class="p">,</span><span class="w"> </span><span class="n">round</span><span class="p">(</span><span class="k">sum</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span><span class="o">/</span><span class="mi">10000</span><span class="p">.</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">per_entity</span><span class="p">,</span>
+<span class="w">       </span><span class="n">round</span><span class="p">(</span><span class="k">sum</span><span class="p">(</span><span class="n">total_exec_time</span><span class="p">))</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">exec_ms</span><span class="p">,</span><span class="w"> </span><span class="n">round</span><span class="p">(</span><span class="k">sum</span><span class="p">(</span><span class="n">total_plan_time</span><span class="p">))</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">plan_ms</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">pg_stat_statements</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">dbid</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="n">oid</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">pg_database</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">datname</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'ts_lb_10k'</span><span class="p">);</span>
+
+<span class="k">SELECT</span><span class="w"> </span><span class="n">calls</span><span class="p">,</span><span class="w"> </span><span class="n">round</span><span class="p">(</span><span class="n">calls</span><span class="o">/</span><span class="mi">10000</span><span class="p">.</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">per_entity</span><span class="p">,</span>
+<span class="w">       </span><span class="n">round</span><span class="p">(</span><span class="n">total_exec_time</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">exec_ms</span><span class="p">,</span><span class="w"> </span><span class="n">round</span><span class="p">(</span><span class="n">total_plan_time</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">plan_ms</span><span class="p">,</span>
+<span class="w">       </span><span class="k">left</span><span class="p">(</span><span class="n">regexp_replace</span><span class="p">(</span><span class="n">query</span><span class="p">,</span><span class="w"> </span><span class="s1">'\s+'</span><span class="p">,</span><span class="w"> </span><span class="s1">' '</span><span class="p">,</span><span class="w"> </span><span class="s1">'g'</span><span class="p">),</span><span class="w"> </span><span class="mi">90</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">query</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">pg_stat_statements</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">dbid</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="n">oid</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">pg_database</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">datname</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'ts_lb_10k'</span><span class="p">)</span>
+<span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">calls</span><span class="w"> </span><span class="k">DESC</span><span class="w"> </span><span class="k">LIMIT</span><span class="w"> </span><span class="mi">40</span><span class="p">;</span>
+</code></pre></div>
+<p>Re-run into a fresh database after each change; the per-entity column is the scoreboard. With
+prepared statements, <code>plan_ms</code> should be near zero. A point lookup whose <code>exec_ms</code> is out of
+proportion to its <code>calls</code> is the signature of a missing index.</p>
+<p>Also worth trying: connect over the Unix socket instead of loopback TCP (a percent-encoded socket
+directory in the URL, as in <a href="../real-dumps/"><code>real-dumps.md</code></a> §0.1). While round trips dominate, the
+lower per-message latency shows up directly. <code>top</code> on the client alongside the run shows whether the
+client or Postgres is busy.</p>
+<h2 id="4-postgres-settings">4. Postgres settings<a class="headerlink" href="#4-postgres-settings" title="Permanent link">&para;</a></h2>
+<p>Measured effect on the load: about 3% (the load is round-trip bound); it helps the running site
+more. For a machine with <code>R</code> of RAM:</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th>Suggest</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>shared_buffers</code></td>
+<td>128MB</td>
+<td>R/4</td>
+<td>128MB cannot hold the hot indexes (<code>merkle_node</code> PK, <code>term</code> PK and <code>term_prefix</code>, <code>identifier</code> PK, <code>entity_source</code> PK, the record partitions' key indexes)</td>
+</tr>
+<tr>
+<td><code>effective_cache_size</code></td>
+<td>4GB</td>
+<td>R/2 to 3R/4</td>
+<td>planner hint only</td>
+</tr>
+<tr>
+<td><code>max_wal_size</code></td>
+<td>1GB</td>
+<td>8GB or more during loads</td>
+<td>with 1GB a load checkpoints every minute or two, and each checkpoint brings full-page images for randomly touched pages across about eight indexes</td>
+</tr>
+<tr>
+<td><code>checkpoint_timeout</code></td>
+<td>5min</td>
+<td>30min</td>
+<td>same</td>
+</tr>
+<tr>
+<td><code>wal_compression</code></td>
+<td>off</td>
+<td><code>zstd</code></td>
+<td>compresses those full-page images</td>
+</tr>
+<tr>
+<td><code>work_mem</code> / <code>maintenance_work_mem</code></td>
+<td>4MB / 64MB</td>
+<td>32MB / 1GB</td>
+<td>the latter for index builds and vacuum after a load</td>
+</tr>
+<tr>
+<td><code>synchronous_commit</code></td>
+<td>on</td>
+<td>leave on</td>
+<td>about 1,235 commits per full adoption; fsyncs are not the problem</td>
+</tr>
+<tr>
+<td><code>random_page_cost</code></td>
+<td>4.0</td>
+<td>1.1 on SSD</td>
+<td>planner</td>
+</tr>
+</tbody>
+</table>
+<h2 id="5-open-problems-on-the-write-path">5. Open problems on the write path<a class="headerlink" href="#5-open-problems-on-the-write-path" title="Permanent link">&para;</a></h2>
+<ol>
+<li><strong><code>page_id_of</code> probes every record partition</strong> (<code>triplespace-api-ingest/src/store.rs</code>): the join
+   on <code>log.partition</code> gives the planner nothing to prune by. Resolve the tenant's partitions first
+   (free, from the 3.3 cache) and query <code>partition = ANY($2)</code>.</li>
+<li>~~<strong><code>sync</code> materializes the whole dump in a <code>Vec&lt;SyncItem&gt;</code></strong> before <code>run_sync</code>.~~ Since
+   2026-11-04 it streams (<code>SyncItems</code> in <code>triplespace-cli/src/sync.rs</code>): the dump is read one
+   entity at a time as the job takes them. The job still keeps the set of IDs seen (in every mode,
+   for the snapshot sweep), so a full Wikidata sync holds every ID, not every entity, in memory.</li>
+<li>~~<strong><code>sync</code> has only the internetdomains adapter.</strong>~~ Since 0091, <code>sync</code> dispatches on the
+   registry's <code>adapter</code> field and reads every Wikibase provider, Wikidata included, through
+   <code>scatter-adapter-wikibase</code>; a JSON dump without key maps is read in one pass.</li>
+<li>~~<strong>The NDJSON job endpoint and the interactive API share <code>write_to</code></strong>, so a bulk import over the
+   API runs at the per-entity rate (about 345 entities/s per job on Librarybase-shaped entities).~~
+   Since 2026-11-11 a batch writes its operations in blocks of 200 (0013 A87, A90): 2,000 small
+   <code>create</code>s take about 2.6 s against 7.7 s streamed, and 2.6 s against 5.4 s atomic (release
+   build, cloud sandbox). Since 0013 A93 the projections apply a tenant's block a key at a time
+   with the keys' statements pipelined: the same batch takes about 1.6 s, and a history adoption
+   of 200 entities of ten revisions 0.6 s against 2.4 s. Since A94 the page projection applies a
+   run of one page's revisions as one: an import of 20 pages of 100 revisions takes 0.6 s
+   against 2.4 s. Since A95 revision state, entity source and the entity projection write a
+   tenant's block a table at a time: the batch takes 0.76 s and the adoption 0.35 s. What is
+   left is the activity rows, a statement each, and preparing the batch, which still mints each
+   ID in a round trip of its own.</li>
+<li><strong>Client CPU (1.2 ms/entity) is unprofiled.</strong> Per entity the op is parsed from XML, validated,
+   cloned, converted to JSON then to the CBOR value, encoded and hashed; the projection decodes it
+   again and builds canonical JSON even when only its length is kept. The survey pass also reads and
+   gunzips the whole dump before the job pass does it again. Profile with <code>perf record -g</code> or
+   <code>samply</code> on the 10k slice before changing anything.</li>
+</ol>
+<h2 id="6-a-wikidata-sized-load">6. A Wikidata-sized load<a class="headerlink" href="#6-a-wikidata-sized-load" title="Permanent link">&para;</a></h2>
+<p><strong>Why the Librarybase rate does not carry over.</strong> Wikidata has about 117M items, 1.3M lexemes and
+the properties. At 345/s that is about 4 days, if entities were Librarybase-sized. They are not: a
+Librarybase citation item is 1–2 KB, and the mean Wikidata item is around ten times that, and every
+per-entity cost scales with bytes or rows. On the present per-entity path, expect 10–20 ms per
+Wikidata entity: <strong>2–4 weeks</strong>.</p>
+<p><strong>The term table.</strong> Wikidata has 1.5–2 billion labels, descriptions and aliases. One <code>view.term</code> row
+per term, with its PK and <code>term_prefix</code> on <code>lower(text)</code>, is hundreds of GB of index: structurally
+the <code>wb_terms</code> table Wikidata itself abandoned. 0014 §8 names <code>term_prefix</code> the small profile's
+fallback. Before any full mirror, decide whether mirror entities populate <code>view.term</code> at all (all
+languages, a configured subset such as <code>entities.term_languages</code>, or none, with search delegated).
+<a href="../../decisions/0070-shallow-entity-mirroring/">0070</a> keeps shallow mirrors to the configured term
+languages; a full sync needs the same decision. Related: <code>view.activity</code> gets a row per mirrored
+record, which a bulk sync probably should not produce.</p>
+<p><strong>What gets to roughly 3,000 entities/s</strong> (each independent; items 1–2 alone are about a week,
+all five plus not materializing mirror terms is about overnight):</p>
+<ol>
+<li><strong>Overlap parsing and writing.</strong> Parsing, validating and encoding (1.2 ms) currently alternate
+   with waiting on the database (1.7 ms). Worker threads feeding a bounded channel to the database
+   task approach the maximum of the two instead of the sum: 1.5–2×, and it helps <code>adopt</code> and <code>sync</code>
+   too. This is the only parallelism within one partition, since <code>FOR UPDATE</code> on the partition row
+   serializes appends by design (gapless offsets, 0006 §3).</li>
+<li><strong>Batch-shaped writes (<code>write_many</code>).</strong> Per block of 200: lock the partition once, allocate
+   offsets and revision IDs in one statement (<code>SELECT nextval(…) FROM generate_series(1, $1)</code>), one
+   multi-row <code>INSERT</code> or <code>COPY … FROM STDIN BINARY</code> per table, and the block's Merkle nodes from the
+   in-memory <code>Frontier</code> (the groundwork is in 3.2). About 10 statements per 200 entities. Used by
+   <code>run_adoption</code>, <code>run_sync</code> and the NDJSON job; interactive edits keep <code>write_to</code>.</li>
+<li><strong>Deferred indexes</strong> (0013 §9 bootstrap mode): load <code>log.record</code> and the view tables without
+   secondary indexes, build them after. Building <code>term_prefix</code> over a billion rows is itself hours.</li>
+<li><strong>Set-based projections for bootstrap.</strong> Resolution as one pass over the loaded log instead of
+   117M round trips; <code>entity_source</code>, <code>activity</code> and <code>keyed_map</code> as one <code>INSERT … SELECT</code> each.</li>
+<li><strong><code>sync</code> plumbing:</strong> stream instead of collecting a <code>Vec</code>, and skip <code>overlay_tenants</code> in bootstrap.</li>
+</ol>
+<p><strong>Next, in order:</strong> profile the client on the 10k slice; overlap parsing and writing; decide the
+mirror-term question as an amendment to 0013/0014; then <code>write_many</code>, deferred indexes and set-based
+projections as the stage 3 work, measured against the 1M slice of <a href="../real-dumps/"><code>real-dumps.md</code></a> §3.2.</p>
+<h2 id="7-the-hidden-set-read-side">7. The hidden set (read side)<a class="headerlink" href="#7-the-hidden-set-read-side" title="Permanent link">&para;</a></h2>
+<p>Every read on a tenant with confidential targets starts by computing what the caller may not see
+(09 §5.3; 0056 A19): one query over the tenant's confidential ACLs, then the subpages and threads
+they enclose. <code>tools/hidden_set_bench.py</code> measures it: an outsider (a non-empty set, recomputed
+every request) and a member of the group (an empty set, remembered by <code>pages::NothingHidden</code>
+until the ACL frontier moves), at 0, 200 and 1,000 confidential pages, p50/p90 of 20 requests
+after a warm-up, on a release build in the cloud sandbox (2026-10-24, <code>BENCH=1 BIN=target/release
+tools/acl_check.sh</code>).</p>
+<table>
+<thead>
+<tr>
+<th>Confidential pages</th>
+<th>Probe</th>
+<th>Outsider ms</th>
+<th>Member ms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td><code>prop=info</code>, one public page</td>
+<td>5.9 / 7.9</td>
+<td>9.4 / 11.1</td>
+</tr>
+<tr>
+<td>0</td>
+<td><code>list=recentchanges</code>, 50</td>
+<td>6.9 / 9.7</td>
+<td>13.8 / 18.2</td>
+</tr>
+<tr>
+<td>0</td>
+<td><code>list=allpages</code>, 50</td>
+<td>5.9 / 6.7</td>
+<td>10.7 / 12.1</td>
+</tr>
+<tr>
+<td>200</td>
+<td><code>prop=info</code></td>
+<td>10.1 / 13.1</td>
+<td>12.3 / 16.1</td>
+</tr>
+<tr>
+<td>200</td>
+<td><code>list=recentchanges</code></td>
+<td>11.8 / 13.7</td>
+<td>15.3 / 17.2</td>
+</tr>
+<tr>
+<td>200</td>
+<td><code>list=allpages</code></td>
+<td>10.7 / 12.3</td>
+<td>11.4 / 14.8</td>
+</tr>
+<tr>
+<td>1,000</td>
+<td><code>prop=info</code></td>
+<td>13.8 / 17.1</td>
+<td>13.2 / 17.4</td>
+</tr>
+<tr>
+<td>1,000</td>
+<td><code>list=recentchanges</code></td>
+<td>19.6 / 21.4</td>
+<td>22.6 / 28.5</td>
+</tr>
+<tr>
+<td>1,000</td>
+<td><code>list=allpages</code></td>
+<td>15.7 / 21.3</td>
+<td>12.6 / 18.4</td>
+</tr>
+</tbody>
+</table>
+<p>The member's baseline is higher because a logged-in request evaluates the tenant's groups; the
+outsider here is anonymous. The set itself costs about 7 ms at 1,000 pages (1,000 ACL rows
+decoded, then two indexed queries), linear in the number of confidential targets.</p>
+<p><strong>Two fixes the measurement found</strong>, both in the first run (1,000 pages: 160–220 ms per
+outsider request, 90–170 ms per member <code>recentchanges</code>):</p>
+<ol>
+<li><strong>The subpage query scanned every page per hidden root.</strong> <code>left(p.title, length(r.title) + 1)
+   = r.title || '/'</code> cannot use an index, so 1,000 roots × 1,000 pages was 150 ms. It is now a
+   range of the title index, <code>Root/</code> up to the character after <code>/</code>, which is a prefix only in
+   byte order: migration <code>0020_page_title_bytes</code> adds <code>view.page (tenant, ns, title COLLATE "C")</code>
+   and the query compares under <code>COLLATE "C"</code>. 3 ms at 1,000 roots.</li>
+<li><strong>The feed's page lateral cast the key</strong> (<code>x.page_id::text = a.target_id</code>), which scanned
+   <code>view.page</code> for every activity row the feed considered; the comparison now casts the row's
+   target instead, behind a digits guard, and uses the primary key. This was not an ACL cost at
+   all: every <code>recentchanges</code> paid it in proportion to the page count.</li>
+</ol>
+<p>The debug-build figures in the implementation backlog (12→34 ms, 20→58 ms at 200 pages) predate
+both fixes. <strong>Still open:</strong> a non-empty set is recomputed on every request; caching it needs a
+key that also moves with page and thread writes under hidden targets (the pages frontier beside
+the ACL frontier), which is the next step if a tenant with thousands of confidential pages
+appears. The feed also computes its lateral joins before sorting and limiting when the planner
+scans <code>view.activity</code> sequentially (a small table); on a large one it walks the time index.</p>
+<h2 id="8-the-2m-wikidata-baseline-2026-11-04">8. The 2M Wikidata baseline (2026-11-04)<a class="headerlink" href="#8-the-2m-wikidata-baseline-2026-11-04" title="Permanent link">&para;</a></h2>
+<p><strong>What ran.</strong> <code>sync --provider wikidata</code> of <code>wd-bench-2m.json.gz</code> (sha256 <code>4ceed74c…</code>), at <code>main</code>
+<code>26f7754</code>, into a fresh database on a 16-core, 62 GB Debian 13 VM with Postgres 17 tuned per §4
+(<code>shared_buffers</code> 16 GB, <code>max_wal_size</code> 16 GB, <code>checkpoint_timeout</code> 30 min, <code>wal_compression</code>
+zstd). The set is every property (14,017), the first million items that exist (Q1–Q1084808) and a
+seeded sample of a million scholarly articles (P31 = Q13442814, seed 1, from 46,010,359), all from
+the 2026-10-26 dump, cut with <code>tools/wikidata_zindex.py</code> (real-dumps.md §3.2): 54.8 GB of JSON,
+27 KB per entity.</p>
+<p><strong>Result.</strong> 2,014,017 created, 0 rejected, 0 unreadable, 0 hash mismatches, in 9 h 28 min
+(59 entities/s: 54/s over the properties and dense early items, 63/s over the articles). Peak
+RSS 406 MB, flat in the dump's size since sync streams. Database 39 GB: <code>view</code> 26 GB, of which
+<code>view.term</code> 18 GB and <code>view.identifier</code> 4.3 GB; <code>log</code> 13 GB.</p>
+<p><strong>Where the time goes, per entity:</strong></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>ms</th>
+<th>share of wall</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Wall clock</td>
+<td>16.9</td>
+<td>100%</td>
+</tr>
+<tr>
+<td>Client CPU (user + sys)</td>
+<td>11.8</td>
+<td><strong>70%</strong></td>
+</tr>
+<tr>
+<td>Postgres execution</td>
+<td>2.2</td>
+<td>13%</td>
+</tr>
+<tr>
+<td>… <code>INSERT INTO view.term</code> alone</td>
+<td>1.3</td>
+<td>8%</td>
+</tr>
+<tr>
+<td>Postgres planning</td>
+<td>0.3</td>
+<td>2%</td>
+</tr>
+<tr>
+<td>Round trips and the rest</td>
+<td>~2.6</td>
+<td>15%</td>
+</tr>
+</tbody>
+</table>
+<p>20.0 statements per entity. Sampled over 30 s mid-run, the client used 78% of a core and its
+backend 18%, active in 9 of 30 one-second samples. <strong>On Wikidata-sized entities the load is bound
+by client CPU, not by round trips</strong>: the reverse of Librarybase (§2), whose entities are a tenth
+the size.</p>
+<p><strong>Where the client's CPU goes</strong> (callgrind over 1,000 dense items and 1,000 articles, 54M
+instructions per entity; shares overlap where functions nest):</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>share</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Decoding the record just appended, once in each of five projections (<code>common::operation</code> from <code>activity</code>, <code>entities</code> ×2, <code>sources</code> ×2)</td>
+<td><strong>44%</strong></td>
+</tr>
+<tr>
+<td>… of which re-encoding the body to check it is canonical CBOR (<code>cbor::decode_prefix</code> → <code>cbor::write</code>, 10 per entity)</td>
+<td>19%</td>
+</tr>
+<tr>
+<td>… of which deserializing it into an <code>Operation</code></td>
+<td>13%</td>
+</tr>
+<tr>
+<td>Parsing the dump line (<code>ParsedEntity::deserialize</code>)</td>
+<td>12%</td>
+</tr>
+<tr>
+<td>The entity-source and activity projections' own work</td>
+<td>~10% each</td>
+</tr>
+<tr>
+<td>Canonical JSON (<code>Resolved::equals</code>, sizes)</td>
+<td>7%</td>
+</tr>
+<tr>
+<td>Encoding the record (<code>Value::from_json</code>, body parts)</td>
+<td>8%</td>
+</tr>
+</tbody>
+</table>
+<p><code>malloc</code> and <code>free</code> are about a third of all instructions, spread over the rows. <code>perf</code> is not
+usable on Debian without lowering <code>kernel.perf_event_paranoid</code> (3 by default); callgrind on a
+binary built with <code>CARGO_PROFILE_RELEASE_DEBUG=line-tables-only</code> needs no privileges.</p>
+<p><strong>What this changes in §6.</strong> Overlapping parsing and writing (§6 item 1) is worth at most the 12%
+parse share here. Decoding each record once per write and handing the <code>Operation</code> to every
+projection removes four of the five decodes, about a third of client CPU, with no change to what
+is verified (one canonical check still runs). <code>view.term</code> is 46% of the database and half of
+Postgres's execution time: the mirror-term question of §6 is now measured, not projected. At
+59/s the full dump (122M entities) is about 24 days and <code>view.term</code> about 1.1 TB.</p>
+<p><strong>Decoding once (2026-11-04).</strong> <code>common::operation</code> now keeps the last record it decoded per
+thread, with a copy of its content bytes, and returns it again (cloned) for equal bytes: the five
+projections and the entity projection's read-back of the record share one decode and one canonical
+check. Against <code>26f7754</code> on the same slices: instructions per 2k-entity profile 108.7 G → 71.8 G
+(−34%); on 10,000 dense items and 10,000 articles, client CPU 187.6 s → 128.3 s (−32%) and wall
+273 s → 217 s (73 → 92 entities/s, +26%). The next client costs, in the new profile: entity
+resolution (<code>resolve_subject</code>) 31%, the entity-source projection 18%, SHA-256 for commitments 13%,
+and <code>Resolved::equals</code> by canonical JSON 12%.</p>
+<p><strong>The term-language rule (2026-11-04).</strong> 05 §5.8 (0070 §6, settled for full mirrors by 0082 §6)
+gives a mirrored entity <code>view.term</code> rows in the instance's term languages only; the baseline wrote
+every language (110.8M rows in 629 languages for 2M entities). The entity projection now filters
+shared rows (<code>tenant = ''</code>) inside the term insert, to the <code>tenancy:entities.term_languages</code>
+ceiling or by default <code>mul</code>, <code>en</code> and every tenant's <code>site.language</code> (0082 A2). On the same 20k
+slice, two runs each, alternating, against decode-once alone: term rows 811k → 50k (−94%),
+<code>view.term</code> 127 MB → 9.7 MB, database 318 MB → 200 MB (−37%); Postgres execution 23 s → 15.5 s,
+term inserts 9.7 s → 2.2 s; wall 225 s → 191 s (89 → 105 entities/s, +18%); client CPU unchanged.
+With decoding once, 73 → 105 entities/s (+44%) on this slice against <code>26f7754</code>. A mirrored
+entity's labels in other languages are in its record (<code>wbgetentities</code>) but no longer in
+<code>view.term</code>, so a page shows its ID in those languages until the label cache (0070 §4, 05 §5.6)
+is built.</p>
+<p><strong>The state comparison and loads' activity rows (2026-11-04).</strong> <code>Resolved::equals</code> turned
+both states into canonical JSON to compare them, and the projection then built the resolved
+state's a third time; it now builds it once and compares the contribution against it
+(<code>equals_given</code>), which stays exact (a structural comparison would not be: <code>StatementId</code>
+compares without case and <code>-0.0 == 0.0</code>). Instructions on the 2k profile 71.8 G → 67.4 G (−6.2%).
+A load's mirror records no longer write <code>view.activity</code> rows (03 §4.6; 0013 §5.5): a mirror
+change-set record whose job is not marked <code>follow</code> is skipped by the activity projection, so a
+load is its job's rows alone, while the follower's records keep theirs. On the 20k slice the two
+together, against the term rule alone: wall 191 s → 181 s (105 → 110 entities/s), client CPU
+about 142 s → 132 s, activity rows 20,003 → 3, database 200 MB → 175 MB. <strong>Against <code>26f7754</code> on
+this slice, the four changes of this section take 273 s to 181 s (73 → 110 entities/s, +51%).</strong></p>
+<p><strong>The allocator, measured (2026-11-04).</strong> <code>malloc</code> and <code>free</code> were about a third of the client's
+instructions. The same binary (all the changes above) under glibc, jemalloc 5.3.0 and mimalloc
+3.0.1 by <code>LD_PRELOAD</code> (Debian's <code>libjemalloc2</code>, <code>libmimalloc3</code>), on the 20k slice, alternating,
+two runs each: CPU 130 s / 104 s (−20%) / 96 s (−26%); wall 185 s / 169 s / 156 s (−9% / −16%;
+runs vary by ±6%); peak RSS 49 MB / 128 MB / 85 MB. mimalloc is now the binaries' allocator
+(0033 A24; 22 §4.2).</p>
+<p><strong>The 2M set again, at <code>867c673</code> (2026-11-05).</strong> Same file, settings and machine as the
+baseline: 2,014,017 created, 0 rejected, 0 unreadable, 0 hash mismatches, in <strong>5 h 18 min
+(105 entities/s), against 9 h 28 min (59/s): −44% wall, +78% throughput</strong>. Client CPU 12,653 s
+against 23,818 (−47%); Postgres execution 1,862 s against 4,463 (−58%), still 20.0 statements
+per entity (the job lookup replaced the activity insert); database 19 GB against 39 GB, with
+<code>view.term</code> 5.1M rows and 1.1 GB against 110.8M and 18 GB, and <code>view.activity</code> 3 rows. Unlike
+the baseline, the articles went slower than the dense items (99/s against 110/s). Per entity:
+9.5 ms wall, of which client CPU 6.3 ms (66%), Postgres execution 0.9 ms (10%), round trips
+and the rest about 2.3 ms (24%). The client is still the larger share, so preparing entities
+on worker threads (§6 item 1, for parsing, ID rewriting, hash checks and CBOR encoding) and
+then batch-shaped writes (§6 items 2–4) are next.</p>
+<p><strong>Bootstrap mode, stage A (2026-11-05).</strong> 0013 §9 for an empty instance mirror without a key
+map and a JSON dump (A70; 05 §3.8): each record is a new subject's <code>put</code>, so it is prepared
+from the dump alone on worker threads (parsing, the hash check, the operation, its encoding,
+the part hashes), and one coordinator gives offsets and page IDs in dump order and appends a
+block at a time by binary <code>COPY</code> of the records and the tree nodes (<code>append_many</code>), with one
+partition lock, one page-ID reservation and one commit per block. The projections still run
+per record, inline, so the key index stays; set-based projections and the deferred index build
+are stage B. On the 20k slice: 178 s → 89 s (112 → 225 entities/s), with the same records,
+tree and view rows as the ordinary sync and a rebuild identical to the load. <strong>On the 2M set:
+2 h 56 min (190 entities/s), against 5 h 18 min at <code>867c673</code> and 9 h 28 min at <code>26f7754</code>
+(3.2×)</strong>: 159/s over the dense items and 244/s over the articles; 11.0 statements per entity
+against 20.0, Postgres execution 1,456 s against 1,862, the database the same 19 GB. Peak RSS
+rose to 1.44 GB (386 MB in the ordinary sync; 658 MB on the 20k slice), not yet explained: the
+queues between the threads and the coordinator are bounded, so the growth with the load's size
+is worth a look before a 122M-entity load. What is left is the per-record projection work on the coordinator's thread
+(the client was at about 110% of one core at the end): stage B's set-based projections.</p>
+<p><strong>Bootstrap mode, set-based projections (2026-11-05).</strong> The projections run over each block at
+once (<code>Projection::apply_many</code>, <code>Pipeline::apply_inline_many</code>; 0013 A71): the entity source is
+one multi-row upsert per block; a mirror's <code>put</code> of a subject no other graph or overlay holds is
+resolved from its own state on worker threads, and its entity rows, terms (in the instance's term
+languages) and identifiers are written with one statement per table; activity looks a load's job
+up once per block. Any other record goes record by record. On the 20k slice: 89 s → 62 s
+(225 → 321 entities/s), the same rows as the ordinary sync, a rebuild identical. <strong>On the 2M set:
+1 h 44 min (321 entities/s), against 2 h 56 min with projections record by record, and 9 h 28 min
+at <code>26f7754</code> (5.4×)</strong>: 278/s over the dense items, 358/s over the articles; 0.13 statements per
+entity, Postgres execution 719 s; every view row the same as the record-by-record load's. The
+client was at about 180% of one core and Postgres at about 12%: the coordinator's thread (the
+append, the block's encoding for <code>COPY</code>, the rows' assembly) is the limit now. Peak RSS was
+1.75 GB; the next paragraph explains it.</p>
+<p><strong>A bootstrap load's memory (2026-11-05).</strong> Peak RSS does not grow with the length of a load: it
+is reached in the first minute and follows the size of the entities then in flight. RSS sampled
+every 5 s over 300k entities: the dense start of the 2M file (38 KB a line) peaked at 1,744 MB
+within a minute, then held 600–1,000 MB and ended near 300 MB; the articles at its end (16 KB)
+peaked at 853 MB, then fell to 140–340 MB. The 2M run's 1.75 GB is the first peak: the dump
+opens with Wikidata's largest items (Q1 onwards average 160 KB of JSON; record bodies there
+average 76 KB, the largest 1.9 MB). On the first 60k lines: mimalloc as shipped 1,641 MB;
+<code>MIMALLOC_PURGE_DELAY=0</code> 1,430 MB; the system allocator 1,580 MB, flat at about 1.5 GB to the
+end and 38% slower. So the peak is live data, which mimalloc's delayed purge adds about an
+eighth to and returns as the load goes on. massif on the first 2,000 items put 69% of the peak
+in prepared record bodies waiting between the workers and the coordinator, 8% in copies of the
+block's records made per projection, 7% in entities decoded for the block's projections. The
+bodies piled up because the collector's reorder buffer was unbounded: while the next unit in
+order was still being prepared (a unit holding megabyte-sized items), the collector kept taking
+later units into it, freeing the channels for the other workers; halving the channels lowered
+the steady state by a quarter but the peak by 7%. Three changes: the units in flight anywhere
+between the reader and the coordinator are bounded (<code>UNITS_PER_WORKER</code>, 3 per worker: the
+reader takes a permit per unit, the collector returns it when it takes the unit up); an encoded
+part is trimmed to its length (<code>Part::of</code>: the encoder's buffer grows by doubling); a projection
+that accepts every record of a block takes the block without a copy (<code>apply_inline_many</code>). On
+the same 60k lines: peak 1,641 → 1,286 and 1,231 MB (two runs), steady state 900–1,300 → 600–800
+MB, time 472 s → 515 s and 474 s (runs vary by about 6%). What remains of the peak is a window
+of 42 units of the largest items, the projections' working set for a block of them, and
+mimalloc's retention; bounding the window by bytes rather than units would take it lower still.</p>
+<p><strong>Each block decoded once (2026-11-05).</strong> callgrind per thread over a 2,000-item bootstrap load:
+88% of the coordinator's instructions were <code>common::operation</code>, decoding each record's content
+again for every projection. The memo kept only the last record decoded, and a block is applied a
+projection at a time, so every projection after the first missed it. The memo is now a cache of
+decoded operations per thread, keyed by the content bytes (4,096 operations or 64 MiB, cleared
+when full), and the pipeline runs a prelude over each block before its first projection
+(<code>Pipeline::before_block</code>), which the projections' pipeline sets to <code>common::decode_block</code>: the
+block's operations decoded on every core. The workers' own cost (JSON to CBOR, canonical JSON)
+is spread over 14 threads and is not the limit. On the 20k slice: 62 s → 38 s (321 → 532
+entities/s); every compared row the same as the ordinary sync, a rebuild identical; the ordinary
+sync on the same run took 149 s (178 s before, not rerun to separate the cause). <strong>On the 2M set:
+49 min 15 s (681 entities/s), against 1 h 44 min (2.1×) and the 9 h 28 min baseline (11.5×)</strong>;
+the same row counts in <code>view.entity</code>, <code>view.term</code>, <code>view.identifier</code> and <code>view.entity_source</code>
+as the previous load; peak RSS 1.68 GB; client CPU 9,525 s, about 310% of one core, with
+Postgres at 83–94% while the dense items loaded and about 30% after. From the 5-minute samples,
+roughly 570 entities/s over the first half of the file and 850/s over the rest.</p>
+<p><strong>The second profile: hashes, statistics, commits (2026-11-05).</strong> callgrind again on the 2,000
+items: the coordinator now 9.5% of the client's instructions (it was the larger part), and of
+those, 54% SHA-256 of each record's content for <code>view.entity_source.content_hash</code>, on the
+coordinator and in software (this CPU has no SHA extensions). The hash is now computed with the
+block's decoding on every core and kept beside the decoded operation (<code>common::content_hash</code>).
+Per-thread CPU over a real load of the 20k slice then showed no thread near one core (the
+coordinator 19% of wall, each worker 8%) and Postgres's backend at 61%: the load was waiting on
+Postgres. <code>pg_stat_statements</code>: three-quarters of its time in the block's <code>DELETE FROM view.term</code>
+and <code>view.identifier</code> <code>… entity_id = ANY(…)</code>, which delete nothing in a load. <code>auto_explain</code>
+showed why: with no statistics on a table growing from empty, the planner served the term delete
+through <code>term_prefix</code>, an index that narrows by tenant only, and rechecked every term row
+written so far, about 180 ms a block by the end of 20k entities and growing with the table. A
+bootstrap load now refreshes the planner's statistics on the <code>log</code> and <code>view</code> tables each time
+its block count doubles (0013 A73; about 4 s each at 2M entities). On the 20k slice Postgres
+execution fell from 19.4 s to 6.1 s, and the load from 38 s to about 20–25 s; the parallel work
+(<code>common::par_map</code>) now hands records out one at a time rather than in fixed shares, which
+made little difference (the decoding prelude 3.6 s → 3.1 s). Timing the coordinator's phases on
+the slice: projections 13–14 s (entity rows 7.0, the decoding prelude 3.1, entity source 1.8,
+keyed map 1.2), append 2.2 s, waiting for prepared records 0.2 s, ANALYZE 1.1 s, and commits
+1.2 to 9.9 s from run to run: each block's commit waited for its write-ahead log on disk. <strong>On
+the 2M set: 40 min 56 s (820 entities/s)</strong>, the same row counts; peak RSS 1.81 GB (1.68 GB
+before; the decoding cache's copies of content bytes, up to 64 MiB, are the likeliest part);
+client CPU 9,954 s, about 400% of one core; Postgres about 35% after the first minutes, against
+83–94% early in the previous run. A block's commit now does not wait for the disk (0013 A72,
+James's decision): <code>synchronous_commit</code> off for each block's transaction, on for the last, which
+finishes the job and so makes the load durable once it returns. On the 20k slice: 16, 25 and
+23 s in three runs, the rows the same as the ordinary sync's and a rebuild identical; the disk's
+variance makes the slice too short to measure it. <strong>On the 2M set: 39 min 14 s (856 entities/s)</strong>
+against 40 min 56 s (4%), the same row counts, peak RSS 1.77 GB; 14.5× the 9 h 28 min baseline.</p>
+<p><strong>The coordinator's own work (2026-11-06).</strong> callgrind on the 2,000 items, the coordinator's
+thread alone: 39% SipHash, hashing every byte of a record's content on every lookup in the
+decoding cache, which was keyed by the bytes; 24% cloning a decoded operation out of the cache
+for each projection that read it; 14% <code>memcpy</code>. The cache now files content by a fingerprint
+(its length and three 32-byte windows) and confirms a hit by comparing the bytes whole, so it
+still never answers wrongly, and keeps each operation behind an <code>Arc</code>, which projections share
+(<code>common::operation</code> returns <code>Arc&lt;Operation&gt;</code>); the block path clones an entity only on the
+threads that build its rows. The coordinator then used 2.7 s of CPU over a 20k load. On the 20k
+slice: 14 s against 16 s, the rows the same as the ordinary sync's and a rebuild identical. <strong>On
+the 2M set: 31 min 51 s (1,054 entities/s)</strong> against 39 min 14 s, the same row counts, peak RSS
+1.81 GB, client CPU 9,039 s; 17.8× the baseline. The client stayed under five of its cores and
+Postgres under half of one: each block still waits on its writes before the next block's
+projections start.</p>
+<p><strong>The projections' work moved to the preparing threads (2026-11-06).</strong> Timing the coordinator's
+phases over a 20k load (14 s): the block's decoding 3.0 s and the entity rows' computation
+2.0 s, both spread over every core while the coordinator waited, against about 6.5 s of
+statements (the entity rows 3.5, the append 2.3, the entity source 0.45) and 0.2 s waiting for
+prepared records; the preparing threads were mostly idle. Those threads now hand each record's
+operation, with the body it was encoded into, to the projections (<code>scatter_ingest::Warm</code>,
+<code>common::warm</code>; 0013 A74), which keep it, its content hash and a mirror entity's rows but for
+its page ID, in a cache shared by the process and forgetting its oldest entries first; the
+coordinator then decodes and resolves nothing. On the 20k slice: 8 s against 14 s, the records,
+Merkle nodes and views the same as the ordinary sync's and a rebuild identical; peak RSS
+1.33 GB against 0.78 GB, the work done ahead being held until its block is applied. <strong>On the
+2M set: 24 min 11 s (1,389 entities/s)</strong> against 31 min 51 s, the same row counts, peak RSS
+2.35 GB against 1.81 GB, client CPU 8,546 s, the client at 510–630% and Postgres about 50%;
+23.5× the 9 h 28 min baseline.</p>
+<p><strong>The ordinary sync, profiled (2026-11-06).</strong> The 20k slice through <code>sync --no-bootstrap</code>: 148 s
+(135 entities/s). The client's main thread 85 s of CPU, its runtime threads about 10 s each,
+Postgres's backends 41 s; 403,336 statements, about 20 an entity, one round trip at a time, of
+which execution was 13 s and planning about 5 s (<code>pg_stat_statements</code>); 1,396 commits. No
+planner trouble: the entity's term and identifier deletes are point lookups, 0.14 s in all.
+callgrind of the client on the 2,000 items: everything on one thread, and about 40% of it
+repeated work: each record's part hashes computed three times (sealed in the store's append,
+sealed again by the write path, and checked again when the entity projection read the record
+back by offset), the projections decoding the operation the write path had just encoded, and
+each entity's canonical JSON built three times (its size, the resolved state, the comparison
+with it). SHA-256 alone was 20% of the client. The store now returns the record it sealed
+(<code>IngestStore::append_sealed</code>), the write path hands the projections the operation it encoded
+(<code>IngestStore::encoded</code>), and the entity projection takes the record being applied as it is
+(0013 A75). The canonical JSON is still built three times: removing the third means carrying
+it from the sync through the write path, for about 5% of the client. The client's main
+thread then used 65 s of CPU and the load took 137–140 s; the ordinary sync's views the same
+as a bootstrap load's, a rebuild identical. What is left is mostly the round trips.</p>
+<p><strong>The ordinary sync in blocks (2026-11-06).</strong> A sync now reads, decides and writes each unit
+of <code>--batch</code> items (200) as a block when the unit is of the common kind (0013 A76): its
+cursors, the records at them, its keys' claimed revisions and page IDs in one statement each,
+the items decided in memory by the item-by-item path's own functions, the records appended by
+binary <code>COPY</code> and projected by the set-based block path. Checked against the item-by-item path
+(<code>--batch 1</code>) on the 20k slice and on an update pass over it (<code>ab-20k-v2</code>: every tenth
+entity's English label changed at a higher revision, 2,000 entities of the 2M set added, by
+a local script, as is the comparison): the same records, offsets,
+page and revision IDs, Merkle nodes, views and job counts, and a rebuild identical.</p>
+<table>
+<thead>
+<tr>
+<th>20k slice, ordinary sync</th>
+<th>item by item, <code>--batch 1</code></th>
+<th>item by item, 200 (step 1)</th>
+<th>blocks of 200</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>first load</td>
+<td>241 s</td>
+<td>137–140 s</td>
+<td><strong>67 s</strong></td>
+</tr>
+<tr>
+<td>update pass: 2,000 changed, 2,000 new, 18,000 unchanged</td>
+<td>108 s</td>
+<td></td>
+<td><strong>61 s</strong></td>
+</tr>
+</tbody>
+</table>
+<p><code>--batch 1</code> also commits after every item, so the fair comparison for the first load is the
+step-1 figure: about twice as fast. The update pass is mostly the 18,000 unchanged states,
+each decoded from its previous record and compared by canonical JSON on the client's one
+thread (52 s of CPU): that, and the parsing, is the parallel preparation of step 3.</p>
+<p><strong>The ordinary sync's per-item work on every core (2026-11-06).</strong> callgrind of the client on
+the update pass of a 2,000-item slice (<code>prof-2k-v2</code>): 29 G instructions on the main thread, of
+which deciding 54% (decoding previous records 23%, the unchanged test's canonical JSON 19%,
+checking the records read 8%), encoding the new records 18%, and parsing and the adapter about
+28%; all of it per item. A JSON dump of a provider with no key map is now parsed and adapted on
+worker threads (the reader and workers of bootstrap mode, made generic), and within a block
+the states are reconciled, decoded, decided and encoded on every core (<code>par_map</code>, now in
+<code>scatter-projection</code>; 0013 A77).</p>
+<table>
+<thead>
+<tr>
+<th>20k slice, ordinary sync</th>
+<th>step 1</th>
+<th>step 2 (blocks)</th>
+<th>step 3 (every core)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>first load</td>
+<td>137–140 s</td>
+<td>67 s</td>
+<td><strong>39 s</strong></td>
+</tr>
+<tr>
+<td>update pass</td>
+<td></td>
+<td>61 s</td>
+<td><strong>13 s</strong></td>
+</tr>
+</tbody>
+</table>
+<p>The first load: client CPU 86 s over 39 s, so about two cores busy on average; the update
+pass 62 s of CPU in 13 s. Records, Merkle nodes, views and job counts the same as writing item
+by item (<code>--batch 1</code>), a rebuild identical. From 148 s at the start of this work, the first
+load is 3.8× faster.</p>
+<p><strong><code>term_prefix</code> is not yet as 03 §4.3 has it.</strong> The chapter's index is partial over tenant rows
+(<code>WHERE tenant &lt;&gt; ''</code>); the migration's (<code>0002_view.sql</code>) covers every row, shared ones included,
+and <code>wbsearchentities</code> reads shared rows through it (<code>t.tenant IN ($1, '')</code>). Making it partial
+before the search index (0014) serves mirror search would leave that half of the query to a
+sequential scan, so it stays as built; with the term-language rule the shared part is small.</p>
+<p><strong>A killed load resumes (2026-11-06).</strong> A 2M bootstrap load (<code>b4ab619</code>) killed with <code>kill -9</code>
+at 1,013,400 entities left a partition of exactly that size, with no holes. The same
+<code>triplespace sync</code> command, rerun, went through the ordinary sync: 1,013,400 unchanged and
+1,000,617 created in 24m08s. Record keys and revids, <code>view.entity</code> (but page IDs), <code>view.term</code>,
+<code>view.identifier</code> and <code>view.entity_source</code> (but offsets and times) equal the uninterrupted load's;
+every entity has its own page ID. The killed load's job stayed <code>running</code>, which is what 0011 A36
+and A37 fix.</p>
+<p><strong>A uniform 10M sample (2026-11-06).</strong> Every property and 10,000,000 other entities drawn
+uniformly from the 2026-10-26 dump (<code>wikidata_zindex.py ids --sample 10000000 --seed 1</code>),
+10,014,017 entities, 17.6 GB gzip (<code>wd-sample-10m.json.gz</code>, sha256 <code>dfc78356…</code>), loaded in
+bootstrap mode by <code>b4ab619</code>:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>wall</td>
+<td>1h21m02s (2,060 entities/s); test builds and runs shared the machine from about 07:26 to 08:31</td>
+</tr>
+<tr>
+<td>rate per 5 minutes</td>
+<td>1,300–3,700/s, with no downward trend as the database grew from 5 to 56 GB</td>
+</tr>
+<tr>
+<td>client</td>
+<td>23,442 s user CPU, 4.8 cores on average; peak RSS 1.61 GB</td>
+</tr>
+<tr>
+<td>database</td>
+<td>56 GB, 5,963 bytes per entity</td>
+</tr>
+<tr>
+<td>largest relations</td>
+<td>the log partition 37 GB (4.0 KB per entity), <code>view.identifier</code> 6.3 GB, <code>view.term</code> 4.1 GB, Merkle nodes 3.2 GB, <code>view.entity_source</code> 2.7 GB, <code>view.entity</code> 2.5 GB</td>
+</tr>
+<tr>
+<td>rejected</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+<p>The sample's entities are half the 2M set's size (about 15 KB of JSON against 27 KB), and its
+rate per 5 minutes varies with what is in each stretch, so the rate is not one number.</p>
+<p><strong>What this predicts for the whole dump</strong> (122,056,985 entities), scaling linearly: about
+<strong>730 GB</strong> of database and about <strong>16 hours</strong> at the sample's rate. Neither is certain at twelve
+times the size: the indexes outgrow the 62 GB of memory, which the sample, at 56 GB in all,
+did not test, and the Merkle nodes grow a little faster than linearly. The disk is the
+constraint: 551 GB is free with the benchmark databases in place, about 660 GB without them,
+and the dump itself (the <code>.bz2</code>, 104 GB) has to stay while it loads.</p>
+<p><strong>The whole dump (2026-11-06/07).</strong> The 2026-10-26 dump, every one of its 122,056,985
+entities in the dump's own order (properties scattered through it), recompressed to gzip from
+the zindex archive (<code>wd-full.json.gz</code>, 211 GB, sha256 <code>d277f32a…</code>; gotchas.md on why not the
+<code>.bz2</code>), loaded in bootstrap mode by <code>a726543</code> on the same VM grown to 125 GB of RAM and
+2.5 TB of disk, with <code>shared_buffers</code> 32 GB and <code>effective_cache_size</code> 96 GB (§4's R/4 and 3R/4):</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>wall</td>
+<td><strong>25h25m15s</strong> (1,334 entities/s)</td>
+</tr>
+<tr>
+<td>loaded</td>
+<td>122,056,983 created, 0 rejected, 2 unreadable (statement IDs whose UUID part is not hexadecimal, which Wikibase allows; loaded since, 0017 A13)</td>
+</tr>
+<tr>
+<td>rate per hour</td>
+<td>1,970–2,800/s for the first six hours (to about 290 GB); 670–1,480/s after, ending at 745/s</td>
+</tr>
+<tr>
+<td>client</td>
+<td>326,015 s user CPU, 3.6 cores on average (up to 8 in dense stretches); peak RSS 1.77 GB</td>
+</tr>
+<tr>
+<td>Postgres</td>
+<td>execution <strong>78,424 s, 86% of the wall time</strong>; planning 31 s; 18.1M statements, 0.15 an entity</td>
+</tr>
+<tr>
+<td>database</td>
+<td>712 GB (663 GiB), 5,832 bytes per entity; indexes 112 GB</td>
+</tr>
+<tr>
+<td>largest relations</td>
+<td>the log partition 451 GB (3.7 KB per entity), <code>view.identifier</code> 72 GB, <code>view.term</code> 46 GB, Merkle nodes 38 GB, <code>view.entity_source</code> 28 GB, <code>view.entity</code> 28 GB</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>statement (per block of 200)</th>
+<th>calls</th>
+<th>execution</th>
+<th>per call</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>terms (<code>WITH term_ceiling … INSERT INTO view.term</code>)</td>
+<td>606,637</td>
+<td>24,864 s</td>
+<td>41 ms</td>
+</tr>
+<tr>
+<td><code>INSERT INTO view.identifier</code></td>
+<td>603,316</td>
+<td>21,907 s</td>
+<td>36 ms</td>
+</tr>
+<tr>
+<td><code>COPY log.record</code></td>
+<td>606,636</td>
+<td>16,317 s</td>
+<td>27 ms</td>
+</tr>
+<tr>
+<td><code>INSERT INTO view.entity_source</code></td>
+<td>606,636</td>
+<td>5,461 s</td>
+<td>9.0 ms</td>
+</tr>
+<tr>
+<td><code>INSERT INTO view.entity</code></td>
+<td>606,637</td>
+<td>4,750 s</td>
+<td>7.8 ms</td>
+</tr>
+<tr>
+<td><code>COPY log.merkle_node</code></td>
+<td>606,636</td>
+<td>1,903 s</td>
+<td>3.1 ms</td>
+</tr>
+</tbody>
+</table>
+<p>The 10M sample's projection held for size (730 GB predicted, 712 GB) but not for time (16 h
+predicted, 25.4 h). Two things changed past the sample's scale, and the run cannot separate
+them cleanly:</p>
+<ul>
+<li><strong>The dump is not uniform.</strong> Long stretches hold larger entities than the sample's average
+  (at 65M entities, 3.1 KB of gzip each against 1.77 KB over the run so far), and the rate
+  follows them: the dip to 466/s at 22:14 recovered to 2,500/s within the hour.</li>
+<li><strong>The writes became the critical path.</strong> On the 2M set Postgres was under half a core and the
+  client the bound; here Postgres execution is 86% of the wall time, and since the coordinator
+  applies one block at a time on one connection, almost all of the run waited on it. Postgres
+  used 60–75% of one core throughout, so most of each statement's time was reading index pages:
+  once the database passed RAM (about 20:00, three hours in), it read 14–35 MB/s from disk
+  steadily, with 4–7% iowait. The index-heavy inserts, terms and identifiers, are 60% of it.</li>
+</ul>
+<p>What would most likely shorten the next run, in order (each unmeasured): applying a block's
+writes on a second connection while the next block's projections run (the coordinator is idle
+while it waits); building <code>view.term</code>'s and <code>view.identifier</code>'s secondary indexes after the
+load, as 0013 §9's deferred indexes intend; and sorting each block's term and identifier rows
+by their index keys before inserting, to make the index writes less random.</p>
+<p>Keep <code>ts_full</code> (712 GB) until the follower has been run against it from the dump's date
+(<code>triplespace follow --provider wikidata --from 2026-10-27T11:54:55Z</code>, where the load ended):
+that is the next measurement this database makes possible.</p>
+<p><strong>Several blocks at once (2026-11-07/08).</strong> The first of the steps above, measured. Applying a
+block's writes on a second connection gains nothing by itself: the append locks the
+partition's row, and the next block waits on it. So the load writes several blocks at once,
+each in a transaction of its own, and commits them in dump order (0013 A82, A83): the
+coordinator gives each block its page IDs, offsets and tree nodes, the frontier kept in
+memory, and a block moves the partition's next offset, and commits, only after the block
+before it has. Prototyped first and measured on the same VM and dump as the whole-dump load:</p>
+<ul>
+<li><strong>To 40M entities with 4 writers: 4 h 00 min, against 5 h 07 min</strong> for the whole-dump load's
+  first 40M (1.28×). By stretch, 2,897/s against 2,517/s up to 10M, 2,974 against 2,541 to
+  20M, 3,086 against 2,271 to 30M and 2,304 against 1,645 to 40M: the gain grows once the
+  database outgrows memory. Killed at 40,051,000 entities, the database held exactly that many
+  records, at offsets 0 to 40,050,999, as many leaves, and every projection at the same
+  position. The whole-dump load was an older build (<code>a726543</code>), so this compares builds as well
+  as writers; the sweep below does not.</li>
+<li><strong>A sweep, 40 minutes each from empty, one build:</strong> 4.81M entities with 1 writer, 5.96M with
+  2 (1.24×), <strong>7.15M with 4 (1.49×)</strong> and 6.57M with 8 (1.37×). With 2 writers and more, the 14
+  threads preparing records ran at 93–98% each through dense stretches, the coordinator's own
+  thread at 20–39% of a core, and I/O wait at 0–2%; Postgres's connections, sampled every 2 s,
+  were waiting for the client's next statement (<code>Client:ClientRead</code>) in about 5% of samples
+  with 1 writer, 25% with 2, 50% with 4 and 75% with 8. Preparing the records is now the limit,
+  so more writers only add connections: 4 is the default.</li>
+</ul>
+<p><code>pg_stat_statements</code> over several connections at once adds up to more execution time than the
+wall time, so its totals no longer say what share of a load waits on Postgres; per-thread CPU
+and wait-event samples do. What would shorten the next run is the preparation's CPU per
+record, not more writers.</p>
+<p><strong>Preparing a record with less CPU (2026-11-08/09).</strong> callgrind per thread over the first
+2,000 items of a dense stretch, a bootstrap load: the preparing threads spent 28.4G
+instructions in <code>Prepare::item</code>. Of that, <code>draft</code> was 23.9G and, within it, the projections'
+warm-up 11.5G; the entity's canonical JSON 8.2G, built three times per record (once for the
+size, once for the projections' check against the given JSON, once for their rows); SHA-256
+5.8G (this VM's CPU has no SHA extensions, so <code>sha2</code> runs in software); converting the body to
+CBOR values 3.5G; parsing the dump's line 2.3G; the Wikidata adapter 1.8G. Changed, each with
+the same bytes out:</p>
+<ul>
+<li>the canonical JSON is built once and handed to the warm-up, which compares against it instead
+  of building it again (a debug assertion checks they agree);</li>
+<li>canonical JSON writes into one buffer, escaping each string straight into it rather than
+  through a <code>String</code> per key and value;</li>
+<li>CBOR maps encode their keys into one shared buffer and their values straight into the output,
+  not each pair into its own; <code>Value::from_json_owned</code> moves strings out of the JSON value
+  instead of cloning them;</li>
+<li>the shared cache of decoded records drops what it forgets after releasing its lock. Stack
+  samples past 7M entities had 8 of 14 preparing threads and the coordinator waiting on that
+  lock while one thread freed an evicted entity under it.</li>
+</ul>
+<p><code>Prepare::item</code> fell to 22.7G on the dense 2,000 (−20%) and from 29.2G to 23.6G on the mixed
+2,000. On <code>mem-dense-60k</code>, three runs of each, alternating, 4 writers, fresh databases: <strong>user
+CPU 722 s → 594 s (−18%), wall 70.6 s → 61.0 s (−14%)</strong>. The 20k slice loaded by both builds
+gives the same records, Merkle nodes, body lengths, projection positions and view rows, and a
+rebuild of the new load's views is identical.</p>
+<p>40-minute sweeps over the whole dump, 4 writers, do not resolve a gain of this size: <code>main</code>
+reached 10.24M one evening and 7.32M at 01:00 the next night, on the same build and machine,
+and the new build 10.95M, 10.77M (with stack samples and a build running alongside it) and
+9.99M. The same-evening pair is 10.24M against 10.95M (+7%). Use alternating short runs, or
+CPU counts, to compare builds here; a sweep needs repeats on both sides.</p>
+<p>Still in the preparation, measured but not changed: SHA-256 in software (the <code>sha2</code> crate's
+<code>asm</code> feature would add a dependency, rule 7; production CPUs with SHA extensions make it moot),
+building CBOR values from JSON rather than serializing straight to CBOR (one encoding per
+hashed type, rule 4, would need a careful argument), <code>Changes::between</code> and resolving the
+entity, parsing (about 7%) and the adapter (about 6%). In the sweeps' samples, threads named
+<code>tokio-rt-worker</code> running at 60–90% while the runtime's own workers were parked: on Linux a
+thread left unnamed keeps its creator's name, so those were unnamed threads started from a
+runtime worker. Name them before reading per-thread figures from a load.</p>
+<p><strong>Following from the whole-dump mirror (2026-11-09/10).</strong> <code>follow --provider wikidata --once
+--anonymous</code> on the whole-dump database (§6 row in <code>real-dumps.md</code>), from the dump's end at
+2026-10-27 11:54:55: anonymous, so 50 entities per <code>wbgetentities</code> request, one request at a
+time. Two runs, at <code>bd52604</code> plus 0092 A3–A5:</p>
+<ul>
+<li>18h38m, 257 h of Wikidata's edits (10-27 11:42 to 11-07 05:05), +2,307,745 records, about
+  14× Wikidata's edit rate. It stopped on a redirect that borrowed a revision a put already held
+  (0092 A5). Client CPU 17,785 s (27% of a core), peak RSS 1.74 GB.</li>
+<li>Resumed with the fix: 8h58m, the remaining 74 h to the present (lag 0.0 h at the end), 1,680,972
+  change rows in 3,361 batches: 24,556 created, 869,708 updated, 266,213 unchanged, 26,886
+  rejected, 256 tombstoned, 1,422 redirected; +895,945 records, about 8× the edit rate. Client
+  CPU 7,115 s (22% of a core), peak RSS 1.21 GB.</li>
+</ul>
+<p>The database grew 663 → 686 GB (about 7 KB per record). The limit is the serial fetch, not the
+client or Postgres: the client stays near a quarter of a core, and the waits are reading pages
+and, later, WAL writes (<code>LWLock:WALWrite</code>, <code>IO:WalSync</code>, iowait 8–13%). A bot login's
+<code>apihighlimits</code> (500 per request) or parallel requests within Wikimedia's limits would raise it.
+The first run's rejections were all lexemes, whose forms and senses the adapter does not read yet (0092 A3); each
+batch is its own job, about 8,000 over the two runs. Before running a newer build against an
+older benchmark database, run <code>triplespace migrate</code>.</p>
+<p><strong>The follower reads ahead (2026-11-11).</strong> <code>run_follow</code> reads the next batch while it writes the
+current one: still one request upstream at a time, batches written in order, each position saved
+after its own batch's job. On the whole-dump mirror, from 16 h behind to caught up, anonymous,
+alternating 12-minute segments of the two builds (<code>main</code> with 0092 A3–A5, with and without the
+read-ahead):</p>
+<table>
+<thead>
+<tr>
+<th>Build</th>
+<th>Segments</th>
+<th>Batches per minute</th>
+<th>Entities per minute</th>
+<th>Wikidata time per wall time</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>serial</td>
+<td>4</td>
+<td>5.0, 5.9, 6.0, 7.0 (mean 6.0)</td>
+<td>2,471</td>
+<td>7.8–10.7×</td>
+</tr>
+<tr>
+<td>read-ahead</td>
+<td>3 (and a last 2 minutes)</td>
+<td>8.8, 9.3, 9.4 (mean 9.2)</td>
+<td>3,718</td>
+<td>14.4–17.4×</td>
+</tr>
+</tbody>
+</table>
+<p><strong>+53% batches per minute</strong>; each read-ahead segment beat both serial segments beside it, by
+1.34× to 1.76×. More than the write's share of a batch (about 30%) suggested: the read's parsing
+and the write's waits on Postgres overlap too.</p>
+<h2 id="9-restoring-a-backup-the-log-load-2026-11-12">9. Restoring a backup: the log load (2026-11-12)<a class="headerlink" href="#9-restoring-a-backup-the-log-load-2026-11-12" title="Permanent link">&para;</a></h2>
+<p><strong>What ran.</strong> <code>triplespace restore --without-private</code> of a backup of an instance whose Wikidata
+mirror holds the first 20,000 entities of the 2026-11-11 JSON dump, in the dump's own order
+(<code>head-20000.json.gz</code>, sha256 <code>82e13ef3…</code>, 124 MB gzip; the dump opens with its largest items, so
+these average 34 KB of bundle each): 10 partitions, 20,207 slots, a 695 MB bundle. In the sandbox:
+4 cores, 15 GB, Postgres 16 with its defaults (<code>shared_buffers</code> 128 MB), release builds without
+LTO. The log load is timed from the first partition's registration to the last slot's commit, by
+polling <code>sum(next_offset)</code>; the rest is the rebuild and the tables.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Log load</th>
+<th>Slots per second</th>
+<th>Rebuild and the rest</th>
+<th>Whole restore</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One statement a slot (<code>a573b77</code>)</td>
+<td>42.6 s</td>
+<td>474</td>
+<td>97.5 s</td>
+<td>141.3 s</td>
+</tr>
+<tr>
+<td>Blocks by <code>COPY</code> (<a href="../../decisions/0103-export-transfer-and-backup/">0103</a> A10)</td>
+<td>4.3 s</td>
+<td>4,730</td>
+<td>96.0 s</td>
+<td>101.2 s</td>
+</tr>
+</tbody>
+</table>
+<p>The two restores leave the same <code>log.record</code> and <code>log.merkle_node</code> rows as the source, compared
+by a digest over every row. The bulk load also verifies every checkpoint and segment manifest,
+which the one-statement restore did not.</p>
+<p><strong>What it says.</strong> The load is ten times faster and no longer the per-slot round trips of §2: at
+4.3 s for 695 MB it moves about 160 MB/s, which is reading, decoding and hashing the bundle and
+Postgres writing the rows. <strong>The rebuild is now 95% of a restore</strong>, at 210 records per second
+here, the catch-up path's cost that §6 and <a href="../real-dumps/">real-dumps.md</a> (stage 3) already name; a
+restore of a large instance is bound by it, not by the load, and the snapshot backup
+(<a href="../../decisions/0103-export-transfer-and-backup/">0103</a> A2) is what avoids it. Peak RSS of the
+restore was 759 MB, from the rebuild, not the load, whose blocks are at most 32 MiB.</p>
+<h2 id="10-the-block-writes-on-real-data-2026-11-1213">10. The block writes on real data (2026-11-12/13)<a class="headerlink" href="#10-the-block-writes-on-real-data-2026-11-1213" title="Permanent link">&para;</a></h2>
+<p><strong>What ran.</strong> The block-write and projection work of
+<a href="../../decisions/0013-postgres-storage/">0013</a> A86–A95, measured on real dumps after being built and
+timed on synthetic data in a sandbox. Before is <code>35b71e6</code> (the merge of #200), after is <code>a909dbc</code>
+(A86–A95 and A96); run 4 is on <code>ce12a0e</code>. Debian VM, 16 cores, 125 GB, Postgres 17 with the
+settings of §4, release builds; every phase in a fresh database or a fresh copy of one, <code>pg_stat_statements</code> reset before
+it and a <code>CHECKPOINT</code> after the reset. Two runs of each, both reported; the rows are in
+<a href="../real-dumps/">real-dumps.md</a>'s results log, under runs 1 to 7. Statements are per entity, record
+or operation as the table says; "exec" and "plan" are Postgres's own totals.</p>
+<p>Two of the paths have no command: nothing in the CLI or the server submits an NDJSON batch
+(<code>run_batch</code> is called from tests only), so runs 6 and 7 drove it with a harness outside the tree
+that calls <code>run_batch</code> with the CLI's store and pipeline, as the owner.</p>
+<p><strong>1. No regression where it was already fast.</strong> Wikidata, ordinary sync on the 20k slice and its
+update pass, and a bootstrap load of the 2M set.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Before</th>
+<th>After</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>20k first load</td>
+<td>19 s, 15 s</td>
+<td>15 s, 15 s</td>
+</tr>
+<tr>
+<td>20k update pass</td>
+<td>13 s, 13 s</td>
+<td>12 s, 12 s</td>
+</tr>
+<tr>
+<td>2M bootstrap load</td>
+<td>13m08s, 11m30s</td>
+<td>11m42s, 12m58s</td>
+</tr>
+</tbody>
+</table>
+<p>The 2M load sends 194k statements (0.10 per entity) in both builds, with the same statements on
+top; peak RSS about 2 GB. The baselines of §8 (24m11s) and of A76 (39 s) are older than these
+builds and no longer the reference.</p>
+<p><strong>2. A snapshot sweep at scale (A86).</strong> A 1M-entity Wikidata slice, then <code>--snapshot
+--threshold</code> of the same slice with 10,000 or 109,000 entities left out.</p>
+<table>
+<thead>
+<tr>
+<th>Left out</th>
+<th>Build</th>
+<th>Wall</th>
+<th>Finish transaction</th>
+<th>Statements</th>
+<th>Postgres exec</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>10,000</td>
+<td>before</td>
+<td>6m23s, 6m23s</td>
+<td>25 s</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>10,000</td>
+<td>after</td>
+<td>6m06s, 6m05s</td>
+<td>9 s</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>109,000</td>
+<td>before</td>
+<td>24m41s, 24m14s</td>
+<td>1,159 s, 1,133 s</td>
+<td>1.44M</td>
+<td>~1,000 s</td>
+</tr>
+<tr>
+<td>109,000</td>
+<td>after</td>
+<td>6m40s, 6m37s</td>
+<td>76 s, 77 s</td>
+<td>680k</td>
+<td>61 s</td>
+</tr>
+</tbody>
+</table>
+<p>Before, the sweep is quadratic: four log statements per tombstone, at about 2.2 ms each, from
+updating one <code>log.partition</code> row again and again in one transaction. After, it is linear. WAL is
+about 6 KB per tombstone (0.67 GB at 109k), peak RSS 1.7–1.9 GB, and no lock waits were sampled.
+<strong>A86's single transaction holds</strong>: at this rate a sweep of 1M tombstones is about 12 minutes. What
+is left is the per-tombstone view deletes and the read of each previous record (32 s at 109k).</p>
+<p><strong>3. A key-mapped provider (A92).</strong> internetdomains, <code>domainswiki-20261004.xml</code>: 312,926 items,
+304,114 of them mapped to keys (97%, against the synthetic one in forty), 864 keys in conflict and
+so 8,307 items rejected. Full sync, re-sync, and <code>--snapshot</code> of the export with every hundredth
+Item page left out (3,128).</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Before</th>
+<th>After</th>
+<th>Statements per entity</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Full sync</td>
+<td>19m59s, 21m37s</td>
+<td>20m01s, 21m35s</td>
+<td>28.9 → 28.7</td>
+</tr>
+<tr>
+<td>Re-sync</td>
+<td>2m50s, 2m58s</td>
+<td>3m03s, 2m46s</td>
+<td>3.0 → 3.0</td>
+</tr>
+<tr>
+<td>Snapshot</td>
+<td>2m59s, 3m17s</td>
+<td>3m20s, 2m52s</td>
+<td>3.2 → 3.2</td>
+</tr>
+</tbody>
+</table>
+<p>No change, because <strong>A92's blocks hardly apply here</strong>: 310,573 of 312,926 entities (99.3%) still
+went the single-write path, since a mapped item does, and two appends per entity follow. The full
+sync sends 9.0M statements and Postgres spends about 285 s of a 1,200 s wall on them: the rest is
+round trips, about 260 entities/s against 2,800/s for a Wikidata bootstrap. Peak RSS 330–340 MB;
+database 1.31 GB; longest transaction 11 s; counts identical in every run.</p>
+<p><strong>4. The follower with compaction (A96).</strong> On the whole-dump mirror (<code>ts_full</code>, 688 GB), build
+<code>ce12a0e</code> (<code>main</code> of 2026-11-13, migrated to it), anonymous, from its saved position
+(2026-11-11T04:20Z) through the day close at 00:00 UTC on 2026-11-14: 18 hours, 761,402 records.
+Today's job opened with <code>compact_from</code> at the mirror's size; at the half-way point of the catch-up
+a manual <code>triplespace compact</code> ran over the records followed so far, with the follower writing.
+Sampled every second: the mirror's size, the longest transaction, each lock wait.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Records</th>
+<th>Time</th>
+<th>Removed</th>
+<th>Follower meanwhile</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Manual <code>compact</code>, during the catch-up</td>
+<td>245,250 offsets</td>
+<td>71 s</td>
+<td>233,691</td>
+<td>kept appending (3,416 records against 2,112 in the 70 s before); its partition lock waited in 46 of the 71 seconds, at most 5.5 s, about one window</td>
+</tr>
+<tr>
+<td><code>compact_day</code> at the close</td>
+<td>748,739 offsets (the manual range again, and the rest)</td>
+<td>about 12 min (00:00:35–00:12:28)</td>
+<td>476,293</td>
+<td>no appends for 12.5 minutes: the compaction runs in the follower's own write, so the next batch waits behind it; caught up again within minutes</td>
+</tr>
+</tbody>
+</table>
+<p>Over 100 windows of 10,000 offsets, the key scan took 2.0 s and the <code>DELETE</code> 5.3 s on average
+(525 s in all); windows at the close were about three times slower than the manual run's
+(8.7 s against 2.8 s), for reasons not looked into. The follower took 2.7 statements a record
+(2.03M statements, 6,846 s of exec), about 36 records/s while 50 hours behind and 5 a second
+caught up, bound by the upstream. Of its Postgres time, <code>INSERT INTO view.identifier</code> was a
+quarter (1,746 s, 323 ms a block of 200), then reading the previous records' bodies (773 s) and
+the term upsert (529 s); the page-ID lookup that 0015 A64 removes was 8.7 s. The database grew
+from 688 to 690 GB: what compaction frees waits for a vacuum.</p>
+<p>Correctness, checked in SQL afterwards over the 706,703 keys written in the compacted range:
+every key's <code>view.entity_source</code> row names its newest record; no key has more than two records
+but the 138 written to again after the close; the 2,106 with no <code>entity_source</code> and no
+<code>view.entity</code> row end in a changeset, deletions and redirects (the two jobs count 2,373).
+<code>triplespace verify</code> checks a bundle, not a database, so it was not used.</p>
+<p>So for A96: a manual compaction beside the follower costs it a few seconds a window and no
+throughput; <strong>the day close stops the follower for as long as it takes</strong> (12 minutes here),
+since it runs inline. Caught up, the follower wrote about 16,500 records an hour, some 400,000
+a day, so an ordinary day's close is likely of the same order. Smaller windows would not shorten
+that; running <code>compact_day</code> beside the follower rather than in its write would.</p>
+<p><strong>5. The small-block threshold (A91).</strong> <code>SMALL_BLOCK</code> rebuilt at 0, 4 and 8, ordinary sync at
+<code>--batch</code> 2, 4, 8 and 16, on <code>ab-20k</code> (Wikidata, 23 KB average) and <code>dense-4k</code> (73 KB average,
+largest 2.7 MB). At two records a block and single writes are level; at four, blocks are about 20%
+faster on <code>ab-20k</code> (77–83 s against 100–103 s); at eight about 30%. <strong>The crossover is two to three
+records, not four</strong> on real records: <code>SMALL_BLOCK = 2</code>, or a threshold by size, would fit them.
+Single writes take about 17–22 statements an entity, a block about 26 in all. Peak RSS grows a
+little with the block (1.65 to 1.82 GB on <code>dense-4k</code>). Runs varied by up to ±30%, with spikes of
+Postgres execution after a <code>dropdb</code>; the <code>CHECKPOINT</code> before each phase came from this run.</p>
+<p><strong>6. Tenant overlays on mirrored entities.</strong> A copy of the 2M mirror; a batch of 10,000
+operations on distinct <code>WDQ…</code> items, a third each <code>retain</code>, <code>add</code> (a statement) and <code>override</code>
+(a mirrored statement deprecated), streamed, then another 10,000 on other items, atomic.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Before</th>
+<th>After</th>
+<th>Statements per operation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Streamed</td>
+<td>1m47s, 1m58s</td>
+<td>46s, 45s</td>
+<td>35.5 → 12.3</td>
+</tr>
+<tr>
+<td>Atomic</td>
+<td>1m09s, 1m09s</td>
+<td>39s, 38s</td>
+<td>24.0 → 12.1</td>
+</tr>
+</tbody>
+</table>
+<p>About 220 operations a second, against 1,100–1,300 for local creates (run 7): overlays go the
+per-key entity path, since A95's block form takes only local IDs that nothing mirrors. Per
+operation, two reads of the mirrored record and two of the partition head, then the tenant's view
+rewritten: the term upsert is the largest statement (10.1 s of 15 s exec). Postgres is a third of
+the wall; the rest is decoding and resolving the mirrored entity. Peak RSS 320–360 MB.</p>
+<p><strong>7. Tenant jobs.</strong> Full-history adoption of Librarybase (<code>librarybase-20261101.xml.gz</code>, 247,011
+entities, 248,097 revisions) and the same adoption again; an NDJSON batch of 20,000 <code>create</code>s cut
+from Librarybase items (every twelfth item's newest revision, 45 MB), streamed and then atomic on a
+copy; and an XML import of twelve English Wikipedia articles with their whole histories (34,296
+revisions, 1.5 GB of XML, fetched with <code>tools/talk_dumps.py --history</code>).</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Before</th>
+<th>After</th>
+<th>Statements per record</th>
+<th>Peak RSS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Adoption</td>
+<td>14m24s, 15m26s</td>
+<td>3m29s, 3m39s</td>
+<td>22.0 → 2.1</td>
+<td>113 → 160–175 MB</td>
+</tr>
+<tr>
+<td>Adoption again (0 adopted)</td>
+<td>2m23s, 2m22s</td>
+<td>2m28s, 2m29s</td>
+<td>3.0 → 3.0</td>
+<td>26 MB</td>
+</tr>
+<tr>
+<td>Batch, streamed</td>
+<td>2m10s, 2m06s</td>
+<td>18s, 15s</td>
+<td>37.0 → 2.2</td>
+<td>900 → 966 MB</td>
+</tr>
+<tr>
+<td>Batch, atomic</td>
+<td>1m45s, 1m44s</td>
+<td>15s, 19s</td>
+<td>23.0 → 2.1</td>
+<td>900 → 966 MB</td>
+</tr>
+<tr>
+<td>Import</td>
+<td>2h31m46s, 2h32m10s</td>
+<td>3m03s, 3m28s</td>
+<td>180 → 6.6</td>
+<td>4.0 → 6.0 GB</td>
+</tr>
+</tbody>
+</table>
+<p>The synthetic figures understated the gains: adoption is about 4× faster (synthetic 6.9×), the
+batch 6–7× (3.9×), the import 47× (4×). Before, the import re-derives every revision's links: 5.0M
+<code>INSERT INTO view.page_link</code>, 6,092 s of Postgres time; A94 removes it. Counts were identical in
+every run.</p>
+<p><strong>What the numbers say, against the follow-ups the handoff listed:</strong></p>
+<ul>
+<li><strong>No regression</strong> (run 1).</li>
+<li><strong>Compaction beside the follower is cheap; at the day close it stops the follower</strong> for the
+  compaction's length (run 4): compact beside the follower rather than in its write, if that
+  matters.</li>
+<li><strong>The sweep's one transaction is fine</strong> at 109k (run 2); there is no case for committing it a
+  block at a time.</li>
+<li><strong>Adoption run again is not faster</strong> (2m25s, three statements a revision: the latest header,
+  the body, the partition head): batching the resume check is worth doing.</li>
+<li><strong><code>INSERT INTO view.activity</code> now leads</strong> adoption and the import, one per record: a
+  one-statement-per-block form for activity is next there.</li>
+<li><strong><code>SELECT nextval</code> is not worth batching</strong>: 20,003 calls take 59 ms; the batch's remaining ~10 s
+  is preparation outside Postgres.</li>
+<li><strong>Overlays are the largest gap left</strong> between local and mirrored writes (run 6): the case for
+  extending the entity block form to entities a mirror holds.</li>
+<li><strong>A key-mapped sync is still one item at a time</strong> (run 3), and that is now the slowest sync.</li>
+<li><strong>Retune <code>SMALL_BLOCK</code></strong> to 2 or by size (run 5).</li>
+<li><strong>RSS grows with the block in the import</strong> (6.0 GB against 4.0 GB for 1.5 GB of wikitext): bound a
+  block by bytes as well as by count. The batch holds about 1 GB for a 45 MB file in both builds,
+  since it is prepared whole.</li>
+<li><strong>Planning outweighs execution</strong> on a few per-entity reads: the latest header of a key
+  (11.5 s plan against 2.1 s exec in adoption), <code>max(revid)</code> and the tenant <code>UNION</code> in a sync
+  (21–42 s plan each against 2–5 s exec). Why their plans are not reused is not yet known.</li>
+<li>After A94 the import's largest statements are the previous revision's size read from
+  <code>view.activity</code> (29.7 s over 34,250 calls) and the actor lookup by name (17.4 s over 7,633 calls,
+  2.3 ms each); 14,925 of its 34,296 records were still appended singly.</li>
+</ul>
+<h2 id="11-build-times-of-the-site-crates-2026-11-20">11. Build times of the site crates (2026-11-20)<a class="headerlink" href="#11-build-times-of-the-site-crates-2026-11-20" title="Permanent link">&para;</a></h2>
+<p><strong>What ran.</strong> The site's rendering before and after it was split into six crates
+(<a href="../../decisions/0113-the-sites-rendering-in-six-crates/">0113</a> Q1). Before is <code>8bf44f7</code> (the
+parent of the merge of #285: one <code>triplespace-ui</code> of 49,700 lines), after is <code>5bf65dc</code> (the merge:
+<code>triplespace-ui-kit</code>, <code>-pages</code>, <code>-accounts</code>, <code>-admin</code>, <code>-special</code> and the router). Each commit was
+exported to its own directory with its own <code>CARGO_TARGET_DIR</code>, and built with Rust 1.95.0 in the
+dev profile (dependencies at <code>opt-level = 2</code>, workspace crates unoptimized, incremental
+compilation on) with every dependency already built. On an Apple M5 Max: 18 cores (6 performance,
+12 efficiency), 128 GB, macOS 27.2, with other work running on the machine (load average 4–7).</p>
+<p>An edit is a new private function appended to the file, so the crate's contents change, not only
+the file's date; each edit was timed five times after one untimed edit, and the clean builds six
+times, alternating the two commits. The figures are medians, wall-clock seconds; the runs of one
+figure lay within 0.3 s of each other for the edits and within 1.4 s for the clean builds. A build
+with nothing to do takes 0.7 s at both commits.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Before (one crate)</th>
+<th>After (six crates)</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Clean <code>cargo build -p triplespace-web</code>, site crates removed</td>
+<td>12.5</td>
+<td><strong>8.3</strong></td>
+<td>−34%</td>
+</tr>
+<tr>
+<td>Clean <code>cargo check -p triplespace-web</code>, likewise</td>
+<td>4.7</td>
+<td>4.0</td>
+<td>−16%</td>
+</tr>
+<tr>
+<td>Edit a special page (<code>blank.rs</code>): <code>check</code></td>
+<td>1.00</td>
+<td><strong>0.51</strong></td>
+<td>−49%</td>
+</tr>
+<tr>
+<td>Edit a special page: <code>build</code></td>
+<td>1.89</td>
+<td><strong>1.09</strong></td>
+<td>−42%</td>
+</tr>
+<tr>
+<td>Edit the entity page (<code>entity/mod.rs</code>): <code>check</code></td>
+<td>0.94</td>
+<td>0.81</td>
+<td>−14%</td>
+</tr>
+<tr>
+<td>Edit the entity page: <code>build</code></td>
+<td>1.80</td>
+<td>1.60</td>
+<td>−11%</td>
+</tr>
+<tr>
+<td>Edit the kit (<code>frame.rs</code>): <code>check</code></td>
+<td>0.94</td>
+<td>1.08</td>
+<td><strong>+15%</strong></td>
+</tr>
+<tr>
+<td>Edit the kit: <code>build</code></td>
+<td>1.82</td>
+<td>2.05</td>
+<td><strong>+13%</strong></td>
+</tr>
+<tr>
+<td>Edit a special page: <code>cargo test -p triplespace-ui --no-run</code></td>
+<td>2.56</td>
+<td>2.05</td>
+<td>−20%</td>
+</tr>
+</tbody>
+</table>
+<p><strong>What it says.</strong></p>
+<ul>
+<li><strong>The clean build is a third shorter</strong>, most likely because the three special-page crates compile
+  beside each other once the pages crate is done, where the one crate was a single unit to the
+  compiler's front end; the build was not profiled. A check gains less.</li>
+<li><strong>An edit high in the stack costs about half</strong> of what it did, and one to the entity page a
+  little less than before: the crates below the edit are not touched, and the three above the
+  pages crate are compiled together.</li>
+<li><strong>An edit to the kit is slower, by about 0.2 s</strong>: all six crates are recompiled and each has its
+  own start-up and metadata, where incremental compilation of the one crate reused most of its
+  work. What goes in the kit costs slightly more to change than it did.</li>
+<li><strong>The differences are a second at most on this machine.</strong> Incremental compilation already kept
+  the one crate's rebuilds under two seconds, of which 0.7 s is cargo finding nothing to do. On a slower machine the same ratios should hold and
+  the absolute savings be larger, which was not measured.</li>
+<li><strong>Not measured:</strong> one crate for the special pages against the three, which would need the code
+  moved again; a release build; and an edit that changes a public signature in the kit.</li>
+</ul>
+<h2 id="12-an-edits-appending-transaction-inline-and-split-2026-11-23">12. An edit's appending transaction, inline and split (2026-11-23)<a class="headerlink" href="#12-an-edits-appending-transaction-inline-and-split-2026-11-23" title="Permanent link">&para;</a></h2>
+<p>What SCA-291 asked to be measured before and after the write was split in two
+(<a href="../../decisions/0083-write-path-in-three-tiers/">0083</a> A9): how long an interactive edit holds
+its appending transaction, and with it the partition's lock.</p>
+<div class="highlight"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">TRIPLESPACE_TEST_DATABASE_URL</span><span class="o">=</span>…
+cargo<span class="w"> </span><span class="nb">test</span><span class="w"> </span>-p<span class="w"> </span>triplespace-api-ingest<span class="w"> </span>--test<span class="w"> </span>end_to_end<span class="w"> </span>--release<span class="w"> </span>--<span class="w"> </span>--ignored<span class="w"> </span>--nocapture<span class="w"> </span>lock_time
+</code></pre></div>
+<p>The test creates a local item of 300 string statements and edits its description 200 times through
+<code>write_operation</code>, once with a store that composes inline and once with one that composes after
+commit, timing the appending transaction (the write and its commit) and the composition after it.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Appending transaction, median</th>
+<th>Composition after commit, median</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Inline</td>
+<td>9.75 ms</td>
+<td>none</td>
+</tr>
+<tr>
+<td>Split</td>
+<td>2.42 ms</td>
+<td>8.05 ms</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>The lock is held a quarter as long</strong>, and the request as a whole is about 0.7 ms slower: the
+  second transaction's begin and commit, the advisory lock, and reading the record back.</li>
+<li><strong>Measured on</strong> an Apple-silicon Mac, a scratch Postgres 18 with <code>fsync</code> off and the client on
+  the same machine, so the absolute numbers flatter both rows; with <code>fsync</code> on, each transaction's
+  commit adds a flush, and the split has two.</li>
+<li><strong>Not measured:</strong> <code>editpage</code> (the page projection is still inside the lock), an item fused with
+  a mirrored one, concurrent writers, where the shorter lock is the point, and the Action API's
+  handlers end to end.</li>
+</ul>
+<h2 id="13-a-bulk-load-on-a-tenant-that-projects-statements-2026-12-03">13. A bulk load on a tenant that projects statements (2026-12-03)<a class="headerlink" href="#13-a-bulk-load-on-a-tenant-that-projects-statements-2026-12-03" title="Permanent link">&para;</a></h2>
+<p>What binding the role <code>inverse-property</code> (<a href="../../architecture/06-statements-and-properties/">06</a>
+§7.5) costs a load, measured before and after two changes
+(<a href="../../decisions/0116-inverse-properties/">0116</a> A5).</p>
+<div class="highlight"><pre><span></span><code>cargo<span class="w"> </span>build<span class="w"> </span>--release<span class="w"> </span>-p<span class="w"> </span>triplespace-cli
+<span class="nv">BIN</span><span class="o">=</span>target/release<span class="w"> </span>tools/inverse_bench.sh<span class="w"> </span><span class="m">20000</span>
+</code></pre></div>
+<p>The script adopts a generated dump of 20,000 items, each with one string statement and one
+item-valued statement naming one of 2,000 other items, three times: with the role unbound; with
+it bound and the item-valued statements using a property no rule names; and with it bound and
+every item projecting one statement, ten onto each target.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Adopt, before</th>
+<th>Drain, before</th>
+<th>Adopt, after</th>
+<th>Drain, after</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Role unbound</td>
+<td>10.6 s</td>
+<td>0.1 s</td>
+<td>8.9 s</td>
+<td>0.1 s</td>
+</tr>
+<tr>
+<td>Bound, no rule used</td>
+<td>69.0 s</td>
+<td>0.5 s</td>
+<td>9.1 s</td>
+<td>0.1 s</td>
+</tr>
+<tr>
+<td>Bound, every item projects</td>
+<td>104.0 s</td>
+<td>130.0 s</td>
+<td>67.9 s</td>
+<td>15.0 s</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Before</strong>, a tenant that projected anything composed every local block record by record: the
+  loss of the set-based block path was about 60 s of the 20,000 items, whether or not any
+  statement projected. Reading the rules again for each entity cost nothing that showed.</li>
+<li><strong>The fast path is kept</strong> for the entities of a block that neither project a statement, carry a
+  projected one nor are properties, with the rules read once for the block. A load that uses no
+  ruled property costs what it does with the role unbound.</li>
+<li><strong>A queued key is applied once.</strong> The worker that claims an item claims every other waiting
+  item for the same key with it. Each target was queued by each of its ten sources, 20,001 items
+  for 2,000 entities, and was composed ten times before; the drain is a tenth.</li>
+<li><strong>What is left</strong> is the entities that do project: they are composed record by record, about
+  3.4 ms each here against 0.45 ms on the block path. Writing their projected rows set-based with
+  the rest of the block is the next step, not taken.</li>
+<li><strong>Binding the role on data already loaded</strong> queued the 20,000 entities and took 277 s to drain
+  before the changes; not measured again.</li>
+<li><strong>Measured on</strong> a cloud sandbox with a local Postgres, one run each, so the numbers are good to
+  tens of percent and no better; the two runs of the unbound case differ by 1.7 s.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../gotchas/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Gotchas: the sandbox, the test environment and the checkout">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Gotchas: the sandbox, the test environment and the checkout
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../real-dumps/" class="md-footer__link md-footer__link--next" aria-label="Next: Testing against real dumps">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Testing against real dumps
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      The documentation is CC0-1.0; the samples keep their own licences.
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.indexes", "navigation.top", "navigation.footer", "search.highlight", "search.suggest", "content.action.edit", "content.code.copy", "toc.follow"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

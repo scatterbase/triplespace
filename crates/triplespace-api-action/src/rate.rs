@@ -305,8 +305,8 @@ async fn admit(app: &App, origin: &Origin, headers: &HeaderMap, writes: bool) ->
 /// blocked with them for `autoblock.expiry` (09 §3.5; 0016 §3, A49). A subsidiary's key
 /// or bot password is not a person's browser, so a request with a credential notes
 /// nothing: a tool's server is not blocked for its operator.
-// not built yet (0016 §3): blocks on IP addresses set by hand, and farm-wide ones (09
-// §3.5); only autoblocks are in `private`.
+// not built yet (0016 §3): farm-wide blocks on IP addresses, `blocks.global = ip` (09
+// §3.5); a tenant's own are `triplespace_accounts::ip_block`.
 async fn note_autoblock<C: tokio_postgres::GenericClient>(
     client: &C,
     tenant: &str,

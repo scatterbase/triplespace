@@ -253,6 +253,8 @@ pub struct DeletedRevision {
 
 /// A block in force, as `list=blocks` reports it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+// Each flag is one independent key of the API's row.
+#[allow(clippy::struct_excessive_bools)]
 pub struct BlockRow {
     /// The block's log ID.
     pub id: Option<u64>,
@@ -277,6 +279,9 @@ pub struct BlockRow {
     pub parent: Option<String>,
     /// Whether the block says `autoblock`.
     pub autoblock: bool,
+    /// Whether this is a block set by hand on an address or range (09 §3.5), which
+    /// applies to anonymous visitors: `user` is then the address, for those told it.
+    pub address: bool,
 }
 
 /// The tenant's own ACL, as `GET /acl/tenant/{slug}` reports it: the `read` group, if
@@ -1109,6 +1114,7 @@ impl Client {
                         automatic: b["automatic"].as_bool().unwrap_or(false),
                         parent: b["ts-parent"].as_str().map(str::to_string),
                         autoblock: b["autoblock"].as_bool().unwrap_or(false),
+                        address: b["anononly"].as_bool().unwrap_or(false),
                     })
                     .collect()
             })

@@ -281,6 +281,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0061_autoblock",
         sql: include_str!("../migrations/0061_autoblock.sql"),
     },
+    Migration {
+        name: "0062_ip_block",
+        sql: include_str!("../migrations/0062_ip_block.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

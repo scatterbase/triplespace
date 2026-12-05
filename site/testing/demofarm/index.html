@@ -1,0 +1,7773 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Wikibase reimagined as an append-only log, in Rust">
+      
+      
+      
+        <link rel="canonical" href="https://triplespace.readthedocs.io/testing/demofarm/">
+      
+      
+        <link rel="prev" href="../../registry/">
+      
+      
+        <link rel="next" href="../gotchas/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Demofarm: one instance, four tenants, two real Wikibases - Triplespace</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#demofarm-one-instance-four-tenants-two-real-wikibases" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Triplespace" class="md-header__button md-logo" aria-label="Triplespace" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Triplespace
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Demofarm: one instance, four tenants, two real Wikibases
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/scatterbase/triplespace" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    scatterbase/triplespace
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Triplespace" class="md-nav__button md-logo" aria-label="Triplespace" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Triplespace
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/scatterbase/triplespace" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    scatterbase/triplespace
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../guides/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/hosting-several-wikis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Hosting several wikis on one instance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/moving-an-instance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Moving an instance to another installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../architecture/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/00-overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    00. Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/01-log-and-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    01. Log and records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/02-graphs-rdf-and-query/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    02. Graphs, RDF and the query service
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/03-storage-caches-and-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    03. Storage, caches and search
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/04-entities-and-identifiers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    04. Entities and identifiers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/05-providers-and-ingest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    05. Providers and ingest
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/06-statements-and-properties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    06. Statements and properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/07-actors-and-accounts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    07. Actors and accounts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/08-tenants-and-instances/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    08. Tenants and instances
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/09-security-and-moderation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    09. Security and moderation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/10-pages-and-content-models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. Pages and content models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/11-rendering-templates-and-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Rendering, templates and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/12-files-and-media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Files and media
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/13-mirrored-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Mirrored pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/14-discussions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Discussions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/15-structured-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Structured pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/16-logs-feeds-and-notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    16. Logs, feeds and notifications
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/17-federation-and-publication/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    17. Federation and publication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/18-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    18. API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/19-site-ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    19. Site UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/20-web-tier/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    20. Web tier
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/21-special-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    21. Special pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/22-crates-and-stack/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    22. Crates and stack
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/23-configuration-and-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    23. Configuration and registry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/24-documentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    24. Documentation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../built/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    As built
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    As built
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/00-overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    00. Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/01-log-and-records/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    01. Log and records
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/02-graphs-rdf-and-query/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    02. Graphs, RDF and the query service
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/03-storage-caches-and-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    03. Storage, caches and search
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/04-entities-and-identifiers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    04. Entities and identifiers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/05-providers-and-ingest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    05. Providers and ingest
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/06-statements-and-properties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    06. Statements and properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/07-actors-and-accounts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    07. Actors and accounts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/08-tenants-and-instances/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    08. Tenants and instances
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/09-security-and-moderation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    09. Security and moderation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/10-pages-and-content-models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. Pages and content models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/11-rendering-templates-and-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    11. Rendering, templates and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/12-files-and-media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    12. Files and media
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/13-mirrored-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    13. Mirrored pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/14-discussions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    14. Discussions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/15-structured-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    15. Structured pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/16-logs-feeds-and-notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    16. Logs, feeds and notifications
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/17-federation-and-publication/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    17. Federation and publication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/18-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    18. API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/19-site-ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    19. Site UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/20-web-tier/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    20. Web tier
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/21-special-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    21. Special pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/22-crates-and-stack/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    22. Crates and stack
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/23-configuration-and-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    23. Configuration and registry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../built/24-documentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    24. Documentation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Decisions
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/INDEX/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/OPEN/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Open
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0000-init/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0000. Triplespace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0001-revision-metadata-rdf/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0001. Revision metadata in RDF
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0002-source-graphs-and-mass-ingest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0002. Source graphs and mass ingest
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0003-statement-ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0003. Statement UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0004-identity-clusters-and-equivalence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0004. Identity clusters and equivalence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0005-crate-organization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0005. Crate organization for reuse by Scatterbase
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0006-log-integrity-and-erasure/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0006. Log integrity and erasure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0007-actor-identity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0007. Actor identity
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0008-namespaces-and-document-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0008. Namespaces and document pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0009-keyed-entity-types-and-domain/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0009. Keyed entity types and Domain
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0010-site-ui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0010. Site UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0011-logs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0011. Upstream and local logs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0012-api-requirements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0012. API requirements for the site UI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0013-postgres-storage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0013. Postgres as the log store and serving model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0014-caches-and-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0014. Cache layers and search
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0015-record-format-and-partition-registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0015. Record format and partition registry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0016-permissions-and-access-control/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0016. Permissions and access control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0017-entity-id-grammar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0017. Entity ID grammar
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0018-tenants/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0018. Tenants
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0019-discussions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0019. Discussions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0020-change-feeds/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0020. Change feeds: recent changes, related changes and watchlists
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0021-notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0021. Notifications
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0022-federation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0022. Federation: verified data sync and ActivityPub
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0023-moderation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0023. Protection, deletion, hiding and patrolling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0024-subsidiary-accounts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0024. Subsidiary accounts, API keys and rate limits
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0025-oauth-server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0025. The instance as an OAuth server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0026-sitelinks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0026. Sitelinks are URLs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0027-preferences-and-portability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0027. Preferences, private state and portability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0028-tenancy-policy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0028. Tenancy policy: what crosses a tenant boundary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0029-resolver-namespaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0029. Resolver namespaces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0030-edit-filters/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0030. Edit filters
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0031-property-constraints/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0031. Property constraints
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0032-sparql-update-stream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0032. The SPARQL Update stream
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0033-backend-stack/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0033. Backend technology stack
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0034-frontend-stack/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0034. Frontend technology stack
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0035-adopting-a-wikibase/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0035. Adopting an existing Wikibase as a tenant
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0036-openstreetmap-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0036. OpenStreetMap: map data, the wiki vocabulary and the osm notation scheme
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0037-gdelt-provider/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0037. GDELT as a provider
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0038-page-metadata-and-categories/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0038. Page metadata, legacy categories and articles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0039-files-and-media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0039. Files, blob storage and foreign file repositories
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0040-instance-prerogatives/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0040. Instance prerogatives
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0041-content-models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0041. Content models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0042-template-expansion-and-parsoid/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0042. Template expansion and the Parsoid renderer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0043-lua-modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0043. Lua modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0044-tenant-relative-ids/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0044. Tenant-relative IDs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0045-table-content-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0045. Tables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0046-primary-tenant/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0046. The primary tenant
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0047-special-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0047. Special pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0048-notation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0048. Notation: one keyed type for strings from outside vocabularies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0049-boards/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0049. Boards; threads on several pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0050-adr-format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0050. ADR format
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0051-page-redirects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0051. Page redirects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0052-page-repositories-and-title-inheritance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0052. Page repositories and title inheritance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0053-mirrored-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0053. Mirrored pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0054-forking-a-mirrored-page/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0054. Forking a mirrored page
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0055-templatestyles-templatedata-and-page-properties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0055. TemplateStyles, TemplateData and page properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0056-security-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0056. The security model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0057-web-tier/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0057. The web tier
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0058-packed-record-storage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0058. Packed record storage: fragments and dictionaries
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0059-query-service/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0059. The query service
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0060-scopes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0060. Scopes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0061-sprints-and-tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0061. Sprints and tasks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0062-workspaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0062. Workspaces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0063-query-namespace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0063. The Query namespace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0064-entityschema-and-validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0064. EntitySchema and validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0065-mediainfo-captions-and-commons/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0065. MediaInfo: captions, and Commons as a source
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0066-lexemes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0066. Lexemes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0067-proposals/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0067. Proposals: offering local changes to the wiki they came from
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0068-merging-with-upstream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0068. Merging a fork with upstream, in both directions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0069-synchronized-talk-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0069. Synchronized talk pages; pinned threads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0070-shallow-entity-mirroring/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0070. Shallow entity mirroring
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0071-derived-statements-from-mirrored-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0071. Derived statements from mirrored pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0072-template-mappings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0072. Template mappings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0073-lines-links-and-url-patterns/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0073. Lines, links and URL patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0074-publishing-a-scope-to-an-external-wiki/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0074. Publishing a scope to an external wiki
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0075-mcp-server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0075. MCP server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0076-dataset-publication/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0076. Dataset publication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0077-special-version/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0077. Special:Version
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0078-entity-sources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0078. Entity sources: foreign graphs a tenant declares
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0079-derived-issuer-codes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0079. Issuer codes derived from the founding record
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0080-tenants-as-entity-sources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0080. Provider tenants are entity sources
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0081-recovery-keys-and-continuations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0081. Recovery keys, continuations and witnessed key chains
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0082-source-form-and-the-shared-view/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0082. Source form, identifier normalization and the shared view
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0083-write-path-in-three-tiers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0083. The write path in three tiers: recording, composition, consumers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0084-wikibase-writes-against-the-resolved-view/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0084. Wikibase writes against the resolved view
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0085-settings-and-preferences/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0085. Settings and preferences: registries, resolution and pages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0086-theming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0086. Theming: palettes, type sets and modes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0087-account-registration-and-challenges/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0087. Account registration and challenges
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0088-external-identity-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0088. External identity providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0089-the-auth-host-and-instance-logins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0089. The auth host and instance logins
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0090-converting-talk-pages-comment-by-comment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0090. Converting talk pages comment by comment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0091-one-wikibase-adapter/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0091. One Wikibase adapter; key maps are configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0092-following-recent-changes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0092. Following a wiki by its recent changes; loading a source
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0093-fallback-typefaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0093. Fallback typefaces for every script
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0094-accessibility-alternates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0094. Accessibility alternates of palettes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0095-the-interface-namespace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0095. The Interface namespace: messages and names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0096-adopting-any-mediawiki/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0096. Adopting any MediaWiki, and converting Semantic MediaWiki and Cargo data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0097-versioning-and-skins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0097. Versioning, and skins apart from the binary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0098-pointers-from-birth/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0098. Pointers from birth
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0099-status-from-the-code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0099. Status from the code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0100-email-addresses-and-verification-codes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0100. Email addresses and verification codes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0101-requiring-an-external-sign-in-method/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0101. Requiring an external sign-in method
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0102-strict-names-from-the-provider/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0102. Strict names: the provider's username is the account's name
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0103-export-transfer-and-backup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0103. Export, transfer and backup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0104-batches-and-the-job-runner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0104. Batches and the job runner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0105-catalogues-checked-against-the-running-code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0105. Catalogues checked against the running code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0106-create-entities-grid-and-drafts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0106. Special:CreateEntities: a grid over the table, and drafts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0107-settings-and-log-events-checked-against-the-running-code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0107. Settings and log events checked against the running code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0108-routes-modules-and-tenancy-switches-checked-against-the-running-code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0108. Routes, modules and tenancy switches checked against the running code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0109-the-documentation-site/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0109. The documentation site
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0110-remote-pages-and-revisions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0110. Remote: a keyed type for pages and revisions on multi-site hosts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0111-creating-a-tenant-by-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0111. Creating a tenant by request
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0112-triplespace-links-revisionchests-library-crates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0112. Triplespace links RevisionChest's library crates
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0113-the-sites-rendering-in-six-crates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0113. The site's rendering in six crates
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0114-badges/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0114. Badges
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0115-publishing-the-shared-crates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0115. Publishing the shared crates
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0116-inverse-properties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0116. Inverse properties, subproperties and transitive properties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0117-rollback/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0117. Rollback
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/mediawiki-compat/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MediaWiki + Wikibase API compatibility contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/payloads-actors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Actor-side payloads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/payloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Record and payload shapes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/wikibase-compat/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wikibase data model and ontology compatibility contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/rest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    REST reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../registry/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Registry
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Registry
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Testing
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Demofarm: one instance, four tenants, two real Wikibases
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Demofarm: one instance, four tenants, two real Wikibases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-dumps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The dumps
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The dumps">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#librarybase-datalibrarybase-20261005xml" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Librarybase: data/librarybase-20261005.xml
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-credit-unions-wiki-datacreditunionswiki-20261004xml" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The Credit Unions Wiki: data/creditunionswiki-20261004.xml
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-build-can-and-cannot-do-today" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the build can and cannot do today
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#decisions-for-james" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decisions for James
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-0-prerequisite-code-one-branch-demofarm-sources" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 0: prerequisite code (one branch, demofarm-sources)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-1-the-farm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 1: the farm
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-2-adoption-small-and-large" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 2: adoption, small and large
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Phase 2: adoption, small and large">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#21-the-credit-unions-wiki-on-creditunions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.1 The Credit Unions Wiki on creditunions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#22-librarybase-on-library" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.2 Librarybase on library
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#23-api-clients-and-the-site-on-both-adopted-tenants" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.3 API, clients and the site, on both adopted tenants
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-3-a-foreign-provider-with-a-global-prefix-librarybase-as-lb" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 3: a foreign provider with a global prefix (Librarybase as LB)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-4-a-foreign-wiki-with-a-local-prefix-opencredit-as-opencredit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 4: a foreign wiki with a local prefix (OpenCredit as opencredit:)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-5-reader-syncs-opencredit-from-the-live-wiki" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 5: reader syncs OpenCredit from the live wiki
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-6-cross-cutting-probes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 6: cross-cutting probes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#results-log" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Results log
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gotchas/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Gotchas: the sandbox, the test environment and the checkout
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../performance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write-path performance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../real-dumps/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing against real dumps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    More
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    More
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../clients/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wikibase client libraries against Triplespace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-dumps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The dumps
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The dumps">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#librarybase-datalibrarybase-20261005xml" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Librarybase: data/librarybase-20261005.xml
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-credit-unions-wiki-datacreditunionswiki-20261004xml" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The Credit Unions Wiki: data/creditunionswiki-20261004.xml
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-build-can-and-cannot-do-today" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the build can and cannot do today
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#decisions-for-james" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decisions for James
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-0-prerequisite-code-one-branch-demofarm-sources" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 0: prerequisite code (one branch, demofarm-sources)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-1-the-farm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 1: the farm
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-2-adoption-small-and-large" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 2: adoption, small and large
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Phase 2: adoption, small and large">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#21-the-credit-unions-wiki-on-creditunions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.1 The Credit Unions Wiki on creditunions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#22-librarybase-on-library" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.2 Librarybase on library
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#23-api-clients-and-the-site-on-both-adopted-tenants" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.3 API, clients and the site, on both adopted tenants
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-3-a-foreign-provider-with-a-global-prefix-librarybase-as-lb" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 3: a foreign provider with a global prefix (Librarybase as LB)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-4-a-foreign-wiki-with-a-local-prefix-opencredit-as-opencredit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 4: a foreign wiki with a local prefix (OpenCredit as opencredit:)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-5-reader-syncs-opencredit-from-the-live-wiki" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 5: reader syncs OpenCredit from the live wiki
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-6-cross-cutting-probes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 6: cross-cutting probes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#results-log" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Results log
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/scatterbase/triplespace/edit/main/docs/testing/demofarm.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="demofarm-one-instance-four-tenants-two-real-wikibases">Demofarm: one instance, four tenants, two real Wikibases<a class="headerlink" href="#demofarm-one-instance-four-tenants-two-real-wikibases" title="Permanent link">&para;</a></h1>
+<ul>
+<li><strong>Goal:</strong> exercise what Triplespace has built so far, end to end on one instance, with two real
+  Wikibases:</li>
+<li>tenancy;</li>
+<li>adoption with history;</li>
+<li>foreign entities under a <strong>global</strong> prefix (a registry provider) and under a <strong>local</strong> prefix
+    (a tenant's entity source);</li>
+<li>the sync: upsert, snapshot, redirects, rejects, the cursor;</li>
+<li>local statements on foreign entities;</li>
+<li>the Action API and the three client libraries;</li>
+<li>the site, discussions and watchlists;</li>
+<li>rebuild equivalence.</li>
+<li><strong>Layout:</strong> instance (farm) <code>demofarm</code>, with four tenants:</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Tenant</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>control</code></td>
+<td>The primary tenant. Holds nothing of either wiki, so it shows what leaks across tenants</td>
+</tr>
+<tr>
+<td><code>library</code></td>
+<td><strong>Adopts</strong> Librarybase from <code>data/librarybase-20261005.xml</code></td>
+</tr>
+<tr>
+<td><code>creditunions</code></td>
+<td><strong>Adopts</strong> the Credit Unions Wiki from <code>data/creditunionswiki-20261004.xml</code></td>
+</tr>
+<tr>
+<td><code>reader</code></td>
+<td><strong>Reads both as foreign wikis</strong>: Librarybase through the registry provider <code>LB</code> (global prefix, <code>LBQ1</code>, <code>LBP5</code>), and the Credit Unions Wiki through its own entity source <code>opencredit</code> (local prefix, <code>opencredit:Q8</code>), synced first from the dump and then from the live wiki</td>
+</tr>
+</tbody>
+</table>
+<p>The Credit Unions Wiki, OpenCredit on Miraheze, is not registered as a provider: it is a
+  foreign wiki under a tenant-local prefix, <code>opencredit:</code> (James, 2026-10-26).
+- <strong>History:</strong> written 2026-10-25 against <code>main</code> at <code>93941ca</code>. Revised 2026-10-26 for
+  <a href="../../decisions/0091-one-wikibase-adapter/">0091</a>, the entity-source route and the Librarybase
+  dump. Companion to <a href="../real-dumps/"><code>real-dumps.md</code></a>: its stage 0 (build, database, rebuild
+  equivalence) is assumed here, and its stage 1 is the single-tenant Librarybase adoption this
+  plan repeats on a farm. Add rows to the results log at the end of this file.
+- <strong>Where to run:</strong> James's Mac, from the checkout, with a local Postgres. The dumps are in <code>data/</code>
+  (gitignored). Phase 5 needs network access to Miraheze, which the cloud sandbox does not have.
+  Work files go in <code>~/ts-test/demofarm/</code>.</p>
+<h2 id="the-dumps">The dumps<a class="headerlink" href="#the-dumps" title="Permanent link">&para;</a></h2>
+<h3 id="librarybase-datalibrarybase-20261005xml">Librarybase: <code>data/librarybase-20261005.xml</code><a class="headerlink" href="#librarybase-datalibrarybase-20261005xml" title="Permanent link">&para;</a></h3>
+<p>769 MB, uncompressed. The same dump as <code>real-dumps.md</code> stage 1, MediaWiki 1.39.1.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Pages</td>
+<td>247,055</td>
+</tr>
+<tr>
+<td>Entities</td>
+<td>247,011: 246,968 items (Item, ns 120) and 43 properties (Property, ns 122; highest P44)</td>
+</tr>
+<tr>
+<td>Revisions</td>
+<td>248,114</td>
+</tr>
+<tr>
+<td>Redirects</td>
+<td>5 (merged items)</td>
+</tr>
+<tr>
+<td>Other pages</td>
+<td>27 Project, 5 User, 6 User talk, 4 MediaWiki, 2 Template</td>
+</tr>
+<tr>
+<td>Accounts</td>
+<td>Database import (4, 246,450 revisions), Harej (3, 1,655), Librarybase (1), Egon Willighagen (20), Example (7), Colby (24)</td>
+</tr>
+</tbody>
+</table>
+<p>The dump's <code>&lt;base&gt;</code> is a container host (<code>http://792abbf5ae5f/…</code>), not <code>librarybase.org</code>, so
+<code>--source https://librarybase.org/</code> is always given explicitly. The six user talk pages are
+converted into threads after the adoption job (0090 §10; built 2026-10-26): two are redirects,
+three belong to users the dump never names as accounts, and one (Harej's welcome to himself)
+becomes a thread.</p>
+<h3 id="the-credit-unions-wiki-datacreditunionswiki-20261004xml">The Credit Unions Wiki: <code>data/creditunionswiki-20261004.xml</code><a class="headerlink" href="#the-credit-unions-wiki-datacreditunionswiki-20261004xml" title="Permanent link">&para;</a></h3>
+<p>37 MB, uncompressed (a <code>.gz</code> copy sits beside it). A full-history export of OpenCredit,
+MediaWiki 1.46.2.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Pages</td>
+<td>5,083; page IDs 1–5,083, no gaps</td>
+</tr>
+<tr>
+<td>Revisions</td>
+<td>5,088; revision IDs 1–5,088. Every entity has one revision; Main Page has six</td>
+</tr>
+<tr>
+<td>Items</td>
+<td>5,070, Q1–Q5095 (25 numbers unused or deleted)</td>
+</tr>
+<tr>
+<td>Properties</td>
+<td>12, P1–P12: <code>string</code> ×8, <code>quantity</code> ×4 (P6–P9), <code>wikibase-item</code> ×2 (P4, P12)</td>
+</tr>
+<tr>
+<td>Wikitext</td>
+<td>Main Page only (ns 0); no talk pages, no redirects, no files</td>
+</tr>
+<tr>
+<td>Accounts</td>
+<td>MediaWiki default (1, 1 edit), Harej (2, 24), Harej bot (12, 5,063); no IP edits</td>
+</tr>
+<tr>
+<td>Statements</td>
+<td>58,337, every one with one reference (P12 → Q7, the NCUA dataset); no qualifiers</td>
+</tr>
+<tr>
+<td>Terms</td>
+<td>English labels on everything; descriptions on the class and unit items; no sitelinks</td>
+</tr>
+</tbody>
+</table>
+<p>What it exercises that Librarybase does not:</p>
+<ul>
+<li><strong>Miraheze's namespace numbers.</strong> Item is 860 and Property 862, not 120/122. Entity pages are
+  recognized by content model, so this is harmless; the sandbox run (results log) confirms it.</li>
+<li><strong>Unit IRIs.</strong> 20,252 quantity values have a unit pointing at the wiki's own items:
+  <code>https://creditunions.miraheze.org/entity/Q6</code> (U.S. Dollars, 15,189) and <code>…/Q4</code> (members,
+  5,063). Units are stored as raw IRIs today; audit item G21 (prefixed unit and globe IDs) is not
+  applied.</li>
+<li><strong>Empty maps serialized as lists.</strong> 7 items have <code>"claims": []</code>, 5,066 have <code>"aliases": []</code>,
+  all have <code>"sitelinks": []</code>.</li>
+<li><strong>A system account.</strong> "MediaWiki default" (user 1) authored Main Page's first revision.</li>
+<li><strong>Full history on a wikitext page</strong> (Main Page, six revisions by two users).</li>
+</ul>
+<h2 id="what-the-build-can-and-cannot-do-today">What the build can and cannot do today<a class="headerlink" href="#what-the-build-can-and-cannot-do-today" title="Permanent link">&para;</a></h2>
+<p>Read this first: points 2–3 decide what phase 0 has to build before phases 4 and 5 can run.</p>
+<ol>
+<li><strong>The adapter is ready.</strong> Since <a href="../../decisions/0091-one-wikibase-adapter/">0091</a>, <code>sync</code>
+   chooses the adapter by the provider's <code>adapter</code> field, and <code>scatter-adapter-wikibase</code> reads any
+   Wikibase dump, XML or JSON, with or without key-map rules. Phases 2 and 3 run on today's code.</li>
+<li><strong>Entity sources (0078) are not built at all.</strong> <code>reader</code>'s source is an <code>entity-source</code> record
+   in its own <code>config</code>:</li>
+<li>a name, <code>opencredit</code>;</li>
+<li>a number from the tenant's range 2^12–2^13 − 1;</li>
+<li>a <code>source/opencredit</code> partition in the tenant;</li>
+<li>IDs of the form <code>opencredit:Q8</code> that only <code>reader</code> reads (<a href="../../architecture/05-providers-and-ingest/">05</a> §6).</li>
+</ol>
+<p>None of the record, the partition, the colon-form IDs, the source namespace or the reads exists
+   yet. Phase 0 builds the part this test needs.
+3. <strong>Loading a source and following it are designed, not built.</strong>
+   <a href="../../decisions/0092-following-recent-changes/">0092</a> lets a source be loaded from a dump
+   (<code>sync --tenant reader --source opencredit</code>) and follows a wiki without an event stream by
+   polling its <code>list=recentchanges</code>, handing over from the load at the dump's newest timestamp.
+   Phase 0 builds both.
+4. <strong>A registry provider's mirror is the instance's, not a tenant's.</strong> Every tenant reads every
+   mirror: the per-tenant <code>providers</code> opt-in (0018 §6) is not built. So <code>LBQ…</code> entities are visible
+   on <code>control</code>, <code>library</code> and <code>creditunions</code> as well as on <code>reader</code>. Record that as an observation,
+   not a failure. <code>opencredit:</code> entities, by contrast, are <code>reader</code>'s alone (05 §6.4).
+5. <strong>The set of providers is fixed at <code>instance create</code>.</strong> <code>--provider librarybase</code> must be on
+   that command; no command adds a provider later.
+6. <strong>Miraheze has no event stream</strong>, so the follower polls recent changes (0092 §1). It needs the
+   dump to be younger than the wiki's recent-changes window (MediaWiki's default is 90 days); the
+   2026-10-04 dump is well inside it until early January 2027.
+7. <strong>Adoption expects a frozen source.</strong> <code>adopt --frozen</code> is the operator's declaration. Neither
+   wiki is frozen, so <code>library</code> and <code>creditunions</code> are forks as of their dump dates. That is fine
+   for a test, and it is what makes phase 5's upstream edits possible.
+8. <strong>The 0080 §3 binding is not enforced.</strong> An instance should refuse to sync a provider whose
+   registry <code>issuer</code> is one of its own tenants, since that tenant's <code>local</code> partition is the
+   provider. <code>library</code> adopts under its own derived issuer code, not <code>librarybase</code>, so the main
+   path never meets the rule: the LB mirror and the <code>library</code> fork sit side by side. Phase 6 probes
+   the rule on a scratch database.
+9. <strong>Known gaps this will hit:</strong>
+   - G21: unit IRIs stay raw;
+   - <code>wbgetentities</code> <code>modified</code> is append time;
+   - ~~the sync loads the whole dump into memory~~ (it streams since 2026-11-04);
+   - no <code>record</code> ACLs from adoption;
+   - no SPARQL endpoint.</p>
+<h2 id="decisions-for-james">Decisions for James<a class="headerlink" href="#decisions-for-james" title="Permanent link">&para;</a></h2>
+<ul>
+<li>~~<strong>D1. A dump sync into an entity source.</strong>~~ <em>Settled by 0092 §4: a source is loaded by a
+  dump sync or a crawl, as well as filled by its fetch job.</em></li>
+<li><strong>D2. Names.</strong> I proposed these slugs; they can change before phase 1:</li>
+<li>The tenants are <code>library</code>, <code>creditunions</code> and <code>reader</code>.</li>
+<li>The adopting tenant is not called <code>opencredit</code>, so that <code>opencredit</code> means only the source.</li>
+<li>The source is <code>opencredit</code>, labelled "OpenCredit (Credit Unions Wiki)".</li>
+<li>A source has no issuer (05 §6.4), so the Credit Unions Wiki's upstream actors are not recorded
+    on <code>reader</code>. Librarybase's are, as <code>librarybase:{n}</code>.</li>
+<li>~~<strong>D3. How to fetch from the live wiki.</strong>~~ <em>Settled by 0092 §1: the follower polls recent
+  changes; no fetch tool is needed.</em></li>
+</ul>
+<h2 id="phase-0-prerequisite-code-one-branch-demofarm-sources">Phase 0: prerequisite code (one branch, <code>demofarm-sources</code>)<a class="headerlink" href="#phase-0-prerequisite-code-one-branch-demofarm-sources" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>P1. The entity-source slice of 0078 this test needs:</strong> <strong>built</strong> 2026-10-27 (Stage B). What
+  landed, by crate:</li>
+<li><strong><code>scatter-providers</code></strong>: <code>EntitySource</code> (the <code>entity-source</code> record, validated: the name
+    grammar, no registry name, typed, numbered in 2^12..2^13) and <code>to_provider</code>, so a source is a
+    <code>Provider</code> with <code>source = true</code>, no code and <code>source/{name}</code> as its mirror graph;
+    <code>Registry::with_sources</code>, the tenant's table of names (0078 §3), which parses and
+    canonicalizes <code>{name}:{upstream ID}</code> (<code>OpenCredit:q8</code> → <code>opencredit:Q8</code>) and refuses a name
+    the registry has; <code>from_upstream</code> rewrites <code>Q8</code> → <code>opencredit:Q8</code>.</li>
+<li><strong><code>scatter-log</code></strong>: <code>per_source</code> and the <code>{name}</code> placeholder; <code>graphs.toml</code> registers
+    <code>source/{name}</code> (the README's pending entry is struck; the derived graph needs a key of its
+    own).</li>
+<li><strong><code>scatter-wikibase-changeset</code></strong>: <code>Graph::Source</code>, <code>JobHeader::source</code>, the validator's
+    <code>WrongProvider</code> on a source graph by prefix, source IRIs from the type's template.</li>
+<li><strong><code>scatter-ingest</code></strong>: <code>run_sync_in(tenant, …)</code> (the source's job, partition, cursors and
+    records under the tenant); a source's entity takes no surrogate and tombstones on deletion;
+    <code>run_follow</code> under a tenant.</li>
+<li><strong><code>triplespace-projections</code></strong>: <code>entity_sources</code> (the declared records; <code>registry_for</code>, the
+    tenant's table); <code>source/</code> partitions count as mirrors, the keyed map skips them, and a colon
+    prefix that is no keyed type files under its own ID.</li>
+<li><strong><code>triplespace-api-ingest</code></strong>: <code>sources::write</code>, the one writer of <code>entity-source:{name}</code>
+    (<code>ts-config</code>; the number assigned; the partition opened with its <code>graph:</code> record on the first
+    record; <code>null</code> retires); <code>ProviderFollower</code> under a tenant and kind <code>source</code>.</li>
+<li><strong><code>triplespace-api-action</code> / <code>-rest</code></strong>: <code>App::registry_for(tenant)</code>, the cached table of
+    names; <code>wbgetentities</code>, <code>Special:EntityData</code> and the REST entity routes canonicalize source
+    IDs, answer <code>Item:opencredit:Q8</code> as the title, <code>missing</code> for an unheld source ID and
+    <code>invalid-entity-id</code> for a colon prefix that is neither a keyed type nor a source; provenance
+    <code>minted_by: {kind: source, source, upstream_id, iri}</code>; search finds the tenant's rows.</li>
+<li><strong><code>triplespace-ui</code></strong>: the identity line "Foreign item, from the source {name}" and the
+    source's name as the graph chip.</li>
+<li><strong><code>triplespace-cli</code></strong>: <code>source add|list|show|retire --tenant</code>, <code>sync --tenant --source</code>
+    (recording <code>loaded_to</code> under <code>(tenant, source, name)</code>), <code>follow --tenant --source</code>,
+    <code>upstream-login … --tenant --source</code>.</li>
+<li>Tests: <code>scatter-providers</code> (validation, the tenant table), <code>triplespace-api-ingest</code>
+    <code>end_to_end::a_tenant_declares_and_loads_an_entity_source</code> (the writer, the refusals, a sync
+    into the source, a deletion, the instance refused a source graph, retirement) and
+    <code>triplespace-server</code> <code>tests/sources.rs</code> (the CLI path end to end: declare, load the
+    Librarybase sample as source <code>lb</code>, read through the Action and REST APIs).</li>
+</ul>
+<p><strong>Checked</strong> in the sandbox on <code>ts_follow</code>: <code>source add</code> on <code>reader</code> → number 4096,
+  <code>source/opencredit</code> opened; <code>sync --tenant reader --source opencredit</code> of the 5,082-entity Credit
+  Unions dump in 1m28s (debug build), all as <code>reader</code> rows (<code>view.entity</code> item 5070, property 12),
+  <code>loaded to 2026-08-30T02:53:48Z</code>; <code>follow --tenant reader --source opencredit --once</code> against the
+  mock wiki (the P3 scenario on Q8–Q12) gave the same counts as the provider run, starting
+  <code>loaded_to</code> less <code>follow.tail</code>; the entity page renders statements with the source's property
+  labels.</p>
+<p><strong>Live run, 2026-10-27 (James, Mac):</strong> the dump load (5,082 created, 30 s release), the
+  first follow (<code>596 rows … 3 created, 3 updated, 576 unchanged, 1 tombstoned, 1 redirected</code>
+  for edits A–H plus the wiki's own September edits), the quiet second follow, and every read
+  of §4 passed. <strong>Undoing the edits found a bug:</strong> an upstream <em>undelete</em> restores the item's
+  old revisions, so its state comes back at a revision the mirror had already recorded, and
+  the follower's <code>put</code> tried to claim that revision ID twice (<code>activity_revid</code>, <code>(tenant,
+  revid)</code>). Fixed in <code>scatter-ingest::sync</code> (<code>undo.patch</code>): the sync now takes the highest
+  revision any record under the entity's key has claimed (<code>IngestStore::highest_revid</code>), a
+  tombstone or redirect in between notwithstanding, and writes the returning state as
+  <code>{revid}+{version}</code>, the "revision already claimed" form that key-map moves already used.
+  Test <code>an_undeleted_entity_comes_back_without_claiming_its_revision_twice</code>
+  (mutation-checked). Projection errors now carry the server's message
+  (<code>triplespace_projections::common::describe</code>), so the next such failure names its
+  constraint instead of saying <code>db error</code>.</p>
+<p><strong>Deviations to confirm</strong> (flagged, not settled):
+  - <code>source add</code> with a name already declared <strong>updates</strong> the record (label, API, licence) and
+    keeps the number, as a config write does; the plan's "refuses" below was my guess. The types
+    of a source that already holds records can be changed this way, which nothing checks yet.
+  - The table-of-names parsing lives in <code>scatter-providers</code> (<code>Registry::with_sources</code>), not in
+    <code>scatter-wikibase-model</code> as 22 §2.1 has it: the model's parser still takes any colon form as
+    <code>IdForm::Keyed</code>, and the registry says which prefix is a source. The write path, the
+    projections and the reads consult the registry at their edges; a few sites still treat every
+    colon form as keyed (<code>rank</code>, the UI's <code>display_title</code>, <code>canonical_iri</code> of a keyed ID in the
+    changeset's <code>rewrite_id</code>), which a source ID never reaches on these paths.
+  - Not built: the source's own namespace (0078 §5), <code>entity_sources</code> in siteinfo and
+    <code>GET /entity-sources</code> (0078 §10), <code>entities.mirror</code>/<code>entities.closure</code> taking a source name,
+    <code>source promote</code> and <code>registry check</code>, the <code>tenant</code>/<code>base</code> fields (0080), <code>namespace</code>,
+    <code>events</code> and <code>role</code> on the record (the writer rejects them), <code>GET /resolve</code> for source IDs,
+    and the search <code>concepturi</code> for a source entity (it is <code>{base}/entity/{id}</code>, as for every
+    foreign entity).
+  - The sync's <code>Hasher::mirrored_from(code)</code> is given the empty code for a source; both the
+    load and the reads use it, so hashes agree, but a source should have a hasher of its own
+    (0078 §2 says nothing about it).
+- <strong>P2. ~~A generic Wikibase path in <code>sync</code>.~~</strong> Done by <a href="../../decisions/0091-one-wikibase-adapter/">0091</a>.
+- <strong>P3. The follower</strong> (0092 §1–§3, §5, §10): <strong>built</strong> against a registry provider, 2026-10-27;
+  the <code>--tenant … --source</code> forms arrive with P1. What landed, by crate:
+  - <strong><code>scatter-adapter-mediawiki</code></strong> (new crate, as the crate map has it): <code>recentchanges::Poller</code>,
+    the query and batch reading over the namespaces a caller names, with dedupe by <code>rcid</code>,
+    coalescing by title and the settle and tail windows, as pure functions with tests;
+  - <strong><code>triplespace-upstream</code></strong> (new crate, partial): <code>Wiki</code>, one <code>api.php</code> client per followed wiki
+    with a User-Agent, <code>maxlag</code>, <code>Retry-After</code> and <code>429</code>/<code>503</code> retries, one request in flight, and
+    the optional bot login (<code>login</code>), after which the higher limits (5,000 rows, 500 IDs) are used;
+  - <strong><code>scatter-adapter-wikibase</code></strong>: <code>follow</code>, the entity namespaces from <code>siteinfo</code> by content
+    model, a row's title as an entity ID, and a <code>wbgetentities</code> response as states, redirects and
+    misses; <code>Index::restore</code> from the projected key map, and re-observing an item is not a claim
+    against itself;
+  - <strong><code>scatter-ingest</code></strong>: <code>follow::run_follow</code> over a <code>ChangeSource</code> trait, one <code>upsert</code> sync job
+    per batch, the position saved after the batch's job;
+  - <strong><code>triplespace-api-ingest</code></strong>: <code>follow::ProviderFollower</code>, the <code>ChangeSource</code> over the three
+    crates above: the position in <code>ops.repo_cursor</code>, the gap check against the wiki's oldest
+    recent change, the handover from a load (<code>loaded_to</code> less <code>follow.tail</code>), stale states kept
+    to read again, <code>late</code>/<code>stale</code> counted;
+  - <strong><code>triplespace-accounts</code></strong>: <code>upstream_login</code>, the sealed bot password;
+  - <strong><code>triplespace-db</code></strong>: migration <code>0022_followers</code> (<code>ops.repo_cursor</code>, <code>private.upstream_login</code>);
+  - <strong><code>triplespace-cli</code></strong>: <code>follow --provider {slug} [--once] [--from {iso}] [--interval {s}]
+    [--api {url}] [--anonymous]</code>, <code>upstream-login set|unset|show</code>, and <code>sync</code> recording the load's
+    end as <code>loaded_to</code>.</p>
+<p><strong>Checked</strong> in the sandbox against a mock <code>api.php</code> serving the Librarybase sample (an edit, an
+  unchanged row, a deletion, a merge, a new item, a state served stale once, and a row outside
+  the entity namespaces): after <code>sync</code> of the sample, <code>follow --once</code> printed <code>1 created, 1
+  updated, 1 unchanged, 1 tombstoned, 1 redirected; 1 stale</code>; a second run re-read only the
+  stale item (<code>1 updated</code>) and wrote nothing else. A position older than the wiki's oldest
+  change stops with the gap error. The live Credit Unions wiki is reached from the Mac only.</p>
+<p><strong>Deviations to confirm</strong> (flagged, not settled):
+  - 0092 §3 says the position is written in the batch's transaction; it is written after the
+    batch's job commits, which the "hint, not guarantee" rule makes equivalent for a crash
+    between the two (a replay), but the text should say which.
+  - 0092 §3's recovery of a lost position from <code>view.entity_source</code> is not built: that table
+    holds no upstream time, so a lost row needs <code>--from</code> or a new load.
+  - 0092 §5's warning at the end of <code>sync</code> when the load is already behind the wiki's window is
+    not built; the follower reports the gap when it starts.
+  - A wiki whose API omits snak datatypes (none known) would make every state "updated": the
+    follower applies no property typing, unlike the XML dump path.</p>
+<p><strong>Pass:</strong>
+- fmt, clippy, the workspace tests with a database, and <code>docs/check.sh</code>.
+- <code>sync --source opencredit</code> on a ten-entity slice prints created 10.
+- <code>follow --once</code> against a recorded <code>list=recentchanges</code> response replays to the same records
+  twice, and the second run writes nothing.</p>
+<h2 id="phase-1-the-farm">Phase 1: the farm<a class="headerlink" href="#phase-1-the-farm" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span>~/git/triplespace<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>git<span class="w"> </span>switch<span class="w"> </span>demofarm-sources
+cargo<span class="w"> </span>build<span class="w"> </span>--release<span class="w"> </span>--workspace<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="o">(</span><span class="nb">cd</span><span class="w"> </span>ui<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npm<span class="w"> </span>ci<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npm<span class="w"> </span>run<span class="w"> </span>build<span class="o">)</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="o">&amp;&amp;</span><span class="w"> </span>cargo<span class="w"> </span>build<span class="w"> </span>--release<span class="w"> </span>-p<span class="w"> </span>triplespace-server<span class="w"> </span>-p<span class="w"> </span>triplespace-web
+<span class="nb">export</span><span class="w"> </span><span class="nv">PATH</span><span class="o">=</span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/target/release:</span><span class="nv">$PATH</span><span class="s2">"</span><span class="w"> </span><span class="nv">DATA</span><span class="o">=</span><span class="nv">$PWD</span>/data
+mkdir<span class="w"> </span>-p<span class="w"> </span>~/ts-test/demofarm<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">cd</span><span class="w"> </span>~/ts-test/demofarm
+shasum<span class="w"> </span>-a<span class="w"> </span><span class="m">256</span><span class="w"> </span><span class="nv">$DATA</span>/librarybase-20261005.xml<span class="w"> </span><span class="nv">$DATA</span>/creditunionswiki-20261004.xml
+
+<span class="c1"># /etc/hosts: 127.0.0.1 demofarm.test control.demofarm.test library.demofarm.test creditunions.demofarm.test reader.demofarm.test auth.demofarm.test</span>
+createdb<span class="w"> </span>ts_demofarm
+<span class="nb">export</span><span class="w"> </span><span class="nv">TRIPLESPACE_DATABASE_URL</span><span class="o">=</span>postgres://localhost/ts_demofarm
+<span class="nb">export</span><span class="w"> </span><span class="nv">TRIPLESPACE_KEY_FILE</span><span class="o">=</span><span class="nv">$PWD</span>/demofarm.key
+<span class="nb">export</span><span class="w"> </span><span class="nv">TRIPLESPACE_AUTH_BASE</span><span class="o">=</span>http://auth.demofarm.test:8080
+<span class="nb">echo</span><span class="w"> </span><span class="s1">'demofarm owner passphrase'</span><span class="w"> </span>&gt;<span class="w"> </span>owner.pw<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>chmod<span class="w"> </span><span class="m">600</span><span class="w"> </span>owner.pw
+
+triplespace<span class="w"> </span>instance<span class="w"> </span>create<span class="w"> </span>--key-file<span class="w"> </span>demofarm.key<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--farm-slug<span class="w"> </span>demofarm<span class="w"> </span>--farm-base<span class="w"> </span>http://demofarm.test:8080<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--tenant<span class="w"> </span>control<span class="w"> </span>--base<span class="w"> </span>http://control.demofarm.test:8080<span class="w"> </span>--name<span class="w"> </span>Control<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--provider<span class="w"> </span>librarybase<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--owner-name<span class="w"> </span>James<span class="w"> </span>--owner-password-file<span class="w"> </span>owner.pw
+
+triplespace<span class="w"> </span>tenant<span class="w"> </span>create<span class="w"> </span>--tenant<span class="w"> </span>library<span class="w"> </span>--base<span class="w"> </span>http://library.demofarm.test:8080<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--name<span class="w"> </span><span class="s2">"Librarybase (fork)"</span><span class="w"> </span>--adopt<span class="w"> </span>https://librarybase.org/<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--owner<span class="w"> </span><span class="m">3</span><span class="w"> </span>--owner-name<span class="w"> </span>Harej<span class="w"> </span>--owner-password-file<span class="w"> </span>owner.pw
+
+triplespace<span class="w"> </span>tenant<span class="w"> </span>create<span class="w"> </span>--tenant<span class="w"> </span>creditunions<span class="w"> </span>--base<span class="w"> </span>http://creditunions.demofarm.test:8080<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--name<span class="w"> </span>OpenCredit<span class="w"> </span>--adopt<span class="w"> </span>https://creditunions.miraheze.org/<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--owner<span class="w"> </span><span class="m">2</span><span class="w"> </span>--owner-name<span class="w"> </span>Harej<span class="w"> </span>--owner-password-file<span class="w"> </span>owner.pw
+
+triplespace<span class="w"> </span>tenant<span class="w"> </span>create<span class="w"> </span>--tenant<span class="w"> </span>reader<span class="w"> </span>--base<span class="w"> </span>http://reader.demofarm.test:8080<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--name<span class="w"> </span>Reader<span class="w"> </span>--owner-name<span class="w"> </span>James<span class="w"> </span>--owner-password-file<span class="w"> </span>owner.pw
+
+triplespace<span class="w"> </span><span class="nb">source</span><span class="w"> </span>add<span class="w"> </span>--tenant<span class="w"> </span>reader<span class="w"> </span>--name<span class="w"> </span>opencredit<span class="w"> </span>--label<span class="w"> </span><span class="s2">"OpenCredit (Credit Unions Wiki)"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--type<span class="w"> </span><span class="nv">Q</span><span class="o">=</span>item<span class="w"> </span>--type<span class="w"> </span><span class="nv">P</span><span class="o">=</span>property<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--iri<span class="w"> </span><span class="s1">'https://creditunions.miraheze.org/entity/{upstream_id}'</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--api<span class="w"> </span>https://creditunions.miraheze.org/w/api.php<span class="w"> </span>--revision-ids<span class="w"> </span>--licence<span class="w"> </span>CC-BY-SA-4.0
+
+triplespace<span class="w"> </span>tenant<span class="w"> </span>list<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>triplespace<span class="w"> </span>status
+</code></pre></div>
+<p>Check the Credit Unions Wiki's licence before writing the source record; CC BY-SA 4.0 is
+Miraheze's default.</p>
+<p><strong>Pass:</strong>
+- <strong>Tenants.</strong> Four tenants, each with its own issuer code (0079), <code>owner</code> group and owner account.
+- <strong>Refusals:</strong>
+  - the farm slug <code>demofarm</code> is refused as a tenant slug;
+  - <code>librarybase</code> is refused as a slug for any tenant that does not adopt <code>librarybase.org</code> (0079 §3);
+  - a second <code>instance create</code> on <code>ts_demofarm</code> refuses;
+  - <code>tenant create</code> without <code>TRIPLESPACE_AUTH_BASE</code> refuses for the second tenant;
+  - <code>source add</code> with a name the registry has (<code>wikidata</code>, <code>librarybase</code>, <code>domain</code>) refuses
+    (<code>ts-source-name-taken</code>, 05 §6.3); with the same name again it updates the record and keeps
+    the number (P1 deviation).
+- <strong><code>status</code>.</strong> The instance has <code>mirror/librarybase</code>; <code>reader</code> alone has <code>source/opencredit</code>,
+  numbered 4096, the first of its range. Every projection is current.</p>
+<p>Start the server for the later phases:</p>
+<div class="highlight"><pre><span></span><code>triplespace-server<span class="w"> </span>--key-file<span class="w"> </span>demofarm.key<span class="w"> </span>--mode<span class="w"> </span>development<span class="w"> </span>--dev-tenant<span class="w"> </span>control<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--listen<span class="w"> </span><span class="m">127</span>.0.0.1:8080<span class="w"> </span><span class="p">&amp;</span>
+<span class="k">for</span><span class="w"> </span>t<span class="w"> </span><span class="k">in</span><span class="w"> </span>control<span class="w"> </span>library<span class="w"> </span>creditunions<span class="w"> </span>reader<span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">  </span>curl<span class="w"> </span>-s<span class="w"> </span><span class="s2">"http://</span><span class="nv">$t</span><span class="s2">.demofarm.test:8080/w/api.php?action=query&amp;meta=siteinfo&amp;siprop=general|triplespace|providers&amp;format=json"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>-c<span class="w"> </span><span class="s1">'{t: .query.general.sitename, providers: .query.providers}'</span>
+<span class="k">done</span>
+</code></pre></div>
+<p>Each answers with its own <code>sitename</code>. All four list <code>librarybase</code> among the instance's providers
+(point 4). Only <code>reader</code> lists <code>opencredit</code>, among its sources (05 §6.1).</p>
+<h2 id="phase-2-adoption-small-and-large">Phase 2: adoption, small and large<a class="headerlink" href="#phase-2-adoption-small-and-large" title="Permanent link">&para;</a></h2>
+<h3 id="21-the-credit-unions-wiki-on-creditunions">2.1 The Credit Unions Wiki on <code>creditunions</code><a class="headerlink" href="#21-the-credit-unions-wiki-on-creditunions" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>/usr/bin/time<span class="w"> </span>-l<span class="w"> </span>triplespace<span class="w"> </span>adopt<span class="w"> </span>--tenant<span class="w"> </span>creditunions<span class="w"> </span>--dump<span class="w"> </span><span class="nv">$DATA</span>/creditunionswiki-20261004.xml<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--source<span class="w"> </span>https://creditunions.miraheze.org/<span class="w"> </span>--version<span class="w"> </span>creditunionswiki-20261004<span class="w"> </span>--frozen<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--counters<span class="w"> </span><span class="nv">item</span><span class="o">=</span><span class="m">5095</span>,property<span class="o">=</span><span class="m">12</span><span class="w"> </span><span class="m">2</span>&gt;<span class="w"> </span>adopt-cu.stderr<span class="w"> </span><span class="p">|</span><span class="w"> </span>tee<span class="w"> </span>adopt-cu.out
+</code></pre></div>
+<p><code>wb_id_counters</code> is not readable without shell access on Miraheze, so 5,095 and 12 are the dump's
+highest IDs. If items have been created on the wiki since the dump, use the live highest Q
+instead.</p>
+<div class="highlight"><pre><span></span><code>psql<span class="w"> </span><span class="s2">"</span><span class="nv">$TRIPLESPACE_DATABASE_URL</span><span class="s2">"</span><span class="w"> </span><span class="s">&lt;&lt;'SQL'</span>
+<span class="s">SELECT type, count(*) FROM view.entity WHERE tenant='creditunions' GROUP BY type;   -- item 5070, property 12</span>
+<span class="s">SELECT actor_key, name FROM view.actor WHERE tenant='creditunions' ORDER BY actor_key; -- 1 MediaWiki default, 2 Harej, 12 Harej bot</span>
+<span class="s">SELECT sequencename, last_value FROM pg_sequences</span>
+<span class="s">  WHERE schemaname='log' AND sequencename LIKE 'creditunions.%';  -- item ≥5095, property ≥12, page ≥5083, revision ≥5088, user ≥12</span>
+<span class="s">SELECT job_id, status, counts FROM view.job WHERE tenant='creditunions';</span>
+<span class="s">SQL</span>
+</code></pre></div>
+<p><strong>Pass:</strong>
+- <strong>Counts.</strong> Adopted 5,082 entities, 0 rejected, 0 unreadable. Main Page is adopted as a wikitext
+  page with all six revisions, attributed to MediaWiki default and Harej.
+- <strong>IDs.</strong> Every page ID equals the dump's; <code>local_revid</code> is above the floor; the source revision
+  is kept as <code>source_revid</code>.
+- <strong>Idempotence.</strong> Re-running the command gives adopted 0, unchanged 5,082, and is fast.
+- <strong>Negative tests</strong> (<code>real-dumps.md</code> §0.2): without <code>--frozen</code> it refuses, and one entity edited
+  in a copy of the dump gives exactly one reject and leaves the stored entity unchanged.
+- <strong>Unit IRIs.</strong> <code>wbgetentities&amp;ids=Q8</code> shows <code>P6</code>/<code>P7</code> units as
+  <code>https://creditunions.miraheze.org/entity/Q4</code>/<code>Q6</code>, not the tenant's own concept base. That is
+  G21; record it.</p>
+<h3 id="22-librarybase-on-library">2.2 Librarybase on <code>library</code><a class="headerlink" href="#22-librarybase-on-library" title="Permanent link">&para;</a></h3>
+<p>This is <code>real-dumps.md</code> stage 1 again, on a tenant of a farm instead of a primary tenant. Use
+stage 1's results row as the baseline: 11m56s, 247,011 adopted.</p>
+<div class="highlight"><pre><span></span><code>/usr/bin/time<span class="w"> </span>-l<span class="w"> </span>triplespace<span class="w"> </span>adopt<span class="w"> </span>--tenant<span class="w"> </span>library<span class="w"> </span>--dump<span class="w"> </span><span class="nv">$DATA</span>/librarybase-20261005.xml<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--source<span class="w"> </span>https://librarybase.org/<span class="w"> </span>--version<span class="w"> </span>librarybase-20261005<span class="w"> </span>--frozen<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--counters<span class="w"> </span><span class="nv">item</span><span class="o">=</span>&lt;wb_id_counters<span class="w"> </span>item&gt;,property<span class="o">=</span>&lt;wb_id_counters<span class="w"> </span>property&gt;<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span><span class="m">2</span>&gt;<span class="w"> </span>adopt-lb.stderr<span class="w"> </span><span class="p">|</span><span class="w"> </span>tee<span class="w"> </span>adopt-lb.out
+grep<span class="w"> </span><span class="s1">'^skipping page'</span><span class="w"> </span>adopt-lb.stderr<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-d:<span class="w"> </span>-f2-<span class="w"> </span><span class="p">|</span><span class="w"> </span>sort<span class="w"> </span><span class="p">|</span><span class="w"> </span>uniq<span class="w"> </span>-c<span class="w"> </span><span class="p">|</span><span class="w"> </span>sort<span class="w"> </span>-rn
+</code></pre></div>
+<p>Use the counters recorded for stage 1. Without them, the warning names the dump's highest IDs
+(Q246968, P44).</p>
+<p><strong>Pass:</strong>
+- <strong>Counts.</strong> Adopted + rejected + unreadable is 247,011, less the 5 redirects, which are
+  skipped: local entity redirects are not served yet (backlog). The 27 Project pages, the 5 User
+  pages and the 2 Templates are adopted as wikitext; the 4 MediaWiki pages are reported as
+  deferred, not rejected.
+- <strong>Talk pages.</strong> <code>talk 1 pages converted into 1 threads, 1 posts</code>, and 5 deferred: 2 redirects
+  (<code>User talk:Librarybase</code>, <code>User talk:Database import</code>) and 3 whose users have no account in
+  the dump. <code>Special:RecentChanges</code> on <code>library</code> shows the thread's creation at the source's
+  time, by Harej; <code>/wiki/User_talk:Harej</code> lists "Welcome to Librarybase!" as an archived thread
+  with its 2025-08-31 post.
+- <strong>Speed.</strong> Wall time is within about 10% of stage 1's. A multi-tenant instance should cost
+  nothing extra per entity; if it does, the <code>pg_stat_statements</code> recipe of <code>performance.md</code> §3
+  says where.
+- <strong>Floors.</strong> The floors are at or above the counters. <code>library</code>'s sequences are independent of
+  <code>creditunions'</code>: both have a <code>Q8</code>, and they are different items.</p>
+<h3 id="23-api-clients-and-the-site-on-both-adopted-tenants">2.3 API, clients and the site, on both adopted tenants<a class="headerlink" href="#23-api-clients-and-the-site-on-both-adopted-tenants" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><span class="k">for</span><span class="w"> </span>t<span class="w"> </span><span class="k">in</span><span class="w"> </span>creditunions<span class="w"> </span>library<span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">  </span><span class="nv">A</span><span class="o">=</span>http://<span class="nv">$t</span>.demofarm.test:8080
+<span class="w">  </span>triplespace<span class="w"> </span>subsidiary<span class="w"> </span>create<span class="w"> </span>--tenant<span class="w"> </span><span class="nv">$t</span><span class="w"> </span>--name<span class="w"> </span><span class="s2">"Harej bot 2"</span><span class="w"> </span>--operator<span class="w"> </span>Harej<span class="w"> </span>--group<span class="w"> </span>bot
+<span class="w">  </span>triplespace<span class="w"> </span>subsidiary<span class="w"> </span>key<span class="w"> </span>--tenant<span class="w"> </span><span class="nv">$t</span><span class="w"> </span>--name<span class="w"> </span><span class="s2">"Harej bot 2"</span><span class="w"> </span>--label<span class="w"> </span><span class="nb">test</span><span class="w"> </span><span class="se">\</span>
+<span class="w">      </span>--grant<span class="w"> </span>editentity<span class="w"> </span>--grant<span class="w"> </span>highvolume<span class="w"> </span>--json<span class="w"> </span>&gt;<span class="w"> </span><span class="nv">$t</span>-key.json
+<span class="k">done</span>
+<span class="nv">CU</span><span class="o">=</span>http://creditunions.demofarm.test:8080<span class="p">;</span><span class="w"> </span><span class="nv">LB</span><span class="o">=</span>http://library.demofarm.test:8080
+tools/api_check.py<span class="w"> </span>--api<span class="w"> </span><span class="nv">$CU</span><span class="w"> </span>--tenant<span class="w"> </span>creditunions<span class="w"> </span>--db<span class="w"> </span><span class="s2">"</span><span class="nv">$TRIPLESPACE_DATABASE_URL</span><span class="s2">"</span><span class="w"> </span>--sample<span class="w"> </span><span class="m">20</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--ids<span class="w"> </span>Q1<span class="w"> </span>Q4<span class="w"> </span>Q6<span class="w"> </span>Q7<span class="w"> </span>Q8<span class="w"> </span>Q5095<span class="w"> </span>P4<span class="w"> </span>P6<span class="w"> </span>P12<span class="w"> </span>--compare<span class="w"> </span>https://creditunions.miraheze.org/
+tools/api_check.py<span class="w"> </span>--api<span class="w"> </span><span class="nv">$LB</span><span class="w"> </span>--tenant<span class="w"> </span>library<span class="w"> </span>--db<span class="w"> </span><span class="s2">"</span><span class="nv">$TRIPLESPACE_DATABASE_URL</span><span class="s2">"</span><span class="w"> </span>--sample<span class="w"> </span><span class="m">20</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--compare<span class="w"> </span>https://librarybase.org/
+<span class="nv">SECRET</span><span class="o">=</span><span class="k">$(</span>jq<span class="w"> </span>-r<span class="w"> </span>.secret<span class="w"> </span>creditunions-key.json<span class="k">)</span>
+tools/pwb_check.py<span class="w"> </span>--api<span class="w"> </span><span class="nv">$CU</span><span class="w"> </span>--tenant<span class="w"> </span>creditunions<span class="w"> </span>--login<span class="w"> </span><span class="s2">"Harej bot 2@test"</span><span class="w"> </span>--secret<span class="w"> </span><span class="s2">"</span><span class="nv">$SECRET</span><span class="s2">"</span><span class="w"> </span>--item<span class="w"> </span>Q8<span class="w"> </span>--item-floor<span class="w"> </span><span class="m">5095</span>
+tools/wdi_check.py<span class="w"> </span>--api<span class="w"> </span><span class="nv">$CU</span><span class="w"> </span>--login<span class="w"> </span><span class="s2">"Harej bot 2@test"</span><span class="w"> </span>--secret<span class="w"> </span><span class="s2">"</span><span class="nv">$SECRET</span><span class="s2">"</span><span class="w"> </span>--item<span class="w"> </span>Q8<span class="w"> </span>--item-floor<span class="w"> </span><span class="m">5095</span>
+<span class="nv">SECRET</span><span class="o">=</span><span class="k">$(</span>jq<span class="w"> </span>-r<span class="w"> </span>.secret<span class="w"> </span>library-key.json<span class="k">)</span>
+tools/api_check.py<span class="w"> </span>--api<span class="w"> </span><span class="nv">$LB</span><span class="w"> </span>--tenant<span class="w"> </span>library<span class="w"> </span>--ids<span class="w"> </span>Q1<span class="w"> </span>--wbi-login<span class="w"> </span><span class="s2">"Harej bot 2@test"</span><span class="w"> </span>--wbi-secret<span class="w"> </span><span class="s2">"</span><span class="nv">$SECRET</span><span class="s2">"</span><span class="w"> </span>--wbi-create-property
+</code></pre></div>
+<ul>
+<li><strong>Comparison.</strong> <code>--compare</code> needs network access to the source wiki. Expect content equal for
+  the sample, <code>pageid</code> and <code>lastrevid</code> equal, and each page's history equal to the source's
+  revision by revision (0035 A12; <code>real-dumps.md</code> §1.3). Run it before the WBI writes.</li>
+<li><strong>New IDs.</strong> New items and properties take numbers above each tenant's own floor, never a
+  reused one.</li>
+<li><strong>Search.</strong> <code>wbsearchentities&amp;search=TEXARKANA</code> on <code>creditunions</code> finds Q8 ("MORRIS SHEPPARD
+  TEXARKANA (TX)"); the same search on <code>library</code> finds nothing.</li>
+<li><strong>Site.</strong> Log in as Harej with <code>clientlogin</code>, then:</li>
+<li>open <code>/wiki/Item:Q8</code> on <code>creditunions</code>: statement groups, quantities with units, references
+    to Q7;</li>
+<li>open <code>/wiki/Main_Page</code> and its History: six revisions, with diffs;</li>
+<li>on <code>library</code>, open <code>/wiki/User_talk:Harej</code> and its one converted thread;</li>
+<li>start a thread on <code>Item talk:Q8</code> and watch Q8;</li>
+<li>reply from a second account that mentions Harej;</li>
+<li>check the bell and <code>Special:Watchlist</code>.</li>
+<li><strong>Permissions.</strong> Run <code>tools/acl_check.sh</code> once on the branch to confirm P1 regressed nothing.</li>
+<li><strong>Rebuild equivalence</strong> as in <code>real-dumps.md</code> §0.2. Record <code>rebuild</code>'s wall time: it now
+  replays two adopted tenants.</li>
+</ul>
+<h2 id="phase-3-a-foreign-provider-with-a-global-prefix-librarybase-as-lb">Phase 3: a foreign provider with a global prefix (Librarybase as <code>LB</code>)<a class="headerlink" href="#phase-3-a-foreign-provider-with-a-global-prefix-librarybase-as-lb" title="Permanent link">&para;</a></h2>
+<p>The same Librarybase dump, synced as the registry provider <code>LB</code> into the instance's
+<code>mirror/librarybase</code>: the remote-wiki reading of Librarybase, beside the <code>library</code> fork.</p>
+<div class="highlight"><pre><span></span><code>/usr/bin/time<span class="w"> </span>-l<span class="w"> </span>triplespace<span class="w"> </span>sync<span class="w"> </span>--provider<span class="w"> </span>librarybase<span class="w"> </span>--dump<span class="w"> </span><span class="nv">$DATA</span>/librarybase-20261005.xml<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--version<span class="w"> </span><span class="m">20261005</span><span class="w"> </span>--rejects<span class="w"> </span>lb-rejects.tsv<span class="w"> </span><span class="m">2</span>&gt;<span class="w"> </span>sync-lb.stderr<span class="w"> </span><span class="p">|</span><span class="w"> </span>tee<span class="w"> </span>sync-lb.out
+head<span class="w"> </span>-3<span class="w"> </span>sync-lb.stderr<span class="w">      </span><span class="c1"># "indexing …", then "247011 entities, 43 property types"</span>
+</code></pre></div>
+<p><strong>Checks:</strong></p>
+<div class="highlight"><pre><span></span><code>psql<span class="w"> </span><span class="s2">"</span><span class="nv">$TRIPLESPACE_DATABASE_URL</span><span class="s2">"</span><span class="w"> </span><span class="s">&lt;&lt;'SQL'</span>
+<span class="s">SELECT tenant, type, count(*) FROM view.entity WHERE id LIKE 'LB%' GROUP BY 1, 2;  -- tenant '' only: item 246968, property 43</span>
+<span class="s">SELECT entity_id, upstream_version FROM view.entity_source WHERE graph='mirror/librarybase' ORDER BY entity_id LIMIT 5;</span>
+<span class="s">SELECT job_id, status, counts FROM view.job WHERE source='librarybase';</span>
+<span class="s">SQL</span>
+<span class="nv">R</span><span class="o">=</span>http://reader.demofarm.test:8080/w/api.php
+curl<span class="w"> </span>-s<span class="w"> </span><span class="s2">"</span><span class="nv">$R</span><span class="s2">?action=wbgetentities&amp;ids=LBQ1|LBP1&amp;format=json"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>.
+</code></pre></div>
+<p><strong>Pass:</strong>
+- <strong>Counts.</strong> Created + redirected + rejected + unreadable is 247,011, with 5 redirected (mirror
+  redirects between <code>LBQ</code> items) and 0 rejected.
+- <strong>Typing.</strong> Every snak carries <code>datatype</code>, typed from the dump's own properties.
+- <strong>IDs are rewritten everywhere:</strong> values <code>LBQ…</code>, properties <code>LBP…</code>, statement GUIDs <code>LBQ1$…</code>.
+- <strong>Revisions and actors.</strong> Revision IDs are <code>2 &lt;&lt; 40 | upstream revid</code> (LB is provider number 2).
+  The revisions' actors are <code>librarybase:3</code> (Harej), <code>librarybase:4</code> (Database import) and so on.
+- <strong>Same content, two identities.</strong> <code>LBQ1</code> on <code>reader</code> and <code>Q1</code> on <code>library</code> have the same content
+  and are different entities. Nothing links them; clusters (0004) are not built.
+- <strong>Shared rows.</strong> The rows are the instance's (<code>tenant = ''</code>), so <code>LBQ1</code> reads the same on all
+  four tenants (point 4).
+- <strong>Re-sync and snapshot.</strong> Re-sync: unchanged 247,011 (the cursor). Snapshot on the same dump
+  with <code>--threshold 0</code>: swept 0.
+- <strong>Measurements.</strong> Record wall time and peak RSS. The sync streams the dump (point 9), so RSS
+  should stay flat as the dump grows; a rising RSS is a finding.</p>
+<p><strong>Local statements on <code>LB</code> entities, from <code>reader</code></strong> (<code>real-dumps.md</code> §2.4):</p>
+<ol>
+<li>On <code>reader</code>, create a local string property "local note" (<code>reader</code>'s <code>P1</code>).</li>
+<li>Add <code>P1 = "overlay test"</code> and an English description to <code>LBQ1</code>.</li>
+<li>Read <code>LBQ1</code> on <code>reader</code>: the union, with the local description winning.</li>
+<li>Read it on <code>control</code>: the shared row, without either.</li>
+<li><code>view.entity</code> has a <code>(reader, LBQ1)</code> row and a <code>('', LBQ1)</code> row, and <code>mirror/librarybase</code> has no
+   new record.</li>
+</ol>
+<h2 id="phase-4-a-foreign-wiki-with-a-local-prefix-opencredit-as-opencredit">Phase 4: a foreign wiki with a local prefix (OpenCredit as <code>opencredit:</code>)<a class="headerlink" href="#phase-4-a-foreign-wiki-with-a-local-prefix-opencredit-as-opencredit" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code>/usr/bin/time<span class="w"> </span>-l<span class="w"> </span>triplespace<span class="w"> </span>sync<span class="w"> </span>--tenant<span class="w"> </span>reader<span class="w"> </span>--source<span class="w"> </span>opencredit<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--dump<span class="w"> </span><span class="nv">$DATA</span>/creditunionswiki-20261004.xml<span class="w"> </span>--version<span class="w"> </span><span class="m">20261004</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--rejects<span class="w"> </span>oc-rejects.tsv<span class="w"> </span><span class="m">2</span>&gt;<span class="w"> </span>sync-oc.stderr<span class="w"> </span><span class="p">|</span><span class="w"> </span>tee<span class="w"> </span>sync-oc.out
+</code></pre></div>
+<p><strong>Checks:</strong></p>
+<div class="highlight"><pre><span></span><code>psql<span class="w"> </span><span class="s2">"</span><span class="nv">$TRIPLESPACE_DATABASE_URL</span><span class="s2">"</span><span class="w"> </span><span class="s">&lt;&lt;'SQL'</span>
+<span class="s">SELECT tenant, type, count(*) FROM view.entity WHERE id LIKE 'opencredit:%' GROUP BY 1, 2;  -- only reader: item 5070, property 12</span>
+<span class="s">SELECT entity_id, upstream_version FROM view.entity_source</span>
+<span class="s">  WHERE tenant='reader' AND graph='source/opencredit' ORDER BY entity_id LIMIT 5;</span>
+<span class="s">SQL</span>
+<span class="nv">R</span><span class="o">=</span>http://reader.demofarm.test:8080/w/api.php
+curl<span class="w"> </span>-s<span class="w"> </span><span class="s2">"</span><span class="nv">$R</span><span class="s2">?action=wbgetentities&amp;ids=opencredit:Q8|opencredit:P6&amp;format=json"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>.
+</code></pre></div>
+<p><strong>Pass:</strong>
+- <strong>Counts.</strong> Created 5,082, rejected 0, unreadable 0; Main Page is skipped as a non-entity.
+- <strong>Typing.</strong> Every snak carries <code>datatype</code>, typed from the dump's own properties (the XML has none).
+- <strong>IDs are rewritten everywhere:</strong>
+  - <code>opencredit:Q8</code>'s <code>opencredit:P4</code> value is <code>opencredit:Q2</code>;
+  - its references cite <code>opencredit:P12</code> → <code>opencredit:Q7</code>;
+  - statement GUIDs carry the <code>opencredit:Q8$</code> prefix;
+  - <code>snaks-order</code> names <code>opencredit:P…</code>.
+- <strong>Units.</strong> Record what <code>opencredit:Q8</code>'s <code>opencredit:P6</code> unit is. Today it will still be
+  <code>https://creditunions.miraheze.org/entity/Q4</code>; G21 wants <code>opencredit:Q4</code>.
+- <strong>Revisions and actors.</strong> Revision IDs are <code>4096 &lt;&lt; 40 | upstream revid</code>. No upstream actor is
+  recorded, since a source has no issuer; the job's actor is <code>reader</code>'s operator.
+- <strong>Tenant rows only.</strong> There is no shared row and nothing in a provider index (05 §6.4).
+  <code>opencredit:Q8</code> is invalid on the other three tenants, where <code>opencredit</code> names nothing.
+- <strong>Site and search.</strong> <code>/wiki/Item:opencredit:Q8</code> renders with the source chip, and
+  <code>wbsearchentities&amp;search=TEXARKANA</code> on <code>reader</code> finds <code>opencredit:Q8</code>.
+- <strong>Re-sync and snapshot.</strong> Re-sync: unchanged 5,082. Snapshot on the same dump with
+  <code>--threshold 0</code>: swept 0.
+- <strong>Rebuild equivalence</strong> passes with two adopted tenants, a mirror and a source in the database.</p>
+<p><strong>Local statements, and a statement that crosses both prefixes:</strong></p>
+<ol>
+<li>Add <code>P1 = "overlay test"</code> to <code>opencredit:Q8</code>, and an English description to <code>opencredit:Q100</code>.
+   Read both on <code>reader</code>: the union, with the local description winning. <code>source/opencredit</code> has
+   no new record.</li>
+<li>On <code>reader</code>, create a local <code>wikibase-item</code> property "see also" (<code>reader</code>'s <code>P2</code>), and add
+   <code>P2 = LBQ1</code> to <code>opencredit:Q8</code>. One statement then holds a local subject's foreign ID under a
+   local prefix, a local property, and a foreign value under a global prefix. Read it back through
+   <code>wbgetentities</code>, <code>Special:EntityData</code> (<code>.json</code> and <code>.ttl</code>) and the entity page. Each ID must keep
+   its own form, and <code>LBQ1</code>'s label must resolve in the page.</li>
+</ol>
+<h2 id="phase-5-reader-syncs-opencredit-from-the-live-wiki">Phase 5: <code>reader</code> syncs OpenCredit from the live wiki<a class="headerlink" href="#phase-5-reader-syncs-opencredit-from-the-live-wiki" title="Permanent link">&para;</a></h2>
+<p><strong>Upstream edits.</strong> As Harej on <code>creditunions.miraheze.org</code>, keeping a list with times and revision
+IDs:</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Edit on Miraheze</th>
+<th>Expected in the next sync</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>U1</td>
+<td>Change Q8's English label</td>
+<td><code>opencredit:Q8</code> updated; <code>reader</code>'s <code>P1</code> and <code>P2</code> statements survive</td>
+</tr>
+<tr>
+<td>U2</td>
+<td>Change Q100's P6 (member count)</td>
+<td><code>opencredit:Q100</code> updated; <code>reader</code>'s description still wins</td>
+</tr>
+<tr>
+<td>U3</td>
+<td>Create a new credit union item</td>
+<td>created, <code>opencredit:Q5096</code> or above</td>
+</tr>
+<tr>
+<td>U4</td>
+<td>Delete Q5095</td>
+<td>snapshot: tombstoned; upsert: unchanged (upsert never deletes)</td>
+</tr>
+<tr>
+<td>U5</td>
+<td>Merge Q101 into Q102 (<code>Special:MergeItems</code>)</td>
+<td><code>opencredit:Q101</code> a redirect to <code>opencredit:Q102</code>; <code>opencredit:Q102</code> updated</td>
+</tr>
+<tr>
+<td>U6</td>
+<td>Create P13 with datatype <code>url</code> or <code>external-id</code>, use it on Q8</td>
+<td><code>opencredit:P13</code> created; an <code>external-id</code> lands in <code>view.identifier</code></td>
+</tr>
+<tr>
+<td>U7</td>
+<td>Edit Main Page</td>
+<td>skipped</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Follow to the present.</strong> Phase 4's load recorded where the dump ends (2026-08-30T02:53:48Z, the
+dump's newest revision). The source must be at <code>all</code>, so that new items are followed too.</p>
+<div class="highlight"><pre><span></span><code>triplespace<span class="w"> </span>settings<span class="w"> </span><span class="nb">set</span><span class="w"> </span>--tenant<span class="w"> </span>reader<span class="w"> </span><span class="s1">'entities.mirror'</span><span class="w"> </span><span class="s1">'{"opencredit": {"item": "all", "property": "all"}}'</span>
+triplespace<span class="w"> </span>follow<span class="w"> </span>--tenant<span class="w"> </span>reader<span class="w"> </span>--source<span class="w"> </span>opencredit<span class="w"> </span>--once<span class="w"> </span><span class="m">2</span>&gt;<span class="w"> </span>follow1.stderr<span class="w"> </span><span class="p">|</span><span class="w"> </span>tee<span class="w"> </span>follow1.out
+triplespace<span class="w"> </span>follow<span class="w"> </span>--tenant<span class="w"> </span>reader<span class="w"> </span>--source<span class="w"> </span>opencredit<span class="w"> </span>--once<span class="w"> </span><span class="m">2</span>&gt;<span class="w"> </span>follow2.stderr<span class="w"> </span><span class="p">|</span><span class="w"> </span>tee<span class="w"> </span>follow2.out
+curl<span class="w"> </span>-s<span class="w"> </span><span class="s2">"http://reader.demofarm.test:8080/rest.php/triplespace/v0/provider/opencredit/mirror"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>.
+</code></pre></div>
+<p>The <code>settings set</code> form is a proposal; any way of writing the <code>site</code> record will do.</p>
+<p><strong>Pass:</strong>
+- <strong>First run.</strong> Every upstream change since the dump arrives, the seven edits among them:
+  - created 2 (U3, U6);
+  - updated 3 (U1, U2, U5's target);
+  - redirected 1 (U5);
+  - tombstoned 1 (U4: the follower reads Q5095's state, finds it missing, and tombstones it
+    without a snapshot);
+  - U7 is not in the entity namespaces and is never read.
+- <strong>Second run.</strong> Nothing new upstream, so nothing is written; the position moves only by the
+  re-read window.
+- <strong>The mirror report.</strong> <code>recentchanges</code>, the position near now, <code>late</code> and <code>stale</code> at or near 0,
+  and the load marked as handed over.
+- <strong>A lost position.</strong> Delete <code>reader</code>'s row from <code>ops.repo_cursor</code> and run <code>follow --once</code> again.
+  It resumes from the newest upstream time in <code>view.entity_source</code>, less <code>follow.tail</code>,
+  and writes nothing.
+- <strong>Continuous.</strong> Run <code>follow</code> without <code>--once</code> and make one more edit on Miraheze. It arrives
+  within <code>follow.interval</code> (a minute) plus the settle window.
+- <strong>Redirects.</strong> <code>opencredit:Q101</code> resolves to <code>opencredit:Q102</code> through <code>wbgetentities</code>
+  (<code>redirects</code>). If redirects are not followed on read yet (the backlog's "following mirror
+  redirects on read"), record it.
+- <strong>Local statements.</strong> <code>reader</code>'s statements survive both syncs; <code>opencredit:Q8</code>'s label is the
+  new upstream one.
+- <strong>Forks unaffected.</strong> On <code>creditunions</code>, Q8 keeps its 2026-10-04 label: it is a fork.
+- <strong>Activity.</strong> <code>GET /activity?source=source/opencredit</code> on <code>reader</code> lists the sync's changes. A
+  watch on <code>opencredit:Q8</code> from phase 4 shows it as unseen; entity <code>watch</code> notifications for syncs
+  are not built, so record whether the watchlist row appears.</p>
+<h2 id="phase-6-cross-cutting-probes">Phase 6: cross-cutting probes<a class="headerlink" href="#phase-6-cross-cutting-probes" title="Permanent link">&para;</a></h2>
+<p><strong>Isolation matrix.</strong> Fill in each cell:</p>
+<table>
+<thead>
+<tr>
+<th>Probe</th>
+<th>control</th>
+<th>library</th>
+<th>creditunions</th>
+<th>reader</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>wbgetentities</code> Q8</td>
+<td>missing</td>
+<td>Librarybase's Q8</td>
+<td>OpenCredit's Q8</td>
+<td>missing</td>
+</tr>
+<tr>
+<td><code>wbgetentities</code> LBQ8</td>
+<td>shared row (by design: absent, 0018 §6)</td>
+<td>shared row (by design: absent)</td>
+<td>shared row (by design: absent)</td>
+<td>shared row</td>
+</tr>
+<tr>
+<td><code>wbgetentities</code> opencredit:Q8</td>
+<td>invalid</td>
+<td>invalid</td>
+<td>invalid</td>
+<td>the source entity, with <code>reader</code>'s statements</td>
+</tr>
+<tr>
+<td><code>wbsearchentities</code> TEXARKANA</td>
+<td>none</td>
+<td>none</td>
+<td>Q8</td>
+<td><code>opencredit:Q8</code></td>
+</tr>
+<tr>
+<td><code>list=allusers</code> Harej</td>
+<td>absent</td>
+<td>present (3)</td>
+<td>present (2)</td>
+<td>absent</td>
+</tr>
+<tr>
+<td><code>list=recentchanges</code></td>
+<td>its own; LB syncs?</td>
+<td>adoption; LB syncs?</td>
+<td>adoption; LB syncs?</td>
+<td>LB syncs, source syncs, local edits</td>
+</tr>
+<tr>
+<td><code>/wiki/Main_Page</code></td>
+<td>its own</td>
+<td>Librarybase's <code>Project:Home</code>?</td>
+<td>adopted, six revisions</td>
+<td>its own</td>
+</tr>
+</tbody>
+</table>
+<p><strong>The 0080 §3 binding, on a scratch database</strong> (not <code>ts_demofarm</code>):
+1. Create an instance with <code>--provider librarybase</code> and primary tenant <code>librarybase</code>, adopting
+   <code>https://librarybase.org/</code>. The 0079 §9 exception lets the tenant take the registered issuer's
+   name, because the host matches.
+2. Adopt the dump.
+3. Run <code>sync --provider librarybase</code>. By design it is refused: the tenant is the provider, so a
+   mirror of it would be a stale copy (0002 A39; 05 §8.3).</p>
+<p>Today it will likely succeed. Record what happens, since this is the test for when 0080 is built.</p>
+<p><strong>Clustering.</strong> <code>creditunions</code>' Q8 and <code>opencredit:Q8</code> are the same credit union, and <code>library</code>'s
+Q1 and <code>LBQ1</code> are the same item, but nothing links either pair: clusters (0004) are not built.
+Record them as the motivating cases, not as bugs.</p>
+<h2 id="results-log">Results log<a class="headerlink" href="#results-log" title="Permanent link">&para;</a></h2>
+<p>One row per run.</p>
+<table>
+<thead>
+<tr>
+<th>Run</th>
+<th>Input (sha256, entities)</th>
+<th>Wall</th>
+<th>Peak RSS</th>
+<th>DB size after</th>
+<th>Created / adopted</th>
+<th>Rejected</th>
+<th>Unreadable</th>
+<th>Rebuild identical?</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0 sandbox: OpenCredit under a scratch <code>CU</code> provider</td>
+<td><code>creditunionswiki-20261004.xml.gz</code>, 5,082 entities</td>
+<td>21.5 s</td>
+<td></td>
+<td></td>
+<td>5,082</td>
+<td>0</td>
+<td>0</td>
+<td></td>
+<td>2026-10-26, release build, cloud sandbox. Re-sync: unchanged 5,082 (4.9 s); snapshot swept 0. Tests only the 0091 adapter path, before any source code; the <code>CU</code> entry was never committed</td>
+</tr>
+<tr>
+<td>1 farm</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>2.1 adopt <code>creditunions</code></td>
+<td><code>creditunionswiki-20261004.xml</code>, 5,082 entities / 5,083 pages</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>2.2 adopt <code>library</code></td>
+<td><code>librarybase-20261005.xml</code>, 247,011 entities / 247,055 pages</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td>baseline: <code>real-dumps.md</code> 1.2, 11m56s</td>
+</tr>
+<tr>
+<td>2.3 api_check, clients</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>3 sync <code>LB</code></td>
+<td><code>librarybase-20261005.xml</code></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>3 re-sync, snapshot</td>
+<td>same</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>4 sync <code>opencredit</code></td>
+<td><code>creditunionswiki-20261004.xml</code></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>5 follow, first run</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>5 follow, second run and lost position</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>6 binding probe</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../../registry/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Registry">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Registry
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../gotchas/" class="md-footer__link md-footer__link--next" aria-label="Next: Gotchas: the sandbox, the test environment and the checkout">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Gotchas: the sandbox, the test environment and the checkout
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      The documentation is CC0-1.0; the samples keep their own licences.
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.indexes", "navigation.top", "navigation.footer", "search.highlight", "search.suggest", "content.action.edit", "content.code.copy", "toc.follow"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

@@ -186,7 +186,16 @@ impl FakeApi {
             } else {
                 json!({"id": 31, "automatic": true, "timestamp": "2026-10-24T21:00:00Z", "expiry": "2026-10-25T21:00:00Z"})
             };
-            return (StatusCode::OK, json!({"query": {"blocks": [row, auto]}}));
+            // A block on a range: its address only for alice, who may block.
+            let range = if s.as_deref() == Some("alice") {
+                json!({"id": 41, "anononly": true, "user": "198.51.100.0/24", "by": "Alice", "timestamp": "2026-10-24T22:00:00Z", "expiry": "infinite", "reason": "open proxy", "ts-removes": ["edit", "createpage"]})
+            } else {
+                json!({"id": 41, "anononly": true, "ts-address-withheld": true, "by": "Alice", "timestamp": "2026-10-24T22:00:00Z", "expiry": "infinite", "reason": "open proxy", "ts-removes": ["edit", "createpage"]})
+            };
+            return (
+                StatusCode::OK,
+                json!({"query": {"blocks": [row, auto, range]}}),
+            );
         }
         if q.contains("/activity") {
             let row = json!({"kind": "log", "time": "2026-10-24T20:00:00Z", "source": "log",
@@ -1120,11 +1129,29 @@ async fn blocklist_and_log_and_undelete_index() {
     let (_, body) = get(&api, "/wiki/Special:BlockList", None).await;
     assert!(body.contains("Autoblock #31"), "{body}");
     assert!(!body.contains("following"), "{body}");
+    // A block on an address (09 §3.5) shows the address to those who may block, who
+    // lift it by naming it; everyone else sees its ID.
+    assert!(
+        body.contains("Address block #41 (anonymous visitors)"),
+        "{body}"
+    );
+    assert!(!body.contains("198.51.100"), "{body}");
+    let (_, body) = get(&api, "/wiki/Special:BlockList", Some("alice")).await;
+    assert!(
+        body.contains("198.51.100.0/24 (anonymous visitors from this address)"),
+        "{body}"
+    );
+    assert!(
+        body.contains("/wiki/Special:Unblock/198.51.100.0/24"),
+        "{body}"
+    );
+    assert!(!body.contains("Special:Contributions/198.51.100"), "{body}");
     // `Special:AutoblockList` is the autoblocks alone.
     let (status, body) = get(&api, "/wiki/Special:AutoblockList", Some("alice")).await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains("Autoblock #31, following Mallory"), "{body}");
     assert!(!body.contains("spam"), "{body}");
+    assert!(!body.contains("open proxy"), "{body}");
     let (_, body) = get(&api, "/wiki/Special:Block/Carol", Some("alice")).await;
     assert!(body.contains("name=\"autoblock\""), "{body}");
     let (_, _, _) = post(

@@ -17,6 +17,13 @@
 //!   the `actor` ACL, 09 §4.3); an administrator without `hideuser` lifts the block alone,
 //!   and the name stays hidden.
 //!
+//! **An address or a CIDR range as `user`** (09 §3.5) is a block set by hand on it, for
+//! anonymous requests from it: `expiry`, `reason`, `nocreate`, `tsallbutread` and
+//! `reblock` as for an account; `hidename` and `autoblock` mean nothing there and are
+//! ignored with a warning. A range is at most a /16, or a /19 in IPv6
+//! (`rangeblock-toolarge`). It is kept in `private` and writes no record, so its `id` is
+//! its own. `action=unblock` takes the same address or range, or `user=#{id}`.
+//!
 //! The answer's `id` is the block record's log ID: blocks have no IDs of their own.
 //!
 //! **`list=blocks`** (`bkusers`, `bklimit`): the blocks in force, newest first, as
@@ -24,7 +31,10 @@
 //! `byid`, `timestamp`, `expiry`, `reason`, `nocreate`, `autoblock`, and Triplespace's
 //! `ts-removes`. Without `bkusers`, the autoblocks in force follow, each with `id`,
 //! `automatic`, `timestamp` and `expiry` and never its address; a holder of `block` also
-//! sees `ts-parent`, the account it follows, unless that name is hidden from them.
+//! sees `ts-parent`, the account it follows, unless that name is hidden from them. Then
+//! the blocks set by hand on addresses, each with `id`, `anononly`, `by`, `timestamp`,
+//! `expiry`, `reason` and `ts-removes`; `user`, the address or range, is for holders of
+//! `block` only, and everyone else sees `ts-address-withheld`.
 //! A block on an account whose name is hidden from the caller is left out, as MediaWiki
 //! leaves it out for those without `hideuser` (09 §6.3), so a page may hold fewer than
 //! `bklimit`; the suppression group sees the block with the name and `ts-hidden`.
@@ -35,6 +45,7 @@ use scatter_actors::key::ActorKey;
 use scatter_actors::membership::{Block, BlockScope};
 use scatter_projection::Backend as _;
 use serde_json::{Value, json};
+use triplespace_accounts::ip_block::{Range, RangeError};
 use triplespace_api_ingest::blocks::{BlockError, write};
 
 use crate::api::Ctx;
@@ -175,6 +186,11 @@ pub async fn block(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     if hidename {
         ctx.caller.require("hideuser")?;
     }
+    match ctx.params.get("user").map(Range::parse) {
+        Some(Ok(range)) => return block_address(ctx, &range).await,
+        Some(Err(RangeError::TooWide)) => return Err(too_wide()),
+        _ => {}
+    }
     let (account, name) = target(ctx).await?;
     if Some(account.as_str()) == ctx.caller.identity.actor_key.as_deref() {
         return Err(ApiError::new(
@@ -285,14 +301,29 @@ pub async fn unblock(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     ctx.caller.check_csrf(&ctx.app, &ctx.params)?;
     ctx.caller.require("block")?;
     if let Some(id) = ctx.params.get("user").and_then(|u| u.strip_prefix('#')) {
-        // One autoblock, by its ID (09 §3.5).
+        // One autoblock, or one block on an address, by its ID (09 §3.5).
         let n: i64 = id.parse().map_err(|_| ApiError::bad_value("user", id))?;
-        if !triplespace_accounts::autoblock::lift(ctx.db(), &ctx.tenant.slug, n).await? {
-            return Err(refused(BlockError::NotBlocked));
+        if triplespace_accounts::autoblock::lift(ctx.db(), &ctx.tenant.slug, n).await? {
+            return Ok(ApiResponse::ok(
+                json!({"unblock": {"id": n, "automatic": true}}),
+            ));
         }
-        return Ok(ApiResponse::ok(
-            json!({"unblock": {"id": n, "automatic": true}}),
-        ));
+        if triplespace_accounts::ip_block::lift_id(ctx.db(), &ctx.tenant.slug, n).await? {
+            return Ok(ApiResponse::ok(json!({"unblock": {"id": n}})));
+        }
+        return Err(refused(BlockError::NotBlocked));
+    }
+    match ctx.params.get("user").map(Range::parse) {
+        Some(Ok(range)) => {
+            if !triplespace_accounts::ip_block::lift(ctx.db(), &ctx.tenant.slug, &range).await? {
+                return Err(refused(BlockError::NotBlocked));
+            }
+            return Ok(ApiResponse::ok(json!({"unblock": {
+                "user": triplespace_accounts::ip_block::shown(&range.sql()),
+            }})));
+        }
+        Some(Err(RangeError::TooWide)) => return Err(too_wide()),
+        _ => {}
     }
     let (account, name) = target(ctx).await?;
     let reason = ctx.params.get("reason").unwrap_or_default().to_string();
@@ -309,6 +340,129 @@ pub async fn unblock(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         out["unblock"]["user"] = json!(name);
     }
     Ok(ApiResponse::ok(out))
+}
+
+fn too_wide() -> ApiError {
+    ApiError::new(
+        "rangeblock-toolarge",
+        format!(
+            "Range blocks wider than /{} (/{} in IPv6) are not allowed.",
+            triplespace_accounts::ip_block::WIDEST_V4,
+            triplespace_accounts::ip_block::WIDEST_V6
+        ),
+    )
+}
+
+/// `action=block` on an address or a range (09 §3.5): a row in `private`, no record.
+async fn block_address(ctx: &Ctx, range: &Range) -> Result<ApiResponse, ApiError> {
+    let by = ctx
+        .caller
+        .identity
+        .actor_key
+        .clone()
+        .ok_or_else(|| ApiError::permission_denied("block"))?;
+    let expiry_text = ctx.params.get("expiry").unwrap_or("infinite").to_string();
+    let expires = super::moderation::expiry(&expiry_text)?;
+    let nocreate = ctx.params.flag("nocreate");
+    let removes: Option<Vec<String>> = if ctx.params.flag("tsallbutread") {
+        None
+    } else {
+        let mut p = vec!["edit".to_string(), "createpage".to_string()];
+        if nocreate {
+            p.push("createaccount".into());
+        }
+        Some(p)
+    };
+    let reason = ctx.params.get("reason").unwrap_or_default().to_string();
+    let mut response = ApiResponse::default();
+    for p in [
+        "hidename",
+        "autoblock",
+        "noemail",
+        "allowusertalk",
+        "partial",
+    ] {
+        if ctx.params.flag(p) {
+            response.warn(
+                "block",
+                &format!("The \"{p}\" option does not apply to an address and was ignored."),
+            );
+        }
+    }
+    let id = triplespace_accounts::ip_block::set(
+        ctx.db(),
+        &ctx.tenant.slug,
+        range,
+        removes.as_deref(),
+        &by,
+        &reason,
+        expires.map(|t| t.0),
+        ctx.params.flag("reblock"),
+    )
+    .await?
+    .ok_or_else(|| refused(BlockError::AlreadyBlocked))?;
+    let mut out = json!({"block": {
+        "user": triplespace_accounts::ip_block::shown(&range.sql()),
+        "expiry": match expires {
+            None => "infinite".to_string(),
+            Some(Timestamp(t)) => triplespace_projections::feed::iso8601(t),
+        },
+        "id": id,
+        "reason": reason,
+        "anononly": true,
+    }});
+    if nocreate {
+        out["block"]["nocreate"] = json!(true);
+    }
+    response.body = serde_json::from_value(out).unwrap_or_default();
+    Ok(response)
+}
+
+/// The blocks set by hand on addresses, as `list=blocks` shows them (09 §3.5): the
+/// address or range itself only to a holder of `block`.
+async fn addresses(ctx: &Ctx) -> Result<Vec<Value>, ApiError> {
+    let listed = triplespace_accounts::ip_block::list(ctx.db(), &ctx.tenant.slug).await?;
+    let tells = ctx.caller.effective.holds("block");
+    let mut out = Vec::new();
+    for a in listed {
+        let mut b = json!({
+            "id": a.id,
+            "anononly": true,
+            "byid": crate::activity::user_id(Some(&a.by)),
+            "timestamp": crate::entity_json::iso8601(a.created),
+            "expiry": match a.expires {
+                Some(t) => json!(crate::entity_json::iso8601(t)),
+                None => json!("infinite"),
+            },
+            "reason": a.reason,
+            "ts-removes": match &a.removes {
+                None => json!("all-but-read"),
+                Some(p) => json!(p),
+            },
+        });
+        let name = ctx
+            .db()
+            .query_opt(
+                "SELECT name FROM view.actor WHERE tenant = $1 AND actor_key = $2",
+                &[&ctx.tenant.slug, &a.by],
+            )
+            .await?
+            .and_then(|n| n.get::<_, Option<String>>(0));
+        b["by"] = json!(name.unwrap_or(a.by));
+        if a.removes
+            .as_ref()
+            .is_some_and(|p| p.iter().any(|x| x == "createaccount"))
+        {
+            b["nocreate"] = json!(true);
+        }
+        if tells {
+            b["user"] = json!(a.range);
+        } else {
+            b["ts-address-withheld"] = json!(true);
+        }
+        out.push(b);
+    }
+    Ok(out)
 }
 
 /// The autoblocks in force, as `list=blocks` shows them (09 §3.5): never an address. The
@@ -501,6 +655,7 @@ pub async fn list(
     }
     if !asked {
         out.extend(automatic(ctx).await?);
+        out.extend(addresses(ctx).await?);
     }
     query.insert("blocks".into(), Value::Array(out));
     Ok(())

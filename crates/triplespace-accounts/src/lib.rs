@@ -53,6 +53,7 @@ pub mod forwarder;
 pub mod groups;
 pub mod identity;
 pub mod invitations;
+pub mod ip_block;
 pub mod keys;
 pub mod login;
 pub mod logins;

@@ -5,7 +5,6 @@
 use axum::http::HeaderMap;
 use scatter_actors::evaluate::Effective;
 use tokio_postgres::GenericClient;
-use triplespace_accounts::autoblock::AddressBlock;
 use triplespace_accounts::identity::{Auth, Identity, resolve};
 use triplespace_accounts::session::COOKIE;
 use triplespace_accounts::token;
@@ -46,9 +45,23 @@ pub struct Caller {
     pub identity: Identity,
     /// What they may do.
     pub effective: Effective,
-    /// The autoblock the request's address is under, where it took something away
-    /// (09 §3.5).
-    pub autoblocked: Option<AddressBlock>,
+    /// The block the request's address is under (09 §3.5).
+    pub address_block: Option<AddressBlocked>,
+}
+
+/// A block on the request's address: one set by hand, or an autoblock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddressBlocked {
+    /// Its ID.
+    pub id: i64,
+    /// What it removes; `None` is everything but `read`.
+    pub removes: Option<Vec<String>>,
+    /// When it lapses, in microseconds since the epoch; `None` is never.
+    pub expires: Option<u64>,
+    /// Whether it is an autoblock.
+    pub automatic: bool,
+    /// Why it was set; empty for an autoblock.
+    pub reason: String,
 }
 
 impl Caller {
@@ -75,34 +88,52 @@ impl Caller {
         let mut caller = Self {
             identity: r.identity,
             effective: r.effective,
-            autoblocked: None,
+            address_block: None,
         };
         if let Some(address) = crate::rate::client_address() {
-            caller.apply_autoblocks(client, tenant, address).await?;
+            caller.apply_address_blocks(client, tenant, address).await?;
         }
         crate::rate::hold_caller(tenant, cookie.as_deref(), bearer.as_deref(), &caller);
         Ok(caller)
     }
 
-    /// Takes away what the autoblocks on the request's address remove (09 §3.5): an
-    /// address a blocked account wrote from is blocked with it, for an anonymous caller
-    /// and for every other account but a holder of `ipblock-exempt`.
-    async fn apply_autoblocks<C: GenericClient>(
+    /// Takes away what the blocks on the request's address remove (09 §3.5). A block
+    /// set by hand on the address or a range holding it applies to an anonymous caller.
+    /// An autoblock, on an address a blocked account wrote from, applies to an anonymous
+    /// caller and to every other account but a holder of `ipblock-exempt`.
+    async fn apply_address_blocks<C: GenericClient>(
         &mut self,
         client: &C,
         tenant: &str,
         address: std::net::IpAddr,
     ) -> Result<(), ApiError> {
-        if self.effective.holds("ipblock-exempt") {
-            return Ok(());
+        let mut blocks: Vec<AddressBlocked> = Vec::new();
+        if self.identity.actor_key.is_none() {
+            let held = triplespace_accounts::ip_block::of_address(client, tenant, address).await?;
+            blocks.extend(held.into_iter().map(|b| AddressBlocked {
+                id: b.id,
+                removes: b.removes,
+                expires: b.expires,
+                automatic: false,
+                reason: b.reason,
+            }));
         }
-        let blocks = triplespace_accounts::autoblock::of_address(
-            client,
-            tenant,
-            address,
-            self.identity.actor_key.as_deref(),
-        )
-        .await?;
+        if !self.effective.holds("ipblock-exempt") {
+            let auto = triplespace_accounts::autoblock::of_address(
+                client,
+                tenant,
+                address,
+                self.identity.actor_key.as_deref(),
+            )
+            .await?;
+            blocks.extend(auto.into_iter().map(|b| AddressBlocked {
+                id: b.id,
+                removes: b.removes,
+                expires: Some(b.expires),
+                automatic: true,
+                reason: String::new(),
+            }));
+        }
         for block in blocks {
             if let Some(list) = &block.removes {
                 for p in list {
@@ -113,13 +144,10 @@ impl Caller {
                 self.effective.permissions.retain(|p| p == "read");
                 self.effective.scoped.retain(|p, _| p == "read");
             }
-            // The one that lasts longest is the one a refusal names.
-            if self
-                .autoblocked
-                .as_ref()
-                .is_none_or(|b| b.expires < block.expires)
-            {
-                self.autoblocked = Some(block);
+            // A refusal names one: a block set by hand before an autoblock, and among
+            // each kind the first found (the narrowest range, the newest autoblock).
+            if self.address_block.is_none() {
+                self.address_block = Some(block);
             }
         }
         Ok(())
@@ -191,23 +219,23 @@ impl Caller {
         }
     }
 
-    /// The refusal for a permission not held: MediaWiki's `autoblocked` where an
-    /// autoblock on the request's address is what removes it (09 §3.5), and
+    /// The refusal for a permission not held: MediaWiki's `blocked` or `autoblocked`
+    /// where a block on the request's address is what removes it (09 §3.5), and
     /// `permissiondenied` otherwise.
     fn denied(&self, permission: &str) -> ApiError {
-        let by_address = self.autoblocked.as_ref().is_some_and(|b| {
+        let by_address = self.address_block.as_ref().filter(|b| {
             b.removes
                 .as_ref()
                 .is_none_or(|list| list.iter().any(|p| p == permission))
                 && permission != "read"
         });
-        if by_address {
-            ApiError::new(
+        match by_address {
+            Some(b) if b.automatic => ApiError::new(
                 "autoblocked",
                 "Your IP address has been blocked automatically, because it was used by a blocked user.",
-            )
-        } else {
-            ApiError::permission_denied(permission)
+            ),
+            Some(_) => ApiError::new("blocked", "Your IP address has been blocked."),
+            None => ApiError::permission_denied(permission),
         }
     }
 

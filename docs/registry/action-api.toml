@@ -32,7 +32,7 @@ sources = "[0012](../decisions/0012-api-requirements.md) §4"
 [[module]]
 kind = "action"
 modules = ["action=block", "action=unblock"]
-changes = "As in MediaWiki. `action=block` gains `hidename`, which writes the actor ACL beside the block. `autoblock` blocks the addresses the account then writes from, and `action=unblock&user=#{id}` lifts one such autoblock (09 §3.5)"
+changes = "As in MediaWiki. `action=block` gains `hidename`, which writes the actor ACL beside the block. `autoblock` blocks the addresses the account then writes from, and `action=unblock&user=#{id}` lifts one such autoblock (09 §3.5). `user` may be an address or a CIDR range, for a block on anonymous requests from it"
 sources = "[0016](../decisions/0016-permissions-and-access-control.md) §7; [0023](../decisions/0023-moderation.md) §8"
 
 [[module]]
