@@ -13,6 +13,7 @@ use scatter_log::body::Body;
 use scatter_log::cbor::Value;
 use scatter_log::store::Draft;
 use tokio_postgres::GenericClient;
+use triplespace_db::ids::{partition_from_db, partition_to_db};
 
 use crate::password::PAYLOAD_BINDING;
 use crate::{AccountsError, password};
@@ -42,18 +43,6 @@ pub struct Binding {
 
 fn u64_of(n: i64) -> u64 {
     u64::try_from(n).unwrap_or_default()
-}
-
-/// A partition ID as the `bigint` that stores it: 64 random bits, reinterpreted
-/// (0018 §2), as `scatter-log-postgres` stores them.
-#[allow(clippy::cast_possible_wrap)]
-fn partition_to_db(partition: u64) -> i64 {
-    partition as i64
-}
-
-#[allow(clippy::cast_sign_loss)]
-fn partition_from_db(db: i64) -> u64 {
-    db as u64
 }
 
 fn i64_of(n: u64) -> Result<i64, AccountsError> {

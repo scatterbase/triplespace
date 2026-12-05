@@ -30,7 +30,6 @@ use triplespace_api_ingest::settings::{SaveError, save};
 use crate::entity_route::{error, internal};
 
 /// The scope a request asks for: `scope=instance` at the farm base, or the tenant.
-#[allow(clippy::result_large_err)] // a ready response, as the async routes return
 fn scope_of(app: &App, tenant: &Tenant, q: &BTreeMap<String, String>) -> Result<Scope, Response> {
     match q.get("scope").map(String::as_str) {
         None | Some("tenant") => Ok(Scope::Tenant),
@@ -348,7 +347,6 @@ fn refused(refusals: &[Refusal]) -> Response {
 
 /// Checks the CSRF token of a write made with a session cookie (0056 §1): a bearer
 /// request needs none, as MediaWiki's REST API has it.
-#[allow(clippy::result_large_err)] // a ready response, as the async routes return
 pub(crate) fn check_token(
     app: &App,
     caller: &Caller,

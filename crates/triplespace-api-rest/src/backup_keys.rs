@@ -46,7 +46,6 @@ fn set_json(r: &backup_keys::Registered) -> Value {
     v
 }
 
-#[allow(clippy::result_large_err)] // a ready response, as the async routes return
 fn at_farm_base(
     app: &App,
     tenant: &triplespace_api_action::tenant::Tenant,

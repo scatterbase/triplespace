@@ -21,6 +21,8 @@ use triplespace_cli::{adopt, instance, settings};
 
 const DB: &str = "tsmoderation_test";
 const HOST: &str = "librarybase.org";
+mod common;
+
 const TENANT: &str = "lbwiki";
 const REST: &str = "/w/rest.php/triplespace/v0";
 
@@ -388,6 +390,25 @@ async fn protect_delete_undelete_and_hide() {
         .await;
     assert!(r.body["error"]["code"].is_string(), "{}", r.body);
 
+    // A group the tenant does not have is refused by name, as `/acl` refuses it, and
+    // nothing is protected: no `grant` here has made `board` exist.
+    for protections in [
+        "edit%3Dboard",
+        "read%3Dboard",
+        "edit%3Dsysop%7Cmove%3Dboard",
+    ] {
+        let p = c
+            .api_post(&format!(
+                "action=protect&title=Project:Scope&protections={protections}&token={t}"
+            ))
+            .await;
+        assert_eq!(p["error"]["code"], "ts-unknown-group", "{p}");
+    }
+    let i = c
+        .api("action=query&prop=info&inprop=protection&titles=Project:Scope")
+        .await;
+    assert_eq!(i["query"]["pages"][0]["protection"], json!([]), "{i}");
+
     // Protect, then change the protection.
     let p = c
         .api_post(&format!("action=protect&title=Project:Scope&protections=edit%3Dsysop%7Cmove%3Dsysop&expiry=infinite&reason=Vandalism&token={t}"))
@@ -680,13 +701,7 @@ async fn protect_delete_undelete_and_hide() {
         "acl:namespace:4".to_string(),
         format!("acl:tenant:{TENANT}"),
     ] {
-        db.execute(
-            "INSERT INTO view.acl (tenant, target, restrictions, read_kind, extra, \"offset\")
-             VALUES ($1, $2, $3, 'confidential', NULL, 0)",
-            &[&TENANT, &target, &json!({"read": {"group": "suppress"}})],
-        )
-        .await
-        .unwrap();
+        common::write_acl(&db, TENANT, &target, "suppress", "confidential", None).await;
         for who in [&mut anon, &mut c] {
             let i = who.api("action=query&prop=info&titles=Project:Index").await;
             assert_eq!(i["query"]["pages"][0]["missing"], true, "{target}: {i}");
@@ -702,12 +717,7 @@ async fn protect_delete_undelete_and_hide() {
                 "{target}: {rc}"
             );
         }
-        db.execute(
-            "DELETE FROM view.acl WHERE tenant = $1 AND target = $2",
-            &[&TENANT, &target],
-        )
-        .await
-        .unwrap();
+        common::remove_acl(&db, TENANT, &target).await;
     }
     let i = anon
         .api("action=query&prop=info&titles=Project:Index")
@@ -1468,17 +1478,15 @@ async fn moderation_records_stay_with_their_targets() {
         .await
         .unwrap()
         .get(0);
-    db.execute(
-        "INSERT INTO view.acl (tenant, target, restrictions, read_kind, extra, \"offset\")
-         VALUES ($1, $2, $3, 'moderation', NULL, 0)",
-        &[
-            &TENANT,
-            &format!("acl:actor:{key}"),
-            &json!({"read": {"group": "suppress"}}),
-        ],
+    common::write_acl(
+        &db,
+        TENANT,
+        &format!("acl:actor:{key}"),
+        "suppress",
+        "moderation",
+        None,
     )
-    .await
-    .unwrap();
+    .await;
     let rc = "action=query&list=recentchanges&rcprop=title%7Cuser&rclimit=500";
     for who in [&mut anon, &mut bob] {
         let r = who.api(rc).await;
@@ -3243,21 +3251,15 @@ async fn entities_under_acls() {
     tokio::spawn(async move {
         let _ = conn.await;
     });
-    let frontier: i64 = db
-        .query_one(
-            "SELECT coalesce(max(\"offset\"), 0) + 1 FROM view.acl WHERE tenant = $1",
-            &[&TENANT],
-        )
-        .await
-        .unwrap()
-        .get(0);
-    db.execute(
-        "INSERT INTO view.acl (tenant, target, restrictions, read_kind, extra, \"offset\")
-         VALUES ($1, 'acl:graph:local', $2, 'confidential', NULL, $3)",
-        &[&TENANT, &json!({"read": {"group": "board"}}), &frontier],
+    common::write_acl(
+        &db,
+        TENANT,
+        "acl:graph:local",
+        "board",
+        "confidential",
+        None,
     )
-    .await
-    .unwrap();
+    .await;
     for who in [&mut anon, &mut bob] {
         let e = who.api(&get(&gone)).await;
         assert!(e["entities"][&gone].get("missing").is_some(), "{e}");

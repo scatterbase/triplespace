@@ -42,11 +42,6 @@
 //! `protectedpage` (`protectednamespace` for a namespace). Foreign threads and
 //! `upstream-reply` are not served yet.
 
-#![allow(
-    clippy::result_large_err,
-    reason = "the parsers return a ready response, as the async routes do"
-)]
-
 use axum::body::Bytes;
 use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, Method, StatusCode};

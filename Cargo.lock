@@ -4497,6 +4497,7 @@ dependencies = [
  "thiserror",
  "tokio-postgres",
  "triplespace-accounts",
+ "triplespace-db",
  "triplespace-projections",
 ]
 

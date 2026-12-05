@@ -74,13 +74,6 @@ fn sql(e: &tokio_postgres::Error) -> String {
     e.to_string()
 }
 
-/// A partition ID as its `bigint`, bit for bit, as `view.activity` stores it.
-#[must_use]
-#[allow(clippy::cast_possible_wrap)]
-pub fn partition_db(partition: u64) -> i64 {
-    partition as i64
-}
-
 /// The addressing projection (see the crate documentation).
 #[derive(Debug, Default, Clone, Copy)]
 pub struct AddressingProjection;
@@ -382,7 +375,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for AddressingProjection {
                 None => None,
             };
             let published = i64::try_from(h.appended_at).unwrap_or(i64::MAX);
-            let part = partition_db(h.partition);
+            let part = triplespace_db::ids::partition_to_db(h.partition);
             let offset = i64::try_from(h.offset).unwrap_or(i64::MAX);
             let deliveries = if h.payload_type == scatter_threads_payload::THREAD {
                 if activity_hidden(cx, part, offset).await? {
@@ -461,7 +454,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for AddressingProjection {
             cx.conn()
                 .execute(
                     "DELETE FROM private.inbox WHERE partition = $1",
-                    &[&partition_db(partition)],
+                    &[&triplespace_db::ids::partition_to_db(partition)],
                 )
                 .await
                 .map_err(|e| sql(&e))?;
@@ -490,7 +483,7 @@ async fn renamed(
             "SELECT 1 FROM view.activity WHERE partition = $1 AND \"offset\" = $2
                AND log_type = 'renameuser' AND log_action = 'renameuser'",
             &[
-                &partition_db(h.partition),
+                &triplespace_db::ids::partition_to_db(h.partition),
                 &i64::try_from(h.offset).unwrap_or(i64::MAX),
             ],
         )
@@ -628,7 +621,7 @@ async fn job_done(cx: &PgCx, tenant: &str, record: &Record) -> Result<Applied, S
              ON CONFLICT (actor_key, partition, \"offset\", reason) DO NOTHING",
             &[
                 &to,
-                &partition_db(h.partition),
+                &triplespace_db::ids::partition_to_db(h.partition),
                 &i64::try_from(h.offset).unwrap_or(i64::MAX),
                 &target_kind::JOB,
                 &job_id.to_string(),
@@ -661,7 +654,7 @@ async fn purge(cx: &PgCx, tenant: &str, record: &Record) -> Result<Applied, Stri
         ) else {
             return Ok(Applied::rows(0));
         };
-        let p = partition_db(p);
+        let p = triplespace_db::ids::partition_to_db(p);
         if activity_hidden(cx, p, o).await? {
             rows += cx
                 .conn()

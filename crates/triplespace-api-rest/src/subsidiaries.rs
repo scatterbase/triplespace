@@ -85,7 +85,6 @@ fn private_json(headers: &HeaderMap, status: StatusCode, body: &Value) -> Respon
 }
 
 /// The JSON object of a write's body, with its token checked.
-#[allow(clippy::result_large_err)]
 fn write_body(
     app: &App,
     caller: &Caller,

@@ -3,11 +3,6 @@
 //! module is the HTTP around it: the tenant and caller, the CSRF token of a session write,
 //! and the status each refusal answers with.
 
-#![allow(
-    clippy::result_large_err,
-    reason = "the helpers return a ready response, as the async routes do"
-)]
-
 use axum::body::Bytes;
 use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, StatusCode};

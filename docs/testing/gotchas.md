@@ -26,13 +26,10 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   created: dropping every scratch database of the process `WITH (FORCE)` terminated sibling
   tests' connections (`57P01`), found by real-dumps stage 1 and fixed in #60.
 
-- `triplespace-server --test pages` `librarybase_pages_are_adopted_with_their_history` fails on a
-  Postgres whose `timezone` is not UTC (Postgres.app and Homebrew default to the machine's zone):
-  `talk_pages_became_threads` compares `original::text`, a `timestamptz` rendered in the
-  session's zone, against a UTC string (2026-11-06, Homebrew Postgres 18 in
-  `America/Los_Angeles`). Everything after that check in the test is not run. A session
-  option in the test URL does not reach it, since the test rebuilds the URL for its scratch
-  database; `ALTER ROLE <you> SET timezone = 'UTC'` on the test server makes it pass (SCA-432).
+- A local Postgres (Postgres.app, Homebrew) runs in the machine's time zone, not UTC, and a
+  session option in the test URL does not reach a test that rebuilds the URL for its scratch
+  database. A test that reads a `timestamptz` renders it in UTC in the query
+  (`to_char(t AT TIME ZONE 'UTC', …)`) or compares an epoch, never `t::text`.
 - A scratch Postgres started with `pg_ctl` from a shell with no locale set (no `LC_ALL` or
   `LANG`, as in an agent's shell on macOS) exits at once: its log says `postmaster became
   multithreaded during startup` and `Set the LC_ALL environment variable to a valid locale`.
@@ -148,9 +145,7 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   writes the files; check with `shasum -a 256 -c` against a sums file from the sandbox.
 - The Mac's Python is 3.10: `docs/check.sh` adds the vendored `tomli` wheel itself; a checker
   run directly needs `PYTHONPATH=docs/tomli-2.4.1-py3-none-any.whl`.
-- `ui/e2e/run.sh` uses GNU `date -d`; macOS's `date` has no `-d`, so put a `date` that is
-  MacPorts' or Homebrew's `gdate` first on `PATH` (a one-file shim directory does;
-  SCA-434). The suite also needs `npx playwright install chromium` once, and a Postgres admin URL
+- The `ui/e2e` suite needs `npx playwright install chromium` once, and a Postgres admin URL
   (`postgres://jh@localhost/postgres`): it creates its own `tse2e` database.
 
 ## Git history
@@ -180,18 +175,19 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   `instance create` refuses it, "`librarybase` is a registered issuer code". The tests that use
   that slug pass `adopt`; any other slug works (2026-11-21, `triplespace-server --test search`).
 - An instance partition's `log.partition.tenant` is NULL, while the `view` tables write the
-  instance as `''`: a join between them on the tenant needs
-  `p.tenant IS NOT DISTINCT FROM nullif(v.tenant, '')`, or it silently finds nothing (SCA-385).
+  instance as `''`: join a `view` table to `view.partition`, which gives `''`, with a plain
+  `p.tenant = v.tenant` (03 §4.1). The same join on `log.partition` silently finds nothing.
 - A load (a dump sync or a crawl) writes no `view.activity` rows for its mirror records, only
-  its job's (03 §4.6), and the REST change view (`/entity/{id}/changes/{p}/{o}`) reads the
-  activity row, so a loaded record has none. A test that needs `sync` rows runs the follower
-  (`scatter_ingest::run_follow`, as `triplespace-server/tests/site.rs` does; or
-  `triplespace follow --once --api` against a stand-in wiki, as `ui/e2e/run.sh` does with
-  `ui/e2e/wiki.mjs`). SCA-384 is about the change view's 404 for loaded records.
+  its job's (03 §4.6). The REST change view answers for a loaded record from the record itself
+  (18 §5.1), but nothing that lists activity (recent changes, history) shows one. A test that
+  needs `sync` rows runs the follower (`scatter_ingest::run_follow`, as
+  `triplespace-server/tests/site.rs` does; or `triplespace follow --once --api` against a
+  stand-in wiki, as `ui/e2e/run.sh` does with `ui/e2e/wiki.mjs`).
 
-- Partition IDs are 64-bit and stored as `bigint` bit for bit (`ids::partition_from_db`): half of
-  them read back negative. Anything built from a partition read as `i64` must `cast_unsigned`
-  first (SCA-386).
+- Partition IDs are 64-bit and stored as `bigint` bit for bit: half of them read back negative.
+  The one conversion is `scatter_log_postgres::ids::partition_from_db` and `partition_to_db`
+  (`triplespace_db::ids` for a crate that does not depend on `scatter-log-postgres`); a
+  partition column is still read as a plain `i64`, so new SQL has to call them.
 - `owner` holds every permission and reads every group but the suppression group
   (`includes = ["*"]`); it is still in no other group for edit restrictions and the lock-out. A
   test that needs a logged-in reader outside a group uses `suppress` as the group, or a non-owner
@@ -207,9 +203,9 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
 - Actor records share their key (the account) across payloads: a projection looking up "the
   previous record under the key" must filter by payload type. Actor keys of adopted accounts use
   the tenant's derived issuer code (`ActorKey::numeric(issuer, id)`), not the tenant slug.
-- A real instance has no `board` group: `action=protect read=board` on it is `ts-locked-out`,
-  where `/acl` says `ts-unknown-group`. Define a group over `/group` first. The tests' `grant`
-  helper bypasses this. `action=protect` should answer `ts-unknown-group` too (SCA-383).
+- A real instance has no `board` group: `action=protect read=board` on it is
+  `ts-unknown-group`, as over `/acl`. Define a group over `/group` first, or give it a member,
+  as the tests' `grant` helper does.
 - A test that registers accounts at the default challenge (20 bits, one more per account from
   the same address) spends most of its time in `scatter_challenge::solve`: a debug build hashes
   at about 0.2 million a second, so the first account costs five seconds and the third twenty.
@@ -222,13 +218,13 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   under six and lower `challenge.bits` on its test tenant. `autoconfirmed` is implied, never
   granted. Needles in a leak probe must be specific: the fixture holds an item labelled "The
   Secret life of Adolf Hitler", and a page title that contains the hidden user's name echoes it.
-- A test that inserts into `view.acl` directly (bypassing records) must move the ACL frontier
-  (`offset` and row count), or the hidden-set cache answers "nothing hidden" from before (SCA-437).
+- A test that writes `view.acl` directly (bypassing records) calls `write_acl` and `remove_acl`
+  in `triplespace-server/tests/common/mod.rs` (`mod common;`), which move the ACL frontier; a
+  bare `INSERT` can leave it where it was, and the hidden-set cache then answers "nothing
+  hidden" from before.
 - `tests/moderation.rs` has helpers for more accounts: `instance(name)` (a fresh database per
   test), `account(router, name, password)` (`action=createaccount`, solving the challenge) and
   `grant(app, name, group)` (a membership record written through the pipeline).
-- REST handlers that return the Action API's `ApiError` need `#[allow(clippy::result_large_err)]`
-  (as `triplespace-api-rest/src/acl.rs` does module-wide; SCA-387).
 - Entities have no `view.page` row: code that checks "does this page ID exist" must also look in
   `view.entity` (SCA-436).
 - An XML dump's entity JSON carries no snak `datatype`; `sync` fills them from the dump's property

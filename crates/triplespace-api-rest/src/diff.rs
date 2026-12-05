@@ -12,7 +12,8 @@
 //! comes from the `changes` summary the sync stored (per property, language and site,
 //! how many added, removed and changed) and the upstream versions on either side, with
 //! the provider's own diff left to the client to link; under the `latest` policy the
-//! previous state is gone (18 §5.1).
+//! previous state is gone (18 §5.1). A record a **load** wrote has no row in
+//! `view.activity` (03 §4.6) and is answered from the record itself, with its job.
 //!
 //! **A comparison** (`/compare?source=local&from={revid}&to={revid}`) is the same diff
 //! between any two local revisions. Mirror states cannot be compared yet: under `latest`
@@ -32,7 +33,7 @@ use std::collections::BTreeMap;
 use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
-use scatter_log::store::Slot;
+use scatter_log::store::{Slot, StoreError};
 use scatter_log_postgres::log;
 use scatter_wikibase_changeset::Operation;
 use scatter_wikibase_changeset::apply::{Correction, LocalState};
@@ -43,7 +44,8 @@ use serde_json::{Map, Value, json};
 use triplespace_api_action::App;
 use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::http_cache::{self, Class};
-use triplespace_projections::common::operation;
+use triplespace_projections::activity::mirror_facts;
+use triplespace_projections::common::{PartitionInfo, operation};
 use triplespace_projections::feed::iso8601;
 use triplespace_projections::revisions::{self, LocalRevision};
 
@@ -109,6 +111,7 @@ struct RowFacts {
     size: Option<i32>,
     delta: Option<i32>,
     changes: Option<Value>,
+    job: Option<i64>,
 }
 
 async fn row_facts(
@@ -119,7 +122,7 @@ async fn row_facts(
 ) -> Result<Option<RowFacts>, tokio_postgres::Error> {
     let row = client
         .query_opt(
-            "SELECT source, kind, target_id, revid, size, delta, changes
+            "SELECT source, kind, target_id, revid, size, delta, changes, job_id
              FROM view.activity WHERE tenant IN ($1, '') AND partition = $2 AND \"offset\" = $3
              ORDER BY (tenant = $1) DESC LIMIT 1",
             &[
@@ -137,6 +140,56 @@ async fn row_facts(
         size: r.get(4),
         delta: r.get(5),
         changes: r.get(6),
+        job: r.get(7),
+    }))
+}
+
+/// The same facts for a record with no activity row: the record of a **load** (a dump sync
+/// or a crawl), which writes its job's row alone (03 §4.6). They are read from the record
+/// itself, as the activity projection would have written them, so a loaded record has a
+/// change view as a followed one has (18 §5.1; 0012 A99). Only a change set in a mirror the
+/// tenant reads is answered this way: one of the instance's mirrors, or one of the tenant's
+/// own entity sources. Every other record without a row stays not found.
+async fn loaded_facts(
+    client: &tokio_postgres::Client,
+    tenant: &str,
+    partition: u64,
+    offset: u64,
+) -> Result<Option<RowFacts>, String> {
+    let Some(row) = client
+        .query_opt(
+            "SELECT tenant, name FROM view.partition WHERE partition = $1 AND tenant IN ($2, '')",
+            &[
+                &scatter_log_postgres::ids::partition_to_db(partition),
+                &tenant,
+            ],
+        )
+        .await
+        .map_err(|e| e.to_string())?
+    else {
+        return Ok(None);
+    };
+    let info = PartitionInfo {
+        tenant: row.get(0),
+        name: row.get(1),
+    };
+    if !info.is_mirror() {
+        return Ok(None);
+    }
+    let record = match log::read(client, partition, offset).await {
+        Ok(Slot::Record(record)) => record,
+        Ok(Slot::Compacted { .. }) | Err(StoreError::NoOffset { .. }) => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    Ok(mirror_facts(&record)?.map(|f| RowFacts {
+        source: info.name,
+        kind: f.kind.to_string(),
+        target_id: f.target_id,
+        revid: f.revid.and_then(|r| i64::try_from(r).ok()),
+        size: f.size,
+        delta: f.delta,
+        changes: f.changes,
+        job: f.job.and_then(|j| i64::try_from(j).ok()),
     }))
 }
 
@@ -184,7 +237,12 @@ pub async fn change(
     };
     let facts = match row_facts(&client, &r.tenant.slug, partition, offset).await {
         Ok(Some(f)) => f,
-        Ok(None) => return not_found(),
+        // A load's record, which has no row, is answered from the record (0012 A99).
+        Ok(None) => match loaded_facts(&client, &r.tenant.slug, partition, offset).await {
+            Ok(Some(f)) => f,
+            Ok(None) => return not_found(),
+            Err(e) => return internal(&e),
+        },
         Err(e) => return internal(&e),
     };
     if facts.target_id.as_deref() != Some(r.id.as_str()) {
@@ -198,6 +256,7 @@ pub async fn change(
         "record".into(),
         json!({"partition": partition, "offset": offset}),
     );
+    body.insert("job".into(), json!(facts.job));
     body.insert("size".into(), json!(facts.size));
     body.insert("delta".into(), json!(facts.delta));
     body.insert("effect".into(), Value::Null);

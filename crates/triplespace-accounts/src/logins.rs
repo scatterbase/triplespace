@@ -15,6 +15,7 @@ use scatter_log::body::Body;
 use scatter_log::cbor::Value;
 use scatter_log::store::Draft;
 use tokio_postgres::GenericClient;
+use triplespace_db::ids::{partition_from_db, partition_to_db};
 
 use crate::AccountsError;
 use crate::bindings::{self, Binding};
@@ -59,16 +60,6 @@ pub fn id_of(key: &str) -> Option<i64> {
 #[must_use]
 pub fn name_key(name: &str) -> String {
     name.to_lowercase()
-}
-
-#[allow(clippy::cast_possible_wrap)]
-fn partition_to_db(partition: u64) -> i64 {
-    partition as i64
-}
-
-#[allow(clippy::cast_sign_loss)]
-fn partition_from_db(db: i64) -> u64 {
-    db as u64
 }
 
 fn row_of(r: &tokio_postgres::Row) -> Login {

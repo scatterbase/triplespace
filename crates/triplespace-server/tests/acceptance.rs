@@ -2044,30 +2044,91 @@ async fn a_bot_logs_in_reads_and_edits() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(err["code"], "revision-not-found");
-    // A load's mirror record has no activity row (03 §4.6), so no change view: found
-    // through its version cursor, it is not served here. Its history and changes belong to
-    // `view.entity_history` (03 §4.2), which is not built; the entity itself is served.
+    // A load's mirror record has no activity row (03 §4.6), and its change view is answered
+    // from the record itself, with the load's job (18 §5.1; 0012 §7, A99). It is found here
+    // through its version cursor, the join on the tenant going through `view.partition`
+    // (03 §4.1; 0018 A41), since the instance's mirror has a NULL tenant in `log.partition`.
     let row = conn
         .query_one(
             "SELECT p.partition, s.\"offset\" FROM view.entity_source s
-             JOIN log.partition p ON p.tenant IS NOT DISTINCT FROM nullif(s.tenant, '') AND p.name = s.graph
+             JOIN view.partition p ON p.tenant = s.tenant AND p.name = s.graph
              WHERE s.entity_id = 'domain:wikipedia.org' AND s.graph = 'mirror/internetdomains'",
             &[],
         )
         .await
         .unwrap();
     let (partition, offset): (i64, i64) = (row.get(0), row.get(1));
-    let (status, _, err) = send(
+    let (status, _, loaded) = send(
         &c.router,
         &format!(
             "/w/rest.php/triplespace/v0/entity/domain:wikipedia.org/changes/{}/{offset}",
-            partition.cast_unsigned()
+            scatter_log_postgres::ids::partition_from_db(partition)
         ),
         &[],
     )
     .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "{err}");
+    assert_eq!(status, StatusCode::OK, "{loaded}");
+    assert_eq!(loaded["entity"], "domain:wikipedia.org", "{loaded}");
+    assert_eq!(loaded["source"], "mirror/internetdomains", "{loaded}");
+    assert_eq!(loaded["kind"], "sync", "{loaded}");
+    assert_eq!(loaded["revision"]["op"], "put", "{loaded}");
+    assert_eq!(loaded["after"]["id"], "domain:wikipedia.org", "{loaded}");
+    // The job is the load's: a job that is no follower's (`is_load` in the activity
+    // projection), which is why the record has no row of its own.
+    let job = loaded["job"].as_i64().expect("the load's job");
+    let follows: Vec<bool> = conn
+        .query(
+            "SELECT coalesce(params->'follow' = 'true'::jsonb, false) FROM view.job WHERE job_id = $1",
+            &[&job],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    assert_eq!(follows, [false], "job {job} is a load");
+    let rows: i64 = conn
+        .query_one(
+            "SELECT count(*) FROM view.activity WHERE partition = $1 AND \"offset\" = $2",
+            &[&partition, &offset],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(rows, 0, "the loaded record has no activity row");
+    // The fallback serves a mirror's change sets only, and only of the entity asked for.
+    let (status, _, err) = send(
+        &c.router,
+        &format!(
+            "/w/rest.php/triplespace/v0/entity/Q6/changes/{}/{offset}",
+            scatter_log_postgres::ids::partition_from_db(partition)
+        ),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "another entity's record");
     assert_eq!(err["code"], "change-not-found");
+    for name in ["config", "accounts", "actors"] {
+        let other: Option<i64> = conn
+            .query_opt(
+                "SELECT partition FROM view.partition WHERE name = $1 ORDER BY tenant LIMIT 1",
+                &[&name],
+            )
+            .await
+            .unwrap()
+            .map(|r| r.get(0));
+        let Some(other) = other else { continue };
+        let (status, _, err) = send(
+            &c.router,
+            &format!(
+                "/w/rest.php/triplespace/v0/entity/domain:wikipedia.org/changes/{}/0",
+                scatter_log_postgres::ids::partition_from_db(other)
+            ),
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{name}: {err}");
+    }
     let (status, _, err) = send(
         &c.router,
         &format!("/w/rest.php/triplespace/v0/entity/Q7/changes/{p}/{o}"),

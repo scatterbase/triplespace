@@ -74,7 +74,6 @@ fn no_store(headers: &HeaderMap, body: &Value) -> Response {
 }
 
 /// The body of a write: a JSON object, its CSRF token checked.
-#[allow(clippy::result_large_err)] // a ready response, as the async routes return
 fn write_body(
     app: &App,
     caller: &Caller,

@@ -124,13 +124,16 @@ async fn talk_pages_became_threads(database: &str) {
     assert_eq!(t.get::<_, String>(5), "2025-08-31/Welcome to Librarybase!");
     let posts = query(
         database,
-        "SELECT actor, dt_name, original::text FROM view.post WHERE tenant = 'librarybase'",
+        // Rendered in UTC here: `original::text` follows the session's time zone, which is
+        // the machine's on a default Postgres.app or Homebrew server.
+        "SELECT actor, dt_name, to_char(original AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI')
+         FROM view.post WHERE tenant = 'librarybase'",
     )
     .await;
     assert_eq!(posts.len(), 1);
     assert!(posts[0].get::<_, String>(0).ends_with(":3"));
     assert_eq!(posts[0].get::<_, String>(1), "c-Harej-20250831155600");
-    assert!(posts[0].get::<_, String>(2).starts_with("2025-08-31 15:56"));
+    assert_eq!(posts[0].get::<_, String>(2), "2025-08-31 15:56");
 }
 
 /// Adopting the same dump again writes no revision and converts no talk page twice.

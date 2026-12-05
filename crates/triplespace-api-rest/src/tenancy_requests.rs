@@ -45,13 +45,11 @@ fn json_response(status: StatusCode, body: &Value) -> Response {
 }
 
 /// The farm base and the right, or the refusal.
-#[allow(clippy::result_large_err)] // a ready response, as the async routes return
 fn entitled(app: &App, tenant: &Tenant, caller: &Caller) -> Result<String, Response> {
     entitled_to(app, tenant, caller, RIGHT)
 }
 
 /// The farm base and an instance right, or the refusal.
-#[allow(clippy::result_large_err)] // a ready response, as the async routes return
 fn entitled_to(
     app: &App,
     tenant: &Tenant,
@@ -372,7 +370,6 @@ async fn owner_of<C: tokio_postgres::GenericClient>(
 }
 
 /// A write's body, with its CSRF token checked.
-#[allow(clippy::result_large_err)] // a ready response, as the async routes return
 fn body_of(
     app: &App,
     caller: &Caller,

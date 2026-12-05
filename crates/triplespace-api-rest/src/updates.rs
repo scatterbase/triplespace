@@ -40,7 +40,6 @@ struct Subscription {
     head: Head,
 }
 
-#[allow(clippy::result_large_err)] // a ready response, as the async routes return
 fn graphs_of(q: &BTreeMap<String, String>) -> Result<Vec<String>, Response> {
     let mut graphs: Vec<String> = Vec::new();
     for g in q
@@ -91,7 +90,6 @@ async fn subscription(
 
 /// Where a request resumes: `from`, or the SSE `Last-Event-ID`; refused with `410` when
 /// the stream cannot be resumed there.
-#[allow(clippy::result_large_err)] // a ready response, as the async routes return
 fn resume(sub: &Subscription, given: Option<&str>) -> Result<Cursor, Response> {
     let Some(given) = given else {
         return Err(error(

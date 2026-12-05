@@ -45,7 +45,6 @@ fn time(us: Option<i64>) -> Value {
 }
 
 /// The holder, after the right is checked.
-#[allow(clippy::result_large_err)]
 fn holder(ctx: &Ctx, right: &str) -> Result<String, Response> {
     let Some(h) = ctx.caller.identity.actor_key.clone() else {
         return Err(error(
