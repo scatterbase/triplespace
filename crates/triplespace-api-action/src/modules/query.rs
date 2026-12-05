@@ -388,7 +388,16 @@ async fn userinfo(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiEr
         );
     }
     if want("blockinfo") {
-        // No blocks in the milestone's write path; the field is present and empty-shaped.
+        // An autoblock on the request's address (09 §3.5), in MediaWiki's fields. An
+        // account's own block is not reported here yet.
+        if let Some(b) = &ctx.caller.autoblocked {
+            u.insert("blockid".into(), json!(b.id));
+            u.insert(
+                "blockexpiry".into(),
+                json!(crate::entity_json::iso8601(b.expires)),
+            );
+            u.insert("blockautomatic".into(), json!(true));
+        }
     }
     if want("ratelimits") {
         u.insert("ratelimits".into(), json!({}));

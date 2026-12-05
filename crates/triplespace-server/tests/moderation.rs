@@ -114,12 +114,18 @@ impl Client {
         if let Some(ct) = content_type {
             req = req.header(header::CONTENT_TYPE, ct);
         }
+        // `x-test-peer` is not sent: it is the address the request connects from.
+        let mut peer: std::net::IpAddr = [203, 0, 113, 9].into();
         for (name, value) in extra {
-            req = req.header(name, *value);
+            if name.as_str() == "x-test-peer" {
+                peer = value.parse().unwrap();
+            } else {
+                req = req.header(name, *value);
+            }
         }
         let mut req = req.body(body.map_or_else(Body::empty, Body::from)).unwrap();
         req.extensions_mut()
-            .insert(ConnectInfo(SocketAddr::from(([203, 0, 113, 9], 50000))));
+            .insert(ConnectInfo(SocketAddr::from((peer, 50000))));
         let response = self.router.clone().oneshot(req).await.unwrap();
         let status = response.status();
         let headers = response.headers().clone();
@@ -4771,4 +4777,193 @@ async fn nuke() {
         "{}",
         r.body
     );
+}
+
+/// One Action API request from an address.
+async fn api_from(client: &mut Client, peer: &str, method: &str, form: &str) -> Value {
+    let from = [(header::HeaderName::from_static("x-test-peer"), peer)];
+    let r = if method == "GET" {
+        client
+            .send(
+                "GET",
+                &format!("/w/api.php?{form}&format=json&formatversion=2"),
+                None,
+                None,
+                &from,
+            )
+            .await
+    } else {
+        client
+            .send(
+                "POST",
+                "/w/api.php",
+                Some("application/x-www-form-urlencoded"),
+                Some(format!("{form}&format=json&formatversion=2")),
+                &from,
+            )
+            .await
+    };
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    r.body
+}
+
+/// 09 §3.5 (0016 §3, A49): a block with `autoblock` blocks, for a while, each address
+/// the blocked account then writes from: for anonymous callers and other accounts, not
+/// for a holder of `ipblock-exempt`. The address is never listed, the autoblock ends
+/// with the block, and one can be lifted by its ID.
+#[tokio::test]
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)] // one story, told in order
+async fn autoblocks() {
+    const HOME: &str = "203.0.113.9";
+    const CAFE: &str = "198.51.100.7";
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, _app, mut alice) = instance("autoblock").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    let t = enc(&alice.csrf().await);
+    let bt = enc(&bob.csrf().await);
+    let ct = enc(&carol.csrf().await);
+    let automatic = |v: &Value| -> Vec<Value> {
+        v["query"]["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|b| b["automatic"] == true)
+            .cloned()
+            .collect()
+    };
+
+    let b = alice
+        .api_post(&format!(
+            "action=block&user=Bob&reason=Spam&autoblock=1&nocreate=1&token={t}"
+        ))
+        .await;
+    assert_eq!(b["block"]["autoblock"], true, "{b}");
+    assert!(b.get("warnings").is_none(), "{b}");
+    let l = alice.api("action=query&list=blocks").await;
+    assert_eq!(l["query"]["blocks"][0]["autoblock"], true, "{l}");
+    assert!(automatic(&l).is_empty(), "{l}");
+
+    // Reading from an address notes nothing; a write does, though the block refuses it.
+    api_from(&mut bob, CAFE, "GET", "action=query&meta=userinfo").await;
+    assert!(automatic(&alice.api("action=query&list=blocks").await).is_empty());
+    let e = api_from(
+        &mut bob,
+        CAFE,
+        "POST",
+        &format!("action=edit&title=Project:Spam&text=Buy.&token={bt}"),
+    )
+    .await;
+    assert_eq!(e["error"]["code"], "permissiondenied", "{e}");
+
+    // The list shows it without its address; who it follows is for holders of `block`.
+    let l = alice.api("action=query&list=blocks").await;
+    let auto = automatic(&l);
+    assert_eq!(auto.len(), 1, "{l}");
+    assert_eq!(auto[0]["ts-parent"], "Bob", "{l}");
+    assert!(!l.to_string().contains(CAFE), "{l}");
+    let id = auto[0]["id"].as_i64().unwrap();
+    let l = carol.api("action=query&list=blocks").await;
+    assert_eq!(automatic(&l).len(), 1, "{l}");
+    assert!(automatic(&l)[0].get("ts-parent").is_none(), "{l}");
+
+    // Another account at that address is refused, and told why; elsewhere it is not.
+    let edit = format!("action=edit&title=Project:Notes&text=Hello.&token={ct}");
+    let e = api_from(&mut carol, CAFE, "POST", &edit).await;
+    assert_eq!(e["error"]["code"], "autoblocked", "{e}");
+    let u = api_from(
+        &mut carol,
+        CAFE,
+        "GET",
+        "action=query&meta=userinfo&uiprop=blockinfo|rights",
+    )
+    .await;
+    assert_eq!(u["query"]["userinfo"]["blockautomatic"], true, "{u}");
+    assert_eq!(u["query"]["userinfo"]["blockid"], id, "{u}");
+    let rights = |v: &Value| -> Vec<String> {
+        v["query"]["userinfo"]["rights"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r.as_str().unwrap().to_string())
+            .collect()
+    };
+    assert!(!rights(&u).contains(&"edit".to_string()), "{u}");
+    assert!(rights(&u).contains(&"read".to_string()), "{u}");
+    let e = api_from(&mut carol, HOME, "POST", &edit).await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+
+    // An anonymous caller there may not create an account, as the block says.
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let rights_q = "action=query&meta=userinfo&uiprop=rights";
+    let there = api_from(&mut anon, CAFE, "GET", rights_q).await;
+    let here = api_from(&mut anon, HOME, "GET", rights_q).await;
+    assert!(
+        rights(&here).contains(&"createaccount".to_string()),
+        "{here}"
+    );
+    assert!(
+        !rights(&there).contains(&"createaccount".to_string()),
+        "{there}"
+    );
+
+    // An administrator is exempt.
+    let e = api_from(
+        &mut alice,
+        CAFE,
+        "POST",
+        &format!("action=edit&title=Project:Admin&text=Fine.&token={t}"),
+    )
+    .await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+
+    // Lifting the one autoblock frees the address until the account writes again.
+    let u = alice
+        .api_post(&format!("action=unblock&user=%23{id}&token={t}"))
+        .await;
+    assert_eq!(u["unblock"]["automatic"], true, "{u}");
+    let u = alice
+        .api_post(&format!("action=unblock&user=%23{id}&token={t}"))
+        .await;
+    assert_eq!(u["error"]["code"], "cantunblock", "{u}");
+    let e = api_from(&mut carol, CAFE, "POST", &edit.replace("Hello.", "Again.")).await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+    api_from(
+        &mut bob,
+        CAFE,
+        "POST",
+        &format!("action=edit&title=Project:Spam&text=Buy.&token={bt}"),
+    )
+    .await;
+    let e = api_from(&mut carol, CAFE, "POST", &edit.replace("Hello.", "Third.")).await;
+    assert_eq!(e["error"]["code"], "autoblocked", "{e}");
+
+    // Unblocking the account ends its autoblocks with it.
+    let u = alice
+        .api_post(&format!("action=unblock&user=Bob&token={t}"))
+        .await;
+    assert!(u.get("error").is_none(), "{u}");
+    let e = api_from(&mut carol, CAFE, "POST", &edit.replace("Hello.", "Third.")).await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+    assert!(automatic(&alice.api("action=query&list=blocks").await).is_empty());
+
+    // A block without the flag blocks no address.
+    alice
+        .api_post(&format!("action=block&user=Bob&reason=Spam&token={t}"))
+        .await;
+    api_from(
+        &mut bob,
+        CAFE,
+        "POST",
+        &format!("action=edit&title=Project:Spam&text=Buy.&token={bt}"),
+    )
+    .await;
+    let e = api_from(&mut carol, CAFE, "POST", &edit.replace("Hello.", "Fourth.")).await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
 }

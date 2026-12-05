@@ -45,6 +45,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod autoblock;
 pub mod bindings;
 pub mod challenge;
 pub mod email;

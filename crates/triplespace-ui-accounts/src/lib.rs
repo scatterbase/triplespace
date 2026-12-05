@@ -70,7 +70,8 @@ pub async fn serve(
         "Unblock" => {
             Some(block::serve(site, headers, peer, block::Which::Unblock, title, params).await)
         }
-        "BlockList" => Some(block::list(site, headers, peer, params).await),
+        "BlockList" => Some(block::list(site, headers, peer, params, false).await),
+        "AutoblockList" => Some(block::list(site, headers, peer, params, true).await),
         "Notifications" => Some(notifications::serve(site, headers, peer, params).await),
         "Watchlist" => Some(watchlist::serve(site, headers, peer, params).await),
         "EditWatchlist" => Some(watchlist::edit(site, headers, peer, params).await),

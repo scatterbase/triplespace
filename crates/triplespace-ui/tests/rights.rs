@@ -136,6 +136,30 @@ impl FakeApi {
             }
             return (StatusCode::OK, json!({"query": {"logevents": []}}));
         }
+        if q.contains("prop=deletedrevisions") && q.contains("drvlimit=500") {
+            // The list the Undelete form draws: Project:Gone has three, others one.
+            let all = [
+                (77, "Alice", ""),
+                (76, "Mallory", "spam link"),
+                (75, "Alice", "start"),
+            ];
+            let n = if q.contains("Gone") { 3 } else { 1 };
+            let revs: Vec<Value> = all[..n]
+                .iter()
+                .map(|(id, user, comment)| json!({"revid": id, "user": user, "timestamp": format!("2026-10-24T19:00:{id}Z"), "comment": comment}))
+                .collect();
+            return if s.as_deref() == Some("alice") {
+                (
+                    StatusCode::OK,
+                    json!({"query": {"pages": [{"pageid": 8, "ns": 4, "title": "Project:Gone", "deletedrevisions": revs}]}}),
+                )
+            } else {
+                (
+                    StatusCode::OK,
+                    json!({"error": {"code": "permissiondenied", "info": "no"}}),
+                )
+            };
+        }
         if q.contains("prop=deletedrevisions") {
             return if s.as_deref() == Some("alice") {
                 (
@@ -156,7 +180,13 @@ impl FakeApi {
             } else {
                 json!({"id": 11, "userhidden": true, "userid": 9, "by": "Alice", "timestamp": "2026-10-24T20:00:00Z", "expiry": "infinite", "reason": "spam", "ts-removes": "all-but-read"})
             };
-            return (StatusCode::OK, json!({"query": {"blocks": [row]}}));
+            // An autoblock: no name and no address; who it follows only for alice.
+            let auto = if s.as_deref() == Some("alice") {
+                json!({"id": 31, "automatic": true, "ts-parent": "Mallory", "timestamp": "2026-10-24T21:00:00Z", "expiry": "2026-10-25T21:00:00Z"})
+            } else {
+                json!({"id": 31, "automatic": true, "timestamp": "2026-10-24T21:00:00Z", "expiry": "2026-10-25T21:00:00Z"})
+            };
+            return (StatusCode::OK, json!({"query": {"blocks": [row, auto]}}));
         }
         if q.contains("/activity") {
             let row = json!({"kind": "log", "time": "2026-10-24T20:00:00Z", "source": "log",
@@ -815,6 +845,86 @@ async fn a_deleted_page_shows_its_deletion_and_the_way_back() {
     assert_eq!(f["action"], "undelete");
     assert_eq!(f["title"], "Project:Gone");
     assert_eq!(f["reason"], "back");
+    assert!(!f.contains_key("revisions"), "{f:?}");
+}
+
+/// 19 §6.3 (0023 §9; 09 §4.3): the Undelete form lists a deleted page's revisions with a
+/// checkbox each where there are several; unticking some restores the rest alone.
+#[tokio::test]
+async fn the_undelete_form_restores_the_ticked_revisions() {
+    let api = FakeApi::default();
+    let (status, body) = get(&api, "/wiki/Special:Undelete/Project:Gone", Some("alice")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("Revisions to restore."), "{body}");
+    assert!(body.contains("name=\"revs\" value=\"3\""), "{body}");
+    for id in [77, 76, 75] {
+        assert!(
+            body.contains(&format!("name=\"r:{id}\" value=\"1\" checked")),
+            "{body}"
+        );
+    }
+    assert!(body.contains("Mallory: spam link"), "{body}");
+    // A page with one deleted revision has nothing to choose.
+    let (_, body) = get(&api, "/wiki/Special:Undelete/Project:Single", Some("alice")).await;
+    assert!(!body.contains("name=\"revs\""), "{body}");
+
+    let uri = "/w/index.php?title=Project:Gone&action=undelete";
+    // All ticked: the whole page.
+    let (status, _, _) = post(
+        &api,
+        uri,
+        "alice",
+        &[
+            ("token", "csrf-alice+\\"),
+            ("revs", "3"),
+            ("r:77", "1"),
+            ("r:76", "1"),
+            ("r:75", "1"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, f) = last_write(&api);
+    assert!(!f.contains_key("revisions"), "{f:?}");
+    // One unticked: the others alone.
+    let (status, _, _) = post(
+        &api,
+        uri,
+        "alice",
+        &[
+            ("token", "csrf-alice+\\"),
+            ("revs", "3"),
+            ("r:77", "1"),
+            ("r:75", "1"),
+            ("reason", "without the spam"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, f) = last_write(&api);
+    assert_eq!(f["action"], "undelete");
+    assert_eq!(f["revisions"], "75|77");
+    assert_eq!(f["reason"], "without the spam");
+    // None ticked: nothing is sent, and the form says so.
+    let before = api.writes.lock().unwrap().len();
+    let (status, _, body) = post(
+        &api,
+        uri,
+        "alice",
+        &[("token", "csrf-alice+\\"), ("revs", "3"), ("reason", "why")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(api.writes.lock().unwrap().len(), before);
+    assert!(
+        body.contains("Tick at least one revision to restore."),
+        "{body}"
+    );
+    assert!(
+        !body.contains("name=\"r:77\" value=\"1\" checked"),
+        "{body}"
+    );
+    assert!(body.contains("value=\"why\""), "{body}");
 }
 
 #[tokio::test]
@@ -1003,6 +1113,34 @@ async fn blocklist_and_log_and_undelete_index() {
     assert!(body.contains("Mallory"), "{body}");
     assert!(body.contains("(name hidden)"), "{body}");
     assert!(body.contains("/wiki/Special:Unblock/Mallory"), "{body}");
+    // An autoblock (09 §3.5) is listed by its ID, never an address; who it follows is
+    // told to those who may block, who may lift it by that ID.
+    assert!(body.contains("Autoblock #31, following Mallory"), "{body}");
+    assert!(body.contains("/wiki/Special:Unblock/%2331"), "{body}");
+    let (_, body) = get(&api, "/wiki/Special:BlockList", None).await;
+    assert!(body.contains("Autoblock #31"), "{body}");
+    assert!(!body.contains("following"), "{body}");
+    // `Special:AutoblockList` is the autoblocks alone.
+    let (status, body) = get(&api, "/wiki/Special:AutoblockList", Some("alice")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("Autoblock #31, following Mallory"), "{body}");
+    assert!(!body.contains("spam"), "{body}");
+    let (_, body) = get(&api, "/wiki/Special:Block/Carol", Some("alice")).await;
+    assert!(body.contains("name=\"autoblock\""), "{body}");
+    let (_, _, _) = post(
+        &api,
+        "/wiki/Special:Block",
+        "alice",
+        &[
+            ("token", "csrf-alice+\\"),
+            ("user", "Carol"),
+            ("autoblock", "1"),
+        ],
+    )
+    .await;
+    let (_, f) = last_write(&api);
+    assert_eq!(f["action"], "block");
+    assert_eq!(f["autoblock"], "1");
     let (status, body) = get(
         &api,
         "/w/index.php?title=Special:Log&type=delete&page=Project:Gone",

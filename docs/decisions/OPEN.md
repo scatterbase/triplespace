@@ -54,6 +54,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0013 A104](0013-postgres-storage.md#a104-the-large-tables-vacuum-after-a-hundredth-of-their-rows-change) | 2026-11-15 | The large tables vacuum after a hundredth of their rows change |
 | [0013 A109](0013-postgres-storage.md#a109-the-page-id-lookup-opens-only-the-tenants-record-tables) | 2026-11-23 | The page ID lookup opens only the tenant's record tables |
 | [0013 A111](0013-postgres-storage.md#a111-viewentity-is-indexed-by-cluster) | 2026-12-03 | `view.entity` is indexed by cluster |
+| [0016 A49](0016-permissions-and-access-control.md#a49-autoblocks) | 2026-12-05 | Autoblocks |
 | [0018 A33](0018-tenants.md#a33-multi-tenant-round-1-the-assumptions-the-implementation-made) | 2026-10-30 | Multi-tenant round 1: the assumptions the implementation made |
 | [0018 A36](0018-tenants.md#a36-instances-and-tenants-created-by-question-and-answer) | 2026-11-12 | Instances and tenants created by question and answer |
 | [0018 A41](0018-tenants.md#a41-viewpartition-joins-the-registry-to-the-view-tables) | 2026-12-05 | `view.partition` joins the registry to the `view` tables |
@@ -65,6 +66,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0021 A26](0021-notifications.md#a26-the-bell-opens-a-panel) | 2026-11-09 | The bell opens a panel |
 | [0021 A27](0021-notifications.md#a27-the-preference-matrix-is-honoured-on-the-web-and-the-inbox-filters-by-reason) | 2026-11-10 | The preference matrix is honoured on the web, and the inbox filters by reason |
 | [0021 A28](0021-notifications.md#a28-mentions-in-document-pages-the-rename-reason-and-bundling) | 2026-11-10 | Mentions in document pages, the `rename` reason, and bundling |
+| [0023 A19](0023-moderation.md#a19-the-undelete-forms-revision-checkboxes) | 2026-12-05 | The Undelete form's revision checkboxes |
 | [0024 A23](0024-subsidiary-accounts.md#a23-the-account-pages-subsidiaries-section-and-its-routes) | 2026-11-19 | The account page's Subsidiaries section and its routes |
 | [0024 A24](0024-subsidiary-accounts.md#a24-a-subsidiarys-user-page-reads-its-operator-from-listusers) | 2026-11-19 | A subsidiary's user page reads its operator from `list=users` |
 | [0024 A25](0024-subsidiary-accounts.md#a25-the-contributions-headers-operator-relation) | 2026-11-19 | The Contributions header's operator relation |

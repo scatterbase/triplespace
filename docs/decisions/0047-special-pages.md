@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-05 (A40)
+- **Updated:** 2026-12-05 (A41)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0019](0019-discussions.md), [0021](0021-notifications.md), [0028](0028-tenancy-policy.md), [0034](0034-frontend-stack.md), [0038](0038-page-metadata-and-categories.md), [0039](0039-files-and-media.md), [0040](0040-instance-prerogatives.md)
 
@@ -484,3 +484,12 @@ Replaced text: 21 §4.2.
 - **Summary:** The routes' fields, the candidates' IDs and groups, `select`, `confirm` and the job's `nuke` result are fixed as built. `namespace` leaves entities out, and `pattern` is a `LIKE` pattern as MediaWiki's is. Edits to others' entities are rolled back where the target's records are the latest and otherwise listed, where §7 had inverse change sets that keep later edits by others: the job revert it pointed to skips those too. A change-tag target's edits are listed and left alone. The job recomputes its candidates when it runs. Not built: files, hiding edit summaries, `deletetalk`, reverting the job (an ACL record has no inverse yet), and **Block after nuking**: the page links to `Special:Block` for an account. The page lists each candidate with a checkbox, ticked, and shows what will be left alone with its reason and no box. Chapter text: 21 §4.1.
 
 Replaced text: 21 §4.1, the row for change sets on others' entities.
+
+### A41. `Special:AutoblockList` is served
+
+- **Date:** 2026-12-05
+- **Source:** 0016 A49
+- **Change:** amends §10
+- **Summary:** `AutoblockList` leaves the deferred pages and is served, restricted to no right, as the list of autoblocks without their addresses: §10 deferred it until autoblocks were specified, which 0016 A49 does. Chapter text: 21 §7, §8; 09 §3.5.
+
+Replaced text: 21 §7, the row for `AutoblockList`.

@@ -725,7 +725,6 @@ A line that the table cannot hold is refused, with its number and the reason, an
 | `LinkSearch` | deferred | An external-links table. [0042](../decisions/0042-template-expansion-and-parsoid.md) §9 extracts external links, but no table holds them. |
 | `Mute` | deferred | Undecided |
 | `BookSources` | deferred | A bound ISBN resolver (`resolvers.toml` has a draft). It would then be an alias of that resolver. |
-| `AutoblockList` | deferred | Autoblocks, which [0016](../decisions/0016-permissions-and-access-control.md) does not specify |
 | `PageLanguage` | deferred | Per-page content language, which nothing specifies |
 | `EditRecovery` | deferred | The source editor's own recovery ([0034](../decisions/0034-frontend-stack.md) §7) |
 | `PageData` | deferred | Whether to alias it to the document node `{base}/page/{id}` (0008 §10) |

@@ -6,11 +6,13 @@
 //!   force (otherwise `alreadyblocked`); `hidename`, which needs `hideuser` and writes an
 //!   `actor` ACL beside the block, restricting the name to the suppression group
 //!   (`suppress/hide-user`); as in MediaWiki, only on an indefinite block. Triplespace adds `tsallbutread`: a block of everything but
-//!   `read`, where MediaWiki's default removes `edit` and `createpage`. The other
-//!   MediaWiki options (`autoblock`, `noemail`, `allowusertalk`, partial blocks) are not
-//!   served and are ignored with a warning.
+//!   `read`, where MediaWiki's default removes `edit` and `createpage`. `autoblock` also
+//!   blocks, for `autoblock.expiry`, each address the account then writes from (09
+//!   §3.5). The other MediaWiki options (`noemail`, `allowusertalk`, partial blocks) are
+//!   not served and are ignored with a warning.
 //! - **`action=unblock`**: `user`, `userid` or `id` (a block's log ID); `reason`. An account
-//!   not blocked is `cantunblock`. As in MediaWiki, an unblock, or a `reblock` without
+//!   not blocked is `cantunblock`. `user=#{id}` lifts one autoblock, as in MediaWiki;
+//!   nothing is logged for it, since an autoblock is not in the log. As in MediaWiki, an unblock, or a `reblock` without
 //!   `hidename`, by a caller holding `hideuser` also lifts the hide on the name (retiring
 //!   the `actor` ACL, 09 §4.3); an administrator without `hideuser` lifts the block alone,
 //!   and the name stays hidden.
@@ -19,7 +21,10 @@
 //!
 //! **`list=blocks`** (`bkusers`, `bklimit`): the blocks in force, newest first, as
 //! `Special:BlockList` shows them: `id` (the block's log ID), `user`, `userid`, `by`,
-//! `byid`, `timestamp`, `expiry`, `reason`, `nocreate`, and Triplespace's `ts-removes`.
+//! `byid`, `timestamp`, `expiry`, `reason`, `nocreate`, `autoblock`, and Triplespace's
+//! `ts-removes`. Without `bkusers`, the autoblocks in force follow, each with `id`,
+//! `automatic`, `timestamp` and `expiry` and never its address; a holder of `block` also
+//! sees `ts-parent`, the account it follows, unless that name is hidden from them.
 //! A block on an account whose name is hidden from the caller is left out, as MediaWiki
 //! leaves it out for those without `hideuser` (09 §6.3), so a page may hold fewer than
 //! `bklimit`; the suppression group sees the block with the name and `ts-hidden`.
@@ -198,7 +203,8 @@ pub async fn block(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     };
     let reason = ctx.params.get("reason").unwrap_or_default().to_string();
     let mut response = ApiResponse::default();
-    for p in ["autoblock", "noemail", "allowusertalk", "partial"] {
+    let autoblock = ctx.params.flag("autoblock");
+    for p in ["noemail", "allowusertalk", "partial"] {
         if ctx.params.flag(p) {
             response.warn(
                 "block",
@@ -209,7 +215,11 @@ pub async fn block(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let logid = save(
         ctx,
         &account,
-        &Block::Block { removes, expires },
+        &Block::Block {
+            removes,
+            expires,
+            autoblock,
+        },
         ctx.params.flag("reblock"),
         &reason,
     )
@@ -233,7 +243,11 @@ pub async fn block(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         "id": logid,
         "reason": reason,
     }});
-    for (flag, on) in [("nocreate", nocreate), ("hidename", hidename)] {
+    for (flag, on) in [
+        ("nocreate", nocreate),
+        ("hidename", hidename),
+        ("autoblock", autoblock),
+    ] {
         if on {
             out["block"][flag] = json!(true);
         }
@@ -270,6 +284,16 @@ async fn unhide(ctx: &Ctx, account: &str, reason: &str) -> Result<(), ApiError> 
 pub async fn unblock(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     ctx.caller.check_csrf(&ctx.app, &ctx.params)?;
     ctx.caller.require("block")?;
+    if let Some(id) = ctx.params.get("user").and_then(|u| u.strip_prefix('#')) {
+        // One autoblock, by its ID (09 §3.5).
+        let n: i64 = id.parse().map_err(|_| ApiError::bad_value("user", id))?;
+        if !triplespace_accounts::autoblock::lift(ctx.db(), &ctx.tenant.slug, n).await? {
+            return Err(refused(BlockError::NotBlocked));
+        }
+        return Ok(ApiResponse::ok(
+            json!({"unblock": {"id": n, "automatic": true}}),
+        ));
+    }
     let (account, name) = target(ctx).await?;
     let reason = ctx.params.get("reason").unwrap_or_default().to_string();
     let logid = save(ctx, &account, &Block::Unblock, false, &reason).await?;
@@ -285,6 +309,50 @@ pub async fn unblock(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         out["unblock"]["user"] = json!(name);
     }
     Ok(ApiResponse::ok(out))
+}
+
+/// The autoblocks in force, as `list=blocks` shows them (09 §3.5): never an address. The
+/// account each follows is told to a holder of `block` who may see its name.
+async fn automatic(ctx: &Ctx) -> Result<Vec<Value>, ApiError> {
+    let listed = triplespace_accounts::autoblock::list(ctx.db(), &ctx.tenant.slug).await?;
+    let tells = ctx.caller.effective.holds("block");
+    let keys: Vec<String> = listed.iter().map(|a| a.actor_key.clone()).collect();
+    let effective = &ctx.caller.effective;
+    let hidden = triplespace_projections::acl_read::hidden_actors(
+        ctx.db(),
+        &ctx.tenant.slug,
+        &keys,
+        |g| effective.reads_in(g),
+        Timestamp(now_micros()),
+    )
+    .await
+    .map_err(ApiError::internal)?;
+    let mut out = Vec::new();
+    for a in listed {
+        // An autoblock that follows a hidden name would say the hidden account is blocked.
+        if hidden.contains(&a.actor_key) {
+            continue;
+        }
+        let mut b = json!({
+            "id": a.id,
+            "automatic": true,
+            "timestamp": crate::entity_json::iso8601(a.created),
+            "expiry": crate::entity_json::iso8601(a.expires),
+        });
+        if tells {
+            let name = ctx
+                .db()
+                .query_opt(
+                    "SELECT name FROM view.actor WHERE tenant = $1 AND actor_key = $2",
+                    &[&ctx.tenant.slug, &a.actor_key],
+                )
+                .await?
+                .and_then(|n| n.get::<_, Option<String>>(0));
+            b["ts-parent"] = json!(name.unwrap_or(a.actor_key));
+        }
+        out.push(b);
+    }
+    Ok(out)
 }
 
 /// `list=blocks`.
@@ -322,7 +390,7 @@ pub async fn list(
         .db()
         .query(
             "SELECT b.actor_key, b.removes, b.expires, a.name,
-                    l.logid, l.actor_key, l.time, l.comment
+                    l.logid, l.actor_key, l.time, l.comment, b.autoblock
              FROM view.block b
              LEFT JOIN view.actor a ON a.tenant = b.tenant AND a.actor_key = b.actor_key
              LEFT JOIN LATERAL (
@@ -419,6 +487,9 @@ pub async fn list(
         {
             b.insert("nocreate".into(), json!(true));
         }
+        if r.get::<_, bool>(8) {
+            b.insert("autoblock".into(), json!(true));
+        }
         b.insert(
             "ts-removes".into(),
             match removes {
@@ -427,6 +498,9 @@ pub async fn list(
             },
         );
         out.push(Value::Object(b));
+    }
+    if !asked {
+        out.extend(automatic(ctx).await?);
     }
     query.insert("blocks".into(), Value::Array(out));
     Ok(())

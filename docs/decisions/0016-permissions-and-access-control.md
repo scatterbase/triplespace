@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-05 (A48)
+- **Updated:** 2026-12-05 (A49)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -502,3 +502,10 @@ Replaced text: 09 §3.2.
 - **Source:** 0117 §3
 - **Change:** extends §2
 - **Summary:** `rollback` joins the permission set, held by `sysop` by default as in MediaWiki and covered by a `rollback` grant; it acts on a target, so a scoped group may hold it, and a rollback also needs `edit` on its target. Chapter text: 09 §2.2, §6.7.
+
+### A49. Autoblocks
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building autoblocks, 2026-12-05; unconfirmed
+- **Change:** extends §3, §7
+- **Summary:** A block may say `autoblock`, and each address the blocked account then sends a write from is blocked with it for `autoblock.expiry`, one day by default, for anonymous callers and for other accounts without the new `ipblock-exempt`, which `sysop` holds. §3 had left autoblocks unspecified. The calls made: the address is kept only as its address key in `private` and is never listed; an autoblock follows writes made after the block and never the address used before it, since no address is kept; a request with a key, a bot password or a token notes nothing; the autoblock removes what the account's block removes and ends with it; the refusal and `meta=userinfo` do not name the blocked account; `list=blocks` names it to holders of `block` only; nothing is logged; the option is off unless asked for, on `Special:Block` too, where MediaWiki's form has it ticked. Not built: IP blocks set by hand, global autoblocks, and an account's own block in `blockinfo`. Chapter text: 09 §3.3, §3.5; 19 §6.3; 03 §5.

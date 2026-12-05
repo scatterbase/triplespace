@@ -45,6 +45,8 @@ pub struct Identity {
     pub session: Option<Session>,
     /// The instance login the session holds (0089 §2), for a person's cookie session.
     pub login: Option<i64>,
+    /// Whether the account's own block in force says `autoblock` (09 §3.5).
+    pub autoblock: bool,
 }
 
 impl Identity {
@@ -123,29 +125,31 @@ async fn groups<C: GenericClient>(
 }
 
 /// What the actor's blocks remove: the union over layers; a row without `removes` is
-/// all-but-read (0016 §3).
+/// all-but-read (0016 §3). And whether one of them says `autoblock`.
 async fn blocked<C: GenericClient>(
     client: &C,
     tenant: &str,
     actor_key: &str,
     all: &BTreeSet<String>,
-) -> Result<BTreeSet<String>, AccountsError> {
+) -> Result<(BTreeSet<String>, bool), AccountsError> {
     let now = i64::try_from(now_micros()).unwrap_or(i64::MAX);
     let rows = client
         .query(
-            "SELECT removes FROM view.block
+            "SELECT removes, autoblock FROM view.block
              WHERE tenant = $1 AND actor_key = $2 AND (expires IS NULL OR expires > $3)",
             &[&tenant, &actor_key, &now],
         )
         .await?;
     let mut out = BTreeSet::new();
+    let mut autoblock = false;
     for r in rows {
         match r.get::<_, Option<Vec<String>>>(0) {
             Some(list) => out.extend(list),
             None => out.extend(all.iter().filter(|p| *p != "read").cloned()),
         }
+        autoblock |= r.get::<_, bool>(1);
     }
-    Ok(out)
+    Ok((out, autoblock))
 }
 
 /// Resolves a request's identity and permissions on a tenant.
@@ -218,7 +222,7 @@ pub async fn resolve<C: GenericClient>(
     let credential = identity.credential.as_ref().map(|k| Credential {
         grants: k.grants.clone(),
     });
-    let effective = effective(
+    let (effective, autoblock) = effective(
         client,
         tenant,
         &actor_key,
@@ -227,6 +231,7 @@ pub async fn resolve<C: GenericClient>(
         credential,
     )
     .await?;
+    identity.autoblock = autoblock;
     Ok(Resolved {
         identity,
         effective,
@@ -241,25 +246,29 @@ async fn effective<C: GenericClient>(
     row: &ActorRow,
     groups: &BTreeSet<String>,
     credential: Option<Credential>,
-) -> Result<Effective, AccountsError> {
+) -> Result<(Effective, bool), AccountsError> {
     let groups_registry = crate::groups::registry_for(client, tenant, groups).await?;
     let all = groups_registry.permissions();
+    let (blocked_own, autoblock) = blocked(client, tenant, actor_key, all).await?;
     let mut principal = Principal {
         kind: Some(row.kind),
         status: row.status,
         groups: groups.clone(),
         autoconfirmed: row.kind == ActorKind::Registered,
-        blocked: blocked(client, tenant, actor_key, all).await?,
+        blocked: blocked_own,
         credential,
         ..Principal::default()
     };
     if let Some(op) = &row.operator {
-        principal.operator_blocked = blocked(client, tenant, op, all).await?;
+        principal.operator_blocked = blocked(client, tenant, op, all).await?.0;
     }
-    Ok(evaluate(
-        &principal,
-        &groups_registry,
-        GrantRegistry::default_registry(),
+    Ok((
+        evaluate(
+            &principal,
+            &groups_registry,
+            GrantRegistry::default_registry(),
+        ),
+        autoblock,
     ))
 }
 
@@ -280,6 +289,8 @@ pub async fn effective_of<C: GenericClient>(
     };
     let groups = groups(client, tenant, actor_key).await?;
     Ok(Some(
-        effective(client, tenant, actor_key, &row, &groups, None).await?,
+        effective(client, tenant, actor_key, &row, &groups, None)
+            .await?
+            .0,
     ))
 }

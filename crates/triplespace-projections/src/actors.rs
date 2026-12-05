@@ -455,16 +455,21 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for BlockProjection {
             };
             let block: Block = cbor::from_value(value).map_err(|e| e.to_string())?;
             let rows = match block {
-                Block::Block { removes, expires } => {
+                Block::Block {
+                    removes,
+                    expires,
+                    autoblock,
+                } => {
                     let removes: Option<Vec<String>> = match removes {
                         BlockScope::AllButRead => None,
                         BlockScope::Permissions(p) => Some(p.into_iter().collect()),
                     };
                     cx.execute(
-                            "INSERT INTO view.block (tenant, actor_key, layer, removes, expires, \"offset\")
-                             VALUES ($1, $2, $3, $4, $5, $6)
+                            "INSERT INTO view.block (tenant, actor_key, layer, removes, expires, \"offset\", autoblock)
+                             VALUES ($1, $2, $3, $4, $5, $6, $7)
                              ON CONFLICT (tenant, actor_key, layer) DO UPDATE
-                             SET removes = EXCLUDED.removes, expires = EXCLUDED.expires, \"offset\" = EXCLUDED.\"offset\"",
+                             SET removes = EXCLUDED.removes, expires = EXCLUDED.expires,
+                                 \"offset\" = EXCLUDED.\"offset\", autoblock = EXCLUDED.autoblock",
                             &[
                                 &tenant,
                                 &key,
@@ -472,6 +477,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for BlockProjection {
                                 &removes,
                                 &expires.map(|t| i64::try_from(t.0).unwrap_or(i64::MAX)),
                                 &offset_db(record)?,
+                                &autoblock,
                             ],
                         )
                         .await

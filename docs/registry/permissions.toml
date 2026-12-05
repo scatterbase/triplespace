@@ -233,6 +233,11 @@ allows = "Changes by this actor are patrolled from the start (§6.4)"
 sources = "[0023](../decisions/0023-moderation.md) §11"
 
 [[permission]]
+names = ["ipblock-exempt"]
+allows = "Writing from an address that is under an autoblock (§3.5), as MediaWiki's right of the same name"
+sources = "[0016](../decisions/0016-permissions-and-access-control.md) §3"
+
+[[permission]]
 names = ["nuke"]
 allows = "Running `Special:Nuke`; each write it makes also needs its own right, `delete`, and `deleterevision` for hiding. Part of the `delete` grant in `grants.toml`"
 sources = "[0023](../decisions/0023-moderation.md) §11; [0047](../decisions/0047-special-pages.md) §12"

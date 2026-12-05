@@ -73,6 +73,11 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   them: `triplespace-ui`'s tests then panic on missing fixtures, and `cargo xtask skin-parity`
   writes its report under the old path. `cargo clean -p` the crates that use it (`grep -rl
   'env!("CARGO_MANIFEST_DIR")' crates xtask`) and `xtask`, or build in place.
+- A site page that makes an API call it did not make before fails `triplespace-ui`'s
+  `parity` test with `503` and "not recorded: GET …" for every corpus case that reaches
+  it: the corpus replays recorded exchanges. Record it again with `tools/skin_corpus.sh`
+  (build `ui/dist`, then `-p triplespace-cli -p triplespace-server -p triplespace-web`,
+  first); the diff is large, since every exchange is rewritten.
 - `tools/client_compat.sh` runs `target/debug` binaries: build `-p triplespace-cli -p
   triplespace-server` first, or it runs stale ones.
 - `pkill -f '<pattern>'` inside a longer shell command matches that command's own `bash -c`

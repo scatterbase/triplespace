@@ -144,7 +144,7 @@ pub struct MoveForm<'a> {
 
 /// What `Special:Block` submits.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-#[allow(clippy::struct_excessive_bools, reason = "the form's four checkboxes")]
+#[allow(clippy::struct_excessive_bools, reason = "the form's checkboxes")]
 pub struct BlockForm<'a> {
     /// The account.
     pub user: &'a str,
@@ -160,6 +160,8 @@ pub struct BlockForm<'a> {
     pub hidename: bool,
     /// Replace a block in force.
     pub reblock: bool,
+    /// Also block, for a while, the addresses the account then writes from (09 §3.5).
+    pub autoblock: bool,
     /// The CSRF token.
     pub token: &'a str,
 }
@@ -268,6 +270,13 @@ pub struct BlockRow {
     pub reason: String,
     /// What it removes: `all-but-read`, or the permissions joined.
     pub removes: String,
+    /// Whether this is an autoblock (09 §3.5): an address, never shown, blocked because
+    /// a blocked account wrote from it. `id` then names it, as `#{id}`.
+    pub automatic: bool,
+    /// The account an autoblock follows, where the viewer is told.
+    pub parent: Option<String>,
+    /// Whether the block says `autoblock`.
+    pub autoblock: bool,
 }
 
 /// The tenant's own ACL, as `GET /acl/tenant/{slug}` reports it: the `read` group, if
@@ -561,6 +570,7 @@ impl Client {
             ("tsallbutread", form.all_but_read),
             ("hidename", form.hidename),
             ("reblock", form.reblock),
+            ("autoblock", form.autoblock),
         ] {
             if on {
                 fields.push((flag, "1"));
@@ -861,24 +871,27 @@ impl Client {
         self.action(incoming, &fields).await
     }
 
-    /// `action=undelete`.
+    /// `action=undelete`: the whole page, or with `revisions` only those revisions, the
+    /// rest staying hidden (09 §4.3).
     pub async fn undelete_page(
         &self,
         incoming: &Incoming,
         title: &str,
         reason: &str,
         token: &str,
+        revisions: Option<&[u64]>,
     ) -> Result<Saved<Value>, ClientError> {
-        self.action(
-            incoming,
-            &[
-                ("action", "undelete"),
-                ("title", title),
-                ("reason", reason),
-                ("token", token),
-            ],
-        )
-        .await
+        let named = revisions.map(|r| r.iter().map(u64::to_string).collect::<Vec<_>>().join("|"));
+        let mut fields = vec![
+            ("action", "undelete"),
+            ("title", title),
+            ("reason", reason),
+            ("token", token),
+        ];
+        if let Some(named) = &named {
+            fields.push(("revisions", named));
+        }
+        self.action(incoming, &fields).await
     }
 
     /// Purges a page or an entity by title (`action=purge`; 11 §4.6): its cached forms are
@@ -969,6 +982,55 @@ impl Client {
         })
     }
 
+    /// `prop=deletedrevisions` of a title without their content: its deleted revisions,
+    /// newest first, up to 500, for a member of the deletion group; empty for anyone
+    /// else. What `Special:Undelete` lists with a checkbox each (19 §6.3).
+    pub async fn deleted_revisions(
+        &self,
+        incoming: &Incoming,
+        title: &str,
+    ) -> Result<Fetched<Vec<DeletedRevision>>, ClientError> {
+        let r = self
+            .get(
+                incoming,
+                &format!(
+                    "/w/api.php?action=query&prop=deletedrevisions&titles={}&drvprop=ids%7Cuser%7Ctimestamp%7Ccomment&drvlimit=500&format=json&formatversion=2",
+                    q(title)
+                ),
+            )
+            .await?;
+        let v = match check(&r) {
+            Ok(v) => v,
+            Err(ClientError::Api { code, .. }) if code == "permissiondenied" => {
+                return Ok(Fetched {
+                    value: Vec::new(),
+                    cache: CacheInfo::of(&r),
+                });
+            }
+            Err(e) => return Err(e),
+        };
+        let value = v["query"]["pages"]
+            .as_array()
+            .and_then(|a| a.first())
+            .and_then(|p| p["deletedrevisions"].as_array())
+            .map(|a| {
+                a.iter()
+                    .map(|d| DeletedRevision {
+                        revid: d["revid"].as_u64().unwrap_or(0),
+                        user: d["user"].as_str().map(str::to_string),
+                        time: d["timestamp"].as_str().unwrap_or_default().to_string(),
+                        comment: d["comment"].as_str().unwrap_or_default().to_string(),
+                        content: None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(Fetched {
+            value,
+            cache: CacheInfo::of(&r),
+        })
+    }
+
     /// `prop=deletedrevisions` of a title: its newest deleted revision, for a member of the
     /// deletion group; `None` for anyone else.
     pub async fn deleted_revision(
@@ -1044,6 +1106,9 @@ impl Client {
                                 .join(", "),
                             other => other.as_str().unwrap_or_default().to_string(),
                         },
+                        automatic: b["automatic"].as_bool().unwrap_or(false),
+                        parent: b["ts-parent"].as_str().map(str::to_string),
+                        autoblock: b["autoblock"].as_bool().unwrap_or(false),
                     })
                     .collect()
             })

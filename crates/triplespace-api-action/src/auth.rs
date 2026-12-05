@@ -5,6 +5,7 @@
 use axum::http::HeaderMap;
 use scatter_actors::evaluate::Effective;
 use tokio_postgres::GenericClient;
+use triplespace_accounts::autoblock::AddressBlock;
 use triplespace_accounts::identity::{Auth, Identity, resolve};
 use triplespace_accounts::session::COOKIE;
 use triplespace_accounts::token;
@@ -45,6 +46,9 @@ pub struct Caller {
     pub identity: Identity,
     /// What they may do.
     pub effective: Effective,
+    /// The autoblock the request's address is under, where it took something away
+    /// (09 §3.5).
+    pub autoblocked: Option<AddressBlock>,
 }
 
 impl Caller {
@@ -68,12 +72,57 @@ impl Caller {
             (None, None) => Auth::None,
         };
         let r = resolve(client, tenant, auth).await?;
-        let caller = Self {
+        let mut caller = Self {
             identity: r.identity,
             effective: r.effective,
+            autoblocked: None,
         };
+        if let Some(address) = crate::rate::client_address() {
+            caller.apply_autoblocks(client, tenant, address).await?;
+        }
         crate::rate::hold_caller(tenant, cookie.as_deref(), bearer.as_deref(), &caller);
         Ok(caller)
+    }
+
+    /// Takes away what the autoblocks on the request's address remove (09 §3.5): an
+    /// address a blocked account wrote from is blocked with it, for an anonymous caller
+    /// and for every other account but a holder of `ipblock-exempt`.
+    async fn apply_autoblocks<C: GenericClient>(
+        &mut self,
+        client: &C,
+        tenant: &str,
+        address: std::net::IpAddr,
+    ) -> Result<(), ApiError> {
+        if self.effective.holds("ipblock-exempt") {
+            return Ok(());
+        }
+        let blocks = triplespace_accounts::autoblock::of_address(
+            client,
+            tenant,
+            address,
+            self.identity.actor_key.as_deref(),
+        )
+        .await?;
+        for block in blocks {
+            if let Some(list) = &block.removes {
+                for p in list {
+                    self.effective.permissions.remove(p);
+                    self.effective.scoped.remove(p);
+                }
+            } else {
+                self.effective.permissions.retain(|p| p == "read");
+                self.effective.scoped.retain(|p, _| p == "read");
+            }
+            // The one that lasts longest is the one a refusal names.
+            if self
+                .autoblocked
+                .as_ref()
+                .is_none_or(|b| b.expires < block.expires)
+            {
+                self.autoblocked = Some(block);
+            }
+        }
+        Ok(())
     }
 
     /// Whether a session is attached (anonymous ones included).
@@ -138,7 +187,27 @@ impl Caller {
         if self.effective.holds_somewhere(permission) {
             Ok(())
         } else {
-            Err(ApiError::permission_denied(permission))
+            Err(self.denied(permission))
+        }
+    }
+
+    /// The refusal for a permission not held: MediaWiki's `autoblocked` where an
+    /// autoblock on the request's address is what removes it (09 §3.5), and
+    /// `permissiondenied` otherwise.
+    fn denied(&self, permission: &str) -> ApiError {
+        let by_address = self.autoblocked.as_ref().is_some_and(|b| {
+            b.removes
+                .as_ref()
+                .is_none_or(|list| list.iter().any(|p| p == permission))
+                && permission != "read"
+        });
+        if by_address {
+            ApiError::new(
+                "autoblocked",
+                "Your IP address has been blocked automatically, because it was used by a blocked user.",
+            )
+        } else {
+            ApiError::permission_denied(permission)
         }
     }
 
@@ -147,7 +216,7 @@ impl Caller {
         if self.effective.holds(permission) {
             Ok(())
         } else {
-            Err(ApiError::permission_denied(permission))
+            Err(self.denied(permission))
         }
     }
 }

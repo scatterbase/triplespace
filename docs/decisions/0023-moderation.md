@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-11-07 (A18)
+- **Updated:** 2026-12-05 (A19)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0006](0006-log-integrity-and-erasure.md), [0009](0009-keyed-entity-types-and-domain.md), [0017](0017-entity-id-grammar.md), [0018](0018-tenants.md), [0021](0021-notifications.md), [0022](0022-federation.md), [0028](0028-tenancy-policy.md), [0030](0030-edit-filters.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -277,3 +277,9 @@ Replaced text: 09 §4.3.
 
 Replaced text: 09 §6.5.
 
+### A19. The Undelete form's revision checkboxes
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building the revision checkboxes of Special:Undelete, 2026-12-05; unconfirmed
+- **Change:** extends §9
+- **Summary:** `Special:Undelete/{title}` lists a deleted page's revisions in its Undelete form, each with a checkbox that starts ticked, and restores the ticked ones alone where some are unticked. The calls made: the list is on `Special:Undelete` and the `action=undelete` form only, and the deleted page's own title keeps the plain form, which restores everything; a page with one deleted revision shows no list; the list holds the newest 500; unticking all is refused on the page. Chapter text: 19 §6.3.

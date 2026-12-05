@@ -214,6 +214,12 @@ pub const PAGES: &[(&str, &str, &str, Option<Feature>)] = &[
         Some(Feature::Block),
     ),
     (
+        "Special:AutoblockList",
+        "ts-autoblocklist-title",
+        "ts-specialpages-autoblocklist",
+        Some(Feature::Block),
+    ),
+    (
         "Special:Undelete",
         "ts-undelete-index-title",
         "ts-specialpages-undelete",

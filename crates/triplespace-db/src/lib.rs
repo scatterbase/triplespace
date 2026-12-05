@@ -277,6 +277,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0060_partition_view",
         sql: include_str!("../migrations/0060_partition_view.sql"),
     },
+    Migration {
+        name: "0061_autoblock",
+        sql: include_str!("../migrations/0061_autoblock.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

@@ -1071,6 +1071,16 @@ meaning = "When inbox rows are deleted"
 source = "[0021](../decisions/0021-notifications.md) §3"
 
 [[setting]]
+key = "autoblock.expiry"
+scope = "tenant"
+bound = "tenant"
+group = "moderation"
+type = "integer"
+default = 86400
+meaning = "Seconds an address stays blocked after a blocked account with `autoblock` writes from it; MediaWiki's `$wgAutoblockExpiry`"
+source = "[0016](../decisions/0016-permissions-and-access-control.md) §3"
+
+[[setting]]
 key = "nuke.confirm_threshold"
 scope = "tenant"
 bound = "tenant"

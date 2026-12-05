@@ -963,7 +963,9 @@ async fn block_columns(cx: &PgCx, record: &Record) -> Result<Columns, String> {
         .transpose()?
         .flatten();
     let (action, params) = match &block {
-        Some(Block::Block { removes, expires }) => (
+        Some(Block::Block {
+            removes, expires, ..
+        }) => (
             if matches!(previous, Some(Block::Block { .. })) {
                 "reblock"
             } else {

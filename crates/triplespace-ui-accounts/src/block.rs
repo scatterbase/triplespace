@@ -65,7 +65,7 @@ fn subject_of(title: &str) -> Option<String> {
 
 /// What the form shows when it comes back.
 #[derive(Debug, Default)]
-#[allow(clippy::struct_excessive_bools, reason = "the form's four checkboxes")]
+#[allow(clippy::struct_excessive_bools, reason = "the form's checkboxes")]
 struct Returned {
     notice: Option<(MessageKind, String)>,
     user: String,
@@ -75,6 +75,7 @@ struct Returned {
     all_but_read: bool,
     hidename: bool,
     reblock: bool,
+    autoblock: bool,
 }
 
 fn refusal_text(m: &Messages, code: &str, info: &str) -> String {
@@ -189,6 +190,13 @@ fn block_model(cx: &Context, which: Which, token: &str, back: &Returned) -> Bloc
             m.get("ts-block-nocreate"),
             m.get("ts-block-nocreate-help"),
             back.nocreate,
+        ));
+        options.push(option(
+            "ts-block-autoblock",
+            "autoblock",
+            m.get("ts-block-autoblock"),
+            m.get("ts-block-autoblock-help"),
+            back.autoblock,
         ));
         options.push(option(
             "ts-block-allbutread",
@@ -412,6 +420,7 @@ pub async fn post(
         all_but_read: on("allbutread"),
         hidename: on("hidename"),
         reblock: on("reblock"),
+        autoblock: on("autoblock"),
     };
     let result = match which {
         Which::Block => {
@@ -430,6 +439,7 @@ pub async fn post(
                         all_but_read: back.all_but_read,
                         hidename: back.hidename,
                         reblock: back.reblock,
+                        autoblock: back.autoblock,
                         token: field("token"),
                     },
                 )
@@ -467,8 +477,16 @@ pub async fn post(
     }
 }
 
-/// `GET Special:BlockList`.
-pub async fn list(site: &Site, headers: &HeaderMap, peer: Peer, params: &Params) -> Response {
+/// `GET Special:BlockList`, and `Special:AutoblockList` with `automatic_only`: the
+/// autoblocks alone (09 §3.5; 21 §8).
+#[allow(clippy::too_many_lines)] // one table and its row shape, read top to bottom
+pub async fn list(
+    site: &Site,
+    headers: &HeaderMap,
+    peer: Peer,
+    params: &Params,
+    automatic_only: bool,
+) -> Response {
     let incoming = pages::incoming(headers, peer);
     let mut cx = match start(site, headers, &incoming, &params.map, Which::Block).await {
         Ok(cx) => cx,
@@ -481,8 +499,24 @@ pub async fn list(site: &Site, headers: &HeaderMap, peer: Peer, params: &Params)
     cx.inputs.push(blocks.cache);
     let m = &cx.m;
     let may_unblock = cx.user.is_some() && cx.holds("block");
+    let listed: Vec<_> = blocks
+        .value
+        .iter()
+        .filter(|b| b.automatic || !automatic_only)
+        .collect();
+    let (title, own) = if automatic_only {
+        ("ts-autoblocklist-title", "Special:AutoblockList")
+    } else {
+        ("ts-blocklist-title", "Special:BlockList")
+    };
     let model = BlockListPage {
-        nothing: blocks.value.is_empty().then(|| m.get("ts-blocklist-none")),
+        nothing: listed.is_empty().then(|| {
+            m.get(if automatic_only {
+                "ts-autoblocklist-none"
+            } else {
+                "ts-blocklist-none"
+            })
+        }),
         columns: [
             "ts-blocklist-col-user",
             "ts-blocklist-col-by",
@@ -495,8 +529,7 @@ pub async fn list(site: &Site, headers: &HeaderMap, peer: Peer, params: &Params)
         .map(|k| m.get(k))
         .collect(),
         unblock_column: may_unblock,
-        rows: blocks
-            .value
+        rows: listed
             .iter()
             .map(|b| BlockRow {
                 user: b.user.as_ref().map(|u| {
@@ -505,7 +538,15 @@ pub async fn list(site: &Site, headers: &HeaderMap, peer: Peer, params: &Params)
                         u.clone(),
                     )
                 }),
-                hidden: if b.user.is_none() {
+                hidden: if b.automatic {
+                    // An autoblock has no name to show: its ID, and for those told, the
+                    // account it follows. Its address is never here.
+                    let id = b.id.unwrap_or(0).to_string();
+                    Some(match &b.parent {
+                        Some(parent) => m.with("ts-blocklist-automatic-of", &[&id, parent]),
+                        None => m.with("ts-blocklist-automatic", &[&id]),
+                    })
+                } else if b.user.is_none() {
                     Some(m.get("ts-changes-hidden-user"))
                 } else {
                     b.hidden.then(|| m.get("ts-blocklist-hidden"))
@@ -520,14 +561,21 @@ pub async fn list(site: &Site, headers: &HeaderMap, peer: Peer, params: &Params)
                 reason: b.reason.clone(),
                 removes: if b.removes == "all-but-read" {
                     m.get("ts-blocklist-all-but-read")
+                } else if b.autoblock {
+                    m.with("ts-blocklist-with-autoblock", &[&b.removes])
                 } else {
                     b.removes.clone()
                 },
                 unblock: may_unblock
                     .then(|| {
-                        b.user.as_ref().map(|u| {
+                        let named = if b.automatic {
+                            b.id.map(|id| format!("%23{id}"))
+                        } else {
+                            b.user.as_ref().map(|u| title_url(u))
+                        };
+                        named.map(|n| {
                             link_to(
-                                format!("/wiki/Special:Unblock/{}", title_url(u)),
+                                format!("/wiki/Special:Unblock/{n}"),
                                 m.get("ts-unblock-submit"),
                             )
                         })
@@ -538,8 +586,8 @@ pub async fn list(site: &Site, headers: &HeaderMap, peer: Peer, params: &Params)
     };
     let body = cx.draw("special/blocklist.html", &model);
     pages::respond(&cx, headers, StatusCode::OK, |m| Page {
-        title: m.get("ts-blocklist-title"),
-        returnto: Some("Special:BlockList".to_string()),
+        title: m.get(title),
+        returnto: Some(own.to_string()),
         body,
         ..Page::default()
     })
