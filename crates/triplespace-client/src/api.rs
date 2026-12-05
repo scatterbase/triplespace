@@ -117,6 +117,9 @@ pub struct SiteInfo {
     /// Whether the request came to the farm base, which serves the instance's pages
     /// (0085 §4).
     pub at_farm: bool,
+    /// Whether the request came to the auth base, which holds no wiki and serves only
+    /// the login's own pages (`triplespace.at_auth`; 0089 §7; 0057 §3).
+    pub at_auth: bool,
     /// What the wiki asks before an account is made (`triplespace.account`).
     pub account: Registration,
     /// The external issuers the wiki offers for login (`triplespace.login`, 0088 §9).
@@ -501,6 +504,7 @@ impl Client {
 
     /// `meta=siteinfo&siprop=general|triplespace|providers`, alone, so that the API may
     /// mark it stable and the response is the same for every viewer (0057 §5).
+    #[allow(clippy::too_many_lines)]
     pub async fn siteinfo(&self, incoming: &Incoming) -> Result<Fetched<SiteInfo>, ClientError> {
         let r = self
             .get(
@@ -558,6 +562,7 @@ impl Client {
                 .to_string(),
             tenant: ts["tenant"].as_str().unwrap_or_default().to_string(),
             at_farm: ts["at_farm"].as_bool().unwrap_or(false),
+            at_auth: ts["at_auth"].as_bool().unwrap_or(false),
             account: Registration {
                 approval: ts["account"]["approval"].as_bool().unwrap_or(false),
                 external_required: ts["account"]["external_required"]

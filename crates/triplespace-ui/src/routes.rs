@@ -70,6 +70,38 @@ pub fn target(path: &str) -> Target {
         .map_or(Target::Web, |r| r.target)
 }
 
+/// The special pages the web tier serves at the auth base (0089 §7), by canonical name.
+pub const AUTH_PAGES: &[&str] = &["UserLogin", "CreateAccount", "Account", "UserLogout"];
+
+/// Whether the web tier serves a request at the auth base (A8): the four special
+/// pages of [`AUTH_PAGES`], by path or by `title=`, and the site's assets. Everything
+/// else there is a `404` in a plain frame, since the auth host holds no wiki. With the
+/// site's router, which asks this of every request, this implements 0057 §3 (A15).
+#[must_use]
+pub fn auth_serves(path: &str, query: Option<&str>) -> bool {
+    if path.starts_with("/ui/assets/") {
+        return true;
+    }
+    let title = match path {
+        "/w/index.php" | "/index.php" => query.unwrap_or_default().split('&').find_map(|pair| {
+            let value = pair.strip_prefix("title=")?.replace('+', " ");
+            Some(
+                percent_encoding::percent_decode_str(&value)
+                    .decode_utf8_lossy()
+                    .into_owned(),
+            )
+        }),
+        _ => path.strip_prefix("/wiki/").map(|t| {
+            percent_encoding::percent_decode_str(t)
+                .decode_utf8_lossy()
+                .into_owned()
+        }),
+    };
+    title
+        .and_then(|t| triplespace_ui_kit::titles::special_name(&t.replace('_', " ")))
+        .is_some_and(|name| AUTH_PAGES.contains(&name.as_str()))
+}
+
 /// The proxy configurations `routes` prints.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {

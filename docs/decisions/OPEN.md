@@ -87,6 +87,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0057 A10](0057-web-tier.md#a10-stopping-on-sigterm-and-the-build-id-a-component-sends) | 2026-11-15 | Stopping on `SIGTERM`, and the build ID a component sends |
 | [0057 A13](0057-web-tier.md#a13-the-pages-scope-what-a-sub-request-shares-and-when-it-stops) | 2026-12-05 | The page's scope: what a sub-request shares, and when it stops |
 | [0057 A14](0057-web-tier.md#a14-the-embedded-calls-headers-a-fixed-upstream-host-webmode-and-the-asset-base) | 2026-12-05 | The embedded call's headers, a fixed upstream host, `web.mode` and the asset base |
+| [0057 A15](0057-web-tier.md#a15-how-the-web-tier-knows-it-is-at-the-auth-base) | 2026-12-05 | How the web tier knows it is at the auth base |
 | [0066 A3](0066-lexemes.md#a3-the-part-suffix-belongs-to-the-lexeme-entity-type-not-to-a-grammar) | 2026-11-04 | The part suffix belongs to the lexeme entity type, not to a grammar |
 | [0077 A6](0077-special-version.md#a6-licensing-loose-ends-from-building-specialversion) | 2026-10-30 | Licensing: loose ends from building Special:Version |
 | [0078 A8](0078-entity-sources.md#a8-retiring-keeps-the-record-a-later-record-is-checked-against-it) | 2026-11-20 | Retiring keeps the record; a later record is checked against it |

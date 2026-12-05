@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-03
-- **Updated:** 2026-12-05 (A14)
+- **Updated:** 2026-12-05 (A15)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0003](0003-statement-ui.md), [0039](0039-files-and-media.md), [0045](0045-table-content-model.md), [0047](0047-special-pages.md), [0053](0053-mirrored-pages.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -241,3 +241,10 @@ Replaced text: 18 §2.3; 20 §3.1.
 - **Source:** Direct: Claude, while building `web.mode`, `web.upstream_host` and `web.assets_from` (SCA-398), 2026-12-05; unconfirmed
 - **Change:** extends §2, §4, §9
 - **Summary:** Four calls made while building the three settings. (1) The in-process call forwards the page request's headers unchanged, where it had forwarded a fixed list; "unchanged" leaves off only what describes the page request's own body or asks for a conditional or partial answer (hop-by-hop headers, `Content-*`, `If-*`, `Expect`, `Range`, `Accept`, `Accept-Encoding`). (2) With `web.upstream_host = fixed` the web tier sends `Accept-Language` and `User-Agent` only (no cookie, credential, forwarded header or forwarder key), the reader is anonymous, the API-version check is skipped, and an entity page is drawn from `wbgetentities` where the Triplespace REST routes are absent. (3) `web.mode` defaults to `production`, where a fixed upstream host, an admin listener on the public listener's address, and a forwarder key file readable by group or others each refuse the start; in `development` each is a warning. (4) Under `web.assets_from` pages link the build's hashed files at the base, the Content Security Policy admits its origin for scripts, stylesheets and fonts only, and `/ui/assets/` redirects (307) to the base for a file the build does not hold. Chapter text: 20 §1.2, §2.2, §4.
+
+### A15. How the web tier knows it is at the auth base
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building the web tier's routing at the auth base (SCA-399), 2026-12-05; unconfirmed
+- **Change:** extends §3
+- **Summary:** The web tier takes no setting naming the auth host and compares no `Host` itself, since only the API judges forwarded headers (§10): `meta=siteinfo&siprop=triplespace` reports `at_auth: true` at the auth base, and the site, which asks `siteinfo` for every page, then serves `Special:UserLogin`, `Special:CreateAccount`, `Special:Account` and `Special:UserLogout` (by path or `title=`, subpages included) and gives every other path a 404 in the plain frame: the shipped theme, no navigation, search or personal links, `no-store`. The files a page links are served as anywhere, the skin's and theme's (`/ui/skins/`, `/ui/theme/`) with `/ui/assets/`, since the four pages could not be drawn without them. The API does not report `at_auth` yet: it answers nothing at the auth base until 0089 §7's modules are served there, so today a path at the auth base gets the API's plain-text 404 from the embedded site and the unavailable page from `triplespace-web`. Chapter text: 20 §2.1.

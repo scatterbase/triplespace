@@ -600,7 +600,7 @@ Every other special page, over `triplespace-ui-kit` and `triplespace-ui-pages` (
 
 The router over the five crates the rendering is split into ([0113](../decisions/0113-the-sites-rendering-in-six-crates.md) §1, §4): the page handlers as an `axum` router and the routing table ([0057](../decisions/0057-web-tier.md) §3), the dispatcher, which decides the page kind that serves a title and asks each special-page crate in turn, the handlers of the site's own files, and `Site` and the kit's modules re-exported for the binaries; the comparison of two renderings as a browser reads them, with its corpus and the check that Worksheet is Plain with its stylesheets (`cargo xtask skin-parity`); the whole-page tests, their fixture API and the parity corpus ([0113](../decisions/0113-the-sites-rendering-in-six-crates.md) §2). Reaches the instance only through `triplespace-client` (§3 rule 10)
 
-**As built** (`triplespace-ui`, from its `//!` docs and `implements` claims): The site (0034; 0057): pages rendered on the server from the public API, in Codex's CSS-only markup, readable without JavaScript. Claims 0113 §1, 0113 §2.
+**As built** (`triplespace-ui`, from its `//!` docs and `implements` claims): The site (0034; 0057): pages rendered on the server from the public API, in Codex's CSS-only markup, readable without JavaScript. Claims 0057 §3 (A15), 0113 §1, 0113 §2.
 
 ### triplespace-client
 

@@ -84,6 +84,7 @@ pub fn router_for(site: Site) -> Router {
         .route("/ui/theme/{file}", get(files::theme_css))
         .fallback(dispatch::not_found)
         .with_state(site.clone())
+        .layer(axum::middleware::from_fn(dispatch::auth_routed))
         .layer(axum::middleware::from_fn(dispatch::api_paths_refused))
         .layer(axum::middleware::from_fn_with_state(
             site,

@@ -16,12 +16,15 @@ use triplespace_client::{ApiRequest, ApiResponse, Client, ClientError, Transport
 
 /// Answers `siteinfo` and `userinfo`, and records what it was asked.
 #[derive(Clone, Default)]
+#[allow(clippy::struct_excessive_bools)]
 struct FakeApi {
     down: bool,
     api_version: u64,
     no_search: bool,
     /// Sends a provider whose `types` is not a list, as a mistyped field would.
     bad_providers: bool,
+    /// Answers as the API does at the auth base (`triplespace.at_auth`; 0089 §7).
+    at_auth: bool,
     seen: Arc<Mutex<Vec<ApiRequest>>>,
 }
 
@@ -37,7 +40,7 @@ impl Transport for FakeApi {
                 (
                     json!({"query": {
                         "general": {"sitename": "Librarybase", "server": "https://librarybase.org", "lang": "en", "mainpage": "Project:Home"},
-                        "triplespace": {"api_version": self.api_version, "insecure": false,
+                        "triplespace": {"api_version": self.api_version, "insecure": false, "at_auth": self.at_auth,
                             "capabilities": if self.no_search { json!(["wbgetentities"]) } else { json!(["wbgetentities", "wbsearchentities"]) }},
                         "providers": if self.bad_providers { json!([{"code": "WD", "slug": "wikidata", "name": "Wikidata", "types": "item"}]) } else { json!(null) }
                     }}),
@@ -529,4 +532,60 @@ async fn under_an_asset_base_a_page_links_the_files_there() {
 
 async fn super_get(uri: &str) -> (StatusCode, HeaderMap, String) {
     get(&api(), uri, &[]).await
+}
+
+// 0057 §3: at the auth base the web tier serves the login's four special pages and the
+// site's assets; every other path is a 404 in a plain frame, since the auth host holds
+// no wiki.
+#[tokio::test]
+async fn at_the_auth_base_only_the_logins_pages_are_served() {
+    let auth = FakeApi {
+        at_auth: true,
+        ..api()
+    };
+    for path in [
+        "/",
+        "/wiki/Project:Home",
+        "/wiki/Q42",
+        "/wiki/Special:RecentChanges",
+        "/wiki/Special:Search?search=x",
+        "/wiki/Special:UserLoginX",
+        "/w/index.php?title=Project:Home&action=history",
+        "/w/index.php?action=edit",
+        "/nothing/here",
+    ] {
+        let (status, h, html) = get(&auth, path, &[]).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(h[header::CACHE_CONTROL], "no-store", "{path}");
+        assert!(html.contains("There is no page at this address."), "{path}");
+        // The plain frame: no wiki to navigate, search or log in to from here.
+        assert!(!html.contains("Special:RecentChanges"), "{path}");
+        assert!(!html.contains(r#"role="search""#), "{path}");
+    }
+    // The four pages are not refused, by path or by `title=`, whatever their subpage.
+    for path in [
+        "/wiki/Special:UserLogin",
+        "/wiki/Special:CreateAccount",
+        "/wiki/Special:Account",
+        "/wiki/Special:Account/sessions",
+        "/wiki/Special:UserLogout",
+        "/wiki/Special%3AUserLogin",
+        "/w/index.php?title=Special:UserLogin&returnto=x",
+        "/index.php?returnto=x&title=Special%3ACreateAccount",
+    ] {
+        let (status, _, html) = get(&auth, path, &[]).await;
+        assert!(
+            status != StatusCode::NOT_FOUND || !html.contains("There is no page at this address."),
+            "{path} is served at the auth base, got {status}"
+        );
+    }
+    // The assets are the build's own files, and are asked nothing of the API.
+    let before = auth.seen.lock().unwrap().len();
+    let (status, _, _) = get(&auth, "/ui/assets/no-such-file.css", &[]).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(auth.seen.lock().unwrap().len(), before);
+
+    // On a tenant's host the same paths are the wiki's.
+    let (status, _, _) = get(&api(), "/wiki/Project:Home", &[]).await;
+    assert_eq!(status, StatusCode::OK);
 }

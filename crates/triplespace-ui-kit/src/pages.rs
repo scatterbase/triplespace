@@ -331,6 +331,11 @@ pub async fn context_watching(
         None => (None, None, None),
     };
     let si = si.map_err(|e| unavailable(site, incoming, &e, failure_key(&e)))?;
+    // The auth base holds no wiki: only the paths its routing table names reach a page
+    // there (0057 §3).
+    if si.value.at_auth && !AUTH_ROUTE.try_with(|served| *served).unwrap_or(false) {
+        return Err(no_wiki_here(site, incoming));
+    }
     // An API that is not the instance's (`web.upstream_host = fixed`, 0057 §4) reports no
     // version; what it lacks is hidden by capability discovery (0012 §1.4).
     if si.value.api_version < MIN_API_VERSION && !client.transport().fixed_host() {
@@ -434,6 +439,38 @@ fn failure_key(error: &ClientError) -> &'static str {
     }
 }
 
+tokio::task_local! {
+    /// Whether the request in hand is for a path the auth base serves (0057 §3).
+    static AUTH_ROUTE: bool;
+}
+
+/// Runs a request's handler knowing whether its path is one the auth base serves
+/// (0057 §3, A8): at the auth base, which `meta=siteinfo` reports as
+/// `triplespace.at_auth`, [`context`] gives every other path the plain `404`. The site's
+/// router decides `served` from its routing table; a handler run outside this scope is
+/// not served there.
+pub async fn auth_routed<F: Future>(served: bool, handler: F) -> F::Output {
+    AUTH_ROUTE.scope(served, handler).await
+}
+
+/// The `404` of a path the auth base does not serve (0057 §3): in the plain frame, since
+/// the auth host holds no wiki whose navigation the page could carry.
+fn no_wiki_here(site: &Site, incoming: &Incoming) -> Response {
+    let m = Messages::for_language("en");
+    let mut r = plain(
+        site,
+        incoming,
+        &m,
+        m.get("ts-not-found-title"),
+        MessageKind::Warning,
+        &m.get("ts-not-found"),
+    );
+    if r.status() == StatusCode::OK {
+        *r.status_mut() = StatusCode::NOT_FOUND;
+    }
+    r
+}
+
 /// The page when the frame's own calls fail, with the shipped theme and the reason: `503`
 /// with `Retry-After` when the API is away or too old, `502` when it answered something
 /// the site cannot read, which waiting will not mend.
@@ -445,8 +482,39 @@ fn unavailable(site: &Site, incoming: &Incoming, error: &ClientError, key: &str)
         eprintln!("triplespace-ui: the API is unavailable: {error}");
     }
     let m = Messages::for_language("en");
+    let mut r = plain(
+        site,
+        incoming,
+        &m,
+        m.get("ts-api-unavailable-title"),
+        MessageKind::Error,
+        &m.get(key),
+    );
+    if r.status() != StatusCode::OK {
+        return r;
+    }
+    if unreadable {
+        *r.status_mut() = StatusCode::BAD_GATEWAY;
+    } else {
+        *r.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+        r.headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from_static(RETRY_AFTER));
+    }
+    r
+}
+
+/// A page in the plain frame: the shipped theme, the host for a site name, no feature
+/// and no viewer, drawn without asking the API anything. `200`, for the caller to set;
+/// `500` when no skin can draw it.
+fn plain(
+    site: &Site,
+    incoming: &Incoming,
+    m: &Messages,
+    title: String,
+    kind: MessageKind,
+    text: &str,
+) -> Response {
     let sitename = incoming.host().unwrap_or("Triplespace").to_string();
-    let text = m.get(key);
     let none = Features::default();
     let chrome = Chrome {
         sitename: &sitename,
@@ -464,11 +532,11 @@ fn unavailable(site: &Site, incoming: &Incoming, error: &ClientError, key: &str)
         return (StatusCode::INTERNAL_SERVER_ERROR, "Internal error\n").into_response();
     };
     let page = Page {
-        title: m.get("ts-api-unavailable-title"),
-        body: drawn_message(Some(skin), &m, MessageKind::Error, &text),
+        title,
+        body: drawn_message(Some(skin), m, kind, text),
         ..Page::default()
     };
-    let html = match frame::render(skin, &m, &chrome, &Theme::shipped(), None, &page) {
+    let html = match frame::render(skin, m, &chrome, &Theme::shipped(), None, &page) {
         Ok(h) => h,
         Err(e) => {
             eprintln!(
@@ -478,22 +546,15 @@ fn unavailable(site: &Site, incoming: &Incoming, error: &ClientError, key: &str)
             return (StatusCode::INTERNAL_SERVER_ERROR, "Internal error\n").into_response();
         }
     };
-    let mut r = (
-        StatusCode::SERVICE_UNAVAILABLE,
+    (
+        StatusCode::OK,
         [
             (header::CONTENT_TYPE, "text/html; charset=utf-8"),
             (header::CACHE_CONTROL, "no-store"),
         ],
         html,
     )
-        .into_response();
-    if unreadable {
-        *r.status_mut() = StatusCode::BAD_GATEWAY;
-    } else {
-        r.headers_mut()
-            .insert(header::RETRY_AFTER, HeaderValue::from_static(RETRY_AFTER));
-    }
-    r
+        .into_response()
 }
 
 /// A call a page needed failed after the frame's had succeeded: the API is away (`503`),

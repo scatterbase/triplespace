@@ -43,6 +43,14 @@ pub async fn api_paths_refused(request: Request, next: Next) -> Response {
     next.run(request).await
 }
 
+/// Tells the handler whether its path is one the auth base serves (0057 §3): at the auth
+/// base every other path is a `404` in a plain frame, which the page's context gives once
+/// `siteinfo` has said where the request came.
+pub async fn auth_routed(request: Request, next: Next) -> Response {
+    let served = routes::auth_serves(request.uri().path(), request.uri().query());
+    triplespace_ui_kit::pages::auth_routed(served, next.run(request)).await
+}
+
 /// Serves a special page: each special-page crate is asked in turn, and a name is served
 /// by exactly one of them (implements 0113 §1). `None` for a special page the site does not serve.
 async fn special_serve(
