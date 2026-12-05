@@ -1200,7 +1200,60 @@ async fn apply_record(cx: &PgCx, record: &Record) -> Result<Applied, String> {
         )
         .await
         .map_err(|e| sql(&e))?;
+    mark_reverted(cx, record, &info.tenant, &columns.target, &attested.tags).await?;
     Ok(Applied::rows(usize::try_from(n).unwrap_or(0)))
+}
+
+/// The change tag the view gives a row a rollback undid: MediaWiki's own (0117 §1).
+pub const REVERTED: &str = "mw-reverted";
+
+/// Marks the rows a rollback undid (0117 §1; 09 §6.7). A rollback's first record names
+/// the run under its key by its first and last offsets (`undoes` in the attestation);
+/// each edit row of that run under the same target gains the tag [`REVERTED`], and
+/// where the rollback is a bot edit (`markbot`) becomes one too. The mark is this
+/// view's: the records are not rewritten, and a rebuild puts it back when it reaches
+/// the rollback.
+async fn mark_reverted(
+    cx: &PgCx,
+    record: &Record,
+    tenant: &str,
+    target: &Target,
+    tags: &[String],
+) -> Result<(), String> {
+    let Some(Value::Array(range)) =
+        crate::common::attestation(record).and_then(|a| a.get("undoes").cloned())
+    else {
+        return Ok(());
+    };
+    let (Some(first), Some(last)) = (
+        range.first().and_then(Value::as_u64),
+        range.get(1).and_then(Value::as_u64),
+    ) else {
+        return Ok(());
+    };
+    let h = record.header();
+    let as_i64 = |n: u64| i64::try_from(n).map_err(|e| e.to_string());
+    cx.execute(
+        "UPDATE view.activity
+            SET tags = CASE WHEN $7 = ANY(tags) THEN tags ELSE array_append(tags, $7) END,
+                bot = coalesce(bot, false) OR $8
+          WHERE tenant = $1 AND partition = $2 AND \"offset\" BETWEEN $3 AND $4
+            AND kind = 'edit' AND target_kind IS NOT DISTINCT FROM $5
+            AND target_id IS NOT DISTINCT FROM $6",
+        &[
+            &tenant,
+            &scatter_log_postgres::ids::partition_to_db(h.partition),
+            &as_i64(first)?,
+            &as_i64(last)?,
+            &target.kind,
+            &target.id,
+            &REVERTED,
+            &tags.iter().any(|t| t == "bot"),
+        ],
+    )
+    .await
+    .map_err(|e| sql(&e))?;
+    Ok(())
 }
 
 impl<B: Backend<Cx = PgCx>> Projection<B> for ActivityProjection {

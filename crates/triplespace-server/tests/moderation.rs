@@ -4877,6 +4877,116 @@ async fn nuke_takes_talk_pages_and_hides_summaries() {
     );
 }
 
+/// 0117 §1, §4, §5 (09 §6.7): the rows a rollback undid are tagged `mw-reverted` in the
+/// views, `markbot` makes them bot edits with the rollback, and only the latest revision
+/// of a page is `top`.
+#[tokio::test(flavor = "multi_thread")]
+async fn rollback_marks_what_it_undid() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("reverted").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    grant(&app, "Alice", "bot").await;
+    let token = enc(&alice.csrf().await);
+    let bobs = enc(&bob.csrf().await);
+    alice
+        .api_post(&format!(
+            "action=edit&title=Project:Mark&text=One.&token={token}"
+        ))
+        .await;
+    for text in ["Two.", "Three."] {
+        bob.api_post(&format!(
+            "action=edit&title=Project:Mark&text={text}&token={bobs}"
+        ))
+        .await;
+    }
+    let contribs = "action=query&list=usercontribs&ucuser=Bob&ucprop=ids%7Cflags%7Ctags&uclimit=10";
+    let before = bob.api(contribs).await;
+    let rows = before["query"]["usercontribs"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{before}");
+    // Newest first: only the latest revision is `top`, and nothing is reverted yet.
+    assert_eq!(rows[0]["top"], true, "{before}");
+    assert_eq!(rows[1]["top"], false, "{before}");
+    assert!(!before.to_string().contains("mw-reverted"), "{before}");
+
+    let tokens = alice.api("action=query&meta=tokens&type=rollback").await;
+    let rollback = enc(tokens["query"]["tokens"]["rollbacktoken"].as_str().unwrap());
+    let done = alice
+        .api_post(&format!(
+            "action=rollback&title=Project:Mark&user=Bob&markbot=1&token={rollback}"
+        ))
+        .await;
+    assert!(done.get("error").is_none(), "{done}");
+
+    let after = bob.api(contribs).await;
+    let rows = after["query"]["usercontribs"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{after}");
+    for row in rows {
+        assert!(
+            row["tags"]
+                .as_array()
+                .is_some_and(|tags| tags.iter().any(|x| x == "mw-reverted")),
+            "{after}"
+        );
+        assert_eq!(row["top"], false, "{after}");
+    }
+    // The rollback is not reverted itself, and Alice's first revision is untouched.
+    let history = alice
+        .api("action=query&prop=revisions&titles=Project:Mark&rvprop=user%7Ctags&rvlimit=10")
+        .await;
+    let revisions = history["query"]["pages"][0]["revisions"]
+        .as_array()
+        .unwrap();
+    assert_eq!(revisions.len(), 4, "{history}");
+    for revision in revisions.iter().filter(|r| r["user"] == "Alice") {
+        assert!(
+            !revision["tags"].to_string().contains("mw-reverted"),
+            "{history}"
+        );
+    }
+    // 0117 §2: a thread has no rollback.
+    let csrf = alice.csrf().await;
+    let made = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(
+                json!({"target": {"kind": "page", "id": 1}, "subject": "Talk", "text": "Hi",
+                "token": csrf}),
+            ),
+        )
+        .await;
+    let thread = made.body["thread"].as_u64().expect("a thread");
+    let refused = alice
+        .api_post(&format!(
+            "action=rollback&pageid={thread}&user=Alice&token={rollback}"
+        ))
+        .await;
+    assert_eq!(refused["error"]["code"], "ts-rollback-thread", "{refused}");
+
+    // `markbot`: the rollback and the edits it undid leave the default recent changes.
+    let shown = alice
+        .api("action=query&list=recentchanges&rcshow=!bot&rcprop=title%7Cuser&rclimit=50")
+        .await;
+    let rows = shown["query"]["recentchanges"].as_array().unwrap();
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row["title"] == "Project:Mark" && row["user"] == "Bob"),
+        "{shown}"
+    );
+    let tagged = alice
+        .api("action=query&list=recentchanges&rctag=mw-reverted&rcprop=title%7Cuser&rclimit=50")
+        .await;
+    assert_eq!(
+        tagged["query"]["recentchanges"].as_array().unwrap().len(),
+        2,
+        "{tagged}"
+    );
+}
+
 /// 0047 §9 (03 §4.10): `siprop=statistics` counts what an anonymous reader can see, from
 /// `view.site_stats`, and keeps the row until it is old enough to count again.
 #[tokio::test(flavor = "multi_thread")]

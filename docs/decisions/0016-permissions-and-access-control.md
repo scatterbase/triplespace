@@ -506,7 +506,7 @@ Replaced text: 09 §3.2.
 ### A49. Autoblocks
 
 - **Date:** 2026-12-05
-- **Source:** Direct: Claude, while building autoblocks, 2026-12-05; unconfirmed
+- **Source:** Direct: James, confirmed 2026-12-05; Claude's call while building autoblocks
 - **Change:** extends §3, §7
 - **Summary:** A block may say `autoblock`, and each address the blocked account then sends a write from is blocked with it for `autoblock.expiry`, one day by default, for anonymous callers and for other accounts without the new `ipblock-exempt`, which `sysop` holds. §3 had left autoblocks unspecified. The calls made: the address is kept only as its address key in `private` and is never listed; an autoblock follows writes made after the block and never the address used before it, since no address is kept; a request with a key, a bot password or a token notes nothing; the autoblock removes what the account's block removes and ends with it; the refusal and `meta=userinfo` do not name the blocked account; `list=blocks` names it to holders of `block` only; nothing is logged; the option is off unless asked for, on `Special:Block` too, where MediaWiki's form has it ticked. Not built: global autoblocks, and an account's own block in `blockinfo`; IP blocks set by hand came with A50. Chapter text: 09 §3.3, §3.5; 19 §6.3; 03 §5.
 

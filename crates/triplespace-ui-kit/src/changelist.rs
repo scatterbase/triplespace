@@ -760,9 +760,11 @@ fn menu_model(m: &Messages, row: &ActivityRow, actions: RowActions) -> Option<Ro
         .filter(|_| !is_thread_row(row));
     if let Some(title) = title {
         let base = format!("/wiki/{}", title_url(title));
-        // Rollback (0117 §5): on a local edit by a named actor. The form says so where
-        // the row's edit is no longer the latest; a row does not know.
-        if let (true, Some(name), "edit") = (actions.rollback, actor, row.kind.as_str()) {
+        // Rollback (0117 §5): on a local edit by a named actor that is still the latest
+        // revision of its target, the row MediaWiki marks `top`.
+        if let (true, true, Some(name), "edit") =
+            (actions.rollback, row.flags.top, actor, row.kind.as_str())
+        {
             items.push(Choice {
                 href: format!("{base}?action=rollback&from={}", title_url(name)),
                 label: m.with("ts-changes-menu-rollback", &[name]),
@@ -996,6 +998,7 @@ mod tests {
             "actor": {"key": "local:8", "name": "Mallory", "kind": "registered"},
             "summary": {"op": "move"},
             "comment": "/* News */ see [[Help:Moving|help]]",
+            "flags": {"top": true},
         }))
         .unwrap();
         let all = RowActions {
@@ -1033,6 +1036,20 @@ mod tests {
                     "/wiki/Project:Home?action=delete".to_string()
                 ),
             ]
+        );
+        // A row that is no longer the latest revision is not offered rollback.
+        let mut older = row.clone();
+        older.flags.top = false;
+        let labels: Vec<String> = row_model(&m, &SiteInfo::default(), &older, None, all)
+            .menu
+            .expect("a menu")
+            .items
+            .into_iter()
+            .map(|c| c.label)
+            .collect();
+        assert!(
+            !labels.iter().any(|l| l.starts_with("Roll back")),
+            "{labels:?}"
         );
         assert!(r.menu_cell);
         assert_eq!(r.summary.auto.as_deref(), Some("move"));

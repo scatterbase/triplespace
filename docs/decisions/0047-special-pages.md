@@ -479,7 +479,7 @@ Replaced text: 21 §4.2.
 ### A40. `Special:Nuke`'s routes and job, as built
 
 - **Date:** 2026-12-05
-- **Source:** Direct: Claude, while building the Nuke job and its routes, 2026-12-05; unconfirmed
+- **Source:** Direct: James, confirmed 2026-12-05; Claude's call while building the Nuke job and its routes
 - **Change:** amends §7; extends §11
 - **Summary:** The routes' fields, the candidates' IDs and groups, `select`, `confirm` and the job's `nuke` result are fixed as built. `namespace` leaves entities out, and `pattern` is a `LIKE` pattern as MediaWiki's is. Edits to others' entities are rolled back where the target's records are the latest and otherwise listed, where §7 had inverse change sets that keep later edits by others: the job revert it pointed to skips those too. A change-tag target's edits are listed and left alone. The job recomputes its candidates when it runs. Not built: files, hiding edit summaries, `deletetalk`, reverting the job (an ACL record has no inverse yet), and **Block after nuking**: the page links to `Special:Block` for an account. The page lists each candidate with a checkbox, ticked, and shows what will be left alone with its reason and no box. Chapter text: 21 §4.1.
 
@@ -497,7 +497,7 @@ Replaced text: 21 §7, the row for `AutoblockList`.
 ### A42. Nuke's options: talk pages, edit summaries, Block after nuking
 
 - **Date:** 2026-12-05
-- **Source:** Direct: Claude, while building Nuke's options, 2026-12-05; unconfirmed
+- **Source:** Direct: James, confirmed 2026-12-05; Claude's call while building Nuke's options
 - **Change:** amends §7; extends §11
 - **Summary:** `POST /nuke` takes two flags, off unless sent. `deletetalk` puts the talk page of each page the job deletes under the same ACL. `hide_summaries` hides the `comment` part of the target's edits in the window under the selected pages, threads and entities, where §7 had each of the target's records: a candidate left out of the selection keeps its summaries, and one that is selected but left alone loses them. The route refuses the flag without `deleterevision`, and the job counts `summaries`. **Block after nuking** is a checkbox for a holder of `block`: the submission lands on `Special:Block/{account}?nuked={job}`, which shows a notice naming the job, and nothing is blocked until that form is submitted. Still not built: files (0039 §8, §9) and reverting the job. Chapter text: 21 §4.1.
 
@@ -506,7 +506,7 @@ Replaced text: 21 §4.1, the row for edit summaries and the paragraph on blockin
 ### A43. Site statistics, as built for `siprop=statistics`
 
 - **Date:** 2026-12-05
-- **Source:** Direct: Claude, while building siprop=statistics, 2026-12-05; unconfirmed
+- **Source:** Direct: James, confirmed 2026-12-05; Claude's call while building siprop=statistics
 - **Change:** amends §13; extends §9
 - **Summary:** `view.site_stats` is built as a row counted from `view` and kept for five minutes: a read counts again when the row is older, where §13 had the write path's deltas keeping it current. The row gains `admins` and `computed_at`. The calls made: the counts are the anonymous reader's, so a deleted or restricted page and its edits are left out, where MediaWiki counts every edit; `articles` adds every local entity to the main-namespace pages with a link; `users` leaves pending accounts out; an active user has an edit or a log entry in 30 days; `admins` counts `owner` with `sysop`, both layers; `jobs` is the queue's length, read live; the answer carries `ts-entities`. Not built: the deltas, `files`, and the row's other readers (`Special:Statistics`, `NUMBEROF*`, `mw.site.stats`). Chapter text: 03 §4.10.
 

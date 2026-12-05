@@ -14,8 +14,11 @@
 //! `nosuchuser`. Triplespace's own: `ts-rollback-thread` for a thread, whose posts have no
 //! inverse (0117 §2), and `ts-rollback-nostate` where the earlier state cannot be put back.
 //!
+//! `markbot`, for a holder of `bot`, makes the rollback a bot edit, and the activity view
+//! then makes the edits it undid bot edits too, as MediaWiki does.
+//!
 //! implements 0117 §3
-//! implements 0117 §4
+//! implements 0117 §4 (A1)
 
 use serde_json::{Map, Value, json};
 use triplespace_api_ingest::rollback::{Rollback, RollbackError, Subject, TAG, rollback};

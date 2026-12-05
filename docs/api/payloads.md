@@ -103,6 +103,7 @@ A map. The ordinary form:
 | `signature` | A client signature over the preimage of §2.2 by the actor's current key (0015 §1, 0024 §4); `key` is the key ID |
 | `evidence` | A fediverse post's signed remote activity, as received bytes (0022 §8) |
 | `hidden` | `true` when upstream hid the user (0007 §5); then `actor` is absent |
+| `undoes` | On the first record of a rollback (0117 §1): the first and last offsets, in the record's partition and under its key, of the run of records it undoes. Minted by the appending transaction |
 
 The **instance attestation**, written only by the server for records the instance writes
 into a tenant on its own authority (0015 §1; 0040 §3):

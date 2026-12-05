@@ -1,7 +1,8 @@
 # 0117. Rollback
 
-- **Status:** Proposed
+- **Status:** Accepted with proposed amendment (A2)
 - **Date:** 2026-12-05
+- **Updated:** 2026-12-05 (A2)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0010](0010-site-ui.md), [0012](0012-api-requirements.md), [0030](0030-edit-filters.md), [0104](0104-batches-and-the-job-runner.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -55,14 +56,14 @@ The ticket James wrote for this (SCA-224, 2026-11-05), which this ADR follows:
 - **A rollback is itself an edit by the person who rolled back,** so it can be rolled back in turn, patrolled, filtered and found by its tag.
 - **Nuke has its text-edit step.** `Special:Nuke`'s "rolls back" ([21](../architecture/21-special-pages.md) §4.1) is this operation, once Nuke is built.
 - **A run that changed a page's content model is refused,** since the earlier text cannot be put back under the model the page now has; the model is changed back first.
-- **Nothing marks the undone edits.** MediaWiki tags them `mw-reverted`; a record's tags are part of it and are not rewritten (Q3).
+- **The undone edits are marked in the views, not on the records.** MediaWiki tags them `mw-reverted`; a record's tags are part of it and are not rewritten, so the activity view carries the mark.
 
 ## Open questions
 
-- **Q1. Threads.** §2 says a thread's rollback hides the latest actor's trailing posts, as a job revert does, and needs the right to hide as well. Whether that is wanted at all, or whether a thread should simply have no rollback, is for James; it is not built.
-- **Q2. Feed rows.** The row menu offers rollback on every local edit row by a named actor, and the form says when that edit is no longer the latest. Marking the latest revision in the feed (`top`, as MediaWiki has it) would let the menu offer it only where it will work; the feed query does not carry it.
-- **Q3. Marking the undone edits.** Whether the rolled-back revisions should show as reverted (MediaWiki's `mw-reverted`), which here would be a derived mark in the views, not a tag on the records.
-- **Q4. `markbot`.** MediaWiki's `markbot` also marks the rolled-back edits as bot edits so that they leave recent changes; here it marks only the rollback itself, for a holder of `bot`.
+- **Q1. Threads.** *Settled by A1.*
+- **Q2. Feed rows.** *Settled by A1.*
+- **Q3. Marking the undone edits.** *Settled by A1.*
+- **Q4. `markbot`.** *Settled by A1.*
 - **Q5. Undo.** Undo of one change set ([19](../architecture/19-site-ui.md) §3.8) shares the inverse with rollback and is still unspecified beyond that sentence and unbuilt.
 
 ## References
@@ -71,3 +72,22 @@ The ticket James wrote for this (SCA-224, 2026-11-05), which this ADR follows:
 - [18](../architecture/18-api.md) §2.3
 - [19](../architecture/19-site-ui.md) §3.4, §6.3
 - MediaWiki: `action=rollback`, the `rollback` right, `mw-rollback`
+
+## Amendment log
+
+### A1. Threads have no rollback; latest rows only; reverted marks; `markbot`
+
+- **Date:** 2026-12-05
+- **Source:** Direct: James, 2026-12-05, settling Q1 to Q4
+- **Change:** amends §1, §2, §4, §5
+- **Summary:** A thread has no rollback: §2 had it hide the latest actor's trailing posts, and hiding stays its own action. A feed or history row offers rollback only where its edit is the latest revision of its target, MediaWiki's `top`. The rows a rollback undid are marked `mw-reverted` in the activity view, and never on the records. `markbot` marks the undone rows as bot edits as well as the rollback, as MediaWiki does. Q5, undo, stays open. Chapter text: 09 §6.7; 18 §2.3; 19 §6.3.
+
+Replaced text: 09 §6.7, the paragraph on threads; 18 §2.3, the row for `action=rollback`; 19 §6.3, the item on rollback.
+
+### A2. How the view knows what a rollback undid
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building the reverted mark, 2026-12-05; unconfirmed
+- **Change:** extends §1
+- **Summary:** The first record a rollback writes carries `undoes` in its attestation, minted by the appending transaction: the first and last offsets, under the record's key, of the run it undoes. The activity projection reads it and tags the run's edit rows `mw-reverted`, and makes them bot edits where the rollback carries the `bot` tag. The alternative, guessing the run from the rows before the rollback, fails for a Nuke that rolls back an account and its subsidiaries as one run. A rollback that writes nothing marks nothing, and the page's own latest-revision mark (`top`) is read from `view.page` and `view.entity`, not stored. Chapter text: 09 §6.7; payloads.md §2.3.
+

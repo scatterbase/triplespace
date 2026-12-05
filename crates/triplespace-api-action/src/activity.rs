@@ -324,6 +324,7 @@ pub fn mw_row(
         flag(&mut m, "bot", row.bot);
         flag(&mut m, "minor", row.minor);
         flag(&mut m, "new", row.new);
+        flag(&mut m, "top", row.top);
     }
     if wants(props, "sizes") || wants(props, "size") {
         if module == "recentchanges" {
@@ -521,7 +522,7 @@ pub fn ts_row(tenant: &Tenant, namespaces: &scatter_titles::Namespaces, row: &Ro
     m.insert("tags".into(), json!(row.tags));
     m.insert(
         "flags".into(),
-        json!({"minor": row.minor, "bot": row.bot, "new": row.new}),
+        json!({"minor": row.minor, "bot": row.bot, "new": row.new, "top": row.top}),
     );
     m.insert("patrolled".into(), json!(row.patrolled));
     if let Some(s) = row.size {
@@ -645,6 +646,7 @@ mod tests {
             minor: false,
             bot: true,
             new: false,
+            top: false,
             size: Some(400),
             delta: Some(20),
             visibility: 0,

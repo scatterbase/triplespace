@@ -54,7 +54,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0013 A104](0013-postgres-storage.md#a104-the-large-tables-vacuum-after-a-hundredth-of-their-rows-change) | 2026-11-15 | The large tables vacuum after a hundredth of their rows change |
 | [0013 A109](0013-postgres-storage.md#a109-the-page-id-lookup-opens-only-the-tenants-record-tables) | 2026-11-23 | The page ID lookup opens only the tenant's record tables |
 | [0013 A111](0013-postgres-storage.md#a111-viewentity-is-indexed-by-cluster) | 2026-12-03 | `view.entity` is indexed by cluster |
-| [0016 A49](0016-permissions-and-access-control.md#a49-autoblocks) | 2026-12-05 | Autoblocks |
 | [0018 A33](0018-tenants.md#a33-multi-tenant-round-1-the-assumptions-the-implementation-made) | 2026-10-30 | Multi-tenant round 1: the assumptions the implementation made |
 | [0018 A36](0018-tenants.md#a36-instances-and-tenants-created-by-question-and-answer) | 2026-11-12 | Instances and tenants created by question and answer |
 | [0018 A41](0018-tenants.md#a41-viewpartition-joins-the-registry-to-the-view-tables) | 2026-12-05 | `view.partition` joins the registry to the `view` tables |
@@ -66,7 +65,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0021 A26](0021-notifications.md#a26-the-bell-opens-a-panel) | 2026-11-09 | The bell opens a panel |
 | [0021 A27](0021-notifications.md#a27-the-preference-matrix-is-honoured-on-the-web-and-the-inbox-filters-by-reason) | 2026-11-10 | The preference matrix is honoured on the web, and the inbox filters by reason |
 | [0021 A28](0021-notifications.md#a28-mentions-in-document-pages-the-rename-reason-and-bundling) | 2026-11-10 | Mentions in document pages, the `rename` reason, and bundling |
-| [0023 A19](0023-moderation.md#a19-the-undelete-forms-revision-checkboxes) | 2026-12-05 | The Undelete form's revision checkboxes |
 | [0024 A23](0024-subsidiary-accounts.md#a23-the-account-pages-subsidiaries-section-and-its-routes) | 2026-11-19 | The account page's Subsidiaries section and its routes |
 | [0024 A24](0024-subsidiary-accounts.md#a24-a-subsidiarys-user-page-reads-its-operator-from-listusers) | 2026-11-19 | A subsidiary's user page reads its operator from `list=users` |
 | [0024 A25](0024-subsidiary-accounts.md#a25-the-contributions-headers-operator-relation) | 2026-11-19 | The Contributions header's operator relation |
@@ -87,9 +85,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0039 A16](0039-files-and-media.md#a16-a-fifth-kind-of-key-what-a-job-wrote) | 2026-11-13 | A fifth kind of key: what a job wrote |
 | [0039 A17](0039-files-and-media.md#a17-the-blob-store-over-a-backend-trait-of-its-own) | 2026-11-17 | The blob store over a backend trait of its own |
 | [0042 A22](0042-template-expansion-and-parsoid.md#a22-which-template-drew-a-block) | 2026-11-04 | Which template drew a block |
-| [0047 A40](0047-special-pages.md#a40-specialnukes-routes-and-job-as-built) | 2026-12-05 | `Special:Nuke`'s routes and job, as built |
-| [0047 A42](0047-special-pages.md#a42-nukes-options-talk-pages-edit-summaries-block-after-nuking) | 2026-12-05 | Nuke's options: talk pages, edit summaries, Block after nuking |
-| [0047 A43](0047-special-pages.md#a43-site-statistics-as-built-for-sipropstatistics) | 2026-12-05 | Site statistics, as built for `siprop=statistics` |
 | [0048 A7](0048-notation.md#a7-a-notation-propertys-only-scheme-is-filled-in) | 2026-11-30 | A notation property's only scheme is filled in |
 | [0051 A8](0051-page-redirects.md#a8-actionmove-the-calls-made-building-it) | 2026-10-30 | `action=move`: the calls made building it |
 | [0057 A10](0057-web-tier.md#a10-stopping-on-sigterm-and-the-build-id-a-component-sends) | 2026-11-15 | Stopping on `SIGTERM`, and the build ID a component sends |
@@ -113,9 +108,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0084 A2](0084-wikibase-writes-against-the-resolved-view.md#a2-the-refusal-of-a-value-change-names-its-statements-and-graphs-in-a-foreign-member-and-a-revert-is-not-refused) | 2026-12-05 | The refusal of a value change names its statements and graphs in a `foreign` member, and a revert is not refused |
 | [0086 A15](0086-theming.md#a15-control-boundaries-and-the-focus-outline-on-the-pages-canvas) | 2026-12-05 | Control boundaries and the focus outline on the page's canvas |
 | [0087 A6](0087-account-registration-and-challenges.md#a6-registration-loose-ends-from-building-the-challenge) | 2026-10-30 | Registration: loose ends from building the challenge |
-| [0090 A5](0090-converting-talk-pages-comment-by-comment.md#a5-what-a-dumps-siteinfo-gives-the-site) | 2026-12-05 | What a dump's `<siteinfo>` gives the site |
-| [0090 A6](0090-converting-talk-pages-comment-by-comment.md#a6-the-splits-own-checks-as-built) | 2026-12-05 | The split's own checks, as built |
-| [0090 A7](0090-converting-talk-pages-comment-by-comment.md#a7-fallback-counts-in-the-job-report) | 2026-12-05 | Fallback counts in the job report |
 | [0091 A3](0091-one-wikibase-adapter.md#a3-concept-links-name-wikidata-items-deprecated-properties-are-skipped) | 2026-11-21 | Concept links name Wikidata items; deprecated properties are skipped |
 | [0092 A3](0092-following-recent-changes.md#a3-a-state-that-will-not-parse-is-rejected-and-the-follower-goes-on) | 2026-11-09 | A state that will not parse is rejected, and the follower goes on |
 | [0092 A10](0092-following-recent-changes.md#a10-the-position-and-the-jobs-commit-with-what-they-describe) | 2026-11-19 | The position and the jobs commit with what they describe |
@@ -149,6 +141,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0114 A2](0114-badges.md#a2-badges-drawn-everywhere-the-site-names-an-entity) | 2026-11-22 | Badges drawn everywhere the site names an entity |
 | [0115 A8](0115-publishing-the-shared-crates.md#a8-the-first-breaking-release-scatter-providers-020) | 2026-11-23 | The first breaking release: `scatter-providers` 0.2.0 |
 | [0116 A4](0116-inverse-properties.md#a4-an-acl-change-queues-what-it-encloses) | 2026-12-03 | An ACL change queues what it encloses |
+| [0117 A2](0117-rollback.md#a2-how-the-view-knows-what-a-rollback-undid) | 2026-12-05 | How the view knows what a rollback undid |
 
 ## Open questions
 
@@ -543,10 +536,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0116 Q4](0116-inverse-properties.md) | Declaring a property transitive | §10 reads it from the property's class, through a role that names an item. |
 | [0116 Q5](0116-inverse-properties.md) | The depth | §9 and §10 use `entities.closure_depth`, the shallow mirror's setting (0070 §2.3), as `class` badges do. |
 | [0116 Q6](0116-inverse-properties.md) | Property chains | Whether a statement implied by two different properties in sequence (a work's author's employer) is ever projected, or always a query. |
-| [0117 Q1](0117-rollback.md) | Threads | §2 says a thread's rollback hides the latest actor's trailing posts, as a job revert does, and needs the right to hide as well. |
-| [0117 Q2](0117-rollback.md) | Feed rows | The row menu offers rollback on every local edit row by a named actor, and the form says when that edit is no longer the latest. |
-| [0117 Q3](0117-rollback.md) | Marking the undone edits | Whether the rolled-back revisions should show as reverted (MediaWiki's `mw-reverted`), which here would be a derived mark in the views, not a tag on the records. |
-| [0117 Q4](0117-rollback.md) | `markbot` | MediaWiki's `markbot` also marks the rolled-back edits as bot edits so that they leave recent changes; here it marks only the rollback itself, for a holder of `bot`. |
 | [0117 Q5](0117-rollback.md) | Undo | Undo of one change set (19 §3.8) shares the inverse with rollback and is still unspecified beyond that sentence and unbuilt. |
 
 ## Pending registry allocations

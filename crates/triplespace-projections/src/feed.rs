@@ -380,6 +380,8 @@ pub struct Row {
     pub bot: bool,
     /// The new flag.
     pub new: bool,
+    /// The latest revision of its page or entity: MediaWiki's `top` (0117 §5).
+    pub top: bool,
     /// The size after.
     pub size: Option<i32>,
     /// The size change.
@@ -661,18 +663,19 @@ fn build_in(tenant: &str, feed: &Feed, viewer: &Viewer, window: Option<&Window>)
                 a.minor, a.bot, a.new, a.size, a.delta, a.visibility, a.patrolled,
                 a.log_type, a.log_action, a.params, a.changes,
                 ac.name, ac.kind, ac.iri, ac.status,
-                e.type, e.page_id, p.ns, p.title, t.lang, t.text, ac.raw AS actor_raw
+                e.type, e.page_id, p.ns, p.title, t.lang, t.text, ac.raw AS actor_raw,
+                coalesce(p.latest_offset, e.local_offset) = a.\"offset\" AS top
          FROM view.activity a
          LEFT JOIN LATERAL (
            SELECT x.name, x.kind, x.iri, x.status, x.raw FROM view.actor x
            WHERE x.actor_key = a.actor_key AND x.tenant IN (a.tenant, '')
            ORDER BY (x.tenant = a.tenant) DESC LIMIT 1) ac ON true
          LEFT JOIN LATERAL (
-           SELECT x.type, x.page_id FROM view.entity x
+           SELECT x.type, x.page_id, x.local_offset FROM view.entity x
            WHERE a.target_kind = 1 AND x.id = a.target_id AND x.tenant IN (a.tenant, '')
            ORDER BY (x.tenant = a.tenant) DESC LIMIT 1) e ON true
          LEFT JOIN LATERAL (
-           SELECT x.ns, x.title FROM view.page x
+           SELECT x.ns, x.title, x.latest_offset FROM view.page x
            WHERE a.target_kind = 2 AND x.tenant = a.tenant
              AND x.page_id = CASE WHEN a.target_id ~ '^[0-9]+$' THEN a.target_id::bigint END
            LIMIT 1) p ON true
@@ -987,6 +990,7 @@ fn row_of(r: &tokio_postgres::Row) -> Result<Row, String> {
         bot: r.get::<_, Option<bool>>(19).unwrap_or(false)
             || r.get::<_, Vec<String>>(17).iter().any(|t| t == "bot"),
         new: r.get::<_, Option<bool>>(20).unwrap_or(false),
+        top: r.get::<_, Option<bool>>("top").unwrap_or(false),
         size: r.get(21),
         delta: r.get(22),
         visibility: r.get(23),

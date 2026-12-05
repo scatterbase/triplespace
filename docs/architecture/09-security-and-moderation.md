@@ -614,7 +614,7 @@ That a record was erased is public: the gap row in a history and the `erased` fl
 
 ### 6.7 Rollback
 
-*Sources: [0117](../decisions/0117-rollback.md) §1, §2, §3.*
+*Sources: [0117](../decisions/0117-rollback.md) §1, §2, §3, A1, A2.*
 
 **A rollback undoes the latest actor's run** ([0117](../decisions/0117-rollback.md) §1). On a document page or a local entity, it takes the target back to the state its latest record by another actor left, undoing every consecutive record the latest actor wrote since. It names that actor, and is refused when the latest record is someone else's: a rollback asked for one person's edits never undoes another's.
 
@@ -630,7 +630,9 @@ That a record was erased is public: the gap row in a history and the `erased` fl
 - **Nothing to write.** Where the state is already the earlier one, nothing is written and the rollback succeeds.
 - **It is an edit like any other:** attributed to whoever rolled back, patrolled, filtered (§7) and fed as one, and it can be rolled back in turn.
 
-**Threads** ([0117](../decisions/0117-rollback.md) §2). A post has no inverse: it stands apart from the posts after it. A thread's rollback therefore hides the `text` part of the latest actor's trailing posts with a `record` ACL (§6.3), as a job revert hides a job's posts ([0104](../decisions/0104-batches-and-the-job-runner.md) §3), and needs the right to hide beside `rollback`. It is not built: `action=rollback` refuses a thread with `ts-rollback-thread`.
+**Threads have no rollback** ([0117](../decisions/0117-rollback.md) §2). A post has no inverse: it stands apart from the posts after it, and the only way to take one back is to hide it, which is its own action with its own right (§6.3). `action=rollback` refuses a thread with `ts-rollback-thread`.
+
+**The undone edits are marked** ([0117](../decisions/0117-rollback.md) §1). The rollback's first record names the run it undid in its attestation (`undoes`: the run's first and last offsets under the key; payloads.md §2.3), and the activity view gives each of that run's edit rows the change tag `mw-reverted`, MediaWiki's own. The mark is the view's: a record's tags are part of it and are not rewritten. With `markbot`, for a holder of `bot`, the rollback is a bot edit and so are the rows it undid, so that a flood and its cleanup both leave the default recent changes, as in MediaWiki. A rollback that finds the state already the earlier one writes nothing and marks nothing.
 
 **The right and the tag** ([0117](../decisions/0117-rollback.md) §3). Rolling back needs `rollback`, held by `sysop` by default as in MediaWiki, and `edit`, both checked along the target's ACL chain (§4.4): a protected page is rolled back only by someone its protection admits, and an Interface page also needs `editinterface`. The `rollback` grant covers it for an API key (07). Every record a rollback writes carries the change tag `mw-rollback` (§7.6), MediaWiki's own, beside any tags the request names. The summary is the one given, or MediaWiki's: "Reverted edits by {A} to last revision by {B}", with its links.
 

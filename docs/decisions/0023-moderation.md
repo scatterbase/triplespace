@@ -280,6 +280,6 @@ Replaced text: 09 §6.5.
 ### A19. The Undelete form's revision checkboxes
 
 - **Date:** 2026-12-05
-- **Source:** Direct: Claude, while building the revision checkboxes of Special:Undelete, 2026-12-05; unconfirmed
+- **Source:** Direct: James, confirmed 2026-12-05; Claude's call while building the revision checkboxes of Special:Undelete
 - **Change:** extends §9
 - **Summary:** `Special:Undelete/{title}` lists a deleted page's revisions in its Undelete form, each with a checkbox that starts ticked, and restores the ticked ones alone where some are unticked. The calls made: the list is on `Special:Undelete` and the `action=undelete` form only, and the deleted page's own title keeps the plain form, which restores everything; a page with one deleted revision shows no list; the list holds the newest 500; unticking all is refused on the page. Chapter text: 19 §6.3.
