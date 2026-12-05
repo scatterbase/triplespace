@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-03
-- **Updated:** 2026-12-05 (A21)
+- **Updated:** 2026-12-05 (A22)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0003](0003-statement-ui.md), [0039](0039-files-and-media.md), [0045](0045-table-content-model.md), [0047](0047-special-pages.md), [0053](0053-mirrored-pages.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -294,3 +294,12 @@ Replaced text: 03 §10.2 (the URL that carries its password); 20 §1.2 gains the
 - **Summary:** Calls made where the code and the text disagreed, or the text left a choice. (1) **`X-Forwarded-Proto`.** The tier relayed the header and sent none where none arrived. It now sends `http` then: its listener is plain HTTP, so that is the scheme the browser used to reach it, and the API believes it only from a hop it trusts. (2) **HTTP/2.** The text said pooled HTTP/2; over plain `http` to an internal address the tier speaks HTTP/1.1 with keep-alive, since HTTP/2 without TLS's negotiation has to be assumed of everything between the two. The text now says so, and the code is unchanged. (3) **Errors name no URL.** An unreachable API was reported, and logged, with the request's URL and query; the URL is now left out. (4) **Full URLs in fragments.** The text said a fragment's links are full URLs and they were paths. A fragment's `href`, `src` and `action` attributes that are paths now gain `general.server`; pages are unchanged, and a component that swaps a fragment in gets links to the same pages. (5) **A document page's fragment** ignored `region` and the build header; a region named there is now `400`, and another build's component gets `409`, as on an entity or a thread. (6) **A missing or confidential target.** The text said a fragment answers exactly as its page would; the code answers with the page's status and an empty body, alike for both, which keeps what 0056 §5 asks and spares a component a framed error page. The text now says that, and the code is unchanged. (7) **The admin listener** was compared with the public one as written, so `localhost:8081` beside `127.0.0.1:8081` passed; they are now compared as resolved, by port and address, with every-address matching any.
 
 Replaced text: 20 §2.2 (the transport; `X-Forwarded-Proto`); 20 §3.2 (errors; links); 20 §1.2 gains the listener comparison.
+
+### A22. A table's row as a region, and purges counted
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building `region=row/{id}` and the rate class of `action=purge` (SCA-652), 2026-12-05; unconfirmed
+- **Change:** amends §8, §14
+- **Summary:** (1) **`region=row/{id}`** is built: one listed row of a `Table` page's grid, drawn by the template the grid draws each row with. The ID is matched as the table writes it, without regard to case. A row the table does not list, a row of a page that is no table, and a row with `oldid`, since an old revision is drawn as its text, are unknown regions, `400`; a table that is not there answers as its page does. A21 said a document page has no regions; it has this one. (2) **A row is read as the whole grid is,** every row's entity with it, and only the one row is drawn. That costs what the page does, and buys what §8 asks: the row carries the grid's `Cache-Tag` and validator and cannot drift from it. Reading the one row's entity alone would be cheaper and would give it tags of its own. (3) **A region's `ETag`** was said to be its page's. On an entity it is. On a document page the fragment's is that of the content alone, since the page also reads what is the viewer's, such as the watch control; the text now says so, and the code is unchanged. (4) **A purge is counted in the `parse` class,** one act for each target named, before any target is looked at, so the count tells a caller nothing of what it may read. Over the limit the answer is the Action API's `ratelimited` with `retry-after` in the error, at status `200` as module errors are, where the `read` class answers `429`. A purge of a foreign title still waits on mirrored pages.
+
+Replaced text: 20 §3.2 (errors; caching); 11 §4.6 (who may purge).

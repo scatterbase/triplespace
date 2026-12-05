@@ -238,6 +238,30 @@ pub fn read_key(tenant: &str, caller: &Caller, client: Option<IpAddr>) -> Option
     }
 }
 
+/// The class of expansions a client asks for directly, and of purges (07 §6.2).
+pub const PARSE: &str = "parse";
+
+/// Counts `acts` acts of `class` by a caller on a tenant, under the limit of the caller's
+/// groups, or refuses them all with the seconds until the caller's window ends; what was
+/// counted before the refusal stays counted. A caller no row limits, and an anonymous
+/// one with no address behind it, is not counted.
+pub fn charge(
+    app: &App,
+    class: &str,
+    tenant: &str,
+    caller: &Caller,
+    client: Option<IpAddr>,
+    acts: usize,
+) -> Result<(), u64> {
+    let Some(limit) = app.rate_limits().limit_for(class, &caller.effective) else {
+        return Ok(());
+    };
+    let Some(key) = read_key(tenant, caller, client) else {
+        return Ok(());
+    };
+    (0..acts).try_for_each(|_| app.rates().hit(class, &key, limit))
+}
+
 /// Resolves the request's tenant and caller, leaving both in the scope, and counts one
 /// read. `Err` is how long a caller over its limit waits. A request whose tenant or
 /// caller cannot be resolved is let through: its handler answers for that.

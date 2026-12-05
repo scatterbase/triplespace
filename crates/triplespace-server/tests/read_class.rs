@@ -373,4 +373,39 @@ async fn a_page_costs_one_session_lookup_and_one_count() {
         site.clone().oneshot(req).await.unwrap().status(),
         StatusCode::OK
     );
+
+    // 0057 §14: each target a purge names is one act of the `parse` class, counted
+    // before any is looked at, so a page that is not there costs what one that is does.
+    let purging = app_at(&database).await;
+    let mut policy = scatter_actors::ratelimit::RateLimitPolicy::defaults();
+    policy.set(
+        "parse",
+        "universe",
+        scatter_actors::ratelimit::Limit::per_minute(3),
+    );
+    for group in ["user", "sysop", "bureaucrat"] {
+        policy.set(
+            "parse",
+            group,
+            scatter_actors::ratelimit::Limit::per_minute(1),
+        );
+    }
+    assert!(purging.set_rate_limits(policy));
+    let site = embedded(&purging, &calls);
+    let purge = "/w/api.php?action=purge&format=json&formatversion=2";
+    let titles = |t: &str| Some(form(&[("titles", t)]));
+    let r = send(&site, "POST", purge, None, titles("Main Page|Nowhere"), &[]).await;
+    assert!(r.body.contains("\"purge\":["), "{}", r.body);
+    assert_eq!(purging.rates().count("parse", anon), 2);
+    let r = send(&site, "POST", purge, None, titles("Main Page|Nowhere"), &[]).await;
+    assert_eq!(r.status, StatusCode::OK, "an Action API error");
+    assert_eq!(r.headers["mediawiki-api-error"], "ratelimited");
+    assert!(r.body.contains("\"retry-after\":"), "{}", r.body);
+    // Reading is another class, and the caller's own.
+    let r = send(&site, "GET", path, None, None, &[]).await;
+    assert_eq!(r.status, StatusCode::OK);
+    // The owner holds `noratelimit`, and is not held to the row of any of its groups.
+    let cookie = log_in(&site).await;
+    let r = send(&site, "POST", purge, Some(&cookie), titles("A|B|C|D"), &[]).await;
+    assert!(r.body.contains("\"purge\":["), "{}", r.body);
 }

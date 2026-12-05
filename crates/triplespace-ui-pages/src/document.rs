@@ -634,14 +634,44 @@ fn content_html(cx: &Context, parsed: &Parsed) -> String {
     )
 }
 
+/// The row a `region` names: `row/{id}`, a row of a Table page's grid (0057 §8).
+fn row_region(params: &Params) -> Option<&str> {
+    let id = params.map.get("region")?.strip_prefix("row/")?;
+    (!id.is_empty()).then_some(id)
+}
+
+/// `region=row/{id}` of the Table page at `title`: the row as the grid draws it, with
+/// the page's status, tags and validators as every region has. A page that is no table,
+/// or a table that does not list the row, has no such region.
+async fn row_fragment(
+    site: &Site,
+    cx: &mut Context,
+    headers: &HeaderMap,
+    incoming: &Incoming,
+    title: &str,
+    id: &str,
+) -> Response {
+    let row = if title.starts_with("Table:") {
+        crate::tablepage::row(site, cx, incoming, title, id).await
+    } else {
+        None
+    };
+    match row {
+        Some(html) => pages::fragment(cx, headers, StatusCode::OK, move || html),
+        None => pages::unknown_region(&format!("row/{id}")),
+    }
+}
+
 /// What a fragment that cannot be served answers, as every fragment does (0057 §8):
-/// another build's component reloads, and a document page has no regions, so any that is
-/// named is unknown.
+/// another build's component reloads, and a document page has one region, a row of a
+/// Table page's grid, so any other that is named is unknown.
 fn refused_fragment(cx: &Context, headers: &HeaderMap, params: &Params) -> Option<Response> {
     if cx.build_skewed(headers) {
         return Some(pages::build_skew());
     }
-    params.map.get("region").map(|r| pages::unknown_region(r))
+    let region = params.map.get("region")?;
+    let row = row_region(params).is_some() && !params.map.contains_key("oldid");
+    (!row).then(|| pages::unknown_region(region))
 }
 
 /// The Read tab, or `action=render`.
@@ -698,6 +728,9 @@ async fn read(
     };
     cx.inputs.push(parsed.cache);
     let mut parsed = parsed.value;
+    if render && let Some(id) = row_region(params) {
+        return row_fragment(site, &mut cx, headers, incoming, &parsed.title, id).await;
+    }
     // A table's current revision is drawn as its grid (15 §2.2); an old one, as any
     // revision of a text model, as its text.
     if oldid.is_none()

@@ -825,8 +825,10 @@ fn draw(cx: &Context, page: &Page) -> Result<String, Box<Response>> {
     })
 }
 
-/// A region for `action=render` (0057 §8): its HTML alone, with the caching of the page
-/// it belongs to.
+/// A region for `action=render`: its HTML alone, with the caching of the page it belongs
+/// to and its links as full URLs. With the regions each page kind draws through it (an
+/// entity's, a thread's posts, a table's rows) and [`build_skew`] and [`unknown_region`]
+/// beside it, this implements 0057 §8 (A22).
 pub fn fragment(
     cx: &Context,
     headers: &HeaderMap,

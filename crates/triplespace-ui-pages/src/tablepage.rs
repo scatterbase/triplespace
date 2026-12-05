@@ -384,6 +384,38 @@ pub async fn grid(
     incoming: &Incoming,
     title: &str,
 ) -> Option<String> {
+    drawn(site, cx, incoming, title, None).await
+}
+
+/// One listed row of the grid, as the page draws it: the page's `region=row/{id}`
+/// (0057 §8), which the grid's editor swaps in after a save. `None` where the page is
+/// not a table that validates or does not list `id`; the ID is matched as the page
+/// writes it, without regard to case.
+pub async fn row(
+    site: &Site,
+    cx: &mut Context,
+    incoming: &Incoming,
+    title: &str,
+    id: &str,
+) -> Option<String> {
+    drawn(site, cx, incoming, title, Some(id)).await
+}
+
+/// The row of a [`GridModel`] alone, with the headings its cells answer to.
+#[derive(Debug, Serialize)]
+struct RowCtx {
+    row: RowModel,
+    headings: Vec<Heading>,
+}
+
+/// The grid, or with `only` the one row of that ID.
+async fn drawn(
+    site: &Site,
+    cx: &mut Context,
+    incoming: &Incoming,
+    title: &str,
+    only: Option<&str>,
+) -> Option<String> {
     let found = site.client().page_source(incoming, title).await.ok()?;
     cx.inputs.push(found.cache);
     let Found::Found(source) = found.value else {
@@ -456,10 +488,18 @@ pub async fn grid(
         cx.inputs.push(f.cache);
         Lookup::from_entities(&f.value.found, &chain)
     };
-    let mut html = cx.draw(
-        "document/table.html",
-        model(&cx.m, &source.title, &def, &entities, &labels),
-    );
+    let model = model(&cx.m, &source.title, &def, &entities, &labels);
+    // A row is read as its page is, so it carries the page's validators and tags and is
+    // purged with it (0057 §8); only what is drawn differs.
+    if let Some(only) = only {
+        let headings = model.headings;
+        let row = model
+            .rows
+            .into_iter()
+            .find(|r| r.id.eq_ignore_ascii_case(only))?;
+        return Some(cx.draw("document/table-row.html", RowCtx { row, headings }));
+    }
+    let mut html = cx.draw("document/table.html", model);
     // A viewer who may edit gets what the grid's editor starts from (0045 §6, §7).
     if cx.user.is_some() && cx.features.has(triplespace_ui_kit::features::Feature::Edit) {
         html.push_str(&sheet_data(cx, &source, &def, &entities, &labels));

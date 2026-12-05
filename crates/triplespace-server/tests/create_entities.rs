@@ -119,6 +119,8 @@ struct Browser {
 struct Got {
     status: StatusCode,
     body: String,
+    /// The response's `Cache-Tag` and `ETag`.
+    tags: (String, String),
 }
 
 impl Browser {
@@ -140,6 +142,11 @@ impl Browser {
         };
         let r = self.router.clone().oneshot(req).await.unwrap();
         let status = r.status();
+        let named = |name: &str| {
+            let v = r.headers().get(name).and_then(|v| v.to_str().ok());
+            v.unwrap_or_default().to_string()
+        };
+        let tags = (named("cache-tag"), named("etag"));
         for sc in r.headers().get_all(header::SET_COOKIE) {
             if let Some(v) = sc
                 .to_str()
@@ -154,6 +161,7 @@ impl Browser {
         Got {
             status,
             body: String::from_utf8_lossy(&bytes).into_owned(),
+            tags,
         }
     }
 
@@ -860,6 +868,54 @@ async fn a_table_is_validated_drawn_and_kept_as_a_draft() {
     };
     let read = reader.get("/wiki/Table:Journals").await;
     assert!(read.body.contains("ts-table__grid") && !read.body.contains("ts-sheet-data"));
+
+    // 0057 §8, `region=row/{id}`: one row of the grid as the page draws it, with links
+    // as full URLs, the page's own `Cache-Tag`, so purging the page purges its rows,
+    // and the `ETag` of the page's whole fragment, which is read from the same things.
+    let part = "/w/index.php?title=Table:Journals&action=render";
+    let row = reader.get(&format!("{part}&region=row/{nature}")).await;
+    assert_eq!(row.status, StatusCode::OK, "{}", row.body);
+    assert!(row.body.starts_with("<tr>") && row.body.ends_with("</tr>"));
+    assert_eq!(row.body.matches("<tr").count(), 1, "{}", row.body);
+    assert!(row.body.contains(">Nature<") && row.body.contains(">journal</a>"));
+    let on_page = row.body.replace(&format!("https://{HOST}/"), "/");
+    assert!(read.body.contains(&on_page), "the page draws the same row");
+    let whole = reader.get(part).await;
+    assert!(whole.body.contains(&row.body), "{}", whole.body);
+    assert!(!read.tags.0.is_empty() && !whole.tags.1.is_empty());
+    assert_eq!(row.tags.0, read.tags.0);
+    assert_eq!(row.tags, whole.tags);
+    // The ID is matched without regard to case; a row for an entity that is not there
+    // is the page's too.
+    let lower = reader
+        .get(&format!("{part}&region=row/{}", nature.to_lowercase()))
+        .await;
+    assert_eq!(lower.body, row.body);
+    let gone = reader.get(&format!("{part}&region=row/Q999")).await;
+    assert_eq!(gone.status, StatusCode::OK);
+    assert!(gone.body.contains("There is no such entity."));
+    // A row the table does not list, a region that is no row, a row of an old revision
+    // and a row of a page that is no table are unknown regions.
+    let plain = format!("title=Help:Rows&text=A+page.&token={}", enc(&csrf));
+    let made = owner.post_api("action=edit", &plain).await;
+    assert_eq!(made["edit"]["result"], "Success", "{made}");
+    for bad in [
+        format!("{part}&region=row/Q424242"),
+        format!("{part}&region=row/"),
+        format!("{part}&region=terms"),
+        format!("{part}&region=row/{nature}&oldid=1"),
+        format!("/w/index.php?title=Help:Rows&action=render&region=row/{nature}"),
+    ] {
+        let r = reader.get(&bad).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{bad}: {}", r.body);
+        assert!(r.body.contains("badregion"), "{bad}");
+    }
+    // A table that does not exist answers as its page does, with nothing in it.
+    let none = reader
+        .get("/w/index.php?title=Table:Nowhere&action=render&region=row/Q1")
+        .await;
+    assert_eq!(none.status, StatusCode::NOT_FOUND);
+    assert!(none.body.is_empty(), "{}", none.body);
 
     // A table being prepared is saved as a draft under the editor's name.
     let form = owner.get("/wiki/Special:CreateManyEntities").await;

@@ -11,6 +11,8 @@
 //!   cache's own limits.
 //! - By `POST` and without a token, as in MediaWiki, for any principal with `read`. A target
 //!   the caller may not read answers as a missing one does.
+//! - Each target named is one act of the `parse` rate class (07 §6.2), readable or not, so
+//!   the count tells a caller nothing; over the limit the request is `ratelimited`.
 //! - `forcelinkupdate` and `forcerecursivelinkupdate` are accepted and do nothing yet,
 //!   which a warning says.
 
@@ -25,7 +27,7 @@ use serde_json::{Value, json};
 use crate::api::Ctx;
 use crate::pages::{self, Site};
 use crate::response::{ApiError, ApiResponse};
-use crate::{edit, entity_json};
+use crate::{edit, entity_json, rate};
 
 /// The most targets one request names.
 pub const MAX_TARGETS: usize = 50;
@@ -145,6 +147,23 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             "toomanyvalues",
             format!("At most {MAX_TARGETS} pages can be purged in one request."),
         ));
+    }
+    // Counted before any target is looked at, so a refusal says nothing about them.
+    let named = titles.len() + pageids.len();
+    let slug = ctx.tenant.slug.as_str();
+    if let Err(wait) = rate::charge(
+        &ctx.app,
+        rate::PARSE,
+        slug,
+        &ctx.caller,
+        ctx.origin.client,
+        named,
+    ) {
+        return Err(ApiError::new(
+            "ratelimited",
+            "You've exceeded your rate limit. Please wait some time and try again.",
+        )
+        .with("retry-after", json!(wait)));
     }
     for flag in ["forcelinkupdate", "forcerecursivelinkupdate"] {
         if ctx.params.flag(flag) {
