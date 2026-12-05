@@ -28,6 +28,15 @@ pub struct NukeAsk {
     pub namespace: String,
 }
 
+/// What the job does besides its groups (21 §4.1).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NukeOptions {
+    /// A deleted page's talk page goes with it.
+    pub deletetalk: bool,
+    /// The edit summaries of the target's records are hidden; needs `deleterevision`.
+    pub hide_summaries: bool,
+}
+
 impl NukeAsk {
     /// The fields that are set, by name.
     fn fields(&self) -> Vec<(&'static str, &str)> {
@@ -114,10 +123,12 @@ impl Client {
     /// # Errors
     ///
     /// The API away or unreadable; a refusal is in the `Saved`.
+    #[allow(clippy::too_many_arguments)]
     pub async fn start_nuke(
         &self,
         incoming: &Incoming,
         ask: &NukeAsk,
+        options: NukeOptions,
         select: &[String],
         reason: &str,
         confirm: &str,
@@ -129,6 +140,12 @@ impl Client {
         }
         body.insert("select".into(), serde_json::json!(select));
         body.insert("reason".into(), reason.into());
+        if options.deletetalk {
+            body.insert("deletetalk".into(), true.into());
+        }
+        if options.hide_summaries {
+            body.insert("hide_summaries".into(), true.into());
+        }
         if !confirm.trim().is_empty() {
             body.insert("confirm".into(), confirm.trim().into());
         }

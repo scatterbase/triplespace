@@ -4779,6 +4779,104 @@ async fn nuke() {
     );
 }
 
+/// 0047 §7 (21 §4.1): with `deletetalk` a deleted page's talk page goes with it, and with
+/// `hide_summaries` the edit summaries of the target's records are hidden, which needs
+/// `deleterevision`.
+#[tokio::test(flavor = "multi_thread")]
+async fn nuke_takes_talk_pages_and_hides_summaries() {
+    use triplespace_api_ingest::jobs;
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("nukeoptions").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    let t = enc(&alice.csrf().await);
+    let bt = enc(&bob.csrf().await);
+    let token = alice.csrf().await;
+
+    // Bob's page, with a thread of Alice's on its talk page, and his edit to her page.
+    let e = bob
+        .api_post(&format!(
+            "action=edit&title=Project:Junk&text=Buy.&token={bt}"
+        ))
+        .await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+    let junk =
+        bob.api("action=query&prop=info&titles=Project:Junk").await["query"]["pages"][0]["pageid"]
+            .as_u64()
+            .unwrap();
+    let r = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(
+                json!({"target": {"kind": "page", "id": junk}, "subject": "What is this?",
+                "text": "Spam?", "token": token}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let thread = r.body["thread"].as_u64().unwrap();
+    alice
+        .api_post(&format!(
+            "action=edit&title=Project:Good&text=Fine.&summary=A+start&token={t}"
+        ))
+        .await;
+    bob.api_post(&format!(
+        "action=edit&title=Project:Good&text=Worse.&summary=Call+555-0100&token={bt}"
+    ))
+    .await;
+
+    let r = alice
+        .rest(
+            "POST",
+            "/nuke",
+            Some(
+                json!({"target": "Bob", "reason": "Spam", "deletetalk": true,
+                "hide_summaries": true, "token": token}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let job = r.body["job"].as_u64().expect("a job");
+    let ran = jobs::run_once(
+        app.store(),
+        app.pipeline(),
+        &jobs::Runner::new("runner test"),
+        triplespace_cli::common::now,
+    )
+    .await
+    .expect("the pass")
+    .expect("a job waited");
+    assert_eq!(ran.error, None);
+
+    // The page is gone, and its talk page with it: Alice's thread is no longer read.
+    let v = carol.api("action=query&titles=Project:Junk").await;
+    assert!(!v.to_string().contains("pageid"), "{v}");
+    let r = carol.rest("GET", &format!("/thread/{thread}"), None).await;
+    assert_ne!(r.status, StatusCode::OK, "{}", r.body);
+    // Bob's summary is hidden from Carol; Alice's stands.
+    let v = carol
+        .api("action=query&prop=revisions&titles=Project:Good&rvprop=comment%7Cuser&rvlimit=10")
+        .await;
+    assert!(!v.to_string().contains("555-0100"), "{v}");
+    assert!(v.to_string().contains("A start"), "{v}");
+    let revs = v["query"]["pages"][0]["revisions"].as_array().unwrap();
+    assert!(
+        revs.iter()
+            .any(|r| r["user"] == "Bob" && r["commenthidden"] == true),
+        "{v}"
+    );
+    let r = alice.rest("GET", &format!("/jobs/{job}"), None).await;
+    assert!(
+        r.body["counts"]["nuke"]["summaries"].as_u64() >= Some(1),
+        "{}",
+        r.body
+    );
+}
+
 /// One Action API request from an address.
 async fn api_from(client: &mut Client, peer: &str, method: &str, form: &str) -> Value {
     let from = [(header::HeaderName::from_static("x-test-peer"), peer)];

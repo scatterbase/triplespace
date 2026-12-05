@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-05 (A41)
+- **Updated:** 2026-12-05 (A42)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0019](0019-discussions.md), [0021](0021-notifications.md), [0028](0028-tenancy-policy.md), [0034](0034-frontend-stack.md), [0038](0038-page-metadata-and-categories.md), [0039](0039-files-and-media.md), [0040](0040-instance-prerogatives.md)
 
@@ -493,3 +493,12 @@ Replaced text: 21 §4.1, the row for change sets on others' entities.
 - **Summary:** `AutoblockList` leaves the deferred pages and is served, restricted to no right, as the list of autoblocks without their addresses: §10 deferred it until autoblocks were specified, which 0016 A49 does. Chapter text: 21 §7, §8; 09 §3.5.
 
 Replaced text: 21 §7, the row for `AutoblockList`.
+
+### A42. Nuke's options: talk pages, edit summaries, Block after nuking
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building Nuke's options, 2026-12-05; unconfirmed
+- **Change:** amends §7; extends §11
+- **Summary:** `POST /nuke` takes two flags, off unless sent. `deletetalk` puts the talk page of each page the job deletes under the same ACL. `hide_summaries` hides the `comment` part of the target's edits in the window under the selected pages, threads and entities, where §7 had each of the target's records: a candidate left out of the selection keeps its summaries, and one that is selected but left alone loses them. The route refuses the flag without `deleterevision`, and the job counts `summaries`. **Block after nuking** is a checkbox for a holder of `block`: the submission lands on `Special:Block/{account}?nuked={job}`, which shows a notice naming the job, and nothing is blocked until that form is submitted. Still not built: files (0039 §8, §9) and reverting the job. Chapter text: 21 §4.1.
+
+Replaced text: 21 §4.1, the row for edit summaries and the paragraph on blocking.

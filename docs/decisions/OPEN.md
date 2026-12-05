@@ -88,6 +88,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0039 A17](0039-files-and-media.md#a17-the-blob-store-over-a-backend-trait-of-its-own) | 2026-11-17 | The blob store over a backend trait of its own |
 | [0042 A22](0042-template-expansion-and-parsoid.md#a22-which-template-drew-a-block) | 2026-11-04 | Which template drew a block |
 | [0047 A40](0047-special-pages.md#a40-specialnukes-routes-and-job-as-built) | 2026-12-05 | `Special:Nuke`'s routes and job, as built |
+| [0047 A42](0047-special-pages.md#a42-nukes-options-talk-pages-edit-summaries-block-after-nuking) | 2026-12-05 | Nuke's options: talk pages, edit summaries, Block after nuking |
 | [0048 A7](0048-notation.md#a7-a-notation-propertys-only-scheme-is-filled-in) | 2026-11-30 | A notation property's only scheme is filled in |
 | [0051 A8](0051-page-redirects.md#a8-actionmove-the-calls-made-building-it) | 2026-10-30 | `action=move`: the calls made building it |
 | [0057 A10](0057-web-tier.md#a10-stopping-on-sigterm-and-the-build-id-a-component-sends) | 2026-11-15 | Stopping on `SIGTERM`, and the build ID a component sends |

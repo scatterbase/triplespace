@@ -7,6 +7,9 @@
 //! is a `LIKE` pattern and `namespace` a number. `POST /nuke` takes the same fields in
 //! its body with `select` (the candidates' IDs, all of them where absent), `reason`, and,
 //! above `nuke.confirm_threshold` candidates, `confirm`: the target's name typed again.
+//! `deletetalk` takes a deleted page's talk page with it, and `hide_summaries` hides the
+//! edit summaries of the target's records under the selection, which needs
+//! `deleterevision` as well.
 
 use std::collections::BTreeMap;
 
@@ -110,6 +113,8 @@ async fn request_of(
             namespace,
             select: None,
             reason: None,
+            deletetalk: false,
+            hide_summaries: false,
         },
         named,
     ))
@@ -237,6 +242,19 @@ async fn start(app: &App, ctx: &Ctx, object: &Map<String, Value>) -> Result<Valu
         ),
         Some(_) => return Err(bad("badselect", "`select` is a list of candidate IDs")),
     };
+    let flag = |name: &str| {
+        matches!(object.get(name), Some(Value::Bool(true)))
+            || matches!(field(name).as_deref(), Some("1" | "true" | "yes"))
+    };
+    request.deletetalk = flag("deletetalk");
+    request.hide_summaries = flag("hide_summaries");
+    if request.hide_summaries && ctx.caller.require("deleterevision").is_err() {
+        return Err(Box::new(error(
+            StatusCode::FORBIDDEN,
+            "permissiondenied",
+            "hiding edit summaries needs the \"deleterevision\" right",
+        )));
+    }
     // How much the job would act on, as things stand: nothing is queued for nothing, and
     // a large job asks for the target's name again (0047 §7 step 2).
     let (found, _) = candidates(ctx.db(), &ctx.tenant.slug, &request, now_micros())

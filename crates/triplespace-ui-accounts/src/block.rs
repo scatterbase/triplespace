@@ -476,6 +476,13 @@ pub async fn serve(
             }),
         )
     });
+    // Arrived from Nuke's **Block after nuking** (21 §4.1): the job it queued.
+    let nuked = params
+        .map
+        .get("nuked")
+        .filter(|j| !j.is_empty() && j.bytes().all(|b| b.is_ascii_digit()))
+        .map(|j| (MessageKind::Notice, cx.m.with("ts-block-nuked", &[j])));
+    let notice = notice.or(nuked);
     let back = Returned {
         notice,
         user: subject_of(title)

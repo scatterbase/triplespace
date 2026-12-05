@@ -219,6 +219,36 @@ pub(crate) async fn hide_post(
     job: u64,
     now: u64,
 ) -> Result<Moderated, IngestError> {
+    hide_part(
+        store, pipeline, cx, tenant, actor, who, partition, offset, POST_TEXT, groups, reason, job,
+        now,
+    )
+    .await
+}
+
+/// Hides one part of a record (`text`, or `comment` for an edit summary; 0023 §5): the
+/// part goes under a `record` ACL to the deletion group, and what is already hidden of
+/// the record stays hidden.
+///
+/// # Errors
+///
+/// The store's, reading the record's current ACL.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn hide_part(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    cx: &mut triplespace_projections::PgCx,
+    tenant: &str,
+    actor: &str,
+    who: &scatter_actors::evaluate::Effective,
+    partition: u64,
+    offset: u64,
+    part: &str,
+    groups: &(String, String),
+    reason: &str,
+    job: u64,
+    now: u64,
+) -> Result<Moderated, IngestError> {
     let target = Target::Record { partition, offset };
     let existing = crate::acl::current(cx, tenant, &target)
         .await
@@ -228,10 +258,10 @@ pub(crate) async fn hide_post(
         .as_ref()
         .map(|a| a.parts.clone())
         .unwrap_or_default();
-    if whole || parts.iter().any(|p| p == POST_TEXT) {
+    if whole || parts.iter().any(|p| p == part) {
         return Ok(Moderated::Already);
     }
-    parts.push(POST_TEXT.into());
+    parts.push(part.into());
     parts.sort();
     let group = existing
         .as_ref()
@@ -267,7 +297,7 @@ pub(crate) async fn hide_post(
 }
 
 /// Deletes a page, a thread or a local entity: a `read` ACL naming the deletion group
-/// (0023 §4), written under `job`.
+/// (0023 §4), written under `job`. With `talk`, a page's talk page goes with it.
 ///
 /// # Errors
 ///
@@ -281,6 +311,7 @@ pub(crate) async fn delete_target(
     actor: &str,
     who: &scatter_actors::evaluate::Effective,
     target: Target,
+    talk: bool,
     groups: &(String, String),
     reason: &str,
     job: u64,
@@ -293,7 +324,8 @@ pub(crate) async fn delete_target(
     {
         return Ok(Moderated::Already);
     }
-    let acl = Acl::read(target.clone(), ReadKind::Moderation, &groups.0, None);
+    let mut acl = Acl::read(target.clone(), ReadKind::Moderation, &groups.0, None);
+    acl.talk = talk && matches!(target, Target::Page(_));
     let wrote = write_acl(
         store,
         pipeline,
@@ -516,6 +548,7 @@ pub async fn run_revert<C: GenericClient + PgClient>(
                     actor,
                     &who,
                     target,
+                    false,
                     &groups,
                     &comment,
                     job.id,

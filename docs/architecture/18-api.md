@@ -433,7 +433,7 @@ Every route under `rest.php/triplespace/v0`, sorted by path. The catalogue is [`
 | `GET /notifications/preferences`, `PUT …` | The notification matrix |  | [0021](../decisions/0021-notifications.md) §7 |
 | `GET /notifications/verify/{token}` | The link target for both verifications |  | [0021](../decisions/0021-notifications.md) §7 |
 | `GET /nuke/preview?target=&tag=&subsidiaries=&from=&until=&pattern=&namespace=` | The Nuke candidates, grouped | ✓ | [0047](../decisions/0047-special-pages.md) §11 |
-| `POST /nuke` | Starts the job; returns its ID | ✓ | [0047](../decisions/0047-special-pages.md) §11 |
+| `POST /nuke` | Starts the job; returns its ID. `deletetalk` and `hide_summaries` are flags | ✓ | [0047](../decisions/0047-special-pages.md) §11 |
 | `/oauth/authorize`, `/oauth/token`, `/oauth/device`, `/oauth/revoke`, `/oauth/identify` | The instance's own OAuth 2.0 server, whose tokens are credentials of a subsidiary, never of a primary account; at both the `/oauth` path and MediaWiki's ([07](07-actors-and-accounts.md) §7.2) |  | [0012](../decisions/0012-api-requirements.md) §5; [0025](../decisions/0025-oauth-server.md) §9 |
 | `GET /oauth/consumers`, `POST /oauth/consumers`, `GET /oauth/consumers/{slug}`, `PATCH /oauth/consumers/{slug}`, `POST /oauth/consumers/{slug}/status` | Consumers |  | [0025](../decisions/0025-oauth-server.md) §9 |
 | `POST /oauth/requests`, `GET /oauth/requests/{handle}`, `POST /oauth/requests/{handle}/approve`, `/deny` | The validated authorization request the consent page reads and decides (`POST /oauth/requests` from a device code), readable only in the session that began it ([0057](../decisions/0057-web-tier.md) §13) |  | [0025](../decisions/0025-oauth-server.md) §9 |

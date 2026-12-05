@@ -1430,6 +1430,44 @@ async fn renameuser_sends_one_rename() {
     assert!(body.contains("value=\"Dave\""), "{body}");
 }
 
+/// 21 §4.1 (0047 §7): Nuke's options. Talk pages for anyone; **Block after nuking** for
+/// a holder of `block`, which lands on the Block form naming the job; hiding summaries
+/// only for a holder of `deleterevision`, which Alice is not.
+#[tokio::test]
+async fn special_nuke_offers_its_options() {
+    let api = FakeApi::default();
+    let listed = "/w/index.php?title=Special:Nuke&listed=1&subsidiaries=1&target=Mallory";
+    let (_, body) = get(&api, listed, Some("alice")).await;
+    assert!(body.contains("name=\"deletetalk\""), "{body}");
+    assert!(body.contains("name=\"blockafter\""), "{body}");
+    assert!(!body.contains("name=\"hidesummaries\""), "{body}");
+    let (status, headers, _) = post(
+        &api,
+        "/wiki/Special:Nuke",
+        "alice",
+        &[
+            ("token", "csrf-alice+\\"),
+            ("target", "Mallory"),
+            ("listed", "1"),
+            ("s:page:1", "1"),
+            ("deletetalk", "1"),
+            ("hidesummaries", "1"),
+            ("blockafter", "1"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        headers[header::LOCATION],
+        "/wiki/Special:Block/Mallory?nuked=12"
+    );
+    let sent = api.writes.lock().unwrap().last().unwrap().1.clone();
+    assert_eq!(sent["deletetalk"], "true");
+    assert_eq!(sent["hide_summaries"], "true");
+    let (_, body) = get(&api, "/wiki/Special:Block/Mallory?nuked=12", Some("alice")).await;
+    assert!(body.contains("Nuke job 12 is queued."), "{body}");
+}
+
 /// 21 §4.1 (0047 §7): `Special:Nuke` asks a holder of `nuke` for an account, lists what
 /// it did by kind with a checkbox each and the reason beside what will be left alone,
 /// and starts the job with the boxes that were ticked, landing on the job's page; a
@@ -1503,6 +1541,7 @@ async fn special_nuke_lists_then_starts_the_job() {
     assert_eq!(f["select"], "[\"page:1\",\"post:5:8\"]");
     assert_eq!(f["reason"], "\"Spam\"");
     assert!(!f.contains_key("subsidiaries"), "{f:?}");
+    assert!(!f.contains_key("deletetalk"), "{f:?}");
 
     // A large Nuke without the name comes back with the field, the ticks kept.
     let (status, _, body) = post(

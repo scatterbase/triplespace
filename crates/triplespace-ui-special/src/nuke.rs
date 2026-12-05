@@ -3,14 +3,16 @@
 //! the target did, by kind, each with a checkbox, checked as in MediaWiki, and what will
 //! be left alone marked with the reason; then the job, whose page the submission lands
 //! on. Above `nuke.confirm_threshold` candidates the form asks for the target's name
-//! again. The API checks everything at its end, and its refusal is shown over the form.
-// not built yet (0047 §7): **Block after nuking** opening the Block form once the job is
-// queued (the page links to `Special:Block` for the target instead), and `deletetalk`.
+//! again. Three options sit over the button: the deleted pages' talk pages go too; the
+//! target's edit summaries are hidden, for a holder of `deleterevision`; and, for an
+//! account and a holder of `block`, **Block after nuking**, which lands on
+//! `Special:Block` for the target, naming the job, in place of the job's page. The API
+//! checks everything at its end, and its refusal is shown over the form.
 
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use triplespace_client::Incoming;
-use triplespace_client::nuke::{NukeAsk, NukePreview};
+use triplespace_client::nuke::{NukeAsk, NukeOptions, NukePreview};
 use triplespace_client::settings::Saved;
 
 use triplespace_ui_kit::Site;
@@ -68,6 +70,8 @@ pub struct ResultModel {
     pub reason: FieldRow,
     /// The target's name again, above the threshold.
     pub confirm: Option<FieldRow>,
+    /// The options: talk pages, edit summaries, **Block after nuking**.
+    pub options: Vec<CheckRow>,
     /// **Nuke**.
     pub submit: ButtonModel,
     /// `Special:Block` for the target.
@@ -139,14 +143,43 @@ fn refusal(m: &Messages, code: &str, info: &str) -> String {
     }
 }
 
+/// The options over the button: off until ticked, and a form that came back keeps what
+/// was ticked.
+fn options_of(cx: &Context, ask: &NukeAsk, checked: Option<&Params>) -> Vec<CheckRow> {
+    let m = &cx.m;
+    let option = |name: &str| {
+        let id = format!("ts-nuke-{name}");
+        CheckRow {
+            class: "ts-protect__talk".into(),
+            control: ControlModel::check(
+                &id,
+                name,
+                checked.is_some_and(|p| p.map.contains_key(name)),
+                m.get(&id),
+            ),
+            help: m.get(&format!("{id}-help")),
+        }
+    };
+    let mut options = vec![option("deletetalk")];
+    if cx.holds("deleterevision") {
+        options.push(option("hidesummaries"));
+    }
+    if !ask.target.is_empty() && cx.holds("block") {
+        options.push(option("blockafter"));
+    }
+    options
+}
+
 fn result_model(
-    m: &Messages,
+    cx: &Context,
     ask: &NukeAsk,
     preview: &NukePreview,
     token: &str,
     reason: &str,
     checked: Option<&Params>,
 ) -> ResultModel {
+    let m = &cx.m;
+    let options = options_of(cx, ask, checked);
     let mut groups = Vec::new();
     for group in GROUPS {
         let items: Vec<ItemModel> = preview
@@ -216,6 +249,7 @@ fn result_model(
         groups,
         reason: reason_row(m, "ts-nuke-reason", reason),
         confirm,
+        options,
         submit: Button {
             label: &m.get("ts-nuke-submit"),
             kind: "submit",
@@ -266,7 +300,7 @@ async fn page(
                 cx.inputs.push(token.value.cache);
                 let reason = params.map.get("reason").map_or("", String::as_str);
                 result = Some(result_model(
-                    &cx.m,
+                    &cx,
                     &ask,
                     &preview,
                     &token.value.value,
@@ -365,6 +399,10 @@ pub async fn post(site: &Site, headers: &HeaderMap, peer: Peer, params: &Params)
         .start_nuke(
             &incoming,
             &ask,
+            NukeOptions {
+                deletetalk: params.map.contains_key("deletetalk"),
+                hide_summaries: params.map.contains_key("hidesummaries"),
+            },
             &select,
             field("reason").trim(),
             field("confirm"),
@@ -372,10 +410,21 @@ pub async fn post(site: &Site, headers: &HeaderMap, peer: Peer, params: &Params)
         )
         .await
     {
-        Ok(Saved::Ok(v)) => match v["job"].as_u64() {
-            Some(job) => pages::see_other(&format!("/wiki/Special:Jobs/{job}"), &[]),
-            None => pages::see_other("/wiki/Special:Jobs", &[]),
-        },
+        Ok(Saved::Ok(v)) => {
+            let job = v["job"].as_u64();
+            // **Block after nuking**: the Block form for the target, naming the job.
+            if params.map.contains_key("blockafter") && !ask.target.is_empty() {
+                let nuked = job.map(|j| format!("?nuked={j}")).unwrap_or_default();
+                return pages::see_other(
+                    &format!("/wiki/Special:Block/{}{nuked}", title_url(&ask.target)),
+                    &[],
+                );
+            }
+            match job {
+                Some(job) => pages::see_other(&format!("/wiki/Special:Jobs/{job}"), &[]),
+                None => pages::see_other("/wiki/Special:Jobs", &[]),
+            }
+        }
         Ok(Saved::Refused(r)) => {
             let first = r.first();
             let text = refusal(

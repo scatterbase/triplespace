@@ -8,7 +8,11 @@
 //!   **rolled back** to the state the previous other actor left ([`crate::rollback`]);
 //!   where someone else has edited since it is listed and left alone;
 //! - a post in someone else's thread is **hidden**: its `text` part goes under a `record`
-//!   ACL (0023 §5).
+//!   ACL (0023 §5);
+//! - with `deletetalk`, a deleted page's talk page goes with it, and with
+//!   `hide_summaries`, the edit summary of each of the target's records under the
+//!   selection is hidden, its `comment` part under a `record` ACL, which needs
+//!   `deleterevision`.
 //!
 //! Every record the job writes carries the job ID, so recent changes shows one row for
 //! it, and each deletion is its own `delete/delete` event. The candidates are computed
@@ -18,8 +22,8 @@
 //!
 //! A mirror's records are upstream's: only the tenant's `local` and `pages` partitions
 //! are read, so a foreign entity is never deleted (0023 §1).
-// not built yet (0047 §7): files (a first upload deleted, a new version reverted); hiding
-// the target's edit summaries; `deletetalk`; rolling back the edits of a change-tag
+// not built yet (0047 §7): files (a first upload deleted, a new version reverted), which
+// wait on removing files (0039 §8–§9); rolling back the edits of a change-tag
 // target, which are listed and left alone; the inverse of a change set that others have
 // edited over; and reverting the job, which needs the inverse of an ACL record.
 
@@ -82,6 +86,14 @@ pub struct NukeRequest {
     /// The reason, for the records' comments.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Whether a deleted page's talk page goes with it, as `action=delete`'s
+    /// `deletetalk` has it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deletetalk: bool,
+    /// Whether the edit summaries of the target's records under the selection are
+    /// hidden. Needs `deleterevision`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_summaries: bool,
 }
 
 /// The kinds of contribution, in the order the preview lists them.
@@ -144,6 +156,8 @@ pub struct NukeReport {
     pub rolled_back: u64,
     /// Posts hidden.
     pub hidden: u64,
+    /// Edit summaries hidden.
+    pub summaries: u64,
     /// Records the job wrote.
     pub records: u64,
     /// What was left as it was.
@@ -576,10 +590,11 @@ pub async fn run<C: GenericClient + PgClient>(
         deleted: 0,
         rolled_back: 0,
         hidden: 0,
+        summaries: 0,
         records: 0,
         left: Vec::new(),
     };
-    for c in chosen {
+    for c in &chosen {
         let leave = |reason: String| Left {
             id: c.id.clone(),
             title: c.title.clone(),
@@ -609,6 +624,7 @@ pub async fn run<C: GenericClient + PgClient>(
                     actor,
                     &who,
                     target,
+                    request.deletetalk && c.group == Group::CreatedPage,
                     &groups,
                     &comment,
                     job.id,
@@ -722,6 +738,26 @@ pub async fn run<C: GenericClient + PgClient>(
         }
     }
 
+    if request.hide_summaries {
+        hide_summaries(
+            store,
+            pipeline,
+            client,
+            tenant,
+            actor,
+            &who,
+            request,
+            &actors,
+            &chosen,
+            &groups,
+            &comment,
+            job.id,
+            &mut report,
+            now,
+        )
+        .await?;
+    }
+
     let mut cx = store.begin().await?;
     let counts = Counts {
         other: report.records,
@@ -734,6 +770,7 @@ pub async fn run<C: GenericClient + PgClient>(
             "deleted": report.deleted,
             "rolled_back": report.rolled_back,
             "hidden": report.hidden,
+            "summaries": report.summaries,
             "left": report.left,
         }),
     );
@@ -741,6 +778,105 @@ pub async fn run<C: GenericClient + PgClient>(
         .await?;
     store.commit(cx).await?;
     Ok(report)
+}
+
+/// Hides the edit summary of each of the target's records in the window under the
+/// chosen pages, threads and entities (0047 §7): the record's `comment` part goes under
+/// a `record` ACL, one unit of work each. Without `deleterevision` nothing is hidden and
+/// the report says so once.
+#[allow(clippy::too_many_arguments)]
+async fn hide_summaries<C: GenericClient>(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    client: &C,
+    tenant: &str,
+    actor: &str,
+    who: &scatter_actors::evaluate::Effective,
+    request: &NukeRequest,
+    actors: &[String],
+    chosen: &[&Candidate],
+    groups: &(String, String),
+    comment: &str,
+    job: u64,
+    report: &mut NukeReport,
+    now: fn() -> u64,
+) -> Result<(), IngestError> {
+    let leave = |reason: String| Left {
+        id: "summaries".into(),
+        title: String::new(),
+        reason,
+    };
+    if !who.holds("deleterevision") {
+        report.left.push(leave(
+            "hiding edit summaries needs the \"deleterevision\" right".into(),
+        ));
+        return Ok(());
+    }
+    let keys: Vec<String> = chosen
+        .iter()
+        .filter(|c| c.group != Group::Post)
+        .filter_map(|c| c.id.split_once(':').map(|(_, key)| key.to_string()))
+        .collect();
+    let (from, until) = window(client, tenant, request, now()).await?;
+    let rows = client
+        .query(
+            &format!(
+                "SELECT a.partition, a.\"offset\"
+                 FROM view.activity a JOIN log.partition p ON p.partition = a.partition
+                 WHERE a.tenant = $1 AND a.kind = 'edit' AND a.target_id = ANY($6)
+                   AND p.name IN ('local', 'pages') AND coalesce(a.comment, '') <> ''
+                   AND {THEIRS}
+                 ORDER BY a.partition, a.\"offset\""
+            ),
+            &[&tenant, &actors, &request.tag, &from, &until, &keys],
+        )
+        .await
+        .map_err(store_err)?;
+    for r in &rows {
+        let partition = partition_from_db(r.get(0));
+        let offset = u64::try_from(r.get::<_, i64>(1)).unwrap_or(0);
+        let mut cx = store.begin().await?;
+        let done = crate::revert::hide_part(
+            store,
+            pipeline,
+            &mut cx,
+            tenant,
+            actor,
+            who,
+            partition,
+            offset,
+            "comment",
+            groups,
+            comment,
+            job,
+            now(),
+        )
+        .await;
+        match done {
+            Ok(Moderated::Done) => {
+                store.commit(cx).await?;
+                report.summaries += 1;
+                report.records += 1;
+            }
+            Ok(Moderated::Already) => {
+                let _ = store.rollback(cx).await;
+            }
+            other => {
+                let _ = store.rollback(cx).await;
+                report.left.push(leave(match other {
+                    Ok(Moderated::Denied(right)) => {
+                        format!("hiding edit summaries needs the \"{right}\" right")
+                    }
+                    Ok(Moderated::Failed(e)) | Err(e) => {
+                        format!("a summary could not be hidden: {e}")
+                    }
+                    Ok(Moderated::Done | Moderated::Already) => unreachable!(),
+                }));
+                break;
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
