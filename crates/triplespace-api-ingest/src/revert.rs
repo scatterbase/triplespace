@@ -167,7 +167,7 @@ pub(crate) async fn operations_back_to<C: GenericClient + PgClient>(
 }
 
 /// The tenant's deletion and suppression groups (09 §6.2).
-async fn groups<C: GenericClient>(
+pub(crate) async fn groups<C: GenericClient>(
     client: &C,
     tenant: &str,
 ) -> Result<(String, String), IngestError> {
@@ -183,6 +183,141 @@ async fn groups<C: GenericClient>(
         get("moderation.delete_group", "sysop"),
         get("moderation.suppress_group", "suppress"),
     ))
+}
+
+/// How a deletion or a hiding ended, short of the store failing to read.
+pub(crate) enum Moderated {
+    /// Written.
+    Done,
+    /// It was deleted, or hidden, already: nothing was written.
+    Already,
+    /// The actor lacks the right named.
+    Denied(&'static str),
+    /// The write failed.
+    Failed(IngestError),
+}
+
+/// Hides the text of the post a thread record is (0104 §3, A14, A15), as revision
+/// deletion hides one: its `text` part goes under a `record` ACL to the deletion group,
+/// and what is already hidden of the record stays hidden.
+///
+/// # Errors
+///
+/// The store's, reading the record's current ACL.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn hide_post(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    cx: &mut triplespace_projections::PgCx,
+    tenant: &str,
+    actor: &str,
+    who: &scatter_actors::evaluate::Effective,
+    partition: u64,
+    offset: u64,
+    groups: &(String, String),
+    reason: &str,
+    job: u64,
+    now: u64,
+) -> Result<Moderated, IngestError> {
+    let target = Target::Record { partition, offset };
+    let existing = crate::acl::current(cx, tenant, &target)
+        .await
+        .map_err(store_err)?;
+    let whole = existing.as_ref().is_some_and(|a| a.parts.is_empty());
+    let mut parts = existing
+        .as_ref()
+        .map(|a| a.parts.clone())
+        .unwrap_or_default();
+    if whole || parts.iter().any(|p| p == POST_TEXT) {
+        return Ok(Moderated::Already);
+    }
+    parts.push(POST_TEXT.into());
+    parts.sort();
+    let group = existing
+        .as_ref()
+        .and_then(|a| a.restrictions.get(scatter_actors::acl::READ))
+        .and_then(|r| r.group.clone())
+        .unwrap_or_else(|| groups.0.clone());
+    let mut acl = Acl::read(target.clone(), ReadKind::Moderation, &group, None);
+    acl.parts = parts;
+    let wrote = write_acl(
+        store,
+        pipeline,
+        cx,
+        tenant,
+        actor,
+        who,
+        AclWrite {
+            target,
+            acl: Some(acl),
+            reason: reason.to_string(),
+            suppress_group: groups.1.clone(),
+            reserve: None,
+            enclosing: Vec::new(),
+            job: Some(job),
+        },
+        now,
+    )
+    .await;
+    Ok(match wrote {
+        Ok(_) => Moderated::Done,
+        Err(AclWriteError::Denied(right)) => Moderated::Denied(right),
+        Err(e) => Moderated::Failed(store_err(e.to_string())),
+    })
+}
+
+/// Deletes a page, a thread or a local entity: a `read` ACL naming the deletion group
+/// (0023 §4), written under `job`.
+///
+/// # Errors
+///
+/// The store's, reading the target's current ACL.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn delete_target(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    cx: &mut triplespace_projections::PgCx,
+    tenant: &str,
+    actor: &str,
+    who: &scatter_actors::evaluate::Effective,
+    target: Target,
+    groups: &(String, String),
+    reason: &str,
+    job: u64,
+    now: u64,
+) -> Result<Moderated, IngestError> {
+    if let Some(a) = crate::acl::current(cx, tenant, &target)
+        .await
+        .map_err(store_err)?
+        && crate::acl::deletes(&a, now)
+    {
+        return Ok(Moderated::Already);
+    }
+    let acl = Acl::read(target.clone(), ReadKind::Moderation, &groups.0, None);
+    let wrote = write_acl(
+        store,
+        pipeline,
+        cx,
+        tenant,
+        actor,
+        who,
+        AclWrite {
+            target,
+            acl: Some(acl),
+            reason: reason.to_string(),
+            suppress_group: groups.1.clone(),
+            reserve: None,
+            enclosing: Vec::new(),
+            job: Some(job),
+        },
+        now,
+    )
+    .await;
+    Ok(match wrote {
+        Ok(_) => Moderated::Done,
+        Err(AclWriteError::Denied(right)) => Moderated::Denied(right),
+        Err(e) => Moderated::Failed(store_err(e.to_string())),
+    })
 }
 
 /// What the revert does with one record.
@@ -230,7 +365,7 @@ pub async fn run_revert<C: GenericClient + PgClient>(
         )));
     }
     let records = records_of(client, tenant, reverts).await?;
-    let (delete_group, suppress_group) = groups(client, tenant).await?;
+    let groups = groups(client, tenant).await?;
     let who = triplespace_accounts::identity::effective_of(client, tenant, actor)
         .await
         .map_err(store_err)?
@@ -338,104 +473,73 @@ pub async fn run_revert<C: GenericClient + PgClient>(
                     .map(|_| 1)
             }
             Inverse::HidePost => {
-                // 0104 §3 (A14, A15): a post is hidden, as revision deletion hides
-                // one; what is already hidden of the record stays hidden.
-                let target = Target::Record {
-                    partition: r.partition,
-                    offset: r.offset,
-                };
-                let existing = match crate::acl::current(&cx, tenant, &target).await {
-                    Ok(e) => e,
-                    Err(e) => {
-                        let _ = store.rollback(cx).await;
-                        return Err(store_err(e));
-                    }
-                };
-                let whole = existing.as_ref().is_some_and(|a| a.parts.is_empty());
-                let mut parts = existing
-                    .as_ref()
-                    .map(|a| a.parts.clone())
-                    .unwrap_or_default();
-                if whole || parts.iter().any(|p| p == POST_TEXT) {
-                    let _ = store.rollback(cx).await;
-                    skipped.push(skip("the post is already hidden".into()));
-                    continue;
-                }
-                parts.push(POST_TEXT.into());
-                parts.sort();
-                let group = existing
-                    .as_ref()
-                    .and_then(|a| a.restrictions.get(scatter_actors::acl::READ))
-                    .and_then(|r| r.group.clone())
-                    .unwrap_or_else(|| delete_group.clone());
-                let mut acl = Acl::read(target.clone(), ReadKind::Moderation, &group, None);
-                acl.parts = parts;
-                let wrote = write_acl(
+                let hid = hide_post(
                     store,
                     pipeline,
                     &mut cx,
                     tenant,
                     actor,
                     &who,
-                    AclWrite {
-                        target,
-                        acl: Some(acl),
-                        reason: comment.clone(),
-                        suppress_group: suppress_group.clone(),
-                        reserve: None,
-                        enclosing: Vec::new(),
-                        job: Some(job.id),
-                    },
+                    r.partition,
+                    r.offset,
+                    &groups,
+                    &comment,
+                    job.id,
                     now(),
                 )
                 .await;
-                match wrote {
-                    Ok(_) => Ok(1),
-                    Err(AclWriteError::Denied(right)) => {
+                match hid {
+                    Ok(Moderated::Done) => Ok(1),
+                    Ok(Moderated::Already) => {
+                        let _ = store.rollback(cx).await;
+                        skipped.push(skip("the post is already hidden".into()));
+                        continue;
+                    }
+                    Ok(Moderated::Denied(right)) => {
                         let _ = store.rollback(cx).await;
                         skipped.push(skip(format!("hiding a post needs the \"{right}\" right")));
                         continue;
                     }
-                    Err(e) => Err(store_err(e.to_string())),
+                    Ok(Moderated::Failed(e)) => Err(e),
+                    Err(e) => {
+                        let _ = store.rollback(cx).await;
+                        return Err(e);
+                    }
                 }
             }
             Inverse::Delete(target) => {
-                // 0104 §3 (A15): what is deleted already is listed, so that a second
-                // revert writes nothing.
-                match crate::acl::current(&cx, tenant, &target).await {
-                    Ok(Some(a)) if crate::acl::deletes(&a, now()) => {
-                        let _ = store.rollback(cx).await;
-                        skipped.push(skip("already deleted".into()));
-                        continue;
-                    }
-                    Ok(_) => {}
-                    Err(e) => {
-                        let _ = store.rollback(cx).await;
-                        return Err(store_err(e));
-                    }
-                }
-                let acl = Acl::read(target.clone(), ReadKind::Moderation, &delete_group, None);
-                write_acl(
+                let deleted = delete_target(
                     store,
                     pipeline,
                     &mut cx,
                     tenant,
                     actor,
                     &who,
-                    AclWrite {
-                        target,
-                        acl: Some(acl),
-                        reason: comment.clone(),
-                        suppress_group: suppress_group.clone(),
-                        reserve: None,
-                        enclosing: Vec::new(),
-                        job: Some(job.id),
-                    },
+                    target,
+                    &groups,
+                    &comment,
+                    job.id,
                     now(),
                 )
-                .await
-                .map(|_| 1)
-                .map_err(|e| store_err(e.to_string()))
+                .await;
+                match deleted {
+                    Ok(Moderated::Done) => Ok(1),
+                    // 0104 §3 (A15): what is deleted already is listed, so that a second
+                    // revert writes nothing.
+                    Ok(Moderated::Already) => {
+                        let _ = store.rollback(cx).await;
+                        skipped.push(skip("already deleted".into()));
+                        continue;
+                    }
+                    Ok(Moderated::Denied(right)) => {
+                        Err(store_err(AclWriteError::Denied(right).to_string()))
+                    }
+                    Ok(Moderated::Failed(e)) => Err(e),
+                    Err(e) => {
+                        let _ = store.rollback(cx).await;
+                        return Err(e);
+                    }
+                }
             }
         };
         match outcome {

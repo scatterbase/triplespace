@@ -310,7 +310,7 @@ All four are in the `identity` group of `Special:SpecialPages`.
 | A page, thread or local entity it created | Deletes it: a `read` ACL naming the deletion group ([0023](../decisions/0023-moderation.md) §4). With `deletetalk`, the talk page too. |
 | A file it uploaded first | Deletes the file page (0039 §9) |
 | A new version of someone else's file | Reverts the file to the previous version ([0039](../decisions/0039-files-and-media.md) §2, `upload/revert`) |
-| Change sets on others' entities, or on page statements ([0038](../decisions/0038-page-metadata-and-categories.md) §1) | Appends the inverse change sets. Later edits by others are kept, as a job revert keeps them ([0010](../decisions/0010-site-ui.md) §9). |
+| Change sets on others' entities, or on page statements ([0038](../decisions/0038-page-metadata-and-categories.md) §1) | Rolls back, as for text edits: where the target's records are the latest, the operations that restore the state the previous other actor left. Otherwise the entity is listed and left alone. |
 | Text edits to others' pages | Rolls back, restoring the latest revision by another actor, where the target's edits are the latest. Otherwise the page is listed and left alone, as rollback does. |
 | Posts in others' threads | Hides the post's `text` part with a `record` ACL (0023 §5), since only a whole thread is deleted ([0019](../decisions/0019-discussions.md) §1) and a post's text is its record's `text` part (0019 §4) |
 | Edit summaries, optionally | Hides the `comment` part of each of the target's records. Needs `deleterevision`. |
@@ -350,6 +350,10 @@ It needs `ts-revertjob` and, because it retires deletions, `undelete`.
 **Blocking is separate.** A block is an actor record with its own form ([0016](../decisions/0016-permissions-and-access-control.md) §3). The Nuke page links to `Special:Block` for the target and offers **Block after nuking**, which opens that form prefilled.
 
 The REST routes `GET /nuke/preview` and `POST /nuke`, and the revert `POST /jobs/{id}/revert`, are in [18](18-api.md).
+
+**As the routes take it.** `target` is a user name or an actor key, `from` and `until` are timestamps, `pattern` is a `LIKE` pattern (`%`, `_`) matched against a page's title without its namespace, a thread's subject and an entity's ID, and `namespace` keeps only that namespace's pages and threads, so entities are left out when one is given. Each candidate has an ID (`page:{id}`, `thread:{id}`, `entity:{id}`, `post:{partition}:{offset}`), a group (`created-page`, `created-thread`, `created-entity`, `edited-page`, `edited-entity`, `post`), the count of the target's records it stands for, and `left` with the reason where it will be left alone. `POST /nuke` takes the same fields with `select` (the IDs to act on, all where absent), `reason`, and `confirm`, the target's name again, above `nuke.confirm_threshold`; it refuses a selection with nothing to act on. The job computes the candidates again when it runs and acts on those of the selection that still are, so what changed in between is left alone and listed. Its finish record carries `nuke`: the counts `deleted`, `rolled_back` and `hidden`, and `left`, each item with its reason.
+
+**Edits to others' entities are rolled back as text edits are:** where the target's records are the latest under the entity, the operations that take it back to the state the previous other actor left; otherwise the entity is listed and left alone. With subsidiaries, the run of latest records by the account and its subsidiaries together is one run. For a change-tag target, edits are listed and left alone, since a rollback undoes an actor's run; what the tag's records created is deleted and their posts are hidden.
 
 ### 4.2 Special:Export
 

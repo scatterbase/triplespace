@@ -91,6 +91,8 @@ pub enum Kind {
     /// One pass of a follower (0092 §1), in `params` as `triplespace follow` takes it;
     /// the row is put back for the next pass.
     Follow,
+    /// A Nuke (0047 §7): a [`crate::nuke::NukeRequest`] in `params`.
+    Nuke,
 }
 
 impl Kind {
@@ -105,6 +107,7 @@ impl Kind {
             Self::Adopt => "adopt",
             Self::Sync => "sync",
             Self::Follow => "follow",
+            Self::Nuke => "nuke",
         }
     }
 
@@ -119,6 +122,7 @@ impl Kind {
             "adopt" => Some(Self::Adopt),
             "sync" => Some(Self::Sync),
             "follow" => Some(Self::Follow),
+            "nuke" => Some(Self::Nuke),
             _ => None,
         }
     }
@@ -206,12 +210,12 @@ impl std::fmt::Debug for dyn Work {
 }
 
 impl Runner {
-    /// A runner of the kinds that need nothing of the process: imports and reverts.
+    /// A runner of the kinds that need nothing of the process: imports, reverts and Nukes.
     #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
-            kinds: vec![Kind::Import, Kind::Revert],
+            kinds: vec![Kind::Import, Kind::Revert, Kind::Nuke],
             dumps_dir: None,
             heartbeat: HEARTBEAT,
             works: Vec::new(),
@@ -543,6 +547,16 @@ fn header_of(kind: Kind, params: &serde_json::Value) -> JobHeader {
         Kind::Dump => {
             let mut header = JobHeader::local("dump");
             header.graph = "local".into();
+            header
+        }
+        Kind::Nuke => {
+            let mut header = JobHeader::local("nuke");
+            header.mode = Some(Mode::Nuke);
+            for field in ["target", "tag", "reason", "pattern"] {
+                if let Some(v) = text(field) {
+                    header.params.insert(field.into(), v.into());
+                }
+            }
             header
         }
         // What the queue row says of a job that ended before its own work wrote its
@@ -1145,6 +1159,7 @@ async fn run_kind(
             .await
             .map(|_| ())
         }
+        Kind::Nuke => run_nuke(store, pipeline, claimed, now).await,
         Kind::Dump => {
             let dir = runner
                 .dumps_dir
@@ -1154,6 +1169,36 @@ async fn run_kind(
         }
     }
     .map(|()| Outcome::Done)
+}
+
+/// A Nuke job (0047 §7): the request in the row's `params`, run under the row's job ID.
+async fn run_nuke(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    claimed: &Claimed,
+    now: fn() -> u64,
+) -> Result<(), IngestError> {
+    let request: crate::nuke::NukeRequest =
+        serde_json::from_value(claimed.params.clone()).map_err(store_err)?;
+    let pool = store.backend().pool().clone();
+    let client = pool.get().await.map_err(store_err)?;
+    let registry =
+        triplespace_projections::entity_sources::registry_for(&**client, &claimed.tenant)
+            .await
+            .map_err(store_err)?;
+    crate::nuke::run(
+        store,
+        pipeline,
+        &**client,
+        &claimed.tenant,
+        &claimed.actor,
+        &request,
+        Some(claimed.job_id),
+        &registry,
+        now,
+    )
+    .await
+    .map(|_| ())
 }
 
 /// A dump job (0104 A6): the job's start record, the tenant's dumps written as

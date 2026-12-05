@@ -4469,3 +4469,306 @@ async fn rollback() {
         .await;
     assert_eq!(r["error"]["code"], "protectedpage", "{r}");
 }
+
+/// 0047 §7, §11 (21 §4.1; 18 §3.2): `GET /nuke/preview` lists what an account did, by
+/// kind, with what will be left alone marked, and `POST /nuke` queues one job that
+/// deletes what the account created, rolls back its latest edits to others' pages and
+/// entities, and hides its posts in others' threads, leaving alone what someone else
+/// edited since and what the selection left out. Both need `nuke`.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
+async fn nuke() {
+    use triplespace_api_ingest::jobs;
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("nuke").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    let t = enc(&alice.csrf().await);
+    let bt = enc(&bob.csrf().await);
+    let ct = enc(&carol.csrf().await);
+    let (token, btoken) = (alice.csrf().await, bob.csrf().await);
+
+    // What Bob did: a page of his own; two edits to Alice's page; an edit Carol edited
+    // over; a label on Alice's item; an item of his own; a thread, and a post in Alice's.
+    bob.api_post(&format!(
+        "action=edit&title=Project:Spam&text=Buy.&token={bt}"
+    ))
+    .await;
+    let e = alice
+        .api_post(&format!(
+            "action=edit&title=Project:Good&text=Fine.&token={t}"
+        ))
+        .await;
+    let good = e["edit"]["pageid"].as_u64().unwrap();
+    for text in ["Worse.", "Worst."] {
+        bob.api_post(&format!(
+            "action=edit&title=Project:Good&text={text}&token={bt}"
+        ))
+        .await;
+    }
+    alice
+        .api_post(&format!(
+            "action=edit&title=Project:Mixed&text=One.&token={t}"
+        ))
+        .await;
+    bob.api_post(&format!(
+        "action=edit&title=Project:Mixed&text=Two.&token={bt}"
+    ))
+    .await;
+    carol
+        .api_post(&format!(
+            "action=edit&title=Project:Mixed&text=Three.&token={ct}"
+        ))
+        .await;
+    let data = enc(r#"{"labels":{"en":{"language":"en","value":"Catalogue"}}}"#);
+    let r = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={data}&token={t}"
+        ))
+        .await;
+    let q = r["entity"]["id"].as_str().expect("an item").to_string();
+    bob.api_post(&format!(
+        "action=wbsetlabel&id={q}&language=en&value=Vandalised&token={bt}"
+    ))
+    .await;
+    let r = bob
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={data}&token={bt}"
+        ))
+        .await;
+    let q2 = r["entity"]["id"].as_str().expect("an item").to_string();
+    let r = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(json!({"subject": "Welcome", "target": {"kind": "page", "id": good}, "text": "Hello", "token": token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let hers = r.body["thread"].as_u64().unwrap();
+    let base = r.body["base"].as_u64().unwrap();
+    let read = alice.rest("GET", &format!("/thread/{hers}"), None).await;
+    let first = read.body["posts"][0]["id"].as_u64().unwrap();
+    let r = bob
+        .rest(
+            "POST",
+            &format!("/thread/{hers}/post"),
+            Some(json!({"inReplyTo": first, "text": "Buy now", "base": base, "token": btoken})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = bob
+        .rest(
+            "POST",
+            "/thread",
+            Some(json!({"subject": "Offers", "target": {"kind": "page", "id": good}, "text": "Cheap", "token": btoken})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let his = r.body["thread"].as_u64().unwrap();
+
+    // The preview needs the right, and a target.
+    let r = bob.rest("GET", "/nuke/preview?target=Bob", None).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let r = alice.rest("GET", "/nuke/preview", None).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    assert_eq!(r.body["code"], "nuke-target", "{}", r.body);
+    let r = alice.rest("GET", "/nuke/preview?target=Nobody", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+
+    let r = alice.rest("GET", "/nuke/preview?target=Bob", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let found = r.body["candidates"].as_array().unwrap().clone();
+    let by_group = |group: &str| -> Vec<Value> {
+        found
+            .iter()
+            .filter(|c| c["group"] == group)
+            .cloned()
+            .collect()
+    };
+    let spam = by_group("created-page");
+    assert_eq!(spam.len(), 1, "{}", r.body);
+    assert!(
+        spam[0]["title"].as_str().unwrap().ends_with(":Spam"),
+        "{}",
+        r.body
+    );
+    let edited = by_group("edited-page");
+    assert_eq!(edited.len(), 2, "{}", r.body);
+    let mixed = edited
+        .iter()
+        .find(|c| c["title"].as_str().unwrap().ends_with(":Mixed"))
+        .expect("Mixed");
+    assert_eq!(mixed["left"], "edited since by someone else", "{}", r.body);
+    let rolled = edited
+        .iter()
+        .find(|c| c["title"].as_str().unwrap().ends_with(":Good"))
+        .expect("Good");
+    assert!(rolled.get("left").is_none(), "{}", r.body);
+    assert_eq!(rolled["records"], 2, "{}", r.body);
+    assert_eq!(by_group("created-entity")[0]["id"], format!("entity:{q2}"));
+    assert_eq!(by_group("edited-entity")[0]["id"], format!("entity:{q}"));
+    assert_eq!(by_group("created-thread")[0]["id"], format!("thread:{his}"));
+    let posts = by_group("post");
+    assert_eq!(posts.len(), 1, "{}", r.body);
+    assert_eq!(posts[0]["title"], "Welcome", "{}", r.body);
+    assert_eq!(r.body["actionable"], 6, "{}", r.body);
+    assert_eq!(r.body["counts"]["edited-page"], 2, "{}", r.body);
+
+    // A pattern and a namespace narrow it.
+    let r = alice
+        .rest("GET", "/nuke/preview?target=Bob&pattern=Sp%25", None)
+        .await;
+    assert_eq!(
+        r.body["candidates"].as_array().unwrap().len(),
+        1,
+        "{}",
+        r.body
+    );
+    let r = alice
+        .rest("GET", "/nuke/preview?target=Bob&namespace=4", None)
+        .await;
+    assert!(
+        r.body["candidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["ns"] == 4),
+        "{}",
+        r.body
+    );
+    // Carol did nothing Bob-like: her own edit to Alice's page is the latest.
+    let r = alice.rest("GET", "/nuke/preview?target=Carol", None).await;
+    assert_eq!(r.body["actionable"], 1, "{}", r.body);
+
+    // Starting it needs the right and a token; the selection leaves Bob's item out.
+    let select: Vec<Value> = found
+        .iter()
+        .filter(|c| c["id"] != format!("entity:{q2}").as_str())
+        .map(|c| c["id"].clone())
+        .collect();
+    let r = bob
+        .rest(
+            "POST",
+            "/nuke",
+            Some(json!({"target": "Bob", "token": btoken})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let r = alice
+        .rest("POST", "/nuke", Some(json!({"target": "Bob"})))
+        .await;
+    assert_ne!(r.status, StatusCode::OK, "{}", r.body);
+    let r = alice
+        .rest(
+            "POST",
+            "/nuke",
+            Some(json!({"target": "Bob", "select": [], "token": token})),
+        )
+        .await;
+    assert_eq!(r.body["code"], "nuke-nothing", "{}", r.body);
+    let r = alice
+        .rest(
+            "POST",
+            "/nuke",
+            Some(json!({"target": "Bob", "select": select, "reason": "Spam", "token": token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let job = r.body["job"].as_u64().expect("a job");
+    assert_eq!(r.body["candidates"], 5, "{}", r.body);
+
+    // The runner carries it, under the ID the route answered with.
+    let ran = jobs::run_once(
+        app.store(),
+        app.pipeline(),
+        &jobs::Runner::new("runner test"),
+        triplespace_cli::common::now,
+    )
+    .await
+    .expect("the pass")
+    .expect("a job waited");
+    assert_eq!(ran.job_id, job);
+    assert_eq!(ran.error, None);
+
+    // Bob's page and thread are deleted; his item, left out, is not.
+    let v = carol.api("action=query&titles=Project:Spam").await;
+    assert!(!v.to_string().contains("pageid"), "{v}");
+    let r = carol.rest("GET", &format!("/thread/{his}"), None).await;
+    assert_ne!(r.status, StatusCode::OK, "{}", r.body);
+    let v = carol.api(&format!("action=wbgetentities&ids={q2}")).await;
+    assert_eq!(
+        v["entities"][&q2]["labels"]["en"]["value"], "Catalogue",
+        "{v}"
+    );
+    // Alice's page and item are back as she left them, in one rollback each.
+    let v = carol
+        .api("action=query&prop=revisions&titles=Project:Good&rvprop=content%7Ctags")
+        .await;
+    let rev = &v["query"]["pages"][0]["revisions"][0];
+    assert_eq!(rev["content"], "Fine.", "{v}");
+    assert!(
+        rev["tags"]
+            .as_array()
+            .is_some_and(|tags| tags.iter().any(|x| x == "mw-rollback")),
+        "{v}"
+    );
+    let v = carol.api(&format!("action=wbgetentities&ids={q}")).await;
+    assert_eq!(
+        v["entities"][&q]["labels"]["en"]["value"], "Catalogue",
+        "{v}"
+    );
+    // The page Carol edited over is as she left it.
+    let v = carol
+        .api("action=query&prop=revisions&titles=Project:Mixed&rvprop=content")
+        .await;
+    assert_eq!(
+        v["query"]["pages"][0]["revisions"][0]["content"], "Three.",
+        "{v}"
+    );
+    // Bob's post in Alice's thread is hidden from Carol; the thread stands.
+    let r = carol.rest("GET", &format!("/thread/{hers}"), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(!r.body.to_string().contains("Buy now"), "{}", r.body);
+    assert!(r.body.to_string().contains("Hello"), "{}", r.body);
+
+    // The job says what it did and what it left alone, and each deletion is its own
+    // `delete/delete` event.
+    let r = alice.rest("GET", &format!("/jobs/{job}"), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["mode"], "nuke", "{}", r.body);
+    let did = &r.body["counts"]["nuke"];
+    assert_eq!(did["deleted"], 2, "{}", r.body);
+    assert_eq!(did["rolled_back"], 2, "{}", r.body);
+    assert_eq!(did["hidden"], 1, "{}", r.body);
+    assert_eq!(
+        did["left"][0]["reason"], "edited since by someone else",
+        "{}",
+        r.body
+    );
+    let v = alice
+        .api("action=query&list=logevents&letype=delete&leprop=title%7Ctype%7Ccomment")
+        .await;
+    let events = v["query"]["logevents"].as_array().unwrap();
+    assert!(
+        events.iter().any(|e| e["title"] == "Project:Spam"
+            && e["action"] == "delete"
+            && e["comment"].as_str().is_some_and(|c| c.ends_with("Spam"))),
+        "{v}"
+    );
+
+    // Nothing is left for a second Nuke but what the first left alone.
+    let r = alice.rest("GET", "/nuke/preview?target=Bob", None).await;
+    let again = r.body["candidates"].as_array().unwrap();
+    assert!(
+        again
+            .iter()
+            .filter(|c| c.get("left").is_none())
+            .all(|c| c["id"] == format!("entity:{q2}").as_str()),
+        "{}",
+        r.body
+    );
+}

@@ -48,9 +48,13 @@ pub struct Rollback<'a> {
     pub actor: &'a str,
     /// What.
     pub subject: Subject,
-    /// The actor key whose run of latest records is undone. A rollback names it so that
-    /// a page someone else has edited since the link was drawn is left alone.
-    pub from: &'a str,
+    /// The actor keys whose run of latest records is undone: one account, or an account
+    /// with its subsidiaries (0047 §7). A rollback names them so that a page someone else
+    /// has edited since the link was drawn is left alone.
+    pub from: &'a [String],
+    /// The attestation the records carry, where it is not plainly `actor`'s: a job's
+    /// (0047 §7), which names the job.
+    pub attestation: Option<Attestation>,
     /// The summary, where one was given.
     pub summary: Option<&'a str>,
     /// Further change tags, beside [`TAG`].
@@ -202,7 +206,7 @@ async fn run<C: GenericClient + PgClient>(
     .map_err(store_err)?
     .map(|r| row(&r))
     .ok_or(RollbackError::Missing)?;
-    if top.actor.as_deref() != Some(request.from) {
+    if !top.actor.as_ref().is_some_and(|a| request.from.contains(a)) {
         return Err(RollbackError::AlreadyRolled {
             current: top.actor,
             revid: top.revid,
@@ -210,7 +214,7 @@ async fn run<C: GenericClient + PgClient>(
     }
     let last = GenericClient::query_opt(
         client,
-        &format!("{REVISIONS} AND actor_key IS DISTINCT FROM $5 ORDER BY \"offset\" DESC LIMIT 1"),
+        &format!("{REVISIONS} AND (actor_key IS NULL OR actor_key <> ALL($5)) ORDER BY \"offset\" DESC LIMIT 1"),
         &[&tenant, &kind, &key, &db_partition, &request.from],
     )
     .await
@@ -255,7 +259,10 @@ async fn run<C: GenericClient + PgClient>(
         ));
     };
 
-    let mut attestation = Attestation::by(request.actor);
+    let mut attestation = request
+        .attestation
+        .clone()
+        .unwrap_or_else(|| Attestation::by(request.actor));
     attestation.tags.push(TAG.into());
     for t in &request.tags {
         if !attestation.tags.contains(t) {

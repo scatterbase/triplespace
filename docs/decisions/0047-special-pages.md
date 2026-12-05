@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-11-08 (A39)
+- **Updated:** 2026-12-05 (A40)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0019](0019-discussions.md), [0021](0021-notifications.md), [0028](0028-tenancy-policy.md), [0034](0034-frontend-stack.md), [0038](0038-page-metadata-and-categories.md), [0039](0039-files-and-media.md), [0040](0040-instance-prerogatives.md)
 
@@ -475,3 +475,12 @@ Replaced text: 21 §4.2.
 - **Source:** 0104 §11
 - **Change:** extends §5
 - **Summary:** Beside the Wikibase compatibility forms, a form of Triplespace's own: `Special:CreateEntities`, many items from one table, each row one `wbeditentity` through the same handler as `Special:NewItem`, under a batch, after a preview checks the rows. Registered in `special-pages.toml` under `wikibaserepo`, restricted to `createpage`. Chapter text: 21 §6.6.
+
+### A40. `Special:Nuke`'s routes and job, as built
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building the Nuke job and its routes, 2026-12-05; unconfirmed
+- **Change:** amends §7; extends §11
+- **Summary:** The routes' fields, the candidates' IDs and groups, `select`, `confirm` and the job's `nuke` result are fixed as built. `namespace` leaves entities out, and `pattern` is a `LIKE` pattern as MediaWiki's is. Edits to others' entities are rolled back where the target's records are the latest and otherwise listed, where §7 had inverse change sets that keep later edits by others: the job revert it pointed to skips those too. A change-tag target's edits are listed and left alone. The job recomputes its candidates when it runs. Not built: files, hiding edit summaries, `deletetalk`, reverting the job (an ACL record has no inverse yet), and the site page. Chapter text: 21 §4.1.
+
+Replaced text: 21 §4.1, the row for change sets on others' entities.
