@@ -12,6 +12,7 @@
 //!   identifier, so its threads are already the new title's (0019 §2).
 //! - `movesubpages` moves every subpage under the old title in the same transaction, each
 //!   leaving its own redirect; needs `move-subpages`, and a namespace with subpages.
+//!   A subpage the mover may not read stays where it is and is not named in the reply.
 //!
 //! **Which pages move.** A page whose model is a directly edited text model, to a title
 //! in a namespace that allows that model (10 §1.4). An entity's, a thread's, a board's or
@@ -164,6 +165,17 @@ async fn subpages(ctx: &Ctx, ns: i32, title: &str) -> Result<Vec<Page>, ApiError
         }
     }
     Ok(out)
+}
+
+/// Whether the caller may read a page: its chain's `read` admits them (09 §5.3).
+async fn readable(ctx: &Ctx, page: &Page) -> Result<bool, ApiError> {
+    use scatter_actors::acl::{ReadDecision, read_decision};
+    let chain =
+        triplespace_projections::acl_read::page_chain(ctx.db(), &ctx.tenant.slug, page.page_id)
+            .await
+            .map_err(ApiError::internal)?;
+    let at = scatter_actors::Timestamp(now_micros());
+    Ok(read_decision(&ctx.caller.effective, &chain, at) == ReadDecision::Readable)
 }
 
 /// Checks one move at both ends (module docs), and finds what it displaces.
@@ -355,6 +367,12 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let mut skipped: Vec<Value> = Vec::new();
     if with_subpages && site.namespaces.get(from_ns).is_some_and(|n| n.subpages) {
         for sub in subpages(ctx, from_ns, &from_title).await? {
+            // A subpage the mover may not read is absent for them (09 §5.3): it is
+            // neither moved nor listed among the ones left behind, whose listing would
+            // name its title.
+            if !readable(ctx, &sub).await? {
+                continue;
+            }
             let rest = sub.title[from_title.len()..].to_string();
             let new_title = format!("{}{rest}", to.text);
             let old = site.prefixed(sub.ns, &sub.title);

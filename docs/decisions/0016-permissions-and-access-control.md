@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-04 (A47)
+- **Updated:** 2026-12-05 (A48)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -495,3 +495,10 @@ Replaced text: 09 §3.2.
   Chapter text: 09 §3.2; 16 §2.3.
 
 Replaced text: 09 §3.2.
+
+### A48. The `rollback` permission
+
+- **Date:** 2026-12-05
+- **Source:** 0117 §3
+- **Change:** extends §2
+- **Summary:** `rollback` joins the permission set, held by `sysop` by default as in MediaWiki and covered by a `rollback` grant; it acts on a target, so a scoped group may hold it, and a rollback also needs `edit` on its target. Chapter text: 09 §2.2, §6.7.

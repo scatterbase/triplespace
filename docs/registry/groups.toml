@@ -40,6 +40,7 @@ mediawiki = [
   "viewmywatchlist", "editmywatchlist",          # 0020 §7
   "editmyoptions", "viewmyprivateinfo",          # 0021 §9
   "patrol", "autopatrol", "browsearchive",       # 0023 §11
+  "rollback",                                    # 0117 §3: undo the latest actor's run of edits
   "createaccount", "noratelimit",                # 0024 §11: createaccount creates a subsidiary account; 0024 A13: and governs self-registration
   "skipcaptcha",                                 # 0087 §7: ConfirmEdit's exemption from every challenge trigger
   "confirmaccount",                              # 0087 §6: ConfirmAccount's review of account requests
@@ -71,7 +72,7 @@ triplespace = [
 targeted = [
   "read", "edit", "createpage", "move", "editcontentmodel",
   "delete", "undelete", "deletedhistory", "deletedtext", "deleterevision", "deletelogentry",
-  "suppressrevision", "viewsuppressed", "protect", "patrol", "autopatrol",
+  "suppressrevision", "viewsuppressed", "protect", "patrol", "autopatrol", "rollback",
   "suppressredirect", "delete-redirect", "move-subpages", "move-rootuserpages", "move-categorypages",
   "upload", "reupload", "reupload-own", "movefile",
   "item-term", "property-term", "item-redirect", "item-merge", "property-create",
@@ -147,6 +148,7 @@ permissions = [
   "skipcaptcha",                                 # 0087 §7: ConfirmEdit's default
   "ts-viewip",                                   # 0007 §3: addresses in the abuse-handling store
   "editinterface",                               # 0095 §4: Interface pages, as MediaWiki's sysop holds it
+  "rollback",                                    # 0117 §3: as MediaWiki's sysop holds it
 ]
 
 [[group]]

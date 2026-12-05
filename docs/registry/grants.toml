@@ -45,6 +45,11 @@ name = "patrol"
 permissions = ["patrol"]
 
 [[grant]]
+name = "rollback"
+description = "Roll back the latest actor's edits to a page or entity"
+permissions = ["rollback"]          # 0117 §3, as MediaWiki's rollback grant
+
+[[grant]]
 name = "delete"
 permissions = ["delete", "undelete", "deleterevision", "deletelogentry", "nuke"]   # nuke: 0047 §12
 

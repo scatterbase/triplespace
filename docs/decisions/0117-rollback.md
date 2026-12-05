@@ -1,0 +1,73 @@
+# 0117. Rollback
+
+- **Status:** Proposed
+- **Date:** 2026-12-05
+- **Author:** James Hare / Claude Fable
+- **Uses:** [0010](0010-site-ui.md), [0012](0012-api-requirements.md), [0030](0030-edit-filters.md), [0104](0104-batches-and-the-job-runner.md), [MediaWiki API contract](../api/mediawiki-compat.md)
+
+## Context
+
+Rollback is the patroller's one-step answer to vandalism: every consecutive edit the latest editor made to a page goes, and the page is again as the previous editor left it. MediaWiki has it as a right (`rollback`), a link on the latest revision in histories, diffs and contribution lists, an API module and a change tag (`mw-rollback`). On the English Wikipedia a dozen user scripts exist only to add what its rollback lacks (a summary, a confirmation, staying on the page), and the patrol suites (RedWarn, AntiVandal, mass rollback) are built on the module.
+
+Triplespace mentioned rollback in passing and specified it nowhere. [03](../architecture/03-storage-caches-and-search.md) §2.1 names it among the things a per-key log makes cheap; `Special:Nuke` "rolls back" text edits ([0047](0047-special-pages.md) §7; [21](../architecture/21-special-pages.md) §4.1); the history row's menu says rollback will join it "when it exists" ([19](../architecture/19-site-ui.md) §3.4). `meta=tokens` already issued a `rollback` token that nothing accepted. Undo, the neighbouring action, is one sentence in [19](../architecture/19-site-ui.md) §3.8 and is not built.
+
+What was built already is the inverse of a record: a job revert ([0104](0104-batches-and-the-job-runner.md) §3) computes, for an entity, the operations that take the current local state back to an earlier one, writes a page's earlier text as an `edit`, and hides a post, which has no inverse.
+
+### Direction
+
+The ticket James wrote for this (SCA-224, 2026-11-05), which this ADR follows:
+
+- **"Specify and build rollback: revert every consecutive change by the last actor on a page, entity or thread back to the previous other actor's revision, as one change set with the inverse operations (as undo does, 19 §3.8), tagged `mw-rollback`, with an optional summary, under a `rollback` right in `permissions.toml` and `groups.toml` (09 §2.2). Offered on feed rows and the diff for holders of the right, with a confirmation on touch devices; the API module `rollback` in its MediaWiki shape (18 §2.3). A mirror sync is not rollbackable (mirror edits are upstream's)."**
+
+## Decision
+
+### 1. What a rollback does (uses 0104 §3)
+
+*Current text: [09](../architecture/09-security-and-moderation.md) §6.7.*
+
+### 2. Threads (uses 0104 §3)
+
+*Current text: [09](../architecture/09-security-and-moderation.md) §6.7.*
+
+### 3. The right and the tag (extends 0016 §2; uses 0030 §5)
+
+*Current text: [09](../architecture/09-security-and-moderation.md) §2.2, §6.7.*
+
+### 4. API (uses 0012 §4)
+
+*Current text: [18](../architecture/18-api.md) §2.3.*
+
+### 5. UI (uses 0010 §5.2)
+
+*Current text: [19](../architecture/19-site-ui.md) §6.3.*
+
+## Alternatives considered
+
+- **One record carrying a change set.** The ticket says "one change set". An entity edit is written as one record per operation everywhere else (an API edit that changes a label and a description writes two), each a revision; a rollback is written the same way, in one unit of work, so that it either lands whole or not at all and every reader of the log sees ordinary operations. A single composite record would be a new record shape for one caller.
+- **Restoring the old state rather than writing inverse operations.** A page has only its text, so its rollback is the earlier text. An entity's local graph is edited by operations, and the mirror's statements are not the tenant's to restore; the inverse operations touch only what the run changed, as a job revert's do.
+- **Rolling back to the state before the run without naming the user.** MediaWiki requires `user`, and for a good reason: the link was drawn for one person's edits, and if someone else has edited since, their edit must not be undone unseen.
+- **A rollback link that acts at once.** MediaWiki's does, behind a per-user preference for a confirmation. Here the link always opens a small form that names whose edits go and takes a summary: it is the confirmation a touch device needs, the summary the scripts add, and it needs no script.
+- **A `rollbacker` group by default.** The English Wikipedia's is local configuration; MediaWiki ships the right to `sysop` only. A tenant that wants patrollers to hold it adds the group in its own configuration ([09](../architecture/09-security-and-moderation.md) §3.2).
+
+## Consequences
+
+- **Rollback is one request, one unit of work and, on a page, one revision.** On an entity it is one record per inverse operation, as any edit is.
+- **A rollback is itself an edit by the person who rolled back,** so it can be rolled back in turn, patrolled, filtered and found by its tag.
+- **Nuke has its text-edit step.** `Special:Nuke`'s "rolls back" ([21](../architecture/21-special-pages.md) §4.1) is this operation, once Nuke is built.
+- **A run that changed a page's content model is refused,** since the earlier text cannot be put back under the model the page now has; the model is changed back first.
+- **Nothing marks the undone edits.** MediaWiki tags them `mw-reverted`; a record's tags are part of it and are not rewritten (Q3).
+
+## Open questions
+
+- **Q1. Threads.** §2 says a thread's rollback hides the latest actor's trailing posts, as a job revert does, and needs the right to hide as well. Whether that is wanted at all, or whether a thread should simply have no rollback, is for James; it is not built.
+- **Q2. Feed rows.** The row menu offers rollback on every local edit row by a named actor, and the form says when that edit is no longer the latest. Marking the latest revision in the feed (`top`, as MediaWiki has it) would let the menu offer it only where it will work; the feed query does not carry it.
+- **Q3. Marking the undone edits.** Whether the rolled-back revisions should show as reverted (MediaWiki's `mw-reverted`), which here would be a derived mark in the views, not a tag on the records.
+- **Q4. `markbot`.** MediaWiki's `markbot` also marks the rolled-back edits as bot edits so that they leave recent changes; here it marks only the rollback itself, for a holder of `bot`.
+- **Q5. Undo.** Undo of one change set ([19](../architecture/19-site-ui.md) §3.8) shares the inverse with rollback and is still unspecified beyond that sentence and unbuilt.
+
+## References
+
+- [09](../architecture/09-security-and-moderation.md) §6.7
+- [18](../architecture/18-api.md) §2.3
+- [19](../architecture/19-site-ui.md) §3.4, §6.3
+- MediaWiki: `action=rollback`, the `rollback` right, `mw-rollback`

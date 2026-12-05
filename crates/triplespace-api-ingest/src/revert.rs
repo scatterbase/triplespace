@@ -137,6 +137,35 @@ async fn state_before<C: GenericClient>(
     Ok(row.map(|r| r.get(0)))
 }
 
+/// The operations that take an entity's local graph from its current state back to an
+/// earlier one, `before`, as `view.entity_revision` holds it; `None` where neither state
+/// names the entity. Shared with rollback ([`crate::rollback`]).
+pub(crate) async fn operations_back_to<C: GenericClient + PgClient>(
+    client: &C,
+    tenant: &str,
+    key: &str,
+    before: &[u8],
+) -> Result<Option<Vec<scatter_wikibase_changeset::Operation>>, IngestError> {
+    let before = revision_state::decode(before).map_err(store_err)?;
+    let current = revision_state::graph_state(client, tenant, key, "local")
+        .await
+        .map_err(store_err)?
+        .map_or_else(LocalState::new, |(s, _, _)| s);
+    let id = EntityId::parse(key).map_err(|e| store_err(e.to_string()))?;
+    let as_entity = |s: &LocalState, other: Option<&Entity>| -> Option<Entity> {
+        s.entity
+            .clone()
+            .or_else(|| other.map(|o| Entity::new(id.clone(), o.entity_type.clone())))
+    };
+    let was = as_entity(&current, before.entity.as_ref());
+    let after = as_entity(&before, current.entity.as_ref());
+    let (Some(was), Some(after)) = (was, after) else {
+        return Ok(None);
+    };
+    let local: Vec<_> = was.all_statements().filter_map(|s| s.id.clone()).collect();
+    Ok(Some(operations_from(&was, &local, &after)))
+}
+
 /// The tenant's deletion and suppression groups (09 §6.2).
 async fn groups<C: GenericClient>(
     client: &C,
@@ -525,26 +554,11 @@ async fn inverse_of<C: GenericClient + PgClient>(
                 // The job created the entity: the inverse is its deletion.
                 return Ok(Inverse::Delete(Target::Entity(key)));
             };
-            let before = revision_state::decode(&before).map_err(store_err)?;
-            let current = revision_state::graph_state(client, tenant, &key, "local")
-                .await
-                .map_err(store_err)?
-                .map_or_else(LocalState::new, |(s, _, _)| s);
-            let id = EntityId::parse(&key).map_err(|e| store_err(e.to_string()))?;
-            let as_entity = |s: &LocalState, other: Option<&Entity>| -> Option<Entity> {
-                s.entity
-                    .clone()
-                    .or_else(|| other.map(|o| Entity::new(id.clone(), o.entity_type.clone())))
-            };
-            let was = as_entity(&current, before.entity.as_ref());
-            let after = as_entity(&before, current.entity.as_ref());
-            let (Some(was), Some(after)) = (was, after) else {
+            let Some(ops) = operations_back_to(client, tenant, &key, &before).await? else {
                 return Ok(Inverse::Skip(
                     "the entity's states could not be read".into(),
                 ));
             };
-            let local: Vec<_> = was.all_statements().filter_map(|s| s.id.clone()).collect();
-            let ops = operations_from(&was, &local, &after);
             if ops.is_empty() {
                 return Ok(Inverse::Skip("nothing to take back".into()));
             }

@@ -189,6 +189,17 @@ fn actions(m: &Messages, title: &str, exists: bool, offered: ModerationTabs) -> 
             .needs("move"),
         );
     }
+    if offered.rollback && exists {
+        v.push(
+            Item::new(
+                m,
+                "rollback",
+                "ts-action-rollback",
+                format!("{base}?action=rollback"),
+            )
+            .needs("rollback"),
+        );
+    }
     if offered.delete && exists {
         v.push(
             Item::new(
@@ -2075,6 +2086,7 @@ mod tests {
                 protect: true,
                 delete: true,
                 r#move: true,
+                rollback: false,
             },
         );
         assert_eq!(a[0].href, "/wiki/Project:Home?action=protect");

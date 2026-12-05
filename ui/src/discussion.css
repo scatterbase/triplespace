@@ -128,6 +128,7 @@
 	color: var( --color-subtle, #54595d );
 }
 
+.ts-post__edited,
 .ts-post__hidden {
 	color: var( --color-subtle, #54595d );
 	font-style: italic;

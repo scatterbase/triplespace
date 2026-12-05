@@ -147,7 +147,16 @@ pub async fn add_html(
         .as_array()
         .map(|ps| {
             ps.iter()
-                .filter_map(|p| p["attributedTo"].as_str().map(str::to_string))
+                .flat_map(|p| {
+                    p["attributedTo"].as_str().into_iter().chain(
+                        p["editedBy"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_str),
+                    )
+                })
+                .map(str::to_string)
                 .collect()
         })
         .unwrap_or_default();
@@ -163,6 +172,22 @@ pub async fn add_html(
                 Some(None) => {}
                 None => note["author"] = json!(key),
             }
+        }
+        // 19 §6.1: the others who edited the post, by name, for the "edited by" note;
+        // `null` for one whose name the viewer may not see.
+        if let Some(editors) = note["editedBy"].as_array() {
+            let shown: Vec<Value> = editors
+                .iter()
+                .map(|e| match e.as_str() {
+                    Some(key) => match names.get(key) {
+                        Some(Some(name)) => json!(name),
+                        Some(None) => Value::Null,
+                        None => json!(key),
+                    },
+                    None => Value::Null,
+                })
+                .collect();
+            note["editors"] = Value::Array(shown);
         }
         let Some(text) = note["content"].as_str().map(str::to_string) else {
             continue;

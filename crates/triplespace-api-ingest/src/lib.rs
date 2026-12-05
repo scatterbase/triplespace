@@ -38,6 +38,7 @@ pub mod membership;
 pub mod reconcile;
 pub mod revert;
 pub mod roles;
+pub mod rollback;
 pub mod settings;
 pub mod shallow;
 pub mod sources;

@@ -42,7 +42,7 @@ fn siteinfo() -> Value {
     json!({"query": {
         "general": {"sitename": "librarybase", "server": "https://librarybase.org", "lang": "en", "mainpage": "Project:Home"},
         "triplespace": {"api_version": 1, "tenant": "librarybase",
-            "capabilities": ["wbgetentities", "clientlogin", "pages", "parse", "edit", "history", "recentchanges", "activity", "protect", "userrights", "renameuser", "block", "delete", "move", "settings"]},
+            "capabilities": ["wbgetentities", "clientlogin", "pages", "parse", "edit", "history", "recentchanges", "activity", "protect", "userrights", "renameuser", "block", "delete", "move", "rollback", "settings"]},
         "usergroups": [
             {"name": "*", "rights": ["read"], "implicit": ""},
             {"name": "user", "rights": ["read", "edit"], "implicit": ""},
@@ -57,7 +57,7 @@ fn siteinfo() -> Value {
 fn userinfo(s: Option<&str>) -> Value {
     match s {
         Some("alice") => json!({"query": {"userinfo": {"id": 7, "name": "Alice",
-            "rights": ["read", "edit", "protect", "delete", "undelete", "userrights", "renameuser", "block", "hideuser", "ts-config", "move", "suppressredirect", "move-subpages"],
+            "rights": ["read", "edit", "protect", "delete", "undelete", "userrights", "renameuser", "block", "hideuser", "ts-config", "move", "suppressredirect", "move-subpages", "rollback"],
             "groups": ["*", "user", "owner", "board"],
             "changeablegroups": {"add": ["sysop", "board", "suppress"], "remove": ["sysop", "board", "suppress"], "add-self": ["sysop", "board", "suppress"], "remove-self": ["board"]}}}}),
         Some("bob") => json!({"query": {"userinfo": {"id": 8, "name": "Bob",
@@ -81,6 +81,8 @@ impl FakeApi {
         if q.contains("meta=tokens") {
             let kind = if q.contains("type=userrights") {
                 "userrights"
+            } else if q.contains("type=rollback") {
+                "rollback"
             } else {
                 "csrf"
             };
@@ -109,6 +111,17 @@ impl FakeApi {
                 StatusCode::OK,
                 json!({"query": {"pages": [{"pageid": 5, "ns": 4, "title": if secret { "Project:Secret" } else { "Project:Open" },
                     "protection": protection, "restrictiontypes": ["edit", "move", "read", "create"]}]}}),
+            );
+        }
+        if q.contains("prop=revisions")
+            && q.contains("rvlimit=1&")
+            && q.contains("titles=Project:Open")
+        {
+            // Project:Open was last edited by Mallory.
+            return (
+                StatusCode::OK,
+                json!({"query": {"pages": [{"pageid": 5, "ns": 4, "title": "Project:Open", "revisions": [
+                    {"revid": 31, "parentid": 30, "user": "Mallory", "timestamp": "2026-11-01T10:00:00Z", "comment": "lol"}]}]}}),
             );
         }
         if q.contains("list=logevents") {
@@ -809,6 +822,91 @@ async fn the_delete_form_posts_with_the_talk_page() {
     let (status, body) = get(&api, "/w/index.php?title=Project:Open&action=delete", None).await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains("Log in to do this."), "{body}");
+}
+
+/// 0117 §5 (19 §6.3): the Rollback form names whose edits go and takes a summary; a link
+/// drawn for someone whose edit is no longer the latest gets no button; the submission
+/// rolls back through the API with a `rollback` token and lands on the history.
+#[tokio::test]
+async fn the_rollback_form_confirms_and_then_rolls_back() {
+    let api = FakeApi::default();
+    // The page's overflow menu offers it to a holder of the right, and to nobody else.
+    let (_, body) = get(&api, "/wiki/Project:Open", Some("alice")).await;
+    assert!(
+        body.contains("/wiki/Project:Open?action=rollback"),
+        "{body}"
+    );
+    let (_, body) = get(&api, "/wiki/Project:Open", Some("bob")).await;
+    assert!(!body.contains("action=rollback"), "{body}");
+    let (status, _) = get(
+        &api,
+        "/w/index.php?title=Project:Open&action=rollback",
+        Some("bob"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (_, body) = get(
+        &api,
+        "/w/index.php?title=Project:Open&action=rollback",
+        None,
+    )
+    .await;
+    assert!(body.contains("Log in to do this."), "{body}");
+
+    // The form: who, a summary, and the token of its own type.
+    for path in [
+        "/w/index.php?title=Project:Open&action=rollback",
+        "/w/index.php?title=Project:Open&action=rollback&from=Mallory",
+    ] {
+        let (status, body) = get(&api, path, Some("alice")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("Roll back Project:Open"), "{body}");
+        assert!(
+            body.contains("undoes every edit Mallory made to Project:Open"),
+            "{body}"
+        );
+        assert!(body.contains("name=\"user\" value=\"Mallory\""), "{body}");
+        assert!(body.contains("value=\"rollback-alice+\\\""), "{body}");
+        assert!(body.contains("name=\"summary\""), "{body}");
+    }
+    // Someone else has edited since the link was drawn: no form to submit.
+    let (status, body) = get(
+        &api,
+        "/w/index.php?title=Project:Open&action=rollback&from=Eve",
+        Some("alice"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains("The latest edit is by Mallory, not Eve"),
+        "{body}"
+    );
+    assert!(!body.contains("class=\"ts-rollback\""), "{body}");
+
+    let (status, headers, _) = post(
+        &api,
+        "/w/index.php?title=Project:Open&action=rollback",
+        "alice",
+        &[
+            ("token", "rollback-alice+\\"),
+            ("user", "Mallory"),
+            ("summary", "Vandalism"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert!(
+        headers[header::LOCATION]
+            .to_str()
+            .unwrap()
+            .ends_with("/wiki/Project:Open?action=history")
+    );
+    let (_, f) = last_write(&api);
+    assert_eq!(f["action"], "rollback");
+    assert_eq!(f["title"], "Project:Open");
+    assert_eq!(f["user"], "Mallory");
+    assert_eq!(f["summary"], "Vandalism");
+    assert_eq!(f["token"], "rollback-alice+\\");
 }
 
 /// 11 §4.6; 0057 §14 (A11): `action=purge` on a page's URL asks first, of any reader and

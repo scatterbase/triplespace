@@ -396,6 +396,7 @@ action_modules! { ctx, action;
     "undelete", true => modules::moderation::undelete(ctx).await;
     "protect", true => modules::moderation::protect(ctx).await;
     "revisiondelete", true => modules::moderation::revisiondelete(ctx).await;
+    "rollback", true => modules::rollback::run(ctx).await;
     "userrights", true => modules::userrights::run(ctx).await;
     "renameuser", true => modules::renameuser::run(ctx).await;
     "block", true => modules::block::block(ctx).await;

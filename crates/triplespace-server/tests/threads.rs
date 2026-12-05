@@ -616,6 +616,15 @@ async fn threads_over_rest() {
     assert_eq!(post["attributedTo"], "lbwiki:8", "{post}");
     assert_eq!(post["content"], "Bob here, typo fixed.");
     assert_eq!(post["editedBy"], json!([alice]), "{post}");
+    // By name too with `html=1`, for the site's "edited by" note (19 §6.1).
+    let shown = c.rest("GET", &format!("{path}?html=1"), None).await;
+    let named = shown.body["posts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == bob)
+        .unwrap();
+    assert_eq!(named["editors"], json!(["Alice"]), "{named}");
     // Her own edits name nobody.
     assert!(read.body["posts"][0].get("editedBy").is_none());
 

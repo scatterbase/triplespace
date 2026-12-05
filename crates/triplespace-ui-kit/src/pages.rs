@@ -177,6 +177,7 @@ impl Context {
             protect: self.holds("protect") && self.features.has(Feature::Protect),
             delete: self.holds("delete") && self.features.has(Feature::Delete),
             r#move: self.holds("move") && self.features.has(Feature::Move),
+            rollback: self.holds("rollback") && self.features.has(Feature::Rollback),
         }
     }
 
@@ -1075,6 +1076,7 @@ impl Params {
 
 /// Which moderation tabs a page offers (see [`Context::moderation_tabs`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // one per tab
 pub struct ModerationTabs {
     /// **Protect**.
     pub protect: bool,
@@ -1082,6 +1084,8 @@ pub struct ModerationTabs {
     pub delete: bool,
     /// **Move**.
     pub r#move: bool,
+    /// **Roll back** (0117 §5).
+    pub rollback: bool,
 }
 
 /// Relays the API's `Set-Cookie` headers on a response, which is then the viewer's alone

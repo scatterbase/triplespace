@@ -3886,6 +3886,42 @@ async fn moves() {
         "{i}"
     );
     let _ = &app;
+    // A subpage the mover may not read is neither moved nor named (09 §5.3): Bob, an
+    // administrator outside `board`, moves the tree and learns nothing of the leaf.
+    for (title, text) in [
+        ("Project:Tree", "Root."),
+        ("Project:Tree/Open", "Open."),
+        ("Project:Tree/Hidden", "Confidential."),
+    ] {
+        alice
+            .api_post(&format!("action=edit&title={title}&text={text}&token={t}"))
+            .await;
+    }
+    let p = alice
+        .api_post(&format!(
+            "action=protect&title=Project:Tree/Hidden&protections=read%3Dboard&token={t}"
+        ))
+        .await;
+    assert!(p.get("error").is_none(), "{p}");
+    let r = bob
+        .api_post(&format!(
+            "action=move&from=Project:Tree&to=Project:Grove&movesubpages=1&token={bt}"
+        ))
+        .await;
+    assert_eq!(
+        r["move"]["subpages"].as_array().map(Vec::len),
+        Some(1),
+        "{r}"
+    );
+    assert_eq!(
+        r["move"]["subpages"][0]["to"], "Library Base:Grove/Open",
+        "{r}"
+    );
+    assert!(!r.to_string().contains("Hidden"), "{r}");
+    let i = alice
+        .api("action=query&prop=info&titles=Project:Tree/Hidden")
+        .await;
+    assert!(i["query"]["pages"][0].get("missing").is_none(), "{i}");
 }
 
 /// Partial undeletion (09 §4.3) and hiding log events (`type=logging`).
@@ -4217,4 +4253,219 @@ async fn a_deleted_pages_changes_leave_the_lists() {
         "after undeletion: {rc:?}"
     );
     assert!(!rc.iter().any(|x| x == "Item:Q6"), "still deleted: {rc:?}");
+}
+
+/// 0117 §1, §3, §4 (09 §6.7): `action=rollback` undoes the latest actor's run of edits to
+/// a page and to a local entity in one step, tagged `mw-rollback`, for a holder of
+/// `rollback`; it refuses when someone else edited last, when there is nobody to go back
+/// to, and without the right.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
+async fn rollback() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("rollback").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    let t = enc(&alice.csrf().await);
+    let bt = enc(&bob.csrf().await);
+    let rollback_token = |c: Value| {
+        enc(c["query"]["tokens"]["rollbacktoken"]
+            .as_str()
+            .expect("a rollback token"))
+    };
+    let rt = rollback_token(alice.api("action=query&meta=tokens&type=rollback").await);
+    let brt = rollback_token(bob.api("action=query&meta=tokens&type=rollback").await);
+
+    // A page Alice wrote and Bob edited twice.
+    let e = alice
+        .api_post(&format!(
+            "action=edit&title=Project:Roll&text=One.&token={t}"
+        ))
+        .await;
+    let first = e["edit"]["newrevid"].as_u64().unwrap();
+    bob.api_post(&format!(
+        "action=edit&title=Project:Roll&text=Two.&token={bt}"
+    ))
+    .await;
+    let e = bob
+        .api_post(&format!(
+            "action=edit&title=Project:Roll&text=Three.&token={bt}"
+        ))
+        .await;
+    let third = e["edit"]["newrevid"].as_u64().unwrap();
+
+    // Without the right, with a token of the wrong session, or naming the wrong user,
+    // nothing is rolled back.
+    let r = bob
+        .api_post(&format!(
+            "action=rollback&title=Project:Roll&user=Bob&token={brt}"
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "permissiondenied", "{r}");
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&title=Project:Roll&user=Bob&token={brt}"
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "badtoken", "{r}");
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&title=Project:Roll&user=Alice&token={rt}"
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "alreadyrolled", "{r}");
+    assert_eq!(r["error"]["currentrevid"], third, "{r}");
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&title=Project:Roll&user=Nobody&token={rt}"
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "nosuchuser", "{r}");
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&title=Project:Missing&user=Bob&token={rt}"
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "missingtitle", "{r}");
+
+    // Rolled back: Alice's text again, in one revision, tagged, with MediaWiki's summary.
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&title=Project:Roll&user=Bob&token={rt}"
+        ))
+        .await;
+    let done = &r["rollback"];
+    assert_eq!(done["title"], "Library Base:Roll", "{r}");
+    assert_eq!(done["old_revid"], third, "{r}");
+    assert_eq!(done["last_revid"], first, "{r}");
+    assert_eq!(done["records"], 1, "{r}");
+    let new = done["revid"].as_u64().unwrap();
+    assert!(new > third, "{r}");
+    let v = alice
+        .api("action=query&prop=revisions&titles=Project:Roll&rvprop=ids%7Cuser%7Ccomment%7Ctags%7Ccontent&rvslots=main&rvlimit=1")
+        .await;
+    let rev = &v["query"]["pages"][0]["revisions"][0];
+    assert_eq!(rev["revid"], new, "{v}");
+    assert_eq!(rev["user"], "Alice", "{v}");
+    assert_eq!(rev["slots"]["main"]["content"], "One.", "{v}");
+    assert!(
+        rev["tags"]
+            .as_array()
+            .is_some_and(|tags| tags.iter().any(|x| x == "mw-rollback")),
+        "{v}"
+    );
+    let comment = rev["comment"].as_str().unwrap_or_default();
+    assert!(
+        comment.starts_with("Reverted edits by [[Special:Contributions/Bob|Bob]]")
+            && comment.ends_with("to last revision by [[User:Alice|Alice]]"),
+        "{v}"
+    );
+    // A second rollback finds Alice's own revision on top.
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&title=Project:Roll&user=Bob&token={rt}"
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "alreadyrolled", "{r}");
+
+    // A page only Bob wrote has nobody to go back to.
+    bob.api_post(&format!(
+        "action=edit&title=Project:Solo&text=Mine.&token={bt}"
+    ))
+    .await;
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&title=Project:Solo&user=Bob&token={rt}"
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "onlyauthor", "{r}");
+
+    // An entity: Bob's two edits go in one rollback, by inverse operations, with the
+    // summary given; Alice's label is back and Bob's description gone.
+    let data = enc(r#"{"labels":{"en":{"language":"en","value":"Catalogue"}}}"#);
+    let r = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={data}&token={t}"
+        ))
+        .await;
+    let q = r["entity"]["id"].as_str().expect("an item").to_string();
+    let r = bob
+        .api_post(&format!(
+            "action=wbsetlabel&id={q}&language=en&value=Vandalised&token={bt}"
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    let r = bob
+        .api_post(&format!(
+            "action=wbsetdescription&id={q}&language=en&value=Nonsense&token={bt}"
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&title=Item:{q}&user=Bob&summary=Vandalism&token={rt}"
+        ))
+        .await;
+    let done = &r["rollback"];
+    assert_eq!(done["id"], q.as_str(), "{r}");
+    assert_eq!(done["summary"], "Vandalism", "{r}");
+    assert!(done["records"].as_u64().is_some_and(|n| n >= 1), "{r}");
+    let v = alice.api(&format!("action=wbgetentities&ids={q}")).await;
+    let entity = &v["entities"][&q];
+    assert_eq!(entity["labels"]["en"]["value"], "Catalogue", "{v}");
+    assert!(entity["descriptions"].get("en").is_none(), "{v}");
+    assert_eq!(entity["lastrevid"], done["revid"], "{v}");
+    let rc = alice
+        .api("action=query&list=recentchanges&rcprop=title%7Ctags%7Ccomment%7Cuser&rctag=mw-rollback&rclimit=20")
+        .await;
+    let rows = rc["query"]["recentchanges"].as_array().unwrap();
+    assert!(
+        rows.iter().any(|row| row["title"] == format!("Item:{q}")
+            && row["user"] == "Alice"
+            && row["comment"]
+                .as_str()
+                .is_some_and(|c| c.ends_with("Vandalism"))),
+        "{rc}"
+    );
+    assert!(
+        rows.iter().any(|row| row["title"] == "Project:Roll"),
+        "{rc}"
+    );
+
+    // A holder who may not edit the page may not roll it back: `rollback` is checked
+    // with `edit` along the page's chain (0117 §3). Bob, now an administrator, rolls
+    // back Carol's edit to an open page, and not her edit to one protected beyond him.
+    grant(&app, "Bob", "sysop").await;
+    let ct = enc(&carol.csrf().await);
+    for title in ["Project:Roll", "Project:Solo"] {
+        alice
+            .api_post(&format!("action=edit&title={title}&text=Ours.&token={t}"))
+            .await;
+        let e = carol
+            .api_post(&format!("action=edit&title={title}&text=Hers.&token={ct}"))
+            .await;
+        assert!(e.get("error").is_none(), "{e}");
+    }
+    let p = alice
+        .api_post(&format!(
+            "action=protect&title=Project:Roll&protections=edit%3Dsuppress&token={t}"
+        ))
+        .await;
+    assert!(p.get("error").is_none(), "{p}");
+    let brt = rollback_token(bob.api("action=query&meta=tokens&type=rollback").await);
+    let r = bob
+        .api_post(&format!(
+            "action=rollback&title=Project:Solo&user=Carol&token={brt}"
+        ))
+        .await;
+    assert_eq!(r["rollback"]["records"], 1, "{r}");
+    let r = bob
+        .api_post(&format!(
+            "action=rollback&title=Project:Roll&user=Carol&token={brt}"
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "protectedpage", "{r}");
 }

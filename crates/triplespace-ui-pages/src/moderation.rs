@@ -686,6 +686,8 @@ pub enum Form {
     Undelete,
     /// `action=purge`.
     Purge,
+    /// `action=rollback`.
+    Rollback,
 }
 
 impl Form {
@@ -697,6 +699,7 @@ impl Form {
             "delete" => Some(Self::Delete),
             "undelete" => Some(Self::Undelete),
             "purge" => Some(Self::Purge),
+            "rollback" => Some(Self::Rollback),
             _ => None,
         }
     }
@@ -717,6 +720,10 @@ pub async fn serve(
         Form::Delete => delete_page(site, cx, headers, incoming, &title, None, None).await,
         Form::Undelete => undelete_page(site, cx, headers, incoming, &title, None).await,
         Form::Purge => purge_page(&cx, headers, &title, None),
+        Form::Rollback => {
+            let from = params.map.get("from").cloned();
+            rollback_page(site, cx, headers, incoming, &title, from, None, "").await
+        }
     }
 }
 
@@ -735,6 +742,7 @@ pub async fn post(
         Form::Delete => post_delete(site, cx, headers, incoming, &title, fields).await,
         Form::Undelete => post_undelete(site, cx, headers, incoming, &title, fields).await,
         Form::Purge => post_purge(site, cx, headers, incoming, &title).await,
+        Form::Rollback => post_rollback(site, cx, headers, incoming, &title, fields).await,
     }
 }
 
@@ -778,6 +786,181 @@ pub fn gate(
         }));
     }
     None
+}
+
+/// The Rollback form (`moderation/rollback.html`; 0117 §5).
+#[derive(Debug, Clone, Serialize)]
+pub struct RollbackPage {
+    /// The notice it came back with, then what the rollback will do.
+    pub notices: Vec<MessageModel>,
+    /// Where it posts; `None` where there is nothing to roll back.
+    pub action: Option<String>,
+    /// The rollback token.
+    pub token: String,
+    /// Whose edits go.
+    pub user: String,
+    /// The summary, optional.
+    pub summary: FieldRow,
+    /// **Roll back**.
+    pub submit: ButtonModel,
+    /// Back to the page.
+    pub cancel: Choice,
+}
+
+/// The Rollback form: a confirmation that names whose edits go, with an optional summary
+/// (0117 §5). The latest revision's author is read here, so a link drawn for someone
+/// whose edit is no longer the latest says so instead of offering a button.
+#[allow(clippy::too_many_arguments)]
+async fn rollback_page(
+    site: &Site,
+    mut cx: Context,
+    headers: &HeaderMap,
+    incoming: &Incoming,
+    title: &str,
+    from: Option<String>,
+    notice: Option<(MessageKind, String)>,
+    typed: &str,
+) -> Response {
+    if !cx.features.has(Feature::Rollback) {
+        return pages::no_page(&cx, headers, title.to_string());
+    }
+    let heading = cx.m.with("ts-rollback-title", &[title]);
+    if let Some(r) = gate(&cx, headers, title, &heading, "rollback", "rollback") {
+        return r;
+    }
+    let (latest, token) = tokio::join!(
+        site.client().revisions(incoming, title, 1),
+        site.client().token(incoming, "rollback")
+    );
+    let (latest, token) = match (latest, token) {
+        (Ok(l), Ok(t)) => (l, t),
+        (Err(e), _) | (_, Err(e)) => return pages::api_failed(&cx, headers, &e),
+    };
+    cx.inputs.push(latest.cache);
+    cx.inputs.push(token.value.cache);
+    let m = &cx.m;
+    let author = latest.value.first().and_then(|r| r.user.clone());
+    let mut notices_now = notices(notice.as_ref());
+    // Whose edits: the latest author's, who must be the one a link named.
+    let user = match (&author, &from) {
+        (None, _) => {
+            notices_now
+                .push(Message::block(MessageKind::Warning, &m.get("ts-rollback-nothing")).model());
+            None
+        }
+        (Some(a), Some(f)) if !a.eq_ignore_ascii_case(f) => {
+            notices_now.push(
+                Message::block(
+                    MessageKind::Warning,
+                    &m.with("ts-rollback-already", &[f, a]),
+                )
+                .model(),
+            );
+            None
+        }
+        (Some(a), _) => {
+            notices_now.push(
+                Message::block(
+                    MessageKind::Notice,
+                    &m.with("ts-rollback-confirm", &[a, title]),
+                )
+                .model(),
+            );
+            Some(a.clone())
+        }
+    };
+    let model = RollbackPage {
+        notices: notices_now,
+        action: user
+            .is_some()
+            .then(|| format!("/w/index.php?title={}&action=rollback", title_url(title))),
+        token: token.value.value.clone(),
+        user: user.unwrap_or_default(),
+        summary: FieldRow::text(
+            "ts-rollback-summary",
+            "summary",
+            m.get("ts-rollback-summary"),
+            typed,
+            false,
+        ),
+        submit: submit(&m.get("ts-rollback-submit"), Action::Destructive),
+        cancel: link_to(
+            format!("/wiki/{}", title_url(title)),
+            m.get("ts-protect-cancel"),
+        ),
+    };
+    let body = cx.draw("moderation/rollback.html", &model);
+    let r = pages::respond(&cx, headers, StatusCode::OK, |_| Page {
+        title: heading.clone(),
+        returnto: Some(title.to_string()),
+        body,
+        ..Page::default()
+    });
+    pages::with_cookies(r, &token.set_cookies)
+}
+
+fn rollback_refusal(m: &Messages, code: &str, info: &str) -> String {
+    match code {
+        "missingtitle" | "nosuchpageid" | "ts-restricted-title" => m.get("ts-protect-missing"),
+        "permissiondenied" => m.with("ts-moderation-denied", &["rollback"]),
+        "protectedpage" | "protectednamespace" => m.get("ts-protect-denied"),
+        "badtoken" => m.get("ts-login-expired"),
+        "onlyauthor" => m.get("ts-rollback-onlyauthor"),
+        "ts-rollback-thread" => m.get("ts-rollback-thread"),
+        _ => {
+            if info.is_empty() {
+                code.to_string()
+            } else {
+                info.to_string()
+            }
+        }
+    }
+}
+
+/// `POST …&action=rollback`: back to the page's history, where the rollback is the
+/// newest row.
+async fn post_rollback(
+    site: &Site,
+    cx: Context,
+    headers: &HeaderMap,
+    incoming: &Incoming,
+    title: &str,
+    fields: &Params,
+) -> Response {
+    if !cx.features.has(Feature::Rollback) {
+        return pages::no_page(&cx, headers, title.to_string());
+    }
+    let field = |k: &str| fields.map.get(k).map_or("", String::as_str);
+    let (user, summary) = (field("user"), field("summary").trim());
+    match site
+        .client()
+        .rollback(incoming, title, user, summary, field("token"))
+        .await
+    {
+        Ok(Saved::Ok(_)) => {
+            pages::see_other(&format!("/wiki/{}?action=history", title_url(title)), &[])
+        }
+        Ok(Saved::Refused(r)) => {
+            let first = r.first();
+            let text = rollback_refusal(
+                &cx.m,
+                first.map_or("", |x| x.code.as_str()),
+                first.map_or("", |x| x.message.as_str()),
+            );
+            rollback_page(
+                site,
+                cx,
+                headers,
+                incoming,
+                title,
+                Some(user.to_string()).filter(|u| !u.is_empty()),
+                Some((MessageKind::Error, text)),
+                summary,
+            )
+            .await
+        }
+        Err(e) => pages::api_failed(&cx, headers, &e),
+    }
 }
 
 /// The Delete form.

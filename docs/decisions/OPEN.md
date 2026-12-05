@@ -535,6 +535,11 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0116 Q4](0116-inverse-properties.md) | Declaring a property transitive | §10 reads it from the property's class, through a role that names an item. |
 | [0116 Q5](0116-inverse-properties.md) | The depth | §9 and §10 use `entities.closure_depth`, the shallow mirror's setting (0070 §2.3), as `class` badges do. |
 | [0116 Q6](0116-inverse-properties.md) | Property chains | Whether a statement implied by two different properties in sequence (a work's author's employer) is ever projected, or always a query. |
+| [0117 Q1](0117-rollback.md) | Threads | §2 says a thread's rollback hides the latest actor's trailing posts, as a job revert does, and needs the right to hide as well. |
+| [0117 Q2](0117-rollback.md) | Feed rows | The row menu offers rollback on every local edit row by a named actor, and the form says when that edit is no longer the latest. |
+| [0117 Q3](0117-rollback.md) | Marking the undone edits | Whether the rolled-back revisions should show as reverted (MediaWiki's `mw-reverted`), which here would be a derived mark in the views, not a tag on the records. |
+| [0117 Q4](0117-rollback.md) | `markbot` | MediaWiki's `markbot` also marks the rolled-back edits as bot edits so that they leave recent changes; here it marks only the rollback itself, for a holder of `bot`. |
+| [0117 Q5](0117-rollback.md) | Undo | Undo of one change set (19 §3.8) shares the inverse with rollback and is still unspecified beyond that sentence and unbuilt. |
 
 ## Pending registry allocations
 

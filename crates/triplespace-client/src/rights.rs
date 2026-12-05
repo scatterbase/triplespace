@@ -816,6 +816,28 @@ impl Client {
         self.action(incoming, &fields).await
     }
 
+    /// `action=rollback` (09 §6.7): undoes `user`'s latest run of edits to `title`, with
+    /// `summary` where one is given.
+    pub async fn rollback(
+        &self,
+        incoming: &Incoming,
+        title: &str,
+        user: &str,
+        summary: &str,
+        token: &str,
+    ) -> Result<Saved<Value>, ClientError> {
+        let mut fields: Vec<(&str, &str)> = vec![
+            ("action", "rollback"),
+            ("title", title),
+            ("user", user),
+            ("token", token),
+        ];
+        if !summary.is_empty() {
+            fields.push(("summary", summary));
+        }
+        self.action(incoming, &fields).await
+    }
+
     /// `action=move` (10 §2.5).
     pub async fn move_page(
         &self,
