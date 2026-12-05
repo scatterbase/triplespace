@@ -110,6 +110,22 @@ fn readyz_follows_the_apis_version() {
     let (mut current, admin) = web(api(Some("0.7.0")));
     let answer = get(admin, "/readyz");
     assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    // The tier's metrics are on the same listener (0057 §11), the response cache's
+    // counts among them.
+    let metrics = get(admin, "/metrics");
+    assert!(metrics.starts_with("HTTP/1.1 200"), "{metrics}");
+    assert!(
+        metrics.contains("web_response_cache_requests_total{result=\"hit\"} 0"),
+        "{metrics}"
+    );
+    // A second probe within a few seconds is answered from the first: the API was
+    // asked once.
+    assert!(get(admin, "/readyz").starts_with("HTTP/1.1 200"));
+    let metrics = get(admin, "/metrics");
+    assert!(
+        metrics.contains("web_api_calls_total{outcome=\"ok\"} 1"),
+        "two probes, one call to the API: {metrics}"
+    );
     let _ = current.kill();
     let _ = current.wait();
 }

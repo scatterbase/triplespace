@@ -87,8 +87,44 @@ async fn special_post(
     triplespace_ui_special::post(site, headers, peer, title, query, form).await
 }
 
-/// A title: an entity's page, a special page, the main page, or the `404`.
+/// The kind of page a title and its query ask for (0057 §11), from a closed set.
+fn kind_of(title: &str, query: &BTreeMap<String, String>) -> &'static str {
+    let action = query.get("action").map_or("view", String::as_str);
+    if action == "render" {
+        return "fragment";
+    }
+    if special_name(title).is_some() {
+        return "special";
+    }
+    if title.is_empty() {
+        return "home";
+    }
+    let entity = entity::is_entity_title(title);
+    match (entity, action) {
+        (true, "history") => "entity-history",
+        (true, _) => "entity",
+        (false, "history") => "page-history",
+        (false, "edit" | "submit") => "page-edit",
+        (false, _) => "page",
+    }
+}
+
+/// A title's page, marked with its kind.
 async fn dispatch(
+    site: &Site,
+    headers: &HeaderMap,
+    peer: Peer,
+    title: String,
+    params: &Params,
+) -> Response {
+    let kind = triplespace_ui_kit::pages::PageKind(kind_of(&title, &params.map));
+    let mut r = dispatch_title(site, headers, peer, title, params).await;
+    r.extensions_mut().insert(kind);
+    r
+}
+
+/// A title: an entity's page, a special page, the main page, or the `404`.
+async fn dispatch_title(
     site: &Site,
     headers: &HeaderMap,
     peer: Peer,
@@ -307,9 +343,12 @@ pub async fn not_found(State(site): State<Site>, headers: HeaderMap, peer: Peer)
         Ok(cx) => cx,
         Err(r) => return r,
     };
-    respond(&cx, &headers, StatusCode::NOT_FOUND, |m| Page {
+    let mut r = respond(&cx, &headers, StatusCode::NOT_FOUND, |m| Page {
         title: m.get("ts-not-found-title"),
         body: cx.message(MessageKind::Warning, &m.get("ts-not-found")),
         ..Page::default()
-    })
+    });
+    r.extensions_mut()
+        .insert(triplespace_ui_kit::pages::PageKind("not-found"));
+    r
 }

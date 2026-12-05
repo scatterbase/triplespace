@@ -25,6 +25,8 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+mod observe;
+
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
@@ -133,6 +135,11 @@ struct Serve {
     /// the API (`web.cache.max_ttl`): 60 at most, and by default.
     #[arg(long, env = "TRIPLESPACE_WEB_CACHE_MAX_TTL", default_value_t = 60)]
     cache_max_ttl: u64,
+    /// The least severe level logged, to standard error: `error`, `warn`, `info`,
+    /// `debug` or `trace` (`web.log_level`). At `debug` each page and each call to the
+    /// API is a line, with its request ID.
+    #[arg(long, env = "TRIPLESPACE_WEB_LOG_LEVEL", default_value = "info")]
+    log_level: String,
     /// A directory of installed skins beside the shipped ones (`web.skins`, 0097 §8).
     #[arg(long, env = "TRIPLESPACE_WEB_SKINS")]
     skins: Option<PathBuf>,
@@ -439,11 +446,24 @@ fn readable_by_others(path: &std::path::Path) -> bool {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 async fn serve(args: Serve) -> Result<()> {
     let Some(api) = args.api.clone() else {
         bail!("--api (or TRIPLESPACE_WEB_API) names the API's base URL");
     };
     let checked = check(&args)?;
+    let level: tracing::Level = args
+        .log_level
+        .parse()
+        .map_err(|_| anyhow::anyhow!("--log-level is error, warn, info, debug or trace"))?;
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_max_level(level)
+        .init();
+    let recorder = observe::recorder()?;
+    let metrics = recorder.handle();
+    metrics::set_global_recorder(recorder)
+        .map_err(|e| anyhow::anyhow!("install the metrics recorder: {e}"))?;
     for w in &checked.warnings {
         eprintln!("warning: {w}");
     }
@@ -483,19 +503,40 @@ async fn serve(args: Serve) -> Result<()> {
     let client = match &cache {
         Some(c) => {
             eprintln!("response cache: {}", c.backend_name());
-            Client::new(Cached::new(transport, c.clone()))
+            // The cache in front, so that a span and a count are a call the API got.
+            Client::new(Cached::new(observe::Observed(transport), c.clone()))
         }
-        None => Client::new(transport),
+        None => Client::new(observe::Observed(transport)),
     };
     if let Some(admin) = &args.admin_listen {
         let client = client.clone();
+        let cache_stats = cache.as_ref().map(ResponseCache::stats);
         let admin_router = axum::Router::new()
             .route("/healthz", axum::routing::get(|| async { "ok" }))
             .route(
-                "/readyz",
+                "/metrics",
                 axum::routing::get(move || {
-                    let client = client.clone();
-                    async move { ready(&client).await }
+                    let text = observe::render(&metrics, cache_stats.as_deref());
+                    async move {
+                        (
+                            [(
+                                axum::http::header::CONTENT_TYPE,
+                                "text/plain; version=0.0.4; charset=utf-8",
+                            )],
+                            text,
+                        )
+                    }
+                }),
+            )
+            .route(
+                "/readyz",
+                axum::routing::get({
+                    let last = Readiness::default();
+                    move || {
+                        let client = client.clone();
+                        let last = last.clone();
+                        async move { ready(&client, &last).await }
+                    }
                 }),
             );
         let listener = tokio::net::TcpListener::bind(admin)
@@ -533,7 +574,9 @@ async fn serve(args: Serve) -> Result<()> {
         .with_dev_assets(dev);
     axum::serve(
         listener,
-        triplespace_ui::router_for(site).into_make_service_with_connect_info::<SocketAddr>(),
+        triplespace_ui::router_for(site)
+            .layer(axum::middleware::from_fn(observe::page))
+            .into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown_signal())
     .await
@@ -614,29 +657,43 @@ fn not_ready(
     None
 }
 
-/// `/readyz`: `200 ok`, or `503` with the reason ([`not_ready`]).
-async fn ready(client: &Client) -> axum::response::Response {
-    match client.get(&Incoming::default(), "/healthz").await {
-        Ok(r) => {
-            let reported = r
-                .headers
-                .get(API_VERSION_HEADER)
-                .and_then(|v| v.to_str().ok());
-            match not_ready(
-                r.status,
-                reported,
-                triplespace_ui::MIN_API_VERSION,
-                client.transport().fixed_host(),
-            ) {
-                None => "ok\n".into_response(),
-                Some(why) => (
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    format!("not ready: {why}\n"),
-                )
-                    .into_response(),
-            }
+/// How long an answer of `/readyz` stands before the API is asked again (0057 §11):
+/// a probe every second from each of several load balancers is one question to the API
+/// every few seconds.
+const READY_FOR: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The last readiness check: when, and why the tier was not ready, if it was not.
+type Readiness = std::sync::Arc<tokio::sync::Mutex<Option<(std::time::Instant, Option<String>)>>>;
+
+/// `/readyz`: `200 ok`, or `503` with the reason ([`not_ready`]). The API is asked at
+/// most once in [`READY_FOR`]; the probes in between get the last answer.
+async fn ready(client: &Client, last: &Readiness) -> axum::response::Response {
+    let mut last = last.lock().await;
+    let why = match &*last {
+        Some((at, why)) if at.elapsed() < READY_FOR => why.clone(),
+        _ => {
+            let why = match client.get(&Incoming::default(), "/healthz").await {
+                Ok(r) => not_ready(
+                    r.status,
+                    r.headers
+                        .get(API_VERSION_HEADER)
+                        .and_then(|v| v.to_str().ok()),
+                    triplespace_ui::MIN_API_VERSION,
+                    client.transport().fixed_host(),
+                ),
+                Err(e) => Some(e.to_string()),
+            };
+            *last = Some((std::time::Instant::now(), why.clone()));
+            why
         }
-        Err(e) => (StatusCode::SERVICE_UNAVAILABLE, format!("not ready: {e}\n")).into_response(),
+    };
+    match why {
+        None => "ok\n".into_response(),
+        Some(why) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!("not ready: {why}\n"),
+        )
+            .into_response(),
     }
 }
 

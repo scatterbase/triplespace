@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-03
-- **Updated:** 2026-12-05 (A18)
+- **Updated:** 2026-12-05 (A19)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0003](0003-statement-ui.md), [0039](0039-files-and-media.md), [0045](0045-table-content-model.md), [0047](0047-special-pages.md), [0053](0053-mirrored-pages.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -269,3 +269,10 @@ Replaced text: 18 §2.3; 20 §3.1.
 - **Source:** Direct: Claude, while building `api_version` as a semantic version, `/readyz` and the previous release's assets (SCA-403), 2026-12-05; unconfirmed
 - **Change:** extends §9
 - **Summary:** Four calls. (1) `/readyz` has no tenant's host, and `siteinfo` and `GET /version` both need one, so the API reports `api_version` in a `Triplespace-Api-Version` header on `/healthz`, whose body stays `ok`. An API that sends no such header predates it and is reported as older than the tier. (2) The site is built against `0.1.0`, the level it has required until now, and not `0.7.0`, the API's own: the recorded parity corpus is of level 6 and the site hides what an API lacks by capability, so the minor rises when the site stops working without something. (3) The release before's files are a second embedded folder, `ui/dist-previous`, filled by `tools/keep_previous_assets.sh` when a release is cut and served where this build has no file of the name. No release procedure runs the script yet. (4) The `action=parse` fallback has nothing to fall back from: no page renders wikitext in the browser, the edit form previews through `action=parse` every time, and `action=parse` reports no renderer version yet. The comparison is built with the first preview that uses `scatter-wasm`. Chapter text: 20 §4.
+
+### A19. The web tier's request IDs, spans and metrics as built
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building the web tier's tracing spans and metrics (SCA-404), 2026-12-05; unconfirmed
+- **Change:** extends §11
+- **Summary:** Calls made while building §11. (1) A request with no `X-Request-Id`, or with one that is not a token of at most 128 letters, digits, `-`, `_`, `.` and `:`, is given an ID by the tier; the response carries the ID back. (2) A span carries the method, the path without its query, the request ID, the status and the time. Spans and events are written to standard error at `web.log_level`, a new setting, `info` by default; the OTLP exporter of 0033 §13 is not wired. (3) The metrics are served at `GET /metrics` on `web.admin_listen` in the Prometheus text format, under the names `web_page_duration_seconds{kind}`, `web_page_api_calls{kind}`, `web_api_calls_total{outcome}` and `web_response_cache_requests_total{result}`; the rates are left to the scraper. (4) The page kind is one of a closed set the site's router marks on the response, so that it can label a metric. (5) The calls counted and traced are those that reach the API, beneath the response cache. `triplespace-web` gains `tracing`, `tracing-subscriber`, `metrics` and `metrics-exporter-prometheus`. Chapter text: 22 §4.7; 20 §1.2.

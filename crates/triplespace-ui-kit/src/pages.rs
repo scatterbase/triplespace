@@ -701,6 +701,13 @@ fn revalidated(
     (etag, None)
 }
 
+/// What kind of page a response is, for whoever serves the site to count by (0057 §11):
+/// one of a fixed set of names, set on the response by the site's router. The set is
+/// closed so that it can label a metric: `entity`, `entity-history`, `page`,
+/// `page-history`, `page-edit`, `special`, `fragment`, `form`, `home`, `not-found`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageKind(pub &'static str);
+
 /// The cookie a notice travels in across a redirect (0057 §5): a code from [`NOTICES`],
 /// as MediaWiki's `postedit` cookie holds one. It is not state and needs no signing: a
 /// value outside the set shows nothing.

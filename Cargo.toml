@@ -218,6 +218,12 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls", "h
 # The web tier's response cache (0057 §5): in the process, or in a named Valkey
 moka = { version = "0.12", default-features = false, features = ["future"] }
 redis = { version = "1", default-features = false, features = ["tokio-comp", "connection-manager"] }
+# Observability (0033 §13; 0057 §11): structured logs and spans, and metrics in the
+# Prometheus text format, rendered by the binary on its admin listener
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "ansi"] }
+metrics = "0.25"
+metrics-exporter-prometheus = { version = "0.19", default-features = false }
 # Outgoing mail (0100 §5): SMTP submission over rustls on aws-lc-rs, and the RFC 5322 builder
 lettre = { version = "0.11.24", default-features = false, features = ["smtp-transport", "builder", "tokio1", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier"] }
 # Sealing secrets at rest (0088 §3): XChaCha20-Poly1305

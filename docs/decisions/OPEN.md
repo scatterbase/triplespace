@@ -92,6 +92,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0057 A16](0057-web-tier.md#a16-the-response-cache-as-built-bounds-defaults-what-is-stable-and-the-notice-cookie) | 2026-12-05 | The response cache as built: bounds, defaults, what is stable, and the notice cookie |
 | [0057 A17](0057-web-tier.md#a17-a-pages-tags-are-its-subjects-under-a-cap-that-drops-the-caching-and-never-a-tag) | 2026-12-05 | A page's tags are its subjects', under a cap that drops the caching and never a tag |
 | [0057 A18](0057-web-tier.md#a18-reading-apiversion-without-a-tenant-the-version-the-site-is-built-against-and-the-release-befores-files) | 2026-12-05 | Reading `api_version` without a tenant, the version the site is built against, and the release before's files |
+| [0057 A19](0057-web-tier.md#a19-the-web-tiers-request-ids-spans-and-metrics-as-built) | 2026-12-05 | The web tier's request IDs, spans and metrics as built |
 | [0066 A3](0066-lexemes.md#a3-the-part-suffix-belongs-to-the-lexeme-entity-type-not-to-a-grammar) | 2026-11-04 | The part suffix belongs to the lexeme entity type, not to a grammar |
 | [0077 A6](0077-special-version.md#a6-licensing-loose-ends-from-building-specialversion) | 2026-10-30 | Licensing: loose ends from building Special:Version |
 | [0078 A8](0078-entity-sources.md#a8-retiring-keeps-the-record-a-later-record-is-checked-against-it) | 2026-11-20 | Retiring keeps the record; a later record is checked against it |

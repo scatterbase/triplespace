@@ -35,6 +35,7 @@ The web tier is the process that renders the site's pages: either `triplespace-s
 | `web.cache` | `memory` (the default), `valkey`, or `off` ([03](03-storage-caches-and-search.md) §10.2); `web.cache.valkey_url` and `web.cache.valkey_password_file` for the second; `web.cache.max_ttl` |
 | `web.upstream_host` | `forward` (the default) or, in `development` mode only, `fixed` (§2.2) |
 | `web.assets_from` | Optional: an `http` or `https` base URL that serves the hashed assets instead of the binary (§4). Pages link the build's files there, under the same hashed names, and the Content Security Policy admits that origin for scripts, stylesheets and fonts and for nothing else |
+| `web.log_level` | `error`, `warn`, `info` (the default), `debug` or `trace`: the least severe level logged, to standard error ([22](22-crates-and-stack.md) §4.7) |
 | `web.skins` | Optional: a directory of installed skins beside the shipped ones, as `server.skins` ([19](19-site-ui.md) §5.10; [23](23-configuration-and-registry.md) §3.6) |
 
 Secrets come from files, never the command line ([0033](../decisions/0033-backend-stack.md) §12).

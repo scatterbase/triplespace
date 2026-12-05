@@ -612,11 +612,11 @@ Typed requests and responses for the Action API modules and REST routes the site
 
 ### triplespace-web
 
-**Depends on:** `triplespace-ui`, `triplespace-client`, `rust-embed`
+**Depends on:** `triplespace-ui`, `triplespace-client`, `rust-embed`, `tracing`, `metrics`
 
-The stateless web tier: a binary that serves the site through `triplespace-ui` over the HTTP transport, with the embedded assets, the `routes` command, health and drain ([0057](../decisions/0057-web-tier.md) §2, §11); the embedded skins, Plain and Worksheet, `web.skins` and `web.renderer`, and the `record` command that captures a real instance's API exchanges for the parity corpus ([0097](../decisions/0097-versioning-and-skins.md) §8, §16)
+The stateless web tier: a binary that serves the site through `triplespace-ui` over the HTTP transport, with the embedded assets, the `routes` command, health and drain, a request ID on every page, a `tracing` span for each API call and the tier's metrics on its admin listener ([0057](../decisions/0057-web-tier.md) §2, §11); the embedded skins, Plain and Worksheet, `web.skins` and `web.renderer`, and the `record` command that captures a real instance's API exchanges for the parity corpus ([0097](../decisions/0097-versioning-and-skins.md) §8, §16)
 
-**As built** (`triplespace-web`, from its `//!` docs and `implements` claims): `triplespace-web`: the stateless web tier (0057 §1–2). Claims no section in full yet.
+**As built** (`triplespace-web`, from its `//!` docs and `implements` claims): `triplespace-web`: the stateless web tier (0057 §1–2). Claims 0057 §11 (A19).
 
 ### triplespace-api-action triplespace-api-rest triplespace-api-ingest
 
