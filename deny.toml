@@ -45,6 +45,10 @@ allow = [
     # The Zero-Clause BSD licence, permissive with no notice condition, as MIT-0 and CC0
     # are: the licence of quoted_printable, which lettre's message builder uses (0100 §5).
     "0BSD",
+    # The Boost Software Licence, permissive and compatible with GPLv3: the licence of
+    # xxhash-rust, which the `redis` client of the web tier's response cache links
+    # (0057 §5; 0033 A38).
+    "BSL-1.0",
     # The shipped typefaces (Source Serif 4, Source Sans 3, Lilex, IBM Plex Mono, Noto and others; 0034 §1, 0093), served to browsers as
     # separate files and listed with their licence on Special:Version (0077 §6). Not in
     # 0033 §1's list yet: to be confirmed and recorded there.

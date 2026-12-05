@@ -32,7 +32,7 @@ The web tier is the process that renders the site's pages: either `triplespace-s
 | `web.listen`, `web.admin_listen` | The public listener; health and metrics, on a separate listener ([0056](../decisions/0056-security-model.md) §10 line 9) |
 | `web.mode` | `production` (the default) or `development`, as `server.mode` (§5.4). In `production` the web tier refuses to start with `web.upstream_host = fixed`, with `web.admin_listen` on the public listener's address, or with a forwarder key file its group or others can read; in `development` each is a warning |
 | `web.forwarder_key_file` | Optional: the web tier's forwarder key (§5.2) |
-| `web.cache` | `memory`, `valkey`, or `off` ([03](03-storage-caches-and-search.md) §10.2); `web.cache.valkey_url` and `web.cache.valkey_password_file` for the second; `web.cache.max_ttl` |
+| `web.cache` | `memory` (the default), `valkey`, or `off` ([03](03-storage-caches-and-search.md) §10.2); `web.cache.valkey_url` and `web.cache.valkey_password_file` for the second; `web.cache.max_ttl` |
 | `web.upstream_host` | `forward` (the default) or, in `development` mode only, `fixed` (§2.2) |
 | `web.assets_from` | Optional: an `http` or `https` base URL that serves the hashed assets instead of the binary (§4). Pages link the build's files there, under the same hashed names, and the Content Security Policy admits that origin for scripts, stylesheets and fonts and for nothing else |
 | `web.skins` | Optional: a directory of installed skins beside the shipped ones, as `server.skins` ([19](19-site-ui.md) §5.10; [23](23-configuration-and-registry.md) §3.6) |

@@ -56,8 +56,11 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         }
     }
     // `meta=siteinfo` alone changes only with configuration, which no purge touches, so
-    // the web tier may keep it for a minute (0057 §5).
-    if ctx.params.list("meta") == ["siteinfo"]
+    // the web tier may keep it for a minute (0057 §5); so may it the message bundle,
+    // `meta=allmessages` alone, whose overrides `siteinfo` already carries (0095 §6).
+    let metas = ctx.params.list("meta");
+    if !metas.is_empty()
+        && metas.iter().all(|m| m == "siteinfo" || m == "allmessages")
         && ctx.params.list("prop").is_empty()
         && ctx.params.list("list").is_empty()
     {

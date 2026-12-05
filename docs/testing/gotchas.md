@@ -258,3 +258,9 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   writes the table before building on it: `grep -rn 'INSERT INTO view.<table>' crates/*/src`.
 - On a Mac, Homebrew's Postgres refuses to start from a shell with no locale ("postmaster
   became multithreaded during startup"): start it with `LC_ALL=C`.
+- The response cache's Valkey test needs `TRIPLESPACE_TEST_VALKEY_URL`:
+  `crates/triplespace-client/tests/response_cache.rs` runs the same rules against the
+  in-process cache and against a Valkey, and without the variable the Valkey half prints
+  "skipping" and passes vacuously, as the database tests do without theirs.
+  `tools/dev_env.sh` starts a `valkey-server` or `redis-server` on port 6390 where one is
+  installed and exports the variable; CI runs a `valkey` service.

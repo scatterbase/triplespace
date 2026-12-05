@@ -1342,7 +1342,12 @@ pub async fn post(
         )
         .await;
     match saved {
-        Ok(Saved::Saved { title, .. } | Saved::NoChange { title }) => {
+        Ok(Saved::Saved { title, .. }) => {
+            // "Your edit was saved", on the page the redirect leads to (0057 §5).
+            let notice: Vec<_> = pages::notice_cookie("saved").into_iter().collect();
+            pages::see_other(&format!("/wiki/{}", title_url(&title)), &notice)
+        }
+        Ok(Saved::NoChange { title }) => {
             pages::see_other(&format!("/wiki/{}", title_url(&title)), &[])
         }
         Err(ClientError::Api { code, info }) => match code.as_str() {

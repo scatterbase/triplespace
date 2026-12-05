@@ -115,6 +115,7 @@
 	"ts-specialpages-login": "On Special:SpecialPages, what Special:UserLogin is for.",
 	"ts-not-found-title": "Title of the page shown for an address the site has no page for.\n{{Identical|Not found}}",
 	"ts-not-found": "Body of the page shown for an address the site has no page for.",
+	"ts-notice-saved": "Notice shown once above a page after an edit to it was saved and the browser was redirected to it.",
 	"ts-api-unavailable-title": "Title of the page shown when the site cannot reach the API.",
 	"ts-api-unavailable": "Body of the page shown when the site cannot reach the API.",
 	"ts-api-too-old": "Body of the page shown when the API reports an older api_version than the site needs (ADR 0057 §9).",

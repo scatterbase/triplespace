@@ -32,6 +32,7 @@ use anyhow::{Context, Result, bail};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use clap::{Parser, Subcommand};
+use triplespace_client::cache::{Cached, ResponseCache};
 use triplespace_client::replay::Record;
 use triplespace_client::{Client, HttpTransport, Incoming};
 use triplespace_ui::routes::{Format, print};
@@ -117,6 +118,21 @@ struct Serve {
     /// page an earlier release drew still loads them.
     #[arg(long, env = "TRIPLESPACE_WEB_ASSETS_FROM")]
     assets_from: Option<String>,
+    /// `memory`, `valkey` or `off` (`web.cache`, 0057 §5): where API responses that are
+    /// the same for everyone are kept. Every use revalidates with the API, except what
+    /// no purge can change.
+    #[arg(long, env = "TRIPLESPACE_WEB_CACHE", default_value = "memory")]
+    cache: String,
+    /// The Valkey of `--cache valkey` (`web.cache.valkey_url`): `redis://host:port/db`.
+    #[arg(long, env = "TRIPLESPACE_WEB_CACHE_VALKEY_URL")]
+    cache_valkey_url: Option<String>,
+    /// A file holding that Valkey's password (`web.cache.valkey_password_file`).
+    #[arg(long, env = "TRIPLESPACE_WEB_CACHE_VALKEY_PASSWORD_FILE")]
+    cache_valkey_password_file: Option<PathBuf>,
+    /// How long, in seconds, a response whose `max-age` allows it is used without asking
+    /// the API (`web.cache.max_ttl`): 60 at most, and by default.
+    #[arg(long, env = "TRIPLESPACE_WEB_CACHE_MAX_TTL", default_value_t = 60)]
+    cache_max_ttl: u64,
     /// A directory of installed skins beside the shipped ones (`web.skins`, 0097 §8).
     #[arg(long, env = "TRIPLESPACE_WEB_SKINS")]
     skins: Option<PathBuf>,
@@ -278,6 +294,14 @@ impl<T: triplespace_client::Transport> triplespace_client::Transport for Shared<
     }
 }
 
+/// `web.cache` (0057 §5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CacheChoice {
+    Off,
+    Memory,
+    Valkey,
+}
+
 /// `web.mode` (0057 §2), as `server.mode`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -292,6 +316,7 @@ struct Checked {
     #[cfg_attr(not(test), allow(dead_code))]
     mode: Mode,
     fixed_host: bool,
+    cache: CacheChoice,
     warnings: Vec<String>,
 }
 
@@ -311,7 +336,45 @@ fn check(args: &Serve) -> Result<Checked> {
         "fixed" => bail!("--upstream-host fixed is a development-mode setting (0057 §4)"),
         other => bail!("--upstream-host is forward or fixed, not `{other}`"),
     };
+    let cache = match args.cache.as_str() {
+        "off" => CacheChoice::Off,
+        "memory" => CacheChoice::Memory,
+        "valkey"
+            if args
+                .cache_valkey_url
+                .as_deref()
+                .is_some_and(|u| !u.is_empty()) =>
+        {
+            CacheChoice::Valkey
+        }
+        "valkey" => bail!("--cache valkey needs --cache-valkey-url"),
+        other => bail!("--cache is memory, valkey or off, not `{other}`"),
+    };
+    let ceiling = triplespace_client::cache::MAX_TTL.as_secs();
+    if args.cache_max_ttl > ceiling {
+        bail!(
+            "--cache-max-ttl is {} seconds at most, not {} (0057 §5)",
+            ceiling,
+            args.cache_max_ttl
+        );
+    }
     let mut failures = Vec::new();
+    if cache == CacheChoice::Valkey {
+        if let Some(path) = &args.cache_valkey_password_file {
+            if readable_by_others(path) {
+                failures.push(format!(
+                    "{} is readable by others than its owner (0056 §10)",
+                    path.display()
+                ));
+            }
+        } else if !valkey_is_internal(args.cache_valkey_url.as_deref().unwrap_or_default()) {
+            failures.push(
+                "--cache-valkey-url names a Valkey that is neither at an internal address nor \
+                 given a password (--cache-valkey-password-file; 0056 §10)"
+                    .to_string(),
+            );
+        }
+    }
     if args.admin_listen.as_deref() == Some(args.listen.as_str()) {
         failures.push(format!(
             "--admin-listen is the public listener {}: health and metrics are served apart from it (0056 §10)",
@@ -334,8 +397,32 @@ fn check(args: &Serve) -> Result<Checked> {
     Ok(Checked {
         mode,
         fixed_host,
+        cache,
         warnings: failures,
     })
+}
+
+/// Whether a Valkey URL names an internal address (0056 §10 line 3): a literal loopback,
+/// private or link-local address, `localhost`, or a URL that carries its own password.
+/// A name is not resolved here: a Valkey reached by name is given a password.
+fn valkey_is_internal(url: &str) -> bool {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let authority = rest.split('/').next().unwrap_or_default();
+    if let Some((userinfo, _)) = authority.rsplit_once('@')
+        && userinfo.split_once(':').is_some_and(|(_, p)| !p.is_empty())
+    {
+        return true;
+    }
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = if let Some(v6) = host.strip_prefix('[') {
+        v6.split(']').next().unwrap_or_default()
+    } else {
+        host.rsplit_once(':').map_or(host, |(h, _)| h)
+    };
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(triplespace_client::transport::is_internal)
 }
 
 /// Whether a file's mode lets its group or anyone else read it.
@@ -377,7 +464,29 @@ async fn serve(args: Serve) -> Result<()> {
         .filter(|a| !a.is_empty())
         .map(triplespace_ui::assets::AssetBase::new)
         .transpose()?;
-    let client = Client::new(transport);
+    let max_ttl = std::time::Duration::from_secs(args.cache_max_ttl);
+    let cache = match checked.cache {
+        CacheChoice::Off => None,
+        CacheChoice::Memory => Some(ResponseCache::memory(max_ttl)),
+        CacheChoice::Valkey => {
+            let password = read_key(args.cache_valkey_password_file.as_deref())?;
+            let url = args.cache_valkey_url.as_deref().unwrap_or_default();
+            Some(
+                ResponseCache::valkey(url, password.as_deref(), max_ttl)
+                    .await
+                    .map_err(|e| anyhow::anyhow!("{e}"))?,
+            )
+        }
+    };
+    // An API that is not the instance's is not asked to keep the cache's rules.
+    let cache = cache.filter(|_| !checked.fixed_host);
+    let client = match &cache {
+        Some(c) => {
+            eprintln!("response cache: {}", c.backend_name());
+            Client::new(Cached::new(transport, c.clone()))
+        }
+        None => Client::new(transport),
+    };
     if let Some(admin) = &args.admin_listen {
         let client = client.clone();
         let admin_router = axum::Router::new()
@@ -540,5 +649,45 @@ mod tests {
             assert!(check(&serve_args(&["--forwarder-key-file", p])).is_ok());
             let _ = std::fs::remove_file(&path);
         }
+    }
+
+    // 0057 §5: `web.cache` is `memory` (the default), `valkey` or `off`; the Valkey is
+    // named, and held to 0056 §10 line 3; `web.cache.max_ttl` is 60 seconds at most.
+    #[test]
+    fn the_cache_settings_are_read_and_checked() {
+        assert_eq!(check(&serve_args(&[])).unwrap().cache, CacheChoice::Memory);
+        assert_eq!(
+            check(&serve_args(&["--cache", "off"])).unwrap().cache,
+            CacheChoice::Off
+        );
+        assert!(check(&serve_args(&["--cache", "disk"])).is_err());
+        assert!(check(&serve_args(&["--cache", "valkey"])).is_err());
+        let local = [
+            "--cache",
+            "valkey",
+            "--cache-valkey-url",
+            "redis://10.0.0.5:6379/2",
+        ];
+        assert_eq!(
+            check(&serve_args(&local)).unwrap().cache,
+            CacheChoice::Valkey
+        );
+        // A Valkey on a public address, or reached by name, is given a password.
+        for url in ["redis://203.0.113.9:6379", "redis://cache.example:6379"] {
+            let open = ["--cache", "valkey", "--cache-valkey-url", url];
+            let e = check(&serve_args(&open)).unwrap_err();
+            assert!(e.to_string().contains("password"), "{e}");
+            let mut dev = open.to_vec();
+            dev.extend(["--mode", "development"]);
+            assert_eq!(check(&serve_args(&dev)).unwrap().warnings.len(), 1);
+        }
+        assert!(valkey_is_internal("redis://localhost"));
+        assert!(valkey_is_internal("redis://[::1]:6379/0"));
+        assert!(valkey_is_internal("redis://:secret@cache.example:6379"));
+        assert!(!valkey_is_internal("redis://user@cache.example:6379"));
+        assert!(check(&serve_args(&["--cache-max-ttl", "30"])).is_ok());
+        assert!(check(&serve_args(&["--cache-max-ttl", "0"])).is_ok());
+        let e = check(&serve_args(&["--cache-max-ttl", "61"])).unwrap_err();
+        assert!(e.to_string().contains("60 seconds at most"), "{e}");
     }
 }

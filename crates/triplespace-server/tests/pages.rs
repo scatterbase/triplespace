@@ -1332,6 +1332,22 @@ impl Browser {
             {
                 self.cookie = (!v.is_empty()).then(|| v.to_string());
             }
+            // The notice a redirect leaves (0057 §5) rides beside the session.
+            if let Some(v) = sc
+                .to_str()
+                .unwrap()
+                .strip_prefix("tsnotice=")
+                .and_then(|r| r.split(';').next())
+                && let Some(c) = &mut self.cookie
+            {
+                if let Some(at) = c.find("; tsnotice=") {
+                    c.truncate(at);
+                }
+                if !v.is_empty() {
+                    c.push_str("; tsnotice=");
+                    c.push_str(v);
+                }
+            }
         }
         let bytes = r.into_body().collect().await.unwrap().to_bytes();
         Got {
@@ -1676,6 +1692,18 @@ async fn pages_on_the_site(site: Router, project: &str) {
     assert_eq!(saved.location, format!("/wiki/{project}:Sandbox"));
     let after = owner.get(&saved.location).await;
     assert!(after.body.contains("<b>Three</b>"), "{}", after.body);
+    // The redirect left a notice (0057 §5): the page it leads to shows it once, and is
+    // kept by no one.
+    assert!(
+        after.body.contains("Your edit was saved."),
+        "{}",
+        after.body
+    );
+    assert_eq!(after.cache_control, "private, no-store");
+    let again = owner.get(&saved.location).await;
+    assert!(again.body.contains("<b>Three</b>"));
+    assert!(!again.body.contains("Your edit was saved."), "shown once");
+    assert_ne!(again.cache_control, "private, no-store");
 
     // A second save from the same base conflicts: the text is kept, the current shown,
     // and the base moved on, so saving again succeeds.

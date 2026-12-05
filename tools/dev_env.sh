@@ -97,6 +97,25 @@ log "Postgres $VER ready at $SOCKET (port ${PORT:-5432}); role $ME may create da
 
 EXPORTS="export TRIPLESPACE_TEST_DATABASE_URL='$URL'"
 
+# --- Valkey, for the web tier's response cache (0057 §5) ------------------------------------
+# Optional: without one the cache's Valkey test says "skipping". No persistence, loopback only.
+VALKEY=$(command -v valkey-server || command -v redis-server || true)
+if [ -n "$VALKEY" ]; then
+    VALKEY_PORT=6390
+    VALKEY_CLI=$(command -v valkey-cli || command -v redis-cli || true)
+    if [ -n "$VALKEY_CLI" ] && "$VALKEY_CLI" -p "$VALKEY_PORT" ping >/dev/null 2>&1; then
+        log "Valkey already answers on port $VALKEY_PORT"
+    else
+        "$VALKEY" --port "$VALKEY_PORT" --bind 127.0.0.1 --save "" --appendonly no \
+            --daemonize yes >&2 || log "WARNING: $VALKEY did not start"
+        log "started $(basename "$VALKEY") on port $VALKEY_PORT"
+    fi
+    EXPORTS="$EXPORTS
+export TRIPLESPACE_TEST_VALKEY_URL='redis://127.0.0.1:$VALKEY_PORT/'"
+else
+    log "no valkey-server or redis-server: the response cache's Valkey test will skip"
+fi
+
 # --- Rust toolchain --------------------------------------------------------------------------
 # rust-toolchain.toml pins the toolchain. A sandbox that cannot reach static.rust-lang.org cannot
 # install it; then use the newest installed stable (it satisfies rust-version) and say so, since

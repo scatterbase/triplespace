@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-03
-- **Updated:** 2026-12-05 (A15)
+- **Updated:** 2026-12-05 (A16)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0003](0003-statement-ui.md), [0039](0039-files-and-media.md), [0045](0045-table-content-model.md), [0047](0047-special-pages.md), [0053](0053-mirrored-pages.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -248,3 +248,10 @@ Replaced text: 18 §2.3; 20 §3.1.
 - **Source:** Direct: Claude, while building the web tier's routing at the auth base (SCA-399), 2026-12-05; unconfirmed
 - **Change:** extends §3
 - **Summary:** The web tier takes no setting naming the auth host and compares no `Host` itself, since only the API judges forwarded headers (§10): `meta=siteinfo&siprop=triplespace` reports `at_auth: true` at the auth base, and the site, which asks `siteinfo` for every page, then serves `Special:UserLogin`, `Special:CreateAccount`, `Special:Account` and `Special:UserLogout` (by path or `title=`, subpages included) and gives every other path a 404 in the plain frame: the shipped theme, no navigation, search or personal links, `no-store`. The files a page links are served as anywhere, the skin's and theme's (`/ui/skins/`, `/ui/theme/`) with `/ui/assets/`, since the four pages could not be drawn without them. The API does not report `at_auth` yet: it answers nothing at the auth base until 0089 §7's modules are served there, so today a path at the auth base gets the API's plain-text 404 from the embedded site and the unavailable page from `triplespace-web`. Chapter text: 20 §2.1.
+
+### A16. The response cache as built: bounds, defaults, what is stable, and the notice cookie
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building the response cache, `max-age` and the notice cookie (SCA-400), 2026-12-05; unconfirmed
+- **Change:** extends §5
+- **Summary:** Calls made while building §5. (1) `web.cache` defaults to `memory`; a web tier with `web.upstream_host = fixed` uses none. (2) Bounds the text did not give: a body over 1 MiB is not kept, the in-process cache holds 64 MiB of bodies, and an entry unused for an hour is dropped in either backend. (3) The key's host is the one the browser named; a request that is itself conditional does not consult the cache. (4) `web.cache.max_ttl` above 60 seconds is refused at startup, not lowered. (5) The Valkey is reached at a `redis://` URL, without TLS for now; `production` refuses one with no password file unless the URL names a literal internal address or carries the password, since a name is not resolved for this check; an unreachable Valkey or a refused password stops the start. (6) "The registries and message bundles" are, today, `meta=siteinfo` and `meta=allmessages` asked for alone, and `GET /version`: `allmessages` joins `siteinfo` because `siteinfo` already carries the wiki's interface overrides, so an override edited or deleted is up to 60 seconds late in the web tier's frame either way. `GET /settings/schema` stays revalidated, since it reports values. (7) The notice cookie is `tsnotice`, `HttpOnly`, `SameSite=Lax`, 20 seconds; the page that shows it clears it and is `private, no-store`; its first code is `saved`, after a document page's edit form. The account pages' `tsnotice` query parameter, which the API's redirects set, stays as it is. Chapter text: 03 §10.2; 20 §1.2.

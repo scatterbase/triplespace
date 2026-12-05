@@ -608,7 +608,7 @@ The router over the five crates the rendering is split into ([0113](../decisions
 
 Typed requests and responses for the Action API modules and REST routes the site uses; the `Transport` trait, over HTTP, over an in-process `tower::Service`, and over recorded exchanges, with the recording transport that captures them for the parity corpus of the skin migration ([0097](../decisions/0097-versioning-and-skins.md) §16); header forwarding and the revalidating response cache of public API responses, in memory or a named Valkey ([0057](../decisions/0057-web-tier.md) §4–5); the native challenge solver ([0087](../decisions/0087-account-registration-and-challenges.md) §10); `api_version` and its check ([0097](../decisions/0097-versioning-and-skins.md) §5); the tenant's issuer code, the farm code and the interface overrides from `meta=siteinfo` ([0095](../decisions/0095-the-interface-namespace.md) §6)
 
-**As built** (`triplespace-client`, from its `//!` docs and `implements` claims): The site's client of the Triplespace API (0057 §1, §4). Claims no section in full yet.
+**As built** (`triplespace-client`, from its `//!` docs and `implements` claims): The site's client of the Triplespace API (0057 §1, §4). Claims 0057 §5 (A16).
 
 ### triplespace-web
 

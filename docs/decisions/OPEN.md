@@ -74,6 +74,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0033 A28](0033-backend-stack.md#a28-dependabot-keeps-dependency-versions-current) | 2026-11-09 | Dependabot keeps dependency versions current |
 | [0033 A30](0033-backend-stack.md#a30-dependabot-ignores-a-major-release-that-cannot-be-taken-yet) | 2026-11-10 | Dependabot ignores a major release that cannot be taken yet |
 | [0033 A31](0033-backend-stack.md#a31-a-database-ahead-of-the-binary) | 2026-11-13 | A database ahead of the binary |
+| [0033 A38](0033-backend-stack.md#a38-bsl-10-joins-the-accepted-licences) | 2026-12-05 | BSL-1.0 joins the accepted licences |
 | [0034 A15](0034-frontend-stack.md#a15-uselangqqx-shows-message-keys) | 2026-11-04 | `uselang=qqx` shows message keys |
 | [0034 A17](0034-frontend-stack.md#a17-thread-fragments-the-browsers-language-and-the-media-origin-the-calls-made-building-them) | 2026-11-10 | Thread fragments, the browser's language, and the media origin: the calls made building them |
 | [0034 A18](0034-frontend-stack.md#a18-the-job-progress-bar-is-built-alias-chips-wait-on-codex) | 2026-11-10 | The job progress bar is built; alias chips wait on Codex |
@@ -88,6 +89,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0057 A13](0057-web-tier.md#a13-the-pages-scope-what-a-sub-request-shares-and-when-it-stops) | 2026-12-05 | The page's scope: what a sub-request shares, and when it stops |
 | [0057 A14](0057-web-tier.md#a14-the-embedded-calls-headers-a-fixed-upstream-host-webmode-and-the-asset-base) | 2026-12-05 | The embedded call's headers, a fixed upstream host, `web.mode` and the asset base |
 | [0057 A15](0057-web-tier.md#a15-how-the-web-tier-knows-it-is-at-the-auth-base) | 2026-12-05 | How the web tier knows it is at the auth base |
+| [0057 A16](0057-web-tier.md#a16-the-response-cache-as-built-bounds-defaults-what-is-stable-and-the-notice-cookie) | 2026-12-05 | The response cache as built: bounds, defaults, what is stable, and the notice cookie |
 | [0066 A3](0066-lexemes.md#a3-the-part-suffix-belongs-to-the-lexeme-entity-type-not-to-a-grammar) | 2026-11-04 | The part suffix belongs to the lexeme entity type, not to a grammar |
 | [0077 A6](0077-special-version.md#a6-licensing-loose-ends-from-building-specialversion) | 2026-10-30 | Licensing: loose ends from building Special:Version |
 | [0078 A8](0078-entity-sources.md#a8-retiring-keeps-the-record-a-later-record-is-checked-against-it) | 2026-11-20 | Retiring keeps the record; a later record is checked against it |

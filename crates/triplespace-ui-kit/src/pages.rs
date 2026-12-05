@@ -675,14 +675,77 @@ fn revalidated(
     (etag, None)
 }
 
+/// The cookie a notice travels in across a redirect (0057 §5): a code from [`NOTICES`],
+/// as MediaWiki's `postedit` cookie holds one. It is not state and needs no signing: a
+/// value outside the set shows nothing.
+pub const NOTICE_COOKIE: &str = "tsnotice";
+
+/// The notices a redirect may leave for the page it leads to: the cookie's value, and
+/// the key of the message shown.
+pub const NOTICES: &[(&str, &str)] = &[("saved", "ts-notice-saved")];
+
+/// How long a notice waits for the page it was left for, in seconds.
+const NOTICE_SECONDS: u32 = 20;
+
+/// The `Set-Cookie` that leaves a notice for the next page, to send with the redirect
+/// ([`see_other`]). `None` for a code outside [`NOTICES`].
+#[must_use]
+pub fn notice_cookie(code: &str) -> Option<HeaderValue> {
+    NOTICES.iter().find(|(c, _)| *c == code)?;
+    HeaderValue::from_str(&format!(
+        "{NOTICE_COOKIE}={code}; Path=/; Max-Age={NOTICE_SECONDS}; SameSite=Lax; HttpOnly"
+    ))
+    .ok()
+}
+
+/// The message key of the notice a request carries, if it carries one of the set.
+fn notice_of(headers: &HeaderMap) -> Option<&'static str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|pair| pair.trim().strip_prefix(NOTICE_COOKIE)?.strip_prefix('='))
+        .find_map(|code| {
+            NOTICES
+                .iter()
+                .find(|(c, _)| *c == code)
+                .map(|(_, key)| *key)
+        })
+}
+
 /// A page in the frame, with the caching its inputs allow: a `304` before rendering when
-/// the client holds it.
+/// the client holds it. A notice left by a redirect is shown above the page once, and
+/// the page that shows it is not kept by anyone.
 pub fn respond(
     cx: &Context,
     headers: &HeaderMap,
     status: StatusCode,
     build: impl FnOnce(&Messages) -> Page,
 ) -> Response {
+    if let Some(key) = notice_of(headers) {
+        let mut page = build(&cx.m);
+        page.body = format!(
+            "{}{}",
+            cx.message(MessageKind::Success, &cx.m.get(key)),
+            page.body
+        );
+        let html = match draw(cx, &page) {
+            Ok(h) => h,
+            Err(r) => return *r,
+        };
+        let mut r = Response::new(Body::from(html));
+        *r.status_mut() = status;
+        r.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/html; charset=utf-8"),
+        );
+        media_policy(cx, headers, &mut r);
+        // Spent: the cookie goes with the page that showed it.
+        let spent =
+            HeaderValue::from_static("tsnotice=; Path=/; Max-Age=0; SameSite=Lax; HttpOnly");
+        return with_cookies(r, &[spent]);
+    }
     let (etag, fresh) = revalidated(cx, headers, status);
     if let Some(r) = fresh {
         return r;

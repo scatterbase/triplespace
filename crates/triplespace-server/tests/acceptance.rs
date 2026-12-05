@@ -2311,6 +2311,33 @@ async fn what_the_site_reads(router: &Router, database: &str) {
             .starts_with("public, max-age=60"),
         "siteinfo alone is stable: {h:?}"
     );
+    // So is the message bundle alone (0057 §5), and nothing asked for beside a page.
+    let (_, h, _) = send(
+        router,
+        "/w/api.php?action=query&meta=allmessages&ammessages=mainpage&format=json",
+        &[],
+    )
+    .await;
+    assert!(
+        h["cache-control"]
+            .to_str()
+            .unwrap()
+            .starts_with("public, max-age=60"),
+        "allmessages alone is stable: {h:?}"
+    );
+    let (_, h, _) = send(
+        router,
+        "/w/api.php?action=query&meta=siteinfo&titles=Main_Page&prop=info&format=json",
+        &[],
+    )
+    .await;
+    assert!(
+        h["cache-control"]
+            .to_str()
+            .unwrap()
+            .starts_with("public, max-age=0"),
+        "a page's facts revalidate: {h:?}"
+    );
 
     // The wiki's palette, set in its config, is what siteinfo reports.
     let farm = triplespace_cli::common::farm_at(database).await.unwrap();
