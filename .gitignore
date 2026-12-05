@@ -87,3 +87,6 @@ Thumbs.db
 # Python virtualenv made by tools/dev_env.sh for the client-compatibility checks
 .venv/
 .claude/worktrees/
+
+# The documentation site as `mkdocs build` writes it (24 §16): built by Read the Docs, never committed.
+/site/

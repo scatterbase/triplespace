@@ -275,3 +275,6 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   test needs `TRIPLESPACE_TEST_VALKEY_TLS_URL` and `TRIPLESPACE_TEST_VALKEY_CA_FILE` and skips
   likewise: `dev_env.sh` makes a throwaway authority and certificate with `openssl` under
   `target/valkey-tls/` and starts a second server with TLS on port 6391.
+- **`mkdocs build` writes `site/` at the repository root.** It is ignored (`.gitignore`), since
+  Read the Docs builds the site and nothing of it is committed (24 §16). Before it was ignored,
+  a `git add -A` after a local build committed 272 built pages to a pull request.
