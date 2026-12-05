@@ -678,10 +678,13 @@ async fn strict_names() {
         .await
         .map(|r| (r.get(0), r.get(1)))
         .unwrap();
-    #[allow(clippy::cast_sign_loss)]
-    let slot = scatter_log_postgres::log::read(&**db, partition as u64, offset as u64)
-        .await
-        .unwrap();
+    let slot = scatter_log_postgres::log::read(
+        &**db,
+        scatter_log_postgres::ids::partition_from_db(partition),
+        scatter_log_postgres::ids::from_db(offset).unwrap(),
+    )
+    .await
+    .unwrap();
     let scatter_log::store::Slot::Record(record) = slot else {
         panic!("a record");
     };

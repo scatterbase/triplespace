@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-11-21 (A40)
+- **Updated:** 2026-12-05 (A41)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0008](0008-namespaces-and-document-pages.md), [0009](0009-keyed-entity-types-and-domain.md), [0016](0016-permissions-and-access-control.md), [0017](0017-entity-id-grammar.md), [0022](0022-federation.md), [0023](0023-moderation.md), [0028](0028-tenancy-policy.md)
 
@@ -443,3 +443,10 @@ Replaced text: 08 §1.1, §6.3.
 - **Source:** Direct: James, 2026-11-21: "That sounds fine to me", to an operator command that opens a provider's mirror on a running instance as `instance create --provider` does; the command's form, the follower it queues and what it refuses, Claude, while building it, 2026-11-21; confirmed by James, 2026-11-21
 - **Change:** extends §2
 - **Summary:** `triplespace instance provider add {slug}` opens a registry provider's `mirror/{slug}` partition and its `graph:` record on a running instance, in one transaction, attested as `instance create` attests them, and queues the provider's follower (`--no-follow` leaves it out). Before this a mirror could be opened only when the instance was created, so an instance running already, Librarybase's staging among them, could not mirror Wikidata. It refuses a provider already mirrored, one not in the registry, and an entity source, which a tenant declares. The mirror starts empty and so shallow (0070 A11). No command closes a mirror. Chapter text: 08 §2.1; 16 §2.2.
+
+### A41. `view.partition` joins the registry to the `view` tables
+
+- **Date:** 2026-12-05
+- **Source:** Direct: James, design discussion of 2026-12-05, choosing a view over changing either representation of the instance tenant (SCA-385); the view's columns and that it is read-only, Claude, while building it, 2026-12-05; unconfirmed
+- **Change:** extends §6
+- **Summary:** A view, `view.partition`, gives `log.partition` with the instance tenant as the empty string, and a query that joins a `view` table to its partitions uses it. The registry keeps `NULL` for an instance partition (§2) and the `view` tables keep `''` (§6); neither changes, because the registry belongs to `scatter-log-postgres`, which cannot know the `view` convention, and `tenant` leads every `view` primary key. Joined directly, `p.tenant = v.tenant` found nothing for instance rows without an error. The view has `partition`, `tenant` and `name`, and is not updatable, so a statement that deletes a tenant's rows by column cannot reach the registry through it. Chapter text: 03 §4.1.

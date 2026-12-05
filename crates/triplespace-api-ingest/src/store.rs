@@ -9,7 +9,7 @@ use scatter_log::header::Header;
 use scatter_log::record::Record;
 use scatter_log::store::{Appended, Draft, Slot};
 use scatter_log_postgres::PgClient;
-use scatter_log_postgres::ids::{from_db, partition_to_db};
+use scatter_log_postgres::ids::{from_db, partition_from_db, partition_to_db};
 use scatter_log_postgres::{log, sequences};
 use scatter_projection::{
     Backend, Budget, Pipeline, ProjectionError, QueueLag, Queued, Stored, Work,
@@ -1010,10 +1010,7 @@ impl IngestStore for PgIngest {
             )
             .await
             .map_err(db)?;
-        Ok(rows
-            .iter()
-            .map(|r| r.get::<_, i64>(0).cast_unsigned())
-            .collect())
+        Ok(rows.iter().map(|r| partition_from_db(r.get(0))).collect())
     }
 
     async fn compact_range(

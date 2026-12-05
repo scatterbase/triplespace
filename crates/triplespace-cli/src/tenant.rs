@@ -324,7 +324,9 @@ pub async fn instance_founding(client: &Client) -> Result<Authority> {
     let row = client
         .query_opt(
             "SELECT leaf FROM log.record WHERE partition = $1 AND \"offset\" = 0",
-            &[&i64::try_from(CONFIG_PARTITION)?],
+            &[&scatter_log_postgres::ids::partition_to_db(
+                CONFIG_PARTITION,
+            )],
         )
         .await?
         .context("the instance `config` has no founding record")?;

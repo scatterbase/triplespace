@@ -332,6 +332,48 @@ fn changeset_columns(record: &Record, mirror: bool) -> Result<Columns, String> {
     })
 }
 
+/// What `view.activity` would say of a mirror's change-set record, for the record of a
+/// **load**, which has no row (`is_load`; 03 §4.6): the REST change view answers from the
+/// record itself (18 §5.1; 0012 A99), with the facts a follower's `sync` row holds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MirrorFacts {
+    /// `sync`, or `erased` when the record's content is.
+    pub kind: &'static str,
+    /// The entity or page the record is about.
+    pub target_id: Option<String>,
+    /// The upstream revision ID the record carries.
+    pub revid: Option<u64>,
+    /// The size of the state the record put.
+    pub size: Option<i32>,
+    /// Its difference from the state before, where the record says.
+    pub delta: Option<i32>,
+    /// The per-property summary a sync stored (0012 §2.2).
+    pub changes: Option<serde_json::Value>,
+    /// The job that wrote the record.
+    pub job: Option<u64>,
+}
+
+/// The facts of a mirror's change-set record; `None` for a record of another payload type.
+///
+/// # Errors
+///
+/// A record whose operation does not decode.
+pub fn mirror_facts(record: &Record) -> Result<Option<MirrorFacts>, String> {
+    if record.header().payload_type != PAYLOAD_CHANGESET {
+        return Ok(None);
+    }
+    let columns = changeset_columns(record, true)?;
+    Ok(Some(MirrorFacts {
+        kind: columns.kind,
+        target_id: columns.target.id,
+        revid: record.header().revid,
+        size: columns.size,
+        delta: columns.delta,
+        changes: columns.changes,
+        job: attested(record).job,
+    }))
+}
+
 /// A page record as an activity row: an `edit` on the page, and for a `move` also the
 /// `move/move` log event (10 §2.5; 16 §2.3), whose params carry the new title as
 /// MediaWiki's do (`target_ns`, `target_title`, `suppressredirect`, with the catalogue's

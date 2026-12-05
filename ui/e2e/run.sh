@@ -50,7 +50,8 @@ echo 'e2e-oauth-secret' > "$work/oauth.secret"
 	--secret-file "$work/oauth.secret" --key-file "$work/k.key" \
 	--callback http://127.0.0.1: >/dev/null
 # The fixture's revisions are dated a day ago, to stay inside recent changes' 30-day window.
-yesterday="$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ)"
+# Computed in Node, which the suite needs anyway: `date -d` is GNU's, and macOS's has none.
+yesterday="$(node -e 'console.log(new Date(Date.now() - 864e5).toISOString().replace(/\.\d+Z$/, "Z"))')"
 sed "s/2026-09-20T14:02:11Z/$yesterday/g" "$fixtures/site-entities.xml" > "$work/site-entities.xml"
 "$bin/triplespace" adopt --tenant librarybase --dump "$work/site-entities.xml" \
 	--source https://librarybase.org/ --version test --frozen --counters item=6,property=12 >/dev/null

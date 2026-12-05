@@ -365,8 +365,7 @@ pub async fn run_migration(database: &str, key_file: &std::path::Path) -> Result
         .map(|r| (r.get(0), r.get(1)))
         .collect();
     for (partition_db, _tenant) in accounts {
-        #[allow(clippy::cast_sign_loss)]
-        let partition = partition_db as u64;
+        let partition = scatter_log_postgres::ids::partition_from_db(partition_db);
         let mut from = 0u64;
         loop {
             let batch = log::scan(cx.conn(), partition, from, 500).await?;

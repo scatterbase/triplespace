@@ -30,6 +30,10 @@ pub mod scratch;
 
 pub use migrate::{Applied, MigrateError, Migrator};
 pub use scatter_log_postgres::Migration;
+/// The one conversion between 64-bit IDs and the `bigint` columns that store them (0018
+/// §2), for the crates above this one that write SQL without depending on
+/// `scatter-log-postgres`: a partition ID read as `i64` is half the time negative.
+pub use scatter_log_postgres::ids;
 
 /// This crate's migrations, in order, after `scatter-log-postgres`'s.
 pub const MIGRATIONS: &[Migration] = &[
@@ -268,6 +272,10 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration {
         name: "0059_stream_fill",
         sql: include_str!("../migrations/0059_stream_fill.sql"),
+    },
+    Migration {
+        name: "0060_partition_view",
+        sql: include_str!("../migrations/0060_partition_view.sql"),
     },
 ];
 

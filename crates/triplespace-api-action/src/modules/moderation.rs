@@ -685,7 +685,7 @@ async fn page_revisions(ctx: &Ctx, page_id: u64) -> Result<Vec<PageRevision>, Ap
         .iter()
         .map(|r| PageRevision {
             revid: u64::try_from(r.get::<_, i64>(0)).unwrap_or(0),
-            partition: r.get::<_, i64>(1).cast_unsigned(),
+            partition: scatter_log_postgres::ids::partition_from_db(r.get(1)),
             offset: u64::try_from(r.get::<_, i64>(2)).unwrap_or(0),
             source: r.get(3),
             time: u64::try_from(r.get::<_, i64>(4)).unwrap_or(0),
@@ -980,8 +980,12 @@ pub async fn protect(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         .clone()
         .unwrap_or_else(|| Acl::protect(target.clone(), &[], "", None));
     let mut shown = Vec::new();
+    let mut named = Vec::new();
     for (k, (action, group)) in protections.iter().enumerate() {
         let lift = group == "all" || group.is_empty();
+        if !lift {
+            named.push(group.clone());
+        }
         // A title with no page takes `create` and `read` only, as MediaWiki's
         // create-protection takes `create` only; a page cannot be create-protected.
         let permission = match (action.as_str(), exists) {
@@ -1033,6 +1037,9 @@ pub async fn protect(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         }
         shown.push(json!({action.as_str(): group, "expiry": if ex.is_none() { "infinite".to_string() } else { ex_text.to_string() }}));
     }
+    // A group the tenant does not have is refused as `/acl` refuses it, before the writer
+    // can answer `ts-locked-out` for a restriction to a group nobody is in.
+    crate::acl_api::known_groups(ctx, &named).await?;
     // `tstalk`: a confidential restriction takes the subject's talk page and its threads
     // with it (09 §4.4; 0056 A24); it is the talk page's own only while `read` is set.
     if ctx.params.get("tstalk").is_some() {
@@ -1098,7 +1105,7 @@ async fn record_of(ctx: &Ctx, revid: u64) -> Result<Option<(u64, u64, String)>, 
         return Ok(None);
     }
     Ok(Some((
-        row.get::<_, i64>(0).cast_unsigned(),
+        scatter_log_postgres::ids::partition_from_db(row.get(0)),
         u64::try_from(row.get::<_, i64>(1)).unwrap_or(0),
         row.get::<_, String>(2),
     )))
@@ -1145,7 +1152,7 @@ async fn record_of_event(ctx: &Ctx, logid: u64) -> Result<Option<(u64, u64, Stri
         return Ok(None);
     }
     Ok(Some((
-        row.get::<_, i64>(0).cast_unsigned(),
+        scatter_log_postgres::ids::partition_from_db(row.get(0)),
         u64::try_from(row.get::<_, i64>(1)).unwrap_or(0),
         row.get::<_, String>(2),
     )))

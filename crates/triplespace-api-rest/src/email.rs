@@ -125,7 +125,6 @@ fn seconds(t: SystemTime) -> u64 {
 }
 
 /// The body of a write: a JSON object, its CSRF token checked.
-#[allow(clippy::result_large_err)]
 fn write_body(
     app: &App,
     caller: &Caller,

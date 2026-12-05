@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-02 (A98)
+- **Updated:** 2026-12-05 (A99)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -855,3 +855,10 @@ Replaced text: 18 §3.2.
 - **Source:** 0116 §7
 - **Change:** extends §5
 - **Summary:** `GET /entity/{id}/provenance` gives a projected statement a `derived` entry of kind `inverse`, `subproperty` or `transitive` naming its source; writes to such a statement's content are refused with `ts-derived-statement`, as for a page's. Chapter text: 18 §3.2 (`routes.toml`); 06 §7.6.
+
+### A99. A load's record has a change view
+
+- **Date:** 2026-12-05
+- **Source:** Direct: James, design discussion of 2026-12-05, choosing "answer from the record itself, with the load's job" over answering from the record alone or pointing to the job without the record (SCA-384); the fields answered and which records qualify, Claude, while building it, 2026-12-05; unconfirmed
+- **Change:** extends §7
+- **Summary:** `GET /entity/{id}/changes/{partition}/{offset}` answers for a record a load wrote, from the record itself, in the shape of a sync's response and with the job that wrote it. A load writes no `view.activity` row for its records (03 §4.6, unchanged), and the route started from that row, so a loaded record answered 404 although it is in the log. The fields are the ones the activity projection computes for a followed record; only a change set in an instance mirror or the tenant's own entity source qualifies, and only for the entity it is about, so the route reads no other partition by coordinates. Every mirror record's response now carries `job`. Chapter text: 18 §5.1.

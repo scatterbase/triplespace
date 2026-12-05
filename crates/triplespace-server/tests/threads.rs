@@ -19,6 +19,8 @@ use triplespace_cli::{instance, settings};
 
 const DB: &str = "tsthreads_test";
 const HOST: &str = "librarybase.org";
+mod common;
+
 const TENANT: &str = "lbwiki";
 const REST: &str = "/w/rest.php/triplespace/v0";
 
@@ -628,21 +630,10 @@ async fn threads_over_rest() {
     tokio::spawn(async move {
         let _ = conn.await;
     });
-    let acl =
-        |target: String, group: &'static str, kind: &'static str, extra: Option<Value>| {
-            let db = &db;
-            async move {
-                db.execute(
-                "INSERT INTO view.acl (tenant, target, restrictions, read_kind, extra, \"offset\")
-                 VALUES ($1, $2, $3, $4, $5, 0)
-                 ON CONFLICT (tenant, target) DO UPDATE SET restrictions = EXCLUDED.restrictions,
-                   read_kind = EXCLUDED.read_kind, extra = EXCLUDED.extra",
-                &[&TENANT, &target, &json!({"read": {"group": group}}), &kind, &extra],
-            )
-            .await
-            .unwrap();
-            }
-        };
+    let acl = |target: String, group: &'static str, kind: &'static str, extra: Option<Value>| {
+        let db = &db;
+        async move { common::write_acl(db, TENANT, &target, group, kind, extra).await }
+    };
     let pages: i64 = db
         .query_one(
             "SELECT partition FROM log.partition WHERE tenant = $1 AND name = 'pages'",
@@ -651,8 +642,7 @@ async fn threads_over_rest() {
         .await
         .unwrap()
         .get(0);
-    // Partition IDs are stored as `bigint`, bit for bit.
-    let pages = pages.cast_unsigned();
+    let pages = scatter_log_postgres::ids::partition_from_db(pages);
     let offset_of = |revid: u64| {
         let db = &db;
         async move {

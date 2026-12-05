@@ -63,6 +63,11 @@
 //! objects with `code` and `message`, as the Wikibase REST API's are.
 
 #![forbid(unsafe_code)]
+// A route's helpers answer `Result<T, Response>`: the error is the refusal, ready to send,
+// as the async handlers return it. `axum`'s `Response` is 128 bytes, which is exactly where
+// this lint starts, so every module with such a helper would need the allow. Boxing it
+// would buy nothing: the refusal is built once and moved straight out as the answer.
+#![allow(clippy::result_large_err)]
 
 pub mod account;
 pub mod account_requests;

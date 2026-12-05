@@ -588,6 +588,8 @@ The change-set format and its three entry points, among them the HTTP bulk-job e
 
 **For a sync,** the diff comes from `delta` where it was stored, which is only when the provider's registry entry sets `sync_deltas: full`. Otherwise it comes from `changes`, the per-property summary of counts added, removed and changed, with a link to the provider's own diff between `prev_upstream` and the new version; for Wikidata, that is `index.php?diff={new}&oldid={prev}`. The default is `sync_deltas: summary`. In bootstrap mode these fields are empty ([05](05-providers-and-ingest.md)).
 
+**For a record a load wrote,** the response is read from the record itself. A load, a dump sync or a crawl, writes its job's row to `view.activity` and no row for each record ([03](03-storage-caches-and-search.md) §4.6), so there is no row to start from; the route then reads the record from the log and answers as it does for a sync, with the same facts the activity projection would have written (`kind: sync`, the size, the `changes` summary where the record carries one, the upstream versions and the state after). Only a change set in a mirror the tenant reads is answered this way, one of the instance's mirrors or one of the tenant's own entity sources, and only for the entity the record is about; any other record without a row is `change-not-found`. Every mirror record's response names its `job`, the load's or the follower's, which `GET /jobs/{id}` describes.
+
 ### 5.2 Rendering a revision as of its time
 
 *Sources: [0042](../decisions/0042-template-expansion-and-parsoid.md) §12; [0053](../decisions/0053-mirrored-pages.md) §10; [0083](../decisions/0083-write-path-in-three-tiers.md) §4.*

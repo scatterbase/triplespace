@@ -10,6 +10,7 @@ description = "Notifications: the addressing projection that fills inboxes from 
 publish = false
 
 [dependencies]
+triplespace-db.workspace = true
 triplespace-projections.workspace = true
 triplespace-accounts.workspace = true
 scatter-projection.workspace = true

@@ -214,7 +214,11 @@ pub async fn read(ctx: &Ctx, target: &Target) -> Result<Value, ApiError> {
 /// Whether each group is one the tenant has: a registry default, a configured group, or
 /// one with members (a group only ACLs name needs no record; 09 §4.2). A misspelt name is
 /// caught.
-async fn known_groups(ctx: &Ctx, names: &[String]) -> Result<(), ApiError> {
+///
+/// # Errors
+///
+/// `ts-unknown-group` for the first name that is none of these.
+pub(crate) async fn known_groups(ctx: &Ctx, names: &[String]) -> Result<(), ApiError> {
     let registry = triplespace_accounts::groups::registry(ctx.db(), &ctx.tenant.slug).await?;
     let configured: Vec<String> = ctx
         .db()

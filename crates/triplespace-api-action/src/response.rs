@@ -19,6 +19,10 @@ pub struct ApiError {
     pub extra: Map<String, Value>,
 }
 
+// An `ApiError` is returned by value throughout, so it stays well under the size at which
+// `clippy::result_large_err` asks for a box (128 bytes): a growing error fails here first.
+const _: () = assert!(std::mem::size_of::<ApiError>() <= 96);
+
 impl ApiError {
     /// A new error.
     pub fn new(code: impl Into<String>, info: impl Into<String>) -> Self {
