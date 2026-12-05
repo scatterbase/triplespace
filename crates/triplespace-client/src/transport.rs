@@ -110,6 +110,13 @@ pub trait Transport: Send + Sync {
     fn forwarder_key(&self) -> Option<&str> {
         None
     }
+
+    /// Whether the API is sent its own host in place of the browser's
+    /// (`web.upstream_host = fixed`, 0057 §4): an API that is not this instance's, such
+    /// as www.wikidata.org, which is sent nothing that says who the reader is.
+    fn fixed_host(&self) -> bool {
+        false
+    }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -255,6 +262,7 @@ pub struct HttpTransport {
     client: reqwest::Client,
     base: url::Url,
     forwarder_key: Option<Arc<str>>,
+    fixed_host: bool,
 }
 
 impl std::fmt::Debug for HttpTransport {
@@ -327,7 +335,18 @@ impl HttpTransport {
             client,
             base,
             forwarder_key: forwarder_key.map(Into::into),
+            fixed_host: false,
         })
+    }
+
+    /// The transport sending the API its own host in place of the browser's
+    /// (`web.upstream_host = fixed`, 0057 §4), for development against an API that is
+    /// not this instance's. Such an API is sent no forwarder key.
+    #[must_use]
+    pub fn with_fixed_host(mut self) -> Self {
+        self.fixed_host = true;
+        self.forwarder_key = None;
+        self
     }
 
     /// The API's base URL.
@@ -411,6 +430,10 @@ impl Transport for HttpTransport {
 
     fn forwarder_key(&self) -> Option<&str> {
         self.forwarder_key.as_deref()
+    }
+
+    fn fixed_host(&self) -> bool {
+        self.fixed_host
     }
 }
 

@@ -76,6 +76,7 @@ pub struct Site {
     build: Option<std::sync::Arc<triplespace_client::version::Build>>,
     skins: std::sync::Arc<skin::Skins>,
     dev_assets: Option<std::sync::Arc<assets::DevServer>>,
+    assets_from: Option<std::sync::Arc<assets::AssetBase>>,
 }
 
 impl Site {
@@ -87,7 +88,24 @@ impl Site {
             build: None,
             skins: std::sync::Arc::new(skin::Skins::load(None)),
             dev_assets: None,
+            assets_from: None,
         }
+    }
+
+    /// The site linking its hashed assets at another base (`web.assets_from`, 0057 §9):
+    /// a store that only ever accumulates, so that a page drawn by an earlier release
+    /// still finds its files. Its origin joins the sources of scripts, stylesheets and
+    /// fonts in the Content Security Policy.
+    #[must_use]
+    pub fn with_assets_from(mut self, base: Option<assets::AssetBase>) -> Self {
+        self.assets_from = base.map(std::sync::Arc::new);
+        self
+    }
+
+    /// The base the hashed assets are linked at, where it is not this binary.
+    #[must_use]
+    pub fn assets_from(&self) -> Option<&assets::AssetBase> {
+        self.assets_from.as_deref()
     }
 
     /// The site taking its assets from a Vite dev server (`server.vite`, `web.vite`;
@@ -108,9 +126,10 @@ impl Site {
     /// The assets a page links: the dev server's sources, else the build's hashed files.
     #[must_use]
     pub fn entries(&self) -> &assets::Entries {
-        match self.dev_assets.as_deref() {
-            Some(dev) => dev.entries(),
-            None => assets::entries(),
+        match (self.dev_assets.as_deref(), self.assets_from.as_deref()) {
+            (Some(dev), _) => dev.entries(),
+            (None, Some(base)) => base.entries(),
+            (None, None) => assets::entries(),
         }
     }
 

@@ -463,3 +463,70 @@ async fn under_a_vite_dev_server_asset_requests_pass_through() {
     let (status, _, _) = get_dev("http://127.0.0.1:9", "/ui/assets/src/main.js", &[]).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+// 0057 §2: under `web.assets_from` a page links the build's hashed files at the base,
+// the policy admits that origin for them and nothing else, and a file this build does
+// not hold (the release before's) is redirected there.
+#[tokio::test]
+async fn under_an_asset_base_a_page_links_the_files_there() {
+    let base = triplespace_ui::assets::AssetBase::new("https://assets.example/triplespace")
+        .expect("a base URL");
+    let site = triplespace_ui::Site::new(Client::new(api())).with_assets_from(Some(base));
+    let get = |uri: &'static str| {
+        let site = site.clone();
+        async move {
+            let req = Request::get(uri).header(header::HOST, "librarybase.org");
+            let r = triplespace_ui::router_for(site)
+                .oneshot(req.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            let status = r.status();
+            let h = r.headers().clone();
+            let body = r.into_body().collect().await.unwrap().to_bytes();
+            (status, h, String::from_utf8_lossy(&body).into_owned())
+        }
+    };
+    let (status, h, html) = get("/wiki/Project:Home").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        html.contains(r#"<link rel="stylesheet" href="https://assets.example/triplespace/"#),
+        "the stylesheet is linked at the base"
+    );
+    assert!(
+        html.contains(r#"src="https://assets.example/triplespace/"#),
+        "the scripts are linked at the base"
+    );
+    assert!(
+        !html.contains(r#"href="/ui/assets/"#) && !html.contains(r#"src="/ui/assets/"#),
+        "nothing is linked from the site itself"
+    );
+    let csp = h[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+    for directive in ["script-src", "style-src", "font-src"] {
+        let d = csp
+            .split(';')
+            .find(|d| d.trim_start().starts_with(directive))
+            .unwrap_or_else(|| panic!("{directive} in {csp}"));
+        assert!(d.contains("https://assets.example"), "{d}");
+    }
+    let img = csp
+        .split(';')
+        .find(|d| d.trim_start().starts_with("img-src"))
+        .unwrap();
+    assert!(!img.contains("assets.example"), "{img}");
+
+    // A file this build has not: the release before's, kept at the base.
+    let (status, h, _) = get("/ui/assets/site-0ld.css").await;
+    assert_eq!(status, StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(
+        h[header::LOCATION],
+        "https://assets.example/triplespace/site-0ld.css"
+    );
+
+    // Without the option the file is simply not there.
+    let (status, _, _) = super_get("/ui/assets/site-0ld.css").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+async fn super_get(uri: &str) -> (StatusCode, HeaderMap, String) {
+    get(&api(), uri, &[]).await
+}

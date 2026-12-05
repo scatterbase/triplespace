@@ -81,6 +81,102 @@ pub fn entries() -> &'static Entries {
 /// The path every file of the build is served under, and Vite's `base` (`ui/vite.config.js`).
 pub const BASE: &str = "/ui/assets/";
 
+/// Another base the hashed assets are linked at (`web.assets_from`; 0057 §9): a store or
+/// CDN path that holds every release's files and never loses one, so that a page drawn by
+/// the release before still loads its stylesheet and script during a rolling deploy. The
+/// names are the build's own hashed names; only where they are fetched from changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssetBase {
+    /// The base, ending in `/`: `https://assets.example/triplespace/`.
+    base: String,
+    /// Its origin, for the Content Security Policy.
+    origin: String,
+    entries: Entries,
+}
+
+impl AssetBase {
+    /// The base at a URL: `http` or `https` with a host, no query, fragment or
+    /// credentials. A file `site-abc.css` of the build is linked as `{base}/site-abc.css`.
+    ///
+    /// # Errors
+    /// A URL that is not one, has another scheme, or carries a query or credentials.
+    pub fn new(url: &str) -> Result<Self, DevServerError> {
+        let bad = |why: &str| DevServerError(format!("the asset base `{url}` {why}"));
+        let parsed = url::Url::parse(url).map_err(|e| bad(&format!("is not a URL: {e}")))?;
+        if !matches!(parsed.scheme(), "http" | "https") {
+            return Err(bad("is not an http or https URL"));
+        }
+        if parsed.host_str().is_none_or(str::is_empty) {
+            return Err(bad("names no host"));
+        }
+        if parsed.query().is_some()
+            || parsed.fragment().is_some()
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+        {
+            return Err(bad(
+                "must be a base URL with no query, fragment or credentials",
+            ));
+        }
+        // The URL's own serialization: percent-encoded, so nothing in it can end an
+        // attribute or a directive of the Content Security Policy.
+        let mut base = parsed.as_str().to_string();
+        if !base.ends_with('/') {
+            base.push('/');
+        }
+        let at = |local: &Option<String>| {
+            local
+                .as_deref()
+                .and_then(|p| p.strip_prefix(BASE))
+                .map(|f| format!("{base}{f}"))
+        };
+        let built = entries();
+        let entries = Entries {
+            css: at(&built.css),
+            css_rtl: at(&built.css_rtl),
+            js: at(&built.js),
+            head_js: at(&built.head_js),
+            head_module: false,
+            dev_client: None,
+        };
+        Ok(Self {
+            origin: parsed.origin().ascii_serialization(),
+            base,
+            entries,
+        })
+    }
+
+    /// The entries a page links under this base.
+    #[must_use]
+    pub fn entries(&self) -> &Entries {
+        &self.entries
+    }
+
+    /// Where a file of a build is under this base.
+    #[must_use]
+    pub fn url_of(&self, path: &str) -> String {
+        format!("{}{path}", self.base)
+    }
+
+    /// `policy` with this base's origin among the sources of scripts, stylesheets and
+    /// fonts, and of nothing else.
+    #[must_use]
+    pub fn widen_csp(&self, policy: &str) -> String {
+        policy
+            .split(';')
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+            .map(|d| match d.split_whitespace().next().unwrap_or_default() {
+                "script-src" | "style-src" | "font-src" if !d.contains(&self.origin) => {
+                    format!("{d} {}", self.origin)
+                }
+                _ => d.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+}
+
 /// A Vite dev server the site takes its assets from in development (22 §5.1), in place
 /// of the hashed files of `ui/dist`. With the embedded build above, this implements
 /// 0034 §8 (A19).
@@ -385,6 +481,54 @@ mod tests {
         // The built entries never carry the dev server's pieces.
         assert!(entries().dev_client.is_none());
         assert!(!entries().head_module);
+    }
+
+    // 0057 §9: `web.assets_from` names a base that serves the hashed assets.
+    #[test]
+    fn an_asset_base_links_the_builds_files_and_widens_the_policy() {
+        let base = AssetBase::new("https://assets.example/triplespace").unwrap();
+        assert_eq!(
+            base.url_of("site-abc.css"),
+            "https://assets.example/triplespace/site-abc.css"
+        );
+        // Each entry the build has is linked under the base, by the same hashed name.
+        for (local, linked) in [
+            (&entries().css, &base.entries().css),
+            (&entries().js, &base.entries().js),
+            (&entries().head_js, &base.entries().head_js),
+        ] {
+            assert_eq!(
+                local
+                    .as_deref()
+                    .map(|p| p.replace(BASE, "https://assets.example/triplespace/")),
+                *linked
+            );
+        }
+        let csp = base.widen_csp(crate::pages::CSP);
+        assert!(
+            csp.contains("script-src 'self' https://assets.example;"),
+            "{csp}"
+        );
+        assert!(
+            csp.contains("style-src 'self' https://assets.example;"),
+            "{csp}"
+        );
+        assert!(
+            csp.contains("font-src 'self' https://assets.example;"),
+            "{csp}"
+        );
+        assert!(csp.contains("img-src 'self' data:;"), "{csp}");
+        assert!(csp.contains("default-src 'self';"), "{csp}");
+        assert!(csp.contains("style-src-attr 'unsafe-inline'"), "{csp}");
+        for bad in [
+            "assets.example",
+            "ftp://assets.example/",
+            "https://assets.example/?v=1",
+            "https://user:pw@assets.example/",
+            "https://assets.example/#x",
+        ] {
+            assert!(AssetBase::new(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -66,6 +66,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0024 A23](0024-subsidiary-accounts.md#a23-the-account-pages-subsidiaries-section-and-its-routes) | 2026-11-19 | The account page's Subsidiaries section and its routes |
 | [0024 A24](0024-subsidiary-accounts.md#a24-a-subsidiarys-user-page-reads-its-operator-from-listusers) | 2026-11-19 | A subsidiary's user page reads its operator from `list=users` |
 | [0024 A25](0024-subsidiary-accounts.md#a25-the-contributions-headers-operator-relation) | 2026-11-19 | The Contributions header's operator relation |
+| [0024 A26](0024-subsidiary-accounts.md#a26-the-read-class-is-counted-by-a-layer-of-the-apis-router-in-process) | 2026-12-05 | The `read` class is counted by a layer of the API's router, in process |
 | [0026 A8](0026-sitelinks.md#a8-a-stray-does-not-gain-an-escape-from-a-decoded-digit) | 2026-11-06 | A stray `%` does not gain an escape from a decoded digit |
 | [0029 A11](0029-resolver-namespaces.md#a11-a-doi-is-percent-decoded-only-when-written-as-a-uri) | 2026-11-06 | A DOI is percent-decoded only when written as a URI |
 | [0029 A12](0029-resolver-namespaces.md#a12-resolver-pages-and-get-resolve-as-built) | 2026-11-22 | Resolver pages and `GET /resolve`, as built |
@@ -84,6 +85,8 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0048 A7](0048-notation.md#a7-a-notation-propertys-only-scheme-is-filled-in) | 2026-11-30 | A notation property's only scheme is filled in |
 | [0051 A8](0051-page-redirects.md#a8-actionmove-the-calls-made-building-it) | 2026-10-30 | `action=move`: the calls made building it |
 | [0057 A10](0057-web-tier.md#a10-stopping-on-sigterm-and-the-build-id-a-component-sends) | 2026-11-15 | Stopping on `SIGTERM`, and the build ID a component sends |
+| [0057 A13](0057-web-tier.md#a13-the-pages-scope-what-a-sub-request-shares-and-when-it-stops) | 2026-12-05 | The page's scope: what a sub-request shares, and when it stops |
+| [0057 A14](0057-web-tier.md#a14-the-embedded-calls-headers-a-fixed-upstream-host-webmode-and-the-asset-base) | 2026-12-05 | The embedded call's headers, a fixed upstream host, `web.mode` and the asset base |
 | [0066 A3](0066-lexemes.md#a3-the-part-suffix-belongs-to-the-lexeme-entity-type-not-to-a-grammar) | 2026-11-04 | The part suffix belongs to the lexeme entity type, not to a grammar |
 | [0077 A6](0077-special-version.md#a6-licensing-loose-ends-from-building-specialversion) | 2026-10-30 | Licensing: loose ends from building Special:Version |
 | [0078 A8](0078-entity-sources.md#a8-retiring-keeps-the-record-a-later-record-is-checked-against-it) | 2026-11-20 | Retiring keeps the record; a later record is checked against it |

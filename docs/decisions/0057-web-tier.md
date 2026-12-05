@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-03
-- **Updated:** 2026-12-03 (A12)
+- **Updated:** 2026-12-05 (A14)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0003](0003-statement-ui.md), [0039](0039-files-and-media.md), [0045](0045-table-content-model.md), [0047](0047-special-pages.md), [0053](0053-mirrored-pages.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -227,3 +227,17 @@ Replaced text: 11 §4.6.
 - **Summary:** `action=clientlogin` and `action=createaccount` answer `FAIL` with `ts-oauth-returnurl` for a `loginreturnurl` or `createreturnurl` on another origin, where §7 said any `returnto` off the request's own origin is ignored. The code already refused, and a test holds it (`external_identity.rs`); the text is brought to it. The reason: the Action API's door hands `state` back to the tool that began the flow through the return URL, so ignoring a foreign one leaves a flow the tool cannot finish, and a clear refusal serves it better. The site's door (`POST /auth/{issuer}/start`) is unchanged: its `returnto` is a title, never a URL. Chapter text: 18 §2.3; 20 §3.1.
 
 Replaced text: 18 §2.3; 20 §3.1.
+
+### A13. The page's scope: what a sub-request shares, and when it stops
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building the in-process transport's one session and its `read` exemption (SCA-397), 2026-12-05; unconfirmed
+- **Change:** extends §4
+- **Summary:** The embedded site resolves the tenant and the session when a page request arrives, counts the page once in the `read` class, and serves both to every sub-request the page makes, with three calls. (1) The tenant the host names is shared as the session is, since each sub-request would otherwise read the tenant list again. (2) A sub-request that is not a `GET` or a `HEAD` may change the session itself, so the sub-requests after it look the session up again: a page that logs the viewer out draws nothing afterwards for the session it ended. (3) The site's own files under `/ui/` are neither counted nor resolved for. Chapter text: 20 §2.2.
+
+### A14. The embedded call's headers, a fixed upstream host, `web.mode` and the asset base
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building `web.mode`, `web.upstream_host` and `web.assets_from` (SCA-398), 2026-12-05; unconfirmed
+- **Change:** extends §2, §4, §9
+- **Summary:** Four calls made while building the three settings. (1) The in-process call forwards the page request's headers unchanged, where it had forwarded a fixed list; "unchanged" leaves off only what describes the page request's own body or asks for a conditional or partial answer (hop-by-hop headers, `Content-*`, `If-*`, `Expect`, `Range`, `Accept`, `Accept-Encoding`). (2) With `web.upstream_host = fixed` the web tier sends `Accept-Language` and `User-Agent` only (no cookie, credential, forwarded header or forwarder key), the reader is anonymous, the API-version check is skipped, and an entity page is drawn from `wbgetentities` where the Triplespace REST routes are absent. (3) `web.mode` defaults to `production`, where a fixed upstream host, an admin listener on the public listener's address, and a forwarder key file readable by group or others each refuse the start; in `development` each is a warning. (4) Under `web.assets_from` pages link the build's hashed files at the base, the Content Security Policy admits its origin for scripts, stylesheets and fonts only, and `/ui/assets/` redirects (307) to the base for a file the build does not hold. Chapter text: 20 §1.2, §2.2, §4.

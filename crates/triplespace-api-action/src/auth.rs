@@ -58,16 +58,22 @@ impl Caller {
     ) -> Result<Self, ApiError> {
         let cookie = session_cookie(headers);
         let bearer = bearer(headers);
+        // Resolved once per request, and once per page of the embedded site (0057 §4).
+        if let Some(held) = crate::rate::held_caller(tenant, cookie.as_deref(), bearer.as_deref()) {
+            return Ok(held);
+        }
         let auth = match (&bearer, &cookie) {
             (Some(b), _) => Auth::Bearer(b),
             (None, Some(c)) => Auth::Cookie(c),
             (None, None) => Auth::None,
         };
         let r = resolve(client, tenant, auth).await?;
-        Ok(Self {
+        let caller = Self {
             identity: r.identity,
             effective: r.effective,
-        })
+        };
+        crate::rate::hold_caller(tenant, cookie.as_deref(), bearer.as_deref(), &caller);
+        Ok(caller)
     }
 
     /// Whether a session is attached (anonymous ones included).

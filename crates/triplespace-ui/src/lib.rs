@@ -57,7 +57,8 @@ pub const BODY_LIMIT: usize = 1024 * 1024 * 1024;
 
 /// The router over a site configured by hand: the skins directory and the build.
 pub fn router_for(site: Site) -> Router {
-    Router::new()
+    let foreign = site.client().transport().fixed_host();
+    let router = Router::new()
         .route("/", get(dispatch::root))
         .route("/wiki/", get(dispatch::root))
         .route(
@@ -87,5 +88,20 @@ pub fn router_for(site: Site) -> Router {
         .layer(axum::middleware::from_fn_with_state(
             site,
             pages::security_headers,
+        ));
+    if foreign {
+        // An API that is not the instance's is sent no credential (`web.upstream_host =
+        // fixed`, 0057 §4), so every reader is anonymous to the site as well.
+        router.layer(axum::middleware::map_request(
+            |mut request: axum::extract::Request| async move {
+                request.headers_mut().remove(axum::http::header::COOKIE);
+                request
+                    .headers_mut()
+                    .remove(axum::http::header::AUTHORIZATION);
+                request
+            },
         ))
+    } else {
+        router
+    }
 }

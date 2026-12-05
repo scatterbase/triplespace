@@ -112,6 +112,39 @@ fn label_calls(ids: &[String]) -> Vec<&[String]> {
     out
 }
 
+/// The data type each snak of a Wikibase entity names for its property, by property: a
+/// stock Wikibase writes it on every snak, which is what the page bundle's `datatypes`
+/// stands in for.
+fn snak_datatypes(entity: &Value) -> BTreeMap<String, String> {
+    fn snak(s: &Value, out: &mut BTreeMap<String, String>) {
+        if let (Some(p), Some(d)) = (s["property"].as_str(), s["datatype"].as_str()) {
+            out.insert(p.to_string(), d.to_string());
+        }
+    }
+    fn snaks(by_property: &Value, out: &mut BTreeMap<String, String>) {
+        for list in by_property.as_object().into_iter().flat_map(Map::values) {
+            for s in list.as_array().into_iter().flatten() {
+                snak(s, out);
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    for group in entity["claims"]
+        .as_object()
+        .into_iter()
+        .flat_map(Map::values)
+    {
+        for statement in group.as_array().into_iter().flatten() {
+            snak(&statement["mainsnak"], &mut out);
+            snaks(&statement["qualifiers"], &mut out);
+            for r in statement["references"].as_array().into_iter().flatten() {
+                snaks(&r["snaks"], &mut out);
+            }
+        }
+    }
+    out
+}
+
 /// The entities of one or more `wbgetentities` calls, by the ID the API keyed them under.
 #[derive(Debug, Clone, Default)]
 pub struct Entities {
@@ -288,6 +321,9 @@ impl Client {
         incoming: &Incoming,
         id: &str,
     ) -> Result<Fetched<Option<Bundle>>, ClientError> {
+        if self.transport().fixed_host() {
+            return self.foreign_bundle(incoming, id).await;
+        }
         // The site shows values in the tenant's own form where it has one (18 §1.6).
         let path = format!(
             "/w/rest.php/triplespace/v0/entity/{}/page?prefer=local",
@@ -331,6 +367,75 @@ impl Client {
         Ok(Fetched { value, cache })
     }
 
+    /// The page bundle of an API that is not a Triplespace instance (`web.upstream_host
+    /// = fixed`, 0057 §4): a stock Wikibase has no bundle route, so the entity is its
+    /// `wbgetentities` answer, the data types are the ones its snaks carry, and there is
+    /// no provenance to show.
+    async fn foreign_bundle(
+        &self,
+        incoming: &Incoming,
+        id: &str,
+    ) -> Result<Fetched<Option<Bundle>>, ClientError> {
+        // A title names its entity after the namespace: `Item:Q65`, `Property:P31`.
+        let bare = id.rsplit(':').next().unwrap_or(id).to_string();
+        let f = self.entities(incoming, &[bare], "", "").await?;
+        let value = f
+            .value
+            .found
+            .into_iter()
+            .next()
+            .map(|(key, entity)| Bundle {
+                id: entity["id"].as_str().unwrap_or(&key).to_string(),
+                datatypes: snak_datatypes(&entity),
+                entity,
+                ..Bundle::default()
+            });
+        Ok(Fetched {
+            value,
+            cache: f.cache,
+        })
+    }
+
+    /// [`Self::labels_with`] from an API that is not a Triplespace instance: a stock
+    /// Wikibase has no labels route, so the labels are read from `wbgetentities`, fifty
+    /// IDs to a call, each in the first language of the chain that has one.
+    async fn foreign_labels(
+        &self,
+        incoming: &Incoming,
+        ids: &[String],
+        chain: &[String],
+        describe: &[String],
+    ) -> Result<Fetched<(BTreeMap<String, Label>, BTreeMap<String, Label>)>, ClientError> {
+        let first = |terms: &Value| {
+            chain.iter().find_map(|l| {
+                terms[l]["value"].as_str().map(|value| Label {
+                    language: l.clone(),
+                    value: value.to_string(),
+                    origin: stored(),
+                })
+            })
+        };
+        let f = self
+            .entities(incoming, ids, "labels|descriptions", &chain.join("|"))
+            .await?;
+        let mut labels = BTreeMap::new();
+        let mut descriptions = BTreeMap::new();
+        for (id, entity) in &f.value.found {
+            if let Some(l) = first(&entity["labels"]) {
+                labels.insert(id.clone(), l);
+            }
+            if describe.contains(id)
+                && let Some(d) = first(&entity["descriptions"])
+            {
+                descriptions.insert(id.clone(), d);
+            }
+        }
+        Ok(Fetched {
+            value: (labels, descriptions),
+            cache: f.cache,
+        })
+    }
+
     /// `GET /labels` (0012 A70): the label of each ID in the language chain, by the ID
     /// as given; an ID with none is absent. One call for up to [`LABELS_PER_CALL`] IDs;
     /// more run one after another, their caching facts combined.
@@ -362,6 +467,9 @@ impl Client {
             labels: BTreeMap<String, Label>,
             #[serde(default)]
             descriptions: BTreeMap<String, Label>,
+        }
+        if self.transport().fixed_host() {
+            return self.foreign_labels(incoming, ids, chain, describe).await;
         }
         let mut out = BTreeMap::new();
         let mut described = BTreeMap::new();

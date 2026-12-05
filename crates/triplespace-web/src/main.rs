@@ -100,6 +100,23 @@ struct Serve {
     /// a process listing.
     #[arg(long, env = "TRIPLESPACE_WEB_FORWARDER_KEY_FILE")]
     forwarder_key_file: Option<PathBuf>,
+    /// `production` or `development` (`web.mode`): in `production` the tier refuses to
+    /// start with a setting it can see is unsafe, as the server does (0056 §10);
+    /// `development` starts anyway and says what it would have refused.
+    #[arg(long, env = "TRIPLESPACE_WEB_MODE", default_value = "production")]
+    mode: String,
+    /// `forward` or `fixed` (`web.upstream_host`, 0057 §4). `forward` sends the API the
+    /// host the browser asked for. `fixed`, in `development` mode only, sends the API's
+    /// own host, for an API that is not this instance's: www.wikidata.org, or a
+    /// MediaWiki reference install. Such an API is sent no cookie, credential,
+    /// forwarded header or forwarder key.
+    #[arg(long, env = "TRIPLESPACE_WEB_UPSTREAM_HOST", default_value = "forward")]
+    upstream_host: String,
+    /// A base URL that serves the hashed assets in place of this binary
+    /// (`web.assets_from`, 0057 §9): a store that keeps every release's files, so that a
+    /// page an earlier release drew still loads them.
+    #[arg(long, env = "TRIPLESPACE_WEB_ASSETS_FROM")]
+    assets_from: Option<String>,
     /// A directory of installed skins beside the shipped ones (`web.skins`, 0097 §8).
     #[arg(long, env = "TRIPLESPACE_WEB_SKINS")]
     skins: Option<PathBuf>,
@@ -255,16 +272,111 @@ impl<T: triplespace_client::Transport> triplespace_client::Transport for Shared<
     fn forwarder_key(&self) -> Option<&str> {
         self.0.forwarder_key()
     }
+
+    fn fixed_host(&self) -> bool {
+        self.0.fixed_host()
+    }
+}
+
+/// `web.mode` (0057 §2), as `server.mode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Production,
+    Development,
+}
+
+/// What the settings come to once checked: the mode, whether the API is sent its own
+/// host, and what `development` let through that `production` refuses.
+#[derive(Debug, PartialEq, Eq)]
+struct Checked {
+    #[cfg_attr(not(test), allow(dead_code))]
+    mode: Mode,
+    fixed_host: bool,
+    warnings: Vec<String>,
+}
+
+/// Checks the settings against the mode (0057 §2; 0056 §10 lines 9 and 11):
+/// `web.upstream_host = fixed` is a development setting; health and metrics are never on
+/// the public listener; a secret's file is readable by its owner alone. `production`
+/// refuses the first failure; `development` starts and reports each.
+fn check(args: &Serve) -> Result<Checked> {
+    let mode = match args.mode.as_str() {
+        "production" => Mode::Production,
+        "development" => Mode::Development,
+        other => bail!("--mode is production or development, not `{other}`"),
+    };
+    let fixed_host = match args.upstream_host.as_str() {
+        "forward" => false,
+        "fixed" if mode == Mode::Development => true,
+        "fixed" => bail!("--upstream-host fixed is a development-mode setting (0057 §4)"),
+        other => bail!("--upstream-host is forward or fixed, not `{other}`"),
+    };
+    let mut failures = Vec::new();
+    if args.admin_listen.as_deref() == Some(args.listen.as_str()) {
+        failures.push(format!(
+            "--admin-listen is the public listener {}: health and metrics are served apart from it (0056 §10)",
+            args.listen
+        ));
+    }
+    if let Some(path) = &args.forwarder_key_file
+        && readable_by_others(path)
+    {
+        failures.push(format!(
+            "{} is readable by others than its owner (0056 §10)",
+            path.display()
+        ));
+    }
+    if mode == Mode::Production
+        && let Some(first) = failures.first()
+    {
+        bail!("{first}; --mode development starts anyway");
+    }
+    Ok(Checked {
+        mode,
+        fixed_host,
+        warnings: failures,
+    })
+}
+
+/// Whether a file's mode lets its group or anyone else read it.
+fn readable_by_others(path: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o044 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
 }
 
 async fn serve(args: Serve) -> Result<()> {
-    let Some(api) = args.api else {
+    let Some(api) = args.api.clone() else {
         bail!("--api (or TRIPLESPACE_WEB_API) names the API's base URL");
     };
+    let checked = check(&args)?;
+    for w in &checked.warnings {
+        eprintln!("warning: {w}");
+    }
     let key = read_key(args.forwarder_key_file.as_deref())?;
-    let transport = HttpTransport::new(&api, key)
+    let mut transport = HttpTransport::new(&api, key)
         .await
         .map_err(|e| anyhow::anyhow!("{e}"))?;
+    if checked.fixed_host {
+        transport = transport.with_fixed_host();
+        eprintln!(
+            "the API is sent its own host, not the browser's (--upstream-host fixed): \
+             no cookie, credential or forwarded header reaches it"
+        );
+    }
+    let assets_from = args
+        .assets_from
+        .as_deref()
+        .filter(|a| !a.is_empty())
+        .map(triplespace_ui::assets::AssetBase::new)
+        .transpose()?;
     let client = Client::new(transport);
     if let Some(admin) = &args.admin_listen {
         let client = client.clone();
@@ -289,9 +401,10 @@ async fn serve(args: Serve) -> Result<()> {
         .await
         .with_context(|| format!("bind {}", args.listen))?;
     eprintln!(
-        "triplespace-web {} on {}, API at {api}",
+        "triplespace-web {} on {} ({}), API at {api}",
         env!("CARGO_PKG_VERSION"),
-        args.listen
+        args.listen,
+        args.mode
     );
     #[cfg(debug_assertions)]
     let dev = match args.vite.as_deref() {
@@ -307,6 +420,7 @@ async fn serve(args: Serve) -> Result<()> {
     let site = triplespace_ui::Site::new(client)
         .with_build(VERSION_JSON)
         .with_skins_dir(args.skins.as_deref())
+        .with_assets_from(assets_from)
         .with_dev_assets(dev);
     axum::serve(
         listener,
@@ -360,3 +474,71 @@ async fn ready(client: &Client) -> axum::response::Response {
 /// This binary's build and its part of the component manifest (0077 §15), written by
 /// `build.rs`: Special:Version shows the web tier's build beside the API server's.
 const VERSION_JSON: &str = include_str!(concat!(env!("OUT_DIR"), "/version.json"));
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn serve_args(extra: &[&str]) -> Serve {
+        let mut argv = vec!["triplespace-web", "--api", "http://127.0.0.1:1"];
+        argv.extend_from_slice(extra);
+        Args::try_parse_from(argv)
+            .expect("the arguments parse")
+            .serve
+    }
+
+    // 0057 §2: `web.mode` is `production` or `development`, as `server.mode`.
+    #[test]
+    fn the_mode_is_production_unless_development_is_asked_for() {
+        assert_eq!(check(&serve_args(&[])).unwrap().mode, Mode::Production);
+        let dev = check(&serve_args(&["--mode", "development"])).unwrap();
+        assert_eq!(dev.mode, Mode::Development);
+        assert!(dev.warnings.is_empty());
+        assert!(check(&serve_args(&["--mode", "staging"])).is_err());
+    }
+
+    // 0057 §4: `web.upstream_host = fixed` in `development` mode only.
+    #[test]
+    fn a_fixed_upstream_host_is_a_development_setting() {
+        assert!(!check(&serve_args(&[])).unwrap().fixed_host);
+        let e = check(&serve_args(&["--upstream-host", "fixed"])).unwrap_err();
+        assert!(e.to_string().contains("development-mode"), "{e}");
+        let dev = check(&serve_args(&[
+            "--mode",
+            "development",
+            "--upstream-host",
+            "fixed",
+        ]))
+        .unwrap();
+        assert!(dev.fixed_host);
+        assert!(check(&serve_args(&["--upstream-host", "browser"])).is_err());
+    }
+
+    // 0056 §10 lines 9 and 11, for the web tier: refused in production, reported in
+    // development.
+    #[test]
+    fn production_refuses_what_development_reports() {
+        let same = [
+            "--listen",
+            "127.0.0.1:8081",
+            "--admin-listen",
+            "127.0.0.1:8081",
+        ];
+        assert!(check(&serve_args(&same)).is_err());
+        let mut dev = same.to_vec();
+        dev.extend(["--mode", "development"]);
+        assert_eq!(check(&serve_args(&dev)).unwrap().warnings.len(), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let path = std::env::temp_dir().join(format!("ts-web-key-{}", std::process::id()));
+            std::fs::write(&path, "k1.secret\n").unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+            let p = path.to_str().unwrap();
+            assert!(check(&serve_args(&["--forwarder-key-file", p])).is_err());
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            assert!(check(&serve_args(&["--forwarder-key-file", p])).is_ok());
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}

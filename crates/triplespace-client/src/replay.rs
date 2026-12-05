@@ -173,6 +173,10 @@ impl<T: Transport> Transport for Record<T> {
     fn forwarder_key(&self) -> Option<&str> {
         self.inner.forwarder_key()
     }
+
+    fn fixed_host(&self) -> bool {
+        self.inner.fixed_host()
+    }
 }
 
 /// A transport that answers from recorded exchanges, and refuses what was not recorded.

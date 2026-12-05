@@ -99,6 +99,15 @@ pub async fn security_headers(State(site): State<Site>, request: Request, next: 
             HeaderValue::from_static(CSP),
         );
     }
+    // Assets linked at another base (`web.assets_from`, 0057 §9) are admitted from it.
+    if let Some(base) = site.assets_from()
+        && let Some(policy) = h
+            .get(header::CONTENT_SECURITY_POLICY)
+            .and_then(|v| v.to_str().ok())
+        && let Ok(v) = HeaderValue::from_str(&base.widen_csp(policy))
+    {
+        h.insert(header::CONTENT_SECURITY_POLICY, v);
+    }
     // In development the policy admits the Vite dev server, and only then (0034 §8).
     if let Some(dev) = site.dev_assets()
         && let Some(policy) = h
@@ -322,7 +331,9 @@ pub async fn context_watching(
         None => (None, None, None),
     };
     let si = si.map_err(|e| unavailable(site, incoming, &e, failure_key(&e)))?;
-    if si.value.api_version < MIN_API_VERSION {
+    // An API that is not the instance's (`web.upstream_host = fixed`, 0057 §4) reports no
+    // version; what it lacks is hidden by capability discovery (0012 §1.4).
+    if si.value.api_version < MIN_API_VERSION && !client.transport().fixed_host() {
         return Err(unavailable(
             site,
             incoming,

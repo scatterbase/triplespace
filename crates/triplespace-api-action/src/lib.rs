@@ -39,6 +39,7 @@ pub mod pages;
 pub mod params;
 pub mod prefs;
 pub mod purge_hook;
+pub mod rate;
 pub mod reports;
 pub mod response;
 pub mod talk_text;
@@ -169,6 +170,10 @@ pub fn router_with(app: App, extra: Router<App>) -> Router {
         .route("/.well-known/tlog/{*rest}", get(modules::tlog::handle))
         .route("/healthz", get(|| async { "ok" }))
         .merge(extra)
+        .layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            rate::layer,
+        ))
         .layer(axum::middleware::from_fn_with_state(
             app.clone(),
             forwarded::layer,
