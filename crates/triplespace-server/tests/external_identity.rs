@@ -446,6 +446,8 @@ async fn external_identity_providers() {
         !sealed.windows(6).any(|w| w == b"s3cret"),
         "the secret is sealed"
     );
+    // With the issuer's authorization origin, which a page carrying its button admits in
+    // `form-action` (0057 §7).
     let si = anon
         .api("action=query&meta=siteinfo&siprop=triplespace")
         .await;
@@ -624,6 +626,19 @@ async fn external_identity_providers() {
         ))
         .await;
     assert_eq!(r["clientlogin"]["messagecode"], "ts-oauth-returnurl", "{r}");
+    // `createaccount` holds its return URL to the same rule (0057 §7).
+    let ct = tool.token("createaccount").await;
+    let r = tool
+        .post(&format!(
+            "action=createaccount&tsissuer-{ISSUER}=1&username=Toolmade&createtoken={}&createreturnurl={}",
+            enc(&ct),
+            enc("https://evil.example/")
+        ))
+        .await;
+    assert_eq!(
+        r["createaccount"]["messagecode"], "ts-oauth-returnurl",
+        "{r}"
+    );
     let r = tool
         .post(&format!(
             "action=clientlogin&tsissuer-{ISSUER}=1&logintoken={}&loginreturnurl={}",

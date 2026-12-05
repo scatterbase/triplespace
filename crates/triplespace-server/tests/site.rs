@@ -183,6 +183,7 @@ async fn the_web_tier_and_the_embedded_site_serve_the_same_pages() {
     )
     .unwrap();
     let api = router_with(app, triplespace_api_rest::routes());
+    let api_alone = api.clone();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let served = api.clone();
@@ -519,6 +520,30 @@ async fn the_web_tier_and_the_embedded_site_serve_the_same_pages() {
             .unwrap()
             .contains("immutable")
     );
+
+    // 0057 §2: with `server.ui = off` the server is the API's router alone, which serves
+    // the API and no path of the site.
+    for path in [
+        "/",
+        "/wiki/Project:Home",
+        "/w/index.php?title=Item:Q1",
+        "/ui/assets/x.css",
+    ] {
+        let off = get(&api_alone, path, None).await;
+        assert_eq!(
+            off.status,
+            StatusCode::NOT_FOUND,
+            "{path} with the site off"
+        );
+        assert!(!off.body.contains("<html"), "{path} with the site off");
+    }
+    let off = get(
+        &api_alone,
+        "/w/api.php?action=query&meta=siteinfo&format=json&formatversion=2",
+        None,
+    )
+    .await;
+    assert_eq!(off.status, StatusCode::OK);
 
     // The embedded site leaves the API's paths to the API.
     let api_call = get(

@@ -35,6 +35,14 @@ async fn get_from(api: FixtureApi, uri: &str) -> (StatusCode, HeaderMap, String)
 
 /// The page's `<main>`, which is what these snapshots are about; the frame has its own
 /// tests.
+/// A fragment as its page draws it: `action=render` makes a fragment's links full URLs
+/// (0057 §8), and a page keeps its paths.
+fn with_paths(fragment: &str) -> String {
+    fragment
+        .replace("=\"https://librarybase.org/", "=\"/")
+        .replace("=\"https://www.wikidata.org/w", "=\"/w")
+}
+
 fn main_of(html: &str) -> String {
     let start = html.find("<main").expect("a <main>");
     let end = html.find("</main>").expect("a </main>") + "</main>".len();
@@ -100,6 +108,7 @@ async fn a_property_a_domain_and_a_foreign_item() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn regions_are_the_pages_own_parts() {
     let (_, _, page) = get("/wiki/Item:Q6").await;
     let (_, _, identifiers_tab) = get("/wiki/Item:Q6?tab=identifiers").await;
@@ -128,11 +137,39 @@ async fn regions_are_the_pages_own_parts() {
         };
         if region != "statements/P99" {
             assert!(
-                holder.contains(&html),
+                holder.contains(&with_paths(&html)),
                 "{region} is drawn on its page as served alone"
+            );
+            assert!(
+                !html.contains("href=\"/wiki/"),
+                "{region}'s links are full URLs"
             );
         }
         insta::assert_snapshot!(name, html.replace("><", ">\n<"));
+    }
+    // The other rows of the table (0057 §8): `sitelinks` is that tab's content, and with
+    // no region at all the fragment is the Statements tab without the frame.
+    let (_, page_h, _) = get("/wiki/Item:Q6").await;
+    let (_, _, sitelinks_tab) = get("/wiki/Item:Q6?tab=sitelinks").await;
+    for (uri, holder) in [
+        (
+            "/wiki/Item:Q6?action=render&region=sitelinks",
+            &sitelinks_tab,
+        ),
+        ("/wiki/Item:Q6?action=render", &page),
+        ("/wiki/Item:Q6?action=render&region=statements", &page),
+    ] {
+        let (status, h, html) = get(uri).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        assert!(!html.contains("<html") && !html.is_empty(), "{uri}");
+        assert!(
+            holder.contains(&with_paths(&html)),
+            "{uri} is its page's part"
+        );
+        // A region is cached and purged as its page: the same tags and the same `ETag`.
+        assert!(h.get("cache-tag").is_some() && h.get(header::ETAG).is_some());
+        assert_eq!(h.get(header::ETAG), page_h.get(header::ETAG), "{uri}");
+        assert_eq!(h.get("cache-tag"), page_h.get("cache-tag"), "{uri}");
     }
     let (status, _, _) = get("/wiki/Item:Q6?action=render&region=nonsense").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -307,7 +344,8 @@ async fn large_groups_show_ten_values_then_the_rest() {
 async fn a_large_group_links_to_its_full_view() {
     let html = wd_group("Q1520", "P1448").await;
     assert!(
-        html.contains("<a href=\"/wiki/Item:WDQ1520?property=WDP1448\">Open full view</a>"),
+        with_paths(&html)
+            .contains("<a href=\"/wiki/Item:WDQ1520?property=WDP1448\">Open full view</a>"),
         "{html}"
     );
     // A group that is not large has no such link.
@@ -411,7 +449,7 @@ async fn every_mirrored_group_renders_on_its_page() {
     assert_eq!(status, StatusCode::OK);
     let region = wd_group("Q731", "P10685").await;
     assert!(
-        html.contains(&region),
+        html.contains(&with_paths(&region)),
         "the region is drawn on its page as served alone"
     );
 }

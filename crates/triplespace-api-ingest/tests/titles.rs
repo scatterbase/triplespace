@@ -11,7 +11,7 @@ use scatter_wikibase_model::id::EntityId;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_postgres::NoTls;
-use triplespace_api_ingest::labels::{Endpoint, forget, titles_from};
+use triplespace_api_ingest::labels::{Endpoint, forget, forget_titles, titles_from};
 
 /// A wiki that has page 12, *Anarchism*, with revision 345, and nothing else; the count of
 /// the requests it answered; and the queries it was sent.
@@ -107,6 +107,25 @@ async fn titles_are_read_from_the_site_and_kept() {
     assert_eq!(again, found);
     assert_eq!(asked.load(Ordering::SeqCst), 2, "nothing was asked again");
 
+    // A purge of an entity forgets the titles of the remote pages it names, so the next
+    // read asks their site again (0057 §14; 0110 A12); what was not named is kept.
+    let named = ids(&["remote:wikimedia:enwiki-p12"]);
+    forget_titles(&named);
+    let reread = titles_from(&client, "wiki", &named, "test", &at).await;
+    assert_eq!(reread["remote:wikimedia:enwiki-p12"].title, "Anarchism");
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        3,
+        "the page's site was asked again"
+    );
+    let kept = ids(&["remote:wikimedia:enwiki-r345"]);
+    titles_from(&client, "wiki", &kept, "test", &at).await;
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        3,
+        "the revision's title was kept"
+    );
+
     // A site with no endpoint is not asked, and its keys have no title.
     let none = |_: &scatter_keyed::RemoteKey<'_>| None;
     let other = ids(&["remote:wikimedia:dewiki-p12"]);
@@ -115,5 +134,5 @@ async fn titles_are_read_from_the_site_and_kept() {
             .await
             .is_empty()
     );
-    assert_eq!(asked.load(Ordering::SeqCst), 2);
+    assert_eq!(asked.load(Ordering::SeqCst), 3);
 }

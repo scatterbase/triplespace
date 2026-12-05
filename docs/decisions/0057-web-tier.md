@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-03
-- **Updated:** 2026-12-05 (A20)
+- **Updated:** 2026-12-05 (A21)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0003](0003-statement-ui.md), [0039](0039-files-and-media.md), [0045](0045-table-content-model.md), [0047](0047-special-pages.md), [0053](0053-mirrored-pages.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -285,3 +285,12 @@ Replaced text: 18 §2.3; 20 §3.1.
 - **Summary:** A16 left the cache's Valkey reachable in plain text only. Calls made while adding TLS. (1) A `rediss://` URL in `web.cache.valkey_url` means TLS, through the `redis` crate's rustls support on the workspace's aws-lc-rs provider, so no second TLS stack is linked. (2) The certificate is verified against the system's roots; `web.cache.valkey_ca_file` names a PEM authority to verify against instead, for a Valkey whose certificate a private authority signed. There is no client certificate and no way to skip verification. (3) In `production` mode a Valkey whose URL does not name a literal internal address is refused unless reached over TLS, as well as needing its password file: a password alone would cross the network in the clear, with every cached body. (4) A URL that carries a password is refused in `production` mode wherever it points, where A16 let it stand in for the password file: the URL is on the command line or in the environment, and secrets come from files (§2). In `development` mode (3) and (4) are warnings. (5) The test of both backends gains a third run against a Valkey over TLS, named by `TRIPLESPACE_TEST_VALKEY_TLS_URL` and `TRIPLESPACE_TEST_VALKEY_CA_FILE` and skipped without them; `tools/dev_env.sh` starts one with a certificate it makes, and CI does the same.
 
 Replaced text: 03 §10.2 (the URL that carries its password); 20 §1.2 gains the setting.
+
+### A21. Closing the gaps an audit of §1, §2, §4 and §8 found
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while closing the gaps a statement-by-statement audit of the web tier found (SCA-652), 2026-12-05; unconfirmed
+- **Change:** amends §4, §8; extends §2
+- **Summary:** Calls made where the code and the text disagreed, or the text left a choice. (1) **`X-Forwarded-Proto`.** The tier relayed the header and sent none where none arrived. It now sends `http` then: its listener is plain HTTP, so that is the scheme the browser used to reach it, and the API believes it only from a hop it trusts. (2) **HTTP/2.** The text said pooled HTTP/2; over plain `http` to an internal address the tier speaks HTTP/1.1 with keep-alive, since HTTP/2 without TLS's negotiation has to be assumed of everything between the two. The text now says so, and the code is unchanged. (3) **Errors name no URL.** An unreachable API was reported, and logged, with the request's URL and query; the URL is now left out. (4) **Full URLs in fragments.** The text said a fragment's links are full URLs and they were paths. A fragment's `href`, `src` and `action` attributes that are paths now gain `general.server`; pages are unchanged, and a component that swaps a fragment in gets links to the same pages. (5) **A document page's fragment** ignored `region` and the build header; a region named there is now `400`, and another build's component gets `409`, as on an entity or a thread. (6) **A missing or confidential target.** The text said a fragment answers exactly as its page would; the code answers with the page's status and an empty body, alike for both, which keeps what 0056 §5 asks and spares a component a framed error page. The text now says that, and the code is unchanged. (7) **The admin listener** was compared with the public one as written, so `localhost:8081` beside `127.0.0.1:8081` passed; they are now compared as resolved, by port and address, with every-address matching any.
+
+Replaced text: 20 §2.2 (the transport; `X-Forwarded-Proto`); 20 §3.2 (errors; links); 20 §1.2 gains the listener comparison.

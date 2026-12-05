@@ -1423,6 +1423,44 @@ async fn pages_on_the_site(site: Router, project: &str) {
         r.body
     );
 
+    // A fragment's links are full URLs, and it is cached as its page (0057 §8).
+    assert!(!r.body.contains("href=\"/wiki/"), "{}", r.body);
+    let tags_of = |path: &'static str| {
+        let site = site.clone();
+        async move {
+            let req = Request::get(path).header(header::HOST, HOST);
+            let r = site
+                .oneshot(req.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            r.headers()
+                .get("cache-tag")
+                .map(|v| v.to_str().unwrap().to_string())
+        }
+    };
+    let tags = tags_of("/wiki/Project:Home?action=render").await;
+    assert!(tags.is_some(), "a fragment is tagged");
+    assert_eq!(tags, tags_of("/wiki/Project:Home").await);
+    // A document page has no regions: one that is named is unknown, as on an entity.
+    let r = reader
+        .get("/wiki/Project:Home?action=render&region=terms")
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    // A component of another build is told to reload; a request that names none is
+    // served, as the first was.
+    let skewed = site
+        .clone()
+        .oneshot(
+            Request::get("/wiki/Project:Home?action=render")
+                .header(header::HOST, HOST)
+                .header("x-triplespace-ui-build", "an-older-build")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(skewed.status(), StatusCode::CONFLICT);
+
     // The history: the adoption's rows, by the page's own editors.
     let history = reader.get("/wiki/Project:Home?action=history").await;
     assert_eq!(history.status, StatusCode::OK, "{}", history.body);

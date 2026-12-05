@@ -241,18 +241,41 @@ impl reqwest::dns::Resolve for InternalOnly {
             let host = name.as_str().to_string();
             let addrs: Vec<SocketAddr> =
                 tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
-            if addrs.is_empty() {
-                return Err(format!("`{host}` resolved to nothing").into());
-            }
-            if let Some(a) = addrs.iter().find(|a| !is_internal(a.ip())) {
-                return Err(format!(
-                    "`{host}` resolves to {}, which is not internal; plain HTTP to the API is allowed only to internal addresses (0057 §4)",
-                    a.ip()
-                )
-                .into());
-            }
+            let addrs = all_internal(&host, addrs)?;
             Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
         })
+    }
+}
+
+/// What a name resolved to, if every address is internal: the check made each time the
+/// name is resolved, at startup and for every later connection (0057 §4).
+fn all_internal(host: &str, addrs: Vec<SocketAddr>) -> Result<Vec<SocketAddr>, String> {
+    if addrs.is_empty() {
+        return Err(format!("`{host}` resolved to nothing"));
+    }
+    if let Some(a) = addrs.iter().find(|a| !is_internal(a.ip())) {
+        return Err(format!(
+            "`{host}` resolves to {}, which is not internal; plain HTTP to the API is allowed only to internal addresses (0057 §4)",
+            a.ip()
+        ));
+    }
+    Ok(addrs)
+}
+
+/// Runs `attempt`, and once more where the request is a `GET` and the first failure is
+/// one `again` admits (the connection could not be made, or timed out): an idempotent
+/// read may be retried once, a write never (0057 §4).
+async fn retried<T, E, Fut>(
+    method: &Method,
+    mut attempt: impl FnMut() -> Fut,
+    again: impl Fn(&E) -> bool,
+) -> Result<T, E>
+where
+    Fut: Future<Output = Result<T, E>>,
+{
+    match attempt().await {
+        Err(e) if *method == Method::GET && again(&e) => attempt().await,
+        r => r,
     }
 }
 
@@ -356,6 +379,12 @@ impl HttpTransport {
     }
 }
 
+/// What an error from the HTTP client says, without the URL it was for: a query can carry
+/// a token, and none is ever logged (0057 §4).
+fn unreachable(e: reqwest::Error) -> String {
+    e.without_url().to_string()
+}
+
 impl Transport for HttpTransport {
     fn send(&self, request: ApiRequest) -> BoxFuture<'_, Result<ApiResponse, ClientError>> {
         Box::pin(async move {
@@ -363,39 +392,31 @@ impl Transport for HttpTransport {
                 .base
                 .join(request.path_and_query.trim_start_matches('/'))
                 .map_err(|e| ClientError::Unexpected(e.to_string()))?;
-            // Idempotent GETs are retried once on a connection failure; writes never.
-            let attempts = if request.method == Method::GET { 2 } else { 1 };
-            let mut last = None;
-            for _ in 0..attempts {
-                let r = self
-                    .client
-                    .request(request.method.clone(), url.clone())
-                    .headers(request.headers.clone())
-                    .body(request.body.clone())
-                    .send()
-                    .await;
-                match r {
-                    Ok(resp) => {
-                        let status = resp.status();
-                        let headers = resp.headers().clone();
-                        let body = resp
-                            .bytes()
-                            .await
-                            .map_err(|e| ClientError::Unreachable(e.to_string()))?
-                            .to_vec();
-                        return Ok(ApiResponse {
-                            status,
-                            headers,
-                            body,
-                        });
-                    }
-                    Err(e) if e.is_connect() || e.is_timeout() => last = Some(e),
-                    Err(e) => return Err(ClientError::Unreachable(e.to_string())),
-                }
-            }
-            Err(ClientError::Unreachable(
-                last.map_or_else(|| "no attempt".into(), |e| e.to_string()),
-            ))
+            let resp = retried(
+                &request.method,
+                || {
+                    self.client
+                        .request(request.method.clone(), url.clone())
+                        .headers(request.headers.clone())
+                        .body(request.body.clone())
+                        .send()
+                },
+                |e: &reqwest::Error| e.is_connect() || e.is_timeout(),
+            )
+            .await
+            .map_err(|e| ClientError::Unreachable(unreachable(e)))?;
+            let status = resp.status();
+            let headers = resp.headers().clone();
+            let body = resp
+                .bytes()
+                .await
+                .map_err(|e| ClientError::Unreachable(unreachable(e)))?
+                .to_vec();
+            Ok(ApiResponse {
+                status,
+                headers,
+                body,
+            })
         })
     }
 
@@ -415,7 +436,7 @@ impl Transport for HttpTransport {
                 .body(request.body)
                 .send()
                 .await
-                .map_err(|e| ClientError::Unreachable(e.to_string()))?;
+                .map_err(|e| ClientError::Unreachable(unreachable(e)))?;
             Ok(StreamedResponse {
                 status: resp.status(),
                 headers: resp.headers().clone(),
@@ -472,6 +493,84 @@ mod tests {
         ] {
             assert!(!is_internal(ip(a)), "{a}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_get_is_retried_once_and_a_write_never() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        // What each attempt answers, in order; `true` is a failure to connect.
+        async fn run(method: Method, answers: &[Result<u8, bool>]) -> (Result<u8, bool>, usize) {
+            let n = AtomicUsize::new(0);
+            let r = retried(
+                &method,
+                || {
+                    let i = n.fetch_add(1, Ordering::SeqCst);
+                    let a = answers[i];
+                    async move { a }
+                },
+                |connect: &bool| *connect,
+            )
+            .await;
+            (r, n.load(Ordering::SeqCst))
+        }
+        // 0057 §4: a `GET` whose connection failed is sent once more.
+        assert_eq!(run(Method::GET, &[Err(true), Ok(7)]).await, (Ok(7), 2));
+        // Once, not until it works.
+        assert_eq!(
+            run(Method::GET, &[Err(true), Err(true), Ok(7)]).await,
+            (Err(true), 2)
+        );
+        // A failure that is not the connection's is the answer.
+        assert_eq!(
+            run(Method::GET, &[Err(false), Ok(7)]).await,
+            (Err(false), 1)
+        );
+        // A write is never sent twice.
+        for method in [Method::POST, Method::PUT, Method::DELETE] {
+            assert_eq!(run(method, &[Err(true), Ok(7)]).await, (Err(true), 1));
+        }
+    }
+
+    // 0057 §4: a name passes only while every address it resolves to is internal, at each
+    // resolution, so one that later resolves to a public address is refused then.
+    #[test]
+    fn a_name_is_judged_each_time_it_resolves() {
+        let at = |ip: &str| SocketAddr::new(ip.parse().unwrap(), 0);
+        assert!(all_internal("api.internal", vec![at("10.0.0.5"), at("fd00::5")]).is_ok());
+        let e = all_internal("api.internal", vec![at("10.0.0.5"), at("203.0.113.9")]).unwrap_err();
+        assert!(
+            e.contains("203.0.113.9") && e.contains("not internal"),
+            "{e}"
+        );
+        assert!(all_internal("api.internal", vec![]).is_err());
+    }
+
+    // 0057 §4: an error from the HTTP client names no URL, whose query can carry a token.
+    #[tokio::test]
+    async fn an_unreachable_api_is_reported_without_the_url() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let t = HttpTransport::new(&format!("http://127.0.0.1:{port}"), None)
+            .await
+            .unwrap();
+        let e = t
+            .send(ApiRequest {
+                method: Method::GET,
+                path_and_query: "/w/api.php?action=query&token=s3cret".to_string(),
+                headers: HeaderMap::new(),
+                body: Vec::new(),
+                peer: None,
+            })
+            .await
+            .unwrap_err();
+        let said = e.to_string();
+        assert!(
+            !said.contains("s3cret") && !said.contains("api.php"),
+            "{said}"
+        );
     }
 
     #[tokio::test]

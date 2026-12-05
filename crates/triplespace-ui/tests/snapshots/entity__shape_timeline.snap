@@ -4,7 +4,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 ---
 <section class="ts-group ts-group--timeline" id="WDP6" data-region="statements/WDP6" data-shape="timeline">
 <div class="ts-group__property">
-<a href="/wiki/Property:WDP6">
+<a href="https://librarybase.org/wiki/Property:WDP6">
 <span class="ts-mono">WDP6</span>
 </a>
 <span class="ts-group__count">2 values</span>
@@ -23,7 +23,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <li class="ts-statement" id="WDQ65$5b4eebdb-4798-9de8-a570-ed8ca2da27bf">
 <div class="ts-statement__value">
 <span class="ts-statement__main">
-<a href="/wiki/Item:WDQ461739">
+<a href="https://librarybase.org/wiki/Item:WDQ461739">
 <span class="ts-mono">WDQ461739</span>
 </a>
 </span> <span class="ts-chip ts-chip--badge ts-chip--best" title="Queries and infoboxes return only this value">
@@ -40,19 +40,19 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <dl class="ts-qualifiers">
 <div class="ts-qualifiers__row">
 <dt>
-<a href="/wiki/Property:WDP39">
+<a href="https://librarybase.org/wiki/Property:WDP39">
 <span class="ts-mono">WDP39</span>
 </a>
 </dt>
 <dd>
-<a href="/wiki/Item:WDQ1465319">
+<a href="https://librarybase.org/wiki/Item:WDQ1465319">
 <span class="ts-mono">WDQ1465319</span>
 </a>
 </dd>
 </div>
 <div class="ts-qualifiers__row">
 <dt>
-<a href="/wiki/Property:WDP585">
+<a href="https://librarybase.org/wiki/Property:WDP585">
 <span class="ts-mono">WDP585</span>
 </a>
 </dt>
@@ -62,12 +62,12 @@ expression: "html.replace(\"><\", \">\\n<\")"
 </div>
 <div class="ts-qualifiers__row">
 <dt>
-<a href="/wiki/Property:WDP7452">
+<a href="https://librarybase.org/wiki/Property:WDP7452">
 <span class="ts-mono">WDP7452</span>
 </a>
 </dt>
 <dd>
-<a href="/wiki/Item:WDQ71536244">
+<a href="https://librarybase.org/wiki/Item:WDQ71536244">
 <span class="ts-mono">WDQ71536244</span>
 </a>
 </dd>
@@ -77,7 +77,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <li class="ts-statement" id="q65$39ED6D00-2499-4ABE-A060-00967483008E">
 <div class="ts-statement__value">
 <span class="ts-statement__main">
-<a href="/wiki/Item:WDQ5386557">
+<a href="https://librarybase.org/wiki/Item:WDQ5386557">
 <span class="ts-mono">WDQ5386557</span>
 </a>
 </span> <span class="ts-fns">

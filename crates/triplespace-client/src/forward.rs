@@ -109,6 +109,8 @@ pub fn passed_in_process(name: &HeaderName) -> bool {
 }
 
 /// The headers for a call to the API on behalf of `incoming`, as `transport` sends them.
+/// With the transports of [`crate::transport`] and the page scope of the API's `rate`
+/// module, this implements 0057 §4 (A21).
 #[must_use]
 pub fn headers(incoming: &Incoming, transport: &dyn Transport) -> HeaderMap {
     let mut out = HeaderMap::new();
@@ -141,9 +143,16 @@ pub fn headers(incoming: &Incoming, transport: &dyn Transport) -> HeaderMap {
     if let Some(h) = incoming.headers.get(header::HOST) {
         out.insert(XFH, h.clone());
     }
-    if let Some(p) = incoming.headers.get(&XFP) {
-        out.insert(XFP, p.clone());
-    }
+    // The scheme as the hop before said it; where none did, the browser reached this
+    // listener itself, which is plain HTTP (TLS ends at the edge; 0057 §4).
+    out.insert(
+        XFP,
+        incoming
+            .headers
+            .get(&XFP)
+            .cloned()
+            .unwrap_or(HeaderValue::from_static("http")),
+    );
     let mut xff = joined(&incoming.headers, &XFF);
     if let Some(peer) = incoming.peer {
         xff.push(peer.ip().to_canonical().to_string());
@@ -224,6 +233,26 @@ mod tests {
         assert_eq!(h[header::COOKIE], "triplespace_session=abc");
         assert_eq!(h[header::ACCEPT_LANGUAGE], "de");
         assert!(h.get("x-unrelated").is_none());
+        // A browser that reached the tier itself, with no hop before it to say the
+        // scheme, came over plain HTTP, and the tier says so; hop-by-hop headers stay.
+        let mut direct = incoming();
+        direct.headers.remove("x-forwarded-proto");
+        direct
+            .headers
+            .insert(header::CONNECTION, "keep-alive".parse().unwrap());
+        direct
+            .headers
+            .insert(header::TRANSFER_ENCODING, "chunked".parse().unwrap());
+        let h = headers(
+            &direct,
+            &Fake {
+                key: Some("kW"),
+                ..Fake::default()
+            },
+        );
+        assert_eq!(h["x-forwarded-proto"], "http");
+        assert!(h.get(header::CONNECTION).is_none());
+        assert!(h.get(header::TRANSFER_ENCODING).is_none());
     }
 
     #[test]

@@ -2,8 +2,11 @@
 //!
 //! It serves the site ([`triplespace_ui`]) from the instance's public API, which it
 //! reaches over HTTP ([`triplespace_client::HttpTransport`]). It keeps nothing between
-//! requests, so any number of replicas can stand behind the edge, which sends the API's
-//! paths to the API and the rest here (`triplespace-web routes`, 0057 §3).
+//! requests and links no store, key or API handler (`cargo xtask deps` holds it to that).
+//! With the site's router (one origin, an API client) and the `read` class's page scope,
+//! which claim rules 2 to 4, this implements 0057 §1 (A4). So any number of replicas can
+//! stand behind the edge, which sends the API's paths to the API and the rest here
+//! (`triplespace-web routes`, 0057 §3).
 //!
 //! ```text
 //! triplespace-web --api http://api.svc:8080
@@ -330,10 +333,35 @@ struct Checked {
     mode: Mode,
     fixed_host: bool,
     cache: CacheChoice,
+    level: tracing::Level,
     warnings: Vec<String>,
 }
 
-/// Checks the settings against the mode (0057 §2; 0056 §10 lines 9 and 11):
+/// Whether two listen addresses name one listener: the same port, at the same address
+/// or with either of them every address. Names are resolved, so `localhost:8081` is
+/// `127.0.0.1:8081`; an address that does not resolve is compared as written.
+fn same_listener(a: &str, b: &str) -> bool {
+    use std::net::ToSocketAddrs as _;
+    let (Ok(a_addrs), Ok(b_addrs)) = (a.to_socket_addrs(), b.to_socket_addrs()) else {
+        return a == b;
+    };
+    let b_addrs: Vec<_> = b_addrs.collect();
+    a_addrs.into_iter().any(|x| {
+        b_addrs.iter().any(|y| {
+            x.port() == y.port()
+                && (x.ip() == y.ip() || x.ip().is_unspecified() || y.ip().is_unspecified())
+        })
+    })
+}
+
+/// `web.log_level`: one of five levels.
+fn log_level(name: &str) -> Result<tracing::Level> {
+    name.parse()
+        .map_err(|_| anyhow::anyhow!("--log-level is error, warn, info, debug or trace"))
+}
+
+/// Checks the settings against the mode (0056 §10 lines 9 and 11). With the settings
+/// read above and the site embedded by `triplespace-server`, this implements 0057 §2 (A21):
 /// `web.upstream_host = fixed` is a development setting; health and metrics are never on
 /// the public listener; a secret's file is readable by its owner alone. `production`
 /// refuses the first failure; `development` starts and reports each.
@@ -371,6 +399,7 @@ fn check(args: &Serve) -> Result<Checked> {
             args.cache_max_ttl
         );
     }
+    let level = log_level(&args.log_level)?;
     let mut failures = Vec::new();
     if cache == CacheChoice::Valkey {
         let url = args.cache_valkey_url.as_deref().unwrap_or_default();
@@ -408,7 +437,8 @@ fn check(args: &Serve) -> Result<Checked> {
             );
         }
     }
-    if args.admin_listen.as_deref() == Some(args.listen.as_str()) {
+    let admin = args.admin_listen.as_deref();
+    if admin.is_some_and(|admin| same_listener(admin, &args.listen)) {
         failures.push(format!(
             "--admin-listen is the public listener {}: health and metrics are served apart from it (0056 §10)",
             args.listen
@@ -431,6 +461,7 @@ fn check(args: &Serve) -> Result<Checked> {
         mode,
         fixed_host,
         cache,
+        level,
         warnings: failures,
     })
 }
@@ -483,13 +514,9 @@ async fn serve(args: Serve) -> Result<()> {
         bail!("--api (or TRIPLESPACE_WEB_API) names the API's base URL");
     };
     let checked = check(&args)?;
-    let level: tracing::Level = args
-        .log_level
-        .parse()
-        .map_err(|_| anyhow::anyhow!("--log-level is error, warn, info, debug or trace"))?;
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
-        .with_max_level(level)
+        .with_max_level(checked.level)
         .init();
     let recorder = observe::recorder()?;
     let metrics = recorder.handle();
@@ -785,6 +812,18 @@ mod tests {
             "127.0.0.1:8081",
         ];
         assert!(check(&serve_args(&same)).is_err());
+        // The same listener under another spelling: a name, or every address.
+        for admin in ["localhost:8081", "0.0.0.0:8081"] {
+            let also = ["--listen", "127.0.0.1:8081", "--admin-listen", admin];
+            assert!(check(&serve_args(&also)).is_err(), "{admin}");
+        }
+        let apart = [
+            "--listen",
+            "127.0.0.1:8081",
+            "--admin-listen",
+            "127.0.0.1:8082",
+        ];
+        assert!(check(&serve_args(&apart)).is_ok());
         let mut dev = same.to_vec();
         dev.extend(["--mode", "development"]);
         assert_eq!(check(&serve_args(&dev)).unwrap().warnings.len(), 1);
@@ -800,6 +839,23 @@ mod tests {
             assert!(check(&serve_args(&["--forwarder-key-file", p])).is_ok());
             let _ = std::fs::remove_file(&path);
         }
+    }
+
+    // 0057 §2: `web.log_level` is one of five levels, `info` unless it is set.
+    #[test]
+    fn the_log_level_is_read() {
+        assert_eq!(check(&serve_args(&[])).unwrap().level, tracing::Level::INFO);
+        for (name, level) in [
+            ("error", tracing::Level::ERROR),
+            ("warn", tracing::Level::WARN),
+            ("debug", tracing::Level::DEBUG),
+            ("trace", tracing::Level::TRACE),
+        ] {
+            let c = check(&serve_args(&["--log-level", name])).unwrap();
+            assert_eq!(c.level, level);
+        }
+        let e = check(&serve_args(&["--log-level", "loud"])).unwrap_err();
+        assert!(e.to_string().contains("--log-level"), "{e}");
     }
 
     // 0057 §5: `web.cache` is `memory` (the default), `valkey` or `off`; the Valkey is

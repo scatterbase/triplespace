@@ -837,7 +837,7 @@ pub fn fragment(
     if let Some(r) = fresh {
         return r;
     }
-    let mut r = Response::new(Body::from(build()));
+    let mut r = Response::new(Body::from(full_urls(&build(), &cx.site.server)));
     *r.status_mut() = status;
     r.headers_mut().insert(
         header::CONTENT_TYPE,
@@ -846,6 +846,34 @@ pub fn fragment(
     caching(r.headers_mut(), etag.as_deref(), &cx.inputs);
     media_policy(cx, headers, &mut r);
     r
+}
+
+/// A fragment's links as full URLs, as MediaWiki's `action=render` makes them (0057 §8):
+/// every `href`, `src` and `action` that is a path on the site gains the site's base
+/// (`general.server`), since a fragment is read where its page's URL is not the base. A
+/// page keeps its paths. The markup is the site's own, so an attribute's opening is never
+/// found in text, which is escaped. A site that reports no absolute base is left as it is.
+fn full_urls(html: &str, server: &str) -> String {
+    let server = server.trim_end_matches('/');
+    if !(server.starts_with("https://") || server.starts_with("http://")) {
+        return html.to_string();
+    }
+    let mut out = String::with_capacity(html.len() + 64);
+    let mut rest = html;
+    while let Some(at) = [" href=\"/", " src=\"/", " action=\"/"]
+        .iter()
+        .filter_map(|a| rest.find(a).map(|i| i + a.len() - 1))
+        .min()
+    {
+        out.push_str(&rest[..at]);
+        // `//host/…` names its own host.
+        if !rest[at..].starts_with("//") {
+            out.push_str(server);
+        }
+        rest = &rest[at..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A component built for another release asked for a region: `409` with no body, so it
@@ -1092,6 +1120,18 @@ pub fn see_other(href: &str, cookies: &[HeaderValue]) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 0057 §8: a fragment's links are full URLs.
+    #[test]
+    fn a_fragment_s_links_are_full_urls() {
+        let html = r##"<a class="x" href="/wiki/Item:Q1">Q1</a><img src="/ui/a.png"><form action="/w/index.php"><a href="//other.example/x">o</a><a href="https://a.example/">a</a><a href="#top">t</a> href=&quot;/no&quot;"##;
+        assert_eq!(
+            full_urls(html, "https://librarybase.org"),
+            r##"<a class="x" href="https://librarybase.org/wiki/Item:Q1">Q1</a><img src="https://librarybase.org/ui/a.png"><form action="https://librarybase.org/w/index.php"><a href="//other.example/x">o</a><a href="https://a.example/">a</a><a href="#top">t</a> href=&quot;/no&quot;"##
+        );
+        assert_eq!(full_urls(html, ""), html);
+        assert_eq!(full_urls(html, "//librarybase.org"), html);
+    }
 
     fn info(public: bool, etag: Option<&str>, tags: &[&str]) -> CacheInfo {
         CacheInfo {

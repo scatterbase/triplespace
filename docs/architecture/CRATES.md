@@ -600,7 +600,7 @@ Every other special page, over `triplespace-ui-kit` and `triplespace-ui-pages` (
 
 The router over the five crates the rendering is split into ([0113](../decisions/0113-the-sites-rendering-in-six-crates.md) §1, §4): the page handlers as an `axum` router and the routing table ([0057](../decisions/0057-web-tier.md) §3), the dispatcher, which decides the page kind that serves a title and asks each special-page crate in turn, the handlers of the site's own files, and `Site` and the kit's modules re-exported for the binaries; the comparison of two renderings as a browser reads them, with its corpus and the check that Worksheet is Plain with its stylesheets (`cargo xtask skin-parity`); the whole-page tests, their fixture API and the parity corpus ([0113](../decisions/0113-the-sites-rendering-in-six-crates.md) §2). Reaches the instance only through `triplespace-client` (§3 rule 10)
 
-**As built** (`triplespace-ui`, from its `//!` docs and `implements` claims): The site (0034; 0057): pages rendered on the server from the public API, in Codex's CSS-only markup, readable without JavaScript. Claims 0057 §3 (A15), 0113 §1, 0113 §2.
+**As built** (`triplespace-ui`, from its `//!` docs and `implements` claims): The site (0034; 0057): pages rendered on the server from the public API, in Codex's CSS-only markup, readable without JavaScript. Claims 0057 §1 rule 2 (A4), 0057 §1 rule 3 (A4), 0057 §3 (A15), 0113 §1, 0113 §2.
 
 ### triplespace-client
 
@@ -608,7 +608,7 @@ The router over the five crates the rendering is split into ([0113](../decisions
 
 Typed requests and responses for the Action API modules and REST routes the site uses; the `Transport` trait, over HTTP, over an in-process `tower::Service`, and over recorded exchanges, with the recording transport that captures them for the parity corpus of the skin migration ([0097](../decisions/0097-versioning-and-skins.md) §16); header forwarding and the revalidating response cache of public API responses, in memory or a named Valkey ([0057](../decisions/0057-web-tier.md) §4–5); the native challenge solver ([0087](../decisions/0087-account-registration-and-challenges.md) §10); `api_version` and its check ([0097](../decisions/0097-versioning-and-skins.md) §5); the tenant's issuer code, the farm code and the interface overrides from `meta=siteinfo` ([0095](../decisions/0095-the-interface-namespace.md) §6)
 
-**As built** (`triplespace-client`, from its `//!` docs and `implements` claims): The site's client of the Triplespace API (0057 §1, §4). Claims 0057 §5 (A20).
+**As built** (`triplespace-client`, from its `//!` docs and `implements` claims): The site's client of the Triplespace API (0057 §1, §4). Claims 0057 §4 (A21), 0057 §5 (A20).
 
 ### triplespace-web
 
@@ -616,7 +616,7 @@ Typed requests and responses for the Action API modules and REST routes the site
 
 The stateless web tier: a binary that serves the site through `triplespace-ui` over the HTTP transport, with the embedded assets, the `routes` command, health and drain, a request ID on every page, a `tracing` span for each API call and the tier's metrics on its admin listener ([0057](../decisions/0057-web-tier.md) §2, §11); the embedded skins, Plain and Worksheet, `web.skins` and `web.renderer`, and the `record` command that captures a real instance's API exchanges for the parity corpus ([0097](../decisions/0097-versioning-and-skins.md) §8, §16)
 
-**As built** (`triplespace-web`, from its `//!` docs and `implements` claims): `triplespace-web`: the stateless web tier (0057 §1–2). Claims 0057 §11 (A19).
+**As built** (`triplespace-web`, from its `//!` docs and `implements` claims): `triplespace-web`: the stateless web tier (0057 §1–2). Claims 0057 §1 (A4), 0057 §2 (A21), 0057 §11 (A19).
 
 ### triplespace-api-action triplespace-api-rest triplespace-api-ingest
 

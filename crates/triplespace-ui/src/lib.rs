@@ -40,7 +40,10 @@ use triplespace_client::Client;
 
 /// The site's router: every path of [`routes::TABLE`] the site serves, with its own 404
 /// page for everything else but the API's paths, which it refuses with a plain 404, so
-/// that it can be the fallback of the API's router (0057 §3).
+/// that it can be the fallback of the API's router (0057 §3). Site and API so share each
+/// host by path alone, which implements 0057 §1 rule 2 (A4); and the router's one way to
+/// the instance is `client`, the public API with the viewer's own credentials, which
+/// implements 0057 §1 rule 3 (A4).
 pub fn router(client: Client) -> Router {
     router_for(Site::new(client))
 }

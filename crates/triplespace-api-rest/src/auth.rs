@@ -410,3 +410,28 @@ pub async fn account(
         Err(e) => internal(&e.info),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::title_of;
+
+    // 0057 §7: the auth routes take a `returnto` that is a title of the wiki, never a URL
+    // or a path, so a sign-in never ends by sending the browser somewhere else.
+    #[test]
+    fn returnto_is_a_title_never_a_url() {
+        assert_eq!(title_of(Some("Main Page")).as_deref(), Some("Main Page"));
+        assert_eq!(title_of(Some(" Item:Q1 ")).as_deref(), Some("Item:Q1"));
+        for not_a_title in [
+            "https://evil.example/",
+            "//evil.example/",
+            "/wiki/Main_Page",
+            "\\\\evil.example",
+            "javascript://x",
+            "",
+            "  ",
+        ] {
+            assert_eq!(title_of(Some(not_a_title)), None, "{not_a_title}");
+        }
+        assert_eq!(title_of(None), None);
+    }
+}

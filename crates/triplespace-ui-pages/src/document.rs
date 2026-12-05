@@ -634,6 +634,16 @@ fn content_html(cx: &Context, parsed: &Parsed) -> String {
     )
 }
 
+/// What a fragment that cannot be served answers, as every fragment does (0057 §8):
+/// another build's component reloads, and a document page has no regions, so any that is
+/// named is unknown.
+fn refused_fragment(cx: &Context, headers: &HeaderMap, params: &Params) -> Option<Response> {
+    if cx.build_skewed(headers) {
+        return Some(pages::build_skew());
+    }
+    params.map.get("region").map(|r| pages::unknown_region(r))
+}
+
 /// The Read tab, or `action=render`.
 async fn read(
     site: &Site,
@@ -1865,7 +1875,10 @@ pub async fn serve(
     }
     match ask {
         Ask::Read => read(site, cx, headers, incoming, title, params, false).await,
-        Ask::Render => read(site, cx, headers, incoming, title, params, true).await,
+        Ask::Render => match refused_fragment(&cx, headers, params) {
+            Some(refused) => refused,
+            None => read(site, cx, headers, incoming, title, params, true).await,
+        },
         Ask::Edit => {
             let model = params.map.get("model").map(String::as_str);
             edit(site, cx, headers, incoming, title, model).await
