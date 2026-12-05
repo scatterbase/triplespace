@@ -456,16 +456,16 @@ pub(crate) fn check(posts: &[Post], body: &Range<usize>) -> Option<Fallback> {
         for line in post.lines.clone() {
             match line.checked_sub(body.start).and_then(|i| taken.get_mut(i)) {
                 Some(t) if !*t => *t = true,
-                _ => return Some(Fallback::LineTwice),
+                _ => return Some(Fallback::LINE_TWICE),
             }
         }
         if post.parent.is_some_and(|p| p >= k) {
-            return Some(Fallback::ReplyBeforeParent);
+            return Some(Fallback::REPLY_BEFORE_PARENT);
         }
         if let PostKind::Collapse { first, last, .. } = &post.kind
             && (first > last || *last >= posts.len())
         {
-            return Some(Fallback::ReplyBeforeParent);
+            return Some(Fallback::REPLY_BEFORE_PARENT);
         }
     }
     None
@@ -583,20 +583,20 @@ mod tests {
         assert_eq!(check(&[post(0..1, None), post(2..3, Some(0))], &body), None);
         assert_eq!(
             check(&[post(0..2, None), post(1..3, Some(0))], &body),
-            Some(Fallback::LineTwice)
+            Some(Fallback::LINE_TWICE)
         );
         assert_eq!(
             check(&[post(0..1, None)], &(1..4)),
-            Some(Fallback::LineTwice)
+            Some(Fallback::LINE_TWICE)
         );
         assert_eq!(
             check(&[post(0..1, Some(1)), post(1..2, None)], &body),
-            Some(Fallback::ReplyBeforeParent)
+            Some(Fallback::REPLY_BEFORE_PARENT)
         );
         assert_eq!(
             check(&[post(0..1, Some(0))], &body),
-            Some(Fallback::ReplyBeforeParent)
+            Some(Fallback::REPLY_BEFORE_PARENT)
         );
-        assert_eq!(Fallback::LineTwice.reason(), "check-line-twice");
+        assert_eq!(Fallback::LINE_TWICE.reason(), "check-line-twice");
     }
 }

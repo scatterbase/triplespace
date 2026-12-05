@@ -207,7 +207,7 @@ Replaced text: 13 §5.16.
 - **Date:** 2026-12-05
 - **Source:** Direct: Claude, while building the split's own checks, 2026-12-05; unconfirmed
 - **Change:** amends §4
-- **Summary:** "Every line in exactly one post" is checked as "no line in two posts, and none outside its section": the splitter leaves blank lines, wrapper calls and outdent marks out of every post by design, so a line in none is not a failure. "Every reply after its parent" also covers a collapsed range, which must name posts of the thread. The reasons recorded are `check-line-twice` and `check-reply-before-parent`. Chapter text: 13 §5.15.
+- **Summary:** "Every line in exactly one post" is checked as "no line in two posts, and none outside its section": the splitter leaves blank lines, wrapper calls and outdent marks out of every post by design, so a line in none is not a failure. "Every reply after its parent" also covers a collapsed range, which must name posts of the thread. The reasons recorded are `check-line-twice` and `check-reply-before-parent`; `scatter-talk` carries them as `Fallback::Construct` values behind two constants, since a new variant would break its published API. Chapter text: 13 §5.15.
 
 Replaced text: 13 §5.15.
 

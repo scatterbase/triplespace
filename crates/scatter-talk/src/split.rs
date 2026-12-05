@@ -41,10 +41,16 @@ pub enum Fallback {
     PartialWrapper,
     /// The page is larger than [`Options::max_bytes`].
     TooLarge,
-    /// The split failed its own check that every line lies in at most one post.
-    LineTwice,
-    /// The split failed its own check that every reply comes after its parent.
-    ReplyBeforeParent,
+}
+
+impl Fallback {
+    /// The split failed its own check that every line lies in at most one post (0090 §4).
+    ///
+    /// A check's failure is carried as a [`Fallback::Construct`] with its reason: a variant
+    /// of its own would break the published API, and waits for the next breaking version.
+    pub const LINE_TWICE: Fallback = Fallback::Construct("check-line-twice");
+    /// The split failed its own check that every reply comes after its parent (0090 §4).
+    pub const REPLY_BEFORE_PARENT: Fallback = Fallback::Construct("check-reply-before-parent");
 }
 
 impl Fallback {
@@ -55,8 +61,6 @@ impl Fallback {
             Fallback::Construct(what) => what,
             Fallback::PartialWrapper => "partial-wrapper",
             Fallback::TooLarge => "too-large",
-            Fallback::LineTwice => "check-line-twice",
-            Fallback::ReplyBeforeParent => "check-reply-before-parent",
         }
     }
 }

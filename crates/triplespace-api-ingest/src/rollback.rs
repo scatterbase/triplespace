@@ -1,7 +1,7 @@
 //! Rollback (0117 §1; 09 §6.7): takes a document page or a local entity back to the state
 //! its latest record by another actor left, undoing every consecutive record the latest
 //! actor wrote since, in one unit of work. An entity gets the operations that take its
-//! local graph from the current state to that one ([`crate::revert::operations_back_to`],
+//! local graph from the current state to that one (`revert::operations_back_to`,
 //! as a job revert computes an inverse); a page gets one `edit` carrying the earlier text.
 //! Every record written carries the `mw-rollback` tag (0117 §3) and the summary.
 //!
