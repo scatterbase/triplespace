@@ -13,6 +13,7 @@
  *   groups (0003 §5) and a new one can renumber the groups after it.
  *   **Add statement** picks a property and opens its group editor; a new group that
  *   belongs on another tab is put before the button.
+ * - Each value has a menu that sets its rank (`valuemenu.ts`).
  */
 
 import { createApp } from 'vue';
@@ -29,6 +30,7 @@ import PropertyPicker from './PropertyPicker.vue';
 import { describe } from './describe';
 import type { Snak } from './values';
 import type { Statement } from './statements';
+import { wireValues } from './valuemenu';
 
 /**
  * The entity as it is now, and its revision.
@@ -360,6 +362,16 @@ export function wire( doc: Document, api: Api, data: EditData, root: ParentNode 
 			}
 		} );
 	}
+	wireValues( doc, api, data, root, {
+		current: () => current( api, data ),
+		foreign: () => foreignStatements( api, data ),
+		saved: async ( property, near ) => {
+			const fresh = await refreshGroup( doc, data, property, near );
+			if ( fresh ) {
+				wire( doc, api, data, fresh.root );
+			}
+		},
+	} );
 }
 
 const editData = readData( document );

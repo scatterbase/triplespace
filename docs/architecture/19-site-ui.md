@@ -609,6 +609,7 @@ Rank is shown only when it changes what a reader or a query sees.
 - Rank is set from each value's menu, through two items:
   - **"Make this the best value"**, which reads "Also a best value" when a preferred value already exists;
   - **"Mark as deprecated…"**, which asks for a reason and saves it as the `deprecation-reason` qualifier.
+- The menu as built (0003 §4 A26) holds these two items only. It is a button beside each value, named for the property and the value ("Actions for population: 120"), which the page's script puts in every statement of a group the reader may edit; without script there is none. A best value is not offered "Make this the best value", and a deprecated value is not offered "Mark as deprecated…"; either is undone in the group editor. "Make this the best value" saves at once. "Mark as deprecated…" opens a dialog that says what deprecating does and asks for the reason, which is optional and is asked only where a property plays `deprecation-reason` (§4.7). Each save is one `wbsetclaim` with `baserevid`, and the group is drawn again. On a value another source owns, the rank alone is corrected here; a reason is a qualifier, so giving one replaces the value here, and the dialog says which before it saves (§4.7).
 - A local rank override on a mirrored statement carries a "Corrected here" chip ([0002](../decisions/0002-source-graphs-and-mass-ingest.md) §7; [05](05-providers-and-ingest.md)). Expanding the chip shows:
   - the upstream value and its rank;
   - the ranks as exported;
@@ -722,7 +723,7 @@ The shapes are arrangements of twelve shared components, not separate widgets.
 | Source chip | The provider code in monospace, or "Local" |
 | Correction chip | Collapsed, expanded, redundant and dangling states (§4.4) |
 | Constraint marker | An icon by severity beside a violating value. Its popover names the constraint, its source, its clarification text and the parameter that failed. Nothing is drawn where there is no violation ([0031](../decisions/0031-property-constraints.md) §3) |
-| Value menu | Edit; Make this the best value; Mark as deprecated…; Copy statement ID; History of this value |
+| Value menu | Edit; Make this the best value; Mark as deprecated…; Copy statement ID; History of this value. Built: the two rank items (§4.4) |
 
 The constraint marker sits in the value cell and follows the rule that nothing is drawn where nothing differs: an entity with no violations looks as it did ([0031](../decisions/0031-property-constraints.md) §7; §6.4). The visual tokens (colour, type, spacing) come from the theme (§5.1).
 

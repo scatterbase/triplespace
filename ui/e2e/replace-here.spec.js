@@ -45,6 +45,19 @@ test( 'a mirrored value is corrected or replaced here, never rewritten', async (
 	const note = editor.locator( '.ts-group-editor__foreign' );
 	await expect( note ).toHaveText( /^This value comes from Internet Domains Wikibase\. You can change its rank here\./ );
 
+	await editor.getByRole( 'button', { name: 'Cancel' } ).click();
+
+	// The value's own menu says the same before it saves (19 §4.4).
+	await group.getByRole( 'button', { name: /^Actions for related domain: / } ).click();
+	await page.getByRole( 'menuitem', { name: 'Mark as deprecated…' } ).click();
+	const dialog = page.getByRole( 'dialog', { name: 'Mark as deprecated' } );
+	await expect( dialog ).toContainText( 'This value comes from Internet Domains Wikibase. Saving corrects its rank on this wiki only.' );
+	await dialog.getByRole( 'textbox', { name: /Reason for deprecation/ } ).fill( 'not so' );
+	await expect( dialog ).toContainText( 'Replace here: this value comes from Internet Domains Wikibase.' );
+	await dialog.getByRole( 'button', { name: 'Cancel', exact: true } ).click();
+	await expect( dialog ).toHaveCount( 0 );
+	await group.getByRole( 'button', { name: 'Edit the values of related domain' } ).click();
+
 	// Its rank is corrected: the same statement, its rank ours.
 	await editor.getByRole( 'combobox', { name: 'Rank, related domain 1' } ).click();
 	await page.getByRole( 'option', { name: 'Best value' } ).click();

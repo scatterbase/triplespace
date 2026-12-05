@@ -793,6 +793,53 @@
 	color: var( --color-subtle, #54595d );
 }
 
+.ts-value-menu {
+	display: inline-block;
+	margin-inline-start: 0.5rem;
+	vertical-align: middle;
+}
+
+.ts-value-menu__open {
+	position: relative;
+	display: inline-block;
+}
+
+.ts-value-menu__items {
+	position: absolute;
+	z-index: 50;
+	inset-block-start: 100%;
+	inset-inline-start: 0;
+	min-width: 14rem;
+	margin: 0;
+	padding: 0.25rem 0;
+	border: 1px solid var( --border-color-base, #a2a9b1 );
+	border-radius: 2px;
+	background-color: var( --background-color-base, #fff );
+	box-shadow: var( --box-shadow-drop-medium, 0 2px 2px 0 rgba( 0, 0, 0, 0.2 ) );
+	list-style: none;
+}
+
+.ts-value-menu__item {
+	display: block;
+	width: 100%;
+	padding: 0.5rem 0.75rem;
+	border: 0;
+	background: none;
+	color: var( --color-base, #202122 );
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+
+.ts-value-menu__item:hover,
+.ts-value-menu__item:focus {
+	background-color: var( --background-color-interactive-subtle, #f8f9fa );
+}
+
+.ts-value-menu__problem {
+	margin-block-start: 0.25rem;
+}
+
 .ts-group-editor__foreign,
 .ts-group-editor__foreign td {
 	margin: 0;

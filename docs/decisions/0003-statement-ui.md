@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-05 (A25)
+- **Updated:** 2026-12-05 (A26)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [0001](0001-revision-metadata-rdf.md), [0002](0002-source-graphs-and-mass-ingest.md), [MediaWiki API contract](../api/mediawiki-compat.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -292,3 +292,10 @@ Replaced text: 19 §4.7.
 - **Summary:** A mirrored entity's page has the same edit buttons as a local one, and the group editor treats a statement that only mirror or entity-source graphs assert as the source's: it reads the graphs per statement from the provenance route when it opens, and names the source under the row. Replace here is not a separate action: it is what saving does when anything but the rank of such a value was changed, sent as a `remove` of the statement's ID and a statement without one in the group's one `wbeditentity`; a change to the rank alone keeps the ID, so the API writes a correction, and a removal hides the value here. The line under the row says which of these saving will do, and changes as the reader edits, so that the reader is told before saving and never meets the API's refusal; a refusal that still comes, because the value became a source's after the editor opened, is shown as a conflict with Reload. A mirrored term is corrected in the term editor by adding the wiki's own. Left for later, and said so in 19 §4.7: the replacement keeping the replaced row's place with its "Corrected here" chip, which needs something that ties the new statement to the one it replaced; Propose upstream; and removing a source's own term. The edit data block gains `sources`, the name of each mirror graph.
 
 Replaced text: 19 §4.7.
+
+### A26. A value's menu is put on the page by its script and holds the two rank items
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building the value menu's rank actions (SCA-407), 2026-12-05; unconfirmed
+- **Change:** extends §4, §9
+- **Summary:** Each value of a group the reader may edit gets a menu button from the page's script, placed in the element the server draws the statement in, so the server's markup and its snapshots do not change and a page without script offers nothing; the menu itself is made when the button is first used, from the statement as the API then has it. It holds "Make this the best value" (or "Also a best value") and "Mark as deprecated…" only: a value is not offered the rank it already has, and undoing either is left to the group editor. "Mark as deprecated…" opens a dialog whose reason is optional, as A24 made it in the group editor. Each save is one `wbsetclaim`; on a value another source owns, a reason makes it a replacement (A25), sent as one `wbeditentity`, and the dialog says so. The menu is the site's own `menu` of `menuitem`s, because Codex's menu button gives its items the `option` role inside a `menu`, which axe rejects. Not built: the menu's other items, Edit, Copy statement ID and History of this value. Text added to 19 §4.4 and §4.8.
