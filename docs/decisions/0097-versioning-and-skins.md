@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-29
-- **Updated:** 2026-11-23 (A17)
+- **Updated:** 2026-12-05 (A18)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0012](0012-api-requirements.md), [0028](0028-tenancy-policy.md), [0050](0050-adr-format.md), [0055](0055-templatestyles-templatedata-and-page-properties.md), [0058](0058-packed-record-storage.md), [0085](0085-settings-and-preferences.md)
 
@@ -272,3 +272,10 @@ Replaced text: 19 §5.10 (Plain's DOM: Codex's classes and `ts-` classes only).
 - **Source:** Direct: James, design discussion of 2026-11-23
 - **Change:** extends §8
 - **Summary:** The check A14 asked for is done, and it finds no list to check against: MediaWiki's frontend stable interface policy (2023) holds that HTML and CSS are not stable interfaces and that its stable surface is the `mw` JavaScript object (`mw.util.$content`, `mw.util.addPortletLink`, `mw.util.addSubtitle`, `mw.hook`), while asking particular care, and a release cycle with old and new side by side, of IDs and classes that open with `mw-` and of the classes the parser draws. Plain's names are therefore described as what MediaWiki's skins draw in practice, which site styles and older gadgets rely on, not as a MediaWiki guarantee, and Plain holds them as its own contract. James chose, on Claude's reading of the policy: `#mw-content-subtitle`, which the policy names beside `#contentSub`, is drawn inside it around the subtitle; and a MediaWiki name Plain draws is renamed or removed only after Plain has drawn it beside its replacement for at least one version, the version that drops it being a major. A14's chapter text said a wiki's site styles rely on Plain's DOM, and they cannot: a wiki's site styles are scoped to `.mw-parser-output` (11 §6.4), so they reach rendered content and never the frame; the names serve readers' userstyles, skin stylesheets and tools that read pages, and the text now says so. Chapter text: 19 §5.10.
+
+### A18. `api_version` is a string, read as the minor where an API still sends the integer
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building `api_version` as a semantic version (SCA-403), 2026-12-05; unconfirmed
+- **Change:** extends §5
+- **Summary:** `meta=siteinfo&siprop=triplespace` now reports `api_version` as the string `0.7.0` where it reported the integer `7`. A client that compared the integer must read the string; the site reads either, taking an integer as the minor at major 0, so a web tier in front of an API that still sends the integer works. The API also reports the version in the `Triplespace-Api-Version` header of `/healthz` (0057 A18). Chapter text: 20 §4.

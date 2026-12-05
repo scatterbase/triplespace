@@ -40,7 +40,10 @@ use triplespace_client::Client;
 
 /// The site's router: every path of [`routes::TABLE`] the site serves, with its own 404
 /// page for everything else but the API's paths, which it refuses with a plain 404, so
-/// that it can be the fallback of the API's router (0057 §3).
+/// that it can be the fallback of the API's router (0057 §3). Site and API so share each
+/// host by path alone, which implements 0057 §1 rule 2 (A4); and the router's one way to
+/// the instance is `client`, the public API with the viewer's own credentials, which
+/// implements 0057 §1 rule 3 (A4).
 pub fn router(client: Client) -> Router {
     router_for(Site::new(client))
 }
@@ -57,7 +60,8 @@ pub const BODY_LIMIT: usize = 1024 * 1024 * 1024;
 
 /// The router over a site configured by hand: the skins directory and the build.
 pub fn router_for(site: Site) -> Router {
-    Router::new()
+    let foreign = site.client().transport().fixed_host();
+    let router = Router::new()
         .route("/", get(dispatch::root))
         .route("/wiki/", get(dispatch::root))
         .route(
@@ -83,9 +87,25 @@ pub fn router_for(site: Site) -> Router {
         .route("/ui/theme/{file}", get(files::theme_css))
         .fallback(dispatch::not_found)
         .with_state(site.clone())
+        .layer(axum::middleware::from_fn(dispatch::auth_routed))
         .layer(axum::middleware::from_fn(dispatch::api_paths_refused))
         .layer(axum::middleware::from_fn_with_state(
             site,
             pages::security_headers,
+        ));
+    if foreign {
+        // An API that is not the instance's is sent no credential (`web.upstream_host =
+        // fixed`, 0057 §4), so every reader is anonymous to the site as well.
+        router.layer(axum::middleware::map_request(
+            |mut request: axum::extract::Request| async move {
+                request.headers_mut().remove(axum::http::header::COOKIE);
+                request
+                    .headers_mut()
+                    .remove(axum::http::header::AUTHORIZATION);
+                request
+            },
         ))
+    } else {
+        router
+    }
 }

@@ -16,12 +16,15 @@ use triplespace_client::{ApiRequest, ApiResponse, Client, ClientError, Transport
 
 /// Answers `siteinfo` and `userinfo`, and records what it was asked.
 #[derive(Clone, Default)]
+#[allow(clippy::struct_excessive_bools)]
 struct FakeApi {
     down: bool,
     api_version: u64,
     no_search: bool,
     /// Sends a provider whose `types` is not a list, as a mistyped field would.
     bad_providers: bool,
+    /// Answers as the API does at the auth base (`triplespace.at_auth`; 0089 §7).
+    at_auth: bool,
     seen: Arc<Mutex<Vec<ApiRequest>>>,
 }
 
@@ -37,7 +40,7 @@ impl Transport for FakeApi {
                 (
                     json!({"query": {
                         "general": {"sitename": "Librarybase", "server": "https://librarybase.org", "lang": "en", "mainpage": "Project:Home"},
-                        "triplespace": {"api_version": self.api_version, "insecure": false,
+                        "triplespace": {"api_version": self.api_version, "insecure": false, "at_auth": self.at_auth,
                             "capabilities": if self.no_search { json!(["wbgetentities"]) } else { json!(["wbgetentities", "wbsearchentities"]) }},
                         "providers": if self.bad_providers { json!([{"code": "WD", "slug": "wikidata", "name": "Wikidata", "types": "item"}]) } else { json!(null) }
                     }}),
@@ -462,4 +465,134 @@ async fn under_a_vite_dev_server_asset_requests_pass_through() {
     // A dev server that is not running is not an error page: the build answers.
     let (status, _, _) = get_dev("http://127.0.0.1:9", "/ui/assets/src/main.js", &[]).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+// 0057 §2: under `web.assets_from` a page links the build's hashed files at the base,
+// the policy admits that origin for them and nothing else, and a file this build does
+// not hold (the release before's) is redirected there.
+#[tokio::test]
+async fn under_an_asset_base_a_page_links_the_files_there() {
+    let base = triplespace_ui::assets::AssetBase::new("https://assets.example/triplespace")
+        .expect("a base URL");
+    let site = triplespace_ui::Site::new(Client::new(api())).with_assets_from(Some(base));
+    let get = |uri: &'static str| {
+        let site = site.clone();
+        async move {
+            let req = Request::get(uri).header(header::HOST, "librarybase.org");
+            let r = triplespace_ui::router_for(site)
+                .oneshot(req.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            let status = r.status();
+            let h = r.headers().clone();
+            let body = r.into_body().collect().await.unwrap().to_bytes();
+            (status, h, String::from_utf8_lossy(&body).into_owned())
+        }
+    };
+    let (status, h, html) = get("/wiki/Project:Home").await;
+    assert_eq!(status, StatusCode::OK);
+    // A build without `ui/dist` (the Rust CI job has no Node) links no stylesheet or
+    // script at all, so there is nothing to find at the base; the rest still holds.
+    let built = triplespace_ui::assets::entries();
+    if built.css.is_some() {
+        assert!(
+            html.contains(r#"<link rel="stylesheet" href="https://assets.example/triplespace/"#),
+            "the stylesheet is linked at the base"
+        );
+    }
+    if built.js.is_some() {
+        assert!(
+            html.contains(r#"src="https://assets.example/triplespace/"#),
+            "the scripts are linked at the base"
+        );
+    }
+    assert!(
+        !html.contains(r#"href="/ui/assets/"#) && !html.contains(r#"src="/ui/assets/"#),
+        "nothing is linked from the site itself"
+    );
+    let csp = h[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+    for directive in ["script-src", "style-src", "font-src"] {
+        let d = csp
+            .split(';')
+            .find(|d| d.trim_start().starts_with(directive))
+            .unwrap_or_else(|| panic!("{directive} in {csp}"));
+        assert!(d.contains("https://assets.example"), "{d}");
+    }
+    let img = csp
+        .split(';')
+        .find(|d| d.trim_start().starts_with("img-src"))
+        .unwrap();
+    assert!(!img.contains("assets.example"), "{img}");
+
+    // A file this build has not: the release before's, kept at the base.
+    let (status, h, _) = get("/ui/assets/site-0ld.css").await;
+    assert_eq!(status, StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(
+        h[header::LOCATION],
+        "https://assets.example/triplespace/site-0ld.css"
+    );
+
+    // Without the option the file is simply not there.
+    let (status, _, _) = super_get("/ui/assets/site-0ld.css").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+async fn super_get(uri: &str) -> (StatusCode, HeaderMap, String) {
+    get(&api(), uri, &[]).await
+}
+
+// 0057 §3: at the auth base the web tier serves the login's four special pages and the
+// site's assets; every other path is a 404 in a plain frame, since the auth host holds
+// no wiki.
+#[tokio::test]
+async fn at_the_auth_base_only_the_logins_pages_are_served() {
+    let auth = FakeApi {
+        at_auth: true,
+        ..api()
+    };
+    for path in [
+        "/",
+        "/wiki/Project:Home",
+        "/wiki/Q42",
+        "/wiki/Special:RecentChanges",
+        "/wiki/Special:Search?search=x",
+        "/wiki/Special:UserLoginX",
+        "/w/index.php?title=Project:Home&action=history",
+        "/w/index.php?action=edit",
+        "/nothing/here",
+    ] {
+        let (status, h, html) = get(&auth, path, &[]).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(h[header::CACHE_CONTROL], "no-store", "{path}");
+        assert!(html.contains("There is no page at this address."), "{path}");
+        // The plain frame: no wiki to navigate, search or log in to from here.
+        assert!(!html.contains("Special:RecentChanges"), "{path}");
+        assert!(!html.contains(r#"role="search""#), "{path}");
+    }
+    // The four pages are not refused, by path or by `title=`, whatever their subpage.
+    for path in [
+        "/wiki/Special:UserLogin",
+        "/wiki/Special:CreateAccount",
+        "/wiki/Special:Account",
+        "/wiki/Special:Account/sessions",
+        "/wiki/Special:UserLogout",
+        "/wiki/Special%3AUserLogin",
+        "/w/index.php?title=Special:UserLogin&returnto=x",
+        "/index.php?returnto=x&title=Special%3ACreateAccount",
+    ] {
+        let (status, _, html) = get(&auth, path, &[]).await;
+        assert!(
+            status != StatusCode::NOT_FOUND || !html.contains("There is no page at this address."),
+            "{path} is served at the auth base, got {status}"
+        );
+    }
+    // The assets are the build's own files, and are asked nothing of the API.
+    let before = auth.seen.lock().unwrap().len();
+    let (status, _, _) = get(&auth, "/ui/assets/no-such-file.css", &[]).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(auth.seen.lock().unwrap().len(), before);
+
+    // On a tenant's host the same paths are the wiki's.
+    let (status, _, _) = get(&api(), "/wiki/Project:Home", &[]).await;
+    assert_eq!(status, StatusCode::OK);
 }

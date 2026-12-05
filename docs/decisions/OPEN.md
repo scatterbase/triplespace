@@ -66,6 +66,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0024 A23](0024-subsidiary-accounts.md#a23-the-account-pages-subsidiaries-section-and-its-routes) | 2026-11-19 | The account page's Subsidiaries section and its routes |
 | [0024 A24](0024-subsidiary-accounts.md#a24-a-subsidiarys-user-page-reads-its-operator-from-listusers) | 2026-11-19 | A subsidiary's user page reads its operator from `list=users` |
 | [0024 A25](0024-subsidiary-accounts.md#a25-the-contributions-headers-operator-relation) | 2026-11-19 | The Contributions header's operator relation |
+| [0024 A26](0024-subsidiary-accounts.md#a26-the-read-class-is-counted-by-a-layer-of-the-apis-router-in-process) | 2026-12-05 | The `read` class is counted by a layer of the API's router, in process |
 | [0026 A8](0026-sitelinks.md#a8-a-stray-does-not-gain-an-escape-from-a-decoded-digit) | 2026-11-06 | A stray `%` does not gain an escape from a decoded digit |
 | [0029 A11](0029-resolver-namespaces.md#a11-a-doi-is-percent-decoded-only-when-written-as-a-uri) | 2026-11-06 | A DOI is percent-decoded only when written as a URI |
 | [0029 A12](0029-resolver-namespaces.md#a12-resolver-pages-and-get-resolve-as-built) | 2026-11-22 | Resolver pages and `GET /resolve`, as built |
@@ -73,6 +74,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0033 A28](0033-backend-stack.md#a28-dependabot-keeps-dependency-versions-current) | 2026-11-09 | Dependabot keeps dependency versions current |
 | [0033 A30](0033-backend-stack.md#a30-dependabot-ignores-a-major-release-that-cannot-be-taken-yet) | 2026-11-10 | Dependabot ignores a major release that cannot be taken yet |
 | [0033 A31](0033-backend-stack.md#a31-a-database-ahead-of-the-binary) | 2026-11-13 | A database ahead of the binary |
+| [0033 A38](0033-backend-stack.md#a38-bsl-10-joins-the-accepted-licences) | 2026-12-05 | BSL-1.0 joins the accepted licences |
 | [0034 A15](0034-frontend-stack.md#a15-uselangqqx-shows-message-keys) | 2026-11-04 | `uselang=qqx` shows message keys |
 | [0034 A17](0034-frontend-stack.md#a17-thread-fragments-the-browsers-language-and-the-media-origin-the-calls-made-building-them) | 2026-11-10 | Thread fragments, the browser's language, and the media origin: the calls made building them |
 | [0034 A18](0034-frontend-stack.md#a18-the-job-progress-bar-is-built-alias-chips-wait-on-codex) | 2026-11-10 | The job progress bar is built; alias chips wait on Codex |
@@ -84,6 +86,15 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0048 A7](0048-notation.md#a7-a-notation-propertys-only-scheme-is-filled-in) | 2026-11-30 | A notation property's only scheme is filled in |
 | [0051 A8](0051-page-redirects.md#a8-actionmove-the-calls-made-building-it) | 2026-10-30 | `action=move`: the calls made building it |
 | [0057 A10](0057-web-tier.md#a10-stopping-on-sigterm-and-the-build-id-a-component-sends) | 2026-11-15 | Stopping on `SIGTERM`, and the build ID a component sends |
+| [0057 A13](0057-web-tier.md#a13-the-pages-scope-what-a-sub-request-shares-and-when-it-stops) | 2026-12-05 | The page's scope: what a sub-request shares, and when it stops |
+| [0057 A14](0057-web-tier.md#a14-the-embedded-calls-headers-a-fixed-upstream-host-webmode-and-the-asset-base) | 2026-12-05 | The embedded call's headers, a fixed upstream host, `web.mode` and the asset base |
+| [0057 A15](0057-web-tier.md#a15-how-the-web-tier-knows-it-is-at-the-auth-base) | 2026-12-05 | How the web tier knows it is at the auth base |
+| [0057 A16](0057-web-tier.md#a16-the-response-cache-as-built-bounds-defaults-what-is-stable-and-the-notice-cookie) | 2026-12-05 | The response cache as built: bounds, defaults, what is stable, and the notice cookie |
+| [0057 A17](0057-web-tier.md#a17-a-pages-tags-are-its-subjects-under-a-cap-that-drops-the-caching-and-never-a-tag) | 2026-12-05 | A page's tags are its subjects', under a cap that drops the caching and never a tag |
+| [0057 A18](0057-web-tier.md#a18-reading-apiversion-without-a-tenant-the-version-the-site-is-built-against-and-the-release-befores-files) | 2026-12-05 | Reading `api_version` without a tenant, the version the site is built against, and the release before's files |
+| [0057 A19](0057-web-tier.md#a19-the-web-tiers-request-ids-spans-and-metrics-as-built) | 2026-12-05 | The web tier's request IDs, spans and metrics as built |
+| [0057 A20](0057-web-tier.md#a20-the-response-caches-valkey-over-tls) | 2026-12-05 | The response cache's Valkey over TLS |
+| [0057 A21](0057-web-tier.md#a21-closing-the-gaps-an-audit-of-1-2-4-and-8-found) | 2026-12-05 | Closing the gaps an audit of §1, §2, §4 and §8 found |
 | [0066 A3](0066-lexemes.md#a3-the-part-suffix-belongs-to-the-lexeme-entity-type-not-to-a-grammar) | 2026-11-04 | The part suffix belongs to the lexeme entity type, not to a grammar |
 | [0077 A6](0077-special-version.md#a6-licensing-loose-ends-from-building-specialversion) | 2026-10-30 | Licensing: loose ends from building Special:Version |
 | [0078 A8](0078-entity-sources.md#a8-retiring-keeps-the-record-a-later-record-is-checked-against-it) | 2026-11-20 | Retiring keeps the record; a later record is checked against it |
@@ -92,6 +103,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0083 A8](0083-write-path-in-three-tiers.md#a8-the-workers-commands-and-the-first-fan-out-on-the-queue) | 2026-11-23 | The worker's commands, and the first fan-out on the queue |
 | [0083 A9](0083-write-path-in-three-tiers.md#a9-the-write-in-two-transactions-as-built) | 2026-11-23 | The write in two transactions, as built |
 | [0084 A2](0084-wikibase-writes-against-the-resolved-view.md#a2-the-refusal-of-a-value-change-names-its-statements-and-graphs-in-a-foreign-member-and-a-revert-is-not-refused) | 2026-12-05 | The refusal of a value change names its statements and graphs in a `foreign` member, and a revert is not refused |
+| [0086 A15](0086-theming.md#a15-control-boundaries-and-the-focus-outline-on-the-pages-canvas) | 2026-12-05 | Control boundaries and the focus outline on the page's canvas |
 | [0087 A6](0087-account-registration-and-challenges.md#a6-registration-loose-ends-from-building-the-challenge) | 2026-10-30 | Registration: loose ends from building the challenge |
 | [0091 A3](0091-one-wikibase-adapter.md#a3-concept-links-name-wikidata-items-deprecated-properties-are-skipped) | 2026-11-21 | Concept links name Wikidata items; deprecated properties are skipped |
 | [0092 A3](0092-following-recent-changes.md#a3-a-state-that-will-not-parse-is-rejected-and-the-follower-goes-on) | 2026-11-09 | A state that will not parse is rejected, and the follower goes on |
@@ -103,6 +115,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0097 A4](0097-versioning-and-skins.md#a4-drawings-are-svg-the-binary-makes) | 2026-10-30 | Drawings are SVG the binary makes |
 | [0097 A6](0097-versioning-and-skins.md#a6-a-part-of-a-later-group-is-carried-as-html-until-that-group-switches) | 2026-10-30 | A part of a later group is carried as HTML until that group switches |
 | [0097 A16](0097-versioning-and-skins.md#a16-the-operators-extra-links-are-the-wikis-sidebar) | 2026-11-22 | The operator's extra links are the wiki's sidebar |
+| [0097 A18](0097-versioning-and-skins.md#a18-apiversion-is-a-string-read-as-the-minor-where-an-api-still-sends-the-integer) | 2026-12-05 | `api_version` is a string, read as the minor where an API still sends the integer |
 | [0100 A1](0100-email-addresses-and-verification-codes.md#a1-the-login-an-address-belongs-to-until-instance-logins-exist) | 2026-11-06 | The login an address belongs to, until instance logins exist |
 | [0100 A2](0100-email-addresses-and-verification-codes.md#a2-the-postmark-transport-built-with-bounce-and-complaint-handling) | 2026-11-06 | The Postmark transport, built with bounce and complaint handling |
 | [0100 A3](0100-email-addresses-and-verification-codes.md#a3-addresses-keyed-by-the-login) | 2026-11-06 | Addresses keyed by the login |
@@ -470,6 +483,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0086 Q5](0086-theming.md) | Personal palettes | , written by a reader for themselves, deferred by James. |
 | [0086 Q6](0086-theming.md) | Verifying a font's licence | against the licence fields inside the font file, rather than trusting the record's declaration. |
 | [0086 Q7](0086-theming.md) | Further type sets for readers with dyslexia | , such as Lexend, and whether a type set may set letter, word and line spacing, which the British Dyslexia Association's style guide stresses more than the typeface. |
+| [0086 Q9](0086-theming.md) | Codex's own colours under a palette | A palette leaves most of Codex's colour tokens alone, and some of those hold a colour of their own that no palette token reaches: the checked fill of checkboxes and radio buttons and `accent-color-base`, the neutral butt… |
 | [0087 Q1](0087-account-registration-and-challenges.md) | The default difficulty | , to be fixed by measuring the WebAssembly solver on a mid-range phone and a desktop, and a native solver on one server core, before this ADR is accepted. |
 | [0087 Q2](0087-account-registration-and-challenges.md) | A difficulty that rises with the instance's total rate of registration | , not only an address's, for a flood spread over many addresses. |
 | [0087 Q3](0087-account-registration-and-challenges.md) | A secret store for a question challenge | , and whether a tenant may add one as a fourth kind beside the proof of work, for registration without JavaScript. |

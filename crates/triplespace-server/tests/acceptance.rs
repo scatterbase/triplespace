@@ -2260,6 +2260,28 @@ async fn what_the_site_reads(router: &Router, database: &str) {
         body["query"]["triplespace"]["api_version"],
         json!(triplespace_api_action::API_VERSION)
     );
+    // 0097 §5: a semantic version, which `/healthz` reports too, to a caller with no
+    // tenant's host to name (0057 §9).
+    let parts: Vec<u32> = triplespace_api_action::API_VERSION
+        .split('.')
+        .map(|p| p.parse().expect("a number"))
+        .collect();
+    assert_eq!(parts.len(), 3, "MAJOR.MINOR.PATCH");
+    let health = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/healthz")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(health.status(), StatusCode::OK);
+    assert_eq!(
+        health.headers()[triplespace_api_action::API_VERSION_HEADER],
+        triplespace_api_action::API_VERSION
+    );
     let theme = &body["query"]["triplespace"]["theme"];
     assert_eq!(theme["palette"], "parchment");
     assert_eq!(theme["typeset"], "default26");
@@ -2310,6 +2332,33 @@ async fn what_the_site_reads(router: &Router, database: &str) {
             .unwrap()
             .starts_with("public, max-age=60"),
         "siteinfo alone is stable: {h:?}"
+    );
+    // So is the message bundle alone (0057 §5), and nothing asked for beside a page.
+    let (_, h, _) = send(
+        router,
+        "/w/api.php?action=query&meta=allmessages&ammessages=mainpage&format=json",
+        &[],
+    )
+    .await;
+    assert!(
+        h["cache-control"]
+            .to_str()
+            .unwrap()
+            .starts_with("public, max-age=60"),
+        "allmessages alone is stable: {h:?}"
+    );
+    let (_, h, _) = send(
+        router,
+        "/w/api.php?action=query&meta=siteinfo&titles=Main_Page&prop=info&format=json",
+        &[],
+    )
+    .await;
+    assert!(
+        h["cache-control"]
+            .to_str()
+            .unwrap()
+            .starts_with("public, max-age=0"),
+        "a page's facts revalidate: {h:?}"
     );
 
     // The wiki's palette, set in its config, is what siteinfo reports.

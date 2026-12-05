@@ -21,6 +21,15 @@ use sha2::{Digest as _, Sha256};
 #[allow_missing = true]
 struct Dist;
 
+/// The files of the release before (0057 §9): `ui/dist-previous`, which
+/// `tools/keep_previous_assets.sh` fills from a build before the next one replaces it.
+/// A page the release before drew still finds its stylesheet and script here during a
+/// rolling deploy and after it; nothing of this release links to them.
+#[derive(rust_embed::Embed)]
+#[folder = "../../ui/dist-previous"]
+#[allow_missing = true]
+struct Previous;
+
 /// The entries of the manifest the site links to.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Entries {
@@ -80,6 +89,102 @@ pub fn entries() -> &'static Entries {
 
 /// The path every file of the build is served under, and Vite's `base` (`ui/vite.config.js`).
 pub const BASE: &str = "/ui/assets/";
+
+/// Another base the hashed assets are linked at (`web.assets_from`; 0057 §9): a store or
+/// CDN path that holds every release's files and never loses one, so that a page drawn by
+/// the release before still loads its stylesheet and script during a rolling deploy. The
+/// names are the build's own hashed names; only where they are fetched from changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssetBase {
+    /// The base, ending in `/`: `https://assets.example/triplespace/`.
+    base: String,
+    /// Its origin, for the Content Security Policy.
+    origin: String,
+    entries: Entries,
+}
+
+impl AssetBase {
+    /// The base at a URL: `http` or `https` with a host, no query, fragment or
+    /// credentials. A file `site-abc.css` of the build is linked as `{base}/site-abc.css`.
+    ///
+    /// # Errors
+    /// A URL that is not one, has another scheme, or carries a query or credentials.
+    pub fn new(url: &str) -> Result<Self, DevServerError> {
+        let bad = |why: &str| DevServerError(format!("the asset base `{url}` {why}"));
+        let parsed = url::Url::parse(url).map_err(|e| bad(&format!("is not a URL: {e}")))?;
+        if !matches!(parsed.scheme(), "http" | "https") {
+            return Err(bad("is not an http or https URL"));
+        }
+        if parsed.host_str().is_none_or(str::is_empty) {
+            return Err(bad("names no host"));
+        }
+        if parsed.query().is_some()
+            || parsed.fragment().is_some()
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+        {
+            return Err(bad(
+                "must be a base URL with no query, fragment or credentials",
+            ));
+        }
+        // The URL's own serialization: percent-encoded, so nothing in it can end an
+        // attribute or a directive of the Content Security Policy.
+        let mut base = parsed.as_str().to_string();
+        if !base.ends_with('/') {
+            base.push('/');
+        }
+        let at = |local: &Option<String>| {
+            local
+                .as_deref()
+                .and_then(|p| p.strip_prefix(BASE))
+                .map(|f| format!("{base}{f}"))
+        };
+        let built = entries();
+        let entries = Entries {
+            css: at(&built.css),
+            css_rtl: at(&built.css_rtl),
+            js: at(&built.js),
+            head_js: at(&built.head_js),
+            head_module: false,
+            dev_client: None,
+        };
+        Ok(Self {
+            origin: parsed.origin().ascii_serialization(),
+            base,
+            entries,
+        })
+    }
+
+    /// The entries a page links under this base.
+    #[must_use]
+    pub fn entries(&self) -> &Entries {
+        &self.entries
+    }
+
+    /// Where a file of a build is under this base.
+    #[must_use]
+    pub fn url_of(&self, path: &str) -> String {
+        format!("{}{path}", self.base)
+    }
+
+    /// `policy` with this base's origin among the sources of scripts, stylesheets and
+    /// fonts, and of nothing else.
+    #[must_use]
+    pub fn widen_csp(&self, policy: &str) -> String {
+        policy
+            .split(';')
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+            .map(|d| match d.split_whitespace().next().unwrap_or_default() {
+                "script-src" | "style-src" | "font-src" if !d.contains(&self.origin) => {
+                    format!("{d} {}", self.origin)
+                }
+                _ => d.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+}
 
 /// A Vite dev server the site takes its assets from in development (22 §5.1), in place
 /// of the hashed files of `ui/dist`. With the embedded build above, this implements
@@ -328,13 +433,20 @@ pub fn build_id() -> &'static str {
     &MANIFEST.1
 }
 
-/// A file of the build, by its path under `/ui/assets/`, with its content type.
+/// A file of the build, by its path under `/ui/assets/`, with its content type; or,
+/// where this build has none of that name, the release before's (0057 §9). Names are
+/// hashes of what they name, so a name both hold is the same file.
 #[must_use]
 pub fn get(path: &str) -> Option<(Cow<'static, [u8]>, &'static str)> {
     if path == "manifest.json" || path.contains("..") {
         return None;
     }
-    let file = Dist::get(path)?;
+    let file = Dist::get(path).or_else(|| {
+        // The release before's lists are its own, not files a page links.
+        (path != "packages.json")
+            .then(|| Previous::get(path))
+            .flatten()
+    })?;
     Some((file.data, content_type(path)))
 }
 
@@ -355,6 +467,29 @@ pub fn content_type(path: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    // 0057 §9: a file of the release before, which this build no longer has, is still
+    // served. A debug build reads both folders from disk, so the test can put one there.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn the_release_befores_files_stay_served() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist-previous");
+        let name = format!("site-previous-test-{}.css", std::process::id());
+        assert!(super::get(&name).is_none(), "not there yet");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(&name), "body{color:red}").unwrap();
+        std::fs::write(dir.join("manifest.json"), "{}").unwrap();
+        let got = super::get(&name);
+        let listed = super::get("manifest.json");
+        let _ = std::fs::remove_file(dir.join(&name));
+        let _ = std::fs::remove_file(dir.join("manifest.json"));
+        // Only if the test made it: a kept build's directory is not empty.
+        let _ = std::fs::remove_dir(&dir);
+        let (data, content_type) = got.expect("the release before's file is served");
+        assert_eq!(&*data, b"body{color:red}");
+        assert_eq!(content_type, "text/css; charset=utf-8");
+        assert!(listed.is_none(), "its manifest is not a file a page links");
+    }
+
     use super::*;
 
     // 0034 §8: under a dev server a page links Vite's client and the sources.
@@ -385,6 +520,54 @@ mod tests {
         // The built entries never carry the dev server's pieces.
         assert!(entries().dev_client.is_none());
         assert!(!entries().head_module);
+    }
+
+    // 0057 §9: `web.assets_from` names a base that serves the hashed assets.
+    #[test]
+    fn an_asset_base_links_the_builds_files_and_widens_the_policy() {
+        let base = AssetBase::new("https://assets.example/triplespace").unwrap();
+        assert_eq!(
+            base.url_of("site-abc.css"),
+            "https://assets.example/triplespace/site-abc.css"
+        );
+        // Each entry the build has is linked under the base, by the same hashed name.
+        for (local, linked) in [
+            (&entries().css, &base.entries().css),
+            (&entries().js, &base.entries().js),
+            (&entries().head_js, &base.entries().head_js),
+        ] {
+            assert_eq!(
+                local
+                    .as_deref()
+                    .map(|p| p.replace(BASE, "https://assets.example/triplespace/")),
+                *linked
+            );
+        }
+        let csp = base.widen_csp(crate::pages::CSP);
+        assert!(
+            csp.contains("script-src 'self' https://assets.example;"),
+            "{csp}"
+        );
+        assert!(
+            csp.contains("style-src 'self' https://assets.example;"),
+            "{csp}"
+        );
+        assert!(
+            csp.contains("font-src 'self' https://assets.example;"),
+            "{csp}"
+        );
+        assert!(csp.contains("img-src 'self' data:;"), "{csp}");
+        assert!(csp.contains("default-src 'self';"), "{csp}");
+        assert!(csp.contains("style-src-attr 'unsafe-inline'"), "{csp}");
+        for bad in [
+            "assets.example",
+            "ftp://assets.example/",
+            "https://assets.example/?v=1",
+            "https://user:pw@assets.example/",
+            "https://assets.example/#x",
+        ] {
+            assert!(AssetBase::new(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

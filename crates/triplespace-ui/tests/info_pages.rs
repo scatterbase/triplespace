@@ -17,6 +17,8 @@ use triplespace_client::{ApiRequest, ApiResponse, Client, ClientError, Transport
 #[derive(Clone)]
 struct FakeApi {
     capabilities: Vec<&'static str>,
+    /// `triplespace.api_version`, as the API reports it.
+    version: Value,
     seen: Arc<Mutex<Vec<String>>>,
 }
 
@@ -76,7 +78,7 @@ impl FakeApi {
                 json!({"query": {
                     "general": {"sitename": "Librarybase", "server": "https://librarybase.org", "lang": "en", "mainpage": "Project:Home",
                         "wikibase-propertytypes": {"wikibase-item": {"valuetype": "wikibase-entityid"}, "string": {"valuetype": "string"}, "made-up": {"valuetype": "string"}}},
-                    "triplespace": {"api_version": 1, "capabilities": self.capabilities}
+                    "triplespace": {"api_version": self.version, "capabilities": self.capabilities}
                 }}),
             );
         }
@@ -151,7 +153,40 @@ impl Transport for FakeApi {
 fn api() -> FakeApi {
     FakeApi {
         capabilities: ALL.to_vec(),
+        version: json!(1),
         seen: Arc::default(),
+    }
+}
+
+// 0057 §9: every page checks the API's version against the one the site was built
+// against (`0.1.0`): the same major, and its minor or above. An older API, or one of
+// another major, gets a page that says so in place of a page drawn from answers the site
+// may misread; an API that still reports the integer is read as that minor.
+#[tokio::test]
+async fn a_page_checks_the_api_s_version() {
+    for (version, served) in [
+        (json!(1), true),
+        (json!("0.1.0"), true),
+        (json!("0.7.2"), true),
+        (json!(0), false),
+        (json!("0.0.9"), false),
+        (json!("1.0.0"), false),
+        (Value::Null, false),
+    ] {
+        let fake = FakeApi {
+            version: version.clone(),
+            ..api()
+        };
+        let (status, html) = get_from(&fake, "/wiki/Special:NamespaceInfo").await;
+        if served {
+            assert_eq!(status, StatusCode::OK, "{version}");
+        } else {
+            assert_ne!(status, StatusCode::OK, "{version}");
+            assert!(
+                html.contains("The server is older than this version of the site expects"),
+                "{version}: {html}"
+            );
+        }
     }
 }
 
@@ -229,7 +264,7 @@ async fn protected_titles_are_the_reservations() {
     assert!(html.contains("href=\"/wiki/Special:ProtectedPages\""));
     let bare = FakeApi {
         capabilities: vec!["wbgetentities"],
-        seen: Arc::default(),
+        ..api()
     };
     let (status, _) = get_from(&bare, "/wiki/Special:ProtectedTitles").await;
     assert_eq!(status, StatusCode::NOT_FOUND);

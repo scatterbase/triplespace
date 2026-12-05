@@ -4,14 +4,14 @@ expression: "html.replace(\"><\", \">\\n<\")"
 ---
 <section class="ts-group ts-group--chips" id="P2" data-region="statements/P2" data-shape="chips">
 <div class="ts-group__property">
-<a href="/wiki/Property:P2" title="P2">instance of</a>
+<a href="https://librarybase.org/wiki/Property:P2" title="P2">instance of</a>
 <span class="ts-group__count">3 values</span>
 </div>
 <div class="ts-group__body">
 <ul class="ts-chips">
 <li class="ts-chips__item" id="Q6$00000002-0000-0000-0000-000000000000">
 <span class="ts-statement__main">
-<a href="/wiki/Item:Q2" title="Q2">number</a>
+<a href="https://librarybase.org/wiki/Item:Q2" title="Q2">number</a>
 </span> <span class="ts-chip ts-chip--badge ts-chip--best" title="Queries and infoboxes return only this value">
 <svg class="ts-chip__icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
 <path d="M18.154 3.837 8 16.8H6.65l-4.8-3.6 1.2-1.6 4.02 3.015 9.517-12.02z"/>
@@ -23,7 +23,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <ul class="ts-chips">
 <li class="ts-chips__item" id="Q6$00000003-0000-0000-0000-000000000000">
 <span class="ts-statement__main">
-<a href="/wiki/Item:Q1" title="Q1">city</a>
+<a href="https://librarybase.org/wiki/Item:Q1" title="Q1">city</a>
 </span>
 </li>
 </ul>
@@ -34,7 +34,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <li class="ts-statement ts-statement--deprecated" id="Q6$00000004-0000-0000-0000-000000000000">
 <div class="ts-statement__value">
 <span class="ts-statement__main">
-<a href="/wiki/Item:Q3" title="Q3">Example Gazette</a>
+<a href="https://librarybase.org/wiki/Item:Q3" title="Q3">Example Gazette</a>
 </span>
 </div>
 </li>

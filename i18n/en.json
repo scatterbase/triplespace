@@ -115,6 +115,7 @@
 	"ts-specialpages-login": "Log in to your account.",
 	"ts-not-found-title": "Not found",
 	"ts-not-found": "There is no page at this address.",
+	"ts-notice-saved": "Your edit was saved.",
 	"ts-api-unavailable-title": "The site is unavailable",
 	"ts-api-unavailable": "The site cannot reach its server just now. Please try again in a minute.",
 	"ts-api-too-old": "The server is older than this version of the site expects. An administrator needs to update it.",

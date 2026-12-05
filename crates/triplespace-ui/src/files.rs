@@ -33,7 +33,18 @@ pub async fn asset(
             data.into_owned(),
         )
             .into_response(),
-        None => (StatusCode::NOT_FOUND, "Not found\n").into_response(),
+        // A file of another release (0057 §9): the base that holds every release's.
+        None => match site.assets_from() {
+            Some(base) if !path.contains("..") => (
+                StatusCode::TEMPORARY_REDIRECT,
+                [
+                    (header::LOCATION, base.url_of(&path)),
+                    (header::CACHE_CONTROL, "public, max-age=60".to_string()),
+                ],
+            )
+                .into_response(),
+            _ => (StatusCode::NOT_FOUND, "Not found\n").into_response(),
+        },
     }
 }
 

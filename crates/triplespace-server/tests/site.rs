@@ -183,6 +183,7 @@ async fn the_web_tier_and_the_embedded_site_serve_the_same_pages() {
     )
     .unwrap();
     let api = router_with(app, triplespace_api_rest::routes());
+    let api_alone = api.clone();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let served = api.clone();
@@ -206,26 +207,47 @@ async fn the_web_tier_and_the_embedded_site_serve_the_same_pages() {
             api.clone(),
         ))));
 
-    for path in [
-        "/wiki/Project:Home",
-        "/wiki/Special:SpecialPages",
-        "/wiki/Project:About",
-        "/wiki/Item:Q6",
-        "/wiki/Item:Q6?tab=identifiers",
-        "/wiki/Item:Q6?tab=sitelinks",
-        "/wiki/Item:Q6?tab=labels",
-        "/wiki/Item:Q6?uselang=ar",
-        "/wiki/Item:Q6?action=render&region=statements/P3",
-        "/wiki/Property:P3",
-        "/wiki/Domain:wikipedia.org",
-        "/wiki/Item:Q404",
-        "/w/index.php?title=Item:Q6&action=history",
-        "/w/index.php?title=Special:Search&search=six&fulltext=1",
-        "/wiki/Special:RecentChanges",
-        "/w/index.php?title=Special:RecentChanges&filtered=1&kind=edit&kind=sync&days=90",
-        "/wiki/Special:Contributions/Alice",
-        "/wiki/Domain:wikipedia.org?action=history&source=local",
-        "/nothing/here",
+    // Each page kind with the `Cache-Tag`s it carries (0057 §6): its subjects, and never
+    // the entities whose labels it shows. Q6's statements name eleven properties and
+    // three items, and the search finds Q6 by a label.
+    for (path, tags) in [
+        ("/wiki/Project:Home", None),
+        ("/wiki/Special:SpecialPages", None),
+        ("/wiki/Project:About", None),
+        ("/wiki/Item:Q6", Some("entity:Q6")),
+        ("/wiki/Item:Q6?tab=identifiers", Some("entity:Q6")),
+        ("/wiki/Item:Q6?tab=sitelinks", Some("entity:Q6")),
+        ("/wiki/Item:Q6?tab=labels", Some("entity:Q6")),
+        ("/wiki/Item:Q6?uselang=ar", Some("entity:Q6")),
+        (
+            "/wiki/Item:Q6?action=render&region=statements/P3",
+            Some("entity:Q6"),
+        ),
+        ("/wiki/Property:P3", Some("entity:P3")),
+        (
+            "/wiki/Domain:wikipedia.org",
+            Some("entity:domain:wikipedia.org"),
+        ),
+        ("/wiki/Item:Q404", Some("entity:Q404")),
+        (
+            "/w/index.php?title=Item:Q6&action=history",
+            Some("entity:Q6"),
+        ),
+        (
+            "/w/index.php?title=Special:Search&search=six&fulltext=1",
+            Some("entity:Q6"),
+        ),
+        ("/wiki/Special:RecentChanges", Some("activity")),
+        (
+            "/w/index.php?title=Special:RecentChanges&filtered=1&kind=edit&kind=sync&days=90",
+            Some("activity"),
+        ),
+        ("/wiki/Special:Contributions/Alice", Some("activity")),
+        (
+            "/wiki/Domain:wikipedia.org?action=history&source=local",
+            Some("entity:domain:wikipedia.org"),
+        ),
+        ("/nothing/here", None),
     ] {
         let a = get(&web, path, None).await;
         let b = get(&embedded, path, None).await;
@@ -237,6 +259,13 @@ async fn the_web_tier_and_the_embedded_site_serve_the_same_pages() {
         );
         assert_eq!(a.status, b.status, "{path}");
         assert_eq!(a.body, b.body, "{path}: the HTML differs");
+        for got in [&a, &b] {
+            assert_eq!(
+                got.headers.get("cache-tag").and_then(|v| v.to_str().ok()),
+                tags,
+                "{path}: a page is tagged with its subjects only"
+            );
+        }
         for h in [header::ETAG, header::CACHE_CONTROL, header::VARY] {
             assert_eq!(a.headers.get(&h), b.headers.get(&h), "{path}: {h}");
         }
@@ -491,6 +520,30 @@ async fn the_web_tier_and_the_embedded_site_serve_the_same_pages() {
             .unwrap()
             .contains("immutable")
     );
+
+    // 0057 §2: with `server.ui = off` the server is the API's router alone, which serves
+    // the API and no path of the site.
+    for path in [
+        "/",
+        "/wiki/Project:Home",
+        "/w/index.php?title=Item:Q1",
+        "/ui/assets/x.css",
+    ] {
+        let off = get(&api_alone, path, None).await;
+        assert_eq!(
+            off.status,
+            StatusCode::NOT_FOUND,
+            "{path} with the site off"
+        );
+        assert!(!off.body.contains("<html"), "{path} with the site off");
+    }
+    let off = get(
+        &api_alone,
+        "/w/api.php?action=query&meta=siteinfo&format=json&formatversion=2",
+        None,
+    )
+    .await;
+    assert_eq!(off.status, StatusCode::OK);
 
     // The embedded site leaves the API's paths to the API.
     let api_call = get(
