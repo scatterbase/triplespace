@@ -47,6 +47,9 @@ pub struct Identity {
     pub login: Option<i64>,
     /// Whether the account's own block in force says `autoblock` (09 §3.5).
     pub autoblock: bool,
+    /// What the account's own blocks in force remove (09 §3.3), so that a refusal can
+    /// say `blocked` as MediaWiki does.
+    pub blocked: BTreeSet<String>,
 }
 
 impl Identity {
@@ -222,7 +225,7 @@ pub async fn resolve<C: GenericClient>(
     let credential = identity.credential.as_ref().map(|k| Credential {
         grants: k.grants.clone(),
     });
-    let (effective, autoblock) = effective(
+    let (effective, autoblock, blocked) = effective(
         client,
         tenant,
         &actor_key,
@@ -232,6 +235,7 @@ pub async fn resolve<C: GenericClient>(
     )
     .await?;
     identity.autoblock = autoblock;
+    identity.blocked = blocked;
     Ok(Resolved {
         identity,
         effective,
@@ -246,7 +250,7 @@ async fn effective<C: GenericClient>(
     row: &ActorRow,
     groups: &BTreeSet<String>,
     credential: Option<Credential>,
-) -> Result<(Effective, bool), AccountsError> {
+) -> Result<(Effective, bool, BTreeSet<String>), AccountsError> {
     let groups_registry = crate::groups::registry_for(client, tenant, groups).await?;
     let all = groups_registry.permissions();
     let (blocked_own, autoblock) = blocked(client, tenant, actor_key, all).await?;
@@ -255,7 +259,7 @@ async fn effective<C: GenericClient>(
         status: row.status,
         groups: groups.clone(),
         autoconfirmed: row.kind == ActorKind::Registered,
-        blocked: blocked_own,
+        blocked: blocked_own.clone(),
         credential,
         ..Principal::default()
     };
@@ -269,6 +273,7 @@ async fn effective<C: GenericClient>(
             GrantRegistry::default_registry(),
         ),
         autoblock,
+        blocked_own,
     ))
 }
 

@@ -233,10 +233,13 @@ impl Caller {
         }
     }
 
-    /// The refusal for a permission not held: MediaWiki's `blocked` or `autoblocked`
-    /// where a block on the request's address is what removes it (09 §3.5), and
-    /// `permissiondenied` otherwise.
+    /// The refusal for a permission not held: MediaWiki's `blocked` where the account's
+    /// own block removes it (09 §3.3), `blocked` or `autoblocked` where a block on the
+    /// request's address does (09 §3.5), and `permissiondenied` otherwise.
     fn denied(&self, permission: &str) -> ApiError {
+        if self.identity.blocked.contains(permission) {
+            return ApiError::new("blocked", "You have been blocked from editing.");
+        }
         let by_address = self.address_block.as_ref().filter(|b| {
             b.removes
                 .as_ref()

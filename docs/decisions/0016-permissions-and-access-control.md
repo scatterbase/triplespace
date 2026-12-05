@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-05 (A52)
+- **Updated:** 2026-12-05 (A53)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -529,7 +529,14 @@ Replaced text: 09 §3.5, the paragraph on whom a block on an address applies to.
 ### A52. Hard blocks, `bkip` and an account's own block info, as built
 
 - **Date:** 2026-12-05
-- **Source:** Direct: Claude, while building hard blocks on addresses, 2026-12-05; unconfirmed
+- **Source:** Direct: James, confirmed 2026-12-05; Claude's call while building hard blocks on addresses
 - **Change:** extends §3, §7
 - **Summary:** The calls made in building A51 and what A50 left unbuilt. The option is MediaWiki's `anononly`, so through the API a block on an address reaches accounts unless `anononly` is given, as in MediaWiki, while `Special:Block` has a box to block logged-in users too, unticked by default. A holder of `ipblock-exempt` is not touched by such a block. `list=blocks&bkip=` and an address among `bkusers` need `block`, since either would tell which address a block is on, and neither matches an autoblock. `meta=userinfo&uiprop=blockinfo` reports the account's own block before one on the address, in MediaWiki's fields. A refusal for an account's own block is still `permissiondenied`. Farm-wide blocks on addresses are 0028 A27. Chapter text: 09 §3.5; 19 §6.3.
+
+### A53. A blocked account's refusal is `blocked`
+
+- **Date:** 2026-12-05
+- **Source:** Direct: James, review of A52, 2026-12-05
+- **Change:** extends §3, §7
+- **Summary:** A request refused because the account's own block removes the permission it needs is refused as `blocked`, as MediaWiki refuses it, because clients such as Pywikibot read that code to tell a block from a missing right. A52 had left it `permissiondenied`; James confirmed the rest of A52. Chapter text: 09 §3.3.
 

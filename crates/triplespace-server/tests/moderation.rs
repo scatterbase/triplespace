@@ -2828,7 +2828,7 @@ async fn accountability() {
             "action=edit&title=Project:Dave&text=More.&token={dt}"
         ))
         .await;
-    assert_eq!(r["error"]["code"], "permissiondenied", "blocked: {r}");
+    assert_eq!(r["error"]["code"], "blocked", "blocked: {r}");
     let r = alice
         .api_post(&format!("action=block&user=Dave&token={t}"))
         .await;
@@ -4857,7 +4857,7 @@ async fn autoblocks() {
         &format!("action=edit&title=Project:Spam&text=Buy.&token={bt}"),
     )
     .await;
-    assert_eq!(e["error"]["code"], "permissiondenied", "{e}");
+    assert_eq!(e["error"]["code"], "blocked", "{e}");
 
     // The list shows it without its address; who it follows is for holders of `block`.
     let l = alice.api("action=query&list=blocks").await;

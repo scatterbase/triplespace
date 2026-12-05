@@ -327,7 +327,7 @@ Replaced text: 08 §6.6.
 ### A27. Farm-wide blocks on addresses, as built
 
 - **Date:** 2026-12-05
-- **Source:** Direct: Claude, while building farm-wide IP blocks, 2026-12-05; unconfirmed
+- **Source:** Direct: James, confirmed 2026-12-05; Claude's call while building farm-wide IP blocks
 - **Change:** extends §4, §11
 - **Summary:** §4 said farm-wide blocks on addresses are kept in `private` and apply to every tenant's anonymous requests and account creations, and left how they are set. The calls made: `action=globalblock` and `list=globalblocks` take GlobalBlocking's shape and are served at the farm base, with `Special:GlobalBlock`, `Special:RemoveGlobalBlock` and `Special:GlobalBlockList`; setting one needs `block` there, which is the primary tenant's; it removes `edit`, `createpage` and `createaccount` and nothing else; `anononly` is the blocker's option as for a tenant's block (0016 A51), and `ipblock-exempt` on the tenant exempts an account; the address is listed for holders of `block` only; a tenant has no whitelist of its own. Not built: a farm account as the target, and the autoblock that would follow it, which wait on farm accounts (§2). Chapter text: 09 §3.5; 19 §6.3.
 

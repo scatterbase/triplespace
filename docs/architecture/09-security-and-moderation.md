@@ -217,6 +217,8 @@ A membership record is written by a holder of `userrights`, for any account and 
 
 A block is a record of payload type `scatter:v0/block` in the `actors` partition, keyed by the blocked actor, naming the permissions removed (by default `edit` and `createpage`, optionally everything but `read`), an expiry, and optionally `autoblock`, which extends the block to the addresses the account writes from (§3.5). It projects as `block/block`, `block/reblock` or `block/unblock`. MediaWiki's practice of hiding a username on a block is kept as a checkbox on `Special:Block` that writes an `actor` ACL beside the `block` record (§6.3).
 
+**What a blocked account is told.** A request refused because the account's own block removes the permission it needs is refused as `blocked`, MediaWiki's code, which its clients read to tell a block from a missing right ([0016](../decisions/0016-permissions-and-access-control.md) A53); any other missing permission is `permissiondenied`. `meta=userinfo&uiprop=blockinfo` reports the block in MediaWiki's fields: `blockid`, `blockedby`, `blockedbyid`, `blockreason`, `blockedtimestamp`, `blockexpiry` and, where it is, `blocknocreate`.
+
 ### 3.4 Evaluation
 
 *Sources: [0016](../decisions/0016-permissions-and-access-control.md) §3; [0025](../decisions/0025-oauth-server.md) §10; [0028](../decisions/0028-tenancy-policy.md) §3; [0056](../decisions/0056-security-model.md) §1.*
