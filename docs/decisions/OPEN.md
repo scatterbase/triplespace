@@ -101,6 +101,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0083 A8](0083-write-path-in-three-tiers.md#a8-the-workers-commands-and-the-first-fan-out-on-the-queue) | 2026-11-23 | The worker's commands, and the first fan-out on the queue |
 | [0083 A9](0083-write-path-in-three-tiers.md#a9-the-write-in-two-transactions-as-built) | 2026-11-23 | The write in two transactions, as built |
 | [0084 A2](0084-wikibase-writes-against-the-resolved-view.md#a2-the-refusal-of-a-value-change-names-its-statements-and-graphs-in-a-foreign-member-and-a-revert-is-not-refused) | 2026-12-05 | The refusal of a value change names its statements and graphs in a `foreign` member, and a revert is not refused |
+| [0086 A15](0086-theming.md#a15-control-boundaries-and-the-focus-outline-on-the-pages-canvas) | 2026-12-05 | Control boundaries and the focus outline on the page's canvas |
 | [0087 A6](0087-account-registration-and-challenges.md#a6-registration-loose-ends-from-building-the-challenge) | 2026-10-30 | Registration: loose ends from building the challenge |
 | [0091 A3](0091-one-wikibase-adapter.md#a3-concept-links-name-wikidata-items-deprecated-properties-are-skipped) | 2026-11-21 | Concept links name Wikidata items; deprecated properties are skipped |
 | [0092 A3](0092-following-recent-changes.md#a3-a-state-that-will-not-parse-is-rejected-and-the-follower-goes-on) | 2026-11-09 | A state that will not parse is rejected, and the follower goes on |
@@ -480,6 +481,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0086 Q5](0086-theming.md) | Personal palettes | , written by a reader for themselves, deferred by James. |
 | [0086 Q6](0086-theming.md) | Verifying a font's licence | against the licence fields inside the font file, rather than trusting the record's declaration. |
 | [0086 Q7](0086-theming.md) | Further type sets for readers with dyslexia | , such as Lexend, and whether a type set may set letter, word and line spacing, which the British Dyslexia Association's style guide stresses more than the typeface. |
+| [0086 Q9](0086-theming.md) | Codex's own colours under a palette | A palette leaves most of Codex's colour tokens alone, and some of those hold a colour of their own that no palette token reaches: the checked fill of checkboxes and radio buttons and `accent-color-base`, the neutral butt… |
 | [0087 Q1](0087-account-registration-and-challenges.md) | The default difficulty | , to be fixed by measuring the WebAssembly solver on a mid-range phone and a desktop, and a native solver on one server core, before this ADR is accepted. |
 | [0087 Q2](0087-account-registration-and-challenges.md) | A difficulty that rises with the instance's total rate of registration | , not only an address's, for a flood spread over many addresses. |
 | [0087 Q3](0087-account-registration-and-challenges.md) | A secret store for a question challenge | , and whether a tenant may add one as a fourth kind beside the proof of work, for registration without JavaScript. |
