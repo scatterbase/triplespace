@@ -928,6 +928,42 @@ async fn cluster_history(c: &Client, local: &str) {
             .all(|r| r["target"]["id"] == local),
         "{one}"
     );
+    // An edit to the source's entity itself (0078 §2, §3): its key is its ID, read from
+    // the tenant's table of names, so it is written to `local` with no keyed surrogate;
+    // then each member's history lists the records keyed to either.
+    let (cookie, csrf) = c.owner_session().await;
+    let (_, edited, _) = c
+        .send(
+            "POST",
+            "/w/api.php",
+            Some(&cookie),
+            Some((
+                "application/x-www-form-urlencoded",
+                format!(
+                    "action=wbsetdescription&id=lb:Q1&language=en&value=described+here&token={}&format=json&formatversion=2",
+                    enc(&csrf)
+                ),
+            )),
+        )
+        .await;
+    assert_eq!(edited["success"], 1, "{edited}");
+    for id in [local, "lb:Q1"] {
+        let (_, history) = c
+            .raw(&format!("/w/rest.php/triplespace/v0/entity/{id}/history"))
+            .await;
+        let keyed: std::collections::BTreeSet<&str> = history["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["kind"] == "edit")
+            .filter_map(|r| r["target"]["id"].as_str())
+            .collect();
+        assert_eq!(
+            keyed,
+            [local, "lb:Q1"].into_iter().collect(),
+            "the history of {id}: {history}"
+        );
+    }
 }
 
 /// The tenant's `reconcile:default` record (04 §4.10; 0004 §9, A29): it may order and link

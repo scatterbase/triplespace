@@ -1127,6 +1127,12 @@ async fn run_kind(
                 .map(str::to_string);
             let pool = store.backend().pool().clone();
             let client = pool.get().await.map_err(store_err)?;
+            // The tenant's table of names (0078 §3): a reverted edit to a source's
+            // entity is keyed by the entity's own ID, as the edit was.
+            let registry =
+                triplespace_projections::entity_sources::registry_for(&**client, &claimed.tenant)
+                    .await
+                    .map_err(store_err)?;
             crate::revert::run_revert(
                 store,
                 pipeline,
@@ -1136,7 +1142,7 @@ async fn run_kind(
                 reverts,
                 Some(claimed.job_id),
                 reason.as_deref(),
-                scatter_providers::Registry::default_registry(),
+                &registry,
                 now,
             )
             .await
