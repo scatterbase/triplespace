@@ -287,6 +287,9 @@ pub async fn commit(
     };
     let store = ctx.app.store();
     let pipeline = ctx.app.pipeline();
+    // The tenant's table of names (0078 §3), which knows its sources: a source's entity
+    // is keyed by its own ID and takes no keyed surrogate (0078 §2).
+    let registry = ctx.registry().await?;
     let mut cx = store.begin().await?;
     // The batch the edit names, joined in the same unit of work (0104 §1).
     if let Err(e) = crate::batch::attach(ctx, &mut cx, &mut request.attestation).await {
@@ -296,7 +299,7 @@ pub async fn commit(
     let mut lastrevid = None;
     let mut records = 0;
     for op in ops {
-        match write_operation(store, pipeline, &mut cx, &request, op, ctx.app.registry()).await {
+        match write_operation(store, pipeline, &mut cx, &request, op, registry).await {
             Ok(written) => {
                 lastrevid = written.record.header().revid;
                 request.base_offset = Some(written.offset());
