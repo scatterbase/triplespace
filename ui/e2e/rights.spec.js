@@ -103,7 +103,7 @@ test.describe( 'the owner', () => {
 		await page.goto( '/wiki/Special:Block' );
 		await expect( page.getByRole( 'heading', { level: 1 } ) ).toHaveText( 'Block an account' );
 		await expect( page.getByLabel( 'Hide the username' ) ).toBeVisible();
-		await page.getByLabel( 'Account', { exact: true } ).fill( 'Alice' );
+		await page.getByLabel( 'Account, IP address or range', { exact: true } ).fill( 'Alice' );
 		await page.getByRole( 'button', { name: 'Block' } ).click();
 		await expect( page.getByText( 'You cannot block yourself.' ) ).toBeVisible();
 	} );
