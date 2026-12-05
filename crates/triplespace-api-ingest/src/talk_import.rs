@@ -135,6 +135,18 @@ pub fn site_of(info: Option<&mwdump::SiteInfo>) -> Site {
     }
 }
 
+/// An export's pages, and the site its `<siteinfo>` describes ([`site_of`]).
+///
+/// # Errors
+///
+/// The reader's, at the first page that does not parse.
+pub fn read_export(bytes: &[u8]) -> Result<(Vec<Page>, Site), mwdump::DumpError> {
+    let mut dump = mwdump::DumpReader::new(bytes).pages();
+    let pages = dump.by_ref().collect::<Result<Vec<_>, _>>()?;
+    let site = site_of(dump.site_info());
+    Ok((pages, site))
+}
+
 /// Whether a dump page is a talk page this run converts: a talk namespace whose model is
 /// `triplespace-talk` here (0008 §9), carrying wikitext on the source.
 #[must_use]

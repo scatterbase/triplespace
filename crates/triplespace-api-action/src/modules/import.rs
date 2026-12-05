@@ -105,18 +105,12 @@ async fn fetch(ctx: &Ctx, url: &str, max_bytes: usize) -> Result<Vec<u8>, ApiErr
 
 /// The file's pages, and the site its `<siteinfo>` describes (0090 §5).
 fn read(bytes: &[u8]) -> Result<(Vec<Page>, scatter_talk::Site), ApiError> {
-    let mut pages = Vec::new();
-    let mut dump = mwdump::DumpReader::new(bytes).pages();
-    for page in dump.by_ref() {
-        pages.push(page.map_err(|e| {
-            ApiError::new(
-                "import-unreadable",
-                format!("The file is not a MediaWiki XML export: {e}"),
-            )
-        })?);
-    }
-    let site = triplespace_api_ingest::talk_import::site_of(dump.site_info());
-    Ok((pages, site))
+    triplespace_api_ingest::talk_import::read_export(bytes).map_err(|e| {
+        ApiError::new(
+            "import-unreadable",
+            format!("The file is not a MediaWiki XML export: {e}"),
+        )
+    })
 }
 
 /// `action=import`.
