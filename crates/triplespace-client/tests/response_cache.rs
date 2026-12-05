@@ -278,7 +278,7 @@ async fn the_valkey_cache_revalidates_every_use() {
         eprintln!("skipping: TRIPLESPACE_TEST_VALKEY_URL is not set");
         return;
     };
-    let cache = ResponseCache::valkey(&url, None, Duration::from_mins(1))
+    let cache = ResponseCache::valkey(&url, None, None, Duration::from_mins(1))
         .await
         .expect("the test Valkey answers");
     assert_eq!(cache.backend_name(), "valkey");
@@ -294,10 +294,61 @@ async fn the_valkey_cache_revalidates_every_use() {
     the_rules_hold(cache, &host).await;
 
     // A Valkey that is not there is an error at startup, not a hang.
-    let gone = ResponseCache::valkey("redis://127.0.0.1:1/", None, Duration::from_mins(1)).await;
+    let gone =
+        ResponseCache::valkey("redis://127.0.0.1:1/", None, None, Duration::from_mins(1)).await;
     assert!(gone.is_err());
     // A password the server does not accept is an error at startup too: the cache does
     // not start on a credential it was given and could not use.
-    let wrong = ResponseCache::valkey(&url, Some("not-the-password"), Duration::from_mins(1)).await;
+    let wrong =
+        ResponseCache::valkey(&url, Some("not-the-password"), None, Duration::from_mins(1)).await;
     assert!(wrong.is_err());
+}
+
+// 0057 §5: a Valkey over TLS (`rediss://`), its certificate verified against the authority
+// named by `web.cache.valkey_ca_file`. Skipped, and said so, without
+// `TRIPLESPACE_TEST_VALKEY_TLS_URL` and `TRIPLESPACE_TEST_VALKEY_CA_FILE`.
+#[tokio::test]
+async fn the_valkey_cache_over_tls() {
+    let (Ok(url), Ok(ca)) = (
+        std::env::var("TRIPLESPACE_TEST_VALKEY_TLS_URL"),
+        std::env::var("TRIPLESPACE_TEST_VALKEY_CA_FILE"),
+    ) else {
+        eprintln!("skipping: TRIPLESPACE_TEST_VALKEY_TLS_URL and _CA_FILE are not set");
+        return;
+    };
+    let ca = std::fs::read(ca).expect("the test authority's certificate");
+    let minute = Duration::from_mins(1);
+    let cache = ResponseCache::valkey(&url, None, Some(&ca), minute)
+        .await
+        .expect("the test Valkey answers over TLS");
+    let host = format!(
+        "tls-{}-{}.example",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    the_rules_hold(cache, &host).await;
+
+    // Without the authority, the certificate does not verify against the system's roots,
+    // and the cache does not start.
+    assert!(
+        ResponseCache::valkey(&url, None, None, minute)
+            .await
+            .is_err()
+    );
+    // An authority is for a TLS URL.
+    assert!(
+        ResponseCache::valkey("redis://127.0.0.1:1/", None, Some(&ca), minute)
+            .await
+            .is_err()
+    );
+    // The TLS port does not answer in plain text.
+    let plain = url.replacen("rediss://", "redis://", 1);
+    assert!(
+        ResponseCache::valkey(&plain, None, None, minute)
+            .await
+            .is_err()
+    );
 }

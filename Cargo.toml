@@ -217,7 +217,7 @@ http-body-util = "0.1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "stream"] }
 # The web tier's response cache (0057 §5): in the process, or in a named Valkey
 moka = { version = "0.12", default-features = false, features = ["future"] }
-redis = { version = "1", default-features = false, features = ["tokio-comp", "connection-manager"] }
+redis = { version = "1", default-features = false, features = ["tokio-comp", "tokio-rustls-comp", "connection-manager"] }
 # Observability (0033 §13; 0057 §11): structured logs and spans, and metrics in the
 # Prometheus text format, rendered by the binary on its admin listener
 tracing = "0.1"

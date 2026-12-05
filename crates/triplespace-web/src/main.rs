@@ -125,9 +125,15 @@ struct Serve {
     /// no purge can change.
     #[arg(long, env = "TRIPLESPACE_WEB_CACHE", default_value = "memory")]
     cache: String,
-    /// The Valkey of `--cache valkey` (`web.cache.valkey_url`): `redis://host:port/db`.
+    /// The Valkey of `--cache valkey` (`web.cache.valkey_url`): `redis://host:port/db`, or
+    /// `rediss://` for TLS, which a Valkey that is not at an internal address needs. The
+    /// URL carries no password: that comes from a file.
     #[arg(long, env = "TRIPLESPACE_WEB_CACHE_VALKEY_URL")]
     cache_valkey_url: Option<String>,
+    /// A PEM file of the certificate authority that signed that Valkey's certificate
+    /// (`web.cache.valkey_ca_file`), where it is not one the system trusts.
+    #[arg(long, env = "TRIPLESPACE_WEB_CACHE_VALKEY_CA_FILE")]
+    cache_valkey_ca_file: Option<PathBuf>,
     /// A file holding that Valkey's password (`web.cache.valkey_password_file`).
     #[arg(long, env = "TRIPLESPACE_WEB_CACHE_VALKEY_PASSWORD_FILE")]
     cache_valkey_password_file: Option<PathBuf>,
@@ -367,6 +373,19 @@ fn check(args: &Serve) -> Result<Checked> {
     }
     let mut failures = Vec::new();
     if cache == CacheChoice::Valkey {
+        let url = args.cache_valkey_url.as_deref().unwrap_or_default();
+        let tls = url.starts_with("rediss://");
+        if args.cache_valkey_ca_file.is_some() && !tls {
+            bail!("--cache-valkey-ca-file is for a rediss:// --cache-valkey-url");
+        }
+        let internal = valkey_is_internal(url);
+        if valkey_url_has_password(url) {
+            failures.push(
+                "--cache-valkey-url carries a password: secrets come from files \
+                 (--cache-valkey-password-file; 0033 §12)"
+                    .to_string(),
+            );
+        }
         if let Some(path) = &args.cache_valkey_password_file {
             if readable_by_others(path) {
                 failures.push(format!(
@@ -374,10 +393,17 @@ fn check(args: &Serve) -> Result<Checked> {
                     path.display()
                 ));
             }
-        } else if !valkey_is_internal(args.cache_valkey_url.as_deref().unwrap_or_default()) {
+        } else if !internal {
             failures.push(
                 "--cache-valkey-url names a Valkey that is neither at an internal address nor \
                  given a password (--cache-valkey-password-file; 0056 §10)"
+                    .to_string(),
+            );
+        }
+        if !internal && !tls {
+            failures.push(
+                "--cache-valkey-url names a Valkey that is neither at an internal address nor \
+                 reached over TLS (rediss://; 0056 §10)"
                     .to_string(),
             );
         }
@@ -409,17 +435,22 @@ fn check(args: &Serve) -> Result<Checked> {
     })
 }
 
+/// Whether a Valkey URL carries a password of its own, which belongs in a file (0033 §12).
+fn valkey_url_has_password(url: &str) -> bool {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let authority = rest.split('/').next().unwrap_or_default();
+    authority
+        .rsplit_once('@')
+        .and_then(|(userinfo, _)| userinfo.split_once(':'))
+        .is_some_and(|(_, p)| !p.is_empty())
+}
+
 /// Whether a Valkey URL names an internal address (0056 §10 line 3): a literal loopback,
-/// private or link-local address, `localhost`, or a URL that carries its own password.
-/// A name is not resolved here: a Valkey reached by name is given a password.
+/// private or link-local address, or `localhost`. A name is not resolved here: a Valkey
+/// reached by name is given a password and TLS.
 fn valkey_is_internal(url: &str) -> bool {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
     let authority = rest.split('/').next().unwrap_or_default();
-    if let Some((userinfo, _)) = authority.rsplit_once('@')
-        && userinfo.split_once(':').is_some_and(|(_, p)| !p.is_empty())
-    {
-        return true;
-    }
     let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
     let host = if let Some(v6) = host.strip_prefix('[') {
         v6.split(']').next().unwrap_or_default()
@@ -491,8 +522,13 @@ async fn serve(args: Serve) -> Result<()> {
         CacheChoice::Valkey => {
             let password = read_key(args.cache_valkey_password_file.as_deref())?;
             let url = args.cache_valkey_url.as_deref().unwrap_or_default();
+            let ca = args
+                .cache_valkey_ca_file
+                .as_deref()
+                .map(|p| std::fs::read(p).with_context(|| format!("read {}", p.display())))
+                .transpose()?;
             Some(
-                ResponseCache::valkey(url, password.as_deref(), max_ttl)
+                ResponseCache::valkey(url, password.as_deref(), ca.as_deref(), max_ttl)
                     .await
                     .map_err(|e| anyhow::anyhow!("{e}"))?,
             )
@@ -787,19 +823,74 @@ mod tests {
             check(&serve_args(&local)).unwrap().cache,
             CacheChoice::Valkey
         );
-        // A Valkey on a public address, or reached by name, is given a password.
-        for url in ["redis://203.0.113.9:6379", "redis://cache.example:6379"] {
-            let open = ["--cache", "valkey", "--cache-valkey-url", url];
+        // A Valkey on a public address, or reached by name, is given a password and TLS.
+        for host in ["203.0.113.9:6379", "cache.example:6379"] {
+            let plain = format!("redis://{host}");
+            let open = ["--cache", "valkey", "--cache-valkey-url", plain.as_str()];
             let e = check(&serve_args(&open)).unwrap_err();
             assert!(e.to_string().contains("password"), "{e}");
             let mut dev = open.to_vec();
             dev.extend(["--mode", "development"]);
-            assert_eq!(check(&serve_args(&dev)).unwrap().warnings.len(), 1);
+            assert_eq!(check(&serve_args(&dev)).unwrap().warnings.len(), 2);
+            // Over TLS, the password is all it lacks.
+            let tls = format!("rediss://{host}");
+            let mut dev = vec!["--cache", "valkey", "--cache-valkey-url", tls.as_str()];
+            dev.extend(["--mode", "development"]);
+            let w = check(&serve_args(&dev)).unwrap().warnings;
+            assert_eq!(w.len(), 1, "{w:?}");
+            assert!(w[0].contains("password"), "{w:?}");
         }
+        // With a password file, plain text to a public address is still refused.
+        let path = std::env::temp_dir().join(format!("ts-web-valkey-{}", std::process::id()));
+        std::fs::write(&path, "secret").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let file = path.to_str().unwrap();
+        let with = |url: &'static str| {
+            check(&serve_args(&[
+                "--cache",
+                "valkey",
+                "--cache-valkey-url",
+                url,
+                "--cache-valkey-password-file",
+                file,
+            ]))
+        };
+        let e = with("redis://cache.example:6379").unwrap_err();
+        assert!(e.to_string().contains("TLS"), "{e}");
+        assert!(with("rediss://cache.example:6379").is_ok());
+        let _ = std::fs::remove_file(&path);
+        // A password in the URL is on the command line, where no secret belongs.
+        let e = check(&serve_args(&[
+            "--cache",
+            "valkey",
+            "--cache-valkey-url",
+            "redis://:secret@10.0.0.5:6379",
+        ]))
+        .unwrap_err();
+        assert!(e.to_string().contains("secrets come from files"), "{e}");
+        // A CA file is for a TLS URL.
+        assert!(
+            check(&serve_args(&[
+                "--cache",
+                "valkey",
+                "--cache-valkey-url",
+                "redis://10.0.0.5:6379",
+                "--cache-valkey-ca-file",
+                "/nonexistent",
+            ]))
+            .is_err()
+        );
         assert!(valkey_is_internal("redis://localhost"));
-        assert!(valkey_is_internal("redis://[::1]:6379/0"));
-        assert!(valkey_is_internal("redis://:secret@cache.example:6379"));
-        assert!(!valkey_is_internal("redis://user@cache.example:6379"));
+        assert!(valkey_is_internal("rediss://[::1]:6379/0"));
+        assert!(!valkey_is_internal("redis://:secret@cache.example:6379"));
+        assert!(valkey_url_has_password(
+            "redis://:secret@cache.example:6379"
+        ));
+        assert!(!valkey_url_has_password("redis://user@cache.example:6379"));
         assert!(check(&serve_args(&["--cache-max-ttl", "30"])).is_ok());
         assert!(check(&serve_args(&["--cache-max-ttl", "0"])).is_ok());
         let e = check(&serve_args(&["--cache-max-ttl", "61"])).unwrap_err();

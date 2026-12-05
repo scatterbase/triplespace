@@ -253,14 +253,19 @@ impl ResponseCache {
         }
     }
 
-    /// `web.cache = valkey`: in the Valkey at `url` (`redis://host:port/db`), with
-    /// `password` (`web.cache.valkey_password_file`) for `AUTH` where it has one.
+    /// `web.cache = valkey`: in the Valkey at `url` (`redis://host:port/db`, or `rediss://`
+    /// for TLS), with `password` (`web.cache.valkey_password_file`) for `AUTH` where it has
+    /// one. Over TLS the server's certificate is verified against the system's roots, or
+    /// against `ca` alone (`web.cache.valkey_ca_file`, PEM) where the Valkey's authority is
+    /// a private one.
     ///
     /// # Errors
-    /// A URL that is not one, or a server that cannot be reached or refuses the password.
+    /// A URL that is not one, a `ca` without a `rediss://` URL, or a server that cannot be
+    /// reached, whose certificate does not verify, or that refuses the password.
     pub async fn valkey(
         url: &str,
         password: Option<&str>,
+        ca: Option<&[u8]>,
         max_ttl: Duration,
     ) -> Result<Self, ClientError> {
         let bad = |e: redis::RedisError| {
@@ -272,7 +277,23 @@ impl ResponseCache {
             let settings = info.redis_settings().clone().set_password(p);
             info = info.set_redis_settings(settings);
         }
-        let client = redis::Client::open(info).map_err(bad)?;
+        let tls = matches!(info.addr(), redis::ConnectionAddr::TcpTls { .. });
+        let client = match ca {
+            Some(_) if !tls => {
+                return Err(ClientError::Unreachable(
+                    "the response cache's Valkey: a CA file is for a `rediss://` URL".to_string(),
+                ));
+            }
+            Some(pem) => redis::Client::build_with_tls(
+                info,
+                redis::TlsCertificates {
+                    client_tls: None,
+                    root_cert: Some(pem.to_vec()),
+                },
+            ),
+            None => redis::Client::open(info),
+        }
+        .map_err(bad)?;
         let config = redis::aio::ConnectionManagerConfig::new()
             .set_connection_timeout(Some(Duration::from_secs(2)))
             .set_response_timeout(Some(Duration::from_secs(1)))
@@ -385,7 +406,7 @@ fn eligible(request: &ApiRequest) -> bool {
 }
 
 /// A transport with the response cache in front of it. With a cache chosen by
-/// `web.cache`, this implements 0057 §5 (A16) for `triplespace-web`; the embedded site uses
+/// `web.cache`, this implements 0057 §5 (A20) for `triplespace-web`; the embedded site uses
 /// none.
 #[derive(Clone)]
 pub struct Cached<T> {

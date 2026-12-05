@@ -112,6 +112,28 @@ if [ -n "$VALKEY" ]; then
     fi
     EXPORTS="$EXPORTS
 export TRIPLESPACE_TEST_VALKEY_URL='redis://127.0.0.1:$VALKEY_PORT/'"
+    # A second one over TLS (0057 A20), with a throwaway authority and certificate.
+    if command -v openssl >/dev/null; then
+        TLS_DIR="$ROOT/target/valkey-tls"
+        TLS_PORT=6391
+        if [ ! -f "$TLS_DIR/server.crt" ]; then
+            "$ROOT/tools/valkey_test_certs.sh" "$TLS_DIR" >&2 || log "WARNING: no test certificate made"
+        fi
+        if [ -n "$VALKEY_CLI" ] && "$VALKEY_CLI" --tls --cacert "$TLS_DIR/ca.crt" -p "$TLS_PORT" ping >/dev/null 2>&1; then
+            log "Valkey over TLS already answers on port $TLS_PORT"
+        elif [ -f "$TLS_DIR/server.crt" ]; then
+            "$VALKEY" --port 0 --tls-port "$TLS_PORT" --bind 127.0.0.1 --save "" --appendonly no \
+                --tls-cert-file "$TLS_DIR/server.crt" --tls-key-file "$TLS_DIR/server.key" \
+                --tls-ca-cert-file "$TLS_DIR/ca.crt" --tls-auth-clients no \
+                --daemonize yes >&2 || log "WARNING: $VALKEY did not start with TLS"
+            log "started $(basename "$VALKEY") with TLS on port $TLS_PORT"
+        fi
+        if [ -f "$TLS_DIR/server.crt" ]; then
+            EXPORTS="$EXPORTS
+export TRIPLESPACE_TEST_VALKEY_TLS_URL='rediss://127.0.0.1:$TLS_PORT/'
+export TRIPLESPACE_TEST_VALKEY_CA_FILE='$TLS_DIR/ca.crt'"
+        fi
+    fi
 else
     log "no valkey-server or redis-server: the response cache's Valkey test will skip"
 fi

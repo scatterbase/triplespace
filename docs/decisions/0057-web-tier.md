@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-03
-- **Updated:** 2026-12-05 (A19)
+- **Updated:** 2026-12-05 (A20)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0003](0003-statement-ui.md), [0039](0039-files-and-media.md), [0045](0045-table-content-model.md), [0047](0047-special-pages.md), [0053](0053-mirrored-pages.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -276,3 +276,12 @@ Replaced text: 18 §2.3; 20 §3.1.
 - **Source:** Direct: Claude, while building the web tier's tracing spans and metrics (SCA-404), 2026-12-05; unconfirmed
 - **Change:** extends §11
 - **Summary:** Calls made while building §11. (1) A request with no `X-Request-Id`, or with one that is not a token of at most 128 letters, digits, `-`, `_`, `.` and `:`, is given an ID by the tier; the response carries the ID back. (2) A span carries the method, the path without its query, the request ID, the status and the time. Spans and events are written to standard error at `web.log_level`, a new setting, `info` by default; the OTLP exporter of 0033 §13 is not wired. (3) The metrics are served at `GET /metrics` on `web.admin_listen` in the Prometheus text format, under the names `web_page_duration_seconds{kind}`, `web_page_api_calls{kind}`, `web_api_calls_total{outcome}` and `web_response_cache_requests_total{result}`; the rates are left to the scraper. (4) The page kind is one of a closed set the site's router marks on the response, so that it can label a metric. (5) The calls counted and traced are those that reach the API, beneath the response cache. `triplespace-web` gains `tracing`, `tracing-subscriber`, `metrics` and `metrics-exporter-prometheus`. Chapter text: 22 §4.7; 20 §1.2.
+
+### A20. The response cache's Valkey over TLS
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building TLS to the response cache's Valkey, 2026-12-05; unconfirmed
+- **Change:** extends §5
+- **Summary:** A16 left the cache's Valkey reachable in plain text only. Calls made while adding TLS. (1) A `rediss://` URL in `web.cache.valkey_url` means TLS, through the `redis` crate's rustls support on the workspace's aws-lc-rs provider, so no second TLS stack is linked. (2) The certificate is verified against the system's roots; `web.cache.valkey_ca_file` names a PEM authority to verify against instead, for a Valkey whose certificate a private authority signed. There is no client certificate and no way to skip verification. (3) In `production` mode a Valkey whose URL does not name a literal internal address is refused unless reached over TLS, as well as needing its password file: a password alone would cross the network in the clear, with every cached body. (4) A URL that carries a password is refused in `production` mode wherever it points, where A16 let it stand in for the password file: the URL is on the command line or in the environment, and secrets come from files (§2). In `development` mode (3) and (4) are warnings. (5) The test of both backends gains a third run against a Valkey over TLS, named by `TRIPLESPACE_TEST_VALKEY_TLS_URL` and `TRIPLESPACE_TEST_VALKEY_CA_FILE` and skipped without them; `tools/dev_env.sh` starts one with a certificate it makes, and CI does the same.
+
+Replaced text: 03 §10.2 (the URL that carries its password); 20 §1.2 gains the setting.
