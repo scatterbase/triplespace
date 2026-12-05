@@ -524,20 +524,43 @@ async fn a_bot_logs_in_reads_and_edits() {
     let second_revid = edited["entity"]["lastrevid"].as_u64().unwrap();
     assert!(second_revid > first_revid);
 
+    // 18 §1.5 (0084 §5): an entity with no local history gives a mirror's revision as its
+    // `lastrevid` (18 §1.3), and a write based on it asserts only that there is still no
+    // local record.
+    let mirror_base = c
+        .get("action=wbgetentities&ids=domain:wikipedia.org&props=info&format=json")
+        .await["entities"]["domain:wikipedia.org"]["lastrevid"]
+        .as_u64()
+        .unwrap();
+    assert!(
+        mirror_base >> 40 != 0,
+        "a provider-ranged ID: {mirror_base}"
+    );
+    let create = |value: &str| {
+        format!(
+            "entity={}&property=P12&snaktype=value&value={}&baserevid={mirror_base}&token={}",
+            enc("domain:wikipedia.org"),
+            enc(&format!("\"{value}\"")),
+            enc(&csrf)
+        )
+    };
     let created = c
         .post(
             "action=wbcreateclaim&format=json",
-            &format!(
-                "entity={}&property=P12&snaktype=value&value={}&token={}",
-                enc("domain:wikipedia.org"),
-                enc("\"an assertion of ours\""),
-                enc(&csrf)
-            ),
+            &create("an assertion of ours"),
         )
         .await;
     assert_eq!(created["success"], 1, "{created}");
     let guid = created["claim"]["id"].as_str().unwrap().to_string();
     assert!(guid.starts_with("domain:wikipedia.org$"), "{guid}");
+    let stale = c
+        .post("action=wbcreateclaim&format=json", &create("another"))
+        .await;
+    assert_eq!(stale["error"]["code"], "editconflict", "{stale}");
+    assert_eq!(
+        stale["error"]["currentrevid"], created["pageinfo"]["lastrevid"],
+        "{stale}"
+    );
     let r = c
         .get("action=wbgetentities&ids=domain:wikipedia.org&format=json")
         .await;
@@ -2062,6 +2085,9 @@ async fn a_bot_logs_in_reads_and_edits() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(bad["code"], "bad-parameter");
 
+    // A mirror's statement is corrected or replaced, never rewritten (0084 §2, §3).
+    let replaced = mirrored_statement(&mut c, &csrf).await;
+
     // 8. Logout ends the session.
     let out = c
         .post(
@@ -2113,6 +2139,92 @@ async fn a_bot_logs_in_reads_and_edits() {
         r["entities"]["domain:wikipedia.org"]["claims"]["P12"][0]["mainsnak"]["datavalue"]["value"],
         "an assertion of ours"
     );
+    let links = &r["entities"]["domain:wikipedia.org"]["claims"]["XDP8"];
+    assert_eq!(links.as_array().map(Vec::len), Some(1), "{links}");
+    assert_eq!(links[0]["id"], replaced.as_str(), "{links}");
+}
+
+/// 0084 §2, §3 (18 §2.5): what a write does to a statement a mirror owns. Its rank is
+/// corrected under its own GUID; a changed value is refused, naming its graph; removing
+/// it and adding another in one edit hides it here and shows the local one, whose GUID
+/// is returned.
+async fn mirrored_statement(c: &mut Client, csrf: &str) -> String {
+    const ID: &str = "domain:wikipedia.org";
+    const OURS: &str = "domain:example.net";
+    let get = format!("action=wbgetentities&ids={ID}&format=json");
+    let theirs = c.get(&get).await["entities"][ID]["claims"]["XDP8"][0].clone();
+    let guid = theirs["id"].as_str().unwrap().to_string();
+    assert_eq!(theirs["rank"], "normal", "{theirs}");
+    let set = |claim: &Value| format!("claim={}&token={}", enc(&claim.to_string()), enc(csrf));
+    let module = "action=wbsetclaim&format=json";
+
+    let mut changed = theirs.clone();
+    changed["mainsnak"]["datavalue"]["value"]["id"] = json!(OURS);
+    let refused = c.post(module, &set(&changed)).await;
+    assert_eq!(
+        refused["error"]["code"], "ts-foreign-statement",
+        "{refused}"
+    );
+    assert_eq!(
+        refused["error"]["foreign"],
+        json!({
+            "statement": guid,
+            "graphs": ["mirror/internetdomains"],
+            "statements": [guid],
+        }),
+        "{refused}"
+    );
+    assert!(
+        refused["error"]["info"]
+            .as_str()
+            .unwrap()
+            .contains("mirror/internetdomains"),
+        "{refused}"
+    );
+
+    let mut ranked = theirs.clone();
+    ranked["rank"] = json!("preferred");
+    let corrected = c.post(module, &set(&ranked)).await;
+    assert_eq!(corrected["success"], 1, "{corrected}");
+    assert_eq!(corrected["claim"]["id"], guid.as_str(), "{corrected}");
+    let now = c.get(&get).await["entities"][ID]["claims"]["XDP8"].clone();
+    assert_eq!(now.as_array().map(Vec::len), Some(1), "{now}");
+    assert_eq!(now[0]["id"], guid.as_str(), "the same statement: {now}");
+    assert_eq!(now[0]["rank"], "preferred", "{now}");
+    assert_eq!(now[0]["mainsnak"], theirs["mainsnak"], "{now}");
+
+    // The corrected rank and a changed value together are still a changed value.
+    changed["rank"] = json!("preferred");
+    let refused = c.post(module, &set(&changed)).await;
+    assert_eq!(
+        refused["error"]["code"], "ts-foreign-statement",
+        "{refused}"
+    );
+
+    // Replace here: suppress and add, in one change set.
+    changed.as_object_mut().unwrap().remove("id");
+    changed["rank"] = json!("normal");
+    let data = json!({"claims": [{"id": guid, "remove": ""}, changed]});
+    let replaced = c
+        .post(
+            "action=wbeditentity&format=json",
+            &format!(
+                "id={}&data={}&token={}",
+                enc(ID),
+                enc(&data.to_string()),
+                enc(csrf)
+            ),
+        )
+        .await;
+    assert_eq!(replaced["success"], 1, "{replaced}");
+    let now = c.get(&get).await["entities"][ID]["claims"]["XDP8"].clone();
+    assert_eq!(now.as_array().map(Vec::len), Some(1), "{now}");
+    assert_ne!(now[0]["id"], guid.as_str(), "{now}");
+    assert_eq!(
+        now[0]["mainsnak"]["datavalue"]["value"]["id"], OURS,
+        "{now}"
+    );
+    now[0]["id"].as_str().unwrap().to_string()
 }
 
 /// Sends a request with no credentials, or with the headers given, and returns the
@@ -2251,7 +2363,7 @@ async fn what_the_site_reads(router: &Router, database: &str) {
     // how they are served (04 §4.12; 0004 A27).
     assert_eq!(
         h["cache-tag"],
-        "entity:P12, entity:Q6, entity:XDP8, entity:domain:example.org, entity:domain:wikipedia.org"
+        "entity:P12, entity:Q6, entity:XDP8, entity:domain:example.net, entity:domain:wikipedia.org"
     );
     let etag = h["etag"].to_str().unwrap().to_string();
     let (status, h2, _) = send(router, get, &[("if-none-match", etag.clone())]).await;

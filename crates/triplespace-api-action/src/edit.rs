@@ -24,7 +24,7 @@ use scatter_wikibase_model::entity::Entity;
 use scatter_wikibase_model::hash::Hasher;
 use scatter_wikibase_model::id::{EntityId, StatementId};
 use serde_json::json;
-pub use triplespace_api_ingest::diff::{diff, operations_from};
+pub use triplespace_api_ingest::diff::{diff, foreign_changes, operations_from};
 use triplespace_projections::inverse::{self, Derived};
 use triplespace_projections::read::{self, Current};
 
@@ -101,6 +101,53 @@ pub fn operations(before: Option<&Current>, after: &Entity) -> Vec<Operation> {
         &|g| before.is_local_statement(g),
         after,
     )
+}
+
+/// A value change on a statement a mirror owns is refused (18 §2.5; implements 0084 §3 (A2)):
+/// `after`, the entity as the edit wants it, may change such a statement's rank, which
+/// becomes an `override`, or leave it out, which suppresses it, but not rewrite it.
+/// The refusal names the statement, the graphs that assert it, and what to do instead.
+///
+/// # Errors
+///
+/// `ts-foreign-statement`, for the first such statement.
+pub fn guard_foreign(before: &Current, after: &Entity) -> Result<(), ApiError> {
+    let changed = foreign_changes(
+        &before.resolved.entity,
+        &|g| before.is_local_statement(g),
+        after,
+    );
+    let Some(statement) = changed.first() else {
+        return Ok(());
+    };
+    let graphs: Vec<&str> = before
+        .resolved
+        .statements
+        .iter()
+        .find(|s| s.members.contains(statement))
+        .map(|s| s.graphs.iter().map(String::as_str).collect())
+        .unwrap_or_default();
+    Err(ApiError::new(
+        "ts-foreign-statement",
+        format!(
+            "Statement {statement} comes from {} and its value cannot be changed here. \
+             Remove it and add your own in the same edit, which hides it on this wiki and \
+             shows yours, or propose the change where it comes from. Its rank can be changed.",
+            if graphs.is_empty() {
+                "a mirror".to_string()
+            } else {
+                graphs.join(", ")
+            }
+        ),
+    )
+    .with(
+        "foreign",
+        json!({
+            "statement": statement.as_str(),
+            "graphs": graphs,
+            "statements": changed.iter().map(StatementId::as_str).collect::<Vec<_>>(),
+        }),
+    ))
 }
 
 /// The refusal of a write to a projected statement (06 §7.6): the code names the
@@ -277,6 +324,19 @@ pub async fn commit(
     let mut request = Request::new(&ctx.tenant.slug, attestation, now_micros());
     request.comment.clone_from(&meta.summary);
     request.base_offset = match (meta.baserevid, before) {
+        // A base in a mirror's range (18 §1.3) is what an entity with no local history
+        // gives as its `lastrevid`. It asserts only that the entity still has no local
+        // record; the mirror advancing is never a conflict (18 §1.5).
+        (Some(revid), Some(c)) if revid >> 40 != 0 => match c.local_revid {
+            None => None,
+            Some(current) => {
+                return Err(ApiError::new(
+                    "editconflict",
+                    format!("Edit conflict: the entity changed since revision {revid}."),
+                )
+                .with("currentrevid", json!(current)));
+            }
+        },
         (Some(revid), Some(_)) => Some(base_offset(ctx, revid).await?.ok_or_else(|| {
             ApiError::new(
                 "nosuchrevid",

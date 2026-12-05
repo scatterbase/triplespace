@@ -35,7 +35,7 @@
 					<template v-for="( row, i ) in rows" :key="row.key">
 						<tr v-if="row.removed" class="ts-group-editor__removed">
 							<td :colspan="columns.length + 3">
-								{{ t( 'ts-edit-removed' ) }}
+								{{ removedNote( row ) }}
 								<CdxButton
 									type="button"
 									:disabled="saving"
@@ -102,6 +102,11 @@
 									</CdxButton>
 								</td>
 							</tr>
+							<tr v-if="row.foreign" class="ts-group-editor__foreign">
+								<td :colspan="columns.length + 3">
+									{{ foreignNote( row ) }}
+								</td>
+							</tr>
 							<tr v-if="row.open" class="ts-group-editor__details">
 								<td :colspan="columns.length + 3">
 									<StatementEditor
@@ -135,8 +140,12 @@
 					:labels="labels"
 					:reasons="reasons"
 					:shared="shared"
+					:removed-note="removedNote( row )"
 					:disabled="saving"
 				/>
+				<p v-if="row.foreign && !row.removed" class="ts-group-editor__foreign">
+					{{ foreignNote( row ) }}
+				</p>
 			</li>
 		</ol>
 		<div class="ts-group-editor__add">
@@ -241,7 +250,7 @@ import PropertyPicker from './PropertyPicker.vue';
 import SnakEditor from './SnakEditor.vue';
 import StatementEditor from './StatementEditor.vue';
 import {
-	claimsEdit, fillColumns, formOfText, isEmptyForm, newRow, newSnak, pastedRows,
+	claimsEdit, fillColumns, foreignChange, formOfText, isEmptyForm, newRow, newSnak, pastedRows,
 	predictedRow, rowOf,
 	sharedReference, syncReason
 } from './statements';
@@ -259,6 +268,8 @@ const props = defineProps<{
 	labels: Record<string, string>;
 	datatypes: Record<string, string>;
 	lastrevid: number;
+	/** The statements another source owns: what the source is called, by statement ID. */
+	foreign?: Record<string, string>;
 	/** The shape the group is drawn in: `table`, `list`, … */
 	shape?: string;
 	/** A Table's columns, as the page draws them: qualifier properties, in order. */
@@ -297,6 +308,9 @@ if ( rows.length === 0 ) {
 	rows.push( newRow( props.property, props.datatype ) );
 }
 for ( const row of rows ) {
+	row.foreign = row.id === undefined ? undefined : props.foreign?.[ row.id ];
+}
+for ( const row of rows ) {
 	if ( grid ) {
 		fillColumns( row, columns );
 	}
@@ -327,6 +341,26 @@ watch( () => rows.map( ( r ) => r.rank ), ( now, before ) => {
 		}
 	} );
 } );
+
+// What saving does to a value another source owns (19 §4.7): said under the value, and
+// said again as it changes.
+function foreignNote( row: StatementRow ): string {
+	const from = row.foreign ?? '';
+	switch ( foreignChange( row, cx ) ) {
+		case 'rank':
+			return t( 'ts-edit-foreign-rank', from );
+		case 'replace':
+			return t( 'ts-edit-foreign-replace', from );
+		default:
+			return t( 'ts-edit-foreign', from );
+	}
+}
+
+function removedNote( row: StatementRow ): string {
+	return row.foreign && row.original ?
+		t( 'ts-edit-foreign-removed', row.foreign ) :
+		t( 'ts-edit-removed' );
+}
 
 onMounted( () => {
 	document.querySelector<HTMLElement>( '.ts-group-editor input, .ts-group-editor button' )?.focus();
@@ -500,6 +534,10 @@ async function save(): Promise<void> {
 		if ( e instanceof ApiError && e.code === 'editconflict' ) {
 			conflict.value = true;
 			problem.value = t( 'ts-edit-conflict' );
+		} else if ( e instanceof ApiError && e.code === 'ts-foreign-statement' ) {
+			// A value became another source's after the editor opened.
+			conflict.value = true;
+			problem.value = t( 'ts-edit-foreign-stale' );
 		} else {
 			problem.value = t( 'ts-edit-failed', e instanceof Error ? e.message : String( e ) );
 		}

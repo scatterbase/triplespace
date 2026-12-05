@@ -25,6 +25,8 @@ export interface EditData {
 	 * play each role, of which the editor reads `deprecation-reason` and `series-ordinal`.
 	 */
 	roles?: Record<string, string[]>;
+	/** What each mirror graph is called: `mirror/wikidata` → `Wikidata`. */
+	sources?: Record<string, string>;
 	/** The `ts-edit-*` messages, unexpanded. */
 	messages: Record<string, string>;
 }

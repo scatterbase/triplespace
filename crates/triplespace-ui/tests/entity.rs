@@ -578,7 +578,7 @@ async fn get_signed_in(uri: &str) -> (StatusCode, HeaderMap, String) {
 }
 
 #[tokio::test]
-async fn a_signed_in_viewer_gets_the_edit_buttons_and_data_on_a_local_entity() {
+async fn a_signed_in_viewer_gets_the_edit_buttons_and_data() {
     let (status, h, html) = get_signed_in("/wiki/Item:Q6").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(h[header::CACHE_CONTROL], "private, no-cache");
@@ -617,15 +617,22 @@ async fn a_signed_in_viewer_gets_the_edit_buttons_and_data_on_a_local_entity() {
         "a group's region keeps its button"
     );
 
+    // A mirrored entity is edited too (19 §4.7; 0003 §8 A25): the editor is told what each
+    // mirror graph is called, to say where a value comes from.
     let (_, _, foreign) = get_signed_in("/wiki/Item:WDQ65").await;
-    assert!(
-        !foreign.contains("ts-edit-data"),
-        "a mirrored entity is not edited here"
-    );
+    let at = foreign
+        .find("<script type=\"application/json\" id=\"ts-edit-data\">")
+        .expect("a mirrored entity's edit data");
+    let block = &foreign[at..];
+    let json = &block[block.find('>').unwrap() + 1..block.find("</script>").unwrap()];
+    let data: serde_json::Value = serde_json::from_str(json).unwrap();
+    assert_eq!(data["id"], "WDQ65");
+    assert_eq!(data["sources"]["mirror/wikidata"], "Wikidata", "{data}");
+    assert!(foreign.contains("data-ts-edit=\"group\""));
     let (_, _, anon) = get("/wiki/Item:Q6").await;
     assert!(
         !anon.contains("ts-edit"),
-        "nor by an anonymous reader, whose page is public"
+        "an anonymous reader, whose page is public, edits nothing"
     );
 }
 

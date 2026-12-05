@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-04 (A24)
+- **Updated:** 2026-12-05 (A25)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [0001](0001-revision-metadata-rdf.md), [0002](0002-source-graphs-and-mass-ingest.md), [MediaWiki API contract](../api/mediawiki-compat.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -281,5 +281,14 @@ Replaced text: 19 §4.3.
 - **Source:** Direct: Claude, while building the group editor's shapes, paste rows and deprecation reasons (SCA-407), 2026-12-04; unconfirmed
 - **Change:** extends §4; amends §8
 - **Summary:** The group editor edits a Table as a grid whose columns are the ones the page draws, read from `data-columns` on the group's region so that the column rule stays in one place; the rest of a value (other qualifiers, sources, reason) opens under its row behind "More", and every other shape is still edited as a list. "Add value" predicts the row in every shape: a cell per column, the first carried over from the row above, a `series-ordinal` column counting on instead, and the shared reference behind a checked "Same source as the other values"; the shared reference is defined as the one every value not deprecated cites, with two or more such values, and an untouched predicted row is not saved. "Paste rows" builds each cell's value in the site, because the API has no `wbparsevalue` (§8 had named it): 19 §4.7 lists the cell format per data type, an entity cell being an ID or a label exactly one entity has, and a paste with any unreadable cell adds nothing and names each by row and column. In the group editor, "Add a qualifier column" and a rank change save with the group's one `wbeditentity`, not `wbsetqualifier` or `wbsetclaim`, which remain the writes of the per-value actions. A deprecated value is asked for its reason in place when its rank is set, not in a dialog before; the reason is optional, is written with the first property bound to `deprecation-reason` that the wiki holds, is never a grid column, and is not asked for where no property is bound. The role map reaches the editor in the page's edit data. Not built here and still as §8 and 0084 §3 have them: correcting or replacing a mirrored value, because no API yet says which statements a mirror owns, and the per-value menu actions.
+
+Replaced text: 19 §4.7.
+
+### A25. The group editor corrects or replaces a value another source owns, and says which under the row
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building the editing of mirrored entities (SCA-407), 2026-12-05; unconfirmed
+- **Change:** extends §8
+- **Summary:** A mirrored entity's page has the same edit buttons as a local one, and the group editor treats a statement that only mirror or entity-source graphs assert as the source's: it reads the graphs per statement from the provenance route when it opens, and names the source under the row. Replace here is not a separate action: it is what saving does when anything but the rank of such a value was changed, sent as a `remove` of the statement's ID and a statement without one in the group's one `wbeditentity`; a change to the rank alone keeps the ID, so the API writes a correction, and a removal hides the value here. The line under the row says which of these saving will do, and changes as the reader edits, so that the reader is told before saving and never meets the API's refusal; a refusal that still comes, because the value became a source's after the editor opened, is shown as a conflict with Reload. A mirrored term is corrected in the term editor by adding the wiki's own. Left for later, and said so in 19 §4.7: the replacement keeping the replaced row's place with its "Corrected here" chip, which needs something that ties the new statement to the one it replaced; Propose upstream; and removing a source's own term. The edit data block gains `sources`, the name of each mirror graph.
 
 Replaced text: 19 §4.7.

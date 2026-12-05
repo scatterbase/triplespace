@@ -1,10 +1,13 @@
 //! The difference between two states of an entity as change-set operations (0002 §8.1;
 //! 0006 §8): what an interactive edit submits as a batch of one, and what a revert writes
 //! to take an entity back (0104 §3). A changed statement is a `remove` of its GUID and an
-//! `add` of the new statement under the same GUID; a mirrored statement the editor drops
-//! or changes is not the tenant's to retract, so it is suppressed with an `override`
-//! (0004 §8), and a changed one re-added under a fresh local GUID. Terms, aliases and
-//! sitelinks are added and removed by language and site.
+//! `add` of the new statement under the same GUID. A mirrored statement is not the
+//! tenant's to retract (0084 §2; 18 §2.5): one the editor drops is suppressed with an
+//! `override` (0004 §8), and one whose rank alone changed has its rank overridden. A
+//! change to a mirrored statement's value is refused by the Action API before it comes
+//! here ([`foreign_changes`]; 0084 §3); a revert that takes one back suppresses it and
+//! re-adds the earlier state under a fresh local GUID. Terms, aliases and sitelinks are
+//! added and removed by language and site.
 //!
 //! A new statement that an `add` would merge onto one the local graph already holds
 //! (0002 §8.5: the same main snak and qualifiers), bringing no reference it lacks, is no
@@ -35,6 +38,32 @@ fn same_statement(a: &Statement, b: &Statement) -> bool {
             .iter()
             .zip(&b.references)
             .all(|(x, y)| h.reference(x) == h.reference(y))
+}
+
+/// Whether two statements differ in nothing but their rank.
+fn same_but_rank(a: &Statement, b: &Statement) -> bool {
+    let mut ranked = b.clone();
+    ranked.rank = a.rank;
+    same_statement(a, &ranked)
+}
+
+/// The statements of `was` that a mirror owns (`is_local` says no) and whose value,
+/// qualifiers or references `after` changes: what an interactive write refuses with
+/// `ts-foreign-statement` (0084 §3). A change of rank alone is not one, nor is a removal.
+#[must_use]
+pub fn foreign_changes(
+    was: &Entity,
+    is_local: &dyn Fn(&StatementId) -> bool,
+    after: &Entity,
+) -> Vec<StatementId> {
+    after
+        .all_statements()
+        .filter_map(|s| {
+            let guid = s.id.as_ref()?;
+            let old = by_guid(was, guid)?;
+            (!is_local(guid) && !same_but_rank(old, s)).then(|| guid.clone())
+        })
+        .collect()
 }
 
 /// Whether adding `new` under `property` would change nothing: the local graph already
@@ -83,6 +112,7 @@ pub fn diff(
     let id = after.id.clone();
     let mut remove_statements: Vec<StatementId> = Vec::new();
     let mut suppress: Vec<StatementId> = Vec::new();
+    let mut rank: Vec<(StatementId, scatter_wikibase_model::statement::Rank)> = Vec::new();
     let mut add_claims = scatter_wikibase_model::entity::StatementGroups::default();
 
     // Statements the editor kept, changed or added.
@@ -101,6 +131,8 @@ pub fn diff(
                                 .or_default()
                                 .push(s.clone());
                         }
+                        // A mirrored statement's rank is corrected in place (0084 §2).
+                        Some(old) if same_but_rank(old, s) => rank.push((guid.clone(), s.rank)),
                         Some(_) => {
                             // A mirrored statement changed: suppress upstream's, add ours
                             // under a fresh GUID.
@@ -216,6 +248,14 @@ pub fn diff(
             link: None,
         });
     }
+    for (statement, rank) in rank {
+        ops.push(Operation::Override {
+            id: Some(id.clone()),
+            statement,
+            rank: Some(rank),
+            suppress: None,
+        });
+    }
     for statement in suppress {
         ops.push(Operation::Override {
             id: Some(id.clone()),
@@ -292,6 +332,53 @@ mod tests {
                 _ => 0,
             })
             .sum()
+    }
+
+    // 0084 §2, §3 (18 §2.5): a mirror-owned statement's rank is overridden in place and
+    // its removal is a suppression; a change to its value is named for the refusal.
+    #[test]
+    fn a_mirrored_statement_is_corrected_not_rewritten() {
+        let was = entity(vec![statement(Some(OLD), "Q1", None)]);
+        let mirrored = |_: &StatementId| false;
+
+        let mut ranked = statement(Some(OLD), "Q1", None);
+        ranked.rank = scatter_wikibase_model::statement::Rank::Deprecated;
+        let after = entity(vec![ranked]);
+        assert!(foreign_changes(&was, &mirrored, &after).is_empty());
+        let ops = diff(&was, &mirrored, &after);
+        assert!(
+            matches!(
+                ops.as_slice(),
+                [Operation::Override {
+                    rank: Some(scatter_wikibase_model::statement::Rank::Deprecated),
+                    suppress: None,
+                    ..
+                }]
+            ),
+            "{ops:?}"
+        );
+
+        let after = entity(vec![statement(Some(OLD), "Q2", None)]);
+        let changed = foreign_changes(&was, &mirrored, &after);
+        assert_eq!(changed, [StatementId::parse(OLD).unwrap()]);
+        // The local graph's own statement is its to change.
+        assert!(foreign_changes(&was, &|_| true, &after).is_empty());
+
+        // Replace here: the mirrored statement dropped, a new one in its place.
+        let after = entity(vec![statement(None, "Q2", None)]);
+        assert!(foreign_changes(&was, &mirrored, &after).is_empty());
+        let ops = diff(&was, &mirrored, &after);
+        assert_eq!(claims_added(&ops), 1, "{ops:?}");
+        assert!(
+            ops.iter().any(|op| matches!(
+                op,
+                Operation::Override {
+                    suppress: Some(true),
+                    ..
+                }
+            )),
+            "{ops:?}"
+        );
     }
 
     // 0002 §8.5: an identical statement merges onto the one there, so repeating a
