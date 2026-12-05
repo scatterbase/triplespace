@@ -7198,7 +7198,7 @@
 
 
 <h1 id="as-built-16-logs-feeds-and-notifications">As built: 16. Logs, feeds and notifications<a class="headerlink" href="#as-built-16-logs-feeds-and-notifications" title="Permanent link">&para;</a></h1>
-<p>What the code says is built of <a href="../../architecture/16-logs-feeds-and-notifications/">16. Logs, feeds and notifications</a>, section by section (<a href="../../architecture/24-documentation/">24</a> §15): for each ADR section a chapter section holds, its status, the code that claims it, and the code's own "not yet built" comments. Generated when this site was built, from <a href="https://github.com/scatterbase/triplespace/commit/662bdaf7999d45e3defe9ae9d25ab616f72a2acc"><code>662bdaf7999d</code></a>; never committed.</p>
+<p>What the code says is built of <a href="../../architecture/16-logs-feeds-and-notifications/">16. Logs, feeds and notifications</a>, section by section (<a href="../../architecture/24-documentation/">24</a> §15): for each ADR section a chapter section holds, its status, the code that claims it, and the code's own "not yet built" comments. Generated when this site was built, from <a href="https://github.com/scatterbase/triplespace/commit/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e"><code>ff3dbe390bf8</code></a>; never committed.</p>
 <h2 id="1-upstream-and-local-logs">1. Upstream and local logs<a class="headerlink" href="#1-upstream-and-local-logs" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -7468,32 +7468,32 @@
 <tr>
 <td><a href="../../decisions/0104-batches-and-the-job-runner/">0104 §1</a> A batch is a job the submitter keys (amends 0002 §8.3; extends 0011 §6.3)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/batch.rs#L18"><code>crates/triplespace-api-ingest/src/batch.rs:18</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/batch.rs#L18"><code>crates/triplespace-api-ingest/src/batch.rs:18</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0104-batches-and-the-job-runner/">0104 §2</a> Rejecting a batch (extends 0011 §6.3)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/batch.rs#L19"><code>crates/triplespace-api-ingest/src/batch.rs:19</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/batch.rs#L19"><code>crates/triplespace-api-ingest/src/batch.rs:19</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0104-batches-and-the-job-runner/">0104 §4</a> The runner (extends 0083 §5)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/jobs.rs#L30"><code>crates/triplespace-api-ingest/src/jobs.rs:30</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/jobs.rs#L30"><code>crates/triplespace-api-ingest/src/jobs.rs:30</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/batch.rs#L18"><code>crates/triplespace-api-ingest/src/batch.rs:18</code></a>: implements 0104 §1 (A16) implements 0104 §2</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/batch.rs#L18"><code>crates/triplespace-api-ingest/src/batch.rs:18</code></a>: implements 0104 §1 (A16) implements 0104 §2</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/batch.rs#L19"><code>crates/triplespace-api-ingest/src/batch.rs:19</code></a>: implements 0104 §1 (A16) implements 0104 §2</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/batch.rs#L19"><code>crates/triplespace-api-ingest/src/batch.rs:19</code></a>: implements 0104 §1 (A16) implements 0104 §2</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/jobs.rs#L30"><code>crates/triplespace-api-ingest/src/jobs.rs:30</code></a>: implements 0104 §4 (A14) implements 0104 §8 (A1)</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/jobs.rs#L30"><code>crates/triplespace-api-ingest/src/jobs.rs:30</code></a>: implements 0104 §4 (A14) implements 0104 §8 (A1)</p>
 </li>
 </ul>
 <h3 id="23-the-log-event-catalogue">2.3. The log-event catalogue<a class="headerlink" href="#23-the-log-event-catalogue" title="Permanent link">&para;</a></h3>
@@ -7624,23 +7624,23 @@
 <tr>
 <td><a href="../../decisions/0104-batches-and-the-job-runner/">0104 §7</a> Log events (extends 0011 §6.1)</td>
 <td>trailer</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/jobs.rs#L364"><code>crates/triplespace-api-rest/src/jobs.rs:364</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/jobs.rs#L364"><code>crates/triplespace-api-rest/src/jobs.rs:364</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0107-settings-and-log-events-checked-against-the-running-code/">0107 §3</a> The log events written are observed (extends 0011 §6.1)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-projections/src/activity.rs#L26"><code>crates/triplespace-projections/src/activity.rs:26</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-projections/src/activity.rs#L26"><code>crates/triplespace-projections/src/activity.rs:26</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/jobs.rs#L364"><code>crates/triplespace-api-rest/src/jobs.rs:364</code></a>: --------------------------------------------------------------------------------------- The actions (0104 §2, §3, §6): reject, revert, close. implements 0104 §5 implements 0104 §7 ---------------------------------------------------------------------------------------</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/jobs.rs#L364"><code>crates/triplespace-api-rest/src/jobs.rs:364</code></a>: --------------------------------------------------------------------------------------- The actions (0104 §2, §3, §6): reject, revert, close. implements 0104 §5 implements 0104 §7 ---------------------------------------------------------------------------------------</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-projections/src/activity.rs#L26"><code>crates/triplespace-projections/src/activity.rs:26</code></a>: Installs the observer of log events, once per process (implements 0107 §3): the binaries set it when asked to probe, so that the events the code writes can be compared with <code>log-events.toml</code>. False if one was already installed. Nothing is observed until one is.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-projections/src/activity.rs#L26"><code>crates/triplespace-projections/src/activity.rs:26</code></a>: Installs the observer of log events, once per process (implements 0107 §3): the binaries set it when asked to probe, so that the events the code writes can be compared with <code>log-events.toml</code>. False if one was already installed. Nothing is observed until one is.</p>
 </li>
 </ul>
 <h2 id="3-the-activity-row">3. The activity row<a class="headerlink" href="#3-the-activity-row" title="Permanent link">&para;</a></h2>
@@ -8061,13 +8061,13 @@
 <tr>
 <td><a href="../../decisions/0100-email-addresses-and-verification-codes/">0100 §2</a> Verification by a six-digit code (amends 0021 §4)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-accounts/src/email.rs#L494"><code>crates/triplespace-accounts/src/email.rs:494</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-accounts/src/email.rs#L494"><code>crates/triplespace-accounts/src/email.rs:494</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-accounts/src/email.rs#L494"><code>crates/triplespace-accounts/src/email.rs:494</code></a>: With <code>verify</code> this implements 0100 §2 (A4). With <code>make_primary</code> and <code>remove</code> this implements 0100 §3. Reading <code>email.max_addresses</code> and <code>email.required</code> implements 0100 §10 (A2). The table and its indexes in <code>0026_email.sql</code> implements 0100 §8 (A2).</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-accounts/src/email.rs#L494"><code>crates/triplespace-accounts/src/email.rs:494</code></a>: With <code>verify</code> this implements 0100 §2 (A4). With <code>make_primary</code> and <code>remove</code> this implements 0100 §3. Reading <code>email.max_addresses</code> and <code>email.required</code> implements 0100 §10 (A2). The table and its indexes in <code>0026_email.sql</code> implements 0100 §8 (A2).</li>
 </ul>
 <h3 id="55-the-fediverse-channel">5.5. The fediverse channel<a class="headerlink" href="#55-the-fediverse-channel" title="Permanent link">&para;</a></h3>
 <table>
@@ -8121,17 +8121,17 @@
 <tr>
 <td><a href="../../decisions/0100-email-addresses-and-verification-codes/">0100 §5</a> Staging and sending mail (amends 0021 §8)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-mail/src/lib.rs#L209"><code>crates/scatter-mail/src/lib.rs:209</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-notify/src/mail.rs#L135"><code>crates/triplespace-notify/src/mail.rs:135</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-mail/src/lib.rs#L209"><code>crates/scatter-mail/src/lib.rs:209</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-notify/src/mail.rs#L135"><code>crates/triplespace-notify/src/mail.rs:135</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-mail/src/lib.rs#L209"><code>crates/scatter-mail/src/lib.rs:209</code></a>: A way of sending mail: one asynchronous method that takes a message and answers accepted, temporary failure or permanent failure. With the three transports of this crate and the queue of <code>triplespace_notify::mail</code>, this implements 0100 §5 (A2); the crate map edge is 0100 §11 (A2).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-mail/src/lib.rs#L209"><code>crates/scatter-mail/src/lib.rs:209</code></a>: A way of sending mail: one asynchronous method that takes a message and answers accepted, temporary failure or permanent failure. With the three transports of this crate and the queue of <code>triplespace_notify::mail</code>, this implements 0100 §5 (A2); the crate map edge is 0100 §11 (A2).</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-notify/src/mail.rs#L135"><code>crates/triplespace-notify/src/mail.rs:135</code></a>: One pass of the worker (16 §5.7): drops expired rows, takes up to a batch of due rows with <code>FOR UPDATE SKIP LOCKED</code>, and sends each through the transport. With <code>stage</code> and the server's listener this is the staging half of what implements 0100 §5 (A2).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-notify/src/mail.rs#L135"><code>crates/triplespace-notify/src/mail.rs:135</code></a>: One pass of the worker (16 §5.7): drops expired rows, takes up to a batch of due rows with <code>FOR UPDATE SKIP LOCKED</code>, and sends each through the transport. With <code>stage</code> and the server's listener this is the staging half of what implements 0100 §5 (A2).</p>
 </li>
 </ul>
 <h2 id="6-the-activity-streams-profile-and-thread-activity">6. The Activity Streams profile and thread activity<a class="headerlink" href="#6-the-activity-streams-profile-and-thread-activity" title="Permanent link">&para;</a></h2>

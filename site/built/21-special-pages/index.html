@@ -7396,7 +7396,7 @@
 
 
 <h1 id="as-built-21-special-pages">As built: 21. Special pages<a class="headerlink" href="#as-built-21-special-pages" title="Permanent link">&para;</a></h1>
-<p>What the code says is built of <a href="../../architecture/21-special-pages/">21. Special pages</a>, section by section (<a href="../../architecture/24-documentation/">24</a> §15): for each ADR section a chapter section holds, its status, the code that claims it, and the code's own "not yet built" comments. Generated when this site was built, from <a href="https://github.com/scatterbase/triplespace/commit/662bdaf7999d45e3defe9ae9d25ab616f72a2acc"><code>662bdaf7999d</code></a>; never committed.</p>
+<p>What the code says is built of <a href="../../architecture/21-special-pages/">21. Special pages</a>, section by section (<a href="../../architecture/24-documentation/">24</a> §15): for each ADR section a chapter section holds, its status, the code that claims it, and the code's own "not yet built" comments. Generated when this site was built, from <a href="https://github.com/scatterbase/triplespace/commit/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e"><code>ff3dbe390bf8</code></a>; never committed.</p>
 <h2 id="1-the-registry">1. The registry<a class="headerlink" href="#1-the-registry" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -7750,28 +7750,28 @@
 <td><a href="../../decisions/0047-special-pages/">0047 §7</a> Special:Nuke</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/nuke.rs#L21"><code>crates/triplespace-api-ingest/src/nuke.rs:21</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-special/src/nuke.rs#L7"><code>crates/triplespace-ui-special/src/nuke.rs:7</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/nuke.rs#L21"><code>crates/triplespace-api-ingest/src/nuke.rs:21</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-special/src/nuke.rs#L7"><code>crates/triplespace-ui-special/src/nuke.rs:7</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0047-special-pages/">0047 §8</a> Special:Export and Special:Import</td>
 <td>partial (claimed in part)</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/export.rs#L10"><code>crates/triplespace-api-rest/src/export.rs:10</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-admin/src/import.rs#L9"><code>crates/triplespace-ui-admin/src/import.rs:9</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/export.rs#L10"><code>crates/triplespace-api-rest/src/export.rs:10</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-admin/src/import.rs#L9"><code>crates/triplespace-ui-admin/src/import.rs:9</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/nuke.rs#L21"><code>crates/triplespace-api-ingest/src/nuke.rs:21</code></a> (not yet built): A mirror's records are upstream's: only the tenant's <code>local</code> and <code>pages</code> partitions are read, so a foreign entity is never deleted (0023 §1). not built yet (0047 §7): files (a first upload deleted, a new version reverted); hiding the target's edit summaries; <code>deletetalk</code>; rolling back the edits of a change-tag target, which are listed and left alone; the inverse of a change set that others have edited over; and reverting the job, which needs the inverse of an ACL record.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/nuke.rs#L21"><code>crates/triplespace-api-ingest/src/nuke.rs:21</code></a> (not yet built): A mirror's records are upstream's: only the tenant's <code>local</code> and <code>pages</code> partitions are read, so a foreign entity is never deleted (0023 §1). not built yet (0047 §7): files (a first upload deleted, a new version reverted); hiding the target's edit summaries; <code>deletetalk</code>; rolling back the edits of a change-tag target, which are listed and left alone; the inverse of a change set that others have edited over; and reverting the job, which needs the inverse of an ACL record.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-special/src/nuke.rs#L7"><code>crates/triplespace-ui-special/src/nuke.rs:7</code></a> (not yet built): <code>Special:Nuke</code> (0047 §7; 21 §4.1; 19 §6.3), for a holder of <code>nuke</code>: a form naming an account or a change tag, with the window, a title pattern and a namespace; then what the target did, by kind, each with a checkbox, checked as in MediaWiki, and what will be left alone marked with the reason; then the job, whose page the submission lands on. Above <code>nuke.confirm_threshold</code> candidates the form asks for the target's name again. The API checks everything at its end, and its refusal is shown over the form. not built yet (0047 §7): <strong>Block after nuking</strong> opening the Block form once the job is queued (the page links to <code>Special:Block</code> for the target instead), and <code>deletetalk</code>.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-special/src/nuke.rs#L7"><code>crates/triplespace-ui-special/src/nuke.rs:7</code></a> (not yet built): <code>Special:Nuke</code> (0047 §7; 21 §4.1; 19 §6.3), for a holder of <code>nuke</code>: a form naming an account or a change tag, with the window, a title pattern and a namespace; then what the target did, by kind, each with a checkbox, checked as in MediaWiki, and what will be left alone marked with the reason; then the job, whose page the submission lands on. Above <code>nuke.confirm_threshold</code> candidates the form asks for the target's name again. The API checks everything at its end, and its refusal is shown over the form. not built yet (0047 §7): <strong>Block after nuking</strong> opening the Block form once the job is queued (the page links to <code>Special:Block</code> for the target instead), and <code>deletetalk</code>.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/export.rs#L10"><code>crates/triplespace-api-rest/src/export.rs:10</code></a>: Two formats. <code>xml</code> is MediaWiki XML, export schema 0.11, assembled by <code>triplespace_rdf::xml</code> and streamed as <code>application/xml</code> while it is written, no faster than the client takes it, a failure after the first byte breaking the transfer rather than ending it: the selected document pages, one <code>&lt;revision&gt;</code> per record, and the selected local entities as <code>wikibase-item</code> and <code>wikibase-property</code> pages, one <code>&lt;revision&gt;</code> per local revision with the canonical JSON of the local-graph state. <code>records</code> is the verifiable format of 21 §4.4, which implements 0047 §8.2: the records with inclusion proofs as one canonical-CBOR document that <code>triplespace verify --records</code> checks.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/export.rs#L10"><code>crates/triplespace-api-rest/src/export.rs:10</code></a>: Two formats. <code>xml</code> is MediaWiki XML, export schema 0.11, assembled by <code>triplespace_rdf::xml</code> and streamed as <code>application/xml</code> while it is written, no faster than the client takes it, a failure after the first byte breaking the transfer rather than ending it: the selected document pages, one <code>&lt;revision&gt;</code> per record, and the selected local entities as <code>wikibase-item</code> and <code>wikibase-property</code> pages, one <code>&lt;revision&gt;</code> per local revision with the canonical JSON of the local-graph state. <code>records</code> is the verifiable format of 21 §4.4, which implements 0047 §8.2: the records with inclusion proofs as one canonical-CBOR document that <code>triplespace verify --records</code> checks.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-admin/src/import.rs#L9"><code>crates/triplespace-ui-admin/src/import.rs:9</code></a>: <code>Special:Import</code> (0047 §8.3; 21 §4.3; 10 §6): the form for the general import job of 0008 §9, restricted to <code>import</code>. An uploaded MediaWiki XML export (<code>importupload</code>), or a page of another wiki named by site alias (0026 §2); the template census first, shown as a report with a confirmation; on confirmation the job, run through <code>action=import</code> on the request path, and its report. <code>Special:Jobs/{id}</code> is not built yet, so the job is named, not linked. The site reaches the instance through the client only (22 §1.2 rule 6); the file rides along the confirmation as a hidden field when it is small enough, and is asked for again otherwise, since the site keeps nothing between requests. implements 0047 §8.3 (A38) implements 0008 §9.7 (A50)</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-admin/src/import.rs#L9"><code>crates/triplespace-ui-admin/src/import.rs:9</code></a>: <code>Special:Import</code> (0047 §8.3; 21 §4.3; 10 §6): the form for the general import job of 0008 §9, restricted to <code>import</code>. An uploaded MediaWiki XML export (<code>importupload</code>), or a page of another wiki named by site alias (0026 §2); the template census first, shown as a report with a confirmation; on confirmation the job, run through <code>action=import</code> on the request path, and its report. <code>Special:Jobs/{id}</code> is not built yet, so the job is named, not linked. The site reaches the instance through the client only (22 §1.2 rule 6); the file rides along the confirmation as a hidden field when it is small enough, and is asked for again otherwise, since the site keeps nothing between requests. implements 0047 §8.3 (A38) implements 0008 §9.7 (A50)</p>
 </li>
 </ul>
 <h3 id="41-specialnuke">4.1. Special:Nuke<a class="headerlink" href="#41-specialnuke" title="Permanent link">&para;</a></h3>
@@ -7789,16 +7789,16 @@
 <td><a href="../../decisions/0047-special-pages/">0047 §7</a> Special:Nuke</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/nuke.rs#L21"><code>crates/triplespace-api-ingest/src/nuke.rs:21</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-special/src/nuke.rs#L7"><code>crates/triplespace-ui-special/src/nuke.rs:7</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/nuke.rs#L21"><code>crates/triplespace-api-ingest/src/nuke.rs:21</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-special/src/nuke.rs#L7"><code>crates/triplespace-ui-special/src/nuke.rs:7</code></a></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/nuke.rs#L21"><code>crates/triplespace-api-ingest/src/nuke.rs:21</code></a> (not yet built): A mirror's records are upstream's: only the tenant's <code>local</code> and <code>pages</code> partitions are read, so a foreign entity is never deleted (0023 §1). not built yet (0047 §7): files (a first upload deleted, a new version reverted); hiding the target's edit summaries; <code>deletetalk</code>; rolling back the edits of a change-tag target, which are listed and left alone; the inverse of a change set that others have edited over; and reverting the job, which needs the inverse of an ACL record.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/nuke.rs#L21"><code>crates/triplespace-api-ingest/src/nuke.rs:21</code></a> (not yet built): A mirror's records are upstream's: only the tenant's <code>local</code> and <code>pages</code> partitions are read, so a foreign entity is never deleted (0023 §1). not built yet (0047 §7): files (a first upload deleted, a new version reverted); hiding the target's edit summaries; <code>deletetalk</code>; rolling back the edits of a change-tag target, which are listed and left alone; the inverse of a change set that others have edited over; and reverting the job, which needs the inverse of an ACL record.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-special/src/nuke.rs#L7"><code>crates/triplespace-ui-special/src/nuke.rs:7</code></a> (not yet built): <code>Special:Nuke</code> (0047 §7; 21 §4.1; 19 §6.3), for a holder of <code>nuke</code>: a form naming an account or a change tag, with the window, a title pattern and a namespace; then what the target did, by kind, each with a checkbox, checked as in MediaWiki, and what will be left alone marked with the reason; then the job, whose page the submission lands on. Above <code>nuke.confirm_threshold</code> candidates the form asks for the target's name again. The API checks everything at its end, and its refusal is shown over the form. not built yet (0047 §7): <strong>Block after nuking</strong> opening the Block form once the job is queued (the page links to <code>Special:Block</code> for the target instead), and <code>deletetalk</code>.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-special/src/nuke.rs#L7"><code>crates/triplespace-ui-special/src/nuke.rs:7</code></a> (not yet built): <code>Special:Nuke</code> (0047 §7; 21 §4.1; 19 §6.3), for a holder of <code>nuke</code>: a form naming an account or a change tag, with the window, a title pattern and a namespace; then what the target did, by kind, each with a checkbox, checked as in MediaWiki, and what will be left alone marked with the reason; then the job, whose page the submission lands on. Above <code>nuke.confirm_threshold</code> candidates the form asks for the target's name again. The API checks everything at its end, and its refusal is shown over the form. not built yet (0047 §7): <strong>Block after nuking</strong> opening the Block form once the job is queued (the page links to <code>Special:Block</code> for the target instead), and <code>deletetalk</code>.</p>
 </li>
 </ul>
 <h3 id="42-specialexport">4.2. Special:Export<a class="headerlink" href="#42-specialexport" title="Permanent link">&para;</a></h3>
@@ -7834,44 +7834,44 @@
 <tr>
 <td><a href="../../decisions/0008-namespaces-and-document-pages/">0008 §9</a> Importing pages from another wiki</td>
 <td>partial (claimed in part)</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-ingest/src/import.rs#L33"><code>crates/scatter-ingest/src/import.rs:33</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-ingest/src/import.rs#L34"><code>crates/scatter-ingest/src/import.rs:34</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-ingest/src/import/census.rs#L11"><code>crates/scatter-ingest/src/import/census.rs:11</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/adopt_pages.rs#L5"><code>crates/triplespace-cli/src/adopt_pages.rs:5</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-admin/src/import.rs#L10"><code>crates/triplespace-ui-admin/src/import.rs:10</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-ingest/src/import.rs#L33"><code>crates/scatter-ingest/src/import.rs:33</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-ingest/src/import.rs#L34"><code>crates/scatter-ingest/src/import.rs:34</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-ingest/src/import/census.rs#L11"><code>crates/scatter-ingest/src/import/census.rs:11</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/adopt_pages.rs#L5"><code>crates/triplespace-cli/src/adopt_pages.rs:5</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-admin/src/import.rs#L10"><code>crates/triplespace-ui-admin/src/import.rs:10</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0047-special-pages/">0047 §8.3</a> Special:Import</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-admin/src/import.rs#L9"><code>crates/triplespace-ui-admin/src/import.rs:9</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-admin/src/import.rs#L9"><code>crates/triplespace-ui-admin/src/import.rs:9</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0104-batches-and-the-job-runner/">0104 §4</a> The runner (extends 0083 §5)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/jobs.rs#L30"><code>crates/triplespace-api-ingest/src/jobs.rs:30</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/jobs.rs#L30"><code>crates/triplespace-api-ingest/src/jobs.rs:30</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-ingest/src/import.rs#L33"><code>crates/scatter-ingest/src/import.rs:33</code></a>: implements 0008 §9.1 (A50) implements 0008 §9.4 (A49)</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-ingest/src/import.rs#L33"><code>crates/scatter-ingest/src/import.rs:33</code></a>: implements 0008 §9.1 (A50) implements 0008 §9.4 (A49)</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-ingest/src/import.rs#L34"><code>crates/scatter-ingest/src/import.rs:34</code></a>: implements 0008 §9.1 (A50) implements 0008 §9.4 (A49)</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-ingest/src/import.rs#L34"><code>crates/scatter-ingest/src/import.rs:34</code></a>: implements 0008 §9.1 (A50) implements 0008 §9.4 (A49)</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-ingest/src/import/census.rs#L11"><code>crates/scatter-ingest/src/import/census.rs:11</code></a>: How a text is scanned is injected: the registry of variables, functions and tags is <code>scatter-wikitext-expand</code>'s, which this crate does not depend on (22 §1.2 rule 3). implements 0008 §9.2 (A49)</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-ingest/src/import/census.rs#L11"><code>crates/scatter-ingest/src/import/census.rs:11</code></a>: How a text is scanned is injected: the registry of variables, functions and tags is <code>scatter-wikitext-expand</code>'s, which this crate does not depend on (22 §1.2 rule 3). implements 0008 §9.2 (A49)</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/adopt_pages.rs#L5"><code>crates/triplespace-cli/src/adopt_pages.rs:5</code></a>: The document pages of an adopted wiki (0035 A13; 0008 §9, A38; 10 §6.3): every page the tenant's namespaces accept comes in the adoption job, revision by revision, into the tenant's <code>pages</code> partition under its source page ID and revision IDs. With the talk conversion that follows the job (<code>triplespace_api_ingest::talk_import</code>), this implements 0008 §9.3.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/adopt_pages.rs#L5"><code>crates/triplespace-cli/src/adopt_pages.rs:5</code></a>: The document pages of an adopted wiki (0035 A13; 0008 §9, A38; 10 §6.3): every page the tenant's namespaces accept comes in the adoption job, revision by revision, into the tenant's <code>pages</code> partition under its source page ID and revision IDs. With the talk conversion that follows the job (<code>triplespace_api_ingest::talk_import</code>), this implements 0008 §9.3.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-admin/src/import.rs#L10"><code>crates/triplespace-ui-admin/src/import.rs:10</code></a>: <code>Special:Import</code> (0047 §8.3; 21 §4.3; 10 §6): the form for the general import job of 0008 §9, restricted to <code>import</code>. An uploaded MediaWiki XML export (<code>importupload</code>), or a page of another wiki named by site alias (0026 §2); the template census first, shown as a report with a confirmation; on confirmation the job, run through <code>action=import</code> on the request path, and its report. <code>Special:Jobs/{id}</code> is not built yet, so the job is named, not linked. The site reaches the instance through the client only (22 §1.2 rule 6); the file rides along the confirmation as a hidden field when it is small enough, and is asked for again otherwise, since the site keeps nothing between requests. implements 0047 §8.3 (A38) implements 0008 §9.7 (A50)</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-admin/src/import.rs#L10"><code>crates/triplespace-ui-admin/src/import.rs:10</code></a>: <code>Special:Import</code> (0047 §8.3; 21 §4.3; 10 §6): the form for the general import job of 0008 §9, restricted to <code>import</code>. An uploaded MediaWiki XML export (<code>importupload</code>), or a page of another wiki named by site alias (0026 §2); the template census first, shown as a report with a confirmation; on confirmation the job, run through <code>action=import</code> on the request path, and its report. <code>Special:Jobs/{id}</code> is not built yet, so the job is named, not linked. The site reaches the instance through the client only (22 §1.2 rule 6); the file rides along the confirmation as a hidden field when it is small enough, and is asked for again otherwise, since the site keeps nothing between requests. implements 0047 §8.3 (A38) implements 0008 §9.7 (A50)</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-admin/src/import.rs#L9"><code>crates/triplespace-ui-admin/src/import.rs:9</code></a>: <code>Special:Import</code> (0047 §8.3; 21 §4.3; 10 §6): the form for the general import job of 0008 §9, restricted to <code>import</code>. An uploaded MediaWiki XML export (<code>importupload</code>), or a page of another wiki named by site alias (0026 §2); the template census first, shown as a report with a confirmation; on confirmation the job, run through <code>action=import</code> on the request path, and its report. <code>Special:Jobs/{id}</code> is not built yet, so the job is named, not linked. The site reaches the instance through the client only (22 §1.2 rule 6); the file rides along the confirmation as a hidden field when it is small enough, and is asked for again otherwise, since the site keeps nothing between requests. implements 0047 §8.3 (A38) implements 0008 §9.7 (A50)</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-admin/src/import.rs#L9"><code>crates/triplespace-ui-admin/src/import.rs:9</code></a>: <code>Special:Import</code> (0047 §8.3; 21 §4.3; 10 §6): the form for the general import job of 0008 §9, restricted to <code>import</code>. An uploaded MediaWiki XML export (<code>importupload</code>), or a page of another wiki named by site alias (0026 §2); the template census first, shown as a report with a confirmation; on confirmation the job, run through <code>action=import</code> on the request path, and its report. <code>Special:Jobs/{id}</code> is not built yet, so the job is named, not linked. The site reaches the instance through the client only (22 §1.2 rule 6); the file rides along the confirmation as a hidden field when it is small enough, and is asked for again otherwise, since the site keeps nothing between requests. implements 0047 §8.3 (A38) implements 0008 §9.7 (A50)</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/jobs.rs#L30"><code>crates/triplespace-api-ingest/src/jobs.rs:30</code></a>: implements 0104 §4 (A14) implements 0104 §8 (A1)</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/jobs.rs#L30"><code>crates/triplespace-api-ingest/src/jobs.rs:30</code></a>: implements 0104 §4 (A14) implements 0104 §8 (A1)</p>
 </li>
 </ul>
 <h3 id="44-the-records-export">4.4. The <code>records</code> export<a class="headerlink" href="#44-the-records-export" title="Permanent link">&para;</a></h3>
@@ -7888,13 +7888,13 @@
 <tr>
 <td><a href="../../decisions/0047-special-pages/">0047 §8.2</a> The <code>records</code> export</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/export.rs#L10"><code>crates/triplespace-api-rest/src/export.rs:10</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/export.rs#L10"><code>crates/triplespace-api-rest/src/export.rs:10</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/export.rs#L10"><code>crates/triplespace-api-rest/src/export.rs:10</code></a>: Two formats. <code>xml</code> is MediaWiki XML, export schema 0.11, assembled by <code>triplespace_rdf::xml</code> and streamed as <code>application/xml</code> while it is written, no faster than the client takes it, a failure after the first byte breaking the transfer rather than ending it: the selected document pages, one <code>&lt;revision&gt;</code> per record, and the selected local entities as <code>wikibase-item</code> and <code>wikibase-property</code> pages, one <code>&lt;revision&gt;</code> per local revision with the canonical JSON of the local-graph state. <code>records</code> is the verifiable format of 21 §4.4, which implements 0047 §8.2: the records with inclusion proofs as one canonical-CBOR document that <code>triplespace verify --records</code> checks.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/export.rs#L10"><code>crates/triplespace-api-rest/src/export.rs:10</code></a>: Two formats. <code>xml</code> is MediaWiki XML, export schema 0.11, assembled by <code>triplespace_rdf::xml</code> and streamed as <code>application/xml</code> while it is written, no faster than the client takes it, a failure after the first byte breaking the transfer rather than ending it: the selected document pages, one <code>&lt;revision&gt;</code> per record, and the selected local entities as <code>wikibase-item</code> and <code>wikibase-property</code> pages, one <code>&lt;revision&gt;</code> per local revision with the canonical JSON of the local-graph state. <code>records</code> is the verifiable format of 21 §4.4, which implements 0047 §8.2: the records with inclusion proofs as one canonical-CBOR document that <code>triplespace verify --records</code> checks.</li>
 </ul>
 <h2 id="5-specialversion">5. Special:Version<a class="headerlink" href="#5-specialversion" title="Permanent link">&para;</a></h2>
 <table>
@@ -8202,13 +8202,13 @@
 </tr>
 <tr>
 <td><a href="../../decisions/0061-sprints-and-tasks/">0061 §9</a> <code>Special:CreateSprint</code> (extends 0047 §9)</td>
-<td>partial (cited as about only)</td>
+<td>not cited</td>
 <td></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0062-workspaces/">0062 §7</a> <code>Special:CreateWorkspace</code> (extends 0047 §9)</td>
-<td>partial (cited as about only)</td>
+<td>not cited</td>
 <td></td>
 <td></td>
 </tr>
@@ -8264,13 +8264,13 @@
 <tbody>
 <tr>
 <td><a href="../../decisions/0061-sprints-and-tasks/">0061 §9</a> <code>Special:CreateSprint</code> (extends 0047 §9)</td>
-<td>partial (cited as about only)</td>
+<td>not cited</td>
 <td></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0062-workspaces/">0062 §7</a> <code>Special:CreateWorkspace</code> (extends 0047 §9)</td>
-<td>partial (cited as about only)</td>
+<td>not cited</td>
 <td></td>
 <td></td>
 </tr>
@@ -8289,7 +8289,7 @@
 <tbody>
 <tr>
 <td><a href="../../decisions/0062-workspaces/">0062 §7</a> <code>Special:CreateWorkspace</code> (extends 0047 §9)</td>
-<td>partial (cited as about only)</td>
+<td>not cited</td>
 <td></td>
 <td></td>
 </tr>
@@ -8365,7 +8365,7 @@
 <tr>
 <td><a href="../../decisions/0106-create-entities-grid-and-drafts/">0106 §2</a> The text names ids, new properties, references and other rows (amends 0104 §11)</td>
 <td>amended since (A7, A8)</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-special/src/create_entities.rs#L57"><code>crates/triplespace-ui-special/src/create_entities.rs:57</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-special/src/create_entities.rs#L57"><code>crates/triplespace-ui-special/src/create_entities.rs:57</code></a></td>
 <td></td>
 </tr>
 <tr>
@@ -8383,17 +8383,17 @@
 <tr>
 <td><a href="../../decisions/0106-create-entities-grid-and-drafts/">0106 §8</a> One batch; a statement's own reference replaces the default (amends 0104 §11)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-special/src/create_entities.rs#L58"><code>crates/triplespace-ui-special/src/create_entities.rs:58</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-special/src/create_entities.rs#L58"><code>crates/triplespace-ui-special/src/create_entities.rs:58</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-special/src/create_entities.rs#L57"><code>crates/triplespace-ui-special/src/create_entities.rs:57</code></a>: implements 0106 §2 (A4) implements 0106 §8 (A4)</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-special/src/create_entities.rs#L57"><code>crates/triplespace-ui-special/src/create_entities.rs:57</code></a>: implements 0106 §2 (A4) implements 0106 §8 (A4)</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-special/src/create_entities.rs#L58"><code>crates/triplespace-ui-special/src/create_entities.rs:58</code></a>: implements 0106 §2 (A4) implements 0106 §8 (A4)</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-special/src/create_entities.rs#L58"><code>crates/triplespace-ui-special/src/create_entities.rs:58</code></a>: implements 0106 §2 (A4) implements 0106 §8 (A4)</p>
 </li>
 </ul>
 <h3 id="67-the-grid">6.7. The grid<a class="headerlink" href="#67-the-grid" title="Permanent link">&para;</a></h3>
@@ -8478,7 +8478,7 @@
 <tbody>
 <tr>
 <td><a href="../../decisions/0047-special-pages/">0047 §10</a> Deferred, declined and reserved</td>
-<td>partial (cited as about only)</td>
+<td>not cited</td>
 <td></td>
 <td></td>
 </tr>
@@ -8521,7 +8521,7 @@
 </tr>
 <tr>
 <td><a href="../../decisions/0047-special-pages/">0047 §10</a> Deferred, declined and reserved</td>
-<td>partial (cited as about only)</td>
+<td>not cited</td>
 <td></td>
 <td></td>
 </tr>
@@ -8545,13 +8545,13 @@
 </tr>
 <tr>
 <td><a href="../../decisions/0061-sprints-and-tasks/">0061 §9</a> <code>Special:CreateSprint</code> (extends 0047 §9)</td>
-<td>partial (cited as about only)</td>
+<td>not cited</td>
 <td></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0062-workspaces/">0062 §7</a> <code>Special:CreateWorkspace</code> (extends 0047 §9)</td>
-<td>partial (cited as about only)</td>
+<td>not cited</td>
 <td></td>
 <td></td>
 </tr>

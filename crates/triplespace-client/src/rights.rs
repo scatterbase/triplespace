@@ -162,6 +162,8 @@ pub struct BlockForm<'a> {
     pub reblock: bool,
     /// Also block, for a while, the addresses the account then writes from (09 §3.5).
     pub autoblock: bool,
+    /// For an address: leave requests made logged in alone (09 §3.5).
+    pub anononly: bool,
     /// The CSRF token.
     pub token: &'a str,
 }
@@ -282,6 +284,8 @@ pub struct BlockRow {
     /// Whether this is a block set by hand on an address or range (09 §3.5), which
     /// applies to anonymous visitors: `user` is then the address, for those told it.
     pub address: bool,
+    /// For such a block: whether it leaves requests made logged in alone.
+    pub anon_only: bool,
 }
 
 /// The tenant's own ACL, as `GET /acl/tenant/{slug}` reports it: the `read` group, if
@@ -576,6 +580,7 @@ impl Client {
             ("hidename", form.hidename),
             ("reblock", form.reblock),
             ("autoblock", form.autoblock),
+            ("anononly", form.anononly),
         ] {
             if on {
                 fields.push((flag, "1"));
@@ -1081,6 +1086,51 @@ impl Client {
         })
     }
 
+    /// `action=globalblock` (0028 §4): a farm-wide block on an address or range, at the
+    /// farm base. `expiry` of `None` lifts it.
+    pub async fn global_block(
+        &self,
+        incoming: &Incoming,
+        form: &BlockForm<'_>,
+        lift: bool,
+    ) -> Result<Saved<Value>, ClientError> {
+        let mut fields: Vec<(&str, &str)> = vec![
+            ("action", "globalblock"),
+            ("target", form.user),
+            ("reason", form.reason),
+            ("token", form.token),
+        ];
+        if lift {
+            fields.push(("unblock", "1"));
+        } else {
+            fields.push(("expiry", form.expiry));
+        }
+        for (flag, on) in [("modify", form.reblock), ("anononly", form.anononly)] {
+            if on && !lift {
+                fields.push((flag, "1"));
+            }
+        }
+        self.action(incoming, &fields).await
+    }
+
+    /// `list=globalblocks`: the farm-wide blocks in force, at the farm base.
+    pub async fn global_blocks(
+        &self,
+        incoming: &Incoming,
+    ) -> Result<Fetched<Vec<BlockRow>>, ClientError> {
+        let r = self
+            .get(
+                incoming,
+                "/w/api.php?action=query&list=globalblocks&bglimit=500&format=json&formatversion=2",
+            )
+            .await?;
+        let v = check(&r)?;
+        Ok(Fetched {
+            value: block_rows(&v["query"]["globalblocks"], true),
+            cache: CacheInfo::of(&r),
+        })
+    }
+
     /// `list=blocks`: the blocks in force.
     pub async fn blocks(&self, incoming: &Incoming) -> Result<Fetched<Vec<BlockRow>>, ClientError> {
         let r = self
@@ -1090,38 +1140,47 @@ impl Client {
             )
             .await?;
         let v = check(&r)?;
-        let value = v["query"]["blocks"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .map(|b| BlockRow {
-                        id: b["id"].as_u64(),
-                        user: b["user"].as_str().map(str::to_string),
-                        hidden: b["ts-hidden"].as_bool().unwrap_or(false)
-                            || b["userhidden"].as_bool().unwrap_or(false),
-                        by: b["by"].as_str().map(str::to_string),
-                        timestamp: b["timestamp"].as_str().unwrap_or_default().to_string(),
-                        expiry: b["expiry"].as_str().unwrap_or("infinite").to_string(),
-                        reason: b["reason"].as_str().unwrap_or_default().to_string(),
-                        removes: match &b["ts-removes"] {
-                            Value::Array(p) => p
-                                .iter()
-                                .filter_map(Value::as_str)
-                                .collect::<Vec<_>>()
-                                .join(", "),
-                            other => other.as_str().unwrap_or_default().to_string(),
-                        },
-                        automatic: b["automatic"].as_bool().unwrap_or(false),
-                        parent: b["ts-parent"].as_str().map(str::to_string),
-                        autoblock: b["autoblock"].as_bool().unwrap_or(false),
-                        address: b["anononly"].as_bool().unwrap_or(false),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
         Ok(Fetched {
-            value,
+            value: block_rows(&v["query"]["blocks"], false),
             cache: CacheInfo::of(&r),
         })
     }
+}
+
+/// The rows of `list=blocks`, or with `global` of `list=globalblocks`, whose rows are
+/// all blocks on addresses and name theirs `address`.
+fn block_rows(rows: &Value, global: bool) -> Vec<BlockRow> {
+    rows.as_array()
+        .map(|a| {
+            a.iter()
+                .map(|b| BlockRow {
+                    id: b["id"].as_u64(),
+                    user: b[if global { "address" } else { "user" }]
+                        .as_str()
+                        .map(str::to_string),
+                    hidden: b["ts-hidden"].as_bool().unwrap_or(false)
+                        || b["userhidden"].as_bool().unwrap_or(false),
+                    by: b["by"].as_str().map(str::to_string),
+                    timestamp: b["timestamp"].as_str().unwrap_or_default().to_string(),
+                    expiry: b["expiry"].as_str().unwrap_or("infinite").to_string(),
+                    reason: b["reason"].as_str().unwrap_or_default().to_string(),
+                    removes: match &b["ts-removes"] {
+                        // A farm-wide block removes these, always (0028 §4).
+                        Value::Null if global => "edit, createpage, createaccount".to_string(),
+                        Value::Array(p) => p
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        other => other.as_str().unwrap_or_default().to_string(),
+                    },
+                    automatic: b["automatic"].as_bool().unwrap_or(false),
+                    parent: b["ts-parent"].as_str().map(str::to_string),
+                    autoblock: b["autoblock"].as_bool().unwrap_or(false),
+                    address: global || b["ts-address"].as_bool().unwrap_or(false),
+                    anon_only: b["anononly"].as_bool().unwrap_or(false),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }

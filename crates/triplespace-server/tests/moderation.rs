@@ -5007,7 +5007,7 @@ async fn ip_blocks() {
         .await;
     assert_eq!(b["error"]["code"], "rangeblock-toolarge", "{b}");
     let block = format!(
-        "action=block&user=198.51.100.0/24&reason=Spam+range&expiry=1+day&nocreate=1&token={t}"
+        "action=block&user=198.51.100.0/24&reason=Spam+range&expiry=1+day&nocreate=1&anononly=1&token={t}"
     );
     let b = alice.api_post(&block).await;
     assert_eq!(b["block"]["user"], "198.51.100.0/24", "{b}");
@@ -5069,6 +5069,64 @@ async fn ip_blocks() {
     assert_eq!(l["query"]["blocks"][0]["ts-address-withheld"], true, "{l}");
     assert!(!l.to_string().contains("198.51.100"), "{l}");
 
+    // `bkip` gives the blocks that hold an address, and an address among `bkusers`
+    // the block on exactly it: to those who may block, since either tells an address.
+    let l = alice
+        .api("action=query&list=blocks&bkip=198.51.100.7")
+        .await;
+    assert_eq!(l["query"]["blocks"][0]["id"].as_i64(), Some(id), "{l}");
+    let l = alice.api("action=query&list=blocks&bkip=203.0.113.9").await;
+    assert_eq!(l["query"]["blocks"], json!([]), "{l}");
+    let l = alice
+        .api("action=query&list=blocks&bkusers=198.51.100.0/24")
+        .await;
+    assert_eq!(l["query"]["blocks"][0]["id"].as_i64(), Some(id), "{l}");
+    let l = alice
+        .api("action=query&list=blocks&bkusers=198.51.100.7")
+        .await;
+    assert_eq!(l["query"]["blocks"], json!([]), "{l}");
+    let l = carol
+        .api("action=query&list=blocks&bkip=198.51.100.7")
+        .await;
+    assert_eq!(l["error"]["code"], "permissiondenied", "{l}");
+    let l = alice
+        .api("action=query&list=blocks&bkip=198.51.100.7&bkusers=Carol")
+        .await;
+    assert_eq!(l["error"]["code"], "invalidparammix", "{l}");
+
+    // Without `anononly` the block also holds for an account in the range, but not
+    // for a holder of `ipblock-exempt`, which an administrator is.
+    let hard = block.replace("&anononly=1", "&reblock=1");
+    let b = alice.api_post(&hard).await;
+    assert!(b["block"].get("anononly").is_none(), "{b}");
+    let e = api_from(
+        &mut carol,
+        CAFE,
+        "POST",
+        &format!("action=edit&title=Project:Notes&text=Again.&token={ct}"),
+    )
+    .await;
+    assert_eq!(e["error"]["code"], "blocked", "{e}");
+    let there = api_from(&mut carol, CAFE, "GET", info).await;
+    assert_eq!(there["query"]["userinfo"]["blockid"].as_i64(), Some(id));
+    assert!(there["query"]["userinfo"].get("blockanononly").is_none());
+    let e = api_from(
+        &mut carol,
+        HOME,
+        "POST",
+        &format!("action=edit&title=Project:Notes&text=Home.&token={ct}"),
+    )
+    .await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+    let e = api_from(
+        &mut alice,
+        CAFE,
+        "POST",
+        &format!("action=edit&title=Project:Notes&text=Admin.&token={t}"),
+    )
+    .await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+
     // One address, lifted by naming it; the range, by its ID.
     let b = alice
         .api_post(&format!("action=block&user=198.51.100.7&token={t}"))
@@ -5094,4 +5152,161 @@ async fn ip_blocks() {
         alice.api("action=query&list=blocks").await["query"]["blocks"],
         json!([])
     );
+
+    // An account's own block is reported to it, in MediaWiki's fields (09 §3.3).
+    let b = alice
+        .api_post(&format!(
+            "action=block&user=Carol&reason=Edit+warring&expiry=1+day&nocreate=1&token={t}"
+        ))
+        .await;
+    let logid = b["block"]["id"].as_i64().unwrap();
+    let mine = carol.api(info).await;
+    let u = &mine["query"]["userinfo"];
+    assert_eq!(u["blockid"].as_i64(), Some(logid), "{mine}");
+    assert_eq!(u["blockedby"], "Alice", "{mine}");
+    assert_eq!(u["blockreason"], "Edit warring", "{mine}");
+    assert_eq!(u["blocknocreate"], true, "{mine}");
+    assert!(u["blockedtimestamp"].is_string(), "{mine}");
+    assert!(u["blockexpiry"].as_str().unwrap().ends_with('Z'), "{mine}");
+    assert!(
+        alice.api(info).await["query"]["userinfo"]
+            .get("blockid")
+            .is_none()
+    );
+    alice
+        .api_post(&format!("action=unblock&user=Carol&token={t}"))
+        .await;
+}
+
+/// 09 §3.5 (0028 §4; 0016 A51): a farm-wide block on an address or range is set at the
+/// farm base by a holder of `block` there, removes `edit`, `createpage` and
+/// `createaccount` on every tenant, and is listed with its address for those who may
+/// block.
+#[tokio::test]
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)] // one scenario, in order
+async fn farm_wide_ip_blocks() {
+    const HOME: &str = "203.0.113.9";
+    const CAFE: &str = "198.51.100.7";
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, _app, mut alice) = instance("farmipblock").await;
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    let t = enc(&alice.csrf().await);
+    let ct = enc(&carol.csrf().await);
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let info = "action=query&meta=userinfo&uiprop=rights|blockinfo";
+    let holds = |v: &Value, p: &str| {
+        v["query"]["userinfo"]["rights"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r == p)
+    };
+
+    // Only an address, only by those who may block.
+    let b = carol
+        .api_post(&format!(
+            "action=globalblock&target=198.51.100.0/24&token={ct}"
+        ))
+        .await;
+    assert_eq!(b["error"]["code"], "permissiondenied", "{b}");
+    let b = alice
+        .api_post(&format!("action=globalblock&target=Carol&token={t}"))
+        .await;
+    assert_eq!(b["error"]["code"], "ts-globalblock-address-only", "{b}");
+    let block = format!(
+        "action=globalblock&target=198.51.100.0/24&reason=Open+proxy&expiry=1+week&anononly=1&token={t}"
+    );
+    let b = alice.api_post(&block).await;
+    assert_eq!(b["globalblock"]["user"], "198.51.100.0/24", "{b}");
+    let id = b["globalblock"]["id"].as_i64().unwrap();
+    let again = alice.api_post(&block).await;
+    assert_eq!(
+        again["error"]["code"], "globalblocking-block-alreadyblocked",
+        "{again}"
+    );
+
+    // An anonymous request from the range may no longer edit or create an account.
+    let there = api_from(&mut anon, CAFE, "GET", info).await;
+    for p in ["edit", "createpage", "createaccount"] {
+        assert!(!holds(&there, p), "{p}: {there}");
+    }
+    assert!(holds(&there, "read"), "{there}");
+    let u = &there["query"]["userinfo"];
+    assert_eq!(u["blockid"].as_i64(), Some(id), "{there}");
+    assert_eq!(u["blockreason"], "Open proxy", "{there}");
+    assert_eq!(u["ts-blockglobal"], true, "{there}");
+    assert!(holds(
+        &api_from(&mut anon, HOME, "GET", info).await,
+        "createaccount"
+    ));
+    // It is not among the tenant's own blocks.
+    let l = alice.api("action=query&list=blocks").await;
+    assert_eq!(l["query"]["blocks"], json!([]), "{l}");
+
+    // `anononly` leaves an account alone; `modify` without it does not.
+    assert!(holds(
+        &api_from(&mut carol, CAFE, "GET", info).await,
+        "edit"
+    ));
+    let b = alice
+        .api_post(&block.replace("&anononly=1", "&modify=1"))
+        .await;
+    assert_eq!(b["globalblock"]["id"].as_i64(), Some(id), "{b}");
+    let e = api_from(
+        &mut carol,
+        CAFE,
+        "POST",
+        &format!("action=edit&title=Project:Notes&text=Hello.&token={ct}"),
+    )
+    .await;
+    assert_eq!(e["error"]["code"], "blocked", "{e}");
+
+    // The list tells the address to those who may block.
+    let l = alice.api("action=query&list=globalblocks").await;
+    let row = &l["query"]["globalblocks"][0];
+    assert_eq!(row["address"], "198.51.100.0/24", "{l}");
+    assert_eq!(row["by"], "Alice", "{l}");
+    assert_eq!(row["reason"], "Open proxy", "{l}");
+    let l = carol.api("action=query&list=globalblocks").await;
+    assert_eq!(
+        l["query"]["globalblocks"][0]["ts-address-withheld"], true,
+        "{l}"
+    );
+    assert!(!l.to_string().contains("198.51.100"), "{l}");
+    let l = alice
+        .api("action=query&list=globalblocks&bgip=198.51.100.7")
+        .await;
+    assert_eq!(
+        l["query"]["globalblocks"][0]["id"].as_i64(),
+        Some(id),
+        "{l}"
+    );
+    let l = alice
+        .api("action=query&list=globalblocks&bgip=203.0.113.9")
+        .await;
+    assert_eq!(l["query"]["globalblocks"], json!([]), "{l}");
+
+    // Lifted, it is gone everywhere.
+    let u = alice
+        .api_post(&format!(
+            "action=globalblock&target=198.51.100.0/24&unblock=1&token={t}"
+        ))
+        .await;
+    assert_eq!(u["globalblock"]["unblocked"], "", "{u}");
+    let u = alice
+        .api_post(&format!(
+            "action=globalblock&target=198.51.100.0/24&unblock=1&token={t}"
+        ))
+        .await;
+    assert_eq!(u["error"]["code"], "globalblocking-notblocked", "{u}");
+    assert!(holds(
+        &api_from(&mut anon, CAFE, "GET", info).await,
+        "createaccount"
+    ));
 }

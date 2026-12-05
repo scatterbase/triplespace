@@ -7906,7 +7906,7 @@
 
 
 <h1 id="as-built-08-tenants-and-instances">As built: 08. Tenants and instances<a class="headerlink" href="#as-built-08-tenants-and-instances" title="Permanent link">&para;</a></h1>
-<p>What the code says is built of <a href="../../architecture/08-tenants-and-instances/">08. Tenants and instances</a>, section by section (<a href="../../architecture/24-documentation/">24</a> §15): for each ADR section a chapter section holds, its status, the code that claims it, and the code's own "not yet built" comments. Generated when this site was built, from <a href="https://github.com/scatterbase/triplespace/commit/662bdaf7999d45e3defe9ae9d25ab616f72a2acc"><code>662bdaf7999d</code></a>; never committed.</p>
+<p>What the code says is built of <a href="../../architecture/08-tenants-and-instances/">08. Tenants and instances</a>, section by section (<a href="../../architecture/24-documentation/">24</a> §15): for each ADR section a chapter section holds, its status, the code that claims it, and the code's own "not yet built" comments. Generated when this site was built, from <a href="https://github.com/scatterbase/triplespace/commit/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e"><code>ff3dbe390bf8</code></a>; never committed.</p>
 <h2 id="1-instances-and-tenants">1. Instances and tenants<a class="headerlink" href="#1-instances-and-tenants" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -7964,23 +7964,23 @@
 <tr>
 <td><a href="../../decisions/0111-creating-a-tenant-by-request/">0111 §1</a> A later tenant is created by request (amends 0018 §1)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/provision.rs#L24"><code>crates/triplespace-cli/src/provision.rs:24</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/provision.rs#L24"><code>crates/triplespace-cli/src/provision.rs:24</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0111-creating-a-tenant-by-request/">0111 §6</a> The CLI files requests too (amends 0018 §1)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/tenant.rs#L793"><code>crates/triplespace-cli/src/tenant.rs:793</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/tenant.rs#L793"><code>crates/triplespace-cli/src/tenant.rs:793</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/provision.rs#L24"><code>crates/triplespace-cli/src/provision.rs:24</code></a>: This implements 0111 §1; it implements 0111 §2 (A1); with the role and the two functions of <code>triplespace-db</code>'s <code>0041_provision</code> it implements 0111 §3 (A1); and it implements 0111 §4 (A1). Of 0111 §5 it builds the binding to a named login; the invitation is <code>triplespace-api-rest</code>'s.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/provision.rs#L24"><code>crates/triplespace-cli/src/provision.rs:24</code></a>: This implements 0111 §1; it implements 0111 §2 (A1); with the role and the two functions of <code>triplespace-db</code>'s <code>0041_provision</code> it implements 0111 §3 (A1); and it implements 0111 §4 (A1). Of 0111 §5 it builds the binding to a named login; the invitation is <code>triplespace-api-rest</code>'s.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/tenant.rs#L793"><code>crates/triplespace-cli/src/tenant.rs:793</code></a>: <code>tenant create</code> with the owner's password already in hand: what <code>tenant setup</code> runs once its questions are answered. It files a tenant request as the operator and carries it out at once, in this process, then sets the owner's password if one is given: at the server's terminal, a password is not typed into a form. This implements 0111 §6.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/tenant.rs#L793"><code>crates/triplespace-cli/src/tenant.rs:793</code></a>: <code>tenant create</code> with the owner's password already in hand: what <code>tenant setup</code> runs once its questions are answered. It files a tenant request as the operator and carries it out at once, in this process, then sets the owner's password if one is given: at the server's terminal, a password is not typed into a form. This implements 0111 §6.</p>
 </li>
 </ul>
 <h3 id="12-slugs-codes-and-the-farm-slug">1.2. Slugs, codes and the farm slug<a class="headerlink" href="#12-slugs-codes-and-the-farm-slug" title="Permanent link">&para;</a></h3>
@@ -8071,56 +8071,56 @@
 <tr>
 <td><a href="../../decisions/0111-creating-a-tenant-by-request/">0111 §1</a> A later tenant is created by request (amends 0018 §1)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/provision.rs#L24"><code>crates/triplespace-cli/src/provision.rs:24</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/provision.rs#L24"><code>crates/triplespace-cli/src/provision.rs:24</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0111-creating-a-tenant-by-request/">0111 §10</a> Other tenant acts are filed the same way (amends 0018 §10; amends 0028 §5; amends 0046 §5)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/lifecycle.rs#L22"><code>crates/triplespace-cli/src/lifecycle.rs:22</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/lifecycle.rs#L22"><code>crates/triplespace-cli/src/lifecycle.rs:22</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0111-creating-a-tenant-by-request/">0111 §2</a> The tenant request</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/provision.rs#L24"><code>crates/triplespace-cli/src/provision.rs:24</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/provision.rs#L24"><code>crates/triplespace-cli/src/provision.rs:24</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0111-creating-a-tenant-by-request/">0111 §3</a> The provisioner (extends 0013 §4)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/provision.rs#L25"><code>crates/triplespace-cli/src/provision.rs:25</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/provision.rs#L25"><code>crates/triplespace-cli/src/provision.rs:25</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0111-creating-a-tenant-by-request/">0111 §4</a> Carrying out a request (amends 0040 §4; amends 0046 §4)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/provision.rs#L26"><code>crates/triplespace-cli/src/provision.rs:26</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/provision.rs#L26"><code>crates/triplespace-cli/src/provision.rs:26</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0111-creating-a-tenant-by-request/">0111 §5</a> The owner's login (uses 0089 §4)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/invitation.rs#L16"><code>crates/triplespace-api-rest/src/invitation.rs:16</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/invitation.rs#L16"><code>crates/triplespace-api-rest/src/invitation.rs:16</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/provision.rs#L24"><code>crates/triplespace-cli/src/provision.rs:24</code></a>: This implements 0111 §1; it implements 0111 §2 (A1); with the role and the two functions of <code>triplespace-db</code>'s <code>0041_provision</code> it implements 0111 §3 (A1); and it implements 0111 §4 (A1). Of 0111 §5 it builds the binding to a named login; the invitation is <code>triplespace-api-rest</code>'s.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/provision.rs#L24"><code>crates/triplespace-cli/src/provision.rs:24</code></a>: This implements 0111 §1; it implements 0111 §2 (A1); with the role and the two functions of <code>triplespace-db</code>'s <code>0041_provision</code> it implements 0111 §3 (A1); and it implements 0111 §4 (A1). Of 0111 §5 it builds the binding to a named login; the invitation is <code>triplespace-api-rest</code>'s.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/lifecycle.rs#L22"><code>crates/triplespace-cli/src/lifecycle.rs:22</code></a>: Each act's outcome is a record in the instance <code>config</code> naming the request's offset in <code>request</code>: the tenant's next <code>tenant:</code> record, with its new <code>status</code>, or the <code>primary</code> record; a request is done once one names it. This implements 0111 §10 (A3).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/lifecycle.rs#L22"><code>crates/triplespace-cli/src/lifecycle.rs:22</code></a>: Each act's outcome is a record in the instance <code>config</code> naming the request's offset in <code>request</code>: the tenant's next <code>tenant:</code> record, with its new <code>status</code>, or the <code>primary</code> record; a request is done once one names it. This implements 0111 §10 (A3).</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/provision.rs#L25"><code>crates/triplespace-cli/src/provision.rs:25</code></a>: This implements 0111 §1; it implements 0111 §2 (A1); with the role and the two functions of <code>triplespace-db</code>'s <code>0041_provision</code> it implements 0111 §3 (A1); and it implements 0111 §4 (A1). Of 0111 §5 it builds the binding to a named login; the invitation is <code>triplespace-api-rest</code>'s.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/provision.rs#L25"><code>crates/triplespace-cli/src/provision.rs:25</code></a>: This implements 0111 §1; it implements 0111 §2 (A1); with the role and the two functions of <code>triplespace-db</code>'s <code>0041_provision</code> it implements 0111 §3 (A1); and it implements 0111 §4 (A1). Of 0111 §5 it builds the binding to a named login; the invitation is <code>triplespace-api-rest</code>'s.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/provision.rs#L26"><code>crates/triplespace-cli/src/provision.rs:26</code></a>: This implements 0111 §1; it implements 0111 §2 (A1); with the role and the two functions of <code>triplespace-db</code>'s <code>0041_provision</code> it implements 0111 §3 (A1); and it implements 0111 §4 (A1). Of 0111 §5 it builds the binding to a named login; the invitation is <code>triplespace-api-rest</code>'s.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/provision.rs#L26"><code>crates/triplespace-cli/src/provision.rs:26</code></a>: This implements 0111 §1; it implements 0111 §2 (A1); with the role and the two functions of <code>triplespace-db</code>'s <code>0041_provision</code> it implements 0111 §3 (A1); and it implements 0111 §4 (A1). Of 0111 §5 it builds the binding to a named login; the invitation is <code>triplespace-api-rest</code>'s.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/invitation.rs#L16"><code>crates/triplespace-api-rest/src/invitation.rs:16</code></a>: Signing in with a login the person already has is not offered: that waits for the auth host (0089 §7); a request names such a login instead (0111 A2). With the provisioner's binding, this implements 0111 §5 (A2).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/invitation.rs#L16"><code>crates/triplespace-api-rest/src/invitation.rs:16</code></a>: Signing in with a login the person already has is not offered: that waits for the auth host (0089 §7); a request names such a login instead (0111 A2). With the provisioner's binding, this implements 0111 §5 (A2).</p>
 </li>
 </ul>
 <h2 id="2-partitions-and-configuration">2. Partitions and configuration<a class="headerlink" href="#2-partitions-and-configuration" title="Permanent link">&para;</a></h2>
@@ -8150,7 +8150,7 @@
 <td><a href="../../decisions/0028-tenancy-policy/">0028 §2</a> Farm identity (extends 0007 §1, §3 and §7; amends 0018 §4)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0046-primary-tenant/">0046 §2</a> The <code>primary</code> record (extends 0015 §3; amends 0018 §3)</td>
@@ -8161,7 +8161,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a> (not yet built): The tenancy records a preset writes, <code>tenancy:{switch}</code> (0028 §1). Presets that give the farm identity are refused: farm accounts and their partitions (0028 §2) are not built yet, and a policy the instance cannot honour is not written.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a> (not yet built): The tenancy records a preset writes, <code>tenancy:{switch}</code> (0028 §1). Presets that give the farm identity are refused: farm accounts and their partitions (0028 §2) are not built yet, and a policy the instance cannot honour is not written.</li>
 </ul>
 <h3 id="21-tenant-partitions-and-instance-partitions">2.1. Tenant partitions and instance partitions<a class="headerlink" href="#21-tenant-partitions-and-instance-partitions" title="Permanent link">&para;</a></h3>
 <table>
@@ -8184,7 +8184,7 @@
 <td><a href="../../decisions/0028-tenancy-policy/">0028 §2</a> Farm identity (extends 0007 §1, §3 and §7; amends 0018 §4)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0081-recovery-keys-and-continuations/">0081 §5</a> Origin lines are fixed per host (amends 0006 §6 and 0018 §2)</td>
@@ -8195,7 +8195,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a> (not yet built): The tenancy records a preset writes, <code>tenancy:{switch}</code> (0028 §1). Presets that give the farm identity are refused: farm accounts and their partitions (0028 §2) are not built yet, and a policy the instance cannot honour is not written.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a> (not yet built): The tenancy records a preset writes, <code>tenancy:{switch}</code> (0028 §1). Presets that give the farm identity are refused: farm accounts and their partitions (0028 §2) are not built yet, and a policy the instance cannot honour is not written.</li>
 </ul>
 <h3 id="22-partition-ids-are-64-bit-and-random">2.2. Partition IDs are 64-bit and random<a class="headerlink" href="#22-partition-ids-are-64-bit-and-random" title="Permanent link">&para;</a></h3>
 <table>
@@ -8330,12 +8330,12 @@
 <td><a href="../../decisions/0028-tenancy-policy/">0028 §2</a> Farm identity (extends 0007 §1, §3 and §7; amends 0018 §4)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a> (not yet built): The tenancy records a preset writes, <code>tenancy:{switch}</code> (0028 §1). Presets that give the farm identity are refused: farm accounts and their partitions (0028 §2) are not built yet, and a policy the instance cannot honour is not written.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a> (not yet built): The tenancy records a preset writes, <code>tenancy:{switch}</code> (0028 §1). Presets that give the farm identity are refused: farm accounts and their partitions (0028 §2) are not built yet, and a policy the instance cannot honour is not written.</li>
 </ul>
 <h3 id="31-each-tenant-is-an-issuer">3.1. Each tenant is an issuer<a class="headerlink" href="#31-each-tenant-is-an-issuer" title="Permanent link">&para;</a></h3>
 <table>
@@ -8382,35 +8382,35 @@
 <tr>
 <td><a href="../../decisions/0089-the-auth-host-and-instance-logins/">0089 §2</a> Instance logins (amends 0007 §3; amends 0018 §4; extends 0015 §5; amends 0013 §4)</td>
 <td>amended since (A4)</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-accounts/src/logins.rs#L9"><code>crates/triplespace-accounts/src/logins.rs:9</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-accounts/src/logins.rs#L9"><code>crates/triplespace-accounts/src/logins.rs:9</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0089-the-auth-host-and-instance-logins/">0089 §4</a> Tenant accounts bind to a login (amends 0007 §3; amends 0088 §6; amends 0028 §2)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/accounts.rs#L399"><code>crates/triplespace-api-ingest/src/accounts.rs:399</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/accounts.rs#L399"><code>crates/triplespace-api-ingest/src/accounts.rs:399</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0102-strict-names-from-the-provider/">0102 §1</a> The provider's username is the account's name (amends 0089 §6; extends 0087 §5; uses 0101 §1)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/accounts.rs#L210"><code>crates/triplespace-api-ingest/src/accounts.rs:210</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-accounts/src/register.rs#L432"><code>crates/triplespace-ui-accounts/src/register.rs:432</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/accounts.rs#L210"><code>crates/triplespace-api-ingest/src/accounts.rs:210</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-accounts/src/register.rs#L432"><code>crates/triplespace-ui-accounts/src/register.rs:432</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-accounts/src/logins.rs#L9"><code>crates/triplespace-accounts/src/logins.rs:9</code></a>: The record and its row are written together, in the caller's unit of work, as bindings are; the ID comes from the instance sequence <code>private.login_id</code>, so that a login's ID is minted before its record is drafted and the record's key, <code>login:{n}</code>, names it. With <code>triplespace_api_ingest::accounts::create_login</code> this implements 0089 §2 (A3).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-accounts/src/logins.rs#L9"><code>crates/triplespace-accounts/src/logins.rs:9</code></a>: The record and its row are written together, in the caller's unit of work, as bindings are; the ID comes from the instance sequence <code>private.login_id</code>, so that a login's ID is minted before its record is drafted and the record's key, <code>login:{n}</code>, names it. With <code>triplespace_api_ingest::accounts::create_login</code> this implements 0089 §2 (A3).</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/accounts.rs#L399"><code>crates/triplespace-api-ingest/src/accounts.rs:399</code></a>: Binds a tenant account to its login: the binding record <code>(login, n)</code> keyed by the account in the tenant's <code>accounts</code> partition, and its row. An account bound already, or a login that has an account on the tenant already, is <code>CreateError::Bound</code>. This implements 0089 §4 (A3).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/accounts.rs#L399"><code>crates/triplespace-api-ingest/src/accounts.rs:399</code></a>: Binds a tenant account to its login: the binding record <code>(login, n)</code> keyed by the account in the tenant's <code>accounts</code> partition, and its row. An account bound already, or a login that has an account on the tenant already, is <code>CreateError::Bound</code>. This implements 0089 §4 (A3).</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/accounts.rs#L210"><code>crates/triplespace-api-ingest/src/accounts.rs:210</code></a>: Under strict names (0102 §1) an account bound to an identity whose username is known is named <code>{label}-{username}</code>: an empty <code>name</code> takes it, another is <code>CreateError::StrictName</code>. This implements 0102 §1 with the Action API's <code>createaccount</code> and the site's <code>Special:CreateAccount</code>.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/accounts.rs#L210"><code>crates/triplespace-api-ingest/src/accounts.rs:210</code></a>: Under strict names (0102 §1) an account bound to an identity whose username is known is named <code>{label}-{username}</code>: an empty <code>name</code> takes it, another is <code>CreateError::StrictName</code>. This implements 0102 §1 with the Action API's <code>createaccount</code> and the site's <code>Special:CreateAccount</code>.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-accounts/src/register.rs#L432"><code>crates/triplespace-ui-accounts/src/register.rs:432</code></a>: Under strict names the name is derived and shown, not asked for (0102 §1; 19 §2.3). This implements 0102 §1 with the Action API.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-accounts/src/register.rs#L432"><code>crates/triplespace-ui-accounts/src/register.rs:432</code></a>: Under strict names the name is derived and shown, not asked for (0102 §1; 19 §2.3). This implements 0102 §1 with the Action API.</p>
 </li>
 </ul>
 <h3 id="33-attribution-keeps-the-account-and-the-tenant-it-was-made-under">3.3. Attribution keeps the account and the tenant it was made under<a class="headerlink" href="#33-attribution-keeps-the-account-and-the-tenant-it-was-made-under" title="Permanent link">&para;</a></h3>
@@ -8453,12 +8453,12 @@
 <td><a href="../../decisions/0028-tenancy-policy/">0028 §2</a> Farm identity (extends 0007 §1, §3 and §7; amends 0018 §4)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a> (not yet built): The tenancy records a preset writes, <code>tenancy:{switch}</code> (0028 §1). Presets that give the farm identity are refused: farm accounts and their partitions (0028 §2) are not built yet, and a policy the instance cannot honour is not written.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a> (not yet built): The tenancy records a preset writes, <code>tenancy:{switch}</code> (0028 §1). Presets that give the farm identity are refused: farm accounts and their partitions (0028 §2) are not built yet, and a policy the instance cannot honour is not written.</li>
 </ul>
 <h3 id="35-the-farm-as-an-issuer">3.5. The farm as an issuer<a class="headerlink" href="#35-the-farm-as-an-issuer" title="Permanent link">&para;</a></h3>
 <table>
@@ -8475,7 +8475,7 @@
 <td><a href="../../decisions/0028-tenancy-policy/">0028 §2</a> Farm identity (extends 0007 §1, §3 and §7; amends 0018 §4)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0079-derived-issuer-codes/">0079 §4</a> The farm code (amends 0015 §1, 0028 §2, 0040 §2, §3 and §7, and 0046 §5 and §6)</td>
@@ -8492,7 +8492,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a> (not yet built): The tenancy records a preset writes, <code>tenancy:{switch}</code> (0028 §1). Presets that give the farm identity are refused: farm accounts and their partitions (0028 §2) are not built yet, and a policy the instance cannot honour is not written.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a> (not yet built): The tenancy records a preset writes, <code>tenancy:{switch}</code> (0028 §1). Presets that give the farm identity are refused: farm accounts and their partitions (0028 §2) are not built yet, and a policy the instance cannot honour is not written.</li>
 </ul>
 <h3 id="36-shared-names-and-automatic-linking">3.6. Shared names and automatic linking<a class="headerlink" href="#36-shared-names-and-automatic-linking" title="Permanent link">&para;</a></h3>
 <table>
@@ -8509,7 +8509,7 @@
 <td><a href="../../decisions/0028-tenancy-policy/">0028 §2</a> Farm identity (extends 0007 §1, §3 and §7; amends 0018 §4)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0087-account-registration-and-challenges/">0087 §6</a> Account requests and approval (extends 0010 §10; extends 0011 §6.1; extends 0012 §5; extends 0013 §4; extends 0016 §2; extends 0028 §2; extends 0047 §1)</td>
@@ -8526,7 +8526,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a> (not yet built): The tenancy records a preset writes, <code>tenancy:{switch}</code> (0028 §1). Presets that give the farm identity are refused: farm accounts and their partitions (0028 §2) are not built yet, and a policy the instance cannot honour is not written.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a> (not yet built): The tenancy records a preset writes, <code>tenancy:{switch}</code> (0028 §1). Presets that give the farm identity are refused: farm accounts and their partitions (0028 §2) are not built yet, and a policy the instance cannot honour is not written.</li>
 </ul>
 <h3 id="37-renames-and-vanishing-cascade">3.7. Renames and vanishing cascade<a class="headerlink" href="#37-renames-and-vanishing-cascade" title="Permanent link">&para;</a></h3>
 <table>
@@ -8543,12 +8543,12 @@
 <td><a href="../../decisions/0028-tenancy-policy/">0028 §2</a> Farm identity (extends 0007 §1, §3 and §7; amends 0018 §4)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a> (not yet built): The tenancy records a preset writes, <code>tenancy:{switch}</code> (0028 §1). Presets that give the farm identity are refused: farm accounts and their partitions (0028 §2) are not built yet, and a policy the instance cannot honour is not written.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a> (not yet built): The tenancy records a preset writes, <code>tenancy:{switch}</code> (0028 §1). Presets that give the farm identity are refused: farm accounts and their partitions (0028 §2) are not built yet, and a policy the instance cannot honour is not written.</li>
 </ul>
 <h2 id="4-a-tenant-as-a-provider-reading-across-tenants">4. A tenant as a provider; reading across tenants<a class="headerlink" href="#4-a-tenant-as-a-provider-reading-across-tenants" title="Permanent link">&para;</a></h2>
 <table>
@@ -8786,13 +8786,13 @@
 <tr>
 <td><a href="../../decisions/0108-routes-modules-and-tenancy-switches-checked-against-the-running-code/">0108 §2</a> The tenancy switches read are observed (extends 0028 §1)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-accounts/src/settings/resolve.rs#L152"><code>crates/triplespace-accounts/src/settings/resolve.rs:152</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-accounts/src/settings/resolve.rs#L152"><code>crates/triplespace-accounts/src/settings/resolve.rs:152</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-accounts/src/settings/resolve.rs#L152"><code>crates/triplespace-accounts/src/settings/resolve.rs:152</code></a>: Installs the observer of tenancy-switch reads, once per process (implements 0108 §2): the binaries set it when asked to probe, so that the switches the code reads can be compared with <code>tenancy.toml</code>. False if one was already installed.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-accounts/src/settings/resolve.rs#L152"><code>crates/triplespace-accounts/src/settings/resolve.rs:152</code></a>: Installs the observer of tenancy-switch reads, once per process (implements 0108 §2): the binaries set it when asked to probe, so that the switches the code reads can be compared with <code>tenancy.toml</code>. False if one was already installed.</li>
 </ul>
 <h3 id="52-securityrestrictions-and-global-groups-in-acls">5.2. <code>security.restrictions</code>, and global groups in ACLs<a class="headerlink" href="#52-securityrestrictions-and-global-groups-in-acls" title="Permanent link">&para;</a></h3>
 <table>
@@ -8982,12 +8982,12 @@
 <td><a href="../../decisions/0103-export-transfer-and-backup/">0103 §3</a> A transfer is sealed whole (amends 0018 §10; amends 0027 §4)</td>
 <td>not built</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/log_bundle.rs#L205"><code>crates/triplespace-cli/src/log_bundle.rs:205</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/log_bundle.rs#L206"><code>crates/triplespace-cli/src/log_bundle.rs:206</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/log_bundle.rs#L205"><code>crates/triplespace-cli/src/log_bundle.rs:205</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/log_bundle.rs#L206"><code>crates/triplespace-cli/src/log_bundle.rs:206</code></a></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/log_bundle.rs#L205"><code>crates/triplespace-cli/src/log_bundle.rs:205</code></a> (not yet built): The transfer scope (0103 §3; 0006 §9.2) is not built yet.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/log_bundle.rs#L205"><code>crates/triplespace-cli/src/log_bundle.rs:205</code></a> (not yet built): The transfer scope (0103 §3; 0006 §9.2) is not built yet.</li>
 </ul>
 <h3 id="63-procedure">6.3. Procedure<a class="headerlink" href="#63-procedure" title="Permanent link">&para;</a></h3>
 <table>
@@ -9045,13 +9045,13 @@
 <tr>
 <td><a href="../../decisions/0111-creating-a-tenant-by-request/">0111 §10</a> Other tenant acts are filed the same way (amends 0018 §10; amends 0028 §5; amends 0046 §5)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/lifecycle.rs#L22"><code>crates/triplespace-cli/src/lifecycle.rs:22</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/lifecycle.rs#L22"><code>crates/triplespace-cli/src/lifecycle.rs:22</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/lifecycle.rs#L22"><code>crates/triplespace-cli/src/lifecycle.rs:22</code></a>: Each act's outcome is a record in the instance <code>config</code> naming the request's offset in <code>request</code>: the tenant's next <code>tenant:</code> record, with its new <code>status</code>, or the <code>primary</code> record; a request is done once one names it. This implements 0111 §10 (A3).</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/lifecycle.rs#L22"><code>crates/triplespace-cli/src/lifecycle.rs:22</code></a>: Each act's outcome is a record in the instance <code>config</code> naming the request's offset in <code>request</code>: the tenant's next <code>tenant:</code> record, with its new <code>status</code>, or the <code>primary</code> record; a request is done once one names it. This implements 0111 §10 (A3).</li>
 </ul>
 <h3 id="64-account-reclaiming">6.4. Account reclaiming<a class="headerlink" href="#64-account-reclaiming" title="Permanent link">&para;</a></h3>
 <table>
@@ -9135,13 +9135,13 @@
 <tr>
 <td><a href="../../decisions/0111-creating-a-tenant-by-request/">0111 §10</a> Other tenant acts are filed the same way (amends 0018 §10; amends 0028 §5; amends 0046 §5)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/lifecycle.rs#L22"><code>crates/triplespace-cli/src/lifecycle.rs:22</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/lifecycle.rs#L22"><code>crates/triplespace-cli/src/lifecycle.rs:22</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/lifecycle.rs#L22"><code>crates/triplespace-cli/src/lifecycle.rs:22</code></a>: Each act's outcome is a record in the instance <code>config</code> naming the request's offset in <code>request</code>: the tenant's next <code>tenant:</code> record, with its new <code>status</code>, or the <code>primary</code> record; a request is done once one names it. This implements 0111 §10 (A3).</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/lifecycle.rs#L22"><code>crates/triplespace-cli/src/lifecycle.rs:22</code></a>: Each act's outcome is a record in the instance <code>config</code> naming the request's offset in <code>request</code>: the tenant's next <code>tenant:</code> record, with its new <code>status</code>, or the <code>primary</code> record; a request is done once one names it. This implements 0111 §10 (A3).</li>
 </ul>
 <h3 id="67-rehosting-an-instance">6.7. Rehosting an instance<a class="headerlink" href="#67-rehosting-an-instance" title="Permanent link">&para;</a></h3>
 <table>
@@ -9319,13 +9319,13 @@
 <tr>
 <td><a href="../../decisions/0111-creating-a-tenant-by-request/">0111 §4</a> Carrying out a request (amends 0040 §4; amends 0046 §4)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/provision.rs#L26"><code>crates/triplespace-cli/src/provision.rs:26</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/provision.rs#L26"><code>crates/triplespace-cli/src/provision.rs:26</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/provision.rs#L26"><code>crates/triplespace-cli/src/provision.rs:26</code></a>: This implements 0111 §1; it implements 0111 §2 (A1); with the role and the two functions of <code>triplespace-db</code>'s <code>0041_provision</code> it implements 0111 §3 (A1); and it implements 0111 §4 (A1). Of 0111 §5 it builds the binding to a named login; the invitation is <code>triplespace-api-rest</code>'s.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/provision.rs#L26"><code>crates/triplespace-cli/src/provision.rs:26</code></a>: This implements 0111 §1; it implements 0111 §2 (A1); with the role and the two functions of <code>triplespace-db</code>'s <code>0041_provision</code> it implements 0111 §3 (A1); and it implements 0111 §4 (A1). Of 0111 §5 it builds the binding to a named login; the invitation is <code>triplespace-api-rest</code>'s.</li>
 </ul>
 <h3 id="75-transferring-the-role">7.5. Transferring the role<a class="headerlink" href="#75-transferring-the-role" title="Permanent link">&para;</a></h3>
 <table>
@@ -9353,13 +9353,13 @@
 <tr>
 <td><a href="../../decisions/0111-creating-a-tenant-by-request/">0111 §10</a> Other tenant acts are filed the same way (amends 0018 §10; amends 0028 §5; amends 0046 §5)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/lifecycle.rs#L22"><code>crates/triplespace-cli/src/lifecycle.rs:22</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/lifecycle.rs#L22"><code>crates/triplespace-cli/src/lifecycle.rs:22</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/lifecycle.rs#L22"><code>crates/triplespace-cli/src/lifecycle.rs:22</code></a>: Each act's outcome is a record in the instance <code>config</code> naming the request's offset in <code>request</code>: the tenant's next <code>tenant:</code> record, with its new <code>status</code>, or the <code>primary</code> record; a request is done once one names it. This implements 0111 §10 (A3).</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/lifecycle.rs#L22"><code>crates/triplespace-cli/src/lifecycle.rs:22</code></a>: Each act's outcome is a record in the instance <code>config</code> naming the request's offset in <code>request</code>: the tenant's next <code>tenant:</code> record, with its new <code>status</code>, or the <code>primary</code> record; a request is done once one names it. This implements 0111 §10 (A3).</li>
 </ul>
 <h3 id="76-the-primary-tenant-cannot-leave">7.6. The primary tenant cannot leave<a class="headerlink" href="#76-the-primary-tenant-cannot-leave" title="Permanent link">&para;</a></h3>
 <table>
@@ -9407,7 +9407,7 @@
 <td><a href="../../decisions/0028-tenancy-policy/">0028 §2</a> Farm identity (extends 0007 §1, §3 and §7; amends 0018 §4)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0028-tenancy-policy/">0028 §8</a> Shared machinery: templates and locks</td>
@@ -9430,7 +9430,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a> (not yet built): The tenancy records a preset writes, <code>tenancy:{switch}</code> (0028 §1). Presets that give the farm identity are refused: farm accounts and their partitions (0028 §2) are not built yet, and a policy the instance cannot honour is not written.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a> (not yet built): The tenancy records a preset writes, <code>tenancy:{switch}</code> (0028 §1). Presets that give the farm identity are refused: farm accounts and their partitions (0028 §2) are not built yet, and a policy the instance cannot honour is not written.</li>
 </ul>
 <h3 id="81-instance-acts-prerogatives-and-provisions">8.1. Instance acts, prerogatives and provisions<a class="headerlink" href="#81-instance-acts-prerogatives-and-provisions" title="Permanent link">&para;</a></h3>
 <table>
@@ -9527,13 +9527,13 @@
 <tr>
 <td><a href="../../decisions/0111-creating-a-tenant-by-request/">0111 §4</a> Carrying out a request (amends 0040 §4; amends 0046 §4)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/provision.rs#L26"><code>crates/triplespace-cli/src/provision.rs:26</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/provision.rs#L26"><code>crates/triplespace-cli/src/provision.rs:26</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/provision.rs#L26"><code>crates/triplespace-cli/src/provision.rs:26</code></a>: This implements 0111 §1; it implements 0111 §2 (A1); with the role and the two functions of <code>triplespace-db</code>'s <code>0041_provision</code> it implements 0111 §3 (A1); and it implements 0111 §4 (A1). Of 0111 §5 it builds the binding to a named login; the invitation is <code>triplespace-api-rest</code>'s.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/provision.rs#L26"><code>crates/triplespace-cli/src/provision.rs:26</code></a>: This implements 0111 §1; it implements 0111 §2 (A1); with the role and the two functions of <code>triplespace-db</code>'s <code>0041_provision</code> it implements 0111 §3 (A1); and it implements 0111 §4 (A1). Of 0111 §5 it builds the binding to a named login; the invitation is <code>triplespace-api-rest</code>'s.</li>
 </ul>
 <h3 id="85-binding">8.5. Binding<a class="headerlink" href="#85-binding" title="Permanent link">&para;</a></h3>
 <table>
@@ -9569,7 +9569,7 @@
 <td><a href="../../decisions/0028-tenancy-policy/">0028 §2</a> Farm identity (extends 0007 §1, §3 and §7; amends 0018 §4)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0028-tenancy-policy/">0028 §8</a> Shared machinery: templates and locks</td>
@@ -9598,7 +9598,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a> (not yet built): The tenancy records a preset writes, <code>tenancy:{switch}</code> (0028 §1). Presets that give the farm identity are refused: farm accounts and their partitions (0028 §2) are not built yet, and a policy the instance cannot honour is not written.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/instance.rs#L76"><code>crates/triplespace-cli/src/instance.rs:76</code></a> (not yet built): The tenancy records a preset writes, <code>tenancy:{switch}</code> (0028 §1). Presets that give the farm identity are refused: farm accounts and their partitions (0028 §2) are not built yet, and a policy the instance cannot honour is not written.</li>
 </ul>
 <h3 id="87-verification-and-moving-a-tenant">8.7. Verification and moving a tenant<a class="headerlink" href="#87-verification-and-moving-a-tenant" title="Permanent link">&para;</a></h3>
 <table>

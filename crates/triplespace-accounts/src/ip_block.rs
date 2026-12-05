@@ -2,8 +2,10 @@
 //!
 //! An address is never written to the log, so a block on one is a row of
 //! `private.ip_block`: the range, what it removes, who set it, why and until when. It
-//! applies to anonymous requests from the range. Every function here goes through `ops`,
-//! so the public API's connection, which may not read `private`, can call it.
+//! applies to anonymous requests from the range, and where it is not `anon_only`, to
+//! requests made logged in as well. A block is a tenant's, or the farm's ([`FARM`]),
+//! which applies on every tenant (0028 §4). Every function here goes through `ops`, so
+//! the public API's connection, which may not read `private`, can call it.
 
 use std::net::IpAddr;
 use std::time::{Duration, SystemTime};
@@ -16,6 +18,9 @@ use crate::AccountsError;
 pub const WIDEST_V4: u8 = 16;
 /// The widest IPv6 range.
 pub const WIDEST_V6: u8 = 19;
+
+/// The `tenant` of a farm-wide block: no tenant's slug is empty.
+pub const FARM: &str = "";
 
 /// An address or a CIDR range, as a block names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +100,10 @@ pub struct Held {
     pub expires: Option<u64>,
     /// Why it was set.
     pub reason: String,
+    /// Whether it leaves requests made logged in alone.
+    pub anon_only: bool,
+    /// Whether it is the farm's, not the tenant's.
+    pub farm: bool,
 }
 
 /// A block as a list shows it.
@@ -114,6 +123,8 @@ pub struct Listed {
     pub created: u64,
     /// When it lapses.
     pub expires: Option<u64>,
+    /// Whether it leaves requests made logged in alone.
+    pub anon_only: bool,
 }
 
 fn micros(t: SystemTime) -> u64 {
@@ -124,7 +135,7 @@ fn micros(t: SystemTime) -> u64 {
 }
 
 /// Sets a block on a range, or with `replace` replaces the one in force. `None` where
-/// the range is blocked already and `replace` is false.
+/// the range is blocked already and `replace` is false. `tenant` is a tenant or [`FARM`].
 ///
 /// # Errors
 ///
@@ -139,11 +150,12 @@ pub async fn set<C: GenericClient>(
     reason: &str,
     expires: Option<u64>,
     replace: bool,
+    anon_only: bool,
 ) -> Result<Option<i64>, AccountsError> {
     let expires = expires.map(|t| SystemTime::UNIX_EPOCH + Duration::from_micros(t));
     Ok(client
         .query_one(
-            "SELECT ops.ip_block_set($1, $2, $3, $4, $5, $6, $7)",
+            "SELECT ops.ip_block_set($1, $2, $3, $4, $5, $6, $7, $8)",
             &[
                 &tenant,
                 &range.sql(),
@@ -152,13 +164,15 @@ pub async fn set<C: GenericClient>(
                 &reason,
                 &expires,
                 &replace,
+                &anon_only,
             ],
         )
         .await?
         .get(0))
 }
 
-/// The blocks in force that hold an address, the narrowest range first.
+/// The blocks in force that hold an address, the tenant's and the farm's: the tenant's
+/// first, and of each the narrowest range first.
 ///
 /// # Errors
 ///
@@ -170,7 +184,7 @@ pub async fn of_address<C: GenericClient>(
 ) -> Result<Vec<Held>, AccountsError> {
     let rows = client
         .query(
-            "SELECT id, removes, expires, reason FROM ops.ip_block_for($1, $2)",
+            "SELECT id, removes, expires, reason, anon_only, farm FROM ops.ip_block_for($1, $2)",
             &[&tenant, &address.to_canonical().to_string()],
         )
         .await?;
@@ -181,11 +195,14 @@ pub async fn of_address<C: GenericClient>(
             removes: r.get(1),
             expires: r.get::<_, Option<SystemTime>>(2).map(micros),
             reason: r.get(3),
+            anon_only: r.get(4),
+            farm: r.get(5),
         })
         .collect())
 }
 
-/// The blocks in force on a tenant, newest first.
+/// The blocks in force on a tenant, or the farm's for [`FARM`], newest first; with
+/// `holding`, only those whose range holds that address or range.
 ///
 /// # Errors
 ///
@@ -193,12 +210,13 @@ pub async fn of_address<C: GenericClient>(
 pub async fn list<C: GenericClient>(
     client: &C,
     tenant: &str,
+    holding: Option<&Range>,
 ) -> Result<Vec<Listed>, AccountsError> {
     let rows = client
         .query(
-            "SELECT id, range, removes, by_actor, reason, created, expires
-             FROM ops.ip_block_list($1)",
-            &[&tenant],
+            "SELECT id, range, removes, by_actor, reason, created, expires, anon_only
+             FROM ops.ip_block_list($1, $2)",
+            &[&tenant, &holding.map(Range::sql)],
         )
         .await?;
     Ok(rows
@@ -211,6 +229,7 @@ pub async fn list<C: GenericClient>(
             reason: r.get(4),
             created: micros(r.get(5)),
             expires: r.get::<_, Option<SystemTime>>(6).map(micros),
+            anon_only: r.get(7),
         })
         .collect())
 }

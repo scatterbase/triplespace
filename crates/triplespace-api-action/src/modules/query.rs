@@ -137,6 +137,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             "protectedsets" => super::protected::sets(ctx, &mut query).await?,
             "users" => super::userrights::users(ctx, &mut query).await?,
             "blocks" => super::block::list(ctx, &mut query).await?,
+            "globalblocks" => super::block::global_list(ctx, &mut query).await?,
             "querypage" => super::querypage::querypage(ctx, &mut query, &mut body).await?,
             "categorymembers" => {
                 super::export::categorymembers(ctx, &mut query, &mut body).await?;
@@ -335,11 +336,15 @@ fn scoped_rights(e: &scatter_actors::Effective) -> Option<Value> {
     (!scoped.is_empty()).then_some(Value::Object(scoped))
 }
 
-/// A block on the request's address (09 §3.5), in MediaWiki's fields. An
-/// account's own block is not reported here yet.
-fn blockinfo(ctx: &Ctx, u: &mut Map<String, Value>) {
+/// The block the caller is under, in MediaWiki's fields: the account's own (09 §3.3),
+/// or else the one on the request's address (09 §3.5).
+async fn blockinfo(ctx: &Ctx, u: &mut Map<String, Value>) -> Result<(), ApiError> {
+    if let Some(own) = super::block::own(ctx).await? {
+        u.extend(own);
+        return Ok(());
+    }
     let Some(b) = &ctx.caller.address_block else {
-        return;
+        return Ok(());
     };
     u.insert("blockid".into(), json!(b.id));
     u.insert(
@@ -353,8 +358,14 @@ fn blockinfo(ctx: &Ctx, u: &mut Map<String, Value>) {
         u.insert("blockautomatic".into(), json!(true));
     } else {
         u.insert("blockreason".into(), json!(b.reason));
-        u.insert("blockanononly".into(), json!(true));
+        if b.anon_only {
+            u.insert("blockanononly".into(), json!(true));
+        }
+        if b.farm {
+            u.insert("ts-blockglobal".into(), json!(true));
+        }
     }
+    Ok(())
 }
 
 async fn userinfo(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiError> {
@@ -410,7 +421,7 @@ async fn userinfo(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiEr
         );
     }
     if want("blockinfo") {
-        blockinfo(ctx, &mut u);
+        blockinfo(ctx, &mut u).await?;
     }
     if want("ratelimits") {
         u.insert("ratelimits".into(), json!({}));
@@ -2213,6 +2224,7 @@ pub fn paraminfo_modules(requested: &[String]) -> Vec<Value> {
                             "search" => "sr",
                             "users" => "us",
                             "blocks" => "bk",
+                            "globalblocks" => "bg",
                             "querypage" => "qp",
                             _ => "",
                         },

@@ -62,6 +62,10 @@ pub struct AddressBlocked {
     pub automatic: bool,
     /// Why it was set; empty for an autoblock.
     pub reason: String,
+    /// Whether it leaves requests made logged in alone.
+    pub anon_only: bool,
+    /// Whether it is the farm's, in force on every tenant (0028 §4).
+    pub farm: bool,
 }
 
 impl Caller {
@@ -98,27 +102,34 @@ impl Caller {
     }
 
     /// Takes away what the blocks on the request's address remove (09 §3.5). A block
-    /// set by hand on the address or a range holding it applies to an anonymous caller.
-    /// An autoblock, on an address a blocked account wrote from, applies to an anonymous
-    /// caller and to every other account but a holder of `ipblock-exempt`.
+    /// set by hand on the address or a range holding it, by the tenant or farm-wide,
+    /// applies to an anonymous caller, and unless it is `anon_only` to every account
+    /// but a holder of `ipblock-exempt`. An autoblock, on an address a blocked account
+    /// wrote from, applies to an anonymous caller and to every other account but a
+    /// holder of `ipblock-exempt`.
     async fn apply_address_blocks<C: GenericClient>(
         &mut self,
         client: &C,
         tenant: &str,
         address: std::net::IpAddr,
     ) -> Result<(), ApiError> {
-        let mut blocks: Vec<AddressBlocked> = Vec::new();
-        if self.identity.actor_key.is_none() {
-            let held = triplespace_accounts::ip_block::of_address(client, tenant, address).await?;
-            blocks.extend(held.into_iter().map(|b| AddressBlocked {
+        let anonymous = self.identity.actor_key.is_none();
+        let exempt = self.effective.holds("ipblock-exempt");
+        let held = triplespace_accounts::ip_block::of_address(client, tenant, address).await?;
+        let mut blocks: Vec<AddressBlocked> = held
+            .into_iter()
+            .filter(|b| anonymous || !(b.anon_only || exempt))
+            .map(|b| AddressBlocked {
                 id: b.id,
                 removes: b.removes,
                 expires: b.expires,
                 automatic: false,
                 reason: b.reason,
-            }));
-        }
-        if !self.effective.holds("ipblock-exempt") {
+                anon_only: b.anon_only,
+                farm: b.farm,
+            })
+            .collect();
+        if !exempt {
             let auto = triplespace_accounts::autoblock::of_address(
                 client,
                 tenant,
@@ -132,6 +143,8 @@ impl Caller {
                 expires: Some(b.expires),
                 automatic: true,
                 reason: String::new(),
+                anon_only: false,
+                farm: false,
             }));
         }
         for block in blocks {
@@ -145,7 +158,8 @@ impl Caller {
                 self.effective.scoped.retain(|p, _| p == "read");
             }
             // A refusal names one: a block set by hand before an autoblock, and among
-            // each kind the first found (the narrowest range, the newest autoblock).
+            // each kind the first found (the tenant's before the farm's and the
+            // narrowest range of each; the newest autoblock).
             if self.address_block.is_none() {
                 self.address_block = Some(block);
             }
@@ -233,6 +247,10 @@ impl Caller {
             Some(b) if b.automatic => ApiError::new(
                 "autoblocked",
                 "Your IP address has been blocked automatically, because it was used by a blocked user.",
+            ),
+            Some(b) if b.farm => ApiError::new(
+                "blocked",
+                "Your IP address has been blocked on every wiki of this farm.",
             ),
             Some(_) => ApiError::new("blocked", "Your IP address has been blocked."),
             None => ApiError::permission_denied(permission),

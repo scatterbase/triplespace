@@ -17,24 +17,35 @@
 //!   the `actor` ACL, 09 §4.3); an administrator without `hideuser` lifts the block alone,
 //!   and the name stays hidden.
 //!
-//! **An address or a CIDR range as `user`** (09 §3.5) is a block set by hand on it, for
-//! anonymous requests from it: `expiry`, `reason`, `nocreate`, `tsallbutread` and
-//! `reblock` as for an account; `hidename` and `autoblock` mean nothing there and are
-//! ignored with a warning. A range is at most a /16, or a /19 in IPv6
+//! **An address or a CIDR range as `user`** (09 §3.5) is a block set by hand on it:
+//! `expiry`, `reason`, `nocreate`, `tsallbutread` and `reblock` as for an account, and
+//! MediaWiki's `anononly`, with which the block leaves requests made logged in alone
+//! and without which it applies to them too, but for holders of `ipblock-exempt`;
+//! `hidename` and `autoblock` mean nothing there and are ignored with a warning. A range is at most a /16, or a /19 in IPv6
 //! (`rangeblock-toolarge`). It is kept in `private` and writes no record, so its `id` is
 //! its own. `action=unblock` takes the same address or range, or `user=#{id}`.
 //!
 //! The answer's `id` is the block record's log ID: blocks have no IDs of their own.
 //!
-//! **`list=blocks`** (`bkusers`, `bklimit`): the blocks in force, newest first, as
+//! **`action=globalblock`** (0028 §4, §11), in GlobalBlocking's shape and at the farm
+//! base only: `target` (an address or a range), `expiry`, `reason`, `anononly`, `modify`
+//! to replace one in force, and `unblock` to lift it (`target` may then be `#{id}`). A
+//! farm-wide block removes `edit`, `createpage` and `createaccount` on every tenant. It
+//! needs `block` there, which is the primary tenant's. **`list=globalblocks`** (`bgip`,
+//! `bglimit`) lists them there, `address` for holders of `block` only.
+//!
+//! **`list=blocks`** (`bkusers`, `bkip`, `bklimit`): the blocks in force, newest first, as
 //! `Special:BlockList` shows them: `id` (the block's log ID), `user`, `userid`, `by`,
 //! `byid`, `timestamp`, `expiry`, `reason`, `nocreate`, `autoblock`, and Triplespace's
 //! `ts-removes`. Without `bkusers`, the autoblocks in force follow, each with `id`,
 //! `automatic`, `timestamp` and `expiry` and never its address; a holder of `block` also
 //! sees `ts-parent`, the account it follows, unless that name is hidden from them. Then
-//! the blocks set by hand on addresses, each with `id`, `anononly`, `by`, `timestamp`,
-//! `expiry`, `reason` and `ts-removes`; `user`, the address or range, is for holders of
-//! `block` only, and everyone else sees `ts-address-withheld`.
+//! the blocks set by hand on addresses, each with `id`, `ts-address`, `anononly` where it
+//! is, `by`, `timestamp`, `expiry`, `reason` and `ts-removes`; `user`, the address or
+//! range, is for holders of `block` only, and everyone else sees `ts-address-withheld`.
+//! `bkip` gives the blocks set by hand whose range holds an address or a range, and an
+//! address or range among `bkusers` the block on exactly it; both need `block`, since
+//! either would otherwise tell which address a block is on.
 //! A block on an account whose name is hidden from the caller is left out, as MediaWiki
 //! leaves it out for those without `hideuser` (09 §6.3), so a page may hold fewer than
 //! `bklimit`; the suppression group sees the block with the name and `ts-hidden`.
@@ -364,6 +375,7 @@ async fn block_address(ctx: &Ctx, range: &Range) -> Result<ApiResponse, ApiError
     let expiry_text = ctx.params.get("expiry").unwrap_or("infinite").to_string();
     let expires = super::moderation::expiry(&expiry_text)?;
     let nocreate = ctx.params.flag("nocreate");
+    let anononly = ctx.params.flag("anononly");
     let removes: Option<Vec<String>> = if ctx.params.flag("tsallbutread") {
         None
     } else {
@@ -398,6 +410,7 @@ async fn block_address(ctx: &Ctx, range: &Range) -> Result<ApiResponse, ApiError
         &reason,
         expires.map(|t| t.0),
         ctx.params.flag("reblock"),
+        anononly,
     )
     .await?
     .ok_or_else(|| refused(BlockError::AlreadyBlocked))?;
@@ -409,25 +422,32 @@ async fn block_address(ctx: &Ctx, range: &Range) -> Result<ApiResponse, ApiError
         },
         "id": id,
         "reason": reason,
-        "anononly": true,
     }});
     if nocreate {
         out["block"]["nocreate"] = json!(true);
+    }
+    if anononly {
+        out["block"]["anononly"] = json!(true);
     }
     response.body = serde_json::from_value(out).unwrap_or_default();
     Ok(response)
 }
 
-/// The blocks set by hand on addresses, as `list=blocks` shows them (09 §3.5): the
-/// address or range itself only to a holder of `block`.
-async fn addresses(ctx: &Ctx) -> Result<Vec<Value>, ApiError> {
-    let listed = triplespace_accounts::ip_block::list(ctx.db(), &ctx.tenant.slug).await?;
+/// The blocks set by hand on addresses, as `list=blocks` shows them (09 §3.5), or with
+/// `farm` the farm-wide ones as `list=globalblocks` does: the address or range itself
+/// only to a holder of `block`. With `holding`, those whose range holds it.
+async fn addresses(ctx: &Ctx, farm: bool, holding: Option<&Range>) -> Result<Vec<Value>, ApiError> {
+    let scope = if farm {
+        triplespace_accounts::ip_block::FARM
+    } else {
+        &ctx.tenant.slug
+    };
+    let listed = triplespace_accounts::ip_block::list(ctx.db(), scope, holding).await?;
     let tells = ctx.caller.effective.holds("block");
     let mut out = Vec::new();
     for a in listed {
         let mut b = json!({
             "id": a.id,
-            "anononly": true,
             "byid": crate::activity::user_id(Some(&a.by)),
             "timestamp": crate::entity_json::iso8601(a.created),
             "expiry": match a.expires {
@@ -435,11 +455,17 @@ async fn addresses(ctx: &Ctx) -> Result<Vec<Value>, ApiError> {
                 None => json!("infinite"),
             },
             "reason": a.reason,
-            "ts-removes": match &a.removes {
+        });
+        if a.anon_only {
+            b["anononly"] = json!(true);
+        }
+        if !farm {
+            b["ts-address"] = json!(true);
+            b["ts-removes"] = match &a.removes {
                 None => json!("all-but-read"),
                 Some(p) => json!(p),
-            },
-        });
+            };
+        }
         let name = ctx
             .db()
             .query_opt(
@@ -449,14 +475,15 @@ async fn addresses(ctx: &Ctx) -> Result<Vec<Value>, ApiError> {
             .await?
             .and_then(|n| n.get::<_, Option<String>>(0));
         b["by"] = json!(name.unwrap_or(a.by));
-        if a.removes
-            .as_ref()
-            .is_some_and(|p| p.iter().any(|x| x == "createaccount"))
+        if !farm
+            && a.removes
+                .as_ref()
+                .is_some_and(|p| p.iter().any(|x| x == "createaccount"))
         {
             b["nocreate"] = json!(true);
         }
         if tells {
-            b["user"] = json!(a.range);
+            b[if farm { "address" } else { "user" }] = json!(a.range);
         } else {
             b["ts-address-withheld"] = json!(true);
         }
@@ -529,14 +556,34 @@ pub async fn list(
             })
             .clamp(1, 500),
     );
+    let asked = ctx.params.get("bkusers").is_some();
+    if let Some(ip) = ctx.params.get("bkip") {
+        if asked {
+            return Err(ApiError::new(
+                "invalidparammix",
+                "The parameters \"bkusers\" and \"bkip\" can not be used together.",
+            ));
+        }
+        // Asking which blocks hold an address would tell which address a block is on.
+        ctx.caller.require("block")?;
+        let range = asked_range("bkip", ip)?;
+        let held = addresses(ctx, false, Some(&range)).await?;
+        query.insert("blocks".into(), Value::Array(held));
+        return Ok(());
+    }
     let mut only: Vec<String> = Vec::new();
+    let mut ranges: Vec<Range> = Vec::new();
     for name in ctx.params.list("bkusers") {
-        if let Some(key) = crate::activity::actor_key_of(ctx, &name).await? {
+        if let Ok(range) = Range::parse(&name) {
+            ranges.push(range);
+        } else if let Some(key) = crate::activity::actor_key_of(ctx, &name).await? {
             only.push(key);
         }
     }
-    let asked = ctx.params.get("bkusers").is_some();
-    if asked && only.is_empty() {
+    if !ranges.is_empty() {
+        ctx.caller.require("block")?;
+    }
+    if asked && only.is_empty() && ranges.is_empty() {
         query.insert("blocks".into(), json!([]));
         return Ok(());
     }
@@ -655,8 +702,228 @@ pub async fn list(
     }
     if !asked {
         out.extend(automatic(ctx).await?);
-        out.extend(addresses(ctx).await?);
+        out.extend(addresses(ctx, false, None).await?);
+    }
+    for range in &ranges {
+        // The block on exactly this address or range, not those that hold it.
+        let exact = json!(triplespace_accounts::ip_block::shown(&range.sql()));
+        let held = addresses(ctx, false, Some(range)).await?;
+        out.extend(held.into_iter().filter(|b| b["user"] == exact));
     }
     query.insert("blocks".into(), Value::Array(out));
+    Ok(())
+}
+
+/// An address or range a list parameter names.
+fn asked_range(param: &str, value: &str) -> Result<Range, ApiError> {
+    Range::parse(value).map_err(|e| match e {
+        RangeError::TooWide => too_wide(),
+        RangeError::NotAnAddress => ApiError::bad_value(param, value),
+    })
+}
+
+/// The caller's own block in force, as `meta=userinfo&uiprop=blockinfo` reports it in
+/// MediaWiki's fields (09 §3.3): the tenant's before the instance's.
+pub async fn own(ctx: &Ctx) -> Result<Option<serde_json::Map<String, Value>>, ApiError> {
+    let Some(key) = ctx.caller.identity.actor_key.as_deref() else {
+        return Ok(None);
+    };
+    let now = i64::try_from(now_micros()).unwrap_or(i64::MAX);
+    let Some(r) = ctx
+        .db()
+        .query_opt(
+            "SELECT b.removes, b.expires, l.logid, l.actor_key, l.time, l.comment
+             FROM view.block b
+             LEFT JOIN LATERAL (
+               SELECT logid, actor_key, time, comment FROM view.activity
+               WHERE tenant = b.tenant AND target_kind = 3 AND target_id = b.actor_key
+                 AND log_type = 'block' AND log_action IN ('block', 'reblock')
+                 AND b.layer = 'tenant'
+               ORDER BY time DESC LIMIT 1) l ON true
+             WHERE b.tenant = $1 AND b.actor_key = $2
+               AND (b.expires IS NULL OR b.expires > $3)
+             ORDER BY b.layer = 'tenant' DESC LIMIT 1",
+            &[&ctx.tenant.slug, &key, &now],
+        )
+        .await?
+    else {
+        return Ok(None);
+    };
+    let mut u = serde_json::Map::new();
+    if let Some(id) = r.get::<_, Option<i64>>(2) {
+        u.insert("blockid".into(), json!(id));
+    }
+    if let Some(by) = r.get::<_, Option<String>>(3) {
+        let name = ctx
+            .db()
+            .query_opt(
+                "SELECT name FROM view.actor WHERE tenant = $1 AND actor_key = $2",
+                &[&ctx.tenant.slug, &by],
+            )
+            .await?
+            .and_then(|n| n.get::<_, Option<String>>(0));
+        u.insert("blockedby".into(), json!(name.unwrap_or(by.clone())));
+        u.insert(
+            "blockedbyid".into(),
+            json!(crate::activity::user_id(Some(&by))),
+        );
+    }
+    u.insert(
+        "blockreason".into(),
+        json!(r.get::<_, Option<String>>(5).unwrap_or_default()),
+    );
+    if let Some(t) = r.get::<_, Option<std::time::SystemTime>>(4) {
+        let micros = t
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX));
+        u.insert(
+            "blockedtimestamp".into(),
+            json!(crate::entity_json::iso8601(micros)),
+        );
+    }
+    u.insert(
+        "blockexpiry".into(),
+        match r.get::<_, Option<i64>>(1) {
+            None => json!("infinite"),
+            Some(t) => json!(crate::entity_json::iso8601(t.cast_unsigned())),
+        },
+    );
+    if r.get::<_, Option<Vec<String>>>(0)
+        .is_some_and(|p| p.iter().any(|x| x == "createaccount"))
+    {
+        u.insert("blocknocreate".into(), json!(true));
+    }
+    Ok(Some(u))
+}
+
+/// Farm-wide blocks are set and listed at the farm base, where the caller's `block` is
+/// the primary tenant's (09 §2.3).
+fn at_farm(ctx: &Ctx) -> Result<(), ApiError> {
+    if crate::tenant::at_farm(&ctx.app, &ctx.tenant) {
+        Ok(())
+    } else {
+        Err(ApiError::new(
+            "ts-farm-base",
+            "Farm-wide blocks are set and listed only at the farm base.",
+        ))
+    }
+}
+
+/// The target of a farm-wide block. Only addresses: a farm account's block waits on farm
+/// accounts (0028 §2, §4).
+fn farm_target(target: &str) -> Result<Range, ApiError> {
+    Range::parse(target).map_err(|e| match e {
+        RangeError::TooWide => too_wide(),
+        RangeError::NotAnAddress => ApiError::new(
+            "ts-globalblock-address-only",
+            "Only an IP address or a range can be blocked farm-wide.",
+        ),
+    })
+}
+
+/// `action=globalblock` (0028 §4, §11): a farm-wide block on an address or a range, or
+/// with `unblock` its lifting. A row in `private`, no record, as a tenant's own is.
+pub async fn globalblock(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
+    ctx.caller.check_csrf(&ctx.app, &ctx.params)?;
+    at_farm(ctx)?;
+    ctx.caller.require("block")?;
+    let farm = triplespace_accounts::ip_block::FARM;
+    let target = ctx.params.required("target")?.to_string();
+    let not_blocked = || {
+        ApiError::new(
+            "globalblocking-notblocked",
+            "The IP address or range you specified is not globally blocked.",
+        )
+    };
+    if ctx.params.flag("unblock") {
+        if let Some(id) = target.strip_prefix('#') {
+            let n: i64 = id.parse().map_err(|_| ApiError::bad_value("target", id))?;
+            if !triplespace_accounts::ip_block::lift_id(ctx.db(), farm, n).await? {
+                return Err(not_blocked());
+            }
+            return Ok(ApiResponse::ok(
+                json!({"globalblock": {"id": n, "unblocked": ""}}),
+            ));
+        }
+        let range = farm_target(&target)?;
+        if !triplespace_accounts::ip_block::lift(ctx.db(), farm, &range).await? {
+            return Err(not_blocked());
+        }
+        return Ok(ApiResponse::ok(json!({"globalblock": {
+            "user": triplespace_accounts::ip_block::shown(&range.sql()),
+            "unblocked": "",
+        }})));
+    }
+    let range = farm_target(&target)?;
+    let by = ctx
+        .caller
+        .identity
+        .actor_key
+        .clone()
+        .ok_or_else(|| ApiError::permission_denied("block"))?;
+    let expiry_text = ctx.params.get("expiry").unwrap_or("infinite").to_string();
+    let expires = super::moderation::expiry(&expiry_text)?;
+    let reason = ctx.params.get("reason").unwrap_or_default().to_string();
+    let anononly = ctx.params.flag("anononly");
+    let removes = ["edit", "createpage", "createaccount"].map(String::from);
+    let id = triplespace_accounts::ip_block::set(
+        ctx.db(),
+        farm,
+        &range,
+        Some(&removes),
+        &by,
+        &reason,
+        expires.map(|t| t.0),
+        ctx.params.flag("modify"),
+        anononly,
+    )
+    .await?
+    .ok_or_else(|| {
+        ApiError::new(
+            "globalblocking-block-alreadyblocked",
+            "The IP address or range you specified is already globally blocked.",
+        )
+    })?;
+    let mut out = json!({"globalblock": {
+        "user": triplespace_accounts::ip_block::shown(&range.sql()),
+        "blocked": "",
+        "id": id,
+        "expiry": match expires {
+            None => "infinite".to_string(),
+            Some(Timestamp(t)) => triplespace_projections::feed::iso8601(t),
+        },
+    }});
+    if anononly {
+        out["globalblock"]["anononly"] = json!("");
+    }
+    Ok(ApiResponse::ok(out))
+}
+
+/// `list=globalblocks` (0028 §11): the farm-wide blocks in force, newest first, at the
+/// farm base. `bgip` gives those whose range holds an address or range, for holders of
+/// `block`, as `bkip` does.
+pub async fn global_list(
+    ctx: &Ctx,
+    query: &mut serde_json::Map<String, serde_json::Value>,
+) -> Result<(), ApiError> {
+    ctx.caller.require("read")?;
+    at_farm(ctx)?;
+    let holding = match ctx.params.get("bgip") {
+        Some(ip) => {
+            ctx.caller.require("block")?;
+            Some(asked_range("bgip", ip)?)
+        }
+        None => None,
+    };
+    let limit = ctx.params.get("bglimit").map_or(10, |l| {
+        if l == "max" {
+            500
+        } else {
+            l.parse::<usize>().unwrap_or(10).clamp(1, 500)
+        }
+    });
+    let mut rows = addresses(ctx, true, holding.as_ref()).await?;
+    rows.truncate(limit);
+    query.insert("globalblocks".into(), Value::Array(rows));
     Ok(())
 }

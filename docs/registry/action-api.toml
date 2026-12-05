@@ -32,7 +32,7 @@ sources = "[0012](../decisions/0012-api-requirements.md) §4"
 [[module]]
 kind = "action"
 modules = ["action=block", "action=unblock"]
-changes = "As in MediaWiki. `action=block` gains `hidename`, which writes the actor ACL beside the block. `autoblock` blocks the addresses the account then writes from, and `action=unblock&user=#{id}` lifts one such autoblock (09 §3.5). `user` may be an address or a CIDR range, for a block on anonymous requests from it"
+changes = "As in MediaWiki. `action=block` gains `hidename`, which writes the actor ACL beside the block. `autoblock` blocks the addresses the account then writes from, and `action=unblock&user=#{id}` lifts one such autoblock (09 §3.5). `user` may be an address or a CIDR range, for a block on requests from it: anonymous ones only with `anononly`, and otherwise those of accounts too"
 sources = "[0016](../decisions/0016-permissions-and-access-control.md) §7; [0023](../decisions/0023-moderation.md) §8"
 
 [[module]]
@@ -105,7 +105,7 @@ sources = "[0039](../decisions/0039-files-and-media.md) §17"
 [[module]]
 kind = "action"
 modules = ["action=globalblock"]
-changes = "At the farm base, with CentralAuth's meaning"
+changes = "At the farm base, in GlobalBlocking's shape: `target` (an address or a CIDR range), `expiry`, `reason`, `anononly`, `modify`, `unblock`. Needs `block` there. A farm account as `target` waits on farm accounts (09 §3.5, §3.7)"
 sources = "[0028](../decisions/0028-tenancy-policy.md) §11"
 
 [[module]]
@@ -286,7 +286,7 @@ sources = "[0021](../decisions/0021-notifications.md) §7; [0028](../decisions/0
 [[module]]
 kind = "query"
 modules = ["meta=userinfo"]
-changes = "`uiprop=rights|groups|blockinfo`; `uiprop=hasmsg` reports an unread `talk` notification; `uiprop=ratelimits` reports the caller's limits by class (MediaWiki's shape); a subsidiary's `userinfo` carries `operator` and the key's `grants`; for a token-authenticated request it returns the subsidiary, with `uiprop=operator` and `uiprop=oauth` giving the consumer slug and the token's grants; `uiprop=options` returns the effective values with defaults filled in, as MediaWiki does"
+changes = "`uiprop=rights|groups|blockinfo`, the last reporting the account's own block or else the one on the request's address, in MediaWiki's fields; `uiprop=hasmsg` reports an unread `talk` notification; `uiprop=ratelimits` reports the caller's limits by class (MediaWiki's shape); a subsidiary's `userinfo` carries `operator` and the key's `grants`; for a token-authenticated request it returns the subsidiary, with `uiprop=operator` and `uiprop=oauth` giving the consumer slug and the token's grants; `uiprop=options` returns the effective values with defaults filled in, as MediaWiki does"
 sources = "[0016](../decisions/0016-permissions-and-access-control.md) §7; [0020](../decisions/0020-change-feeds.md) §5; [0021](../decisions/0021-notifications.md) §7; [0024](../decisions/0024-subsidiary-accounts.md) §8; [0025](../decisions/0025-oauth-server.md) §9; [0027](../decisions/0027-preferences-and-portability.md) §6"
 
 [[module]]
@@ -442,8 +442,14 @@ sources = "[0039](../decisions/0039-files-and-media.md) §17"
 
 [[module]]
 kind = "query"
-modules = ["list=globalallusers", "list=globalblocks"]
+modules = ["list=globalallusers"]
 changes = "At the farm base, with CentralAuth's meaning"
+sources = "[0028](../decisions/0028-tenancy-policy.md) §11"
+
+[[module]]
+kind = "query"
+modules = ["list=globalblocks"]
+changes = "At the farm base: the farm-wide blocks on addresses, with `bgip` and `bglimit`; `address` only for holders of `block` (09 §3.5)"
 sources = "[0028](../decisions/0028-tenancy-policy.md) §11"
 
 [[module]]

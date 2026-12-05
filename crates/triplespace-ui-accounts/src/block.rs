@@ -14,6 +14,12 @@
 //!   the suppression group and carries a **Hidden** mark for those in it (19 §6.3); an
 //!   **Unblock** link for a holder of `block`.
 //!
+//! - **Addresses** (09 §3.5): the account field of Block and Unblock also takes an IP
+//!   address or a CIDR range, and **also block logged-in users from the address** makes
+//!   the block hold for accounts too. `Special:GlobalBlock`, `Special:RemoveGlobalBlock`
+//!   and `Special:GlobalBlockList` are the same three pages for the farm-wide blocks on
+//!   addresses (0028 §4, §11), served at the farm base.
+//!
 //! The API's refusal comes back on the form: `alreadyblocked`, `ipb_expiry_temp`,
 //! `ts-cantblock-self`, `cantunblock`, `nosuchuser`, `permissiondenied`, `badtoken`.
 
@@ -43,6 +49,10 @@ pub enum Which {
     Block,
     /// `Special:Unblock`.
     Unblock,
+    /// `Special:GlobalBlock`.
+    GlobalBlock,
+    /// `Special:RemoveGlobalBlock`.
+    GlobalUnblock,
 }
 
 impl Which {
@@ -50,8 +60,49 @@ impl Which {
         match self {
             Self::Block => "Special:Block",
             Self::Unblock => "Special:Unblock",
+            Self::GlobalBlock => "Special:GlobalBlock",
+            Self::GlobalUnblock => "Special:RemoveGlobalBlock",
         }
     }
+
+    fn heading(self) -> &'static str {
+        match self {
+            Self::Block => "ts-block-title",
+            Self::Unblock => "ts-unblock-title",
+            Self::GlobalBlock => "ts-globalblock-title",
+            Self::GlobalUnblock => "ts-globalunblock-title",
+        }
+    }
+
+    /// Whether the form sets a block; else it lifts one.
+    fn blocks(self) -> bool {
+        matches!(self, Self::Block | Self::GlobalBlock)
+    }
+
+    /// Whether the form is the farm's.
+    fn global(self) -> bool {
+        matches!(self, Self::GlobalBlock | Self::GlobalUnblock)
+    }
+
+    fn other(self) -> Self {
+        match self {
+            Self::Block => Self::Unblock,
+            Self::Unblock => Self::Block,
+            Self::GlobalBlock => Self::GlobalUnblock,
+            Self::GlobalUnblock => Self::GlobalBlock,
+        }
+    }
+}
+
+/// Which blocks a list shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Listing {
+    /// `Special:BlockList`: the tenant's.
+    All,
+    /// `Special:AutoblockList`: its autoblocks alone.
+    Automatic,
+    /// `Special:GlobalBlockList`: the farm's blocks on addresses.
+    Global,
 }
 
 /// The name a title carries: `Special:Block/Mallory`.
@@ -76,6 +127,7 @@ struct Returned {
     hidename: bool,
     reblock: bool,
     autoblock: bool,
+    hard: bool,
 }
 
 fn refusal_text(m: &Messages, code: &str, info: &str) -> String {
@@ -85,6 +137,10 @@ fn refusal_text(m: &Messages, code: &str, info: &str) -> String {
         "ts-cantblock-self" => m.get("ts-block-self"),
         "cantunblock" => m.get("ts-block-not-blocked"),
         "rangeblock-toolarge" => m.get("ts-block-range-too-wide"),
+        "globalblocking-block-alreadyblocked" => m.get("ts-globalblock-already"),
+        "globalblocking-notblocked" => m.get("ts-globalblock-not-blocked"),
+        "ts-globalblock-address-only" => m.get("ts-globalblock-address-only"),
+        "ts-farm-base" => m.get("ts-globalblock-farm-base"),
         "nosuchuser" | "nosuchuserid" => m.get("ts-userrights-nosuchuser"),
         "invalidexpiry" => m.get("ts-protect-invalid-expiry"),
         "badtoken" => m.get("ts-login-expired"),
@@ -184,6 +240,25 @@ fn block_model(cx: &Context, which: Which, token: &str, back: &Returned) -> Bloc
             }
         };
     let mut options = Vec::new();
+    let hard = |on: bool| {
+        option(
+            "ts-block-hard",
+            "hard",
+            m.get("ts-block-hard"),
+            m.get("ts-block-hard-help"),
+            on,
+        )
+    };
+    if which == Which::GlobalBlock {
+        options.push(hard(back.hard));
+        options.push(option(
+            "ts-block-reblock",
+            "reblock",
+            m.get("ts-block-reblock"),
+            m.get("ts-block-reblock-help"),
+            back.reblock,
+        ));
+    }
     if which == Which::Block {
         options.push(option(
             "ts-block-nocreate",
@@ -199,6 +274,7 @@ fn block_model(cx: &Context, which: Which, token: &str, back: &Returned) -> Bloc
             m.get("ts-block-autoblock-help"),
             back.autoblock,
         ));
+        options.push(hard(back.hard));
         options.push(option(
             "ts-block-allbutread",
             "allbutread",
@@ -223,10 +299,7 @@ fn block_model(cx: &Context, which: Which, token: &str, back: &Returned) -> Bloc
             back.reblock,
         ));
     }
-    let other = match which {
-        Which::Block => Which::Unblock,
-        Which::Unblock => Which::Block,
-    };
+    let other = which.other();
     BlockPage {
         notices: back
             .notice
@@ -239,11 +312,15 @@ fn block_model(cx: &Context, which: Which, token: &str, back: &Returned) -> Bloc
             "ts-block-user",
             "user",
             &back.user,
-            "ts-block-user",
+            if which.global() {
+                "ts-globalblock-target"
+            } else {
+                "ts-block-user"
+            },
             None,
             true,
         ),
-        expiry: (which == Which::Block).then(|| {
+        expiry: which.blocks().then(|| {
             field(
                 "ts-block-expiry",
                 "expiry",
@@ -269,24 +346,23 @@ fn block_model(cx: &Context, which: Which, token: &str, back: &Returned) -> Bloc
         hidden_note: (which == Which::Unblock && !cx.holds("hideuser"))
             .then(|| Message::block(MessageKind::Notice, &m.get("ts-unblock-hidden-note")).model()),
         submit: Button {
-            label: &m.get(match which {
-                Which::Block => "ts-block-submit",
-                Which::Unblock => "ts-unblock-submit",
+            label: &m.get(if which.blocks() {
+                "ts-block-submit"
+            } else {
+                "ts-unblock-submit"
             }),
             kind: "submit",
-            action: match which {
-                Which::Block => Action::Destructive,
-                Which::Unblock => Action::Progressive,
+            action: if which.blocks() {
+                Action::Destructive
+            } else {
+                Action::Progressive
             },
             weight: Weight::Primary,
         }
         .model(),
         other: link_to(
             format!("/wiki/{}", title_url(other.title())),
-            m.get(match other {
-                Which::Block => "ts-block-title",
-                Which::Unblock => "ts-unblock-title",
-            }),
+            m.get(other.heading()),
         ),
     }
 }
@@ -299,10 +375,10 @@ async fn page(
     which: Which,
     back: Returned,
 ) -> Response {
-    let heading = cx.m.get(match which {
-        Which::Block => "ts-block-title",
-        Which::Unblock => "ts-unblock-title",
-    });
+    let heading = cx.m.get(which.heading());
+    if which.global() && !cx.site.at_farm {
+        return elsewhere(cx, headers, heading, which.title());
+    }
     if cx.user.is_none() {
         let href = format!(
             "/wiki/Special:UserLogin?returnto={}",
@@ -346,6 +422,21 @@ async fn page(
     pages::with_cookies(r, &token.set_cookies)
 }
 
+/// A farm-wide page asked for on a tenant: it is at the farm base (0028 §11).
+fn elsewhere(cx: &Context, headers: &HeaderMap, heading: String, title: &str) -> Response {
+    let text = cx.m.get("ts-globalblock-farm-base");
+    let body = cx.draw(
+        "moderation/gate.html",
+        GateModel::notice(MessageKind::Notice, &text),
+    );
+    pages::respond(cx, headers, StatusCode::NOT_FOUND, |_| Page {
+        title: heading,
+        returnto: Some(title.to_string()),
+        body,
+        ..Page::default()
+    })
+}
+
 async fn start(
     site: &Site,
     headers: &HeaderMap,
@@ -380,6 +471,8 @@ pub async fn serve(
             cx.m.get(match which {
                 Which::Block => "ts-block-done",
                 Which::Unblock => "ts-unblock-done",
+                Which::GlobalBlock => "ts-globalblock-done",
+                Which::GlobalUnblock => "ts-globalunblock-done",
             }),
         )
     });
@@ -422,30 +515,28 @@ pub async fn post(
         hidename: on("hidename"),
         reblock: on("reblock"),
         autoblock: on("autoblock"),
+        hard: on("hard"),
+    };
+    let form = BlockForm {
+        user: &user,
+        expiry: if expiry.is_empty() {
+            "infinite"
+        } else {
+            &expiry
+        },
+        reason: &reason,
+        nocreate: back.nocreate,
+        all_but_read: back.all_but_read,
+        hidename: back.hidename,
+        reblock: back.reblock,
+        autoblock: back.autoblock,
+        anononly: !back.hard,
+        token: field("token"),
     };
     let result = match which {
-        Which::Block => {
-            site.client()
-                .block(
-                    &incoming,
-                    &BlockForm {
-                        user: &user,
-                        expiry: if expiry.is_empty() {
-                            "infinite"
-                        } else {
-                            &expiry
-                        },
-                        reason: &reason,
-                        nocreate: back.nocreate,
-                        all_but_read: back.all_but_read,
-                        hidename: back.hidename,
-                        reblock: back.reblock,
-                        autoblock: back.autoblock,
-                        token: field("token"),
-                    },
-                )
-                .await
-        }
+        Which::Block => site.client().block(&incoming, &form).await,
+        Which::GlobalBlock => site.client().global_block(&incoming, &form, false).await,
+        Which::GlobalUnblock => site.client().global_block(&incoming, &form, true).await,
         Which::Unblock => {
             site.client()
                 .unblock(&incoming, &user, &reason, field("token"))
@@ -478,22 +569,33 @@ pub async fn post(
     }
 }
 
-/// `GET Special:BlockList`, and `Special:AutoblockList` with `automatic_only`: the
-/// autoblocks alone (09 §3.5; 21 §8).
+/// `GET Special:BlockList`; `Special:AutoblockList`, the autoblocks alone (09 §3.5; 21
+/// §8); and `Special:GlobalBlockList`, the farm's blocks on addresses (0028 §11).
 #[allow(clippy::too_many_lines)] // one table and its row shape, read top to bottom
 pub async fn list(
     site: &Site,
     headers: &HeaderMap,
     peer: Peer,
     params: &Params,
-    automatic_only: bool,
+    listing: Listing,
 ) -> Response {
     let incoming = pages::incoming(headers, peer);
     let mut cx = match start(site, headers, &incoming, &params.map, Which::Block).await {
         Ok(cx) => cx,
         Err(r) => return r,
     };
-    let blocks = match site.client().blocks(&incoming).await {
+    let automatic_only = listing == Listing::Automatic;
+    let global = listing == Listing::Global;
+    if global && !cx.site.at_farm {
+        let heading = cx.m.get("ts-globalblocklist-title");
+        return elsewhere(&cx, headers, heading, "Special:GlobalBlockList");
+    }
+    let fetched = if global {
+        site.client().global_blocks(&incoming).await
+    } else {
+        site.client().blocks(&incoming).await
+    };
+    let blocks = match fetched {
         Ok(b) => b,
         Err(e) => return pages::api_failed(&cx, headers, &e),
     };
@@ -505,19 +607,30 @@ pub async fn list(
         .iter()
         .filter(|b| b.automatic || !automatic_only)
         .collect();
-    let (title, own) = if automatic_only {
-        ("ts-autoblocklist-title", "Special:AutoblockList")
+    let (title, own, none) = match listing {
+        Listing::Automatic => (
+            "ts-autoblocklist-title",
+            "Special:AutoblockList",
+            "ts-autoblocklist-none",
+        ),
+        Listing::Global => (
+            "ts-globalblocklist-title",
+            "Special:GlobalBlockList",
+            "ts-globalblocklist-none",
+        ),
+        Listing::All => (
+            "ts-blocklist-title",
+            "Special:BlockList",
+            "ts-blocklist-none",
+        ),
+    };
+    let lifts = if global {
+        "Special:RemoveGlobalBlock"
     } else {
-        ("ts-blocklist-title", "Special:BlockList")
+        "Special:Unblock"
     };
     let model = BlockListPage {
-        nothing: listed.is_empty().then(|| {
-            m.get(if automatic_only {
-                "ts-autoblocklist-none"
-            } else {
-                "ts-blocklist-none"
-            })
-        }),
+        nothing: listed.is_empty().then(|| m.get(none)),
         columns: [
             "ts-blocklist-col-user",
             "ts-blocklist-col-by",
@@ -541,10 +654,15 @@ pub async fn list(
                 }),
                 hidden: if b.address {
                     // A block on an address: the address for those told it, else its ID.
-                    Some(match &b.user {
-                        Some(address) => m.with("ts-blocklist-address", &[address]),
-                        None => m.with(
-                            "ts-blocklist-address-withheld",
+                    Some(match (&b.user, b.anon_only) {
+                        (Some(address), true) => m.with("ts-blocklist-address", &[address]),
+                        (Some(address), false) => m.with("ts-blocklist-address-hard", &[address]),
+                        (None, anon_only) => m.with(
+                            if anon_only {
+                                "ts-blocklist-address-withheld"
+                            } else {
+                                "ts-blocklist-address-withheld-hard"
+                            },
                             &[&b.id.unwrap_or(0).to_string()],
                         ),
                     })
@@ -584,10 +702,7 @@ pub async fn list(
                             b.user.as_ref().map(|u| title_url(u))
                         };
                         named.map(|n| {
-                            link_to(
-                                format!("/wiki/Special:Unblock/{n}"),
-                                m.get("ts-unblock-submit"),
-                            )
+                            link_to(format!("/wiki/{lifts}/{n}"), m.get("ts-unblock-submit"))
                         })
                     })
                     .flatten(),

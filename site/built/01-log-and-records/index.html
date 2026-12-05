@@ -7242,7 +7242,7 @@
 
 
 <h1 id="as-built-01-log-and-records">As built: 01. Log and records<a class="headerlink" href="#as-built-01-log-and-records" title="Permanent link">&para;</a></h1>
-<p>What the code says is built of <a href="../../architecture/01-log-and-records/">01. Log and records</a>, section by section (<a href="../../architecture/24-documentation/">24</a> §15): for each ADR section a chapter section holds, its status, the code that claims it, and the code's own "not yet built" comments. Generated when this site was built, from <a href="https://github.com/scatterbase/triplespace/commit/662bdaf7999d45e3defe9ae9d25ab616f72a2acc"><code>662bdaf7999d</code></a>; never committed.</p>
+<p>What the code says is built of <a href="../../architecture/01-log-and-records/">01. Log and records</a>, section by section (<a href="../../architecture/24-documentation/">24</a> §15): for each ADR section a chapter section holds, its status, the code that claims it, and the code's own "not yet built" comments. Generated when this site was built, from <a href="https://github.com/scatterbase/triplespace/commit/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e"><code>ff3dbe390bf8</code></a>; never committed.</p>
 <h2 id="1-the-log-and-its-partitions">1. The log and its partitions<a class="headerlink" href="#1-the-log-and-its-partitions" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -8138,17 +8138,17 @@
 <tr>
 <td><a href="../../decisions/0006-log-integrity-and-erasure/">0006 §9</a> Verification and export</td>
 <td>partial (claimed in part)</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/record.rs#L5"><code>crates/triplespace-api-rest/src/record.rs:5</code></a></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/log_bundle.rs#L205"><code>crates/triplespace-cli/src/log_bundle.rs:205</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/record.rs#L5"><code>crates/triplespace-api-rest/src/record.rs:5</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/log_bundle.rs#L205"><code>crates/triplespace-cli/src/log_bundle.rs:205</code></a></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/record.rs#L5"><code>crates/triplespace-api-rest/src/record.rs:5</code></a>: The record and proof routes (0012 §5; 17 §1.1): one record of a published partition, the checkpoint that first covers it, its inclusion proof, and the proofs of a range of records against one checkpoint with their shared nodes sent once. With them a third party checks that a record is in the log against any checkpoint that covers it without holding the log, which implements 0006 §9.4 (01 §8.4).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/record.rs#L5"><code>crates/triplespace-api-rest/src/record.rs:5</code></a>: The record and proof routes (0012 §5; 17 §1.1): one record of a published partition, the checkpoint that first covers it, its inclusion proof, and the proofs of a range of records against one checkpoint with their shared nodes sent once. With them a third party checks that a record is in the log against any checkpoint that covers it without holding the log, which implements 0006 §9.4 (01 §8.4).</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/log_bundle.rs#L205"><code>crates/triplespace-cli/src/log_bundle.rs:205</code></a> (not yet built): The transfer scope (0103 §3; 0006 §9.2) is not built yet.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/log_bundle.rs#L205"><code>crates/triplespace-cli/src/log_bundle.rs:205</code></a> (not yet built): The transfer scope (0103 §3; 0006 §9.2) is not built yet.</p>
 </li>
 </ul>
 <h3 id="81-what-a-bundle-holds">8.1. What a bundle holds<a class="headerlink" href="#81-what-a-bundle-holds" title="Permanent link">&para;</a></h3>
@@ -8197,7 +8197,7 @@
 <td><a href="../../decisions/0006-log-integrity-and-erasure/">0006 §9.2</a> Scopes</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/log_bundle.rs#L205"><code>crates/triplespace-cli/src/log_bundle.rs:205</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/log_bundle.rs#L205"><code>crates/triplespace-cli/src/log_bundle.rs:205</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0103-export-transfer-and-backup/">0103 §1</a> Three scopes: export, transfer and backup (amends 0006 §9)</td>
@@ -8208,7 +8208,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/log_bundle.rs#L205"><code>crates/triplespace-cli/src/log_bundle.rs:205</code></a> (not yet built): The transfer scope (0103 §3; 0006 §9.2) is not built yet.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/log_bundle.rs#L205"><code>crates/triplespace-cli/src/log_bundle.rs:205</code></a> (not yet built): The transfer scope (0103 §3; 0006 §9.2) is not built yet.</li>
 </ul>
 <h3 id="83-verify">8.3. <code>verify</code><a class="headerlink" href="#83-verify" title="Permanent link">&para;</a></h3>
 <table>
@@ -8255,13 +8255,13 @@
 <tr>
 <td><a href="../../decisions/0006-log-integrity-and-erasure/">0006 §9.4</a> Inclusion proofs</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/record.rs#L5"><code>crates/triplespace-api-rest/src/record.rs:5</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/record.rs#L5"><code>crates/triplespace-api-rest/src/record.rs:5</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/record.rs#L5"><code>crates/triplespace-api-rest/src/record.rs:5</code></a>: The record and proof routes (0012 §5; 17 §1.1): one record of a published partition, the checkpoint that first covers it, its inclusion proof, and the proofs of a range of records against one checkpoint with their shared nodes sent once. With them a third party checks that a record is in the log against any checkpoint that covers it without holding the log, which implements 0006 §9.4 (01 §8.4).</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/record.rs#L5"><code>crates/triplespace-api-rest/src/record.rs:5</code></a>: The record and proof routes (0012 §5; 17 §1.1): one record of a published partition, the checkpoint that first covers it, its inclusion proof, and the proofs of a range of records against one checkpoint with their shared nodes sent once. With them a third party checks that a record is in the log against any checkpoint that covers it without holding the log, which implements 0006 §9.4 (01 §8.4).</li>
 </ul>
 <h3 id="85-the-authority-extract">8.5. The authority extract<a class="headerlink" href="#85-the-authority-extract" title="Permanent link">&para;</a></h3>
 <table>

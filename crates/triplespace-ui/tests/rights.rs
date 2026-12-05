@@ -41,7 +41,7 @@ fn form(body: &[u8]) -> BTreeMap<String, String> {
 fn siteinfo() -> Value {
     json!({"query": {
         "general": {"sitename": "librarybase", "server": "https://librarybase.org", "lang": "en", "mainpage": "Project:Home"},
-        "triplespace": {"api_version": 1, "tenant": "librarybase",
+        "triplespace": {"api_version": 1, "tenant": "librarybase", "at_farm": true,
             "capabilities": ["wbgetentities", "clientlogin", "pages", "parse", "edit", "history", "recentchanges", "activity", "protect", "userrights", "renameuser", "block", "delete", "move", "rollback", "nuke", "settings"]},
         "usergroups": [
             {"name": "*", "rights": ["read"], "implicit": ""},
@@ -174,6 +174,15 @@ impl FakeApi {
                 )
             };
         }
+        if q.contains("list=globalblocks") {
+            // A farm-wide block that also holds for accounts; its address for alice.
+            let row = if s.as_deref() == Some("alice") {
+                json!({"id": 51, "address": "203.0.113.0/24", "by": "Alice", "timestamp": "2026-10-24T23:00:00Z", "expiry": "infinite", "reason": "botnet"})
+            } else {
+                json!({"id": 51, "ts-address-withheld": true, "by": "Alice", "timestamp": "2026-10-24T23:00:00Z", "expiry": "infinite", "reason": "botnet"})
+            };
+            return (StatusCode::OK, json!({"query": {"globalblocks": [row]}}));
+        }
         if q.contains("list=blocks") {
             let row = if s.as_deref() == Some("alice") {
                 json!({"id": 11, "user": "Mallory", "userid": 9, "ts-hidden": true, "by": "Alice", "timestamp": "2026-10-24T20:00:00Z", "expiry": "infinite", "reason": "spam", "ts-removes": ["edit", "createpage"]})
@@ -188,9 +197,9 @@ impl FakeApi {
             };
             // A block on a range: its address only for alice, who may block.
             let range = if s.as_deref() == Some("alice") {
-                json!({"id": 41, "anononly": true, "user": "198.51.100.0/24", "by": "Alice", "timestamp": "2026-10-24T22:00:00Z", "expiry": "infinite", "reason": "open proxy", "ts-removes": ["edit", "createpage"]})
+                json!({"id": 41, "ts-address": true, "anononly": true, "user": "198.51.100.0/24", "by": "Alice", "timestamp": "2026-10-24T22:00:00Z", "expiry": "infinite", "reason": "open proxy", "ts-removes": ["edit", "createpage"]})
             } else {
-                json!({"id": 41, "anononly": true, "ts-address-withheld": true, "by": "Alice", "timestamp": "2026-10-24T22:00:00Z", "expiry": "infinite", "reason": "open proxy", "ts-removes": ["edit", "createpage"]})
+                json!({"id": 41, "ts-address": true, "anononly": true, "ts-address-withheld": true, "by": "Alice", "timestamp": "2026-10-24T22:00:00Z", "expiry": "infinite", "reason": "open proxy", "ts-removes": ["edit", "createpage"]})
             };
             return (
                 StatusCode::OK,
@@ -1108,6 +1117,80 @@ async fn the_purge_form_asks_and_then_purges() {
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains("ts-purge"), "{body}");
     assert!(body.contains("cdx-message--error"), "{body}");
+}
+
+/// 19 §6.3 (09 §3.5; 0028 §11): a block on an address may also hold for logged-in
+/// users, and the farm's blocks on addresses have their own three pages.
+#[tokio::test]
+async fn address_blocks_hard_and_farm_wide() {
+    let api = FakeApi::default();
+    // Without the checkbox a block on an address is for anonymous visitors only.
+    let (_, body) = get(&api, "/wiki/Special:Block", Some("alice")).await;
+    assert!(body.contains("name=\"hard\""), "{body}");
+    for hard in [false, true] {
+        let mut fields = vec![("token", "csrf-alice+\\"), ("user", "198.51.100.7")];
+        if hard {
+            fields.push(("hard", "1"));
+        }
+        let (status, _, _) = post(&api, "/wiki/Special:Block", "alice", &fields).await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+        let (_, f) = last_write(&api);
+        assert_eq!(f["action"], "block");
+        assert_eq!(f.contains_key("anononly"), !hard, "{f:?}");
+    }
+
+    let (status, body) = get(&api, "/wiki/Special:GlobalBlockList", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains("Address block #51 (everyone from the address)"),
+        "{body}"
+    );
+    assert!(!body.contains("203.0.113"), "{body}");
+    let (_, body) = get(&api, "/wiki/Special:GlobalBlockList", Some("alice")).await;
+    assert!(
+        body.contains("203.0.113.0/24 (everyone from this address)"),
+        "{body}"
+    );
+    assert!(
+        body.contains("/wiki/Special:RemoveGlobalBlock/203.0.113.0/24"),
+        "{body}"
+    );
+    assert!(body.contains("edit, createpage, createaccount"), "{body}");
+
+    let (status, body) = get(&api, "/wiki/Special:GlobalBlock", Some("alice")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("IP address or range"), "{body}");
+    assert!(!body.contains("name=\"autoblock\""), "{body}");
+    let (status, _, _) = post(
+        &api,
+        "/wiki/Special:GlobalBlock",
+        "alice",
+        &[
+            ("token", "csrf-alice+\\"),
+            ("user", "203.0.113.0/24"),
+            ("expiry", "1 week"),
+            ("reason", "botnet"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, f) = last_write(&api);
+    assert_eq!(f["action"], "globalblock");
+    assert_eq!(f["target"], "203.0.113.0/24");
+    assert_eq!(f["expiry"], "1 week");
+    assert_eq!(f["anononly"], "1");
+    let (status, _, _) = post(
+        &api,
+        "/wiki/Special:RemoveGlobalBlock",
+        "alice",
+        &[("token", "csrf-alice+\\"), ("user", "203.0.113.0/24")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, f) = last_write(&api);
+    assert_eq!(f["action"], "globalblock");
+    assert_eq!(f["unblock"], "1");
+    assert!(!f.contains_key("expiry"), "{f:?}");
 }
 
 #[tokio::test]

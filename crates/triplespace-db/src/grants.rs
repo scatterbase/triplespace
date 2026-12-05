@@ -92,8 +92,8 @@ REVOKE ALL ON FUNCTION log.drop_tenant_storage(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION log.drop_tenant_storage(text) TO ts_provision;
 REVOKE ALL ON FUNCTION ops.autoblock_note(text, text, text, integer), ops.autoblock_for(text, text, text), ops.autoblock_list(text), ops.autoblock_lift(text, bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION ops.autoblock_note(text, text, text, integer), ops.autoblock_for(text, text, text), ops.autoblock_list(text), ops.autoblock_lift(text, bigint) TO ts_server, ts_accounts;
-REVOKE ALL ON FUNCTION ops.ip_block_set(text, text, text[], text, text, timestamptz, boolean), ops.ip_block_for(text, text), ops.ip_block_list(text), ops.ip_block_lift(text, text, bigint) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION ops.ip_block_set(text, text, text[], text, text, timestamptz, boolean), ops.ip_block_for(text, text), ops.ip_block_list(text), ops.ip_block_lift(text, text, bigint) TO ts_server, ts_accounts;
+REVOKE ALL ON FUNCTION ops.ip_block_set(text, text, text[], text, text, timestamptz, boolean, boolean), ops.ip_block_for(text, text), ops.ip_block_list(text, text), ops.ip_block_lift(text, text, bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION ops.ip_block_set(text, text, text[], text, text, timestamptz, boolean, boolean), ops.ip_block_for(text, text), ops.ip_block_list(text, text), ops.ip_block_lift(text, text, bigint) TO ts_server, ts_accounts;
 ";
 
 /// The row-level security of `log.record` that `0034_record_policies` gives, each policy

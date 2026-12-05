@@ -8058,7 +8058,7 @@
 
 
 <h1 id="as-built-05-providers-and-ingest">As built: 05. Providers and ingest<a class="headerlink" href="#as-built-05-providers-and-ingest" title="Permanent link">&para;</a></h1>
-<p>What the code says is built of <a href="../../architecture/05-providers-and-ingest/">05. Providers and ingest</a>, section by section (<a href="../../architecture/24-documentation/">24</a> §15): for each ADR section a chapter section holds, its status, the code that claims it, and the code's own "not yet built" comments. Generated when this site was built, from <a href="https://github.com/scatterbase/triplespace/commit/662bdaf7999d45e3defe9ae9d25ab616f72a2acc"><code>662bdaf7999d</code></a>; never committed.</p>
+<p>What the code says is built of <a href="../../architecture/05-providers-and-ingest/">05. Providers and ingest</a>, section by section (<a href="../../architecture/24-documentation/">24</a> §15): for each ADR section a chapter section holds, its status, the code that claims it, and the code's own "not yet built" comments. Generated when this site was built, from <a href="https://github.com/scatterbase/triplespace/commit/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e"><code>ff3dbe390bf8</code></a>; never committed.</p>
 <h2 id="1-origin-and-assertion">1. Origin and assertion<a class="headerlink" href="#1-origin-and-assertion" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -8272,13 +8272,13 @@
 <tr>
 <td><a href="../../decisions/0084-wikibase-writes-against-the-resolved-view/">0084 §3</a> A value change on a mirror-owned statement is refused (amends 0002 §7 and §8.2 and 0003 §8; extends 0012 §4)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a>: A value change on a statement a mirror owns is refused (18 §2.5; implements 0084 §3 (A2)): <code>after</code>, the entity as the edit wants it, may change such a statement's rank, which becomes an <code>override</code>, or leave it out, which suppresses it, but not rewrite it. The refusal names the statement, the graphs that assert it, and what to do instead.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a>: A value change on a statement a mirror owns is refused (18 §2.5; implements 0084 §3 (A2)): <code>after</code>, the entity as the edit wants it, may change such a statement's rank, which becomes an <code>override</code>, or leave it out, which suppresses it, but not rewrite it. The refusal names the statement, the graphs that assert it, and what to do instead.</li>
 </ul>
 <h3 id="21-tombstones-and-retention-policies-scenarios-a-and-b">2.1. Tombstones and retention policies (scenarios A and B)<a class="headerlink" href="#21-tombstones-and-retention-policies-scenarios-a-and-b" title="Permanent link">&para;</a></h3>
 <table>
@@ -8394,13 +8394,13 @@
 <tr>
 <td><a href="../../decisions/0084-wikibase-writes-against-the-resolved-view/">0084 §3</a> A value change on a mirror-owned statement is refused (amends 0002 §7 and §8.2 and 0003 §8; extends 0012 §4)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a>: A value change on a statement a mirror owns is refused (18 §2.5; implements 0084 §3 (A2)): <code>after</code>, the entity as the edit wants it, may change such a statement's rank, which becomes an <code>override</code>, or leave it out, which suppresses it, but not rewrite it. The refusal names the statement, the graphs that assert it, and what to do instead.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a>: A value change on a statement a mirror owns is refused (18 §2.5; implements 0084 §3 (A2)): <code>after</code>, the entity as the edit wants it, may change such a statement's rank, which becomes an <code>override</code>, or leave it out, which suppresses it, but not rewrite it. The refusal names the statement, the graphs that assert it, and what to do instead.</li>
 </ul>
 <h3 id="26-mirror-metadata-that-survives-compaction">2.6. Mirror metadata that survives compaction<a class="headerlink" href="#26-mirror-metadata-that-survives-compaction" title="Permanent link">&para;</a></h3>
 <table>
@@ -8508,7 +8508,7 @@
 <tr>
 <td><a href="../../decisions/0084-wikibase-writes-against-the-resolved-view/">0084 §3</a> A value change on a mirror-owned statement is refused (amends 0002 §7 and §8.2 and 0003 §8; extends 0012 §4)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a></td>
 <td></td>
 </tr>
 <tr>
@@ -8520,7 +8520,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a>: A value change on a statement a mirror owns is refused (18 §2.5; implements 0084 §3 (A2)): <code>after</code>, the entity as the edit wants it, may change such a statement's rank, which becomes an <code>override</code>, or leave it out, which suppresses it, but not rewrite it. The refusal names the statement, the graphs that assert it, and what to do instead.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a>: A value change on a statement a mirror owns is refused (18 §2.5; implements 0084 §3 (A2)): <code>after</code>, the entity as the edit wants it, may change such a statement's rank, which becomes an <code>override</code>, or leave it out, which suppresses it, but not rewrite it. The refusal names the statement, the graphs that assert it, and what to do instead.</li>
 </ul>
 <h3 id="31-one-change-set-format-three-entry-points">3.1. One change-set format, three entry points<a class="headerlink" href="#31-one-change-set-format-three-entry-points" title="Permanent link">&para;</a></h3>
 <table>
@@ -8579,7 +8579,7 @@
 <tr>
 <td><a href="../../decisions/0084-wikibase-writes-against-the-resolved-view/">0084 §3</a> A value change on a mirror-owned statement is refused (amends 0002 §7 and §8.2 and 0003 §8; extends 0012 §4)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a></td>
 <td></td>
 </tr>
 <tr>
@@ -8591,7 +8591,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a>: A value change on a statement a mirror owns is refused (18 §2.5; implements 0084 §3 (A2)): <code>after</code>, the entity as the edit wants it, may change such a statement's rank, which becomes an <code>override</code>, or leave it out, which suppresses it, but not rewrite it. The refusal names the statement, the graphs that assert it, and what to do instead.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a>: A value change on a statement a mirror owns is refused (18 §2.5; implements 0084 §3 (A2)): <code>after</code>, the entity as the edit wants it, may change such a statement's rank, which becomes an <code>override</code>, or leave it out, which suppresses it, but not rewrite it. The refusal names the statement, the graphs that assert it, and what to do instead.</li>
 </ul>
 <h3 id="33-import-jobs">3.3. Import jobs<a class="headerlink" href="#33-import-jobs" title="Permanent link">&para;</a></h3>
 <table>
@@ -8613,23 +8613,23 @@
 <tr>
 <td><a href="../../decisions/0104-batches-and-the-job-runner/">0104 §1</a> A batch is a job the submitter keys (amends 0002 §8.3; extends 0011 §6.3)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/batch.rs#L18"><code>crates/triplespace-api-ingest/src/batch.rs:18</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/batch.rs#L18"><code>crates/triplespace-api-ingest/src/batch.rs:18</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0104-batches-and-the-job-runner/">0104 §3</a> Reverting a job, record by record (amends 0002 §8.3 and 0010 §9)</td>
 <td>amended since (A14, A15)</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/revert.rs#L18"><code>crates/triplespace-api-ingest/src/revert.rs:18</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/revert.rs#L18"><code>crates/triplespace-api-ingest/src/revert.rs:18</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/batch.rs#L18"><code>crates/triplespace-api-ingest/src/batch.rs:18</code></a>: implements 0104 §1 (A16) implements 0104 §2</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/batch.rs#L18"><code>crates/triplespace-api-ingest/src/batch.rs:18</code></a>: implements 0104 §1 (A16) implements 0104 §2</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/revert.rs#L18"><code>crates/triplespace-api-ingest/src/revert.rs:18</code></a>: implements 0104 §3 (A2)</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/revert.rs#L18"><code>crates/triplespace-api-ingest/src/revert.rs:18</code></a>: implements 0104 §3 (A2)</p>
 </li>
 </ul>
 <h3 id="34-adapters-and-foreign-imports">3.4. Adapters and foreign imports<a class="headerlink" href="#34-adapters-and-foreign-imports" title="Permanent link">&para;</a></h3>
@@ -8652,23 +8652,23 @@
 <tr>
 <td><a href="../../decisions/0091-one-wikibase-adapter/">0091 §1</a> One adapter for every Wikibase provider (amends 0002 §4, §8.4; amends 0036 §1)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/sync.rs#L411"><code>crates/triplespace-cli/src/sync.rs:411</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/sync.rs#L411"><code>crates/triplespace-cli/src/sync.rs:411</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0091-one-wikibase-adapter/">0091 §4</a> Syncing a Wikibase dump (extends 0002 §8.4)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/sync.rs#L240"><code>crates/triplespace-cli/src/sync.rs:240</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/sync.rs#L240"><code>crates/triplespace-cli/src/sync.rs:240</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/sync.rs#L411"><code>crates/triplespace-cli/src/sync.rs:411</code></a>: Every Wikibase provider is read by the one adapter, chosen by the registry entry's <code>adapter</code>; a provider whose upstream is not a Wikibase names its own (implements 0091 §1).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/sync.rs#L411"><code>crates/triplespace-cli/src/sync.rs:411</code></a>: Every Wikibase provider is read by the one adapter, chosen by the registry entry's <code>adapter</code>; a provider whose upstream is not a Wikibase names its own (implements 0091 §1).</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/sync.rs#L240"><code>crates/triplespace-cli/src/sync.rs:240</code></a>: Reads a Wikibase provider's dump through <code>scatter-adapter-wikibase</code> with the provider's key-map rules: two passes when the rules or the format need them, one otherwise (implements 0091 §4). The first pass runs here; the second runs as the items are taken.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/sync.rs#L240"><code>crates/triplespace-cli/src/sync.rs:240</code></a>: Reads a Wikibase provider's dump through <code>scatter-adapter-wikibase</code> with the provider's key-map rules: two passes when the rules or the format need them, one otherwise (implements 0091 §4). The first pass runs here; the second runs as the items are taken.</p>
 </li>
 </ul>
 <h3 id="35-local-bulk-creation">3.5. Local bulk creation<a class="headerlink" href="#35-local-bulk-creation" title="Permanent link">&para;</a></h3>
@@ -8703,13 +8703,13 @@
 <tr>
 <td><a href="../../decisions/0106-create-entities-grid-and-drafts/">0106 §8</a> One batch; a statement's own reference replaces the default (amends 0104 §11)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-special/src/create_entities.rs#L58"><code>crates/triplespace-ui-special/src/create_entities.rs:58</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-special/src/create_entities.rs#L58"><code>crates/triplespace-ui-special/src/create_entities.rs:58</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-special/src/create_entities.rs#L58"><code>crates/triplespace-ui-special/src/create_entities.rs:58</code></a>: implements 0106 §2 (A4) implements 0106 §8 (A4)</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-special/src/create_entities.rs#L58"><code>crates/triplespace-ui-special/src/create_entities.rs:58</code></a>: implements 0106 §2 (A4) implements 0106 §8 (A4)</li>
 </ul>
 <h3 id="36-edit-filters-on-bulk-jobs">3.6. Edit filters on bulk jobs<a class="headerlink" href="#36-edit-filters-on-bulk-jobs" title="Permanent link">&para;</a></h3>
 <table>
@@ -8869,23 +8869,23 @@
 <tr>
 <td><a href="../../decisions/0091-one-wikibase-adapter/">0091 §2</a> A key map is a list of rules (amends 0009 §9; amends 0036 §5)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-adapter-wikibase/src/key_map.rs#L275"><code>crates/scatter-adapter-wikibase/src/key_map.rs:275</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-adapter-wikibase/src/key_map.rs#L275"><code>crates/scatter-adapter-wikibase/src/key_map.rs:275</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0091-one-wikibase-adapter/">0091 §3</a> What a mapped item becomes comes from its keyed type (extends 0009 §9)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-adapter-wikibase/src/key_map.rs#L667"><code>crates/scatter-adapter-wikibase/src/key_map.rs:667</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-adapter-wikibase/src/key_map.rs#L667"><code>crates/scatter-adapter-wikibase/src/key_map.rs:667</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-adapter-wikibase/src/key_map.rs#L275"><code>crates/scatter-adapter-wikibase/src/key_map.rs:275</code></a>: The rules of a provider's registry entry, over the default keyed-type and scheme registries, with <code>class_property</code>, <code>identity_property_on_mapped</code>, <code>concept_link_properties</code> and <code>mark_deprecated_properties</code>; a provider without <code>key_map</code> has none (implements 0091 §2 (A4)).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-adapter-wikibase/src/key_map.rs#L275"><code>crates/scatter-adapter-wikibase/src/key_map.rs:275</code></a>: The rules of a provider's registry entry, over the default keyed-type and scheme registries, with <code>class_property</code>, <code>identity_property_on_mapped</code>, <code>concept_link_properties</code> and <code>mark_deprecated_properties</code>; a provider without <code>key_map</code> has none (implements 0091 §2 (A4)).</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-adapter-wikibase/src/key_map.rs#L667"><code>crates/scatter-adapter-wikibase/src/key_map.rs:667</code></a>: Over a provider's adapter, its rules and a settled index: what a mapped item becomes comes from its rule's keyed type, its normalizer, entity type and data type (implements 0091 §3). [must_use]</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-adapter-wikibase/src/key_map.rs#L667"><code>crates/scatter-adapter-wikibase/src/key_map.rs:667</code></a>: Over a provider's adapter, its rules and a settled index: what a mapped item becomes comes from its rule's keyed type, its normalizer, entity type and data type (implements 0091 §3). [must_use]</p>
 </li>
 </ul>
 <h3 id="42-aliases-iris-and-upstream-changes">4.2. Aliases, IRIs and upstream changes<a class="headerlink" href="#42-aliases-iris-and-upstream-changes" title="Permanent link">&para;</a></h3>
@@ -8959,7 +8959,7 @@
 <tr>
 <td><a href="../../decisions/0070-shallow-entity-mirroring/">0070 §2</a> Which entities are mirrored</td>
 <td>partial (claimed in part)</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/follow.rs#L479"><code>crates/triplespace-api-ingest/src/follow.rs:479</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/follow.rs#L479"><code>crates/triplespace-api-ingest/src/follow.rs:479</code></a></td>
 <td></td>
 </tr>
 <tr>
@@ -8971,7 +8971,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/follow.rs#L479"><code>crates/triplespace-api-ingest/src/follow.rs:479</code></a>: implements 0070 §2.3 (A11) Returns whether it queued any, so that the follower is not caught up.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/follow.rs#L479"><code>crates/triplespace-api-ingest/src/follow.rs:479</code></a>: implements 0070 §2.3 (A11) Returns whether it queued any, so that the follower is not caught up.</li>
 </ul>
 <h3 id="53-when-linked-fetches-and-closure-properties">5.3. When <code>linked</code> fetches, and closure properties<a class="headerlink" href="#53-when-linked-fetches-and-closure-properties" title="Permanent link">&para;</a></h3>
 <table>
@@ -8993,13 +8993,13 @@
 <tr>
 <td><a href="../../decisions/0070-shallow-entity-mirroring/">0070 §2.3</a> Closure properties</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/follow.rs#L479"><code>crates/triplespace-api-ingest/src/follow.rs:479</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/follow.rs#L479"><code>crates/triplespace-api-ingest/src/follow.rs:479</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/follow.rs#L479"><code>crates/triplespace-api-ingest/src/follow.rs:479</code></a>: implements 0070 §2.3 (A11) Returns whether it queued any, so that the follower is not caught up.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/follow.rs#L479"><code>crates/triplespace-api-ingest/src/follow.rs:479</code></a>: implements 0070 §2.3 (A11) Returns whether it queued any, so that the follower is not caught up.</li>
 </ul>
 <h3 id="54-leaving-the-set">5.4. Leaving the set<a class="headerlink" href="#54-leaving-the-set" title="Permanent link">&para;</a></h3>
 <table>
@@ -9065,7 +9065,7 @@
 <tr>
 <td><a href="../../decisions/0070-shallow-entity-mirroring/">0070 §4</a> Labels of entities not mirrored</td>
 <td>amended since (A14)</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/labels.rs#L21"><code>crates/triplespace-api-ingest/src/labels.rs:21</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/labels.rs#L21"><code>crates/triplespace-api-ingest/src/labels.rs:21</code></a></td>
 <td></td>
 </tr>
 <tr>
@@ -9077,7 +9077,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/labels.rs#L21"><code>crates/triplespace-api-ingest/src/labels.rs:21</code></a>: implements 0070 §4 (A13)</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/labels.rs#L21"><code>crates/triplespace-api-ingest/src/labels.rs:21</code></a>: implements 0070 §4 (A13)</li>
 </ul>
 <h3 id="57-keeping-mirrored-entities-current">5.7. Keeping mirrored entities current<a class="headerlink" href="#57-keeping-mirrored-entities-current" title="Permanent link">&para;</a></h3>
 <table>
@@ -9167,7 +9167,7 @@
 <tr>
 <td><a href="../../decisions/0092-following-recent-changes/">0092 §4</a> Loading a source: a dump or a crawl (amends 0078 §4; extends 0070 §7)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/crawl.rs#L16"><code>crates/triplespace-api-ingest/src/crawl.rs:16</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/crawl.rs#L16"><code>crates/triplespace-api-ingest/src/crawl.rs:16</code></a></td>
 <td></td>
 </tr>
 <tr>
@@ -9179,7 +9179,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/crawl.rs#L16"><code>crates/triplespace-api-ingest/src/crawl.rs:16</code></a>: implements 0092 §4 (A16)</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/crawl.rs#L16"><code>crates/triplespace-api-ingest/src/crawl.rs:16</code></a>: implements 0092 §4 (A16)</li>
 </ul>
 <h3 id="510-local-statements-on-mirrored-entities">5.10. Local statements on mirrored entities<a class="headerlink" href="#510-local-statements-on-mirrored-entities" title="Permanent link">&para;</a></h3>
 <table>
@@ -9295,13 +9295,13 @@
 <tr>
 <td><a href="../../decisions/0078-entity-sources/">0078 §3</a> One table of names per tenant (extends 0029 §2 and §6)</td>
 <td>partial (claimed in part)</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-providers/src/registry.rs#L841"><code>crates/scatter-providers/src/registry.rs:841</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-providers/src/registry.rs#L841"><code>crates/scatter-providers/src/registry.rs:841</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-providers/src/registry.rs#L841"><code>crates/scatter-providers/src/registry.rs:841</code></a>: A tenant's table of names (0078 §3): this registry with the tenant's entity sources added as providers (<code>crate::EntitySource::to_provider</code>). A source whose name a registry provider has shadows that provider's slug, which a registry update can bring about: the provider is still reached by its code (rule 2). Two sources of one name, or a number another entry has, are refused. This implements 0078 §3 rule 2 (A7).</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-providers/src/registry.rs#L841"><code>crates/scatter-providers/src/registry.rs:841</code></a>: A tenant's table of names (0078 §3): this registry with the tenant's entity sources added as providers (<code>crate::EntitySource::to_provider</code>). A source whose name a registry provider has shadows that provider's slug, which a registry update can bring about: the provider is still reached by its code (rule 2). Two sources of one name, or a number another entry has, are refused. This implements 0078 §3 rule 2 (A7).</li>
 </ul>
 <h3 id="64-numbers-the-sourcename-partition-and-fetching">6.4. Numbers, the <code>source/{name}</code> partition and fetching<a class="headerlink" href="#64-numbers-the-sourcename-partition-and-fetching" title="Permanent link">&para;</a></h3>
 <table>
@@ -9335,13 +9335,13 @@
 <tr>
 <td><a href="../../decisions/0092-following-recent-changes/">0092 §4</a> Loading a source: a dump or a crawl (amends 0078 §4; extends 0070 §7)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/crawl.rs#L16"><code>crates/triplespace-api-ingest/src/crawl.rs:16</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/crawl.rs#L16"><code>crates/triplespace-api-ingest/src/crawl.rs:16</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/crawl.rs#L16"><code>crates/triplespace-api-ingest/src/crawl.rs:16</code></a>: implements 0092 §4 (A16)</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/crawl.rs#L16"><code>crates/triplespace-api-ingest/src/crawl.rs:16</code></a>: implements 0092 §4 (A16)</li>
 </ul>
 <h3 id="65-the-sources-namespace">6.5. The source's namespace<a class="headerlink" href="#65-the-sources-namespace" title="Permanent link">&para;</a></h3>
 <table>
@@ -9730,13 +9730,13 @@
 <tr>
 <td><a href="../../decisions/0091-one-wikibase-adapter/">0091 §1</a> One adapter for every Wikibase provider (amends 0002 §4, §8.4; amends 0036 §1)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/sync.rs#L411"><code>crates/triplespace-cli/src/sync.rs:411</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/sync.rs#L411"><code>crates/triplespace-cli/src/sync.rs:411</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/sync.rs#L411"><code>crates/triplespace-cli/src/sync.rs:411</code></a>: Every Wikibase provider is read by the one adapter, chosen by the registry entry's <code>adapter</code>; a provider whose upstream is not a Wikibase names its own (implements 0091 §1).</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/sync.rs#L411"><code>crates/triplespace-cli/src/sync.rs:411</code></a>: Every Wikibase provider is read by the one adapter, chosen by the registry entry's <code>adapter</code>; a provider whose upstream is not a Wikibase names its own (implements 0091 §1).</li>
 </ul>
 <h3 id="82-wikidata-and-commons-as-the-source-of-type-m">8.2. Wikidata, and Commons as the source of type <code>M</code><a class="headerlink" href="#82-wikidata-and-commons-as-the-source-of-type-m" title="Permanent link">&para;</a></h3>
 <table>
@@ -9776,7 +9776,7 @@
 <tr>
 <td><a href="../../decisions/0070-shallow-entity-mirroring/">0070 §2.3</a> Closure properties</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/follow.rs#L479"><code>crates/triplespace-api-ingest/src/follow.rs:479</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/follow.rs#L479"><code>crates/triplespace-api-ingest/src/follow.rs:479</code></a></td>
 <td></td>
 </tr>
 <tr>
@@ -9788,7 +9788,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/follow.rs#L479"><code>crates/triplespace-api-ingest/src/follow.rs:479</code></a>: implements 0070 §2.3 (A11) Returns whether it queued any, so that the follower is not caught up.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/follow.rs#L479"><code>crates/triplespace-api-ingest/src/follow.rs:479</code></a>: implements 0070 §2.3 (A11) Returns whether it queued any, so that the follower is not caught up.</li>
 </ul>
 <h3 id="83-librarybase">8.3. Librarybase<a class="headerlink" href="#83-librarybase" title="Permanent link">&para;</a></h3>
 <table>
@@ -9822,13 +9822,13 @@
 <tr>
 <td><a href="../../decisions/0091-one-wikibase-adapter/">0091 §1</a> One adapter for every Wikibase provider (amends 0002 §4, §8.4; amends 0036 §1)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/sync.rs#L411"><code>crates/triplespace-cli/src/sync.rs:411</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/sync.rs#L411"><code>crates/triplespace-cli/src/sync.rs:411</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/sync.rs#L411"><code>crates/triplespace-cli/src/sync.rs:411</code></a>: Every Wikibase provider is read by the one adapter, chosen by the registry entry's <code>adapter</code>; a provider whose upstream is not a Wikibase names its own (implements 0091 §1).</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/sync.rs#L411"><code>crates/triplespace-cli/src/sync.rs:411</code></a>: Every Wikibase provider is read by the one adapter, chosen by the registry entry's <code>adapter</code>; a provider whose upstream is not a Wikibase names its own (implements 0091 §1).</li>
 </ul>
 <h3 id="84-openalex">8.4. OpenAlex<a class="headerlink" href="#84-openalex" title="Permanent link">&para;</a></h3>
 <table>
@@ -9906,13 +9906,13 @@
 <tr>
 <td><a href="../../decisions/0091-one-wikibase-adapter/">0091 §2</a> A key map is a list of rules (amends 0009 §9; amends 0036 §5)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-adapter-wikibase/src/key_map.rs#L275"><code>crates/scatter-adapter-wikibase/src/key_map.rs:275</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-adapter-wikibase/src/key_map.rs#L275"><code>crates/scatter-adapter-wikibase/src/key_map.rs:275</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-adapter-wikibase/src/key_map.rs#L275"><code>crates/scatter-adapter-wikibase/src/key_map.rs:275</code></a>: The rules of a provider's registry entry, over the default keyed-type and scheme registries, with <code>class_property</code>, <code>identity_property_on_mapped</code>, <code>concept_link_properties</code> and <code>mark_deprecated_properties</code>; a provider without <code>key_map</code> has none (implements 0091 §2 (A4)).</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-adapter-wikibase/src/key_map.rs#L275"><code>crates/scatter-adapter-wikibase/src/key_map.rs:275</code></a>: The rules of a provider's registry entry, over the default keyed-type and scheme registries, with <code>class_property</code>, <code>identity_property_on_mapped</code>, <code>concept_link_properties</code> and <code>mark_deprecated_properties</code>; a provider without <code>key_map</code> has none (implements 0091 §2 (A4)).</li>
 </ul>
 <h3 id="87-openstreetmap-two-providers-and-os-map-objects">8.7. OpenStreetMap: two providers, and <code>OS</code> map objects<a class="headerlink" href="#87-openstreetmap-two-providers-and-os-map-objects" title="Permanent link">&para;</a></h3>
 <table>
@@ -9940,13 +9940,13 @@
 <tr>
 <td><a href="../../decisions/0091-one-wikibase-adapter/">0091 §1</a> One adapter for every Wikibase provider (amends 0002 §4, §8.4; amends 0036 §1)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/sync.rs#L411"><code>crates/triplespace-cli/src/sync.rs:411</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/sync.rs#L411"><code>crates/triplespace-cli/src/sync.rs:411</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/sync.rs#L411"><code>crates/triplespace-cli/src/sync.rs:411</code></a>: Every Wikibase provider is read by the one adapter, chosen by the registry entry's <code>adapter</code>; a provider whose upstream is not a Wikibase names its own (implements 0091 §1).</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/sync.rs#L411"><code>crates/triplespace-cli/src/sync.rs:411</code></a>: Every Wikibase provider is read by the one adapter, chosen by the registry entry's <code>adapter</code>; a provider whose upstream is not a Wikibase names its own (implements 0091 §1).</li>
 </ul>
 <h3 id="88-tags-on-map-objects">8.8. Tags on map objects<a class="headerlink" href="#88-tags-on-map-objects" title="Permanent link">&para;</a></h3>
 <table>
@@ -9987,13 +9987,13 @@
 <tr>
 <td><a href="../../decisions/0091-one-wikibase-adapter/">0091 §2</a> A key map is a list of rules (amends 0009 §9; amends 0036 §5)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-adapter-wikibase/src/key_map.rs#L275"><code>crates/scatter-adapter-wikibase/src/key_map.rs:275</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-adapter-wikibase/src/key_map.rs#L275"><code>crates/scatter-adapter-wikibase/src/key_map.rs:275</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-adapter-wikibase/src/key_map.rs#L275"><code>crates/scatter-adapter-wikibase/src/key_map.rs:275</code></a>: The rules of a provider's registry entry, over the default keyed-type and scheme registries, with <code>class_property</code>, <code>identity_property_on_mapped</code>, <code>concept_link_properties</code> and <code>mark_deprecated_properties</code>; a provider without <code>key_map</code> has none (implements 0091 §2 (A4)).</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-adapter-wikibase/src/key_map.rs#L275"><code>crates/scatter-adapter-wikibase/src/key_map.rs:275</code></a>: The rules of a provider's registry entry, over the default keyed-type and scheme registries, with <code>class_property</code>, <code>identity_property_on_mapped</code>, <code>concept_link_properties</code> and <code>mark_deprecated_properties</code>; a provider without <code>key_map</code> has none (implements 0091 §2 (A4)).</li>
 </ul>
 <h3 id="810-gdelt-one-provider-its-types-and-ids">8.10. GDELT: one provider, its types and IDs<a class="headerlink" href="#810-gdelt-one-provider-its-types-and-ids" title="Permanent link">&para;</a></h3>
 <table>

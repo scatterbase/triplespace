@@ -70,8 +70,35 @@ pub async fn serve(
         "Unblock" => {
             Some(block::serve(site, headers, peer, block::Which::Unblock, title, params).await)
         }
-        "BlockList" => Some(block::list(site, headers, peer, params, false).await),
-        "AutoblockList" => Some(block::list(site, headers, peer, params, true).await),
+        "BlockList" => Some(block::list(site, headers, peer, params, block::Listing::All).await),
+        "AutoblockList" => {
+            Some(block::list(site, headers, peer, params, block::Listing::Automatic).await)
+        }
+        "GlobalBlockList" => {
+            Some(block::list(site, headers, peer, params, block::Listing::Global).await)
+        }
+        "GlobalBlock" => Some(
+            block::serve(
+                site,
+                headers,
+                peer,
+                block::Which::GlobalBlock,
+                title,
+                params,
+            )
+            .await,
+        ),
+        "RemoveGlobalBlock" => Some(
+            block::serve(
+                site,
+                headers,
+                peer,
+                block::Which::GlobalUnblock,
+                title,
+                params,
+            )
+            .await,
+        ),
         "Notifications" => Some(notifications::serve(site, headers, peer, params).await),
         "Watchlist" => Some(watchlist::serve(site, headers, peer, params).await),
         "EditWatchlist" => Some(watchlist::edit(site, headers, peer, params).await),
@@ -108,6 +135,28 @@ pub async fn post(
         "Unblock" => {
             Some(block::post(site, headers, peer, block::Which::Unblock, query, params).await)
         }
+        "GlobalBlock" => Some(
+            block::post(
+                site,
+                headers,
+                peer,
+                block::Which::GlobalBlock,
+                query,
+                params,
+            )
+            .await,
+        ),
+        "RemoveGlobalBlock" => Some(
+            block::post(
+                site,
+                headers,
+                peer,
+                block::Which::GlobalUnblock,
+                query,
+                params,
+            )
+            .await,
+        ),
         "Notifications" => Some(notifications::post(site, headers, peer, params).await),
         "Watchlist" => Some(watchlist::post(site, headers, peer, params).await),
         "EditWatchlist" => Some(watchlist::edit_post(site, headers, peer, params).await),

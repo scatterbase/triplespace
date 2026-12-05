@@ -79,8 +79,13 @@ pub fn index_model(
 ) -> IndexPage {
     let mut offered: Vec<(&str, IndexEntry)> = Vec::new();
     for (title, label, description, feature) in PAGES {
-        let elsewhere =
-            matches!(*title, "Special:InstanceSettings" | "Special:Tenants") && !at_farm;
+        let elsewhere = matches!(
+            *title,
+            "Special:InstanceSettings"
+                | "Special:Tenants"
+                | "Special:GlobalBlock"
+                | "Special:GlobalBlockList"
+        ) && !at_farm;
         if feature.is_none_or(|f| features.has(f))
             && !elsewhere
             && let Some(group) = listed_under(title, &holds)
@@ -217,6 +222,18 @@ pub const PAGES: &[(&str, &str, &str, Option<Feature>)] = &[
         "Special:AutoblockList",
         "ts-autoblocklist-title",
         "ts-specialpages-autoblocklist",
+        Some(Feature::Block),
+    ),
+    (
+        "Special:GlobalBlock",
+        "ts-globalblock-title",
+        "ts-specialpages-globalblock",
+        Some(Feature::Block),
+    ),
+    (
+        "Special:GlobalBlockList",
+        "ts-globalblocklist-title",
+        "ts-specialpages-globalblocklist",
         Some(Feature::Block),
     ),
     (

@@ -6800,7 +6800,7 @@
 
 
 <h1 id="as-built-20-web-tier">As built: 20. Web tier<a class="headerlink" href="#as-built-20-web-tier" title="Permanent link">&para;</a></h1>
-<p>What the code says is built of <a href="../../architecture/20-web-tier/">20. Web tier</a>, section by section (<a href="../../architecture/24-documentation/">24</a> §15): for each ADR section a chapter section holds, its status, the code that claims it, and the code's own "not yet built" comments. Generated when this site was built, from <a href="https://github.com/scatterbase/triplespace/commit/662bdaf7999d45e3defe9ae9d25ab616f72a2acc"><code>662bdaf7999d</code></a>; never committed.</p>
+<p>What the code says is built of <a href="../../architecture/20-web-tier/">20. Web tier</a>, section by section (<a href="../../architecture/24-documentation/">24</a> §15): for each ADR section a chapter section holds, its status, the code that claims it, and the code's own "not yet built" comments. Generated when this site was built, from <a href="https://github.com/scatterbase/triplespace/commit/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e"><code>ff3dbe390bf8</code></a>; never committed.</p>
 <h2 id="1-principles-and-two-ways-to-run-the-site">1. Principles, and two ways to run the site<a class="headerlink" href="#1-principles-and-two-ways-to-run-the-site" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -6815,32 +6815,32 @@
 <tr>
 <td><a href="../../decisions/0057-web-tier/">0057 §1</a> Principles (amends 0034 §1)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/rate.rs#L404"><code>crates/triplespace-api-action/src/rate.rs:404</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui/src/lib.rs#L44"><code>crates/triplespace-ui/src/lib.rs:44</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui/src/lib.rs#L46"><code>crates/triplespace-ui/src/lib.rs:46</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-web/src/main.rs#L7"><code>crates/triplespace-web/src/main.rs:7</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/rate.rs#L404"><code>crates/triplespace-api-action/src/rate.rs:404</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui/src/lib.rs#L44"><code>crates/triplespace-ui/src/lib.rs:44</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui/src/lib.rs#L46"><code>crates/triplespace-ui/src/lib.rs:46</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-web/src/main.rs#L7"><code>crates/triplespace-web/src/main.rs:7</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0057-web-tier/">0057 §2</a> Two ways to run the site (amends 0033 §1, §17; extends 0033 §12; amends 0034 §2, §8)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-web/src/main.rs#L364"><code>crates/triplespace-web/src/main.rs:364</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-web/src/main.rs#L364"><code>crates/triplespace-web/src/main.rs:364</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/rate.rs#L404"><code>crates/triplespace-api-action/src/rate.rs:404</code></a>: The embedded site's layer (<code>server.ui = embedded</code>), around the site's router: a page is counted once in the <code>read</code> class when its request arrives, and the caller resolved then serves every sub-request the page makes (0057 §4). This implements 0057 §1 rule 4 (A4). The site's own files are neither counted nor resolved for.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/rate.rs#L404"><code>crates/triplespace-api-action/src/rate.rs:404</code></a>: The embedded site's layer (<code>server.ui = embedded</code>), around the site's router: a page is counted once in the <code>read</code> class when its request arrives, and the caller resolved then serves every sub-request the page makes (0057 §4). This implements 0057 §1 rule 4 (A4). The site's own files are neither counted nor resolved for.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui/src/lib.rs#L44"><code>crates/triplespace-ui/src/lib.rs:44</code></a>: The site's router: every path of <code>routes::TABLE</code> the site serves, with its own 404 page for everything else but the API's paths, which it refuses with a plain 404, so that it can be the fallback of the API's router (0057 §3). Site and API so share each host by path alone, which implements 0057 §1 rule 2 (A4); and the router's one way to the instance is <code>client</code>, the public API with the viewer's own credentials, which implements 0057 §1 rule 3 (A4).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui/src/lib.rs#L44"><code>crates/triplespace-ui/src/lib.rs:44</code></a>: The site's router: every path of <code>routes::TABLE</code> the site serves, with its own 404 page for everything else but the API's paths, which it refuses with a plain 404, so that it can be the fallback of the API's router (0057 §3). Site and API so share each host by path alone, which implements 0057 §1 rule 2 (A4); and the router's one way to the instance is <code>client</code>, the public API with the viewer's own credentials, which implements 0057 §1 rule 3 (A4).</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui/src/lib.rs#L46"><code>crates/triplespace-ui/src/lib.rs:46</code></a>: The site's router: every path of <code>routes::TABLE</code> the site serves, with its own 404 page for everything else but the API's paths, which it refuses with a plain 404, so that it can be the fallback of the API's router (0057 §3). Site and API so share each host by path alone, which implements 0057 §1 rule 2 (A4); and the router's one way to the instance is <code>client</code>, the public API with the viewer's own credentials, which implements 0057 §1 rule 3 (A4).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui/src/lib.rs#L46"><code>crates/triplespace-ui/src/lib.rs:46</code></a>: The site's router: every path of <code>routes::TABLE</code> the site serves, with its own 404 page for everything else but the API's paths, which it refuses with a plain 404, so that it can be the fallback of the API's router (0057 §3). Site and API so share each host by path alone, which implements 0057 §1 rule 2 (A4); and the router's one way to the instance is <code>client</code>, the public API with the viewer's own credentials, which implements 0057 §1 rule 3 (A4).</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-web/src/main.rs#L7"><code>crates/triplespace-web/src/main.rs:7</code></a>: It serves the site (<code>triplespace_ui</code>) from the instance's public API, which it reaches over HTTP (<code>triplespace_client::HttpTransport</code>). It keeps nothing between requests and links no store, key or API handler (<code>cargo xtask deps</code> holds it to that). With the site's router (one origin, an API client) and the <code>read</code> class's page scope, which claim rules 2 to 4, this implements 0057 §1 (A4). So any number of replicas can stand behind the edge, which sends the API's paths to the API and the rest here (<code>triplespace-web routes</code>, 0057 §3).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-web/src/main.rs#L7"><code>crates/triplespace-web/src/main.rs:7</code></a>: It serves the site (<code>triplespace_ui</code>) from the instance's public API, which it reaches over HTTP (<code>triplespace_client::HttpTransport</code>). It keeps nothing between requests and links no store, key or API handler (<code>cargo xtask deps</code> holds it to that). With the site's router (one origin, an API client) and the <code>read</code> class's page scope, which claim rules 2 to 4, this implements 0057 §1 (A4). So any number of replicas can stand behind the edge, which sends the API's paths to the API and the rest here (<code>triplespace-web routes</code>, 0057 §3).</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-web/src/main.rs#L364"><code>crates/triplespace-web/src/main.rs:364</code></a>: Checks the settings against the mode (0056 §10 lines 9 and 11). With the settings read above and the site embedded by <code>triplespace-server</code>, this implements 0057 §2 (A21): <code>web.upstream_host = fixed</code> is a development setting; health and metrics are never on the public listener; a secret's file is readable by its owner alone. <code>production</code> refuses the first failure; <code>development</code> starts and reports each.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-web/src/main.rs#L364"><code>crates/triplespace-web/src/main.rs:364</code></a>: Checks the settings against the mode (0056 §10 lines 9 and 11). With the settings read above and the site embedded by <code>triplespace-server</code>, this implements 0057 §2 (A21): <code>web.upstream_host = fixed</code> is a development setting; health and metrics are never on the public listener; a secret's file is readable by its owner alone. <code>production</code> refuses the first failure; <code>development</code> starts and reports each.</p>
 </li>
 </ul>
 <h3 id="11-principles">1.1. Principles<a class="headerlink" href="#11-principles" title="Permanent link">&para;</a></h3>
@@ -6857,23 +6857,23 @@
 <tr>
 <td><a href="../../decisions/0057-web-tier/">0057 §1</a> Principles (amends 0034 §1)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/rate.rs#L404"><code>crates/triplespace-api-action/src/rate.rs:404</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui/src/lib.rs#L44"><code>crates/triplespace-ui/src/lib.rs:44</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui/src/lib.rs#L46"><code>crates/triplespace-ui/src/lib.rs:46</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-web/src/main.rs#L7"><code>crates/triplespace-web/src/main.rs:7</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/rate.rs#L404"><code>crates/triplespace-api-action/src/rate.rs:404</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui/src/lib.rs#L44"><code>crates/triplespace-ui/src/lib.rs:44</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui/src/lib.rs#L46"><code>crates/triplespace-ui/src/lib.rs:46</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-web/src/main.rs#L7"><code>crates/triplespace-web/src/main.rs:7</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/rate.rs#L404"><code>crates/triplespace-api-action/src/rate.rs:404</code></a>: The embedded site's layer (<code>server.ui = embedded</code>), around the site's router: a page is counted once in the <code>read</code> class when its request arrives, and the caller resolved then serves every sub-request the page makes (0057 §4). This implements 0057 §1 rule 4 (A4). The site's own files are neither counted nor resolved for.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/rate.rs#L404"><code>crates/triplespace-api-action/src/rate.rs:404</code></a>: The embedded site's layer (<code>server.ui = embedded</code>), around the site's router: a page is counted once in the <code>read</code> class when its request arrives, and the caller resolved then serves every sub-request the page makes (0057 §4). This implements 0057 §1 rule 4 (A4). The site's own files are neither counted nor resolved for.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui/src/lib.rs#L44"><code>crates/triplespace-ui/src/lib.rs:44</code></a>: The site's router: every path of <code>routes::TABLE</code> the site serves, with its own 404 page for everything else but the API's paths, which it refuses with a plain 404, so that it can be the fallback of the API's router (0057 §3). Site and API so share each host by path alone, which implements 0057 §1 rule 2 (A4); and the router's one way to the instance is <code>client</code>, the public API with the viewer's own credentials, which implements 0057 §1 rule 3 (A4).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui/src/lib.rs#L44"><code>crates/triplespace-ui/src/lib.rs:44</code></a>: The site's router: every path of <code>routes::TABLE</code> the site serves, with its own 404 page for everything else but the API's paths, which it refuses with a plain 404, so that it can be the fallback of the API's router (0057 §3). Site and API so share each host by path alone, which implements 0057 §1 rule 2 (A4); and the router's one way to the instance is <code>client</code>, the public API with the viewer's own credentials, which implements 0057 §1 rule 3 (A4).</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui/src/lib.rs#L46"><code>crates/triplespace-ui/src/lib.rs:46</code></a>: The site's router: every path of <code>routes::TABLE</code> the site serves, with its own 404 page for everything else but the API's paths, which it refuses with a plain 404, so that it can be the fallback of the API's router (0057 §3). Site and API so share each host by path alone, which implements 0057 §1 rule 2 (A4); and the router's one way to the instance is <code>client</code>, the public API with the viewer's own credentials, which implements 0057 §1 rule 3 (A4).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui/src/lib.rs#L46"><code>crates/triplespace-ui/src/lib.rs:46</code></a>: The site's router: every path of <code>routes::TABLE</code> the site serves, with its own 404 page for everything else but the API's paths, which it refuses with a plain 404, so that it can be the fallback of the API's router (0057 §3). Site and API so share each host by path alone, which implements 0057 §1 rule 2 (A4); and the router's one way to the instance is <code>client</code>, the public API with the viewer's own credentials, which implements 0057 §1 rule 3 (A4).</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-web/src/main.rs#L7"><code>crates/triplespace-web/src/main.rs:7</code></a>: It serves the site (<code>triplespace_ui</code>) from the instance's public API, which it reaches over HTTP (<code>triplespace_client::HttpTransport</code>). It keeps nothing between requests and links no store, key or API handler (<code>cargo xtask deps</code> holds it to that). With the site's router (one origin, an API client) and the <code>read</code> class's page scope, which claim rules 2 to 4, this implements 0057 §1 (A4). So any number of replicas can stand behind the edge, which sends the API's paths to the API and the rest here (<code>triplespace-web routes</code>, 0057 §3).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-web/src/main.rs#L7"><code>crates/triplespace-web/src/main.rs:7</code></a>: It serves the site (<code>triplespace_ui</code>) from the instance's public API, which it reaches over HTTP (<code>triplespace_client::HttpTransport</code>). It keeps nothing between requests and links no store, key or API handler (<code>cargo xtask deps</code> holds it to that). With the site's router (one origin, an API client) and the <code>read</code> class's page scope, which claim rules 2 to 4, this implements 0057 §1 (A4). So any number of replicas can stand behind the edge, which sends the API's paths to the API and the rest here (<code>triplespace-web routes</code>, 0057 §3).</p>
 </li>
 </ul>
 <h3 id="12-two-ways-to-run-the-site">1.2. Two ways to run the site<a class="headerlink" href="#12-two-ways-to-run-the-site" title="Permanent link">&para;</a></h3>
@@ -6890,7 +6890,7 @@
 <tr>
 <td><a href="../../decisions/0057-web-tier/">0057 §2</a> Two ways to run the site (amends 0033 §1, §17; extends 0033 §12; amends 0034 §2, §8)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-web/src/main.rs#L364"><code>crates/triplespace-web/src/main.rs:364</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-web/src/main.rs#L364"><code>crates/triplespace-web/src/main.rs:364</code></a></td>
 <td></td>
 </tr>
 <tr>
@@ -6902,7 +6902,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-web/src/main.rs#L364"><code>crates/triplespace-web/src/main.rs:364</code></a>: Checks the settings against the mode (0056 §10 lines 9 and 11). With the settings read above and the site embedded by <code>triplespace-server</code>, this implements 0057 §2 (A21): <code>web.upstream_host = fixed</code> is a development setting; health and metrics are never on the public listener; a secret's file is readable by its owner alone. <code>production</code> refuses the first failure; <code>development</code> starts and reports each.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-web/src/main.rs#L364"><code>crates/triplespace-web/src/main.rs:364</code></a>: Checks the settings against the mode (0056 §10 lines 9 and 11). With the settings read above and the site embedded by <code>triplespace-server</code>, this implements 0057 §2 (A21): <code>web.upstream_host = fixed</code> is a development setting; health and metrics are never on the public listener; a secret's file is readable by its owner alone. <code>production</code> refuses the first failure; <code>development</code> starts and reports each.</li>
 </ul>
 <h2 id="2-the-routing-table-and-talking-to-the-api">2. The routing table, and talking to the API<a class="headerlink" href="#2-the-routing-table-and-talking-to-the-api" title="Permanent link">&para;</a></h2>
 <table>
@@ -6918,23 +6918,23 @@
 <tr>
 <td><a href="../../decisions/0057-web-tier/">0057 §3</a> The routing table</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui/src/routes.rs#L79"><code>crates/triplespace-ui/src/routes.rs:79</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui/src/routes.rs#L79"><code>crates/triplespace-ui/src/routes.rs:79</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0057-web-tier/">0057 §4</a> Talking to the API</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-client/src/forward.rs#L113"><code>crates/triplespace-client/src/forward.rs:113</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-client/src/forward.rs#L113"><code>crates/triplespace-client/src/forward.rs:113</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui/src/routes.rs#L79"><code>crates/triplespace-ui/src/routes.rs:79</code></a>: Whether the web tier serves a request at the auth base (A8): the four special pages of <code>AUTH_PAGES</code>, by path or by <code>title=</code>, and the site's assets. Everything else there is a <code>404</code> in a plain frame, since the auth host holds no wiki. With the site's router, which asks this of every request, this implements 0057 §3 (A15). [must_use]</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui/src/routes.rs#L79"><code>crates/triplespace-ui/src/routes.rs:79</code></a>: Whether the web tier serves a request at the auth base (A8): the four special pages of <code>AUTH_PAGES</code>, by path or by <code>title=</code>, and the site's assets. Everything else there is a <code>404</code> in a plain frame, since the auth host holds no wiki. With the site's router, which asks this of every request, this implements 0057 §3 (A15). [must_use]</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-client/src/forward.rs#L113"><code>crates/triplespace-client/src/forward.rs:113</code></a>: The headers for a call to the API on behalf of <code>incoming</code>, as <code>transport</code> sends them. With the transports of <code>crate::transport</code> and the page scope of the API's <code>rate</code> module, this implements 0057 §4 (A21). [must_use]</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-client/src/forward.rs#L113"><code>crates/triplespace-client/src/forward.rs:113</code></a>: The headers for a call to the API on behalf of <code>incoming</code>, as <code>transport</code> sends them. With the transports of <code>crate::transport</code> and the page scope of the API's <code>rate</code> module, this implements 0057 §4 (A21). [must_use]</p>
 </li>
 </ul>
 <h3 id="21-the-routing-table">2.1. The routing table<a class="headerlink" href="#21-the-routing-table" title="Permanent link">&para;</a></h3>
@@ -6951,7 +6951,7 @@
 <tr>
 <td><a href="../../decisions/0057-web-tier/">0057 §3</a> The routing table</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui/src/routes.rs#L79"><code>crates/triplespace-ui/src/routes.rs:79</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui/src/routes.rs#L79"><code>crates/triplespace-ui/src/routes.rs:79</code></a></td>
 <td></td>
 </tr>
 <tr>
@@ -6963,7 +6963,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui/src/routes.rs#L79"><code>crates/triplespace-ui/src/routes.rs:79</code></a>: Whether the web tier serves a request at the auth base (A8): the four special pages of <code>AUTH_PAGES</code>, by path or by <code>title=</code>, and the site's assets. Everything else there is a <code>404</code> in a plain frame, since the auth host holds no wiki. With the site's router, which asks this of every request, this implements 0057 §3 (A15). [must_use]</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui/src/routes.rs#L79"><code>crates/triplespace-ui/src/routes.rs:79</code></a>: Whether the web tier serves a request at the auth base (A8): the four special pages of <code>AUTH_PAGES</code>, by path or by <code>title=</code>, and the site's assets. Everything else there is a <code>404</code> in a plain frame, since the auth host holds no wiki. With the site's router, which asks this of every request, this implements 0057 §3 (A15). [must_use]</li>
 </ul>
 <h3 id="22-talking-to-the-api">2.2. Talking to the API<a class="headerlink" href="#22-talking-to-the-api" title="Permanent link">&para;</a></h3>
 <table>
@@ -6979,13 +6979,13 @@
 <tr>
 <td><a href="../../decisions/0057-web-tier/">0057 §4</a> Talking to the API</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-client/src/forward.rs#L113"><code>crates/triplespace-client/src/forward.rs:113</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-client/src/forward.rs#L113"><code>crates/triplespace-client/src/forward.rs:113</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-client/src/forward.rs#L113"><code>crates/triplespace-client/src/forward.rs:113</code></a>: The headers for a call to the API on behalf of <code>incoming</code>, as <code>transport</code> sends them. With the transports of <code>crate::transport</code> and the page scope of the API's <code>rate</code> module, this implements 0057 §4 (A21). [must_use]</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-client/src/forward.rs#L113"><code>crates/triplespace-client/src/forward.rs:113</code></a>: The headers for a call to the API on behalf of <code>incoming</code>, as <code>transport</code> sends them. With the transports of <code>crate::transport</code> and the page scope of the API's <code>rate</code> module, this implements 0057 §4 (A21). [must_use]</li>
 </ul>
 <h2 id="3-forms-without-javascript-and-fragments">3. Forms without JavaScript, and fragments<a class="headerlink" href="#3-forms-without-javascript-and-fragments" title="Permanent link">&para;</a></h2>
 <table>
@@ -7002,7 +7002,7 @@
 <td><a href="../../decisions/0034-frontend-stack/">0034 §5</a> Fragments</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-pages/src/discussion.rs#L1207"><code>crates/triplespace-ui-pages/src/discussion.rs:1207</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-pages/src/discussion.rs#L1207"><code>crates/triplespace-ui-pages/src/discussion.rs:1207</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0057-web-tier/">0057 §7</a> Forms without JavaScript (extends 0012 §4)</td>
@@ -7013,17 +7013,17 @@
 <tr>
 <td><a href="../../decisions/0057-web-tier/">0057 §8</a> Fragments: <code>action=render</code> on the page's own URL (amends 0034 §5, §11; extends 0010 §12, §13)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-kit/src/pages.rs#L832"><code>crates/triplespace-ui-kit/src/pages.rs:832</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-kit/src/pages.rs#L832"><code>crates/triplespace-ui-kit/src/pages.rs:832</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-pages/src/discussion.rs#L1207"><code>crates/triplespace-ui-pages/src/discussion.rs:1207</code></a> (not yet built): <code>action=render</code> on a thread (0034 §5; 20 §3.2): its posts as the thread's page draws them, without the frame; with <code>region=post/{id}</code>, the one post. A thread that is missing, or that the viewer may not read, answers as its page does; a post the thread does not have is an unknown region. <code>region=row/{id}</code>, the other region of 0034 §5 not yet served, waits for Table pages.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-pages/src/discussion.rs#L1207"><code>crates/triplespace-ui-pages/src/discussion.rs:1207</code></a> (not yet built): <code>action=render</code> on a thread (0034 §5; 20 §3.2): its posts as the thread's page draws them, without the frame; with <code>region=post/{id}</code>, the one post. A thread that is missing, or that the viewer may not read, answers as its page does; a post the thread does not have is an unknown region. <code>region=row/{id}</code>, the other region of 0034 §5 not yet served, waits for Table pages.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-kit/src/pages.rs#L832"><code>crates/triplespace-ui-kit/src/pages.rs:832</code></a>: A region for <code>action=render</code>: its HTML alone, with the caching of the page it belongs to and its links as full URLs. With the regions each page kind draws through it (an entity's, a thread's posts, a table's rows) and <code>build_skew</code> and <code>unknown_region</code> beside it, this implements 0057 §8 (A22).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-kit/src/pages.rs#L832"><code>crates/triplespace-ui-kit/src/pages.rs:832</code></a>: A region for <code>action=render</code>: its HTML alone, with the caching of the page it belongs to and its links as full URLs. With the regions each page kind draws through it (an entity's, a thread's posts, a table's rows) and <code>build_skew</code> and <code>unknown_region</code> beside it, this implements 0057 §8 (A22).</p>
 </li>
 </ul>
 <h3 id="31-forms-without-javascript">3.1. Forms without JavaScript<a class="headerlink" href="#31-forms-without-javascript" title="Permanent link">&para;</a></h3>
@@ -7066,12 +7066,12 @@
 <td><a href="../../decisions/0034-frontend-stack/">0034 §5</a> Fragments</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-pages/src/discussion.rs#L1207"><code>crates/triplespace-ui-pages/src/discussion.rs:1207</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-pages/src/discussion.rs#L1207"><code>crates/triplespace-ui-pages/src/discussion.rs:1207</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0057-web-tier/">0057 §8</a> Fragments: <code>action=render</code> on the page's own URL (amends 0034 §5, §11; extends 0010 §12, §13)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-kit/src/pages.rs#L832"><code>crates/triplespace-ui-kit/src/pages.rs:832</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-kit/src/pages.rs#L832"><code>crates/triplespace-ui-kit/src/pages.rs:832</code></a></td>
 <td></td>
 </tr>
 <tr>
@@ -7084,10 +7084,10 @@
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-pages/src/discussion.rs#L1207"><code>crates/triplespace-ui-pages/src/discussion.rs:1207</code></a> (not yet built): <code>action=render</code> on a thread (0034 §5; 20 §3.2): its posts as the thread's page draws them, without the frame; with <code>region=post/{id}</code>, the one post. A thread that is missing, or that the viewer may not read, answers as its page does; a post the thread does not have is an unknown region. <code>region=row/{id}</code>, the other region of 0034 §5 not yet served, waits for Table pages.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-pages/src/discussion.rs#L1207"><code>crates/triplespace-ui-pages/src/discussion.rs:1207</code></a> (not yet built): <code>action=render</code> on a thread (0034 §5; 20 §3.2): its posts as the thread's page draws them, without the frame; with <code>region=post/{id}</code>, the one post. A thread that is missing, or that the viewer may not read, answers as its page does; a post the thread does not have is an unknown region. <code>region=row/{id}</code>, the other region of 0034 §5 not yet served, waits for Table pages.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-kit/src/pages.rs#L832"><code>crates/triplespace-ui-kit/src/pages.rs:832</code></a>: A region for <code>action=render</code>: its HTML alone, with the caching of the page it belongs to and its links as full URLs. With the regions each page kind draws through it (an entity's, a thread's posts, a table's rows) and <code>build_skew</code> and <code>unknown_region</code> beside it, this implements 0057 §8 (A22).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-kit/src/pages.rs#L832"><code>crates/triplespace-ui-kit/src/pages.rs:832</code></a>: A region for <code>action=render</code>: its HTML alone, with the caching of the page it belongs to and its links as full URLs. With the regions each page kind draws through it (an entity's, a thread's posts, a table's rows) and <code>build_skew</code> and <code>unknown_region</code> beside it, this implements 0057 §8 (A22).</p>
 </li>
 </ul>
 <h2 id="4-independent-deployment">4. Independent deployment<a class="headerlink" href="#4-independent-deployment" title="Permanent link">&para;</a></h2>
@@ -7110,13 +7110,13 @@
 <tr>
 <td><a href="../../decisions/0097-versioning-and-skins/">0097 §5</a> The REST API and <code>api_version</code> (amends 0057 §9)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/lib.rs#L59"><code>crates/triplespace-api-action/src/lib.rs:59</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/lib.rs#L59"><code>crates/triplespace-api-action/src/lib.rs:59</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/lib.rs#L59"><code>crates/triplespace-api-action/src/lib.rs:59</code></a>: The version of the REST routes and the <code>triplespace</code> siteinfo property, a semantic version <code>MAJOR.MINOR.PATCH</code> (0097 §5), reported as <code>api_version</code> in <code>meta=siteinfo&amp;siprop=triplespace</code> and, for a caller with no tenant's host to name, in the <code>Triplespace-Api-Version</code> header of <code>/healthz</code> (0057 §9). The integer reported before is its minor at major 0; the minor rises whenever a route, module or field the site relies on is added. This implements 0097 §5 (A18) with the web tier's check.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/lib.rs#L59"><code>crates/triplespace-api-action/src/lib.rs:59</code></a>: The version of the REST routes and the <code>triplespace</code> siteinfo property, a semantic version <code>MAJOR.MINOR.PATCH</code> (0097 §5), reported as <code>api_version</code> in <code>meta=siteinfo&amp;siprop=triplespace</code> and, for a caller with no tenant's host to name, in the <code>Triplespace-Api-Version</code> header of <code>/healthz</code> (0057 §9). The integer reported before is its minor at major 0; the minor rises whenever a route, module or field the site relies on is added. This implements 0097 §5 (A18) with the web tier's check.</li>
 </ul>
 <h2 id="5-proxy-trust-and-the-deployment-boundary">5. Proxy trust and the deployment boundary<a class="headerlink" href="#5-proxy-trust-and-the-deployment-boundary" title="Permanent link">&para;</a></h2>
 <table>

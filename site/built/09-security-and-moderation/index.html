@@ -7926,7 +7926,7 @@
 
 
 <h1 id="as-built-09-security-and-moderation">As built: 09. Security and moderation<a class="headerlink" href="#as-built-09-security-and-moderation" title="Permanent link">&para;</a></h1>
-<p>What the code says is built of <a href="../../architecture/09-security-and-moderation/">09. Security and moderation</a>, section by section (<a href="../../architecture/24-documentation/">24</a> §15): for each ADR section a chapter section holds, its status, the code that claims it, and the code's own "not yet built" comments. Generated when this site was built, from <a href="https://github.com/scatterbase/triplespace/commit/662bdaf7999d45e3defe9ae9d25ab616f72a2acc"><code>662bdaf7999d</code></a>; never committed.</p>
+<p>What the code says is built of <a href="../../architecture/09-security-and-moderation/">09. Security and moderation</a>, section by section (<a href="../../architecture/24-documentation/">24</a> §15): for each ADR section a chapter section holds, its status, the code that claims it, and the code's own "not yet built" comments. Generated when this site was built, from <a href="https://github.com/scatterbase/triplespace/commit/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e"><code>ff3dbe390bf8</code></a>; never committed.</p>
 <h2 id="1-vocabulary-the-invariant-and-principals">1. Vocabulary, the invariant and principals<a class="headerlink" href="#1-vocabulary-the-invariant-and-principals" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -8073,7 +8073,7 @@
 <td><a href="../../decisions/0012-api-requirements/">0012 §8</a> Redaction, caching and permissions</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016 §2</a> Permissions</td>
@@ -8186,17 +8186,17 @@
 <tr>
 <td><a href="../../decisions/0087-account-registration-and-challenges/">0087 §7</a> Exemptions (extends 0016 §2)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/modules/account.rs#L149"><code>crates/triplespace-api-action/src/modules/account.rs:149</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/modules/account.rs#L149"><code>crates/triplespace-api-action/src/modules/account.rs:149</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/modules/account.rs#L149"><code>crates/triplespace-api-action/src/modules/account.rs:149</code></a>: Whether a trigger stands in front of an act for this caller: never for a holder of <code>skipcaptcha</code>; the instance's own acts never reach a trigger (implements 0087 §7). [must_use]</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/modules/account.rs#L149"><code>crates/triplespace-api-action/src/modules/account.rs:149</code></a>: Whether a trigger stands in front of an act for this caller: never for a holder of <code>skipcaptcha</code>; the instance's own acts never reach a trigger (implements 0087 §7). [must_use]</p>
 </li>
 </ul>
 <h3 id="21-the-permission-set-and-the-ownership-rules">2.1. The permission set and the ownership rules<a class="headerlink" href="#21-the-permission-set-and-the-ownership-rules" title="Permanent link">&para;</a></h3>
@@ -8214,7 +8214,7 @@
 <td><a href="../../decisions/0012-api-requirements/">0012 §8</a> Redaction, caching and permissions</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016 §2</a> Permissions</td>
@@ -8225,7 +8225,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</li>
 </ul>
 <h3 id="22-the-permission-catalogue">2.2. The permission catalogue<a class="headerlink" href="#22-the-permission-catalogue" title="Permanent link">&para;</a></h3>
 <table>
@@ -8242,7 +8242,7 @@
 <td><a href="../../decisions/0012-api-requirements/">0012 §8</a> Redaction, caching and permissions</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016 §2</a> Permissions</td>
@@ -8355,7 +8355,7 @@
 <tr>
 <td><a href="../../decisions/0087-account-registration-and-challenges/">0087 §7</a> Exemptions (extends 0016 §2)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/modules/account.rs#L149"><code>crates/triplespace-api-action/src/modules/account.rs:149</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/modules/account.rs#L149"><code>crates/triplespace-api-action/src/modules/account.rs:149</code></a></td>
 <td></td>
 </tr>
 <tr>
@@ -8367,53 +8367,53 @@
 <tr>
 <td><a href="../../decisions/0104-batches-and-the-job-runner/">0104 §5</a> Permissions (extends 0016 §2)</td>
 <td>trailer</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/jobs.rs#L363"><code>crates/triplespace-api-rest/src/jobs.rs:363</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/jobs.rs#L363"><code>crates/triplespace-api-rest/src/jobs.rs:363</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0105-catalogues-checked-against-the-running-code/">0105 §2</a> The server reports the permissions it checks (extends 0016 §2)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/probe.rs#L72"><code>crates/triplespace-cli/src/probe.rs:72</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/probe.rs#L72"><code>crates/triplespace-cli/src/probe.rs:72</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0107-settings-and-log-events-checked-against-the-running-code/">0107 §1</a> One probe for the catalogues the code acts on (amends 0105 §1, §2; extends 0033 §15)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/probe.rs#L72"><code>crates/triplespace-cli/src/probe.rs:72</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/probe.rs#L72"><code>crates/triplespace-cli/src/probe.rs:72</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0111-creating-a-tenant-by-request/">0111 §8</a> Permissions (extends 0046 §8)</td>
 <td>trailer</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-actors/src/evaluate.rs#L367"><code>crates/scatter-actors/src/evaluate.rs:367</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-actors/src/evaluate.rs#L367"><code>crates/scatter-actors/src/evaluate.rs:367</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0117-rollback/">0117 §3</a> The right and the tag (extends 0016 §2; uses 0030 §5)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/modules/rollback.rs#L17"><code>crates/triplespace-api-action/src/modules/rollback.rs:17</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/modules/rollback.rs#L17"><code>crates/triplespace-api-action/src/modules/rollback.rs:17</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/modules/account.rs#L149"><code>crates/triplespace-api-action/src/modules/account.rs:149</code></a>: Whether a trigger stands in front of an act for this caller: never for a holder of <code>skipcaptcha</code>; the instance's own acts never reach a trigger (implements 0087 §7). [must_use]</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/modules/account.rs#L149"><code>crates/triplespace-api-action/src/modules/account.rs:149</code></a>: Whether a trigger stands in front of an act for this caller: never for a holder of <code>skipcaptcha</code>; the instance's own acts never reach a trigger (implements 0087 §7). [must_use]</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/jobs.rs#L363"><code>crates/triplespace-api-rest/src/jobs.rs:363</code></a>: --------------------------------------------------------------------------------------- The actions (0104 §2, §3, §6): reject, revert, close. implements 0104 §5 implements 0104 §7 ---------------------------------------------------------------------------------------</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/jobs.rs#L363"><code>crates/triplespace-api-rest/src/jobs.rs:363</code></a>: --------------------------------------------------------------------------------------- The actions (0104 §2, §3, §6): reject, revert, close. implements 0104 §5 implements 0104 §7 ---------------------------------------------------------------------------------------</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-cli/src/probe.rs#L72"><code>crates/triplespace-cli/src/probe.rs:72</code></a>: Starts the probe: opens the file for appending and installs the observers of every kind but the API's (see <code>module</code> and <code>route</code>); implements 0107 §1 (A1) and implements 0105 §2 (A2). Calling it again in the same process changes nothing.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-cli/src/probe.rs#L72"><code>crates/triplespace-cli/src/probe.rs:72</code></a>: Starts the probe: opens the file for appending and installs the observers of every kind but the API's (see <code>module</code> and <code>route</code>); implements 0107 §1 (A1) and implements 0105 §2 (A2). Calling it again in the same process changes nothing.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/scatter-actors/src/evaluate.rs#L367"><code>crates/scatter-actors/src/evaluate.rs:367</code></a>: The instance rights (0016 §2; 0040 §9): permissions that authorize instance acts. They are evaluated on the tenant that is primary at the time of the act, or through a global group at the farm base; held on any other tenant they grant nothing at instance scope. Some of these names also do ordinary tenant work (<code>userrights</code>, <code>block</code>, <code>ts-config</code>); at instance scope they are the farm-account and farm-base forms. <code>ts-createtenant</code> files a tenant request: this implements 0111 §8 (A1).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/scatter-actors/src/evaluate.rs#L367"><code>crates/scatter-actors/src/evaluate.rs:367</code></a>: The instance rights (0016 §2; 0040 §9): permissions that authorize instance acts. They are evaluated on the tenant that is primary at the time of the act, or through a global group at the farm base; held on any other tenant they grant nothing at instance scope. Some of these names also do ordinary tenant work (<code>userrights</code>, <code>block</code>, <code>ts-config</code>); at instance scope they are the farm-account and farm-base forms. <code>ts-createtenant</code> files a tenant request: this implements 0111 §8 (A1).</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/modules/rollback.rs#L17"><code>crates/triplespace-api-action/src/modules/rollback.rs:17</code></a>: implements 0117 §3 implements 0117 §4</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/modules/rollback.rs#L17"><code>crates/triplespace-api-action/src/modules/rollback.rs:17</code></a>: implements 0117 §3 implements 0117 §4</p>
 </li>
 </ul>
 <h3 id="23-instance-rights">2.3. Instance rights<a class="headerlink" href="#23-instance-rights" title="Permanent link">&para;</a></h3>
@@ -8497,9 +8497,9 @@
 <tbody>
 <tr>
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016 §3</a> Groups, memberships and blocks</td>
-<td>amended since (A49, A50)</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a></td>
+<td>amended since (A49, A50, A51, A52)</td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a></td>
+<td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0022-federation/">0022 §12</a> Permissions (extends 0016 §2–3)</td>
@@ -8535,7 +8535,7 @@
 <td><a href="../../decisions/0028-tenancy-policy/">0028 §4</a> Global blocks and farm-wide actor ACLs (settles 0018 Q3 and 0023 Q8)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0056-security-model/">0056 §1</a> The invariant</td>
@@ -8547,10 +8547,10 @@
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a>: implements 0016 §3 (A47): who reads through a group changed, so everyone may see it.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a>: implements 0016 §3 (A47): who reads through a group changed, so everyone may see it.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a> (not yet built): A person whose block says <code>autoblock</code> is writing from an address: the address is blocked with them for <code>autoblock.expiry</code> (09 §3.5; 0016 §3, A49). A subsidiary's key or bot password is not a person's browser, so a request with a credential notes nothing: a tool's server is not blocked for its operator. not built yet (0016 §3): farm-wide blocks on IP addresses, <code>blocks.global = ip</code> (09 §3.5); a tenant's own are <code>triplespace_accounts::ip_block</code>.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a> (not yet built): A person whose block says <code>autoblock</code> is writing from an address: the address is blocked with them for <code>autoblock.expiry</code> (09 §3.5; 0016 §3, A49). A subsidiary's key or bot password is not a person's browser, so a request with a credential notes nothing: a tool's server is not blocked for its operator. not built yet (0028 §4): an autoblock that follows a farm account's global block, which waits on farm accounts and their blocks (0028 §2).</p>
 </li>
 </ul>
 <h3 id="31-default-groups">3.1. Default groups<a class="headerlink" href="#31-default-groups" title="Permanent link">&para;</a></h3>
@@ -8566,9 +8566,9 @@
 <tbody>
 <tr>
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016 §3</a> Groups, memberships and blocks</td>
-<td>amended since (A49, A50)</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a></td>
+<td>amended since (A49, A50, A51, A52)</td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a></td>
+<td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0022-federation/">0022 §12</a> Permissions (extends 0016 §2–3)</td>
@@ -8585,12 +8585,7 @@
 </tbody>
 </table>
 <ul>
-<li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a>: implements 0016 §3 (A47): who reads through a group changed, so everyone may see it.</p>
-</li>
-<li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a> (not yet built): A person whose block says <code>autoblock</code> is writing from an address: the address is blocked with them for <code>autoblock.expiry</code> (09 §3.5; 0016 §3, A49). A subsidiary's key or bot password is not a person's browser, so a request with a credential notes nothing: a tool's server is not blocked for its operator. not built yet (0016 §3): farm-wide blocks on IP addresses, <code>blocks.global = ip</code> (09 §3.5); a tenant's own are <code>triplespace_accounts::ip_block</code>.</p>
-</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a>: implements 0016 §3 (A47): who reads through a group changed, so everyone may see it.</li>
 </ul>
 <h3 id="32-groups-are-configuration">3.2. Groups are configuration<a class="headerlink" href="#32-groups-are-configuration" title="Permanent link">&para;</a></h3>
 <table>
@@ -8605,19 +8600,14 @@
 <tbody>
 <tr>
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016 §3</a> Groups, memberships and blocks</td>
-<td>amended since (A49, A50)</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a></td>
+<td>amended since (A49, A50, A51, A52)</td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a></td>
+<td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a>: implements 0016 §3 (A47): who reads through a group changed, so everyone may see it.</p>
-</li>
-<li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a> (not yet built): A person whose block says <code>autoblock</code> is writing from an address: the address is blocked with them for <code>autoblock.expiry</code> (09 §3.5; 0016 §3, A49). A subsidiary's key or bot password is not a person's browser, so a request with a credential notes nothing: a tool's server is not blocked for its operator. not built yet (0016 §3): farm-wide blocks on IP addresses, <code>blocks.global = ip</code> (09 §3.5); a tenant's own are <code>triplespace_accounts::ip_block</code>.</p>
-</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a>: implements 0016 §3 (A47): who reads through a group changed, so everyone may see it.</li>
 </ul>
 <h3 id="33-memberships-and-blocks-are-actor-records">3.3. Memberships and blocks are actor records<a class="headerlink" href="#33-memberships-and-blocks-are-actor-records" title="Permanent link">&para;</a></h3>
 <table>
@@ -8632,19 +8622,14 @@
 <tbody>
 <tr>
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016 §3</a> Groups, memberships and blocks</td>
-<td>amended since (A49, A50)</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a></td>
+<td>amended since (A49, A50, A51, A52)</td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a></td>
+<td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a>: implements 0016 §3 (A47): who reads through a group changed, so everyone may see it.</p>
-</li>
-<li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a> (not yet built): A person whose block says <code>autoblock</code> is writing from an address: the address is blocked with them for <code>autoblock.expiry</code> (09 §3.5; 0016 §3, A49). A subsidiary's key or bot password is not a person's browser, so a request with a credential notes nothing: a tool's server is not blocked for its operator. not built yet (0016 §3): farm-wide blocks on IP addresses, <code>blocks.global = ip</code> (09 §3.5); a tenant's own are <code>triplespace_accounts::ip_block</code>.</p>
-</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a>: implements 0016 §3 (A47): who reads through a group changed, so everyone may see it.</li>
 </ul>
 <h3 id="34-evaluation">3.4. Evaluation<a class="headerlink" href="#34-evaluation" title="Permanent link">&para;</a></h3>
 <table>
@@ -8659,9 +8644,9 @@
 <tbody>
 <tr>
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016 §3</a> Groups, memberships and blocks</td>
-<td>amended since (A49, A50)</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a></td>
+<td>amended since (A49, A50, A51, A52)</td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a></td>
+<td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0025-oauth-server/">0025 §10</a> Permissions (extends 0016 §2; amends 0016 §3)</td>
@@ -8684,12 +8669,7 @@
 </tbody>
 </table>
 <ul>
-<li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a>: implements 0016 §3 (A47): who reads through a group changed, so everyone may see it.</p>
-</li>
-<li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a> (not yet built): A person whose block says <code>autoblock</code> is writing from an address: the address is blocked with them for <code>autoblock.expiry</code> (09 §3.5; 0016 §3, A49). A subsidiary's key or bot password is not a person's browser, so a request with a credential notes nothing: a tool's server is not blocked for its operator. not built yet (0016 §3): farm-wide blocks on IP addresses, <code>blocks.global = ip</code> (09 §3.5); a tenant's own are <code>triplespace_accounts::ip_block</code>.</p>
-</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a>: implements 0016 §3 (A47): who reads through a group changed, so everyone may see it.</li>
 </ul>
 <h3 id="35-blocks-on-ip-addresses">3.5. Blocks on IP addresses<a class="headerlink" href="#35-blocks-on-ip-addresses" title="Permanent link">&para;</a></h3>
 <table>
@@ -8704,24 +8684,24 @@
 <tbody>
 <tr>
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016 §3</a> Groups, memberships and blocks</td>
-<td>amended since (A49, A50)</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a></td>
+<td>amended since (A49, A50, A51, A52)</td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a></td>
+<td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0028-tenancy-policy/">0028 §4</a> Global blocks and farm-wide actor ACLs (settles 0018 Q3 and 0023 Q8)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a>: implements 0016 §3 (A47): who reads through a group changed, so everyone may see it.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a>: implements 0016 §3 (A47): who reads through a group changed, so everyone may see it.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a> (not yet built): A person whose block says <code>autoblock</code> is writing from an address: the address is blocked with them for <code>autoblock.expiry</code> (09 §3.5; 0016 §3, A49). A subsidiary's key or bot password is not a person's browser, so a request with a credential notes nothing: a tool's server is not blocked for its operator. not built yet (0016 §3): farm-wide blocks on IP addresses, <code>blocks.global = ip</code> (09 §3.5); a tenant's own are <code>triplespace_accounts::ip_block</code>.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a> (not yet built): A person whose block says <code>autoblock</code> is writing from an address: the address is blocked with them for <code>autoblock.expiry</code> (09 §3.5; 0016 §3, A49). A subsidiary's key or bot password is not a person's browser, so a request with a credential notes nothing: a tool's server is not blocked for its operator. not built yet (0028 §4): an autoblock that follows a farm account's global block, which waits on farm accounts and their blocks (0028 §2).</p>
 </li>
 </ul>
 <h3 id="36-owner">3.6. <code>owner</code><a class="headerlink" href="#36-owner" title="Permanent link">&para;</a></h3>
@@ -8737,19 +8717,14 @@
 <tbody>
 <tr>
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016 §3</a> Groups, memberships and blocks</td>
-<td>amended since (A49, A50)</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a></td>
+<td>amended since (A49, A50, A51, A52)</td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a></td>
+<td></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a>: implements 0016 §3 (A47): who reads through a group changed, so everyone may see it.</p>
-</li>
-<li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a> (not yet built): A person whose block says <code>autoblock</code> is writing from an address: the address is blocked with them for <code>autoblock.expiry</code> (09 §3.5; 0016 §3, A49). A subsidiary's key or bot password is not a person's browser, so a request with a credential notes nothing: a tool's server is not blocked for its operator. not built yet (0016 §3): farm-wide blocks on IP addresses, <code>blocks.global = ip</code> (09 §3.5); a tenant's own are <code>triplespace_accounts::ip_block</code>.</p>
-</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/groups.rs#L159"><code>crates/triplespace-api-ingest/src/groups.rs:159</code></a>: implements 0016 §3 (A47): who reads through a group changed, so everyone may see it.</li>
 </ul>
 <h3 id="37-global-groups-and-global-blocks">3.7. Global groups and global blocks<a class="headerlink" href="#37-global-groups-and-global-blocks" title="Permanent link">&para;</a></h3>
 <table>
@@ -8778,10 +8753,13 @@
 <td><a href="../../decisions/0028-tenancy-policy/">0028 §4</a> Global blocks and farm-wide actor ACLs (settles 0018 Q3 and 0023 Q8)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a></td>
 </tr>
 </tbody>
 </table>
+<ul>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/rate.rs#L308"><code>crates/triplespace-api-action/src/rate.rs:308</code></a> (not yet built): A person whose block says <code>autoblock</code> is writing from an address: the address is blocked with them for <code>autoblock.expiry</code> (09 §3.5; 0016 §3, A49). A subsidiary's key or bot password is not a person's browser, so a request with a credential notes nothing: a tool's server is not blocked for its operator. not built yet (0028 §4): an autoblock that follows a farm account's global block, which waits on farm accounts and their blocks (0028 §2).</li>
+</ul>
 <h2 id="4-acls-and-their-targets">4. ACLs and their targets<a class="headerlink" href="#4-acls-and-their-targets" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -8797,7 +8775,7 @@
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016 §4</a> ACLs (amends 0005 §4.1)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0019-discussions/">0019 §12</a> Permissions (extends 0016 §2; amends 0016 §4)</td>
@@ -8838,7 +8816,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a> (not yet built): <strong>Targets served.</strong> <code>page</code> (by page ID, a reservation included), <code>namespace</code> (by number, a namespace that holds pages), <code>set</code> (by ID, with <code>create_set</code>, <code>add_member</code> and <code>remove_member</code>) and the tenant. Entities wait for their read enforcement (tier 6); <code>record</code> and <code>actor</code> ACLs are written by <code>action=revisiondelete</code> and, later, the block form; graph ACLs are deferred (09 §4.6). Any other kind is <code>ts-not-supported</code>.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a> (not yet built): <strong>Targets served.</strong> <code>page</code> (by page ID, a reservation included), <code>namespace</code> (by number, a namespace that holds pages), <code>set</code> (by ID, with <code>create_set</code>, <code>add_member</code> and <code>remove_member</code>) and the tenant. Entities wait for their read enforcement (tier 6); <code>record</code> and <code>actor</code> ACLs are written by <code>action=revisiondelete</code> and, later, the block form; graph ACLs are deferred (09 §4.6). Any other kind is <code>ts-not-supported</code>.</li>
 </ul>
 <h3 id="41-an-acl-is-a-restriction-on-a-target">4.1. An ACL is a restriction on a target<a class="headerlink" href="#41-an-acl-is-a-restriction-on-a-target" title="Permanent link">&para;</a></h3>
 <table>
@@ -8855,7 +8833,7 @@
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016 §4</a> ACLs (amends 0005 §4.1)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0023-moderation/">0023 §1</a> One mechanism: an ACL on a target</td>
@@ -8872,7 +8850,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a> (not yet built): <strong>Targets served.</strong> <code>page</code> (by page ID, a reservation included), <code>namespace</code> (by number, a namespace that holds pages), <code>set</code> (by ID, with <code>create_set</code>, <code>add_member</code> and <code>remove_member</code>) and the tenant. Entities wait for their read enforcement (tier 6); <code>record</code> and <code>actor</code> ACLs are written by <code>action=revisiondelete</code> and, later, the block form; graph ACLs are deferred (09 §4.6). Any other kind is <code>ts-not-supported</code>.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a> (not yet built): <strong>Targets served.</strong> <code>page</code> (by page ID, a reservation included), <code>namespace</code> (by number, a namespace that holds pages), <code>set</code> (by ID, with <code>create_set</code>, <code>add_member</code> and <code>remove_member</code>) and the tenant. Entities wait for their read enforcement (tier 6); <code>record</code> and <code>actor</code> ACLs are written by <code>action=revisiondelete</code> and, later, the block form; graph ACLs are deferred (09 §4.6). Any other kind is <code>ts-not-supported</code>.</li>
 </ul>
 <h3 id="42-target-kinds">4.2. Target kinds<a class="headerlink" href="#42-target-kinds" title="Permanent link">&para;</a></h3>
 <table>
@@ -8889,7 +8867,7 @@
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016 §4</a> ACLs (amends 0005 §4.1)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0023-moderation/">0023 §2</a> Targets (extends 0016 §4)</td>
@@ -8912,7 +8890,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a> (not yet built): <strong>Targets served.</strong> <code>page</code> (by page ID, a reservation included), <code>namespace</code> (by number, a namespace that holds pages), <code>set</code> (by ID, with <code>create_set</code>, <code>add_member</code> and <code>remove_member</code>) and the tenant. Entities wait for their read enforcement (tier 6); <code>record</code> and <code>actor</code> ACLs are written by <code>action=revisiondelete</code> and, later, the block form; graph ACLs are deferred (09 §4.6). Any other kind is <code>ts-not-supported</code>.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a> (not yet built): <strong>Targets served.</strong> <code>page</code> (by page ID, a reservation included), <code>namespace</code> (by number, a namespace that holds pages), <code>set</code> (by ID, with <code>create_set</code>, <code>add_member</code> and <code>remove_member</code>) and the tenant. Entities wait for their read enforcement (tier 6); <code>record</code> and <code>actor</code> ACLs are written by <code>action=revisiondelete</code> and, later, the block form; graph ACLs are deferred (09 §4.6). Any other kind is <code>ts-not-supported</code>.</li>
 </ul>
 <h3 id="43-the-acl-record-and-its-log-events">4.3. The ACL record and its log events<a class="headerlink" href="#43-the-acl-record-and-its-log-events" title="Permanent link">&para;</a></h3>
 <table>
@@ -8929,7 +8907,7 @@
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016 §4</a> ACLs (amends 0005 §4.1)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0023-moderation/">0023 §3</a> Records (amends 0015 §3 and 0016 §4)</td>
@@ -8940,7 +8918,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a> (not yet built): <strong>Targets served.</strong> <code>page</code> (by page ID, a reservation included), <code>namespace</code> (by number, a namespace that holds pages), <code>set</code> (by ID, with <code>create_set</code>, <code>add_member</code> and <code>remove_member</code>) and the tenant. Entities wait for their read enforcement (tier 6); <code>record</code> and <code>actor</code> ACLs are written by <code>action=revisiondelete</code> and, later, the block form; graph ACLs are deferred (09 §4.6). Any other kind is <code>ts-not-supported</code>.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a> (not yet built): <strong>Targets served.</strong> <code>page</code> (by page ID, a reservation included), <code>namespace</code> (by number, a namespace that holds pages), <code>set</code> (by ID, with <code>create_set</code>, <code>add_member</code> and <code>remove_member</code>) and the tenant. Entities wait for their read enforcement (tier 6); <code>record</code> and <code>actor</code> ACLs are written by <code>action=revisiondelete</code> and, later, the block form; graph ACLs are deferred (09 §4.6). Any other kind is <code>ts-not-supported</code>.</li>
 </ul>
 <h3 id="44-evaluation-and-enclosure">4.4. Evaluation and enclosure<a class="headerlink" href="#44-evaluation-and-enclosure" title="Permanent link">&para;</a></h3>
 <table>
@@ -8957,7 +8935,7 @@
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016 §4</a> ACLs (amends 0005 §4.1)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0019-discussions/">0019 §12</a> Permissions (extends 0016 §2; amends 0016 §4)</td>
@@ -8992,7 +8970,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a> (not yet built): <strong>Targets served.</strong> <code>page</code> (by page ID, a reservation included), <code>namespace</code> (by number, a namespace that holds pages), <code>set</code> (by ID, with <code>create_set</code>, <code>add_member</code> and <code>remove_member</code>) and the tenant. Entities wait for their read enforcement (tier 6); <code>record</code> and <code>actor</code> ACLs are written by <code>action=revisiondelete</code> and, later, the block form; graph ACLs are deferred (09 §4.6). Any other kind is <code>ts-not-supported</code>.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a> (not yet built): <strong>Targets served.</strong> <code>page</code> (by page ID, a reservation included), <code>namespace</code> (by number, a namespace that holds pages), <code>set</code> (by ID, with <code>create_set</code>, <code>add_member</code> and <code>remove_member</code>) and the tenant. Entities wait for their read enforcement (tier 6); <code>record</code> and <code>actor</code> ACLs are written by <code>action=revisiondelete</code> and, later, the block form; graph ACLs are deferred (09 §4.6). Any other kind is <code>ts-not-supported</code>.</li>
 </ul>
 <h3 id="45-who-may-restrict-what">4.5. Who may restrict what<a class="headerlink" href="#45-who-may-restrict-what" title="Permanent link">&para;</a></h3>
 <table>
@@ -9009,7 +8987,7 @@
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016 §4</a> ACLs (amends 0005 §4.1)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0023-moderation/">0023 §2</a> Targets (extends 0016 §4)</td>
@@ -9032,7 +9010,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a> (not yet built): <strong>Targets served.</strong> <code>page</code> (by page ID, a reservation included), <code>namespace</code> (by number, a namespace that holds pages), <code>set</code> (by ID, with <code>create_set</code>, <code>add_member</code> and <code>remove_member</code>) and the tenant. Entities wait for their read enforcement (tier 6); <code>record</code> and <code>actor</code> ACLs are written by <code>action=revisiondelete</code> and, later, the block form; graph ACLs are deferred (09 §4.6). Any other kind is <code>ts-not-supported</code>.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a> (not yet built): <strong>Targets served.</strong> <code>page</code> (by page ID, a reservation included), <code>namespace</code> (by number, a namespace that holds pages), <code>set</code> (by ID, with <code>create_set</code>, <code>add_member</code> and <code>remove_member</code>) and the tenant. Entities wait for their read enforcement (tier 6); <code>record</code> and <code>actor</code> ACLs are written by <code>action=revisiondelete</code> and, later, the block form; graph ACLs are deferred (09 §4.6). Any other kind is <code>ts-not-supported</code>.</li>
 </ul>
 <h3 id="46-default-graph-acls">4.6. Default graph ACLs<a class="headerlink" href="#46-default-graph-acls" title="Permanent link">&para;</a></h3>
 <table>
@@ -9049,12 +9027,12 @@
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016 §4</a> ACLs (amends 0005 §4.1)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a> (not yet built): <strong>Targets served.</strong> <code>page</code> (by page ID, a reservation included), <code>namespace</code> (by number, a namespace that holds pages), <code>set</code> (by ID, with <code>create_set</code>, <code>add_member</code> and <code>remove_member</code>) and the tenant. Entities wait for their read enforcement (tier 6); <code>record</code> and <code>actor</code> ACLs are written by <code>action=revisiondelete</code> and, later, the block form; graph ACLs are deferred (09 §4.6). Any other kind is <code>ts-not-supported</code>.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/acl_api.rs#L11"><code>crates/triplespace-api-action/src/acl_api.rs:11</code></a> (not yet built): <strong>Targets served.</strong> <code>page</code> (by page ID, a reservation included), <code>namespace</code> (by number, a namespace that holds pages), <code>set</code> (by ID, with <code>create_set</code>, <code>add_member</code> and <code>remove_member</code>) and the tenant. Entities wait for their read enforcement (tier 6); <code>record</code> and <code>actor</code> ACLs are written by <code>action=revisiondelete</code> and, later, the block form; graph ACLs are deferred (09 §4.6). Any other kind is <code>ts-not-supported</code>.</li>
 </ul>
 <h3 id="47-the-tenant-and-the-set">4.7. The tenant and the set<a class="headerlink" href="#47-the-tenant-and-the-set" title="Permanent link">&para;</a></h3>
 <table>
@@ -9127,7 +9105,7 @@
 <td><a href="../../decisions/0012-api-requirements/">0012 §8</a> Redaction, caching and permissions</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0023-moderation/">0023 §1</a> One mechanism: an ACL on a target</td>
@@ -9157,13 +9135,13 @@
 <td><a href="../../decisions/0056-security-model/">0056 §5</a> Absence: what a principal outside the group sees (extends 0012 §8)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0056-security-model/">0056 §6</a> Flow: derived output inherits the visibility of its inputs (amends 0042 §3; extends 0043 §5; extends 0051 §2; amends 0028 §5)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L562"><code>crates/triplespace-api-action/src/pages.rs:562</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L562"><code>crates/triplespace-api-action/src/pages.rs:562</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0056-security-model/">0056 §9</a> Writes</td>
@@ -9175,10 +9153,10 @@
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L562"><code>crates/triplespace-api-action/src/pages.rs:562</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L562"><code>crates/triplespace-api-action/src/pages.rs:562</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</p>
 </li>
 </ul>
 <h3 id="51-the-visibility-of-a-target">5.1. The visibility of a target<a class="headerlink" href="#51-the-visibility-of-a-target" title="Permanent link">&para;</a></h3>
@@ -9240,18 +9218,18 @@
 <td><a href="../../decisions/0012-api-requirements/">0012 §8</a> Redaction, caching and permissions</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0056-security-model/">0056 §5</a> Absence: what a principal outside the group sees (extends 0012 §8)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</li>
 </ul>
 <h3 id="54-flow-derived-output-inherits-the-visibility-of-its-inputs">5.4. Flow: derived output inherits the visibility of its inputs<a class="headerlink" href="#54-flow-derived-output-inherits-the-visibility-of-its-inputs" title="Permanent link">&para;</a></h3>
 <table>
@@ -9268,7 +9246,7 @@
 <td><a href="../../decisions/0056-security-model/">0056 §6</a> Flow: derived output inherits the visibility of its inputs (amends 0042 §3; extends 0043 §5; extends 0051 §2; amends 0028 §5)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L562"><code>crates/triplespace-api-action/src/pages.rs:562</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L562"><code>crates/triplespace-api-action/src/pages.rs:562</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0103-export-transfer-and-backup/">0103 §2</a> Export policies say which scopes carry a partition (amends 0005 §4.1; amends 0007 §8; amends 0056 §6)</td>
@@ -9279,7 +9257,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L562"><code>crates/triplespace-api-action/src/pages.rs:562</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L562"><code>crates/triplespace-api-action/src/pages.rs:562</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</li>
 </ul>
 <h3 id="55-writes">5.5. Writes<a class="headerlink" href="#55-writes" title="Permanent link">&para;</a></h3>
 <table>
@@ -9334,12 +9312,12 @@
 <td><a href="../../decisions/0012-api-requirements/">0012 §8</a> Redaction, caching and permissions</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</li>
 </ul>
 <h3 id="58-the-privacy-test">5.8. The privacy test<a class="headerlink" href="#58-the-privacy-test" title="Permanent link">&para;</a></h3>
 <table>
@@ -9356,7 +9334,7 @@
 <td><a href="../../decisions/0012-api-requirements/">0012 §8</a> Redaction, caching and permissions</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0056-security-model/">0056 §15</a> The privacy test (extends 0012 §8)</td>
@@ -9367,7 +9345,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L560"><code>crates/triplespace-api-action/src/pages.rs:560</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</li>
 </ul>
 <h2 id="6-protection-deletion-hiding-patrolling-and-erasure-visibility">6. Protection, deletion, hiding, patrolling and erasure visibility<a class="headerlink" href="#6-protection-deletion-hiding-patrolling-and-erasure-visibility" title="Permanent link">&para;</a></h2>
 <table>
@@ -9564,32 +9542,32 @@
 <tr>
 <td><a href="../../decisions/0117-rollback/">0117 §1</a> What a rollback does (uses 0104 §3)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/rollback.rs#L14"><code>crates/triplespace-api-ingest/src/rollback.rs:14</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/rollback.rs#L14"><code>crates/triplespace-api-ingest/src/rollback.rs:14</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0117-rollback/">0117 §2</a> Threads (uses 0104 §3)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/rollback.rs#L11"><code>crates/triplespace-api-ingest/src/rollback.rs:11</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/rollback.rs#L11"><code>crates/triplespace-api-ingest/src/rollback.rs:11</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0117-rollback/">0117 §3</a> The right and the tag (extends 0016 §2; uses 0030 §5)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/modules/rollback.rs#L17"><code>crates/triplespace-api-action/src/modules/rollback.rs:17</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/modules/rollback.rs#L17"><code>crates/triplespace-api-action/src/modules/rollback.rs:17</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/rollback.rs#L14"><code>crates/triplespace-api-ingest/src/rollback.rs:14</code></a>: implements 0117 §1</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/rollback.rs#L14"><code>crates/triplespace-api-ingest/src/rollback.rs:14</code></a>: implements 0117 §1</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/rollback.rs#L11"><code>crates/triplespace-api-ingest/src/rollback.rs:11</code></a> (not yet built): The write is checked against the newest record under the key, so an edit that lands while the rollback is computed refuses it rather than being rolled back unseen. A mirror's records are upstream's and are never rolled back: only the tenant's <code>local</code> and <code>pages</code> partitions are read. A thread is refused here (0117 §2 is not built yet: a post has no inverse and is hidden instead).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/rollback.rs#L11"><code>crates/triplespace-api-ingest/src/rollback.rs:11</code></a> (not yet built): The write is checked against the newest record under the key, so an edit that lands while the rollback is computed refuses it rather than being rolled back unseen. A mirror's records are upstream's and are never rolled back: only the tenant's <code>local</code> and <code>pages</code> partitions are read. A thread is refused here (0117 §2 is not built yet: a post has no inverse and is hidden instead).</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/modules/rollback.rs#L17"><code>crates/triplespace-api-action/src/modules/rollback.rs:17</code></a>: implements 0117 §3 implements 0117 §4</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/modules/rollback.rs#L17"><code>crates/triplespace-api-action/src/modules/rollback.rs:17</code></a>: implements 0117 §3 implements 0117 §4</p>
 </li>
 </ul>
 <h2 id="7-edit-filters">7. Edit filters<a class="headerlink" href="#7-edit-filters" title="Permanent link">&para;</a></h2>
@@ -9673,7 +9651,7 @@
 <td><a href="../../decisions/0056-security-model/">0056 §6</a> Flow: derived output inherits the visibility of its inputs (amends 0042 §3; extends 0043 §5; extends 0051 §2; amends 0028 §5)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L562"><code>crates/triplespace-api-action/src/pages.rs:562</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L562"><code>crates/triplespace-api-action/src/pages.rs:562</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0060-scopes/">0060 §9</a> Permissions and filters</td>
@@ -9690,7 +9668,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L562"><code>crates/triplespace-api-action/src/pages.rs:562</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L562"><code>crates/triplespace-api-action/src/pages.rs:562</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</li>
 </ul>
 <h3 id="71-a-filter-is-a-rule-with-actions-evaluated-before-append">7.1. A filter is a rule with actions, evaluated before append<a class="headerlink" href="#71-a-filter-is-a-rule-with-actions-evaluated-before-append" title="Permanent link">&para;</a></h3>
 <table>
@@ -9900,12 +9878,12 @@
 <td><a href="../../decisions/0056-security-model/">0056 §6</a> Flow: derived output inherits the visibility of its inputs (amends 0042 §3; extends 0043 §5; extends 0051 §2; amends 0028 §5)</td>
 <td>partial (cited as about only)</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L562"><code>crates/triplespace-api-action/src/pages.rs:562</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L562"><code>crates/triplespace-api-action/src/pages.rs:562</code></a></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/pages.rs#L562"><code>crates/triplespace-api-action/src/pages.rs:562</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/pages.rs#L562"><code>crates/triplespace-api-action/src/pages.rs:562</code></a> (not yet built): A page transcludes as missing when the viewer may not read it (09 §5.3), and, for every viewer, when it is more restricted than the page being rendered, <code>container</code>: an include may not widen, since the rendered page is one for everyone who reads it (0056 §6, Rule 2, for page transclusion; entities, Lua, tables and stylesheets are not built yet).</li>
 </ul>
 <h2 id="8-what-each-feature-restricts">8. What each feature restricts<a class="headerlink" href="#8-what-each-feature-restricts" title="Permanent link">&para;</a></h2>
 <table>

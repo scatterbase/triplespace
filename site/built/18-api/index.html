@@ -7076,7 +7076,7 @@
 
 
 <h1 id="as-built-18-api">As built: 18. API<a class="headerlink" href="#as-built-18-api" title="Permanent link">&para;</a></h1>
-<p>What the code says is built of <a href="../../architecture/18-api/">18. API</a>, section by section (<a href="../../architecture/24-documentation/">24</a> §15): for each ADR section a chapter section holds, its status, the code that claims it, and the code's own "not yet built" comments. Generated when this site was built, from <a href="https://github.com/scatterbase/triplespace/commit/662bdaf7999d45e3defe9ae9d25ab616f72a2acc"><code>662bdaf7999d</code></a>; never committed.</p>
+<p>What the code says is built of <a href="../../architecture/18-api/">18. API</a>, section by section (<a href="../../architecture/24-documentation/">24</a> §15): for each ADR section a chapter section holds, its status, the code that claims it, and the code's own "not yet built" comments. Generated when this site was built, from <a href="https://github.com/scatterbase/triplespace/commit/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e"><code>ff3dbe390bf8</code></a>; never committed.</p>
 <h2 id="1-the-api-surface">1. The API surface<a class="headerlink" href="#1-the-api-surface" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -7178,7 +7178,7 @@
 <td><a href="../../decisions/0012-api-requirements/">0012 §5</a> REST routes under <code>rest.php/triplespace/v0</code></td>
 <td>trailer</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0018-tenants/">0018 §11</a> API and UI (amends 0012 §4–5)</td>
@@ -7213,7 +7213,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a> (not yet built): Served from what the serving tables hold today: the graphs that hold a record for the entity, with their statement counts, sync state and history policy; the dominant graph, the one asserting the most statements (a tie goes to the earlier graph, local first; none when no graph asserts any); the graphs that assert each statement of the resolved view, with the member statements; the local corrections; who minted the ID; retention; the canonical ID. The parts of 0012 §5 whose projections are not built yet (cluster members, constraint results, the backlink count) are absent rather than empty, so a client can tell the difference.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a> (not yet built): Served from what the serving tables hold today: the graphs that hold a record for the entity, with their statement counts, sync state and history policy; the dominant graph, the one asserting the most statements (a tie goes to the earlier graph, local first; none when no graph asserts any); the graphs that assert each statement of the resolved view, with the member statements; the local corrections; who minted the ID; retention; the canonical ID. The parts of 0012 §5 whose projections are not built yet (cluster members, constraint results, the backlink count) are absent rather than empty, so a client can tell the difference.</li>
 </ul>
 <h3 id="13-numeric-ids-ordering-paging-and-size">1.3. Numeric IDs, ordering, paging and size<a class="headerlink" href="#13-numeric-ids-ordering-paging-and-size" title="Permanent link">&para;</a></h3>
 <table>
@@ -7956,19 +7956,19 @@
 <tr>
 <td><a href="../../decisions/0101-requiring-an-external-sign-in-method/">0101 §1</a> Every login holds an external identity (amends 0088 §7; amends 0089 §8; extends 0089 §2)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/modules/account.rs#L433"><code>crates/triplespace-api-action/src/modules/account.rs:433</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/accounts.rs#L890"><code>crates/triplespace-api-ingest/src/accounts.rs:890</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/modules/account.rs#L433"><code>crates/triplespace-api-action/src/modules/account.rs:433</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/accounts.rs#L890"><code>crates/triplespace-api-ingest/src/accounts.rs:890</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0102-strict-names-from-the-provider/">0102 §1</a> The provider's username is the account's name (amends 0089 §6; extends 0087 §5; uses 0101 §1)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/accounts.rs#L210"><code>crates/triplespace-api-ingest/src/accounts.rs:210</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-accounts/src/register.rs#L432"><code>crates/triplespace-ui-accounts/src/register.rs:432</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/accounts.rs#L210"><code>crates/triplespace-api-ingest/src/accounts.rs:210</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-accounts/src/register.rs#L432"><code>crates/triplespace-ui-accounts/src/register.rs:432</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0102-strict-names-from-the-provider/">0102 §4</a> One identity per login (amends 0088 §7)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/modules/issuers.rs#L392"><code>crates/triplespace-api-action/src/modules/issuers.rs:392</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/accounts.rs#L457"><code>crates/triplespace-api-ingest/src/accounts.rs:457</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/modules/issuers.rs#L392"><code>crates/triplespace-api-action/src/modules/issuers.rs:392</code></a><br><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/accounts.rs#L457"><code>crates/triplespace-api-ingest/src/accounts.rs:457</code></a></td>
 <td></td>
 </tr>
 <tr>
@@ -7980,41 +7980,41 @@
 <tr>
 <td><a href="../../decisions/0108-routes-modules-and-tenancy-switches-checked-against-the-running-code/">0108 §1.1</a> Modules</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/modules/query.rs#L1289"><code>crates/triplespace-api-action/src/modules/query.rs:1289</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/modules/query.rs#L1300"><code>crates/triplespace-api-action/src/modules/query.rs:1300</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0117-rollback/">0117 §4</a> API (uses 0012 §4)</td>
 <td>trailer</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/modules/rollback.rs#L18"><code>crates/triplespace-api-action/src/modules/rollback.rs:18</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/modules/rollback.rs#L18"><code>crates/triplespace-api-action/src/modules/rollback.rs:18</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/modules/account.rs#L433"><code>crates/triplespace-api-action/src/modules/account.rs:433</code></a>: A password would make a login with no external identity (0101 §1): refused for oneself, for another and under approval alike. This implements 0101 §1.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/modules/account.rs#L433"><code>crates/triplespace-api-action/src/modules/account.rs:433</code></a>: A password would make a login with no external identity (0101 §1): refused for oneself, for another and under approval alike. This implements 0101 §1.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/accounts.rs#L890"><code>crates/triplespace-api-ingest/src/accounts.rs:890</code></a>: The last external identity stays under the requirement, password or not. This implements 0101 §1.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/accounts.rs#L890"><code>crates/triplespace-api-ingest/src/accounts.rs:890</code></a>: The last external identity stays under the requirement, password or not. This implements 0101 §1.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/accounts.rs#L210"><code>crates/triplespace-api-ingest/src/accounts.rs:210</code></a>: Under strict names (0102 §1) an account bound to an identity whose username is known is named <code>{label}-{username}</code>: an empty <code>name</code> takes it, another is <code>CreateError::StrictName</code>. This implements 0102 §1 with the Action API's <code>createaccount</code> and the site's <code>Special:CreateAccount</code>.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/accounts.rs#L210"><code>crates/triplespace-api-ingest/src/accounts.rs:210</code></a>: Under strict names (0102 §1) an account bound to an identity whose username is known is named <code>{label}-{username}</code>: an empty <code>name</code> takes it, another is <code>CreateError::StrictName</code>. This implements 0102 §1 with the Action API's <code>createaccount</code> and the site's <code>Special:CreateAccount</code>.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-ui-accounts/src/register.rs#L432"><code>crates/triplespace-ui-accounts/src/register.rs:432</code></a>: Under strict names the name is derived and shown, not asked for (0102 §1; 19 §2.3). This implements 0102 §1 with the Action API.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-ui-accounts/src/register.rs#L432"><code>crates/triplespace-ui-accounts/src/register.rs:432</code></a>: Under strict names the name is derived and shown, not asked for (0102 §1; 19 §2.3). This implements 0102 §1 with the Action API.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/modules/issuers.rs#L392"><code>crates/triplespace-api-action/src/modules/issuers.rs:392</code></a>: Under strict names a login holds the one identity its name follows (0102 §4): with <code>accounts::bind_external</code> this implements 0102 §4.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/modules/issuers.rs#L392"><code>crates/triplespace-api-action/src/modules/issuers.rs:392</code></a>: Under strict names a login holds the one identity its name follows (0102 §4): with <code>accounts::bind_external</code> this implements 0102 §4.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-ingest/src/accounts.rs#L457"><code>crates/triplespace-api-ingest/src/accounts.rs:457</code></a>: Binds a subject of an external issuer to a login: the binding record keyed <code>login:{n}</code> in the instance's <code>logins</code> partition, and its row with the empty tenant, holding the provider's <code>username</code> where the identity has just authenticated. A subject bound already is <code>CreateError::Bound</code>; under strict names a second identity of the login is <code>CreateError::StrictIdentity</code> (0102 §4). With the password keyed by the login in <code>triplespace_accounts::password</code> and <code>unbind</code>, this implements 0089 §3 (A3); the refusal, with the Action API's <code>linkaccount</code>, implements 0102 §4.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-ingest/src/accounts.rs#L457"><code>crates/triplespace-api-ingest/src/accounts.rs:457</code></a>: Binds a subject of an external issuer to a login: the binding record keyed <code>login:{n}</code> in the instance's <code>logins</code> partition, and its row with the empty tenant, holding the provider's <code>username</code> where the identity has just authenticated. A subject bound already is <code>CreateError::Bound</code>; under strict names a second identity of the login is <code>CreateError::StrictIdentity</code> (0102 §4). With the password keyed by the login in <code>triplespace_accounts::password</code> and <code>unbind</code>, this implements 0089 §3 (A3); the refusal, with the Action API's <code>linkaccount</code>, implements 0102 §4.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/modules/query.rs#L1289"><code>crates/triplespace-api-action/src/modules/query.rs:1289</code></a>: Installs the observer of the modules served, once per process (implements 0108 §1.1): the server sets it when asked to probe, so that the modules a run used can be compared with <code>action-api.toml</code>. False if one was already installed.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/modules/query.rs#L1300"><code>crates/triplespace-api-action/src/modules/query.rs:1300</code></a>: Installs the observer of the modules served, once per process (implements 0108 §1.1): the server sets it when asked to probe, so that the modules a run used can be compared with <code>action-api.toml</code>. False if one was already installed.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/modules/rollback.rs#L18"><code>crates/triplespace-api-action/src/modules/rollback.rs:18</code></a>: implements 0117 §3 implements 0117 §4</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/modules/rollback.rs#L18"><code>crates/triplespace-api-action/src/modules/rollback.rs:18</code></a>: implements 0117 §3 implements 0117 §4</p>
 </li>
 </ul>
 <h3 id="24-declined-and-deferred">2.4. Declined and deferred<a class="headerlink" href="#24-declined-and-deferred" title="Permanent link">&para;</a></h3>
@@ -8086,7 +8086,7 @@
 <tr>
 <td><a href="../../decisions/0084-wikibase-writes-against-the-resolved-view/">0084 §3</a> A value change on a mirror-owned statement is refused (amends 0002 §7 and §8.2 and 0003 §8; extends 0012 §4)</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a></td>
 <td></td>
 </tr>
 <tr>
@@ -8104,7 +8104,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a>: A value change on a statement a mirror owns is refused (18 §2.5; implements 0084 §3 (A2)): <code>after</code>, the entity as the edit wants it, may change such a statement's rank, which becomes an <code>override</code>, or leave it out, which suppresses it, but not rewrite it. The refusal names the statement, the graphs that assert it, and what to do instead.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-action/src/edit.rs#L106"><code>crates/triplespace-api-action/src/edit.rs:106</code></a>: A value change on a statement a mirror owns is refused (18 §2.5; implements 0084 §3 (A2)): <code>after</code>, the entity as the edit wants it, may change such a statement's rank, which becomes an <code>override</code>, or leave it out, which suppresses it, but not rewrite it. The refusal names the statement, the graphs that assert it, and what to do instead.</li>
 </ul>
 <h2 id="3-rest-under-restphptriplespacev0">3. REST under <code>rest.php/triplespace/v0</code><a class="headerlink" href="#3-rest-under-restphptriplespacev0" title="Permanent link">&para;</a></h2>
 <table>
@@ -8121,7 +8121,7 @@
 <td><a href="../../decisions/0012-api-requirements/">0012 §5</a> REST routes under <code>rest.php/triplespace/v0</code></td>
 <td>trailer</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0041-content-models/">0041 §9</a> REST (extends 0012 §5)</td>
@@ -8132,7 +8132,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a> (not yet built): Served from what the serving tables hold today: the graphs that hold a record for the entity, with their statement counts, sync state and history policy; the dominant graph, the one asserting the most statements (a tie goes to the earlier graph, local first; none when no graph asserts any); the graphs that assert each statement of the resolved view, with the member statements; the local corrections; who minted the ID; retention; the canonical ID. The parts of 0012 §5 whose projections are not built yet (cluster members, constraint results, the backlink count) are absent rather than empty, so a client can tell the difference.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a> (not yet built): Served from what the serving tables hold today: the graphs that hold a record for the entity, with their statement counts, sync state and history policy; the dominant graph, the one asserting the most statements (a tie goes to the earlier graph, local first; none when no graph asserts any); the graphs that assert each statement of the resolved view, with the member statements; the local corrections; who minted the ID; retention; the canonical ID. The parts of 0012 §5 whose projections are not built yet (cluster members, constraint results, the backlink count) are absent rather than empty, so a client can tell the difference.</li>
 </ul>
 <h3 id="31-conventions-the-routes-share">3.1. Conventions the routes share<a class="headerlink" href="#31-conventions-the-routes-share" title="Permanent link">&para;</a></h3>
 <table>
@@ -8149,7 +8149,7 @@
 <td><a href="../../decisions/0012-api-requirements/">0012 §5</a> REST routes under <code>rest.php/triplespace/v0</code></td>
 <td>trailer</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0020-change-feeds/">0020 §5</a> API (extends 0012 §4 and §5)</td>
@@ -8226,7 +8226,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a> (not yet built): Served from what the serving tables hold today: the graphs that hold a record for the entity, with their statement counts, sync state and history policy; the dominant graph, the one asserting the most statements (a tie goes to the earlier graph, local first; none when no graph asserts any); the graphs that assert each statement of the resolved view, with the member statements; the local corrections; who minted the ID; retention; the canonical ID. The parts of 0012 §5 whose projections are not built yet (cluster members, constraint results, the backlink count) are absent rather than empty, so a client can tell the difference.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a> (not yet built): Served from what the serving tables hold today: the graphs that hold a record for the entity, with their statement counts, sync state and history policy; the dominant graph, the one asserting the most statements (a tie goes to the earlier graph, local first; none when no graph asserts any); the graphs that assert each statement of the resolved view, with the member statements; the local corrections; who minted the ID; retention; the canonical ID. The parts of 0012 §5 whose projections are not built yet (cluster members, constraint results, the backlink count) are absent rather than empty, so a client can tell the difference.</li>
 </ul>
 <h3 id="32-the-route-catalogue">3.2. The route catalogue<a class="headerlink" href="#32-the-route-catalogue" title="Permanent link">&para;</a></h3>
 <table>
@@ -8243,7 +8243,7 @@
 <td><a href="../../decisions/0012-api-requirements/">0012 §5</a> REST routes under <code>rest.php/triplespace/v0</code></td>
 <td>trailer</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016 §7</a> API and UI</td>
@@ -8578,7 +8578,7 @@
 <tr>
 <td><a href="../../decisions/0100-email-addresses-and-verification-codes/">0100 §7</a> API (amends 0021 §7)</td>
 <td>trailer</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/email.rs#L25"><code>crates/triplespace-api-rest/src/email.rs:25</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/email.rs#L25"><code>crates/triplespace-api-rest/src/email.rs:25</code></a></td>
 <td></td>
 </tr>
 <tr>
@@ -8590,29 +8590,29 @@
 <tr>
 <td><a href="../../decisions/0108-routes-modules-and-tenancy-switches-checked-against-the-running-code/">0108 §1.2</a> Routes</td>
 <td>done</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/lib.rs#L253"><code>crates/triplespace-api-rest/src/lib.rs:253</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/lib.rs#L253"><code>crates/triplespace-api-rest/src/lib.rs:253</code></a></td>
 <td></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0111-creating-a-tenant-by-request/">0111 §7</a> API and UI (extends 0018 §11; extends 0046 §9)</td>
 <td>trailer</td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/tenancy_requests.rs#L16"><code>crates/triplespace-api-rest/src/tenancy_requests.rs:16</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/tenancy_requests.rs#L16"><code>crates/triplespace-api-rest/src/tenancy_requests.rs:16</code></a></td>
 <td></td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a> (not yet built): Served from what the serving tables hold today: the graphs that hold a record for the entity, with their statement counts, sync state and history policy; the dominant graph, the one asserting the most statements (a tie goes to the earlier graph, local first; none when no graph asserts any); the graphs that assert each statement of the resolved view, with the member statements; the local corrections; who minted the ID; retention; the canonical ID. The parts of 0012 §5 whose projections are not built yet (cluster members, constraint results, the backlink count) are absent rather than empty, so a client can tell the difference.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a> (not yet built): Served from what the serving tables hold today: the graphs that hold a record for the entity, with their statement counts, sync state and history policy; the dominant graph, the one asserting the most statements (a tie goes to the earlier graph, local first; none when no graph asserts any); the graphs that assert each statement of the resolved view, with the member statements; the local corrections; who minted the ID; retention; the canonical ID. The parts of 0012 §5 whose projections are not built yet (cluster members, constraint results, the backlink count) are absent rather than empty, so a client can tell the difference.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/email.rs#L25"><code>crates/triplespace-api-rest/src/email.rs:25</code></a>: The five routes are what implements 0100 §7 (A2); the security notices they stage, with <code>triplespace_notify::mail::texts</code>, are what implements 0100 §4 (A4). <code>email.required</code> is read for the removal rule only: the creation-time flow of 0100 §1, where <code>action=createaccount</code> asks for a code, is not built yet.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/email.rs#L25"><code>crates/triplespace-api-rest/src/email.rs:25</code></a>: The five routes are what implements 0100 §7 (A2); the security notices they stage, with <code>triplespace_notify::mail::texts</code>, are what implements 0100 §4 (A4). <code>email.required</code> is read for the removal rule only: the creation-time flow of 0100 §1, where <code>action=createaccount</code> asks for a code, is not built yet.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/lib.rs#L253"><code>crates/triplespace-api-rest/src/lib.rs:253</code></a>: Installs the observer of the routes served, once per process (implements 0108 §1.2): the server sets it when asked to probe, so that the routes a run used can be compared with <code>routes.toml</code>. False if one was already installed.</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/lib.rs#L253"><code>crates/triplespace-api-rest/src/lib.rs:253</code></a>: Installs the observer of the routes served, once per process (implements 0108 §1.2): the server sets it when asked to probe, so that the routes a run used can be compared with <code>routes.toml</code>. False if one was already installed.</p>
 </li>
 <li>
-<p><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/tenancy_requests.rs#L16"><code>crates/triplespace-api-rest/src/tenancy_requests.rs:16</code></a>: A request holds what the instance <code>log</code> does not serve, the owner and the owner login source (0111 A1), so reading is for holders of the right too, and nothing is cached. With <code>Special:Tenants</code> in <code>triplespace-ui</code>, this implements 0111 §7 (A2).</p>
+<p><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/tenancy_requests.rs#L16"><code>crates/triplespace-api-rest/src/tenancy_requests.rs:16</code></a>: A request holds what the instance <code>log</code> does not serve, the owner and the owner login source (0111 A1), so reading is for holders of the right too, and nothing is cached. With <code>Special:Tenants</code> in <code>triplespace-ui</code>, this implements 0111 §7 (A2).</p>
 </li>
 </ul>
 <h3 id="33-get-resolve">3.3. <code>GET /resolve</code><a class="headerlink" href="#33-get-resolve" title="Permanent link">&para;</a></h3>
@@ -8630,7 +8630,7 @@
 <td><a href="../../decisions/0012-api-requirements/">0012 §5</a> REST routes under <code>rest.php/triplespace/v0</code></td>
 <td>trailer</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0029-resolver-namespaces/">0029 §6</a> API (extends 0012 §5)</td>
@@ -8653,7 +8653,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a> (not yet built): Served from what the serving tables hold today: the graphs that hold a record for the entity, with their statement counts, sync state and history policy; the dominant graph, the one asserting the most statements (a tie goes to the earlier graph, local first; none when no graph asserts any); the graphs that assert each statement of the resolved view, with the member statements; the local corrections; who minted the ID; retention; the canonical ID. The parts of 0012 §5 whose projections are not built yet (cluster members, constraint results, the backlink count) are absent rather than empty, so a client can tell the difference.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a> (not yet built): Served from what the serving tables hold today: the graphs that hold a record for the entity, with their statement counts, sync state and history policy; the dominant graph, the one asserting the most statements (a tie goes to the earlier graph, local first; none when no graph asserts any); the graphs that assert each statement of the resolved view, with the member statements; the local corrections; who minted the ID; retention; the canonical ID. The parts of 0012 §5 whose projections are not built yet (cluster members, constraint results, the backlink count) are absent rather than empty, so a client can tell the difference.</li>
 </ul>
 <h3 id="34-mediawiki-core-rest-and-the-wikibase-rest-api">3.4. MediaWiki core REST and the Wikibase REST API<a class="headerlink" href="#34-mediawiki-core-rest-and-the-wikibase-rest-api" title="Permanent link">&para;</a></h3>
 <table>
@@ -8725,7 +8725,7 @@
 <td><a href="../../decisions/0012-api-requirements/">0012 §5</a> REST routes under <code>rest.php/triplespace/v0</code></td>
 <td>trailer</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0044-tenant-relative-ids/">0044 §3</a> Where it is accepted (uses 0012 §4 and §5)</td>
@@ -8748,7 +8748,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a> (not yet built): Served from what the serving tables hold today: the graphs that hold a record for the entity, with their statement counts, sync state and history policy; the dominant graph, the one asserting the most statements (a tie goes to the earlier graph, local first; none when no graph asserts any); the graphs that assert each statement of the resolved view, with the member statements; the local corrections; who minted the ID; retention; the canonical ID. The parts of 0012 §5 whose projections are not built yet (cluster members, constraint results, the backlink count) are absent rather than empty, so a client can tell the difference.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a> (not yet built): Served from what the serving tables hold today: the graphs that hold a record for the entity, with their statement counts, sync state and history policy; the dominant graph, the one asserting the most statements (a tie goes to the earlier graph, local first; none when no graph asserts any); the graphs that assert each statement of the resolved view, with the member statements; the local corrections; who minted the ID; retention; the canonical ID. The parts of 0012 §5 whose projections are not built yet (cluster members, constraint results, the backlink count) are absent rather than empty, so a client can tell the difference.</li>
 </ul>
 <h2 id="5-diffs-and-rendering-as-of-a-revision">5. Diffs and rendering as of a revision<a class="headerlink" href="#5-diffs-and-rendering-as-of-a-revision" title="Permanent link">&para;</a></h2>
 <table>

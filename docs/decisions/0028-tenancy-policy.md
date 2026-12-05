@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-11-16 (A26)
+- **Updated:** 2026-12-05 (A27)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0024](0024-subsidiary-accounts.md), [0026](0026-sitelinks.md), [0027](0027-preferences-and-portability.md)
 
@@ -323,3 +323,11 @@ Replaced text: 08 §6.6.
 - **Summary:** A deleted tenant is kept, frozen, for 90 days before it is erased, and the period is an instance setting, `tenants.delete_grace_days`. An operator may cancel the deletion until then. §5 left the period to `site` configuration and Q7 left its length open; whether former referrers are told before erasure is Q8. Chapter text: 08 §6.6; 23 (`settings.toml`).
 
 Replaced text: 08 §6.6.
+
+### A27. Farm-wide blocks on addresses, as built
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building farm-wide IP blocks, 2026-12-05; unconfirmed
+- **Change:** extends §4, §11
+- **Summary:** §4 said farm-wide blocks on addresses are kept in `private` and apply to every tenant's anonymous requests and account creations, and left how they are set. The calls made: `action=globalblock` and `list=globalblocks` take GlobalBlocking's shape and are served at the farm base, with `Special:GlobalBlock`, `Special:RemoveGlobalBlock` and `Special:GlobalBlockList`; setting one needs `block` there, which is the primary tenant's; it removes `edit`, `createpage` and `createaccount` and nothing else; `anononly` is the blocker's option as for a tenant's block (0016 A51), and `ipblock-exempt` on the tenant exempts an account; the address is listed for holders of `block` only; a tenant has no whitelist of its own. Not built: a farm account as the target, and the autoblock that would follow it, which wait on farm accounts (§2). Chapter text: 09 §3.5; 19 §6.3.
+

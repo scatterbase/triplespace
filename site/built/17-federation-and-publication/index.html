@@ -7098,7 +7098,7 @@
 
 
 <h1 id="as-built-17-federation-and-publication">As built: 17. Federation and publication<a class="headerlink" href="#as-built-17-federation-and-publication" title="Permanent link">&para;</a></h1>
-<p>What the code says is built of <a href="../../architecture/17-federation-and-publication/">17. Federation and publication</a>, section by section (<a href="../../architecture/24-documentation/">24</a> §15): for each ADR section a chapter section holds, its status, the code that claims it, and the code's own "not yet built" comments. Generated when this site was built, from <a href="https://github.com/scatterbase/triplespace/commit/662bdaf7999d45e3defe9ae9d25ab616f72a2acc"><code>662bdaf7999d</code></a>; never committed.</p>
+<p>What the code says is built of <a href="../../architecture/17-federation-and-publication/">17. Federation and publication</a>, section by section (<a href="../../architecture/24-documentation/">24</a> §15): for each ADR section a chapter section holds, its status, the code that claims it, and the code's own "not yet built" comments. Generated when this site was built, from <a href="https://github.com/scatterbase/triplespace/commit/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e"><code>ff3dbe390bf8</code></a>; never committed.</p>
 <h2 id="1-verified-data-sync-between-instances">1. Verified data sync between instances<a class="headerlink" href="#1-verified-data-sync-between-instances" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -7169,7 +7169,7 @@
 <td><a href="../../decisions/0012-api-requirements/">0012 §5</a> REST routes under <code>rest.php/triplespace/v0</code></td>
 <td>trailer</td>
 <td></td>
-<td><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a></td>
+<td><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a></td>
 </tr>
 <tr>
 <td><a href="../../decisions/0013-postgres-storage/">0013 §8</a> RDF becomes an output, not the read path (amends 0001 §2 and 0005 §4.4)</td>
@@ -7192,7 +7192,7 @@
 </tbody>
 </table>
 <ul>
-<li><a href="https://github.com/scatterbase/triplespace/blob/662bdaf7999d45e3defe9ae9d25ab616f72a2acc/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a> (not yet built): Served from what the serving tables hold today: the graphs that hold a record for the entity, with their statement counts, sync state and history policy; the dominant graph, the one asserting the most statements (a tie goes to the earlier graph, local first; none when no graph asserts any); the graphs that assert each statement of the resolved view, with the member statements; the local corrections; who minted the ID; retention; the canonical ID. The parts of 0012 §5 whose projections are not built yet (cluster members, constraint results, the backlink count) are absent rather than empty, so a client can tell the difference.</li>
+<li><a href="https://github.com/scatterbase/triplespace/blob/ff3dbe390bf81c03fcc292fe5a32af6dfd48ba4e/crates/triplespace-api-rest/src/provenance.rs#L9"><code>crates/triplespace-api-rest/src/provenance.rs:9</code></a> (not yet built): Served from what the serving tables hold today: the graphs that hold a record for the entity, with their statement counts, sync state and history policy; the dominant graph, the one asserting the most statements (a tie goes to the earlier graph, local first; none when no graph asserts any); the graphs that assert each statement of the resolved view, with the member statements; the local corrections; who minted the ID; retention; the canonical ID. The parts of 0012 §5 whose projections are not built yet (cluster members, constraint results, the backlink count) are absent rather than empty, so a client can tell the difference.</li>
 </ul>
 <h3 id="12-the-triplespace-adapter-reads-the-local-graph-and-verifies-it">1.2. The Triplespace adapter reads the local graph and verifies it<a class="headerlink" href="#12-the-triplespace-adapter-reads-the-local-graph-and-verifies-it" title="Permanent link">&para;</a></h3>
 <table>

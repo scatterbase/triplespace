@@ -7261,7 +7261,7 @@
 </tr>
 <tr>
 <td><code>action=block</code>, <code>action=unblock</code></td>
-<td>As in MediaWiki. <code>action=block</code> gains <code>hidename</code>, which writes the actor ACL beside the block. <code>autoblock</code> blocks the addresses the account then writes from, and <code>action=unblock&amp;user=#{id}</code> lifts one such autoblock (09 §3.5). <code>user</code> may be an address or a CIDR range, for a block on anonymous requests from it</td>
+<td>As in MediaWiki. <code>action=block</code> gains <code>hidename</code>, which writes the actor ACL beside the block. <code>autoblock</code> blocks the addresses the account then writes from, and <code>action=unblock&amp;user=#{id}</code> lifts one such autoblock (09 §3.5). <code>user</code> may be an address or a CIDR range, for a block on requests from it: anonymous ones only with <code>anononly</code>, and otherwise those of accounts too</td>
 <td>✓</td>
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016</a> §7; <a href="../../decisions/0023-moderation/">0023</a> §8</td>
 </tr>
@@ -7333,8 +7333,8 @@
 </tr>
 <tr>
 <td><code>action=globalblock</code></td>
-<td>At the farm base, with CentralAuth's meaning</td>
-<td></td>
+<td>At the farm base, in GlobalBlocking's shape: <code>target</code> (an address or a CIDR range), <code>expiry</code>, <code>reason</code>, <code>anononly</code>, <code>modify</code>, <code>unblock</code>. Needs <code>block</code> there. A farm account as <code>target</code> waits on farm accounts (09 §3.5, §3.7)</td>
+<td>✓</td>
 <td><a href="../../decisions/0028-tenancy-policy/">0028</a> §11</td>
 </tr>
 <tr>
@@ -7529,7 +7529,7 @@
 </tr>
 <tr>
 <td><code>meta=userinfo</code></td>
-<td><code>uiprop=rights\|groups\|blockinfo</code>; <code>uiprop=hasmsg</code> reports an unread <code>talk</code> notification; <code>uiprop=ratelimits</code> reports the caller's limits by class (MediaWiki's shape); a subsidiary's <code>userinfo</code> carries <code>operator</code> and the key's <code>grants</code>; for a token-authenticated request it returns the subsidiary, with <code>uiprop=operator</code> and <code>uiprop=oauth</code> giving the consumer slug and the token's grants; <code>uiprop=options</code> returns the effective values with defaults filled in, as MediaWiki does</td>
+<td><code>uiprop=rights\|groups\|blockinfo</code>, the last reporting the account's own block or else the one on the request's address, in MediaWiki's fields; <code>uiprop=hasmsg</code> reports an unread <code>talk</code> notification; <code>uiprop=ratelimits</code> reports the caller's limits by class (MediaWiki's shape); a subsidiary's <code>userinfo</code> carries <code>operator</code> and the key's <code>grants</code>; for a token-authenticated request it returns the subsidiary, with <code>uiprop=operator</code> and <code>uiprop=oauth</code> giving the consumer slug and the token's grants; <code>uiprop=options</code> returns the effective values with defaults filled in, as MediaWiki does</td>
 <td>✓</td>
 <td><a href="../../decisions/0016-permissions-and-access-control/">0016</a> §7; <a href="../../decisions/0020-change-feeds/">0020</a> §5; <a href="../../decisions/0021-notifications/">0021</a> §7; <a href="../../decisions/0024-subsidiary-accounts/">0024</a> §8; <a href="../../decisions/0025-oauth-server/">0025</a> §9; <a href="../../decisions/0027-preferences-and-portability/">0027</a> §6</td>
 </tr>
@@ -7684,8 +7684,14 @@
 <td><a href="../../decisions/0039-files-and-media/">0039</a> §17</td>
 </tr>
 <tr>
-<td><code>list=globalallusers</code>, <code>list=globalblocks</code></td>
+<td><code>list=globalallusers</code></td>
 <td>At the farm base, with CentralAuth's meaning</td>
+<td></td>
+<td><a href="../../decisions/0028-tenancy-policy/">0028</a> §11</td>
+</tr>
+<tr>
+<td><code>list=globalblocks</code></td>
+<td>At the farm base: the farm-wide blocks on addresses, with <code>bgip</code> and <code>bglimit</code>; <code>address</code> only for holders of <code>block</code> (09 §3.5)</td>
 <td></td>
 <td><a href="../../decisions/0028-tenancy-policy/">0028</a> §11</td>
 </tr>

@@ -3682,6 +3682,28 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#a51-a-block-on-an-address-may-hold-for-accounts-too" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A51. A block on an address may hold for accounts too
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a52-hard-blocks-bkip-and-an-accounts-own-block-info-as-built" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A52. Hard blocks, bkip and an account's own block info, as built
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -7831,6 +7853,28 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#a51-a-block-on-an-address-may-hold-for-accounts-too" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A51. A block on an address may hold for accounts too
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a52-hard-blocks-bkip-and-an-accounts-own-block-info-as-built" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A52. Hard blocks, bkip and an account's own block info, as built
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -7865,7 +7909,7 @@
 <ul>
 <li><strong>Status:</strong> Proposed</li>
 <li><strong>Date:</strong> 2026-09-26</li>
-<li><strong>Updated:</strong> 2026-12-05 (A50)</li>
+<li><strong>Updated:</strong> 2026-12-05 (A52)</li>
 <li><strong>Author:</strong> James Hare / Claude Fable</li>
 <li><strong>Uses:</strong> <a href="../../api/mediawiki-compat/">MediaWiki API contract</a></li>
 </ul>
@@ -8326,9 +8370,24 @@
 <h3 id="a50-blocks-on-addresses-as-built">A50. Blocks on addresses, as built<a class="headerlink" href="#a50-blocks-on-addresses-as-built" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Date:</strong> 2026-12-05</li>
-<li><strong>Source:</strong> Direct: Claude, while building IP blocks set by hand, 2026-12-05; unconfirmed</li>
+<li><strong>Source:</strong> Direct: James, confirmed 2026-12-05; Claude's call while building IP blocks set by hand</li>
 <li><strong>Change:</strong> extends §3, §7</li>
 <li><strong>Summary:</strong> <code>action=block</code> and <code>Special:Block</code> take an address or a CIDR range, and the block is a row in <code>private</code> that applies to anonymous requests from it, as §3 had it. The calls made: a range is at most a /16, or a /19 in IPv6, as MediaWiki's limit; the block applies to nobody logged in, so there is no hard block; its address is shown in <code>list=blocks</code> to holders of <code>block</code> only, where MediaWiki shows it to everyone, and everyone sees who set it, why and until when; it has an ID of its own and is lifted by address or by that ID; the refusal is <code>blocked</code> and <code>meta=userinfo</code> gives the reason. Not built: farm-wide blocks on addresses (<code>blocks.global = ip</code>), <code>bkip</code>, and a filter of <code>list=blocks</code> by address. Chapter text: 09 §3.5; 19 §6.3; 03 §5.</li>
+</ul>
+<h3 id="a51-a-block-on-an-address-may-hold-for-accounts-too">A51. A block on an address may hold for accounts too<a class="headerlink" href="#a51-a-block-on-an-address-may-hold-for-accounts-too" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-12-05</li>
+<li><strong>Source:</strong> Direct: James, review of A50, 2026-12-05</li>
+<li><strong>Change:</strong> amends §3</li>
+<li><strong>Summary:</strong> The blocking administrator has the option to make a block on an address apply to everyone who uses the address, whichever account they use or none. A50 had it apply to nobody logged in, and James confirmed the rest of A50: the address is hidden from those who cannot block, the range limits are MediaWiki's, and nothing is logged. Chapter text: 09 §3.5; 19 §6.3.</li>
+</ul>
+<p>Replaced text: 09 §3.5, the paragraph on whom a block on an address applies to.</p>
+<h3 id="a52-hard-blocks-bkip-and-an-accounts-own-block-info-as-built">A52. Hard blocks, <code>bkip</code> and an account's own block info, as built<a class="headerlink" href="#a52-hard-blocks-bkip-and-an-accounts-own-block-info-as-built" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-12-05</li>
+<li><strong>Source:</strong> Direct: Claude, while building hard blocks on addresses, 2026-12-05; unconfirmed</li>
+<li><strong>Change:</strong> extends §3, §7</li>
+<li><strong>Summary:</strong> The calls made in building A51 and what A50 left unbuilt. The option is MediaWiki's <code>anononly</code>, so through the API a block on an address reaches accounts unless <code>anononly</code> is given, as in MediaWiki, while <code>Special:Block</code> has a box to block logged-in users too, unticked by default. A holder of <code>ipblock-exempt</code> is not touched by such a block. <code>list=blocks&amp;bkip=</code> and an address among <code>bkusers</code> need <code>block</code>, since either would tell which address a block is on, and neither matches an autoblock. <code>meta=userinfo&amp;uiprop=blockinfo</code> reports the account's own block before one on the address, in MediaWiki's fields. A refusal for an account's own block is still <code>permissiondenied</code>. Farm-wide blocks on addresses are 0028 A27. Chapter text: 09 §3.5; 19 §6.3.</li>
 </ul>
 
 

@@ -401,6 +401,7 @@ action_modules! { ctx, action;
     "renameuser", true => modules::renameuser::run(ctx).await;
     "block", true => modules::block::block(ctx).await;
     "unblock", true => modules::block::unblock(ctx).await;
+    "globalblock", true => modules::block::globalblock(ctx).await;
     "echomarkread", true => modules::notifications::markread(ctx).await;
     "echomarkseen", true => modules::notifications::markseen(ctx).await;
     "watch", true => modules::watch::run(ctx).await;

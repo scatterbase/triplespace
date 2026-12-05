@@ -3809,6 +3809,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#a27-farm-wide-blocks-on-addresses-as-built" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A27. Farm-wide blocks on addresses, as built
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -7413,6 +7424,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#a27-farm-wide-blocks-on-addresses-as-built" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A27. Farm-wide blocks on addresses, as built
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -7447,7 +7469,7 @@
 <ul>
 <li><strong>Status:</strong> Proposed</li>
 <li><strong>Date:</strong> 2026-09-27</li>
-<li><strong>Updated:</strong> 2026-11-16 (A26)</li>
+<li><strong>Updated:</strong> 2026-12-05 (A27)</li>
 <li><strong>Author:</strong> James Hare / Claude Fable</li>
 <li><strong>Uses:</strong> <a href="../0024-subsidiary-accounts/">0024</a>, <a href="../0026-sitelinks/">0026</a>, <a href="../0027-preferences-and-portability/">0027</a></li>
 </ul>
@@ -7741,6 +7763,13 @@
 <li><strong>Summary:</strong> A deleted tenant is kept, frozen, for 90 days before it is erased, and the period is an instance setting, <code>tenants.delete_grace_days</code>. An operator may cancel the deletion until then. §5 left the period to <code>site</code> configuration and Q7 left its length open; whether former referrers are told before erasure is Q8. Chapter text: 08 §6.6; 23 (<code>settings.toml</code>).</li>
 </ul>
 <p>Replaced text: 08 §6.6.</p>
+<h3 id="a27-farm-wide-blocks-on-addresses-as-built">A27. Farm-wide blocks on addresses, as built<a class="headerlink" href="#a27-farm-wide-blocks-on-addresses-as-built" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Date:</strong> 2026-12-05</li>
+<li><strong>Source:</strong> Direct: Claude, while building farm-wide IP blocks, 2026-12-05; unconfirmed</li>
+<li><strong>Change:</strong> extends §4, §11</li>
+<li><strong>Summary:</strong> §4 said farm-wide blocks on addresses are kept in <code>private</code> and apply to every tenant's anonymous requests and account creations, and left how they are set. The calls made: <code>action=globalblock</code> and <code>list=globalblocks</code> take GlobalBlocking's shape and are served at the farm base, with <code>Special:GlobalBlock</code>, <code>Special:RemoveGlobalBlock</code> and <code>Special:GlobalBlockList</code>; setting one needs <code>block</code> there, which is the primary tenant's; it removes <code>edit</code>, <code>createpage</code> and <code>createaccount</code> and nothing else; <code>anononly</code> is the blocker's option as for a tenant's block (0016 A51), and <code>ipblock-exempt</code> on the tenant exempts an account; the address is listed for holders of <code>block</code> only; a tenant has no whitelist of its own. Not built: a farm account as the target, and the autoblock that would follow it, which wait on farm accounts (§2). Chapter text: 09 §3.5; 19 §6.3.</li>
+</ul>
 
 
 
