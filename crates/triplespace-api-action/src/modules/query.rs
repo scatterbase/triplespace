@@ -914,6 +914,9 @@ pub const TERM_LANGUAGES: &[&str] = &[
 /// a page of that title exists.
 pub const MAIN_PAGE: &str = "Project:Home";
 
+/// How old `siprop=statistics` may be before it is counted again (03 §4.10).
+const STATISTICS_MAX_AGE: std::time::Duration = std::time::Duration::from_mins(5);
+
 /// `meta=siteinfo`: `general`, `namespaces`, `namespacealiases`, `extensions`,
 /// `libraries`, `statistics`, `usergroups`, `providers`, `triplespace`; unknown `siprop`
 /// values warn.
@@ -1032,7 +1035,25 @@ async fn siteinfo(ctx: &mut Ctx, query: &mut Map<String, Value>) -> Result<(), A
                 query.insert("libraries".into(), json!(ctx.app.build().libraries()));
             }
             "statistics" => {
-                query.insert("statistics".into(), json!({"pages": 0, "articles": 0, "edits": 0, "images": 0, "users": 0, "activeusers": 0, "admins": 1, "jobs": 0}));
+                // The tenant's row of `view.site_stats`, counted again when it is older
+                // than `STATISTICS_MAX_AGE` (0047 §9; 03 §4.10); `jobs` is the queue now.
+                let s = triplespace_projections::site_stats::read(
+                    ctx.app.pool(),
+                    &slug,
+                    STATISTICS_MAX_AGE,
+                )
+                .await
+                .map_err(ApiError::internal)?;
+                let jobs: i64 = ctx
+                    .db()
+                    .query_one(
+                        "SELECT count(*) FROM ops.job_queue WHERE tenant = $1",
+                        &[&slug],
+                    )
+                    .await
+                    .map_err(ApiError::internal)?
+                    .get(0);
+                query.insert("statistics".into(), json!({"pages": s.pages, "articles": s.articles, "edits": s.edits, "images": s.files, "users": s.users, "activeusers": s.active_users, "admins": s.admins, "jobs": jobs, "ts-entities": s.entities}));
             }
             "usergroups" => {
                 let groups = triplespace_accounts::groups::registry(ctx.db(), &slug).await?;

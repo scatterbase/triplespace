@@ -946,7 +946,7 @@ The talk listing reads `view.thread_attachment` and `view.foreign_thread` and me
 
 ### 4.10 Reports and site statistics
 
-*Sources: [0047](../decisions/0047-special-pages.md) §13; [0083](../decisions/0083-write-path-in-three-tiers.md) §3, §6.*
+*Sources: [0047](../decisions/0047-special-pages.md) §13, A43; [0083](../decisions/0083-write-path-in-three-tiers.md) §3, §6.*
 
 ```sql
 CREATE TABLE view.report_entry (                -- 0047 §4.3: projection and batch reports
@@ -963,13 +963,31 @@ CREATE TABLE view.report_state (
 );
 CREATE TABLE view.site_stats (                  -- 0047 §9: MediaWiki's site_stats
   tenant text PRIMARY KEY,                      -- text, not bigint: 0013 §5's tenant column
-  pages bigint, articles bigint, edits bigint, files bigint, users bigint, active_users bigint, entities bigint
+  pages bigint, articles bigint, edits bigint, files bigint, users bigint, active_users bigint, entities bigint,
+  admins bigint, computed_at timestamptz        -- when the row was last counted
 );
 ```
 
 The `tenant` column of `report_entry`, `report_state` and `site_stats` is `text NOT NULL DEFAULT ''` like every other (§4.1); the SQL above shows it so.
 
-`articles` counts main-namespace pages with at least one link, MediaWiki's default `$wgArticleCountMethod`.
+`articles` counts main-namespace pages with at least one link that are not redirects, MediaWiki's default `$wgArticleCountMethod`, and every local entity, as Wikibase counts an item.
+
+**How the row is kept.** The row is counted from `view` in one statement and kept with the time of the count. A read returns it, and counts again first where there is no row or it is older than five minutes; one count runs at a time for a tenant, and a read that finds one running takes the row as it stands. So a number can be five minutes old, and the first read on a large tenant waits for the scan.
+
+**What is counted** is what an anonymous reader can see ([09](09-security-and-moderation.md) §4.9):
+
+| Column | Counts |
+|---|---|
+| `pages` | Pages in every namespace that are not deleted and not behind a read restriction, entities' pages among them |
+| `articles` | As above |
+| `edits` | Local revisions of those pages and entities; an edit to a deleted or restricted page is not counted |
+| `files` | 0 until files are projected ([0039](../decisions/0039-files-and-media.md)) |
+| `users` | Registered accounts, pending ones left out |
+| `active_users` | Registered accounts with an edit or a log entry in the last 30 days, MediaWiki's `$wgActiveUserDays` |
+| `entities` | Local entities that are not deleted |
+| `admins` | Members of `sysop` or `owner`, the tenant's and the instance's |
+
+`siprop=statistics` answers from the row with MediaWiki's keys (`images` is `files`), `ts-entities`, and `jobs`, which is the job queue's length read live.
 
 **Projection class.** `report` and `site_stats` are **view-derived** projections (§6.1): entity reports consume composition events, triggering only when a canonical's row changes and the cluster has a local member, with freshness bounded by composition lag and shown beside "computed at"; page and user reports follow `activity` and `page_link`; and a rebuild of any of them is a scan of the `view` tables it reads, never a log replay. The refresh job applies their deltas for the tables it writes ([0047](../decisions/0047-special-pages.md) §4.3). Batch runs and export jobs are `ops` work, beside the export jobs of §4.16.
 

@@ -4877,6 +4877,91 @@ async fn nuke_takes_talk_pages_and_hides_summaries() {
     );
 }
 
+/// 0047 §9 (03 §4.10): `siprop=statistics` counts what an anonymous reader can see, from
+/// `view.site_stats`, and keeps the row until it is old enough to count again.
+#[tokio::test(flavor = "multi_thread")]
+async fn site_statistics_count_what_is_public() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("statistics").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let t = enc(&alice.csrf().await);
+    let bt = enc(&bob.csrf().await);
+    // A main-namespace page with a link, one without, a redirect, a project page, a
+    // deleted page, and an item.
+    for (title, text) in [
+        ("Linked", "See [[Plain]]."),
+        ("Plain", "No links."),
+        ("Pointer", "#REDIRECT [[Linked]]"),
+        ("Project:Notes", "See [[Linked]]."),
+        ("Gone", "See [[Linked]]."),
+    ] {
+        let e = alice
+            .api_post(&format!(
+                "action=edit&title={}&text={}&token={t}",
+                enc(title),
+                enc(text)
+            ))
+            .await;
+        assert_eq!(e["edit"]["result"], "Success", "{e}");
+    }
+    let e = bob
+        .api_post(&format!(
+            "action=edit&title=Plain&text=Still+none.&token={bt}"
+        ))
+        .await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+    let gone = alice
+        .api_post(&format!("action=delete&title=Gone&token={t}"))
+        .await;
+    assert!(gone.get("error").is_none(), "{gone}");
+    let data = enc(r#"{"labels":{"en":{"language":"en","value":"Thing"}}}"#);
+    let e = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={data}&token={t}"
+        ))
+        .await;
+    assert_eq!(e["success"], 1, "{e}");
+
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let v = anon
+        .api("action=query&meta=siteinfo&siprop=statistics")
+        .await;
+    let stats = &v["query"]["statistics"];
+    // Linked, Plain, Pointer, Project:Notes and the item's page; Gone is deleted.
+    assert_eq!(stats["pages"], 5, "{v}");
+    // Linked (a link, no redirect) and the item.
+    assert_eq!(stats["articles"], 2, "{v}");
+    assert_eq!(stats["ts-entities"], 1, "{v}");
+    // Five edits to pages that stand, and the item's creation; the deleted page's
+    // edit is not counted.
+    assert_eq!(stats["edits"], 6, "{v}");
+    assert_eq!(stats["users"], 2, "{v}");
+    assert_eq!(stats["activeusers"], 2, "{v}");
+    assert_eq!(stats["admins"], 1, "{v}");
+    assert_eq!(stats["images"], 0, "{v}");
+    assert_eq!(stats["jobs"], 0, "{v}");
+
+    // The row is kept until it is old enough: a new page shows after the next count.
+    alice
+        .api_post(&format!("action=edit&title=Later&text=x&token={t}"))
+        .await;
+    let v = anon
+        .api("action=query&meta=siteinfo&siprop=statistics")
+        .await;
+    assert_eq!(v["query"]["statistics"]["pages"], 5, "{v}");
+    let again =
+        triplespace_projections::site_stats::read(app.pool(), TENANT, std::time::Duration::ZERO)
+            .await
+            .expect("the count");
+    assert_eq!(again.pages, 6);
+}
+
 /// One Action API request from an address.
 async fn api_from(client: &mut Client, peer: &str, method: &str, form: &str) -> Value {
     let from = [(header::HeaderName::from_static("x-test-peer"), peer)];

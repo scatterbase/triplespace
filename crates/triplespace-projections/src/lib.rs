@@ -39,6 +39,7 @@ pub mod resolvers;
 pub mod revision_state;
 pub mod revisions;
 pub mod roles;
+pub mod site_stats;
 pub mod sources;
 pub mod tenants;
 pub mod threads;
