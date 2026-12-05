@@ -258,9 +258,19 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   writes the table before building on it: `grep -rn 'INSERT INTO view.<table>' crates/*/src`.
 - On a Mac, Homebrew's Postgres refuses to start from a shell with no locale ("postmaster
   became multithreaded during startup"): start it with `LC_ALL=C`.
+- Every API request is counted in the `read` rate class (07 §6.2), 1,000 a minute for an
+  anonymous address. A check that reads a few hundred entities without logging in passes it
+  and gets `429` with `Retry-After`; `tools/api_check.py` waits as told and goes on, and a new
+  check that reads in bulk must do the same or log in.
+- A test that looks for the front end's hashed files in a page must allow for a build without
+  `ui/dist`: CI's Rust job has no Node, and its pages link no stylesheet or script
+  (`triplespace_ui::assets::entries()` says what the build has).
 - The response cache's Valkey test needs `TRIPLESPACE_TEST_VALKEY_URL`:
   `crates/triplespace-client/tests/response_cache.rs` runs the same rules against the
   in-process cache and against a Valkey, and without the variable the Valkey half prints
   "skipping" and passes vacuously, as the database tests do without theirs.
   `tools/dev_env.sh` starts a `valkey-server` or `redis-server` on port 6390 where one is
-  installed and exports the variable; CI runs a `valkey` service.
+  installed and exports the variable; CI runs a `valkey` service. The TLS run of the same
+  test needs `TRIPLESPACE_TEST_VALKEY_TLS_URL` and `TRIPLESPACE_TEST_VALKEY_CA_FILE` and skips
+  likewise: `dev_env.sh` makes a throwaway authority and certificate with `openssl` under
+  `target/valkey-tls/` and starts a second server with TLS on port 6391.

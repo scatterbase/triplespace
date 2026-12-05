@@ -491,14 +491,21 @@ async fn under_an_asset_base_a_page_links_the_files_there() {
     };
     let (status, h, html) = get("/wiki/Project:Home").await;
     assert_eq!(status, StatusCode::OK);
-    assert!(
-        html.contains(r#"<link rel="stylesheet" href="https://assets.example/triplespace/"#),
-        "the stylesheet is linked at the base"
-    );
-    assert!(
-        html.contains(r#"src="https://assets.example/triplespace/"#),
-        "the scripts are linked at the base"
-    );
+    // A build without `ui/dist` (the Rust CI job has no Node) links no stylesheet or
+    // script at all, so there is nothing to find at the base; the rest still holds.
+    let built = triplespace_ui::assets::entries();
+    if built.css.is_some() {
+        assert!(
+            html.contains(r#"<link rel="stylesheet" href="https://assets.example/triplespace/"#),
+            "the stylesheet is linked at the base"
+        );
+    }
+    if built.js.is_some() {
+        assert!(
+            html.contains(r#"src="https://assets.example/triplespace/"#),
+            "the scripts are linked at the base"
+        );
+    }
     assert!(
         !html.contains(r#"href="/ui/assets/"#) && !html.contains(r#"src="/ui/assets/"#),
         "nothing is linked from the site itself"

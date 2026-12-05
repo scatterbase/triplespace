@@ -47,6 +47,8 @@ import json
 import random
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -54,8 +56,18 @@ META = {"lastrevid", "modified", "pageid", "ns", "title"}
 
 
 def get_json(url):
-    with urllib.request.urlopen(url, timeout=60) as r:
-        return json.load(r)
+    # An anonymous reader is under the `read` rate class (07 §6.2), which a run over a few
+    # hundred entities passes: wait as `Retry-After` says, as a client is asked to.
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == 3:
+                raise
+            wait = min(int(e.headers.get("Retry-After") or 5), 65)
+            print(f"rate limited: waiting {wait}s", file=sys.stderr)
+            time.sleep(wait)
 
 
 def api(base, **params):
