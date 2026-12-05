@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-03
-- **Updated:** 2026-12-05 (A16)
+- **Updated:** 2026-12-05 (A17)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0003](0003-statement-ui.md), [0039](0039-files-and-media.md), [0045](0045-table-content-model.md), [0047](0047-special-pages.md), [0053](0053-mirrored-pages.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -255,3 +255,10 @@ Replaced text: 18 §2.3; 20 §3.1.
 - **Source:** Direct: Claude, while building the response cache, `max-age` and the notice cookie (SCA-400), 2026-12-05; unconfirmed
 - **Change:** extends §5
 - **Summary:** Calls made while building §5. (1) `web.cache` defaults to `memory`; a web tier with `web.upstream_host = fixed` uses none. (2) Bounds the text did not give: a body over 1 MiB is not kept, the in-process cache holds 64 MiB of bodies, and an entry unused for an hour is dropped in either backend. (3) The key's host is the one the browser named; a request that is itself conditional does not consult the cache. (4) `web.cache.max_ttl` above 60 seconds is refused at startup, not lowered. (5) The Valkey is reached at a `redis://` URL, without TLS for now; `production` refuses one with no password file unless the URL names a literal internal address or carries the password, since a name is not resolved for this check; an unreachable Valkey or a refused password stops the start. (6) "The registries and message bundles" are, today, `meta=siteinfo` and `meta=allmessages` asked for alone, and `GET /version`: `allmessages` joins `siteinfo` because `siteinfo` already carries the wiki's interface overrides, so an override edited or deleted is up to 60 seconds late in the web tier's frame either way. `GET /settings/schema` stays revalidated, since it reports values. (7) The notice cookie is `tsnotice`, `HttpOnly`, `SameSite=Lax`, 20 seconds; the page that shows it clears it and is `private, no-store`; its first code is `saved`, after a document page's edit form. The account pages' `tsnotice` query parameter, which the API's redirects set, stays as it is. Chapter text: 03 §10.2; 20 §1.2.
+
+### A17. A page's tags are its subjects', under a cap that drops the caching and never a tag
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while bounding the `Cache-Tag`s of every page kind (SCA-401), 2026-12-05; unconfirmed
+- **Change:** extends §6
+- **Summary:** Two calls. (1) Against the running API an entity page, its history and a search result still carried a tag for every entity the subject's values name, up to the 200 the API puts on its own responses (0004 A27), since the page took every tag of every response it used. The web tier now keeps, of a response's `entity:` tags, those of the entities the response was asked for; a cluster formed or dissolved around a value reaches the page at `s-maxage`, as a label does. (2) The stated cap is 128 tags and 4096 bytes. Over it the page is `private, no-cache` with no tags, since a truncated list would hide a kept page from a purge. `region=row/{id}` waits on Table pages. Chapter text: 03 §10.3.

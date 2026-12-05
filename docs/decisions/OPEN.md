@@ -90,6 +90,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0057 A14](0057-web-tier.md#a14-the-embedded-calls-headers-a-fixed-upstream-host-webmode-and-the-asset-base) | 2026-12-05 | The embedded call's headers, a fixed upstream host, `web.mode` and the asset base |
 | [0057 A15](0057-web-tier.md#a15-how-the-web-tier-knows-it-is-at-the-auth-base) | 2026-12-05 | How the web tier knows it is at the auth base |
 | [0057 A16](0057-web-tier.md#a16-the-response-cache-as-built-bounds-defaults-what-is-stable-and-the-notice-cookie) | 2026-12-05 | The response cache as built: bounds, defaults, what is stable, and the notice cookie |
+| [0057 A17](0057-web-tier.md#a17-a-pages-tags-are-its-subjects-under-a-cap-that-drops-the-caching-and-never-a-tag) | 2026-12-05 | A page's tags are its subjects', under a cap that drops the caching and never a tag |
 | [0066 A3](0066-lexemes.md#a3-the-part-suffix-belongs-to-the-lexeme-entity-type-not-to-a-grammar) | 2026-11-04 | The part suffix belongs to the lexeme entity type, not to a grammar |
 | [0077 A6](0077-special-version.md#a6-licensing-loose-ends-from-building-specialversion) | 2026-10-30 | Licensing: loose ends from building Special:Version |
 | [0078 A8](0078-entity-sources.md#a8-retiring-keeps-the-record-a-later-record-is-checked-against-it) | 2026-11-20 | Retiring keeps the record; a later record is checked against it |

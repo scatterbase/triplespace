@@ -64,6 +64,20 @@ impl CacheInfo {
         tags.dedup();
         Self { public, etag, tags }
     }
+
+    /// The facts with, of the `entity:` tags, only those of `subjects` kept (0057 §6): a
+    /// page is tagged with the entities it is about and not with those a response drew
+    /// on beside them, the entities its values name, whose number grows with the entity.
+    /// A change to one of those reaches the page when its `s-maxage` runs out, as a
+    /// label's does. Tags of other kinds (`page:`, `activity`) are kept.
+    #[must_use]
+    pub fn about<S: AsRef<str>>(mut self, subjects: &[S]) -> Self {
+        self.tags.retain(|t| {
+            t.strip_prefix("entity:")
+                .is_none_or(|id| subjects.iter().any(|s| s.as_ref() == id))
+        });
+        self
+    }
 }
 
 /// A value and the caching facts of the response it came from.
@@ -665,6 +679,16 @@ mod tests {
         assert!(c.public);
         assert_eq!(c.etag.as_deref(), Some("\"abc\""));
         assert_eq!(c.tags, vec!["entity:Q6", "entity:Q7"]);
+        // 0057 §6: of the entity tags, a page keeps its subjects'; other kinds stay.
+        let mut mixed = c.clone();
+        mixed
+            .tags
+            .extend(["page:12".to_string(), "activity".to_string()]);
+        assert_eq!(
+            mixed.clone().about(&["Q7"]).tags,
+            vec!["entity:Q7", "page:12", "activity"]
+        );
+        assert_eq!(mixed.about::<&str>(&[]).tags, vec!["page:12", "activity"]);
         let p = CacheInfo::of(&ApiResponse {
             status: StatusCode::OK,
             headers: HeaderMap::new(),

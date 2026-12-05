@@ -206,26 +206,47 @@ async fn the_web_tier_and_the_embedded_site_serve_the_same_pages() {
             api.clone(),
         ))));
 
-    for path in [
-        "/wiki/Project:Home",
-        "/wiki/Special:SpecialPages",
-        "/wiki/Project:About",
-        "/wiki/Item:Q6",
-        "/wiki/Item:Q6?tab=identifiers",
-        "/wiki/Item:Q6?tab=sitelinks",
-        "/wiki/Item:Q6?tab=labels",
-        "/wiki/Item:Q6?uselang=ar",
-        "/wiki/Item:Q6?action=render&region=statements/P3",
-        "/wiki/Property:P3",
-        "/wiki/Domain:wikipedia.org",
-        "/wiki/Item:Q404",
-        "/w/index.php?title=Item:Q6&action=history",
-        "/w/index.php?title=Special:Search&search=six&fulltext=1",
-        "/wiki/Special:RecentChanges",
-        "/w/index.php?title=Special:RecentChanges&filtered=1&kind=edit&kind=sync&days=90",
-        "/wiki/Special:Contributions/Alice",
-        "/wiki/Domain:wikipedia.org?action=history&source=local",
-        "/nothing/here",
+    // Each page kind with the `Cache-Tag`s it carries (0057 §6): its subjects, and never
+    // the entities whose labels it shows. Q6's statements name eleven properties and
+    // three items, and the search finds Q6 by a label.
+    for (path, tags) in [
+        ("/wiki/Project:Home", None),
+        ("/wiki/Special:SpecialPages", None),
+        ("/wiki/Project:About", None),
+        ("/wiki/Item:Q6", Some("entity:Q6")),
+        ("/wiki/Item:Q6?tab=identifiers", Some("entity:Q6")),
+        ("/wiki/Item:Q6?tab=sitelinks", Some("entity:Q6")),
+        ("/wiki/Item:Q6?tab=labels", Some("entity:Q6")),
+        ("/wiki/Item:Q6?uselang=ar", Some("entity:Q6")),
+        (
+            "/wiki/Item:Q6?action=render&region=statements/P3",
+            Some("entity:Q6"),
+        ),
+        ("/wiki/Property:P3", Some("entity:P3")),
+        (
+            "/wiki/Domain:wikipedia.org",
+            Some("entity:domain:wikipedia.org"),
+        ),
+        ("/wiki/Item:Q404", Some("entity:Q404")),
+        (
+            "/w/index.php?title=Item:Q6&action=history",
+            Some("entity:Q6"),
+        ),
+        (
+            "/w/index.php?title=Special:Search&search=six&fulltext=1",
+            Some("entity:Q6"),
+        ),
+        ("/wiki/Special:RecentChanges", Some("activity")),
+        (
+            "/w/index.php?title=Special:RecentChanges&filtered=1&kind=edit&kind=sync&days=90",
+            Some("activity"),
+        ),
+        ("/wiki/Special:Contributions/Alice", Some("activity")),
+        (
+            "/wiki/Domain:wikipedia.org?action=history&source=local",
+            Some("entity:domain:wikipedia.org"),
+        ),
+        ("/nothing/here", None),
     ] {
         let a = get(&web, path, None).await;
         let b = get(&embedded, path, None).await;
@@ -237,6 +258,13 @@ async fn the_web_tier_and_the_embedded_site_serve_the_same_pages() {
         );
         assert_eq!(a.status, b.status, "{path}");
         assert_eq!(a.body, b.body, "{path}: the HTML differs");
+        for got in [&a, &b] {
+            assert_eq!(
+                got.headers.get("cache-tag").and_then(|v| v.to_str().ok()),
+                tags,
+                "{path}: a page is tagged with its subjects only"
+            );
+        }
         for h in [header::ETAG, header::CACHE_CONTROL, header::VARY] {
             assert_eq!(a.headers.get(&h), b.headers.get(&h), "{path}: {h}");
         }

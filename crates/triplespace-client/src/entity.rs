@@ -364,6 +364,15 @@ impl Client {
             StatusCode::NOT_FOUND => None,
             _ => return Err(rest_error(&r)),
         };
+        // The bundle's subject is its entity, under the ID asked for and the ID served;
+        // the entities its values name are not the page's subjects (0057 §6).
+        let cache = match &value {
+            Some(b) => {
+                let served = b.entity["id"].as_str().unwrap_or_default();
+                cache.about(&[id, b.id.as_str(), served])
+            }
+            None => cache,
+        };
         Ok(Fetched { value, cache })
     }
 
@@ -530,11 +539,22 @@ impl Client {
             let r = self.get(incoming, &q).await?;
             let v = check(&r)?;
             let e = entities_of(&v);
+            // The entities asked for are the subjects; the entities their values name
+            // are not (0057 §6).
+            let mut subjects: Vec<String> = Vec::new();
+            if let Some(served) = v["entities"].as_object() {
+                for (key, entity) in served {
+                    subjects.push(key.clone());
+                    if let Some(id) = entity["id"].as_str() {
+                        subjects.push(id.to_string());
+                    }
+                }
+            }
             out.found.extend(e.found);
             out.missing.extend(e.missing);
             out.visibility.extend(e.visibility);
             out.badges.extend(e.badges);
-            caches.push(CacheInfo::of(&r));
+            caches.push(CacheInfo::of(&r).about(&subjects));
         }
         Ok(Fetched {
             value: out,

@@ -622,9 +622,42 @@ fn not_modified(request: &HeaderMap, etag: &str) -> bool {
         .any(|t| t == "*" || t.trim_start_matches("W/") == want)
 }
 
-/// The caching headers of a page drawn from `inputs`.
+/// The most `Cache-Tag`s a page carries (0057 §6): a page is tagged with its subjects
+/// and its render-manifest pages, and a list longer than this is no such list.
+pub const MAX_CACHE_TAGS: usize = 128;
+
+/// The longest `Cache-Tag` value a page carries, in bytes: within the header limits of
+/// the proxies that purge by tag, the smallest of which is 8 KiB for a whole header.
+pub const MAX_CACHE_TAG_BYTES: usize = 4096;
+
+/// The `Cache-Tag` value of a page drawn from `inputs`: every tag of every input, once,
+/// in order. `Err` when the list is over [`MAX_CACHE_TAGS`] or [`MAX_CACHE_TAG_BYTES`]:
+/// a list cut short would leave a kept page that a purge of the tag cut off never
+/// reaches, so such a page is not kept by a proxy at all ([`caching`]).
+fn cache_tags(inputs: &[CacheInfo]) -> Result<Option<String>, ()> {
+    let mut tags: Vec<&str> = inputs
+        .iter()
+        .flat_map(|i| i.tags.iter().map(String::as_str))
+        .collect();
+    tags.sort_unstable();
+    tags.dedup();
+    if tags.is_empty() {
+        return Ok(None);
+    }
+    let value = tags.join(", ");
+    if tags.len() > MAX_CACHE_TAGS || value.len() > MAX_CACHE_TAG_BYTES {
+        return Err(());
+    }
+    Ok(Some(value))
+}
+
+/// The caching headers of a page drawn from `inputs`. With the client's choice of a
+/// response's subjects (`CacheInfo::about`), this implements 0057 §6 (A17) for the
+/// pages built so far; a Table page's rows wait on Table pages.
 pub fn caching(h: &mut HeaderMap, etag: Option<&str>, inputs: &[CacheInfo]) {
-    let public = inputs.iter().all(|i| i.public);
+    let tags = cache_tags(inputs);
+    // Over the cap, the page is the viewer's alone: no proxy keeps what no purge reaches.
+    let public = inputs.iter().all(|i| i.public) && tags.is_ok();
     let cc = if public {
         format!("public, max-age=0, s-maxage={S_MAXAGE}, stale-while-revalidate=300")
     } else {
@@ -640,18 +673,11 @@ pub fn caching(h: &mut HeaderMap, etag: Option<&str>, inputs: &[CacheInfo]) {
         header::VARY,
         HeaderValue::from_static("Cookie, Accept-Language"),
     );
-    if public {
-        let mut tags: Vec<&str> = inputs
-            .iter()
-            .flat_map(|i| i.tags.iter().map(String::as_str))
-            .collect();
-        tags.sort_unstable();
-        tags.dedup();
-        if !tags.is_empty()
-            && let Ok(v) = HeaderValue::from_str(&tags.join(", "))
-        {
-            h.insert("cache-tag", v);
-        }
+    if public
+        && let Ok(Some(tags)) = tags
+        && let Ok(v) = HeaderValue::from_str(&tags)
+    {
+        h.insert("cache-tag", v);
     }
 }
 
@@ -1134,6 +1160,48 @@ mod tests {
         req.insert(header::IF_NONE_MATCH, format!("W/{a}").parse().unwrap());
         assert!(not_modified(&req, &a));
         assert!(!not_modified(&req, &b));
+    }
+
+    // 0057 §6: the tag list is capped by count and by length, and a page over the cap is
+    // not kept by a proxy, since a list cut short would hide the page from a purge.
+    #[test]
+    fn a_page_over_the_tag_cap_is_not_kept() {
+        let many = |n: usize| -> Vec<String> { (0..n).map(|i| format!("entity:Q{i}")).collect() };
+        let input = |tags: Vec<String>| CacheInfo {
+            public: true,
+            etag: Some("\"a\"".into()),
+            tags,
+        };
+        let mut h = HeaderMap::new();
+        caching(&mut h, Some("\"p\""), &[input(many(MAX_CACHE_TAGS))]);
+        assert!(
+            h[header::CACHE_CONTROL]
+                .to_str()
+                .unwrap()
+                .starts_with("public")
+        );
+        assert_eq!(
+            h["cache-tag"].to_str().unwrap().split(", ").count(),
+            MAX_CACHE_TAGS
+        );
+        // One more, across two inputs that share a tag: counted once each.
+        let mut h = HeaderMap::new();
+        caching(
+            &mut h,
+            Some("\"p\""),
+            &[input(many(MAX_CACHE_TAGS)), input(many(MAX_CACHE_TAGS + 1))],
+        );
+        assert_eq!(h[header::CACHE_CONTROL], "private, no-cache");
+        assert!(h.get("cache-tag").is_none(), "never a list cut short");
+        // Few tags, but long ones.
+        let long: Vec<String> = (0..40)
+            .map(|i| format!("entity:domain:{}.example.org", "x".repeat(100 + i)))
+            .collect();
+        assert!(long.len() < MAX_CACHE_TAGS);
+        let mut h = HeaderMap::new();
+        caching(&mut h, Some("\"p\""), &[input(long)]);
+        assert_eq!(h[header::CACHE_CONTROL], "private, no-cache");
+        assert!(h.get("cache-tag").is_none());
     }
 
     #[test]
