@@ -18,7 +18,12 @@ const strip = ( html ) => html.replace( /\s(hidden|disabled)(="")?(?=[\s>])/g, '
  */
 async function matchesServer( page, property ) {
 	const region = page.locator( `[data-region="statements/${ property }"]` );
-	const swapped = strip( await region.evaluate( ( el ) => el.outerHTML ) );
+	// Each value's menu button is the script's (`valuemenu.ts`), not the server's.
+	const swapped = strip( await region.evaluate( ( el ) => {
+		const copy = el.cloneNode( true );
+		copy.querySelectorAll( '.ts-value-menu' ).forEach( ( m ) => m.remove() );
+		return copy.outerHTML;
+	} ) );
 	const r = await page.request.get( `/w/index.php?title=Item:Q1&action=render&region=statements/${ property }&uselang=en` );
 	expect( swapped ).toBe( strip( await r.text() ) );
 }
