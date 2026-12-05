@@ -39,6 +39,7 @@ pub mod pages;
 pub mod params;
 pub mod prefs;
 pub mod purge_hook;
+pub mod rate;
 pub mod reports;
 pub mod response;
 pub mod talk_text;
@@ -50,9 +51,14 @@ pub mod watching;
 
 pub use app::{App, Config, MailSettings, Mode};
 
-/// The API level the site checks against the minimum it was built for (0057 §9),
-/// reported as `api_version` in `meta=siteinfo&siprop=triplespace`. It rises whenever a
-/// route, module or field the site relies on is added; it never falls.
+/// The version of the REST routes and the `triplespace` siteinfo property, a semantic
+/// version `MAJOR.MINOR.PATCH` (0097 §5), reported as `api_version` in
+/// `meta=siteinfo&siprop=triplespace` and, for a caller with no tenant's host to name,
+/// in the `Triplespace-Api-Version` header of `/healthz` (0057 §9). The integer reported
+/// before is its minor at major 0; the minor rises whenever a route, module or field
+/// the site relies on is added. This implements 0097 §5 (A18) with the web tier's check.
+///
+/// The minors of major 0:
 ///
 /// - 1: `siprop=triplespace` with `api_version` and `theme`; `ETag`, `Cache-Control`,
 ///   `Cache-Tag` and `304` on public responses; `GET /entity/{id}/provenance` in REST v0.
@@ -70,7 +76,10 @@ pub use app::{App, Config, MailSettings, Mode};
 ///   `login` in `siprop=triplespace`; `action=linkaccount` and `action=unlinkaccount`;
 ///   `createpreservestate` (0088).
 /// - 7: `roles` in `siprop=triplespace`, the role map the statement UI reads (06 §1.4).
-pub const API_VERSION: u32 = 7;
+pub const API_VERSION: &str = "0.7.0";
+
+/// The header `/healthz` reports [`API_VERSION`] in.
+pub const API_VERSION_HEADER: &str = "triplespace-api-version";
 pub use modules::query::observe_modules;
 pub use response::ApiError;
 
@@ -167,8 +176,15 @@ pub fn router_with(app: App, extra: Router<App>) -> Router {
         .route("/dumps/local/{name}/{file}", get(modules::dumps::get_local))
         .route("/dumps/{name}/{file}", get(modules::dumps::get))
         .route("/.well-known/tlog/{*rest}", get(modules::tlog::handle))
-        .route("/healthz", get(|| async { "ok" }))
+        .route(
+            "/healthz",
+            get(|| async { ([(API_VERSION_HEADER, API_VERSION)], "ok") }),
+        )
         .merge(extra)
+        .layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            rate::layer,
+        ))
         .layer(axum::middleware::from_fn_with_state(
             app.clone(),
             forwarded::layer,

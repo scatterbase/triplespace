@@ -4,7 +4,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 ---
 <section class="ts-group ts-group--series" id="WDP1082" data-region="statements/WDP1082" data-shape="series">
 <div class="ts-group__property">
-<a href="/wiki/Property:WDP1082">
+<a href="https://librarybase.org/wiki/Property:WDP1082">
 <span class="ts-mono">WDP1082</span>
 </a>
 <span class="ts-group__count">11 values</span>
@@ -65,7 +65,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <thead>
 <tr>
 <th scope="col">
-<a href="/wiki/Property:WDP585">
+<a href="https://librarybase.org/wiki/Property:WDP585">
 <span class="ts-mono">WDP585</span>
 </a>
 </th>
@@ -86,26 +86,26 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <dl class="ts-qualifiers">
 <div class="ts-qualifiers__row">
 <dt>
-<a href="/wiki/Property:WDP459">
+<a href="https://librarybase.org/wiki/Property:WDP459">
 <span class="ts-mono">WDP459</span>
 </a>
 </dt>
 <dd>
-<a href="/wiki/Item:WDQ23766566">
+<a href="https://librarybase.org/wiki/Item:WDQ23766566">
 <span class="ts-mono">WDQ23766566</span>
-</a>, <a href="/wiki/Item:WDQ39825">
+</a>, <a href="https://librarybase.org/wiki/Item:WDQ39825">
 <span class="ts-mono">WDQ39825</span>
 </a>
 </dd>
 </div>
 <div class="ts-qualifiers__row">
 <dt>
-<a href="/wiki/Property:WDP805">
+<a href="https://librarybase.org/wiki/Property:WDP805">
 <span class="ts-mono">WDP805</span>
 </a>
 </dt>
 <dd>
-<a href="/wiki/Item:WDQ23766566">
+<a href="https://librarybase.org/wiki/Item:WDQ23766566">
 <span class="ts-mono">WDQ23766566</span>
 </a>
 </dd>
@@ -151,26 +151,26 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <dl class="ts-qualifiers">
 <div class="ts-qualifiers__row">
 <dt>
-<a href="/wiki/Property:WDP459">
+<a href="https://librarybase.org/wiki/Property:WDP459">
 <span class="ts-mono">WDP459</span>
 </a>
 </dt>
 <dd>
-<a href="/wiki/Item:WDQ523716">
+<a href="https://librarybase.org/wiki/Item:WDQ523716">
 <span class="ts-mono">WDQ523716</span>
-</a>, <a href="/wiki/Item:WDQ39825">
+</a>, <a href="https://librarybase.org/wiki/Item:WDQ39825">
 <span class="ts-mono">WDQ39825</span>
 </a>
 </dd>
 </div>
 <div class="ts-qualifiers__row">
 <dt>
-<a href="/wiki/Property:WDP3680">
+<a href="https://librarybase.org/wiki/Property:WDP3680">
 <span class="ts-mono">WDP3680</span>
 </a>
 </dt>
 <dd>
-<a href="/wiki/Item:WDQ523716">
+<a href="https://librarybase.org/wiki/Item:WDQ523716">
 <span class="ts-mono">WDQ523716</span>
 </a>
 </dd>

@@ -1661,6 +1661,7 @@ async fn acl_routes_set_read_and_retire() {
 /// ID, and a read ACL on it queue in `ops.purge`, as `GET /purges` lists it, so a proxy
 /// purging from the queue evicts the response.
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn a_page_response_and_its_purge_share_a_tag() {
     if admin_config().is_none() {
         eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
@@ -1734,6 +1735,58 @@ async fn a_page_response_and_its_purge_share_a_tag() {
         .filter_map(|p| p["tag"].as_str())
         .collect();
     assert_eq!(queued, [carried.as_str()], "{}", q.body);
+
+    // 0057 §14: a target the caller may not read answers as missing, exactly as a title
+    // that names nothing does, and queues nothing; who may read it still purges it.
+    let before = q.body["purges"].as_array().unwrap().len();
+    for target in [
+        "titles=Project:Tagged".to_string(),
+        format!("pageids={page}"),
+    ] {
+        let r = anon.api_post(&format!("action=purge&{target}")).await;
+        assert_eq!(r["purge"][0]["missing"], true, "{r}");
+        assert!(r["purge"][0].get("purged").is_none(), "{r}");
+    }
+    let nothing = anon
+        .api_post("action=purge&titles=Project:No_such_page_at_all")
+        .await;
+    let hidden = anon.api_post("action=purge&titles=Project:Tagged").await;
+    assert_eq!(
+        hidden["purge"][0]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        nothing["purge"][0]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        "a hidden page and a missing one answer alike"
+    );
+    let q = alice.rest("GET", "/purges", None).await;
+    assert_eq!(
+        q.body["purges"].as_array().unwrap().len(),
+        before,
+        "{}",
+        q.body
+    );
+    let r = alice.api_post("action=purge&titles=Project:Tagged").await;
+    assert_eq!(r["purge"][0]["purged"], true, "{r}");
+
+    // At most 50 targets in one request, titles and page IDs together.
+    let fifty: Vec<String> = (0..50).map(|i| format!("Project:T{i}")).collect();
+    let r = alice
+        .api_post(&format!("action=purge&titles={}", enc(&fifty.join("|"))))
+        .await;
+    assert_eq!(r["purge"].as_array().unwrap().len(), 50, "{r}");
+    let r = alice
+        .api_post(&format!(
+            "action=purge&titles={}&pageids={page}",
+            enc(&fifty.join("|"))
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "toomanyvalues", "{r}");
 }
 
 /// The purge queue's consumer (03 §9.6; 0056 §7, A30, A32): a hook seen for the first

@@ -4,7 +4,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 ---
 <section class="ts-group ts-group--table" id="WDP10685" data-region="statements/WDP10685" data-shape="table" data-columns="WDP10764 WDP10795">
 <div class="ts-group__property">
-<a href="/wiki/Property:WDP10685">
+<a href="https://librarybase.org/wiki/Property:WDP10685">
 <span class="ts-mono">WDP10685</span>
 </a>
 <span class="ts-group__count">9 values</span>
@@ -31,12 +31,12 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <tr>
 <th scope="col" class="cdx-table__table__cell--align-number">WDP10685</th>
 <th scope="col" class="cdx-table__table__cell--align-number">
-<a href="/wiki/Property:WDP10764">
+<a href="https://librarybase.org/wiki/Property:WDP10764">
 <span class="ts-mono">WDP10764</span>
 </a>
 </th>
 <th scope="col" class="cdx-table__table__cell--align-number">
-<a href="/wiki/Property:WDP10795">
+<a href="https://librarybase.org/wiki/Property:WDP10795">
 <span class="ts-mono">WDP10795</span>
 </a>
 </th>
@@ -47,7 +47,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <td class="cdx-table__table__cell--align-number">
 <span class="ts-statement__main">
 <span class="ts-number">0.66</span> <span class="ts-unit">
-<a href="/wiki/Item:WDQ81454">
+<a href="https://librarybase.org/wiki/Item:WDQ81454">
 <span class="ts-mono">WDQ81454</span>
 </a>
 </span>
@@ -64,7 +64,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <td class="cdx-table__table__cell--align-number">
 <span class="ts-statement__main">
 <span class="ts-number">0.83</span> <span class="ts-unit">
-<a href="/wiki/Item:WDQ81454">
+<a href="https://librarybase.org/wiki/Item:WDQ81454">
 <span class="ts-mono">WDQ81454</span>
 </a>
 </span>
@@ -83,7 +83,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <td class="cdx-table__table__cell--align-number">
 <span class="ts-statement__main">
 <span class="ts-number">0.96</span> <span class="ts-unit">
-<a href="/wiki/Item:WDQ81454">
+<a href="https://librarybase.org/wiki/Item:WDQ81454">
 <span class="ts-mono">WDQ81454</span>
 </a>
 </span>
@@ -102,7 +102,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <td class="cdx-table__table__cell--align-number">
 <span class="ts-statement__main">
 <span class="ts-number">0.58</span> <span class="ts-unit">
-<a href="/wiki/Item:WDQ81454">
+<a href="https://librarybase.org/wiki/Item:WDQ81454">
 <span class="ts-mono">WDQ81454</span>
 </a>
 </span>
@@ -119,7 +119,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <td class="cdx-table__table__cell--align-number">
 <span class="ts-statement__main">
 <span class="ts-number">0.39</span> <span class="ts-unit">
-<a href="/wiki/Item:WDQ81454">
+<a href="https://librarybase.org/wiki/Item:WDQ81454">
 <span class="ts-mono">WDQ81454</span>
 </a>
 </span>
@@ -136,7 +136,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <td class="cdx-table__table__cell--align-number">
 <span class="ts-statement__main">
 <span class="ts-number">0.53</span> <span class="ts-unit">
-<a href="/wiki/Item:WDQ81454">
+<a href="https://librarybase.org/wiki/Item:WDQ81454">
 <span class="ts-mono">WDQ81454</span>
 </a>
 </span>
@@ -155,7 +155,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <td class="cdx-table__table__cell--align-number">
 <span class="ts-statement__main">
 <span class="ts-number">0.33</span> <span class="ts-unit">
-<a href="/wiki/Item:WDQ81454">
+<a href="https://librarybase.org/wiki/Item:WDQ81454">
 <span class="ts-mono">WDQ81454</span>
 </a>
 </span>
@@ -172,7 +172,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <td class="cdx-table__table__cell--align-number">
 <span class="ts-statement__main">
 <span class="ts-number">0.26</span> <span class="ts-unit">
-<a href="/wiki/Item:WDQ81454">
+<a href="https://librarybase.org/wiki/Item:WDQ81454">
 <span class="ts-mono">WDQ81454</span>
 </a>
 </span>
@@ -189,7 +189,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <td class="cdx-table__table__cell--align-number">
 <span class="ts-statement__main">
 <span class="ts-number">0.25</span> <span class="ts-unit">
-<a href="/wiki/Item:WDQ81454">
+<a href="https://librarybase.org/wiki/Item:WDQ81454">
 <span class="ts-mono">WDQ81454</span>
 </a>
 </span>
@@ -216,11 +216,11 @@ expression: "html.replace(\"><\", \">\\n<\")"
 <tr>
 <th scope="col">
 <bdi>
-<a href="/wiki/Property:WDP10764">
+<a href="https://librarybase.org/wiki/Property:WDP10764">
 <span class="ts-mono">WDP10764</span>
 </a>
 </bdi> ↓ / <bdi>
-<a href="/wiki/Property:WDP10795">
+<a href="https://librarybase.org/wiki/Property:WDP10795">
 <span class="ts-mono">WDP10795</span>
 </a>
 </bdi> →</th>
@@ -242,21 +242,21 @@ expression: "html.replace(\"><\", \">\\n<\")"
 </th>
 <td class="cdx-table__table__cell--align-number">
 <span class="ts-number">0.66</span> <span class="ts-unit">
-<a href="/wiki/Item:WDQ81454">
+<a href="https://librarybase.org/wiki/Item:WDQ81454">
 <span class="ts-mono">WDQ81454</span>
 </a>
 </span>
 </td>
 <td class="cdx-table__table__cell--align-number">
 <span class="ts-number">0.83</span> <span class="ts-unit">
-<a href="/wiki/Item:WDQ81454">
+<a href="https://librarybase.org/wiki/Item:WDQ81454">
 <span class="ts-mono">WDQ81454</span>
 </a>
 </span>
 </td>
 <td class="cdx-table__table__cell--align-number">
 <span class="ts-number">0.96</span> <span class="ts-unit">
-<a href="/wiki/Item:WDQ81454">
+<a href="https://librarybase.org/wiki/Item:WDQ81454">
 <span class="ts-mono">WDQ81454</span>
 </a>
 </span>
@@ -271,7 +271,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 </td>
 <td class="cdx-table__table__cell--align-number">
 <span class="ts-number">0.58</span> <span class="ts-unit">
-<a href="/wiki/Item:WDQ81454">
+<a href="https://librarybase.org/wiki/Item:WDQ81454">
 <span class="ts-mono">WDQ81454</span>
 </a>
 </span>
@@ -286,14 +286,14 @@ expression: "html.replace(\"><\", \">\\n<\")"
 </th>
 <td class="cdx-table__table__cell--align-number">
 <span class="ts-number">0.39</span> <span class="ts-unit">
-<a href="/wiki/Item:WDQ81454">
+<a href="https://librarybase.org/wiki/Item:WDQ81454">
 <span class="ts-mono">WDQ81454</span>
 </a>
 </span>
 </td>
 <td class="cdx-table__table__cell--align-number">
 <span class="ts-number">0.53</span> <span class="ts-unit">
-<a href="/wiki/Item:WDQ81454">
+<a href="https://librarybase.org/wiki/Item:WDQ81454">
 <span class="ts-mono">WDQ81454</span>
 </a>
 </span>
@@ -308,7 +308,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 </th>
 <td class="cdx-table__table__cell--align-number">
 <span class="ts-number">0.33</span> <span class="ts-unit">
-<a href="/wiki/Item:WDQ81454">
+<a href="https://librarybase.org/wiki/Item:WDQ81454">
 <span class="ts-mono">WDQ81454</span>
 </a>
 </span>
@@ -326,7 +326,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 </th>
 <td class="cdx-table__table__cell--align-number">
 <span class="ts-number">0.26</span> <span class="ts-unit">
-<a href="/wiki/Item:WDQ81454">
+<a href="https://librarybase.org/wiki/Item:WDQ81454">
 <span class="ts-mono">WDQ81454</span>
 </a>
 </span>
@@ -344,7 +344,7 @@ expression: "html.replace(\"><\", \">\\n<\")"
 </th>
 <td class="cdx-table__table__cell--align-number">
 <span class="ts-number">0.25</span> <span class="ts-unit">
-<a href="/wiki/Item:WDQ81454">
+<a href="https://librarybase.org/wiki/Item:WDQ81454">
 <span class="ts-mono">WDQ81454</span>
 </a>
 </span>

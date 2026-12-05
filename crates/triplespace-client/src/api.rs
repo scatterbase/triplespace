@@ -64,6 +64,20 @@ impl CacheInfo {
         tags.dedup();
         Self { public, etag, tags }
     }
+
+    /// The facts with, of the `entity:` tags, only those of `subjects` kept (0057 §6): a
+    /// page is tagged with the entities it is about and not with those a response drew
+    /// on beside them, the entities its values name, whose number grows with the entity.
+    /// A change to one of those reaches the page when its `s-maxage` runs out, as a
+    /// label's does. Tags of other kinds (`page:`, `activity`) are kept.
+    #[must_use]
+    pub fn about<S: AsRef<str>>(mut self, subjects: &[S]) -> Self {
+        self.tags.retain(|t| {
+            t.strip_prefix("entity:")
+                .is_none_or(|id| subjects.iter().any(|s| s.as_ref() == id))
+        });
+        self
+    }
 }
 
 /// A value and the caching facts of the response it came from.
@@ -94,8 +108,9 @@ pub struct SiteInfo {
     pub server: String,
     /// `general.lang`.
     pub lang: String,
-    /// `triplespace.api_version`; 0 against a stock Wikibase, which has no such field.
-    pub api_version: u32,
+    /// `triplespace.api_version`; `0.0.0` against a stock Wikibase, which has no such
+    /// field.
+    pub api_version: crate::version::ApiVersion,
     /// `triplespace.theme`: the palettes and type sets offered and the theme settings
     /// (0086 §5); `None` from an API that reports none, such as a stock Wikibase.
     pub theme: Option<crate::theme::ThemeInfo>,
@@ -117,6 +132,9 @@ pub struct SiteInfo {
     /// Whether the request came to the farm base, which serves the instance's pages
     /// (0085 §4).
     pub at_farm: bool,
+    /// Whether the request came to the auth base, which holds no wiki and serves only
+    /// the login's own pages (`triplespace.at_auth`; 0089 §7; 0057 §3).
+    pub at_auth: bool,
     /// What the wiki asks before an account is made (`triplespace.account`).
     pub account: Registration,
     /// The external issuers the wiki offers for login (`triplespace.login`, 0088 §9).
@@ -501,6 +519,7 @@ impl Client {
 
     /// `meta=siteinfo&siprop=general|triplespace|providers`, alone, so that the API may
     /// mark it stable and the response is the same for every viewer (0057 §5).
+    #[allow(clippy::too_many_lines)]
     pub async fn siteinfo(&self, incoming: &Incoming) -> Result<Fetched<SiteInfo>, ClientError> {
         let r = self
             .get(
@@ -529,10 +548,7 @@ impl Client {
             sitename: general["sitename"].as_str().unwrap_or_default().to_string(),
             server: general["server"].as_str().unwrap_or_default().to_string(),
             lang: general["lang"].as_str().unwrap_or("en").to_string(),
-            api_version: ts["api_version"]
-                .as_u64()
-                .and_then(|n| u32::try_from(n).ok())
-                .unwrap_or(0),
+            api_version: crate::version::ApiVersion::of(&ts["api_version"]),
             theme: section(&ts["theme"], "triplespace.theme")?,
             insecure: ts["insecure"].as_bool().unwrap_or(false),
             property_types: general["wikibase-propertytypes"]
@@ -558,6 +574,7 @@ impl Client {
                 .to_string(),
             tenant: ts["tenant"].as_str().unwrap_or_default().to_string(),
             at_farm: ts["at_farm"].as_bool().unwrap_or(false),
+            at_auth: ts["at_auth"].as_bool().unwrap_or(false),
             account: Registration {
                 approval: ts["account"]["approval"].as_bool().unwrap_or(false),
                 external_required: ts["account"]["external_required"]
@@ -660,6 +677,16 @@ mod tests {
         assert!(c.public);
         assert_eq!(c.etag.as_deref(), Some("\"abc\""));
         assert_eq!(c.tags, vec!["entity:Q6", "entity:Q7"]);
+        // 0057 §6: of the entity tags, a page keeps its subjects'; other kinds stay.
+        let mut mixed = c.clone();
+        mixed
+            .tags
+            .extend(["page:12".to_string(), "activity".to_string()]);
+        assert_eq!(
+            mixed.clone().about(&["Q7"]).tags,
+            vec!["entity:Q7", "page:12", "activity"]
+        );
+        assert_eq!(mixed.about::<&str>(&[]).tags, vec!["page:12", "activity"]);
         let p = CacheInfo::of(&ApiResponse {
             status: StatusCode::OK,
             headers: HeaderMap::new(),

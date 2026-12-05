@@ -41,8 +41,19 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # The web tier's response cache is tested in both backends (0057 §5).
+      valkey:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       TRIPLESPACE_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      TRIPLESPACE_TEST_VALKEY_URL: redis://localhost:6379/
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
@@ -54,6 +65,18 @@ jobs:
           tool: cargo-nextest
       - name: Build
         run: cargo build --workspace --all-targets
+      # The response cache's third run (0057 A20): a Valkey over TLS, with a throwaway
+      # authority. A service container cannot be given the certificate, so it is run here.
+      - name: A Valkey over TLS
+        run: |
+          tools/valkey_test_certs.sh "$RUNNER_TEMP/valkey-tls"
+          docker run -d --name valkey-tls -p 6380:6380 \
+            -v "$RUNNER_TEMP/valkey-tls:/tls:ro" valkey/valkey:8 \
+            valkey-server --port 0 --tls-port 6380 --tls-auth-clients no \
+            --tls-cert-file /tls/server.crt --tls-key-file /tls/server.key \
+            --tls-ca-cert-file /tls/ca.crt
+          echo "TRIPLESPACE_TEST_VALKEY_TLS_URL=rediss://localhost:6380/" >> "$GITHUB_ENV"
+          echo "TRIPLESPACE_TEST_VALKEY_CA_FILE=$RUNNER_TEMP/valkey-tls/ca.crt" >> "$GITHUB_ENV"
       - name: Test
         run: cargo nextest run --workspace
       - name: Doc tests

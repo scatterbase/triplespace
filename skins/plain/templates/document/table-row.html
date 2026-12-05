@@ -1,0 +1,4 @@
+{#- One listed row of a Table page's grid (0045 §5): what `table.html` draws for each
+    row, and the whole of the page's `region=row/{id}` (0057 §8). Reads `row` and
+    `headings`. -#}
+<tr{% if row.state %} class="ts-table__row--missing"{% endif %}><th scope="row"><a href="{{ row.href }}">{{ row.id }}</a></th>{% if row.state %}<td colspan="{{ headings | length }}"><span class="ts-table__state">{{ row.state }}</span></td>{% else %}{% for c in row.cells %}<td>{% if c.href %}<a href="{{ c.href }}">{{ c.text }}</a>{% elif c.fallback %}<i lang="{{ c.fallback }}">{{ c.text }}</i> <span class="ts-table__sub">{{ c.fallback }}</span>{% else %}{{ c.text }}{% endif %}{% if c.more %} <span class="ts-table__more">{{ c.more }}</span>{% endif %}</td>{% endfor %}{% endif %}</tr>

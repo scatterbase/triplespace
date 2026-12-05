@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-17
-- **Updated:** 2026-12-04 (A14)
+- **Updated:** 2026-12-05 (A15)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0053](0053-mirrored-pages.md), [0054](0054-forking-a-mirrored-page.md), [0077](0077-special-version.md), [0085](0085-settings-and-preferences.md)
 
@@ -90,6 +90,7 @@ James's direction, from the design discussion of 2026-10-16 and 2026-10-17:
 - **Q6. Verifying a font's licence** against the licence fields inside the font file, rather than trusting the record's declaration.
 - **Q7. Further type sets for readers with dyslexia**, such as Lexend, and whether a type set may set letter, word and line spacing, which the British Dyslexia Association's style guide stresses more than the typeface.
 - **Q8. A name taken by another level later.** *Settled by A1.*
+- **Q9. Codex's own colours under a palette.** A palette leaves most of Codex's colour tokens alone, and some of those hold a colour of their own that no palette token reaches: the checked fill of checkboxes and radio buttons and `accent-color-base`, the neutral button fills, disabled fills, the notice message, the icon colours, and the hover and active colours of destructive text (A15 lists them, with the three pairs that fall below a high-contrast floor no check holds). Whether a palette should set each of them, whether the served sheet should derive each from the palette token Codex's value matches (which would be wrong for the tokens that are fixed on purpose, `color-inverted-fixed` among them), or whether Codex's values are meant to show; and whether hover and active text colours join the checked pairs.
 
 ## References
 
@@ -251,3 +252,45 @@ Replaced text: none; 19 §5.9 gains the sentence.
 - **Summary:** This reverses A13, which chose to serve OpenDyslexic Mono. Building it found nothing to serve under the type set's licence: no package carries the face; the project's release (v0.91.12) holds the four text styles and no Mono; its repository has Mono as a Glyphs source alone at every tag, and a file compiled here from that source would be a Modified Version under the OFL, which may not carry the reserved name OpenDyslexic; and the compiled Mono of the project's older repository (version 1.001, 2012) is under CC BY 3.0, an earlier design. The project's own site could not be reached from the build to see whether it offers another download. Of supplying a file, building from source, serving the 2012 file and dropping the name, James chose dropping the name: the shipped `opendyslexic` type set's `font-family-monospace` begins with IBM Plex Mono, which it lists and serves, as `hyperlegible` does, and its entry for OpenDyslexic Mono is removed. What a reader sees does not change, since code fell through to IBM Plex Mono already. Chapter text: 19 §5.9; `themes.toml`.
 
 Replaced text: none in the chapter, which never gained A13's sentence; 19 §5.9 gains what the set serves for code.
+
+### A15. Control boundaries and the focus outline on the page's canvas
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while checking Codex's components on the page's canvas under every palette, 2026-12-05; unconfirmed
+- **Change:** extends §2
+- **Summary:** The risk left open after A12 was that a Codex component, drawn in Codex's own values or in a palette's, sits on the page's canvas (`background-color-neutral-subtle`, the body's colour) and reads badly there, since every pair but the links of A12 was checked on the base alone. Each of the 72 served sets (six palettes, their red–green and blue–yellow alternates, four variants each) was measured, as served, for what a component puts on the canvas. What follows is what was found.
+  - **Nothing to fix.** Text passes its floor on the canvas in every set: `color-neutral`, `color-emphasized`, `color-error`, `color-success`, and the hover and active colours of progressive and visited links. So does `color-base` on every fill Codex gives a component that a palette leaves alone or sets: `background-color-interactive-subtle` and its hover, `background-color-interactive`, `background-color-neutral`, and the notice, warning, error, success, progressive and destructive subtle backgrounds. The fills of primary buttons (`background-color-progressive`, `background-color-destructive`) do not reach 3:1 against the canvas in many dark variants, the lowest 1.29:1; a button is told by its label, which is checked on its fill, so this is no failure of WCAG 1.4.11. `color-placeholder` falls below its floor on the canvas in Encyclopedia's dark variants, and is only ever shown inside an input, on the base.
+  - **Fixed: boundaries and focus.** The boundaries of controls (`border-color-base`, `border-color-interactive`) and the focus outline (`outline-color-progressive--focus`) were held to 3:1, and 4.5:1 in the high-contrast variants, on the base alone, and a control sits on the canvas as often. The check now holds the three on the canvas too. 30 values of five palettes failed, the lowest at 2.72:1 against 3 and 3.87:1 against 4.5; parchment passed unchanged. Each was nudged as A12's were: its hue and saturation kept, its lightness moved away from the canvas until it meets its floor plus 0.05, in the table that sets it or in the failing variant's own where it was inherited; where a table set the progressive border and focus colours to the outline's value, they moved with it. The alternates inherit all of these and pass with them. The changes:
+  - `catppuccin.light` `border-color-base`: `#868A9E` → `#7F8399`.
+  - `catppuccin.light` `border-color-interactive`: `#868A9D` → `#7F8398`.
+  - `catppuccin.light` `outline-color-progressive--focus`: `#6A80FD` → `#6178FD`, with `border-color-progressive`, `border-color-progressive--focus`, `box-shadow-color-progressive--focus`.
+  - `catppuccin.light-more` `border-color-base`: `#686D83` → `#63677C`.
+  - `catppuccin.light-more` `border-color-interactive`: `#696D81` → `#64677A`.
+  - `catppuccin.light-more` `outline-color-progressive--focus`: `#3E5BFC` → `#3553FC`, with `border-color-progressive`, `border-color-progressive--focus`, `box-shadow-color-progressive--focus`.
+  - `catppuccin.dark-more` `border-color-base`: `#777C92` → `#7D8197`.
+  - `cyanotype.light` `border-color-base`: `#7D8FB0` → `#7689AC`.
+  - `cyanotype.light-more` `border-color-base`: `#61769F` → `#5B6E95`.
+  - `cyanotype.light-more` `border-color-interactive`: the inherited `#5F7399` → `#5B6E93`.
+  - `cyanotype.dark-more` `border-color-base`: the inherited `#7FA0CC` → `#81A2CD`.
+  - `encyclopedia.light` `border-color-base`: `#8C959F` → `#87909B`.
+  - `encyclopedia.light-more` `border-color-base`: `#6E7783` → `#6A737F`.
+  - `encyclopedia.dark-more` `border-color-base`: `#80868C` → `#83898E`.
+  - `encyclopedia.dark-more` `border-color-interactive`: `#80868C` → `#83898E`.
+  - `greenbar.light` `border-color-base`: `#7F8F82` → `#7B8B7E`.
+  - `greenbar.light-more` `border-color-base`: `#6B7A6E` → `#637166`.
+  - `greenbar.light-more` `border-color-interactive`: the inherited `#66766A` → `#627166`.
+  - `greenbar.dark-more` `border-color-base`: `#4F8059` → `#53875E`.
+  - `gruvbox.light` `border-color-base`: `#928374` → `#8F7F70`.
+  - `gruvbox.light-more` `border-color-base`: `#796B5E` → `#716458`.
+  - `gruvbox.light-more` `border-color-interactive`: `#786B61` → `#70645B`.
+  - `gruvbox.dark-more` `border-color-base`: `#938475` → `#9B8D7F`.
+  - `nord.light` `border-color-base`: `#7B88A1` → `#77859E`.
+  - `nord.dark` `border-color-base`: `#727D96` → `#7B869D`.
+  - `nord.light-more` `border-color-base`: `#606D86` → `#5C6880`.
+  - `nord.light-more` `border-color-interactive`: `#606D86` → `#5C6880`.
+  - `nord.light-more` `outline-color-progressive--focus`: `#4E6E97` → `#4B6A92`, with `border-color-progressive`, `border-color-progressive--focus`, `box-shadow-color-progressive--focus`.
+  - `nord.dark-more` `border-color-base`: `#8590A4` → `#939DAE`.
+  - `nord.dark-more` `border-color-interactive`: `#8390A7` → `#919DB1`.
+  - **Left open (Q9).** A palette names at most some fifty-five of Codex's 152 colour tokens, and the rest keep Codex's values. Where Codex gives one of those a colour of its own rather than a reference to a token the palette set, a component shows Codex's colour beside the palette's: a checked checkbox or radio button and the native `accent-color` are Codex's blue (`background-color-input-binary--checked`, `accent-color-base`, `#36c`; 1.70:1 against Cyanotype's dark canvas, though the white mark on it is clear), a neutral button's fill is Codex's grey (`background-color-interactive-subtle` and its hover and active), as are disabled fills, the notice message and the icon colours, and a red link's hover is Codex's red (`color-destructive--hover`, which falls to 5.55:1 against 7 in 27 high-contrast variants; no hover or active text colour is among the checked pairs). `border-color-error` in the light high-contrast variants of Parchment and Encyclopedia is 3.30:1 to 3.59:1 against 4.5, and `color-warning` in Encyclopedia's blue–yellow `dark-more` is 6.90:1 against 7 on the canvas. None of these is a failure of the floors §2 states; whether the palettes should follow, and by what rule, is a design choice.
+
+Replaced text: none; 19 §5.9 gains the canvas pairs.

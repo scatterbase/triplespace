@@ -385,6 +385,8 @@ fn stylesheet_links(html: &str) -> Vec<String> {
 
 /// The entity parts go through the skin's templates, not the built-in builders: checked
 /// by rendering with a skin whose `entity/statements.html` draws a marker instead.
+/// The skin is an installed one, read from the directory `web.skins` and `server.skins`
+/// name (0057 §2), which both binaries hand to `Site::with_skins_dir`.
 #[tokio::test(flavor = "multi_thread")]
 async fn entity_parts_are_drawn_by_the_skin() {
     let dir = std::env::temp_dir().join(format!("ts-skin-{}", std::process::id()));

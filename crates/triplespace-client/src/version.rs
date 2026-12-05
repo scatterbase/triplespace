@@ -431,3 +431,92 @@ mod tests {
         );
     }
 }
+
+/// The API's version (0097 §5): a semantic version `MAJOR.MINOR.PATCH` of the REST
+/// routes and the `triplespace` siteinfo property.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub struct ApiVersion {
+    /// Rises when something is removed or changed; the REST base path carries it.
+    pub major: u32,
+    /// Rises when a route, module or field is added.
+    pub minor: u32,
+    /// Rises when nothing a client can rely on changed.
+    pub patch: u32,
+}
+
+impl ApiVersion {
+    /// A version.
+    #[must_use]
+    pub const fn new(major: u32, minor: u32, patch: u32) -> Self {
+        Self {
+            major,
+            minor,
+            patch,
+        }
+    }
+
+    /// Read from `MAJOR.MINOR.PATCH`. `None` for anything else.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut parts = text.trim().split('.');
+        let mut next = || parts.next()?.parse::<u32>().ok();
+        let v = Self::new(next()?, next()?, next()?);
+        parts.next().is_none().then_some(v)
+    }
+
+    /// Read from `triplespace.api_version`: the string, or the integer an API reported
+    /// before it became one, which is the minor at major 0. `0.0.0` for an API that
+    /// reports none.
+    #[must_use]
+    pub fn of(value: &serde_json::Value) -> Self {
+        match value {
+            serde_json::Value::String(s) => Self::parse(s).unwrap_or_default(),
+            serde_json::Value::Number(n) => n
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .map_or_else(Self::default, |minor| Self::new(0, minor, 0)),
+            _ => Self::default(),
+        }
+    }
+
+    /// Whether an API at this version serves a client built against `built`: the same
+    /// major, and a minor at least as high.
+    #[must_use]
+    pub fn serves(self, built: Self) -> bool {
+        self.major == built.major && self.minor >= built.minor
+    }
+}
+
+impl std::fmt::Display for ApiVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
+    }
+}
+
+#[cfg(test)]
+mod api_version_tests {
+    use super::ApiVersion;
+    use serde_json::json;
+
+    // 0097 §5: `MAJOR.MINOR.PATCH`, the integer reported before being the minor at
+    // major 0; a client is served by its own major at its minor or above.
+    #[test]
+    fn the_api_version_is_semantic() {
+        assert_eq!(ApiVersion::of(&json!("0.7.0")), ApiVersion::new(0, 7, 0));
+        assert_eq!(ApiVersion::of(&json!(7)), ApiVersion::new(0, 7, 0));
+        assert_eq!(ApiVersion::of(&json!(null)), ApiVersion::default());
+        assert_eq!(ApiVersion::of(&json!("seven")), ApiVersion::default());
+        assert_eq!(ApiVersion::parse("1.2.3"), Some(ApiVersion::new(1, 2, 3)));
+        for bad in ["1.2", "1.2.3.4", "1.x.3", "", "v1.2.3"] {
+            assert_eq!(ApiVersion::parse(bad), None, "{bad}");
+        }
+        assert_eq!(ApiVersion::new(0, 7, 2).to_string(), "0.7.2");
+        let built = ApiVersion::new(0, 7, 0);
+        assert!(ApiVersion::new(0, 7, 0).serves(built));
+        assert!(ApiVersion::new(0, 7, 9).serves(built));
+        assert!(ApiVersion::new(0, 12, 0).serves(built));
+        assert!(!ApiVersion::new(0, 6, 9).serves(built), "an older minor");
+        assert!(!ApiVersion::new(1, 7, 0).serves(built), "another major");
+        assert!(!ApiVersion::default().serves(built), "no version reported");
+    }
+}

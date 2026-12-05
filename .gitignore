@@ -27,6 +27,7 @@ lcov.info
 /ui/node_modules/
 # Vite output, embedded into the binary at release build (0034 §8)
 /ui/dist/
+/ui/dist-previous/
 # wasm-bindgen output of scatter-wasm (0034 §6)
 /ui/generated/
 /ui/.vite/

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-03
-- **Updated:** 2026-12-03 (A12)
+- **Updated:** 2026-12-05 (A22)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0003](0003-statement-ui.md), [0039](0039-files-and-media.md), [0045](0045-table-content-model.md), [0047](0047-special-pages.md), [0053](0053-mirrored-pages.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -227,3 +227,79 @@ Replaced text: 11 §4.6.
 - **Summary:** `action=clientlogin` and `action=createaccount` answer `FAIL` with `ts-oauth-returnurl` for a `loginreturnurl` or `createreturnurl` on another origin, where §7 said any `returnto` off the request's own origin is ignored. The code already refused, and a test holds it (`external_identity.rs`); the text is brought to it. The reason: the Action API's door hands `state` back to the tool that began the flow through the return URL, so ignoring a foreign one leaves a flow the tool cannot finish, and a clear refusal serves it better. The site's door (`POST /auth/{issuer}/start`) is unchanged: its `returnto` is a title, never a URL. Chapter text: 18 §2.3; 20 §3.1.
 
 Replaced text: 18 §2.3; 20 §3.1.
+
+### A13. The page's scope: what a sub-request shares, and when it stops
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building the in-process transport's one session and its `read` exemption (SCA-397), 2026-12-05; unconfirmed
+- **Change:** extends §4
+- **Summary:** The embedded site resolves the tenant and the session when a page request arrives, counts the page once in the `read` class, and serves both to every sub-request the page makes, with three calls. (1) The tenant the host names is shared as the session is, since each sub-request would otherwise read the tenant list again. (2) A sub-request that is not a `GET` or a `HEAD` may change the session itself, so the sub-requests after it look the session up again: a page that logs the viewer out draws nothing afterwards for the session it ended. (3) The site's own files under `/ui/` are neither counted nor resolved for. Chapter text: 20 §2.2.
+
+### A14. The embedded call's headers, a fixed upstream host, `web.mode` and the asset base
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building `web.mode`, `web.upstream_host` and `web.assets_from` (SCA-398), 2026-12-05; unconfirmed
+- **Change:** extends §2, §4, §9
+- **Summary:** Four calls made while building the three settings. (1) The in-process call forwards the page request's headers unchanged, where it had forwarded a fixed list; "unchanged" leaves off only what describes the page request's own body or asks for a conditional or partial answer (hop-by-hop headers, `Content-*`, `If-*`, `Expect`, `Range`, `Accept`, `Accept-Encoding`). (2) With `web.upstream_host = fixed` the web tier sends `Accept-Language` and `User-Agent` only (no cookie, credential, forwarded header or forwarder key), the reader is anonymous, the API-version check is skipped, and an entity page is drawn from `wbgetentities` where the Triplespace REST routes are absent. (3) `web.mode` defaults to `production`, where a fixed upstream host, an admin listener on the public listener's address, and a forwarder key file readable by group or others each refuse the start; in `development` each is a warning. (4) Under `web.assets_from` pages link the build's hashed files at the base, the Content Security Policy admits its origin for scripts, stylesheets and fonts only, and `/ui/assets/` redirects (307) to the base for a file the build does not hold. Chapter text: 20 §1.2, §2.2, §4.
+
+### A15. How the web tier knows it is at the auth base
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building the web tier's routing at the auth base (SCA-399), 2026-12-05; unconfirmed
+- **Change:** extends §3
+- **Summary:** The web tier takes no setting naming the auth host and compares no `Host` itself, since only the API judges forwarded headers (§10): `meta=siteinfo&siprop=triplespace` reports `at_auth: true` at the auth base, and the site, which asks `siteinfo` for every page, then serves `Special:UserLogin`, `Special:CreateAccount`, `Special:Account` and `Special:UserLogout` (by path or `title=`, subpages included) and gives every other path a 404 in the plain frame: the shipped theme, no navigation, search or personal links, `no-store`. The files a page links are served as anywhere, the skin's and theme's (`/ui/skins/`, `/ui/theme/`) with `/ui/assets/`, since the four pages could not be drawn without them. The API does not report `at_auth` yet: it answers nothing at the auth base until 0089 §7's modules are served there, so today a path at the auth base gets the API's plain-text 404 from the embedded site and the unavailable page from `triplespace-web`. Chapter text: 20 §2.1.
+
+### A16. The response cache as built: bounds, defaults, what is stable, and the notice cookie
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building the response cache, `max-age` and the notice cookie (SCA-400), 2026-12-05; unconfirmed
+- **Change:** extends §5
+- **Summary:** Calls made while building §5. (1) `web.cache` defaults to `memory`; a web tier with `web.upstream_host = fixed` uses none. (2) Bounds the text did not give: a body over 1 MiB is not kept, the in-process cache holds 64 MiB of bodies, and an entry unused for an hour is dropped in either backend. (3) The key's host is the one the browser named; a request that is itself conditional does not consult the cache. (4) `web.cache.max_ttl` above 60 seconds is refused at startup, not lowered. (5) The Valkey is reached at a `redis://` URL, without TLS for now; `production` refuses one with no password file unless the URL names a literal internal address or carries the password, since a name is not resolved for this check; an unreachable Valkey or a refused password stops the start. (6) "The registries and message bundles" are, today, `meta=siteinfo` and `meta=allmessages` asked for alone, and `GET /version`: `allmessages` joins `siteinfo` because `siteinfo` already carries the wiki's interface overrides, so an override edited or deleted is up to 60 seconds late in the web tier's frame either way. `GET /settings/schema` stays revalidated, since it reports values. (7) The notice cookie is `tsnotice`, `HttpOnly`, `SameSite=Lax`, 20 seconds; the page that shows it clears it and is `private, no-store`; its first code is `saved`, after a document page's edit form. The account pages' `tsnotice` query parameter, which the API's redirects set, stays as it is. Chapter text: 03 §10.2; 20 §1.2.
+
+### A17. A page's tags are its subjects', under a cap that drops the caching and never a tag
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while bounding the `Cache-Tag`s of every page kind (SCA-401), 2026-12-05; unconfirmed
+- **Change:** extends §6
+- **Summary:** Two calls. (1) Against the running API an entity page, its history and a search result still carried a tag for every entity the subject's values name, up to the 200 the API puts on its own responses (0004 A27), since the page took every tag of every response it used. The web tier now keeps, of a response's `entity:` tags, those of the entities the response was asked for; a cluster formed or dissolved around a value reaches the page at `s-maxage`, as a label does. (2) The stated cap is 128 tags and 4096 bytes. Over it the page is `private, no-cache` with no tags, since a truncated list would hide a kept page from a purge. `region=row/{id}` waits on Table pages. Chapter text: 03 §10.3.
+
+### A18. Reading `api_version` without a tenant, the version the site is built against, and the release before's files
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building `api_version` as a semantic version, `/readyz` and the previous release's assets (SCA-403), 2026-12-05; unconfirmed
+- **Change:** extends §9
+- **Summary:** Four calls. (1) `/readyz` has no tenant's host, and `siteinfo` and `GET /version` both need one, so the API reports `api_version` in a `Triplespace-Api-Version` header on `/healthz`, whose body stays `ok`. An API that sends no such header predates it and is reported as older than the tier. (2) The site is built against `0.1.0`, the level it has required until now, and not `0.7.0`, the API's own: the recorded parity corpus is of level 6 and the site hides what an API lacks by capability, so the minor rises when the site stops working without something. (3) The release before's files are a second embedded folder, `ui/dist-previous`, filled by `tools/keep_previous_assets.sh` when a release is cut and served where this build has no file of the name. No release procedure runs the script yet. (4) The `action=parse` fallback has nothing to fall back from: no page renders wikitext in the browser, the edit form previews through `action=parse` every time, and `action=parse` reports no renderer version yet. The comparison is built with the first preview that uses `scatter-wasm`. Chapter text: 20 §4.
+
+### A19. The web tier's request IDs, spans and metrics as built
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building the web tier's tracing spans and metrics (SCA-404), 2026-12-05; unconfirmed
+- **Change:** extends §11
+- **Summary:** Calls made while building §11. (1) A request with no `X-Request-Id`, or with one that is not a token of at most 128 letters, digits, `-`, `_`, `.` and `:`, is given an ID by the tier; the response carries the ID back. (2) A span carries the method, the path without its query, the request ID, the status and the time. Spans and events are written to standard error at `web.log_level`, a new setting, `info` by default; the OTLP exporter of 0033 §13 is not wired. (3) The metrics are served at `GET /metrics` on `web.admin_listen` in the Prometheus text format, under the names `web_page_duration_seconds{kind}`, `web_page_api_calls{kind}`, `web_api_calls_total{outcome}` and `web_response_cache_requests_total{result}`; the rates are left to the scraper. (4) The page kind is one of a closed set the site's router marks on the response, so that it can label a metric. (5) The calls counted and traced are those that reach the API, beneath the response cache. `triplespace-web` gains `tracing`, `tracing-subscriber`, `metrics` and `metrics-exporter-prometheus`. Chapter text: 22 §4.7; 20 §1.2.
+
+### A20. The response cache's Valkey over TLS
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building TLS to the response cache's Valkey, 2026-12-05; unconfirmed
+- **Change:** extends §5
+- **Summary:** A16 left the cache's Valkey reachable in plain text only. Calls made while adding TLS. (1) A `rediss://` URL in `web.cache.valkey_url` means TLS, through the `redis` crate's rustls support on the workspace's aws-lc-rs provider, so no second TLS stack is linked. (2) The certificate is verified against the system's roots; `web.cache.valkey_ca_file` names a PEM authority to verify against instead, for a Valkey whose certificate a private authority signed. There is no client certificate and no way to skip verification. (3) In `production` mode a Valkey whose URL does not name a literal internal address is refused unless reached over TLS, as well as needing its password file: a password alone would cross the network in the clear, with every cached body. (4) A URL that carries a password is refused in `production` mode wherever it points, where A16 let it stand in for the password file: the URL is on the command line or in the environment, and secrets come from files (§2). In `development` mode (3) and (4) are warnings. (5) The test of both backends gains a third run against a Valkey over TLS, named by `TRIPLESPACE_TEST_VALKEY_TLS_URL` and `TRIPLESPACE_TEST_VALKEY_CA_FILE` and skipped without them; `tools/dev_env.sh` starts one with a certificate it makes, and CI does the same.
+
+Replaced text: 03 §10.2 (the URL that carries its password); 20 §1.2 gains the setting.
+
+### A21. Closing the gaps an audit of §1, §2, §4 and §8 found
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while closing the gaps a statement-by-statement audit of the web tier found (SCA-652), 2026-12-05; unconfirmed
+- **Change:** amends §4, §8; extends §2
+- **Summary:** Calls made where the code and the text disagreed, or the text left a choice. (1) **`X-Forwarded-Proto`.** The tier relayed the header and sent none where none arrived. It now sends `http` then: its listener is plain HTTP, so that is the scheme the browser used to reach it, and the API believes it only from a hop it trusts. (2) **HTTP/2.** The text said pooled HTTP/2; over plain `http` to an internal address the tier speaks HTTP/1.1 with keep-alive, since HTTP/2 without TLS's negotiation has to be assumed of everything between the two. The text now says so, and the code is unchanged. (3) **Errors name no URL.** An unreachable API was reported, and logged, with the request's URL and query; the URL is now left out. (4) **Full URLs in fragments.** The text said a fragment's links are full URLs and they were paths. A fragment's `href`, `src` and `action` attributes that are paths now gain `general.server`; pages are unchanged, and a component that swaps a fragment in gets links to the same pages. (5) **A document page's fragment** ignored `region` and the build header; a region named there is now `400`, and another build's component gets `409`, as on an entity or a thread. (6) **A missing or confidential target.** The text said a fragment answers exactly as its page would; the code answers with the page's status and an empty body, alike for both, which keeps what 0056 §5 asks and spares a component a framed error page. The text now says that, and the code is unchanged. (7) **The admin listener** was compared with the public one as written, so `localhost:8081` beside `127.0.0.1:8081` passed; they are now compared as resolved, by port and address, with every-address matching any.
+
+Replaced text: 20 §2.2 (the transport; `X-Forwarded-Proto`); 20 §3.2 (errors; links); 20 §1.2 gains the listener comparison.
+
+### A22. A table's row as a region, and purges counted
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building `region=row/{id}` and the rate class of `action=purge` (SCA-652), 2026-12-05; unconfirmed
+- **Change:** amends §8, §14
+- **Summary:** (1) **`region=row/{id}`** is built: one listed row of a `Table` page's grid, drawn by the template the grid draws each row with. The ID is matched as the table writes it, without regard to case. A row the table does not list, a row of a page that is no table, and a row with `oldid`, since an old revision is drawn as its text, are unknown regions, `400`; a table that is not there answers as its page does. A21 said a document page has no regions; it has this one. (2) **A row is read as the whole grid is,** every row's entity with it, and only the one row is drawn. That costs what the page does, and buys what §8 asks: the row carries the grid's `Cache-Tag` and validator and cannot drift from it. Reading the one row's entity alone would be cheaper and would give it tags of its own. (3) **A region's `ETag`** was said to be its page's. On an entity it is. On a document page the fragment's is that of the content alone, since the page also reads what is the viewer's, such as the watch control; the text now says so, and the code is unchanged. (4) **A purge is counted in the `parse` class,** one act for each target named, before any target is looked at, so the count tells a caller nothing of what it may read. Over the limit the answer is the Action API's `ratelimited` with `retry-after` in the error, at status `200` as module errors are, where the `read` class answers `429`. A purge of a foreign title still waits on mirrored pages.
+
+Replaced text: 20 §3.2 (errors; caching); 11 §4.6 (who may purge).

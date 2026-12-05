@@ -390,6 +390,17 @@ const UI_PAIRS: &[(&str, &str)] = &[
     ("border-color-base", "background-color-base"),
     ("border-color-interactive", "background-color-base"),
     ("outline-color-progressive--focus", "background-color-base"),
+    // The same boundaries on the page's canvas, where a Codex control sits as often as on
+    // the base (0086 §2).
+    ("border-color-base", "background-color-neutral-subtle"),
+    (
+        "border-color-interactive",
+        "background-color-neutral-subtle",
+    ),
+    (
+        "outline-color-progressive--focus",
+        "background-color-neutral-subtle",
+    ),
 ];
 
 /// The pairs of a set of token values that fall below their floors.

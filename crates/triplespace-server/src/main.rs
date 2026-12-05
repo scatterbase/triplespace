@@ -622,6 +622,7 @@ async fn run() -> Result<()> {
         args.mode,
         args.ui
     );
+    let page_app = app.clone();
     let api = router_with(app, triplespace_api_rest::routes());
     #[cfg(debug_assertions)]
     let dev = match args.vite.as_deref() {
@@ -635,7 +636,7 @@ async fn run() -> Result<()> {
     #[cfg(not(debug_assertions))]
     let dev = None;
     let router = if embedded {
-        with_site(api, args.skins.as_deref(), dev)
+        with_site(api, &page_app, args.skins.as_deref(), dev)
     } else {
         api
     };
@@ -679,6 +680,7 @@ async fn shutdown_signal() {
 /// which the site refuses.
 fn with_site(
     api: axum::Router,
+    app: &triplespace_api_action::App,
     skins: Option<&std::path::Path>,
     dev: Option<triplespace_ui::assets::DevServer>,
 ) -> axum::Router {
@@ -686,7 +688,11 @@ fn with_site(
     let site = triplespace_ui::Site::new(client)
         .with_skins_dir(skins)
         .with_dev_assets(dev);
-    api.fallback_service(triplespace_ui::router_for(site))
+    // A page is counted once in the `read` class and its session resolved once, for
+    // every sub-request it makes (0057 §4).
+    api.fallback_service(triplespace_ui::router_for(site).layer(
+        axum::middleware::from_fn_with_state(app.clone(), triplespace_api_action::rate::page),
+    ))
 }
 
 /// The pools of each part, from its URL (0013 §4, A99), reported as they connect.

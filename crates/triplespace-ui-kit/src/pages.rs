@@ -99,6 +99,15 @@ pub async fn security_headers(State(site): State<Site>, request: Request, next: 
             HeaderValue::from_static(CSP),
         );
     }
+    // Assets linked at another base (`web.assets_from`, 0057 §9) are admitted from it.
+    if let Some(base) = site.assets_from()
+        && let Some(policy) = h
+            .get(header::CONTENT_SECURITY_POLICY)
+            .and_then(|v| v.to_str().ok())
+        && let Ok(v) = HeaderValue::from_str(&base.widen_csp(policy))
+    {
+        h.insert(header::CONTENT_SECURITY_POLICY, v);
+    }
     // In development the policy admits the Vite dev server, and only then (0034 §8).
     if let Some(dev) = site.dev_assets()
         && let Some(policy) = h
@@ -322,7 +331,14 @@ pub async fn context_watching(
         None => (None, None, None),
     };
     let si = si.map_err(|e| unavailable(site, incoming, &e, failure_key(&e)))?;
-    if si.value.api_version < MIN_API_VERSION {
+    // The auth base holds no wiki: only the paths its routing table names reach a page
+    // there (0057 §3).
+    if si.value.at_auth && !AUTH_ROUTE.try_with(|served| *served).unwrap_or(false) {
+        return Err(no_wiki_here(site, incoming));
+    }
+    // An API that is not the instance's (`web.upstream_host = fixed`, 0057 §4) reports no
+    // version; what it lacks is hidden by capability discovery (0012 §1.4).
+    if !si.value.api_version.serves(MIN_API_VERSION) && !client.transport().fixed_host() {
         return Err(unavailable(
             site,
             incoming,
@@ -423,6 +439,38 @@ fn failure_key(error: &ClientError) -> &'static str {
     }
 }
 
+tokio::task_local! {
+    /// Whether the request in hand is for a path the auth base serves (0057 §3).
+    static AUTH_ROUTE: bool;
+}
+
+/// Runs a request's handler knowing whether its path is one the auth base serves
+/// (0057 §3, A8): at the auth base, which `meta=siteinfo` reports as
+/// `triplespace.at_auth`, [`context`] gives every other path the plain `404`. The site's
+/// router decides `served` from its routing table; a handler run outside this scope is
+/// not served there.
+pub async fn auth_routed<F: Future>(served: bool, handler: F) -> F::Output {
+    AUTH_ROUTE.scope(served, handler).await
+}
+
+/// The `404` of a path the auth base does not serve (0057 §3): in the plain frame, since
+/// the auth host holds no wiki whose navigation the page could carry.
+fn no_wiki_here(site: &Site, incoming: &Incoming) -> Response {
+    let m = Messages::for_language("en");
+    let mut r = plain(
+        site,
+        incoming,
+        &m,
+        m.get("ts-not-found-title"),
+        MessageKind::Warning,
+        &m.get("ts-not-found"),
+    );
+    if r.status() == StatusCode::OK {
+        *r.status_mut() = StatusCode::NOT_FOUND;
+    }
+    r
+}
+
 /// The page when the frame's own calls fail, with the shipped theme and the reason: `503`
 /// with `Retry-After` when the API is away or too old, `502` when it answered something
 /// the site cannot read, which waiting will not mend.
@@ -434,8 +482,39 @@ fn unavailable(site: &Site, incoming: &Incoming, error: &ClientError, key: &str)
         eprintln!("triplespace-ui: the API is unavailable: {error}");
     }
     let m = Messages::for_language("en");
+    let mut r = plain(
+        site,
+        incoming,
+        &m,
+        m.get("ts-api-unavailable-title"),
+        MessageKind::Error,
+        &m.get(key),
+    );
+    if r.status() != StatusCode::OK {
+        return r;
+    }
+    if unreadable {
+        *r.status_mut() = StatusCode::BAD_GATEWAY;
+    } else {
+        *r.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+        r.headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from_static(RETRY_AFTER));
+    }
+    r
+}
+
+/// A page in the plain frame: the shipped theme, the host for a site name, no feature
+/// and no viewer, drawn without asking the API anything. `200`, for the caller to set;
+/// `500` when no skin can draw it.
+fn plain(
+    site: &Site,
+    incoming: &Incoming,
+    m: &Messages,
+    title: String,
+    kind: MessageKind,
+    text: &str,
+) -> Response {
     let sitename = incoming.host().unwrap_or("Triplespace").to_string();
-    let text = m.get(key);
     let none = Features::default();
     let chrome = Chrome {
         sitename: &sitename,
@@ -453,11 +532,11 @@ fn unavailable(site: &Site, incoming: &Incoming, error: &ClientError, key: &str)
         return (StatusCode::INTERNAL_SERVER_ERROR, "Internal error\n").into_response();
     };
     let page = Page {
-        title: m.get("ts-api-unavailable-title"),
-        body: drawn_message(Some(skin), &m, MessageKind::Error, &text),
+        title,
+        body: drawn_message(Some(skin), m, kind, text),
         ..Page::default()
     };
-    let html = match frame::render(skin, &m, &chrome, &Theme::shipped(), None, &page) {
+    let html = match frame::render(skin, m, &chrome, &Theme::shipped(), None, &page) {
         Ok(h) => h,
         Err(e) => {
             eprintln!(
@@ -467,22 +546,15 @@ fn unavailable(site: &Site, incoming: &Incoming, error: &ClientError, key: &str)
             return (StatusCode::INTERNAL_SERVER_ERROR, "Internal error\n").into_response();
         }
     };
-    let mut r = (
-        StatusCode::SERVICE_UNAVAILABLE,
+    (
+        StatusCode::OK,
         [
             (header::CONTENT_TYPE, "text/html; charset=utf-8"),
             (header::CACHE_CONTROL, "no-store"),
         ],
         html,
     )
-        .into_response();
-    if unreadable {
-        *r.status_mut() = StatusCode::BAD_GATEWAY;
-    } else {
-        r.headers_mut()
-            .insert(header::RETRY_AFTER, HeaderValue::from_static(RETRY_AFTER));
-    }
-    r
+        .into_response()
 }
 
 /// A call a page needed failed after the frame's had succeeded: the API is away (`503`),
@@ -550,9 +622,42 @@ fn not_modified(request: &HeaderMap, etag: &str) -> bool {
         .any(|t| t == "*" || t.trim_start_matches("W/") == want)
 }
 
-/// The caching headers of a page drawn from `inputs`.
+/// The most `Cache-Tag`s a page carries (0057 §6): a page is tagged with its subjects
+/// and its render-manifest pages, and a list longer than this is no such list.
+pub const MAX_CACHE_TAGS: usize = 128;
+
+/// The longest `Cache-Tag` value a page carries, in bytes: within the header limits of
+/// the proxies that purge by tag, the smallest of which is 8 KiB for a whole header.
+pub const MAX_CACHE_TAG_BYTES: usize = 4096;
+
+/// The `Cache-Tag` value of a page drawn from `inputs`: every tag of every input, once,
+/// in order. `Err` when the list is over [`MAX_CACHE_TAGS`] or [`MAX_CACHE_TAG_BYTES`]:
+/// a list cut short would leave a kept page that a purge of the tag cut off never
+/// reaches, so such a page is not kept by a proxy at all ([`caching`]).
+fn cache_tags(inputs: &[CacheInfo]) -> Result<Option<String>, ()> {
+    let mut tags: Vec<&str> = inputs
+        .iter()
+        .flat_map(|i| i.tags.iter().map(String::as_str))
+        .collect();
+    tags.sort_unstable();
+    tags.dedup();
+    if tags.is_empty() {
+        return Ok(None);
+    }
+    let value = tags.join(", ");
+    if tags.len() > MAX_CACHE_TAGS || value.len() > MAX_CACHE_TAG_BYTES {
+        return Err(());
+    }
+    Ok(Some(value))
+}
+
+/// The caching headers of a page drawn from `inputs`. With the client's choice of a
+/// response's subjects (`CacheInfo::about`), this implements 0057 §6 (A17) for the
+/// pages built so far; a Table page's rows wait on Table pages.
 pub fn caching(h: &mut HeaderMap, etag: Option<&str>, inputs: &[CacheInfo]) {
-    let public = inputs.iter().all(|i| i.public);
+    let tags = cache_tags(inputs);
+    // Over the cap, the page is the viewer's alone: no proxy keeps what no purge reaches.
+    let public = inputs.iter().all(|i| i.public) && tags.is_ok();
     let cc = if public {
         format!("public, max-age=0, s-maxage={S_MAXAGE}, stale-while-revalidate=300")
     } else {
@@ -568,18 +673,11 @@ pub fn caching(h: &mut HeaderMap, etag: Option<&str>, inputs: &[CacheInfo]) {
         header::VARY,
         HeaderValue::from_static("Cookie, Accept-Language"),
     );
-    if public {
-        let mut tags: Vec<&str> = inputs
-            .iter()
-            .flat_map(|i| i.tags.iter().map(String::as_str))
-            .collect();
-        tags.sort_unstable();
-        tags.dedup();
-        if !tags.is_empty()
-            && let Ok(v) = HeaderValue::from_str(&tags.join(", "))
-        {
-            h.insert("cache-tag", v);
-        }
+    if public
+        && let Ok(Some(tags)) = tags
+        && let Ok(v) = HeaderValue::from_str(&tags)
+    {
+        h.insert("cache-tag", v);
     }
 }
 
@@ -603,14 +701,84 @@ fn revalidated(
     (etag, None)
 }
 
+/// What kind of page a response is, for whoever serves the site to count by (0057 §11):
+/// one of a fixed set of names, set on the response by the site's router. The set is
+/// closed so that it can label a metric: `entity`, `entity-history`, `page`,
+/// `page-history`, `page-edit`, `special`, `fragment`, `form`, `home`, `not-found`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageKind(pub &'static str);
+
+/// The cookie a notice travels in across a redirect (0057 §5): a code from [`NOTICES`],
+/// as MediaWiki's `postedit` cookie holds one. It is not state and needs no signing: a
+/// value outside the set shows nothing.
+pub const NOTICE_COOKIE: &str = "tsnotice";
+
+/// The notices a redirect may leave for the page it leads to: the cookie's value, and
+/// the key of the message shown.
+pub const NOTICES: &[(&str, &str)] = &[("saved", "ts-notice-saved")];
+
+/// How long a notice waits for the page it was left for, in seconds.
+const NOTICE_SECONDS: u32 = 20;
+
+/// The `Set-Cookie` that leaves a notice for the next page, to send with the redirect
+/// ([`see_other`]). `None` for a code outside [`NOTICES`].
+#[must_use]
+pub fn notice_cookie(code: &str) -> Option<HeaderValue> {
+    NOTICES.iter().find(|(c, _)| *c == code)?;
+    HeaderValue::from_str(&format!(
+        "{NOTICE_COOKIE}={code}; Path=/; Max-Age={NOTICE_SECONDS}; SameSite=Lax; HttpOnly"
+    ))
+    .ok()
+}
+
+/// The message key of the notice a request carries, if it carries one of the set.
+fn notice_of(headers: &HeaderMap) -> Option<&'static str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|pair| pair.trim().strip_prefix(NOTICE_COOKIE)?.strip_prefix('='))
+        .find_map(|code| {
+            NOTICES
+                .iter()
+                .find(|(c, _)| *c == code)
+                .map(|(_, key)| *key)
+        })
+}
+
 /// A page in the frame, with the caching its inputs allow: a `304` before rendering when
-/// the client holds it.
+/// the client holds it. A notice left by a redirect is shown above the page once, and
+/// the page that shows it is not kept by anyone.
 pub fn respond(
     cx: &Context,
     headers: &HeaderMap,
     status: StatusCode,
     build: impl FnOnce(&Messages) -> Page,
 ) -> Response {
+    if let Some(key) = notice_of(headers) {
+        let mut page = build(&cx.m);
+        page.body = format!(
+            "{}{}",
+            cx.message(MessageKind::Success, &cx.m.get(key)),
+            page.body
+        );
+        let html = match draw(cx, &page) {
+            Ok(h) => h,
+            Err(r) => return *r,
+        };
+        let mut r = Response::new(Body::from(html));
+        *r.status_mut() = status;
+        r.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/html; charset=utf-8"),
+        );
+        media_policy(cx, headers, &mut r);
+        // Spent: the cookie goes with the page that showed it.
+        let spent =
+            HeaderValue::from_static("tsnotice=; Path=/; Max-Age=0; SameSite=Lax; HttpOnly");
+        return with_cookies(r, &[spent]);
+    }
     let (etag, fresh) = revalidated(cx, headers, status);
     if let Some(r) = fresh {
         return r;
@@ -657,8 +825,10 @@ fn draw(cx: &Context, page: &Page) -> Result<String, Box<Response>> {
     })
 }
 
-/// A region for `action=render` (0057 §8): its HTML alone, with the caching of the page
-/// it belongs to.
+/// A region for `action=render`: its HTML alone, with the caching of the page it belongs
+/// to and its links as full URLs. With the regions each page kind draws through it (an
+/// entity's, a thread's posts, a table's rows) and [`build_skew`] and [`unknown_region`]
+/// beside it, this implements 0057 §8 (A22).
 pub fn fragment(
     cx: &Context,
     headers: &HeaderMap,
@@ -669,7 +839,7 @@ pub fn fragment(
     if let Some(r) = fresh {
         return r;
     }
-    let mut r = Response::new(Body::from(build()));
+    let mut r = Response::new(Body::from(full_urls(&build(), &cx.site.server)));
     *r.status_mut() = status;
     r.headers_mut().insert(
         header::CONTENT_TYPE,
@@ -678,6 +848,34 @@ pub fn fragment(
     caching(r.headers_mut(), etag.as_deref(), &cx.inputs);
     media_policy(cx, headers, &mut r);
     r
+}
+
+/// A fragment's links as full URLs, as MediaWiki's `action=render` makes them (0057 §8):
+/// every `href`, `src` and `action` that is a path on the site gains the site's base
+/// (`general.server`), since a fragment is read where its page's URL is not the base. A
+/// page keeps its paths. The markup is the site's own, so an attribute's opening is never
+/// found in text, which is escaped. A site that reports no absolute base is left as it is.
+fn full_urls(html: &str, server: &str) -> String {
+    let server = server.trim_end_matches('/');
+    if !(server.starts_with("https://") || server.starts_with("http://")) {
+        return html.to_string();
+    }
+    let mut out = String::with_capacity(html.len() + 64);
+    let mut rest = html;
+    while let Some(at) = [" href=\"/", " src=\"/", " action=\"/"]
+        .iter()
+        .filter_map(|a| rest.find(a).map(|i| i + a.len() - 1))
+        .min()
+    {
+        out.push_str(&rest[..at]);
+        // `//host/…` names its own host.
+        if !rest[at..].starts_with("//") {
+            out.push_str(server);
+        }
+        rest = &rest[at..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A component built for another release asked for a region: `409` with no body, so it
@@ -925,6 +1123,18 @@ pub fn see_other(href: &str, cookies: &[HeaderValue]) -> Response {
 mod tests {
     use super::*;
 
+    // 0057 §8: a fragment's links are full URLs.
+    #[test]
+    fn a_fragment_s_links_are_full_urls() {
+        let html = r##"<a class="x" href="/wiki/Item:Q1">Q1</a><img src="/ui/a.png"><form action="/w/index.php"><a href="//other.example/x">o</a><a href="https://a.example/">a</a><a href="#top">t</a> href=&quot;/no&quot;"##;
+        assert_eq!(
+            full_urls(html, "https://librarybase.org"),
+            r##"<a class="x" href="https://librarybase.org/wiki/Item:Q1">Q1</a><img src="https://librarybase.org/ui/a.png"><form action="https://librarybase.org/w/index.php"><a href="//other.example/x">o</a><a href="https://a.example/">a</a><a href="#top">t</a> href=&quot;/no&quot;"##
+        );
+        assert_eq!(full_urls(html, ""), html);
+        assert_eq!(full_urls(html, "//librarybase.org"), html);
+    }
+
     fn info(public: bool, etag: Option<&str>, tags: &[&str]) -> CacheInfo {
         CacheInfo {
             public,
@@ -999,6 +1209,48 @@ mod tests {
         req.insert(header::IF_NONE_MATCH, format!("W/{a}").parse().unwrap());
         assert!(not_modified(&req, &a));
         assert!(!not_modified(&req, &b));
+    }
+
+    // 0057 §6: the tag list is capped by count and by length, and a page over the cap is
+    // not kept by a proxy, since a list cut short would hide the page from a purge.
+    #[test]
+    fn a_page_over_the_tag_cap_is_not_kept() {
+        let many = |n: usize| -> Vec<String> { (0..n).map(|i| format!("entity:Q{i}")).collect() };
+        let input = |tags: Vec<String>| CacheInfo {
+            public: true,
+            etag: Some("\"a\"".into()),
+            tags,
+        };
+        let mut h = HeaderMap::new();
+        caching(&mut h, Some("\"p\""), &[input(many(MAX_CACHE_TAGS))]);
+        assert!(
+            h[header::CACHE_CONTROL]
+                .to_str()
+                .unwrap()
+                .starts_with("public")
+        );
+        assert_eq!(
+            h["cache-tag"].to_str().unwrap().split(", ").count(),
+            MAX_CACHE_TAGS
+        );
+        // One more, across two inputs that share a tag: counted once each.
+        let mut h = HeaderMap::new();
+        caching(
+            &mut h,
+            Some("\"p\""),
+            &[input(many(MAX_CACHE_TAGS)), input(many(MAX_CACHE_TAGS + 1))],
+        );
+        assert_eq!(h[header::CACHE_CONTROL], "private, no-cache");
+        assert!(h.get("cache-tag").is_none(), "never a list cut short");
+        // Few tags, but long ones.
+        let long: Vec<String> = (0..40)
+            .map(|i| format!("entity:domain:{}.example.org", "x".repeat(100 + i)))
+            .collect();
+        assert!(long.len() < MAX_CACHE_TAGS);
+        let mut h = HeaderMap::new();
+        caching(&mut h, Some("\"p\""), &[input(long)]);
+        assert_eq!(h[header::CACHE_CONTROL], "private, no-cache");
+        assert!(h.get("cache-tag").is_none());
     }
 
     #[test]

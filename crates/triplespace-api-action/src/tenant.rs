@@ -109,6 +109,24 @@ pub async fn resolve<C: GenericClient>(
     let Some(host) = request_host(origin, headers) else {
         return Ok(None);
     };
+    // Resolved once per request (0057 §4).
+    if let Some(held) = crate::rate::held_tenant(&host) {
+        return Ok(Some(held));
+    }
+    let found = resolve_host(app, client, origin, host.clone()).await?;
+    if let Some(t) = &found {
+        crate::rate::hold_tenant(&host, t);
+    }
+    Ok(found)
+}
+
+/// The tenant a host is, read from the registered tenants.
+async fn resolve_host<C: GenericClient>(
+    app: &App,
+    client: &C,
+    origin: &Origin,
+    host: String,
+) -> Result<Option<Tenant>, tokio_postgres::Error> {
     let tenants = registered(client).await?;
     let host_lc = host.to_ascii_lowercase();
     if let Some(t) = tenants

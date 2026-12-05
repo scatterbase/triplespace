@@ -1332,6 +1332,22 @@ impl Browser {
             {
                 self.cookie = (!v.is_empty()).then(|| v.to_string());
             }
+            // The notice a redirect leaves (0057 §5) rides beside the session.
+            if let Some(v) = sc
+                .to_str()
+                .unwrap()
+                .strip_prefix("tsnotice=")
+                .and_then(|r| r.split(';').next())
+                && let Some(c) = &mut self.cookie
+            {
+                if let Some(at) = c.find("; tsnotice=") {
+                    c.truncate(at);
+                }
+                if !v.is_empty() {
+                    c.push_str("; tsnotice=");
+                    c.push_str(v);
+                }
+            }
         }
         let bytes = r.into_body().collect().await.unwrap().to_bytes();
         Got {
@@ -1406,6 +1422,44 @@ async fn pages_on_the_site(site: Router, project: &str) {
         "{}",
         r.body
     );
+
+    // A fragment's links are full URLs, and it is cached as its page (0057 §8).
+    assert!(!r.body.contains("href=\"/wiki/"), "{}", r.body);
+    let tags_of = |path: &'static str| {
+        let site = site.clone();
+        async move {
+            let req = Request::get(path).header(header::HOST, HOST);
+            let r = site
+                .oneshot(req.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            r.headers()
+                .get("cache-tag")
+                .map(|v| v.to_str().unwrap().to_string())
+        }
+    };
+    let tags = tags_of("/wiki/Project:Home?action=render").await;
+    assert!(tags.is_some(), "a fragment is tagged");
+    assert_eq!(tags, tags_of("/wiki/Project:Home").await);
+    // A document page has no regions: one that is named is unknown, as on an entity.
+    let r = reader
+        .get("/wiki/Project:Home?action=render&region=terms")
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    // A component of another build is told to reload; a request that names none is
+    // served, as the first was.
+    let skewed = site
+        .clone()
+        .oneshot(
+            Request::get("/wiki/Project:Home?action=render")
+                .header(header::HOST, HOST)
+                .header("x-triplespace-ui-build", "an-older-build")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(skewed.status(), StatusCode::CONFLICT);
 
     // The history: the adoption's rows, by the page's own editors.
     let history = reader.get("/wiki/Project:Home?action=history").await;
@@ -1676,6 +1730,18 @@ async fn pages_on_the_site(site: Router, project: &str) {
     assert_eq!(saved.location, format!("/wiki/{project}:Sandbox"));
     let after = owner.get(&saved.location).await;
     assert!(after.body.contains("<b>Three</b>"), "{}", after.body);
+    // The redirect left a notice (0057 §5): the page it leads to shows it once, and is
+    // kept by no one.
+    assert!(
+        after.body.contains("Your edit was saved."),
+        "{}",
+        after.body
+    );
+    assert_eq!(after.cache_control, "private, no-store");
+    let again = owner.get(&saved.location).await;
+    assert!(again.body.contains("<b>Three</b>"));
+    assert!(!again.body.contains("Your edit was saved."), "shown once");
+    assert_ne!(again.cache_control, "private, no-store");
 
     // A second save from the same base conflicts: the text is kept, the current shown,
     // and the base moved on, so saving again succeeds.
