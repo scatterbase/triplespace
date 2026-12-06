@@ -129,7 +129,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0103 A11](0103-export-transfer-and-backup.md#a11-a-backup-of-an-older-schema-is-migrated-forward) | 2026-11-12 | A backup of an older schema is migrated forward |
 | [0103 A12](0103-export-transfer-and-backup.md#a12-what-a-restore-refuses-before-it-starts) | 2026-11-12 | What a restore refuses before it starts |
 | [0103 A13](0103-export-transfer-and-backup.md#a13-a-bundle-says-what-it-holds-and-no-table-is-held-whole) | 2026-11-13 | A bundle says what it holds, and no table is held whole |
-| [0104 A18](0104-batches-and-the-job-runner.md#a18-a-revert-takes-back-moves-deletions-and-content-model-changes) | 2026-12-06 | A revert takes back moves, deletions and content-model changes |
 | [0106 A5](0106-create-entities-grid-and-drafts.md#a5-what-a-draft-needed-to-hold-the-tables-text-found-while-building) | 2026-11-10 | What a draft needed to hold the table's text, found while building |
 | [0106 A6](0106-create-entities-grid-and-drafts.md#a6-how-the-grid-and-the-mapping-step-are-built-found-while-building) | 2026-11-10 | How the grid and the mapping step are built, found while building |
 | [0106 A7](0106-create-entities-grid-and-drafts.md#a7-a-quantitys-unit-in-the-text-found-while-building) | 2026-11-10 | A quantity's unit in the text, found while building |
@@ -525,6 +524,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0102 Q2](0102-strict-names-from-the-provider.md) | Farm accounts | What a farm account (08 §3.5) is named under strict names: the same derived name is the natural answer, and the farm name registry then holds one name per login. |
 | [0102 Q3](0102-strict-names-from-the-provider.md) | A provider's username grammar | Wikimedia's follows MediaWiki's, which the local grammar matches; a later provider (0088 Q1) may allow what the local grammar forbids, and would need a mapping or a refusal. |
 | [0102 Q4](0102-strict-names-from-the-provider.md) | The stale window | Whether an instance may ask the provider's users API for the current name on a schedule, so that renames land before the next login, at the cost of a request per account. |
+| [0104 Q4](0104-batches-and-the-job-runner.md) | Moving back over the move's own redirect | A revert frees the old title by deleting the redirect the move left, which needs `delete`; a person with `ts-revertjob` alone has the move listed instead. |
 | [0109 Q1](0109-the-documentation-site.md) | Rustdoc and the command line's reference | Both need the workspace compiled, which may not fit Read the Docs' build time. |
 | [0110 Q14](0110-remote-pages-and-revisions.md) | Pasting a URL as a value | Whether the value editor turns a pasted URL into a key. |
 | [0110 Q15](0110-remote-pages-and-revisions.md) | Labels from other sources: auto-labels | A11 gives a label an origin, and a fetched title is the first label that is neither stored nor computed from the key. |

@@ -87,6 +87,7 @@ James's direction, from the design discussion of 2026-11-08:
 - **Q1. Reverting page and thread records.** *Settled by A14.*
 - **Q2. Idle batches.** *Settled by A14.*
 - **Q3. The queue beyond one process.** *Settled by A14.*
+- **Q4. Moving back over the move's own redirect.** A revert frees the old title by deleting the redirect the move left, which needs `delete`; a person with `ts-revertjob` alone has the move listed instead. Should the revert displace that redirect, where it is the one the move's record names and nobody has edited it, without deletion rights, as MediaWiki lets anyone who may move a page move it back over such a redirect? (James, 2026-12-06.)
 
 ## References
 
@@ -233,6 +234,6 @@ Replaced text: 16 §2.2.
 ### A18. A revert takes back moves, deletions and content-model changes
 
 - **Date:** 2026-12-06
-- **Source:** Direct: James, 2026-12-06, on SCA-343; the conditions are Claude's, while building them; unconfirmed
+- **Source:** Direct: James, 2026-12-06, on SCA-343, and the same day on the conditions Claude proposed while building them
 - **Change:** extends §3
-- **Summary:** A job revert moves a page back to the title a move took it from, where no other page or reservation holds that title; the redirect the move left is a `create` of the same job, newer than the move, so the revert has deleted it by then. It lifts a deletion of a page or an entity as an undeletion does, keeping the ACL's other restrictions, for a person who holds the right the deletion needed, and lists it where the ACL has a newer record from elsewhere, where the target is no longer deleted, and where the page's title has been taken. A page revision that changed the content model is taken back with the previous model and the previous text in one `edit`. The move back carries `reverts`, as the other page inverses do (A17). A suppression, a restore and a protection stay without an inverse. Chapter text: 05 §3.3.
+- **Summary:** A job revert moves a page back to the title a move took it from, where no other page or reservation holds that title; the redirect the move left is a `create` of the same job, newer than the move, so the revert has deleted it by then (Q4 asks whether that should need deletion rights). An edit to the page since does not hold the move back; a later move that neither job wrote does. The move back leaves no redirect, needs nothing beyond `ts-revertjob`, and carries `reverts`, as the other page inverses do (A17). A deletion of a page or an entity is lifted as `action=undelete` lifts one, whole, keeping the ACL's other restrictions, for a person who holds `undelete` and can read what was deleted; it is listed where they do not, where the ACL has a newer record from elsewhere, where the target is no longer deleted, and where the page's title has been taken. A page revision that changed the content model is taken back with the previous model and the previous text in one `edit`, without a test of `editcontentmodel`. A suppression, a restore, a protection and the hiding of a revision's parts stay without an inverse. Chapter text: 05 §3.3.

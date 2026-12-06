@@ -5,8 +5,9 @@
 //! to it ([`crate::diff`]); a deletion for an entity or page the job created; the
 //! previous text as an `edit` for a page revision, with the previous content model
 //! where the record changed it; a move back for a page move, where the title it left is
-//! free; an undeletion for a deletion of a page or an entity, which needs the right the
-//! deletion needed, where the page's title is still free (A18). A record someone has
+//! free and nobody has moved it again; an undeletion for a deletion of a page or an
+//! entity, by a holder of `undelete` in the deletion's group, where the page's title is
+//! still free (A18). A record someone has
 //! changed since, whose key has a newer record that neither the reverted job nor this
 //! revert wrote, is skipped and listed, as is a record that has no inverse yet (a
 //! protection, a restore, a thread's rename). A
@@ -462,7 +463,19 @@ pub async fn run_revert<C: GenericClient + PgClient>(
             continue;
         }
         let mut cx = store.begin().await?;
-        let inverse = match inverse_of(store, client, &mut cx, tenant, r, reverts, job.id).await {
+        let inverse = match inverse_of(
+            store,
+            client,
+            &mut cx,
+            tenant,
+            &who,
+            r,
+            reverts,
+            job.id,
+            now(),
+        )
+        .await
+        {
             Ok(i) => i,
             Err(e) => {
                 let _ = store.rollback(cx).await;
@@ -702,18 +715,20 @@ pub async fn run_revert<C: GenericClient + PgClient>(
 }
 
 /// The inverse of one record, or why there is none.
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 async fn inverse_of<C: GenericClient + PgClient>(
     store: &PgIngest,
     client: &C,
     cx: &mut triplespace_projections::PgCx,
     tenant: &str,
+    who: &scatter_actors::evaluate::Effective,
     r: &JobRecord,
     reverts: u64,
     revert_job: u64,
+    now: u64,
 ) -> Result<Inverse, IngestError> {
     if r.kind == "log" {
-        return undeletion_of(store, client, cx, tenant, r, reverts, revert_job).await;
+        return undeletion_of(store, client, cx, tenant, who, r, reverts, revert_job, now).await;
     }
     let Some(key) = r.target_id.clone() else {
         return Ok(Inverse::Skip("the record names no target".into()));
@@ -746,12 +761,20 @@ async fn inverse_of<C: GenericClient + PgClient>(
     let Some((latest_offset, _)) = store.latest_for_key(cx, r.partition, &key).await? else {
         return Ok(Inverse::Skip("the key has no record".into()));
     };
-    if changed_since(store, cx, r, latest_offset, reverts, revert_job).await? {
-        return Ok(Inverse::Skip("changed since the job".into()));
-    }
+    let changed = changed_since(store, cx, r, latest_offset, reverts, revert_job).await?;
     let Some(record) = store.read(cx, r.partition, r.offset).await? else {
         return Ok(Inverse::Skip("the record was compacted away".into()));
     };
+    // A move is held back only by a later move: an edit to the page since does not
+    // touch its title (A18).
+    let is_move = !thread_begun
+        && record.header().payload_type == PAYLOAD_PAGE
+        && content(&record)?
+            .and_then(|c| PageOp::from_json(to_jsonb(&c)).ok())
+            .is_some_and(|op| matches!(op, PageOp::Move { .. }));
+    if changed && !is_move {
+        return Ok(Inverse::Skip("changed since the job".into()));
+    }
     match (r.graph.as_str(), r.target_kind) {
         ("pages", Some(target_kind::PAGE)) if thread_begun => match key.parse::<u64>() {
             Ok(page_id) => Ok(Inverse::Delete(Target::Page(page_id))),
@@ -808,6 +831,9 @@ async fn inverse_of<C: GenericClient + PgClient>(
                     ))
                 }
                 PageOp::Move { .. } => {
+                    if moved_since(cx, r, &key, reverts, revert_job).await? {
+                        return Ok(Inverse::Skip("moved again since the job".into()));
+                    }
                     let (Some((ns, title)), _) =
                         page_before(cx, r.partition, &key, r.offset).await?
                     else {
@@ -843,6 +869,34 @@ async fn changed_since(
     let newer = store.read(cx, r.partition, latest_offset).await?;
     let by = newer.as_ref().and_then(|n| attested(n).job);
     Ok(by != Some(reverts) && by != Some(revert_job))
+}
+
+/// Whether a page has a move above the record that neither job wrote.
+async fn moved_since(
+    cx: &triplespace_projections::PgCx,
+    r: &JobRecord,
+    key: &str,
+    reverts: u64,
+    revert_job: u64,
+) -> Result<bool, IngestError> {
+    let records = scatter_log_postgres::log::read_by_key(cx, r.partition, key)
+        .await
+        .map_err(store_err)?;
+    for (o, record) in records {
+        if o <= r.offset || record.header().payload_type != PAYLOAD_PAGE {
+            continue;
+        }
+        let by = attested(&record).job;
+        if by == Some(reverts) || by == Some(revert_job) {
+            continue;
+        }
+        if let Some(c) = content(&record)?
+            && matches!(PageOp::from_json(to_jsonb(&c)), Ok(PageOp::Move { .. }))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// A page's title and content model as they stood before the record at `offset`: what
@@ -915,15 +969,20 @@ async fn title_taken<C: GenericClient>(
 /// undeletion `action=undelete` writes (09 §4.3), which takes the moderation restriction
 /// off the ACL, puts back a confidential one the deletion displaced, and retires the ACL
 /// where nothing else is left on it. Skipped where the ACL has changed since, where the
-/// target is no longer deleted, and where a page's title has been taken.
+/// target is no longer deleted, and where a page's title has been taken; and, as
+/// `action=undelete` refuses, where the person reverting lacks `undelete` or cannot read
+/// what was deleted.
+#[allow(clippy::too_many_arguments)]
 async fn undeletion_of<C: GenericClient + PgClient>(
     store: &PgIngest,
     client: &C,
     cx: &mut triplespace_projections::PgCx,
     tenant: &str,
+    who: &scatter_actors::evaluate::Effective,
     r: &JobRecord,
     reverts: u64,
     revert_job: u64,
+    now: u64,
 ) -> Result<Inverse, IngestError> {
     let Some(record) = store.read(cx, r.partition, r.offset).await? else {
         return Ok(Inverse::Skip("the record was compacted away".into()));
@@ -953,6 +1012,38 @@ async fn undeletion_of<C: GenericClient + PgClient>(
     else {
         return Ok(Inverse::Skip("not deleted any more".into()));
     };
+    if !who.holds_on("undelete", &[]) {
+        return Ok(Inverse::Skip(
+            "undeleting needs the \"undelete\" right".into(),
+        ));
+    }
+    // As `action=undelete` tests it (09 §5.3): the deleted target must be one the person
+    // can read, and an entity's deletion group must be theirs.
+    let chain = match &target {
+        Target::Page(id) => {
+            triplespace_projections::acl_read::page_chain(client, tenant, *id).await
+        }
+        Target::Entity(id) => {
+            triplespace_projections::acl_read::entity_chain(client, tenant, id, None).await
+        }
+        _ => Ok(Vec::new()),
+    }
+    .map_err(store_err)?;
+    let at = scatter_actors::time::Timestamp(now);
+    let outside_group = matches!(target, Target::Entity(_))
+        && !acl
+            .restrictions
+            .get(READ)
+            .and_then(|x| x.group.as_deref())
+            .is_some_and(|g| who.in_group(g));
+    if outside_group
+        || scatter_actors::acl::read_decision(who, &chain, at)
+            == scatter_actors::acl::ReadDecision::Absent
+    {
+        return Ok(Inverse::Skip(
+            "undeleting is for those who can read what was deleted".into(),
+        ));
+    }
     if let Target::Page(page_id) = &target {
         let row = GenericClient::query_opt(
             client,

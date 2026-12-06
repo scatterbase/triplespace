@@ -922,9 +922,12 @@ async fn a_revert_takes_back_moves_deletions_and_model_changes() {
         )
         .await;
     assert_eq!(stuck["error"], Value::Null, "{stuck}");
-    // Outside the batch, a new page takes the title the second move left.
+    // Outside the batch, a new page takes the title the second move left, and the first
+    // moved page is edited: an edit does not hold a move back.
     let taken = owner.edit_page("Project:Stuck", "second", "").await;
     assert_eq!(taken["error"], Value::Null, "{taken}");
+    let edited = owner.edit_page("Project:Elsewhere", "here still", "").await;
+    assert_eq!(edited["error"], Value::Null, "{edited}");
 
     let closed = owner
         .rest(
@@ -934,6 +937,55 @@ async fn a_revert_takes_back_moves_deletions_and_model_changes() {
         )
         .await;
     assert_eq!(closed.status, StatusCode::OK, "{}", closed.text());
+
+    // Carol may revert jobs and holds neither `undelete` nor `delete`: the deletion is
+    // listed and left, as is the redirect she may not delete, and so the move.
+    let mut carol = Client {
+        router: api.clone(),
+        cookie: None,
+    };
+    carol.register("Carol", "carol-secret-1234").await;
+    let made = owner
+        .rest(
+            "PUT",
+            "/group/reverters",
+            Some(json!({"permissions": ["ts-revertjob"], "token": csrf})),
+        )
+        .await;
+    assert_eq!(made.status, StatusCode::OK, "{}", made.text());
+    let rights = owner.token("userrights").await;
+    let added = owner
+        .post(
+            "action=userrights",
+            &format!("user=Carol&add=reverters&token={}", enc(&rights)),
+        )
+        .await;
+    assert_eq!(added["error"], Value::Null, "{added}");
+    let hers = carol.token("csrf").await;
+    let revert = carol
+        .rest(
+            "POST",
+            &format!("/jobs/{j}/revert"),
+            Some(json!({"token": hers})),
+        )
+        .await;
+    assert_eq!(revert.status, StatusCode::OK, "{}", revert.text());
+    let r0 = revert.json()["job"].as_u64().unwrap();
+    let ran = run_runner(&app).await;
+    assert_eq!((ran.job_id, ran.error.clone()), (r0, None), "{ran:?}");
+    let done = owner.rest("GET", &format!("/jobs/{r0}"), None).await.json();
+    assert!(
+        done["counts"]["skipped"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["reason"] == "undeleting needs the \"undelete\" right"),
+        "{done}"
+    );
+    let still = carol.api(&info("Project:Doomed")).await;
+    assert_eq!(still["query"]["pages"][0]["missing"], true, "{still}");
+
+    // The owner may. Carol's revert took the model change back already.
     let revert = owner
         .rest(
             "POST",
@@ -947,11 +999,12 @@ async fn a_revert_takes_back_moves_deletions_and_model_changes() {
     assert_eq!((ran.job_id, ran.error.clone()), (r, None), "{ran:?}");
     let done = owner.rest("GET", &format!("/jobs/{r}"), None).await.json();
     // The move, its redirect, the deletion and the model change; the second move stays.
-    assert_eq!(done["counts"]["reverted"], 4, "{done}");
+    assert_eq!(done["counts"]["reverted"], 3, "{done}");
     let skipped = done["counts"]["skipped"].as_array().unwrap();
-    assert_eq!(skipped.len(), 1, "{skipped:?}");
-    assert_eq!(
-        skipped[0]["reason"], "the title it was moved from is taken",
+    assert!(
+        skipped
+            .iter()
+            .any(|s| s["reason"] == "the title it was moved from is taken"),
         "{skipped:?}"
     );
 
@@ -974,6 +1027,14 @@ async fn a_revert_takes_back_moves_deletions_and_model_changes() {
     let slot = &plain["query"]["pages"][0]["revisions"][0]["slots"]["main"];
     assert_eq!(slot["contentmodel"], "wikitext", "{plain}");
     assert_eq!(slot["content"], "plain", "{plain}");
+    // The edit made after the move is kept under the old title.
+    let kept = owner
+        .api("action=query&prop=revisions&rvprop=content&rvslots=main&formatversion=2&titles=Project:Moved")
+        .await;
+    assert_eq!(
+        kept["query"]["pages"][0]["revisions"][0]["slots"]["main"]["content"], "here still",
+        "{kept}"
+    );
     // The move that could not be taken back stands.
     let unstuck = owner.api(&info("Project:Unstuck")).await;
     assert_eq!(id_of(&unstuck), Some(stuck_id), "{unstuck}");
