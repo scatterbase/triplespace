@@ -772,7 +772,9 @@ pub async fn serve(
         Form::Undelete => undelete_page(site, cx, headers, incoming, &title, None, None, "").await,
         Form::Purge => purge_page(&cx, headers, &title, None),
         Form::Rollback => {
-            let from = params.map.get("from").cloned();
+            // The links name the author in title form (`Mallory_M`), as every link to a
+            // user's pages does; the name itself has spaces.
+            let from = params.map.get("from").map(|f| f.replace('_', " "));
             rollback_page(site, cx, headers, incoming, &title, from, None, "").await
         }
     }

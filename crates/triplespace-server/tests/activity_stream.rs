@@ -27,30 +27,35 @@ fn admin_config() -> Option<Config> {
     Some(url.parse().expect("TRIPLESPACE_TEST_DATABASE_URL parses"))
 }
 
-async fn fresh_database() -> String {
+async fn fresh_database(name: &str) -> String {
     let admin = admin_config().expect("checked by the caller");
     let (client, connection) = admin.connect(NoTls).await.expect("connect");
     tokio::spawn(async move {
         let _ = connection.await;
     });
     let _ = client
-        .batch_execute(&format!("DROP DATABASE IF EXISTS {DB} WITH (FORCE)"))
+        .batch_execute(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
         .await;
     client
-        .batch_execute(&format!("CREATE DATABASE {DB}"))
+        .batch_execute(&format!("CREATE DATABASE {name}"))
         .await
         .expect("create database");
-    triplespace_db::scratch::drop_at_thread_end(DB);
+    triplespace_db::scratch::drop_at_thread_end(name);
     let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").unwrap();
     url.rsplit_once('/')
-        .map(|(head, _)| format!("{head}/{DB}"))
+        .map(|(head, _)| format!("{head}/{name}"))
         .unwrap()
 }
 
 async fn setup() -> Option<(String, PathBuf)> {
+    setup_in(DB).await
+}
+
+/// A fresh instance in the database `name`, one per test.
+async fn setup_in(name: &str) -> Option<(String, PathBuf)> {
     admin_config()?;
-    let database = fresh_database().await;
-    let dir = std::env::temp_dir().join(format!("tsactivitystream-{}", std::process::id()));
+    let database = fresh_database(name).await;
+    let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let pw = dir.join("owner.pw");
@@ -83,6 +88,30 @@ struct Client {
 
 impl Client {
     async fn call(&mut self, method: &str, uri: &str, form: Option<&str>) -> (StatusCode, Value) {
+        self.send(
+            method,
+            uri,
+            form.map(|f| ("application/x-www-form-urlencoded", f.to_string())),
+        )
+        .await
+    }
+
+    /// A REST call with a JSON body.
+    async fn rest(&mut self, method: &str, path: &str, body: &Value) -> (StatusCode, Value) {
+        self.send(
+            method,
+            &format!("{REST}{path}"),
+            Some(("application/json", body.to_string())),
+        )
+        .await
+    }
+
+    async fn send(
+        &mut self,
+        method: &str,
+        uri: &str,
+        body: Option<(&str, String)>,
+    ) -> (StatusCode, Value) {
         let mut req = Request::builder()
             .method(method)
             .uri(uri)
@@ -90,10 +119,10 @@ impl Client {
         if let Some(c) = &self.cookie {
             req = req.header(header::COOKIE, format!("triplespace_session={c}"));
         }
-        let req = match form {
-            Some(f) => req
-                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from(f.to_string()))
+        let req = match body {
+            Some((content_type, b)) => req
+                .header(header::CONTENT_TYPE, content_type)
+                .body(Body::from(b))
                 .unwrap(),
             None => req.body(Body::empty()).unwrap(),
         };
@@ -200,6 +229,562 @@ impl Stream {
             Ok(_) => false,
         }
     }
+}
+
+impl Stream {
+    /// The events up to and including the first whose data holds `marker`.
+    async fn until(&mut self, marker: &str) -> Vec<Sse> {
+        let mut events = Vec::new();
+        loop {
+            let e = self.next().await;
+            let last = e.data.contains(marker);
+            events.push(e);
+            if last {
+                return events;
+            }
+        }
+    }
+
+    /// [`Self::until`], and whatever follows until the stream is quiet: partitions are
+    /// sent in no promised order, so a row written before the marked one may come after.
+    async fn through(&mut self, marker: &str) -> Vec<Sse> {
+        let mut events = self.until(marker).await;
+        while !self.is_quiet().await {
+            events.push(self.next().await);
+        }
+        events
+    }
+}
+
+/// Opens a stream as the holder of `cookie`, or anonymously, and reads its `ready` event.
+async fn subscribe(
+    router: &Router,
+    cookie: Option<&str>,
+    uri: &str,
+    last: Option<&str>,
+) -> (Stream, Sse) {
+    let mut req = Request::builder()
+        .uri(format!("{REST}{uri}"))
+        .header(header::HOST, HOST);
+    if let Some(c) = cookie {
+        req = req.header(header::COOKIE, format!("triplespace_session={c}"));
+    }
+    if let Some(id) = last {
+        req = req.header("last-event-id", id);
+    }
+    let r = router
+        .clone()
+        .oneshot(req.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK, "{uri}");
+    let mut stream = Stream {
+        body: r.into_body(),
+        buffer: String::new(),
+    };
+    let ready = stream.next().await;
+    assert_eq!(ready.event, "ready", "{ready:?}");
+    (stream, ready)
+}
+
+/// Lowers the tenant's registration challenge, as `tools/acl_check.sh` does; what is
+/// under test here is not proof-of-work.
+async fn cheap_challenge(database: &str) {
+    use triplespace_cli::settings;
+    for (key, value) in [("challenge.bits", "8"), ("challenge.max_bits", "10")] {
+        settings::run(settings::Settings::Set(settings::Set {
+            at: settings::Where {
+                database: database.to_string(),
+                tenant: Some(TENANT.into()),
+                instance: false,
+            },
+            key: key.into(),
+            value: value.into(),
+            default: false,
+            lock: false,
+            tenancy: false,
+            summary: None,
+        }))
+        .await
+        .expect("settings set");
+    }
+}
+
+/// Logs `name` in on `c`.
+async fn login(c: &mut Client, name: &str, password: &str) {
+    let tokens = c.get("action=query&meta=tokens&type=login").await;
+    let token = tokens["query"]["tokens"]["logintoken"].as_str().unwrap();
+    let cl = c
+        .post(
+            "action=clientlogin",
+            &format!(
+                "username={}&password={}&logintoken={}&loginreturnurl=https://{HOST}/",
+                enc(name),
+                enc(password),
+                enc(token)
+            ),
+        )
+        .await;
+    assert_eq!(cl["clientlogin"]["status"], "PASS", "{cl}");
+}
+
+/// Registers an account, solving the challenge when one is offered, and logs it in.
+async fn account(router: &Router, name: &str, password: &str) -> Client {
+    let mut a = Client {
+        router: router.clone(),
+        cookie: None,
+    };
+    let v = a
+        .get("action=query&meta=authmanagerinfo&amirequestsfor=create&amimergerequestfields=1")
+        .await;
+    let challenge = v["query"]["authmanagerinfo"]["fields"]["tschallengeid"]["value"]
+        .as_str()
+        .map(|id| {
+            let bits = scatter_challenge::Challenge::parse(id).unwrap().bits;
+            format!(
+                "&tschallengeid={}&tschallengesolution={}",
+                enc(id),
+                scatter_challenge::solve(id, bits)
+            )
+        })
+        .unwrap_or_default();
+    let tokens = a.get("action=query&meta=tokens&type=createaccount").await;
+    let token = tokens["query"]["tokens"]["createaccounttoken"]
+        .as_str()
+        .unwrap();
+    let r = a
+        .post(
+            "action=createaccount",
+            &format!(
+                "username={}&password={}&retype={}&createtoken={}&createreturnurl=https://{HOST}/{challenge}",
+                enc(name),
+                enc(password),
+                enc(password),
+                enc(token)
+            ),
+        )
+        .await;
+    assert_eq!(r["createaccount"]["status"], "PASS", "{r}");
+    login(&mut a, name, password).await;
+    a
+}
+
+/// A wiki for the confidentiality tests: its owner, in the group `board`; Mallory, an
+/// account outside it; a public page `Project:Minutes` and item `Hidden Gem`, which the
+/// tests make confidential to `board`, and a page `Project:Open` that stays public.
+struct Wiki {
+    router: Router,
+    owner: Client,
+    mallory: Client,
+    /// The owner's CSRF token, URL-encoded.
+    token: String,
+    /// The page ID of `Project:Minutes`.
+    minutes: u64,
+    /// The item `Hidden Gem`.
+    gem: String,
+    /// The revisions of the two that the owner has written.
+    revisions: Vec<u64>,
+}
+
+impl Wiki {
+    async fn new(name: &str) -> Option<Self> {
+        let (database, key_file) = setup_in(name).await?;
+        cheap_challenge(&database).await;
+        let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
+        let signing = triplespace_cli::common::signing_key(&key_file).unwrap();
+        let app = App::new(
+            triplespace_db::scratch::pools(&database, 4),
+            Secret::derive(&signing.to_bytes()),
+            ServerConfig {
+                mode: Mode::Production,
+                trusted_proxies: vec![],
+                dev_tenant: None,
+                farm,
+                auth_base: None,
+                generator: "Triplespace test".into(),
+                version: None,
+            },
+        )
+        .unwrap();
+        let router = router_with(app, triplespace_api_rest::routes());
+        let mut owner = Client {
+            router: router.clone(),
+            cookie: None,
+        };
+        login(&mut owner, "Librarybase", "owner-secret-1234").await;
+        let mallory = account(&router, "Mallory", "mallory-secret-1234").await;
+        let csrf = owner.get("action=query&meta=tokens").await["query"]["tokens"]["csrftoken"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let (status, r) = owner
+            .rest(
+                "PUT",
+                "/group/board",
+                &json!({"permissions": [], "token": csrf}),
+            )
+            .await;
+        assert!(status.is_success(), "{status} {r}");
+        let rights = owner.get("action=query&meta=tokens&type=userrights").await["query"]["tokens"]
+            ["userrightstoken"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let r = owner
+            .post(
+                "action=userrights",
+                &format!("user=Librarybase&add=board&token={}", enc(&rights)),
+            )
+            .await;
+        assert!(r.get("error").is_none(), "{r}");
+        let mut wiki = Self {
+            router,
+            owner,
+            mallory,
+            token: enc(&csrf),
+            minutes: 0,
+            gem: String::new(),
+            revisions: Vec::new(),
+        };
+        wiki.minutes = wiki
+            .edit("Project:Minutes", "Public for now.", "Opening the minutes")
+            .await;
+        wiki.edit("Project:Open", "Public text.", "Opening the open page")
+            .await;
+        wiki.gem = wiki.label("new=item", "Hidden Gem").await;
+        Some(wiki)
+    }
+
+    /// The owner writes a page; its page ID. A revision of `Project:Minutes` is noted.
+    async fn edit(&mut self, title: &str, text: &str, summary: &str) -> u64 {
+        let r = self
+            .owner
+            .post(
+                "action=edit",
+                &format!(
+                    "title={}&text={}&summary={}&token={}",
+                    enc(title),
+                    enc(text),
+                    enc(summary),
+                    self.token
+                ),
+            )
+            .await;
+        assert_eq!(r["edit"]["result"], "Success", "{r}");
+        if title == "Project:Minutes" {
+            self.revisions.push(r["edit"]["newrevid"].as_u64().unwrap());
+        }
+        r["edit"]["pageid"].as_u64().unwrap()
+    }
+
+    /// The owner labels an item, `Hidden Gem` or a new one; its ID.
+    async fn label(&mut self, target: &str, text: &str) -> String {
+        let data = json!({"labels": {"en": {"language": "en", "value": text}}});
+        let r = self
+            .owner
+            .post(
+                "action=wbeditentity",
+                &format!(
+                    "{target}&data={}&token={}",
+                    enc(&data.to_string()),
+                    self.token
+                ),
+            )
+            .await;
+        assert_eq!(r["success"], 1, "{r}");
+        self.revisions
+            .push(r["entity"]["lastrevid"].as_u64().unwrap());
+        r["entity"]["id"].as_str().unwrap().to_string()
+    }
+
+    /// The owner makes `Project:Minutes` and `Hidden Gem` confidential to `board`.
+    async fn restrict(&mut self) {
+        let p = self
+            .owner
+            .post(
+                "action=protect",
+                &format!(
+                    "title=Project:Minutes&protections=read%3Dboard&token={}",
+                    self.token
+                ),
+            )
+            .await;
+        assert!(p.get("error").is_none(), "{p}");
+        let token: String = url::form_urlencoded::parse(format!("t={}", self.token).as_bytes())
+            .next()
+            .unwrap()
+            .1
+            .into_owned();
+        let (status, r) = self
+            .owner
+            .rest(
+                "PUT",
+                &format!("/acl/entity/{}", self.gem),
+                &json!({"restrictions": {"read": {"group": "board"}}, "token": token}),
+            )
+            .await;
+        assert!(status.is_success(), "{status} {r}");
+        // The restriction holds on a plain read before any stream is asked.
+        for who in [None, self.mallory.cookie.clone()] {
+            let mut c = Client {
+                router: self.router.clone(),
+                cookie: who,
+            };
+            let info = c.get("action=query&prop=info&titles=Project:Minutes").await;
+            assert_eq!(info["query"]["pages"][0]["missing"], true, "{info}");
+        }
+    }
+
+    /// Whether an event tells of the confidential page or entity: by the target's ID,
+    /// page ID, title or label, by a revision ID, or by any text of theirs anywhere in
+    /// the row (a summary, a log event's parameters).
+    fn names_the_confidential(&self, event: &Sse) -> bool {
+        let row: Value = serde_json::from_str(&event.data).unwrap();
+        let target = &row["target"];
+        let page = self.minutes.to_string();
+        (target["kind"] == "page" && target["id"] == page.as_str())
+            || target["page_id"] == self.minutes
+            || target["id"] == self.gem.as_str()
+            || target["member"] == self.gem.as_str()
+            || row["revid"]
+                .as_u64()
+                .is_some_and(|r| self.revisions.contains(&r))
+            || ["Minutes", "minutes", "Hidden Gem", "Geheim", "swordfish"]
+                .iter()
+                .any(|s| event.data.contains(s))
+    }
+}
+
+// 09 §5.3; 09 §5.8 case 2 (0056 §5, §15); 16 §4.4: the stream's events are activity rows
+// redacted as any response is, so a reader outside the group gets no row of a
+// confidential page or entity, live or on resuming, and the group gets them all.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_stream_sends_no_row_of_a_confidential_target_to_a_reader_outside_its_group() {
+    let Some(mut wiki) = Wiki::new("tsactivitystream_confidential_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let router = wiki.router.clone();
+    let owner = wiki.owner.cookie.clone();
+    let mallory = wiki.mallory.cookie.clone();
+    assert!(owner.is_some() && mallory.is_some());
+    // Where a stream that resumes from before the restriction starts: the page and the
+    // item were public then, and their rows were anyone's to read.
+    let (mut early, _) = subscribe(&router, None, "/activity/stream", None).await;
+    wiki.edit("Project:Minutes", "Still public.", "Minutes while public")
+        .await;
+    wiki.edit("Project:Open", "Public text, again.", "sentinel-zero")
+        .await;
+    let seen = early.until("sentinel-zero").await;
+    assert!(
+        seen.iter().any(|e| wiki.names_the_confidential(e)),
+        "a public page's row is sent to anyone: {seen:?}"
+    );
+    let before = seen[0].id.clone();
+    drop(early);
+
+    wiki.restrict().await;
+
+    // Streams opened after the restriction: anonymous, an account outside the group, and
+    // the owner, who is in it.
+    let (mut anon, _) = subscribe(&router, None, "/activity/stream", None).await;
+    let (mut outsider, _) = subscribe(&router, mallory.as_deref(), "/activity/stream", None).await;
+    let (mut member, _) = subscribe(&router, owner.as_deref(), "/activity/stream", None).await;
+    // A stream of the confidential target alone is the stream of a missing one.
+    let of_page = format!("/activity/stream?target=page:{}", wiki.minutes);
+    let of_item = format!("/activity/stream?target=entity:{}", wiki.gem);
+    let (mut anon_page, _) = subscribe(&router, None, &of_page, None).await;
+    let (mut outsider_item, _) = subscribe(&router, mallory.as_deref(), &of_item, None).await;
+    let (mut member_page, _) = subscribe(&router, owner.as_deref(), &of_page, None).await;
+
+    wiki.edit(
+        "Project:Minutes",
+        "Hush. The password is swordfish.",
+        "swordfish in the summary",
+    )
+    .await;
+    let gem = wiki.gem.clone();
+    wiki.label(&format!("id={gem}"), "Geheim").await;
+    wiki.edit("Project:Open", "Public text, changed.", "sentinel-one")
+        .await;
+
+    // The group gets the three rows.
+    let rows = member.through("sentinel-one").await;
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    let sent = |key: &str, value: &str| {
+        rows.iter().find(|e| {
+            let row: Value = serde_json::from_str(&e.data).unwrap();
+            row["target"][key] == value
+        })
+    };
+    assert!(sent("title", "Project:Minutes").is_some(), "{rows:?}");
+    assert!(sent("id", &gem).is_some(), "{rows:?}");
+    let open = sent("title", "Project:Open").expect("the public page's row");
+    assert!(member_page.next().await.data.contains("swordfish"));
+
+    // A reader outside it gets the public page's row alone, the same row the group got.
+    for (who, stream) in [("anonymous", &mut anon), ("Mallory", &mut outsider)] {
+        let got = stream.through("sentinel-one").await;
+        assert!(
+            !got.iter().any(|e| wiki.names_the_confidential(e)),
+            "{who} is sent a confidential target's row: {got:?}"
+        );
+        assert_eq!(got.len(), 1, "{who}: {got:?}");
+        assert_eq!(got[0].data, open.data, "{who}");
+    }
+    assert!(
+        anon_page.is_quiet().await,
+        "the page's own stream is silent"
+    );
+    assert!(
+        outsider_item.is_quiet().await,
+        "the item's own stream is silent"
+    );
+
+    // Resuming from before the restriction is a new subscription: it replays what the
+    // reader may read now, so the rows the page and the item had while public, the event
+    // that restricted them and the rows since are all left out (09 §5.3: lists show rows
+    // whose target the principal may read and no others).
+    for (who, cookie) in [("anonymous", None), ("Mallory", mallory.as_deref())] {
+        for uri in [
+            "/activity/stream".to_string(),
+            format!("/activity/stream?from={}", enc(&before)),
+        ] {
+            let last = (!uri.contains("from=")).then_some(before.as_str());
+            let (mut replay, ready) = subscribe(&router, cookie, &uri, last).await;
+            assert_eq!(ready.id, before, "it opens where it resumes");
+            let got = replay.through("sentinel-one").await;
+            assert!(
+                !got.iter().any(|e| wiki.names_the_confidential(e)),
+                "{who} is replayed a confidential target's row from {uri}: {got:?}"
+            );
+            assert!(
+                got.iter().any(|e| e.data.contains("sentinel-zero")),
+                "{who} is replayed the public rows: {got:?}"
+            );
+        }
+    }
+    // The group is replayed them.
+    let (mut replay, _) =
+        subscribe(&router, owner.as_deref(), "/activity/stream", Some(&before)).await;
+    let got = replay.through("sentinel-one").await;
+    let confidential = got
+        .iter()
+        .filter(|e| wiki.names_the_confidential(e))
+        .count();
+    assert!(confidential >= 4, "{got:?}");
+}
+
+// 09 §5.3; 09 §5.8 case 2 (0056 §5, §15): a stream opened while a page was public sends
+// no row of it once it is confidential, neither the event that restricted it nor an edit
+// after. 16 §4.4 fixes what the caller may read at the moment it subscribed, which is
+// about the caller's groups; it does not make an open stream a way around a restriction.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stream_opened_before_a_restriction_sends_no_row_of_the_target_after_it() {
+    let Some(mut wiki) = Wiki::new("tsactivitystream_restricted_later_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let router = wiki.router.clone();
+    let owner = wiki.owner.cookie.clone();
+    let mallory = wiki.mallory.cookie.clone();
+    let (mut anon, _) = subscribe(&router, None, "/activity/stream", None).await;
+    let (mut outsider, _) = subscribe(&router, mallory.as_deref(), "/activity/stream", None).await;
+    let (mut member, _) = subscribe(&router, owner.as_deref(), "/activity/stream", None).await;
+    // The streams are live and the page is public: its row reaches everyone.
+    wiki.edit("Project:Minutes", "Still public.", "sentinel-zero")
+        .await;
+    for stream in [&mut anon, &mut outsider, &mut member] {
+        assert_eq!(stream.until("sentinel-zero").await.len(), 1);
+    }
+
+    wiki.restrict().await;
+    wiki.edit(
+        "Project:Minutes",
+        "Hush. The password is swordfish.",
+        "swordfish in the summary",
+    )
+    .await;
+    let gem = wiki.gem.clone();
+    wiki.label(&format!("id={gem}"), "Geheim").await;
+    wiki.edit("Project:Open", "Public text, changed.", "sentinel-one")
+        .await;
+
+    let rows = member.through("sentinel-one").await;
+    assert!(
+        rows.iter()
+            .filter(|e| wiki.names_the_confidential(e))
+            .count()
+            >= 2,
+        "the group is sent the rows: {rows:?}"
+    );
+    for (who, stream) in [("anonymous", &mut anon), ("Mallory", &mut outsider)] {
+        let got = stream.through("sentinel-one").await;
+        assert!(
+            !got.iter().any(|e| wiki.names_the_confidential(e)),
+            "{who}'s open stream is sent a confidential target's row: {got:?}"
+        );
+        assert_eq!(got.len(), 1, "{who}: {got:?}");
+    }
+}
+
+// 09 §5.3; 16 §4.4 (0020 A25): a stream opened by a member of the group is sent the
+// confidential target's rows only while its caller is one. Once the caller has left the
+// group, the stream it already holds is sent no further row of the target.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stream_sends_no_row_of_a_confidential_target_once_its_caller_has_left_the_group() {
+    let Some(mut wiki) = Wiki::new("tsactivitystream_left_group_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let router = wiki.router.clone();
+    let mallory = wiki.mallory.cookie.clone();
+    let membership = async |wiki: &mut Wiki, change: &str| {
+        let rights = wiki
+            .owner
+            .get("action=query&meta=tokens&type=userrights")
+            .await["query"]["tokens"]["userrightstoken"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let r = wiki
+            .owner
+            .post(
+                "action=userrights",
+                &format!("user=Mallory&{change}=board&token={}", enc(&rights)),
+            )
+            .await;
+        assert!(r.get("error").is_none(), "{r}");
+    };
+    wiki.restrict().await;
+    membership(&mut wiki, "add").await;
+    let (mut stream, _) = subscribe(&router, mallory.as_deref(), "/activity/stream", None).await;
+
+    // A member: the confidential page's row is hers to read.
+    wiki.edit("Project:Minutes", "For the board.", "sentinel-member")
+        .await;
+    let got = stream.through("sentinel-member").await;
+    assert!(
+        got.iter().any(|e| wiki.names_the_confidential(e)),
+        "{got:?}"
+    );
+
+    // No longer one: the same stream is sent the public row and nothing of the page.
+    membership(&mut wiki, "remove").await;
+    wiki.edit(
+        "Project:Minutes",
+        "Hush. The password is swordfish.",
+        "swordfish in the summary",
+    )
+    .await;
+    wiki.edit("Project:Open", "Public text, changed.", "sentinel-left")
+        .await;
+    let got = stream.through("sentinel-left").await;
+    assert!(
+        !got.iter().any(|e| wiki.names_the_confidential(e)),
+        "a stream held from before its caller left the group is sent the row: {got:?}"
+    );
 }
 
 // 16 §4.4; 0020 §5 (A23)

@@ -858,6 +858,33 @@ impl Client {
         self.action(incoming, &fields).await
     }
 
+    /// `action=revisiondelete` (09 §6.3): hides and shows parts (`content|comment|user`)
+    /// of the revisions or log events `ids` names, `kind` being `revision` or `logging`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn revisiondelete(
+        &self,
+        incoming: &Incoming,
+        kind: &str,
+        ids: &str,
+        hide: &str,
+        show: &str,
+        reason: &str,
+        token: &str,
+    ) -> Result<Saved<Value>, ClientError> {
+        let mut fields: Vec<(&str, &str)> = vec![
+            ("action", "revisiondelete"),
+            ("type", kind),
+            ("ids", ids),
+            ("token", token),
+        ];
+        for (name, value) in [("hide", hide), ("show", show), ("reason", reason)] {
+            if !value.is_empty() {
+                fields.push((name, value));
+            }
+        }
+        self.action(incoming, &fields).await
+    }
+
     /// `action=move` (10 §2.5).
     pub async fn move_page(
         &self,

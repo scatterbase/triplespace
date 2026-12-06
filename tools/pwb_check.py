@@ -23,6 +23,9 @@ What is exercised, roughly in the order Pywikibot itself needs it:
   search    site.search_entities by label
   write     editLabels, addClaim, removeClaims, a new item above the counter floor,
             and an edit against a stale baserevid, which must be refused
+  pages     Page.save, action=compare, a stale save refused, action=parse, Page.purge,
+            Page.move with its redirect, and site.rollbackpage of an edit a second account
+            made (--other-login; without it the rollback step is skipped)
 Writes are permanent on the tenant; --no-write skips them.
 """
 
@@ -64,6 +67,9 @@ def main():
     ap.add_argument("--item", default="Q1")
     ap.add_argument("--property", help="a string-typed property for the claim test (default: first found)")
     ap.add_argument("--item-floor", type=int, default=0, help="a new item's number must exceed this")
+    ap.add_argument("--other-login", metavar="NAME@LABEL",
+                    help="a second bot-password login, whose edit the rollback step rolls back "
+                         "(secret in TRIPLESPACE_OTHER_SECRET)")
     ap.add_argument("--no-write", action="store_true")
     a = ap.parse_args()
 
@@ -393,6 +399,81 @@ def main():
             raise RuntimeError(f"unexpected HTML: {html[:200]!r}")
         return f"{len(html)} bytes of HTML"
     step("read: action=parse of the page", page_parse, skip=skip_w or "page" not in state)
+
+    def page_purge():
+        page = pywikibot.Page(site, state["page"])
+        if not page.purge():
+            raise RuntimeError("Page.purge() answered False")
+        return "purged"
+    step("write: Page.purge", page_purge, skip=skip_w or "page" not in state)
+
+    # The rollback comes before the move, so that it runs on a title with no redirect history.
+    def page_rollback():
+        import requests
+        title = state["page"]
+        page = pywikibot.Page(site, title)
+        before = page.get(force=True)
+        # The other account's edit, over plain HTTP: Pywikibot holds one login per site.
+        s = requests.Session()
+        s.headers["User-Agent"] = "tools/pwb_check.py"
+        api = a.api.rstrip("/") + "/w/api.php"
+        token = s.get(api, params={"action": "query", "meta": "tokens", "type": "login",
+                                   "format": "json"}, timeout=30).json()["query"]["tokens"]["logintoken"]
+        r = s.post(api, data={"action": "login", "lgname": a.other_login, "lgtoken": token, "format": "json",
+                              "lgpassword": os.environ["TRIPLESPACE_OTHER_SECRET"]}, timeout=30).json()
+        if r.get("login", {}).get("result") != "Success":
+            raise RuntimeError(f"the other account could not log in: {r}")
+        csrf = s.get(api, params={"action": "query", "meta": "tokens", "format": "json"},
+                     timeout=30).json()["query"]["tokens"]["csrftoken"]
+        for n in (1, 2):
+            r = s.post(api, data={"action": "edit", "title": title, "appendtext": f"\nUnwanted {n}.",
+                                  "summary": "pwb_check: to be rolled back", "token": csrf,
+                                  "format": "json"}, timeout=30).json()
+            if r.get("edit", {}).get("result") != "Success":
+                raise RuntimeError(f"the other account could not edit: {r}")
+        other = a.other_login.split("@", 1)[0]
+        page = pywikibot.Page(site, title)
+        if "Unwanted 2." not in page.get(force=True) or page.latest_revision.user != other:
+            raise RuntimeError(f"the other account's edits are not the latest: {page.latest_revision.user!r}")
+        site.rollbackpage(page, user=other, summary="pwb_check: rollback")
+        page = pywikibot.Page(site, title)
+        after = page.get(force=True)
+        if after != before:
+            raise RuntimeError(f"the text after the rollback is not the text before the edits: {after!r}")
+        last = page.latest_revision
+        if last.user != user:
+            raise RuntimeError(f"the rollback's revision is by {last.user!r}, not {user!r}")
+        return f"both of {other}'s edits undone by revision {last.revid}"
+    step("write: site.rollbackpage undoes another account's run of edits", page_rollback,
+         skip=skip_w or "page" not in state or not a.other_login)
+
+    def page_move():
+        old = state["page"]
+        new = old + " moved"
+        page = pywikibot.Page(site, old)
+        text = page.get(force=True)
+        moved = page.move(new, reason="pwb_check: move", movetalk=False, noredirect=False)
+        target = pywikibot.Page(site, new)
+        if moved.title() != target.title() or not target.exists():
+            raise RuntimeError(f"no page at {new!r} after the move")
+        if target.get(force=True) != text:
+            raise RuntimeError("the moved page's text changed")
+        source = pywikibot.Page(site, old)
+        if not source.isRedirectPage():
+            raise RuntimeError(f"{old!r} is not a redirect after the move")
+        if source.getRedirectTarget().title() != target.title():
+            raise RuntimeError(f"the redirect points to {source.getRedirectTarget().title()!r}")
+        # The move is a record on the moved page (10 §2.5), so its log event is found under
+        # the title the page has now. MediaWiki files it under the old title, which here is
+        # the redirect's, a page of its own with a log of its own.
+        moves = list(site.logevents(logtype="move", page=target, total=5))
+        if len(moves) != 1 or moves[0].user() != user:
+            raise RuntimeError(f"{len(moves)} move events under {new!r}")
+        if moves[0].target_page != target:
+            raise RuntimeError(f"the move event's target is {moves[0].target_title!r}")
+        state["page"] = target.title()
+        return f"{old} -> {new}, redirect left, {len(moves)} move event"
+    step("write: Page.move leaves a redirect and a log event", page_move, skip=skip_w or "page" not in state)
 
     failures = sum(1 for _, ok in results if ok is False)
     passed = sum(1 for _, ok in results if ok is True)

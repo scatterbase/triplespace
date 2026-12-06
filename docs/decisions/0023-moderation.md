@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-05 (A19)
+- **Updated:** 2026-12-06 (A20)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0006](0006-log-integrity-and-erasure.md), [0009](0009-keyed-entity-types-and-domain.md), [0017](0017-entity-id-grammar.md), [0018](0018-tenants.md), [0021](0021-notifications.md), [0022](0022-federation.md), [0028](0028-tenancy-policy.md), [0030](0030-edit-filters.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -283,3 +283,10 @@ Replaced text: 09 §6.5.
 - **Source:** Direct: James, confirmed 2026-12-05; Claude's call while building the revision checkboxes of Special:Undelete
 - **Change:** extends §9
 - **Summary:** `Special:Undelete/{title}` lists a deleted page's revisions in its Undelete form, each with a checkbox that starts ticked, and restores the ticked ones alone where some are unticked. The calls made: the list is on `Special:Undelete` and the `action=undelete` form only, and the deleted page's own title keeps the plain form, which restores everything; a page with one deleted revision shows no list; the list holds the newest 500; unticking all is refused on the page. Chapter text: 19 §6.3.
+
+### A20. Special:RevisionDelete as a form, and the link to it from a post
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, that a post hidden with the job that wrote it is reachable for showing again, one post at a time; the page's form and the link from a post are Claude's calls while building it, unconfirmed
+- **Change:** extends §9
+- **Summary:** `Special:RevisionDelete?type=revision|logging&ids=…&target=…` is built as a page that works without JavaScript: for each of the three parts a choice of *leave as it is*, *hide* or *show*, and a reason, for a holder of `deleterevision`; the API's answer is shown per revision over the form, which comes back for another change. The calls made: the form does not read the parts' current state, so each part offers all three choices; it offers no suppress option yet, and a part hidden under the suppression group keeps that group; the page is not listed on `Special:SpecialPages`, since it does nothing without IDs. A thread's own page gives a holder of `deleterevision` a **Change visibility** link under each post, and marks a post whose text is hidden from others, which such a viewer reads, with "This comment is hidden from readers." The talk page's list of threads carries neither. `Special:Undelete` leaves out a deletion that has no title, which is what a hidden post's log event is. The history rows' checkboxes and dialog of §9 stay unbuilt. Chapter text: 19 §6.3; 21 §6.1.

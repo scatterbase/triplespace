@@ -486,6 +486,11 @@ struct Subscription {
     names: triplespace_projections::pages::TenantNames,
     feed: Feed,
     viewer: feed::Viewer,
+    /// What the caller came with, its session or key: who it is and what it may read are
+    /// asked again whenever there are rows to send.
+    credentials: HeaderMap,
+    /// The caller as last resolved.
+    caller: Caller,
     holding: Option<Holding>,
     /// Where the next poll reads from.
     marks: feed::Marks,
@@ -513,7 +518,7 @@ async fn next_change(
         // Every row read is sent: what the filters passed over is passed too.
         sub.sent.clone_from(&sub.marks);
         let client = sub.app.pool().get().await.ok()?;
-        let (rows, next) = feed::since(
+        let (mut rows, mut next) = feed::since(
             &**client,
             &sub.tenant.slug,
             &sub.feed,
@@ -522,6 +527,49 @@ async fn next_change(
         )
         .await
         .ok()?;
+        // No row of a target the caller may not read is sent, whenever the restriction
+        // was written or the caller left the group it names (09 §5.3; 0020 A24, A25):
+        // something was written since the last read, so the caller is resolved again and
+        // what is hidden from it asked again, and where either has changed the rows are
+        // read again. A stream nothing is written under asks nothing more. A caller that
+        // is no longer who subscribed, or may no longer read, is sent nothing further:
+        // the stream ends, and a new subscription answers it as it now stands.
+        if next != sub.marks {
+            let caller = Caller::resolve(&**client, &sub.tenant.slug, &sub.credentials)
+                .await
+                .ok()?;
+            if caller.identity.actor_key != sub.caller.identity.actor_key
+                || caller.require("read").is_err()
+            {
+                return None;
+            }
+            let hidden = triplespace_projections::acl_read::hidden(
+                &**client,
+                &sub.tenant.slug,
+                &caller.effective,
+                scatter_actors::Timestamp(triplespace_api_action::edit::now_micros()),
+            )
+            .await
+            .ok()?;
+            let viewer = feed::Viewer::of(&caller.effective, hidden);
+            sub.caller = caller;
+            if viewer.groups != sub.viewer.groups
+                || viewer.every != sub.viewer.every
+                || viewer.excluded != sub.viewer.excluded
+                || viewer.hidden != sub.viewer.hidden
+            {
+                sub.viewer = viewer;
+                (rows, next) = feed::since(
+                    &**client,
+                    &sub.tenant.slug,
+                    &sub.feed,
+                    &sub.viewer,
+                    &sub.marks,
+                )
+                .await
+                .ok()?;
+            }
+        }
         drop(client);
         sub.marks = next;
         if rows.is_empty() {
@@ -604,6 +652,8 @@ pub async fn stream(
         names,
         feed,
         viewer,
+        credentials: headers.clone(),
+        caller: ctx.caller.clone(),
         holding,
         sent: marks.clone(),
         marks,

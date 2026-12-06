@@ -3218,3 +3218,510 @@ async fn a_mirrored_entitys_talk_page_is_an_item_talk_row() {
         listed.body
     );
 }
+
+/// A number no page, revision or log entry of a test's instance has.
+const NONE: u64 = 9_999_991;
+
+/// One read as a probe sees it: the status and the whole body, as text.
+async fn answer(c: &mut Client, uri: &str) -> (StatusCode, String) {
+    let r = c.send("GET", uri, None, None, &[]).await;
+    (r.status, r.body.to_string())
+}
+
+fn api_uri(query: &str) -> String {
+    format!("/w/api.php?{query}&format=json&formatversion=2")
+}
+
+/// The markers a body carries, of those it must not.
+fn found<'a>(body: &str, markers: &[&'a str]) -> Vec<&'a str> {
+    markers
+        .iter()
+        .copied()
+        .filter(|m| body.contains(m))
+        .collect()
+}
+
+/// A talk page the caller may not read is absent on the talk reads added with 0019 A35,
+/// A38 and A39 (0019 §7, §12; 0056 §5; 09 §4.4, §5.3): `action=parse` on it and on a thread
+/// homed there, `GET /page/{id}/threads?posts=html`, and `list=logevents&letitle=` answer
+/// an anonymous reader and a logged-in outsider exactly as they answer for a page, thread
+/// or revision that does not exist, by title and by ID. The talk page is confidential once
+/// with its subject (`tstalk`) and once by its own `read` restriction.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn an_unreadable_talk_page_reads_as_missing_on_the_new_talk_reads() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (mut alice, at, _) = signed_in("talkabsent").await;
+    let mut mallory = account(&alice.router, "Mallory", "mallory-secret-1234").await;
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let t = enc(&at);
+
+    // (talk title, talk page, thread, thread title, opening revision, markers)
+    let mut cases = Vec::new();
+    for (name, subject, text, markers) in [
+        (
+            "Vault",
+            "Ledger zq1101",
+            "Ballot zq1102.",
+            ["zq1101", "zq1102"],
+        ),
+        (
+            "Closed",
+            "Minutes zq2201",
+            "Quorum zq2202.",
+            ["zq2201", "zq2202"],
+        ),
+    ] {
+        let page = new_page(&mut alice, &at, &format!("Project:{name}")).await;
+        let r = alice
+            .rest(
+                "POST",
+                "/thread",
+                Some(json!({"subject": subject, "target": {"kind": "page", "id": page}, "text": text, "token": at})),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+        let thread = r.body["thread"].as_u64().unwrap();
+        let title = r.body["title"].as_str().unwrap().to_string();
+        let revid = r.body["revid"].as_u64().unwrap();
+        let talk = alice
+            .rest("GET", &format!("/thread/{thread}"), None)
+            .await
+            .body["home"]["talk_page_id"]
+            .as_u64()
+            .unwrap();
+        // The subject's restriction takes its talk page with it (09 §4.4), or the talk
+        // page carries one of its own.
+        let p = if name == "Vault" {
+            alice
+                .api_post(&format!(
+                    "action=protect&title=Project:{name}&protections=read%3Downer&tstalk=1&token={t}"
+                ))
+                .await
+        } else {
+            alice
+                .api_post(&format!(
+                    "action=protect&pageid={talk}&protections=read%3Downer&token={t}"
+                ))
+                .await
+        };
+        assert!(p.get("error").is_none(), "{p}");
+        cases.push((
+            format!("Project_talk:{name}"),
+            talk,
+            thread,
+            title,
+            revid,
+            markers,
+        ));
+    }
+
+    for (talk_title, talk, thread, title, revid, markers) in &cases {
+        let thread_title = enc(&format!("Thread:{title}"));
+        let date = title.split_once('/').expect("a dated thread title").0;
+        let no_thread = enc(&format!("Thread:{date}/Nonesuch"));
+        let props = "prop=text%7Cwikitext%7Csections%7Crevid%7Cdisplaytitle";
+        // Each read of what is there, beside the same read of what is not.
+        let probes: Vec<(&str, String, String)> = vec![
+            (
+                "parse, talk page by title",
+                api_uri(&format!("action=parse&page={talk_title}&{props}")),
+                api_uri(&format!("action=parse&page=Project_talk:Nonesuch&{props}")),
+            ),
+            (
+                "parse, talk page by ID",
+                api_uri(&format!("action=parse&pageid={talk}&{props}")),
+                api_uri(&format!("action=parse&pageid={NONE}&{props}")),
+            ),
+            (
+                "parse, thread by title",
+                api_uri(&format!("action=parse&page={thread_title}&{props}")),
+                api_uri(&format!("action=parse&page={no_thread}&{props}")),
+            ),
+            (
+                "parse, thread by ID",
+                api_uri(&format!("action=parse&pageid={thread}&{props}")),
+                api_uri(&format!("action=parse&pageid={NONE}&{props}")),
+            ),
+            (
+                "parse, thread by revision",
+                api_uri(&format!("action=parse&oldid={revid}&{props}")),
+                api_uri(&format!("action=parse&oldid={NONE}&{props}")),
+            ),
+            (
+                "the one-read talk page",
+                format!("{REST}/page/{talk}/threads?posts=html"),
+                format!("{REST}/page/{NONE}/threads?posts=html"),
+            ),
+            (
+                "the listing with posts",
+                format!("{REST}/page/{talk}/threads?posts=1"),
+                format!("{REST}/page/{NONE}/threads?posts=1"),
+            ),
+            (
+                "the talk page's log",
+                api_uri(&format!(
+                    "action=query&list=logevents&letitle={talk_title}&lelimit=50"
+                )),
+                api_uri("action=query&list=logevents&letitle=Project_talk:Nonesuch&lelimit=50"),
+            ),
+        ];
+        // A refusal may repeat the number it was asked for, and no more than that.
+        let asked = |body: &str, id: u64| body.replace(&id.to_string(), "{id}");
+        for (who, c) in [("anon", &mut anon), ("Mallory", &mut mallory)] {
+            for (what, real, missing) in &probes {
+                let (status, body) = answer(c, real).await;
+                let (no_status, no_body) = answer(c, missing).await;
+                assert_eq!(
+                    found(&body, markers),
+                    Vec::<&str>::new(),
+                    "{what} as {who}: {body}"
+                );
+                assert_eq!(status, no_status, "{what} as {who}: {body}");
+                let body = [*talk, *thread, *revid]
+                    .iter()
+                    .fold(body, |b, id| asked(&b, *id));
+                assert_eq!(body, asked(&no_body, NONE), "{what} as {who}");
+            }
+        }
+        // The owner reads as any group (0016 A37): every one of them answers.
+        for (what, real, _) in &probes {
+            let (status, body) = answer(&mut alice, real).await;
+            assert_eq!(status, StatusCode::OK, "{what} as the owner: {body}");
+            let want: &[&str] = if *what == "the talk page's log" {
+                // The log names the thread; a post's text is no part of it.
+                &markers[..1]
+            } else {
+                markers
+            };
+            assert_eq!(found(&body, want), want, "{what} as the owner: {body}");
+        }
+    }
+}
+
+/// What is hidden from a reader on a talk page they may read stays hidden on the talk
+/// reads added with 0019 A35, A38 and A39 (0019 §7, §12; 0023 §4; 0056 §2, §5; 09 §4.4,
+/// §5.2, §5.3; 16 §6.1): `action=parse` on the talk page and on a thread, `GET
+/// /page/{id}/threads?posts=html`, and `list=logevents&letitle=`.
+///
+/// - A confidential thread listed on the page is absent: no heading, section, anchor, post
+///   or log event, and by its own title, ID or revision it reads as one that does not
+///   exist.
+/// - A post whose text and author are hidden reads `(comment removed)` and `(username
+///   removed)`.
+/// - A deleted thread leaves the page, the listing and the page's log, as it leaves its
+///   history (09 §6.2), for everyone; the event that deleted it stays in the log, for
+///   everyone (09 §5.2; 0019 A40).
+///
+/// The owner still reads all of it.
+#[tokio::test]
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
+async fn the_new_talk_reads_keep_what_a_reader_may_not_see() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (mut alice, at, scope) = signed_in("talkhidden").await;
+    let mut mallory = account(&alice.router, "Mallory", "mallory-secret-1234").await;
+    let mut zebedee = account(&alice.router, "Zebedee", "zebedee-secret-1234").await;
+    let zt = zebedee.csrf().await;
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let t = enc(&at);
+
+    // A public thread, with a reply whose text and author are hidden afterwards.
+    let start = |subject: &str, target: u64, text: &str, also: Value| {
+        json!({"subject": subject, "target": {"kind": "page", "id": target}, "text": text,
+               "also": also, "token": at})
+    };
+    let r = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(start("Opening hours", scope, "Nine to five.", json!([]))),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let open = r.body["thread"].as_u64().unwrap();
+    let opening = r.body["revid"].as_u64().unwrap();
+    let talk = alice
+        .rest("GET", &format!("/thread/{open}"), None)
+        .await
+        .body["home"]["talk_page_id"]
+        .as_u64()
+        .unwrap();
+    let r = zebedee
+        .rest(
+            "POST",
+            &format!("/thread/{open}/post"),
+            Some(json!({"inReplyTo": opening, "text": "Draft zq2468.", "token": zt})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let draft = r.body["revid"].as_u64().unwrap();
+    let h = alice
+        .api_post(&format!(
+            "action=revisiondelete&type=revision&ids={draft}&hide=content%7Cuser&token={t}"
+        ))
+        .await;
+    assert_eq!(h["revisiondelete"]["items"][0]["texthidden"], true, "{h}");
+    assert_eq!(h["revisiondelete"]["items"][0]["userhidden"], true, "{h}");
+
+    // A confidential thread: homed on a confidential page's talk page, listed here.
+    let vault = new_page(&mut alice, &at, "Project:Vault").await;
+    let p = alice
+        .api_post(&format!(
+            "action=protect&title=Project:Vault&protections=read%3Downer&tstalk=1&token={t}"
+        ))
+        .await;
+    assert!(p.get("error").is_none(), "{p}");
+    let r = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(start(
+                "Board zq9931",
+                vault,
+                "Ballot zq7310.",
+                json!([{"kind": "page", "id": scope}]),
+            )),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let hid = r.body["thread"].as_u64().unwrap();
+    let hid_title = r.body["title"].as_str().unwrap().to_string();
+    let hid_rev = r.body["revid"].as_u64().unwrap();
+
+    // A deleted thread.
+    let r = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(start("Offer zq5521", scope, "Buy zq6642.", json!([]))),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let gone = r.body["thread"].as_u64().unwrap();
+    let gone_title = r.body["title"].as_str().unwrap().to_string();
+    let d = alice
+        .api_post(&format!(
+            "action=delete&title={}&token={t}",
+            enc(&format!("Thread:{gone_title}"))
+        ))
+        .await;
+    assert!(d.get("error").is_none(), "{d}");
+
+    let props = "prop=text%7Cwikitext%7Csections%7Crevid%7Cdisplaytitle";
+    let parse_talk = [
+        api_uri(&format!("action=parse&page=Project_talk:Scope&{props}")),
+        api_uri(&format!("action=parse&pageid={talk}&{props}")),
+    ];
+    let parse_open = api_uri(&format!("action=parse&pageid={open}&{props}"));
+    let listings = [
+        format!("{REST}/page/{talk}/threads?posts=html"),
+        format!("{REST}/page/{talk}/threads?posts=1"),
+    ];
+    let log = api_uri("action=query&list=logevents&letitle=Project_talk:Scope&lelimit=50");
+    // The confidential thread's subject and text, the hidden post's text and author, and
+    // the deleted thread's text; and the deleted thread's subject, on what lists threads.
+    let never = ["zq9931", "zq7310", "zq2468", "Zebedee", "zq6642"];
+    let nor_named = ["zq9931", "zq7310", "zq2468", "Zebedee", "zq6642", "zq5521"];
+    let json_of = |body: &str| serde_json::from_str::<Value>(body).expect("JSON");
+
+    for (who, c) in [("anon", &mut anon), ("Mallory", &mut mallory)] {
+        // `action=parse` on the talk page: the public thread alone, its hidden post a
+        // tombstone.
+        for uri in &parse_talk {
+            let (status, body) = answer(c, uri).await;
+            assert_eq!(status, StatusCode::OK, "{who}: {body}");
+            assert_eq!(
+                found(&body, &nor_named),
+                Vec::<&str>::new(),
+                "{who}: {body}"
+            );
+            let v = json_of(&body);
+            let html = v["parse"]["text"].as_str().expect("text");
+            assert!(html.contains("Nine to five."), "{who}: {html}");
+            assert!(html.contains("(comment removed)"), "{who}: {html}");
+            assert!(html.contains("(username removed)"), "{who}: {html}");
+            assert_eq!(html.matches("<h2").count(), 1, "{who}: {html}");
+            assert_eq!(html.matches("data-thread=").count(), 1, "{who}: {html}");
+            assert!(
+                !html.contains(&format!("data-thread=\"{hid}\""))
+                    && !html.contains(&format!("post-{hid_rev}")),
+                "{who}: {html}"
+            );
+            assert_eq!(
+                v["parse"]["sections"].as_array().map(Vec::len),
+                Some(1),
+                "{who}: {v}"
+            );
+            let wikitext = v["parse"]["wikitext"].as_str().expect("wikitext");
+            assert!(wikitext.contains("(comment removed)"), "{who}: {wikitext}");
+            assert!(wikitext.contains("(username removed)"), "{who}: {wikitext}");
+        }
+        // And on the thread with the hidden post.
+        let (status, body) = answer(c, &parse_open).await;
+        assert_eq!(status, StatusCode::OK, "{who}: {body}");
+        assert_eq!(
+            found(&body, &nor_named),
+            Vec::<&str>::new(),
+            "{who}: {body}"
+        );
+        assert!(
+            body.contains("(comment removed)") && body.contains("(username removed)"),
+            "{who}: {body}"
+        );
+
+        // The confidential thread by its own title, ID and revision: as one that does not
+        // exist (09 §5.3).
+        let date = hid_title.split_once('/').expect("a dated thread title").0;
+        for (real, missing) in [
+            (
+                format!("page={}", enc(&format!("Thread:{hid_title}"))),
+                format!("page={}", enc(&format!("Thread:{date}/Nonesuch"))),
+            ),
+            (format!("pageid={hid}"), format!("pageid={NONE}")),
+            (format!("oldid={hid_rev}"), format!("oldid={NONE}")),
+        ] {
+            let (status, body) = answer(c, &api_uri(&format!("action=parse&{real}&{props}"))).await;
+            let (no_status, no_body) =
+                answer(c, &api_uri(&format!("action=parse&{missing}&{props}"))).await;
+            assert_eq!(found(&body, &never), Vec::<&str>::new(), "{who}: {body}");
+            assert_eq!(status, no_status, "{who}, {real}: {body}");
+            let asked = |b: &str, id: u64| b.replace(&id.to_string(), "{id}");
+            assert_eq!(
+                asked(&asked(&body, hid), hid_rev),
+                asked(&no_body, NONE),
+                "{who}, {real}"
+            );
+        }
+        // The deleted thread by its ID: nothing of it is parsed.
+        let (_, body) = answer(c, &api_uri(&format!("action=parse&pageid={gone}&{props}"))).await;
+        assert!(json_of(&body).get("parse").is_none(), "{who}: {body}");
+        assert_eq!(found(&body, &never), Vec::<&str>::new(), "{who}: {body}");
+
+        // The talk page in one read: the public thread alone, as its own read gives it.
+        for uri in &listings {
+            let (status, body) = answer(c, uri).await;
+            assert_eq!(status, StatusCode::OK, "{who}: {body}");
+            assert_eq!(
+                found(&body, &nor_named),
+                Vec::<&str>::new(),
+                "{who}: {body}"
+            );
+            let v = json_of(&body);
+            let threads = v["threads"].as_array().expect("threads");
+            assert_eq!(threads.len(), 1, "{who}: {v}");
+            assert_eq!(threads[0]["id"], open, "{who}: {v}");
+            let post = threads[0]["thread"]["posts"]
+                .as_array()
+                .and_then(|p| p.iter().find(|p| p["id"] == draft))
+                .unwrap_or_else(|| panic!("the hidden post keeps its place: {v}"));
+            assert_eq!(post["texthidden"], true, "{who}: {post}");
+            assert_eq!(post["userhidden"], true, "{who}: {post}");
+            assert!(post["content"].is_null(), "{who}: {post}");
+            assert!(post.get("html").is_none_or(Value::is_null), "{who}: {post}");
+            assert!(post["attributedTo"].is_null(), "{who}: {post}");
+        }
+
+        // The talk page's log: the confidential thread's events are absent with it; the
+        // public thread's are there.
+        let (status, body) = answer(c, &log).await;
+        assert_eq!(status, StatusCode::OK, "{who}: {body}");
+        assert_eq!(found(&body, &never), Vec::<&str>::new(), "{who}: {body}");
+        let v = json_of(&body);
+        let events = v["query"]["logevents"].as_array().expect("logevents");
+        assert!(
+            events
+                .iter()
+                .any(|e| e["pageid"] == open && e["type"] == "create"),
+            "{who}: {v}"
+        );
+        assert!(events.iter().all(|e| e["pageid"] != hid), "{who}: {v}");
+        // A deletion is a public act (09 §5.2; 0019 A40): the deleted thread's other
+        // events have left the log with it, and the event that deleted it, which names
+        // it, is everyone's to read.
+        let of_gone: Vec<&Value> = events.iter().filter(|e| e["pageid"] == gone).collect();
+        assert_eq!(of_gone.len(), 1, "{who}: {v}");
+        assert_eq!(of_gone[0]["type"], "delete", "{who}: {v}");
+        assert_eq!(of_gone[0]["action"], "delete", "{who}: {v}");
+        assert!(
+            of_gone[0]["title"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("zq5521"),
+            "{who}: {v}"
+        );
+    }
+
+    // The owner reads as any group but the suppression group (0016 A37).
+    for uri in &parse_talk {
+        let (status, body) = answer(&mut alice, uri).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let want = ["zq9931", "zq7310", "zq2468", "Zebedee"];
+        assert_eq!(found(&body, &want), want, "{body}");
+        let html = json_of(&body)["parse"]["text"]
+            .as_str()
+            .expect("text")
+            .to_string();
+        assert!(html.contains(&format!("data-thread=\"{hid}\"")), "{html}");
+    }
+    let (_, body) = answer(&mut alice, &parse_open).await;
+    assert_eq!(
+        found(&body, &["zq2468", "Zebedee"]),
+        ["zq2468", "Zebedee"],
+        "{body}"
+    );
+    let (status, body) = answer(
+        &mut alice,
+        &api_uri(&format!("action=parse&oldid={hid_rev}&{props}")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("zq7310"), "{body}");
+    for uri in &listings {
+        let (status, body) = answer(&mut alice, uri).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        // The rendering names each author; without it a post carries the actor's key.
+        let want: &[&str] = if uri.ends_with("html") {
+            &["zq9931", "zq7310", "zq2468", "Zebedee"]
+        } else {
+            &["zq9931", "zq7310", "zq2468"]
+        };
+        assert_eq!(found(&body, want), want, "{body}");
+        // A deleted thread leaves its talk page's listing (09 §6.2).
+        assert_eq!(
+            found(&body, &["zq6642", "zq5521"]),
+            Vec::<&str>::new(),
+            "{body}"
+        );
+    }
+    let (_, body) = answer(&mut alice, &log).await;
+    let v = json_of(&body);
+    let events = v["query"]["logevents"].as_array().expect("logevents");
+    assert!(
+        events
+            .iter()
+            .any(|e| e["pageid"] == hid && e["type"] == "thread" && e["action"] == "attach"),
+        "{v}"
+    );
+    assert!(body.contains("zq9931"), "{body}");
+    // The deleted thread has left the log as it left the history (09 §6.2; 16 §6.1), all
+    // but the event that deleted it (0019 A40).
+    assert!(
+        events
+            .iter()
+            .all(|e| e["pageid"] != gone || e["type"] == "delete"),
+        "{v}"
+    );
+    assert!(events.iter().any(|e| e["pageid"] == gone), "{v}");
+}

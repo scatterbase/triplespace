@@ -1,0 +1,16 @@
+= Old =
+== Closed ==
+{{archive top|Result: kept. [[User:Closer|Closer]] 09:00, 1 May 2020 (UTC)}}
+Keep. [[User:A|A]] 08:00, 1 May 2020 (UTC)
+:Delete. [[User:B|B]] 08:30, 1 May 2020 (UTC)
+{{archive bottom}}
+
+== Partly hidden ==
+First. [[User:A|A]] 10:00, 2 May 2020 (UTC)
+{{collapse top|Off topic}}
+:Aside. [[User:B|B]] 10:05, 2 May 2020 (UTC)
+::More. [[User:A|A]] 10:06, 2 May 2020 (UTC)
+{{collapse bottom}}
+Back. [[User:C|C]] 10:10, 2 May 2020 (UTC)
+{{hat|Never closed}}
+:Lost. [[User:B|B]] 10:15, 2 May 2020 (UTC)

@@ -282,6 +282,10 @@ pub struct PostModel {
     pub signature: Signature,
     /// **Reply**.
     pub reply: Option<Choice>,
+    /// Said of a post whose text the viewer reads though it is hidden from others.
+    pub hidden_note: Option<String>,
+    /// **Change visibility**, for a holder of `deleterevision` (0023 A20).
+    pub visibility: Option<Choice>,
 }
 
 /// The posts of a thread in tree order, flattened: a post, or the opening or closing of
@@ -490,7 +494,13 @@ fn signature_model(m: &Messages, p: &PostView, thread_title: &str) -> Signature 
         signed_as: p
             .signed_as
             .as_ref()
-            .filter(|s| p.author.as_ref() != Some(s))
+            // An author an import named `source>Name` (07 §1.4) is the Name that signed.
+            .filter(|s| {
+                p.author
+                    .as_deref()
+                    .map(|a| a.split_once('>').map_or(a, |(_, name)| name))
+                    != Some(s.as_str())
+            })
             .map(|s| m.with("ts-thread-signed-as", &[s])),
         time: p.original.as_deref().or(p.published.as_deref()).map(|t| {
             choice(
@@ -556,7 +566,42 @@ fn post_model(
         }),
         signature: signature_model(m, p, &thread.title),
         reply: reply_href.map(|href| choice(href, m.get("ts-thread-reply"))),
+        hidden_note: None,
+        visibility: None,
     }
+}
+
+/// Adds what a holder of `deleterevision` is offered on a thread's own page (0023 A20):
+/// on each post **Change visibility**, which leads to `Special:RevisionDelete` for the
+/// post's revision, and on a post whose text is hidden from others, a note that says so,
+/// since such a viewer reads it as any other. Anyone else gets the posts as they are.
+fn moderated(cx: &Context, t: &ThreadView, mut items: Vec<PostItem>) -> Vec<PostItem> {
+    if !(cx.holds("deleterevision")
+        && cx
+            .features
+            .has(triplespace_ui_kit::features::Feature::RevisionDelete))
+    {
+        return items;
+    }
+    let target = format!("Thread:{}", t.title);
+    for item in &mut items {
+        let PostItem::Post { post } = item else {
+            continue;
+        };
+        post.visibility = Some(choice(
+            format!(
+                "/wiki/Special:RevisionDelete?type=revision&ids={}&target={}",
+                post.id,
+                title_url(&target)
+            ),
+            cx.m.get("ts-thread-visibility"),
+        ));
+        let hidden = t.posts.iter().any(|p| p.id == post.id && p.texthidden);
+        if hidden && post.post_html.is_some() {
+            post.hidden_note = Some(cx.m.get("ts-thread-text-hidden-shown"));
+        }
+    }
+    items
 }
 
 /// The posts of a thread in tree order, with each standing collapse drawn as a
@@ -1251,11 +1296,15 @@ async fn thread(
                 },
                 chip: chip_model(m, &t.status, t.closed),
                 meta: meta(m, &t),
-                posts: posts_model(&cx.site, m, &t, &|p| {
-                    cx.user
-                        .as_ref()
-                        .map(|_| format!("{}?replyto={}#reply", thread_href(&title), p.id))
-                }),
+                posts: moderated(
+                    &cx,
+                    &t,
+                    posts_model(&cx.site, m, &t, &|p| {
+                        cx.user
+                            .as_ref()
+                            .map(|_| format!("{}?replyto={}#reply", thread_href(&title), p.id))
+                    }),
+                ),
                 notice: kept
                     .notice
                     .as_deref()
@@ -1358,6 +1407,7 @@ async fn thread_fragment(
             }]
         }
     };
+    let posts = moderated(&cx, &t, posts);
     let html = cx.draw("discussion/posts.html", PostsFragment { posts });
     pages::fragment(&cx, headers, StatusCode::OK, move || html)
 }

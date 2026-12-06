@@ -23,8 +23,10 @@ use tower::ServiceExt as _;
 use triplespace_accounts::Secret;
 use triplespace_api_action::{App, Config as ServerConfig, Mode, router_with};
 use triplespace_api_ingest::import::{census, classify, import_pages};
+use triplespace_api_ingest::jobs;
 use triplespace_api_ingest::talk_import::{self, Authors};
-use triplespace_cli::{import_pages as import_cmd, instance, settings, tenant};
+use triplespace_cli::common::WikiArgs;
+use triplespace_cli::{import_pages as import_cmd, instance, job as job_cmd, settings, tenant};
 
 const DB: &str = "tsimport_test";
 const TENANT: &str = "wiki";
@@ -1232,6 +1234,456 @@ async fn wikipedia_talk_pages_are_attributed_from_their_history() {
             .iter()
             .map(|r| r.get::<_, String>(0))
             .collect::<Vec<_>>()
+    );
+}
+
+/// A small export of a wiki that keeps Berlin time: `Zeit` and its talk page, one
+/// revision each by `Uploader`, the talk page's three comments signed in summer time, in
+/// winter time and with no zone, the first through the User namespace's alias
+/// `Benutzerin`, which an export's `<siteinfo>` does not carry (13 §5.16).
+fn zeit_export(name: &str) -> PathBuf {
+    let xml = r#"<mediawiki xmlns="http://www.mediawiki.org/xml/export-0.11/" version="0.11" xml:lang="en">
+  <siteinfo>
+    <sitename>Zeitwiki</sitename>
+    <dbname>zeitwiki</dbname>
+    <base>https://zeit.example/wiki/Main_Page</base>
+    <generator>MediaWiki 1.43.0</generator>
+    <case>first-letter</case>
+    <namespaces>
+      <namespace key="0" case="first-letter" />
+      <namespace key="1" case="first-letter">Talk</namespace>
+      <namespace key="2" case="first-letter">User</namespace>
+      <namespace key="3" case="first-letter">User talk</namespace>
+    </namespaces>
+  </siteinfo>
+  <page>
+    <title>Zeit</title>
+    <ns>0</ns>
+    <id>10</id>
+    <revision>
+      <id>100</id>
+      <timestamp>2021-08-01T09:00:00Z</timestamp>
+      <contributor><username>Uploader</username><id>9</id></contributor>
+      <model>wikitext</model>
+      <format>text/x-wiki</format>
+      <text bytes="9" xml:space="preserve">Die Zeit.</text>
+      <sha1>a</sha1>
+    </revision>
+  </page>
+  <page>
+    <title>Talk:Zeit</title>
+    <ns>1</ns>
+    <id>11</id>
+    <revision>
+      <id>101</id>
+      <timestamp>2021-08-01T09:05:00Z</timestamp>
+      <contributor><username>Uploader</username><id>9</id></contributor>
+      <model>wikitext</model>
+      <format>text/x-wiki</format>
+      <text bytes="200" xml:space="preserve">== Zeit ==
+Sommer. [[Benutzerin:Anna|Anna]] 14:02, 15 July 2021 (CEST)
+:Winter. [[User:Bert|Bert]] 14:02, 15 January 2021 (CET)
+::Ohne Zone. [[User:Carl|Carl]] 14:02, 16 January 2021
+</text>
+      <sha1>b</sha1>
+    </revision>
+  </page>
+</mediawiki>
+"#;
+    let file = std::env::temp_dir().join(format!("{name}-{}.xml", std::process::id()));
+    std::fs::write(&file, xml).unwrap();
+    file
+}
+
+fn zeit_args(database: &str, file: &std::path::Path, wiki: WikiArgs) -> import_cmd::Import {
+    import_cmd::Import {
+        database: database.to_string(),
+        tenant: TENANT.into(),
+        file: file.to_path_buf(),
+        source: "zeitwiki".into(),
+        issuer: None,
+        subsidiary: None,
+        census_only: false,
+        skip_talk: false,
+        wiki,
+    }
+}
+
+/// The tenant's posts in the order written: each one's author as the source named them
+/// (a surrogate's raw name) and its original time as an epoch, which no session's time
+/// zone changes (`docs/testing/gotchas.md`).
+async fn zeit_posts(database: &str) -> Vec<(String, Option<i64>)> {
+    query(
+        database,
+        "SELECT COALESCE(x.raw, x.name, p.actor), extract(epoch FROM p.original)::bigint
+         FROM view.post p
+         LEFT JOIN view.actor x ON x.tenant = p.tenant AND x.actor_key = p.actor
+         WHERE p.tenant = 'wiki' ORDER BY p.revid",
+    )
+    .await
+    .iter()
+    .map(|r| (r.get(0), r.get(1)))
+    .collect()
+}
+
+/// A fresh instance with [`zeit_export`] imported through `triplespace import` under the
+/// operator's words, and the posts that came of it.
+async fn zeit_imported(name: &str, wiki: WikiArgs) -> Option<Vec<(String, Option<i64>)>> {
+    let (database, _) = setup(name).await?;
+    let file = zeit_export(name);
+    import_cmd::run(zeit_args(&database, &file, wiki))
+        .await
+        .expect("import");
+    let _ = std::fs::remove_file(&file);
+    Some(zeit_posts(&database).await)
+}
+
+fn berlin() -> WikiArgs {
+    WikiArgs {
+        timezone: Some("Europe/Berlin".into()),
+        ..WikiArgs::default()
+    }
+}
+
+// The instants the three signatures name. 14:02 on 15 July 2021 as printed, and in
+// Berlin's summer time (+2); 14:02 on 15 and 16 January 2021 as printed, and in its
+// winter time (+1).
+const JULY_AS_PRINTED: i64 = 1_626_357_720;
+const JULY_IN_BERLIN: i64 = JULY_AS_PRINTED - 2 * 3600;
+const JAN_15_AS_PRINTED: i64 = 1_610_719_320;
+const JAN_15_IN_BERLIN: i64 = JAN_15_AS_PRINTED - 3600;
+const JAN_16_AS_PRINTED: i64 = 1_610_805_720;
+const JAN_16_IN_BERLIN: i64 = JAN_16_AS_PRINTED - 3600;
+
+fn post(name: &str, at: i64) -> (String, Option<i64>) {
+    (format!("zeitwiki>{name}"), Some(at))
+}
+
+/// `triplespace import --timezone` (0090 §5, A8, A11; 13 §5.16): a signature that prints
+/// the wiki's zone is read at that zone's offset, daylight saving included, and one that
+/// prints none at the zone's standard time; without the operator's word the same file
+/// converts in UTC, each time taken as printed.
+#[tokio::test]
+async fn an_import_reads_signature_times_in_the_operators_timezone() {
+    let Some(plain) = zeit_imported("tsimport_zone_plain_test", WikiArgs::default()).await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let zoned = zeit_imported("tsimport_zone_berlin_test", berlin())
+        .await
+        .unwrap();
+    // Winter (CET, +1) and no zone (Berlin's standard time, +1): an hour before the
+    // time printed.
+    assert_eq!(
+        zoned,
+        [
+            post("Bert", JAN_15_IN_BERLIN),
+            post("Carl", JAN_16_IN_BERLIN)
+        ]
+    );
+    // Without the zone the dump is UTC: the times as printed. The timezone names no
+    // alias, so `Benutzerin:Anna` signs nothing in either.
+    assert_eq!(
+        plain,
+        [
+            post("Bert", JAN_15_AS_PRINTED),
+            post("Carl", JAN_16_AS_PRINTED)
+        ]
+    );
+}
+
+/// `triplespace import --user-alias` (0090 §5, A8; 13 §5.16): a signature that links the
+/// User namespace by an alias the export does not carry credits its signer only when the
+/// operator names the alias; without it the line is text of the next signed comment. With
+/// the timezone too, its summer time is read two hours ahead of UTC.
+#[tokio::test]
+async fn an_import_credits_a_signature_under_the_operators_user_alias() {
+    let Some(plain) = zeit_imported("tsimport_alias_plain_test", WikiArgs::default()).await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let aliased = zeit_imported(
+        "tsimport_alias_named_test",
+        WikiArgs {
+            user_alias: vec!["Benutzerin".into()],
+            ..WikiArgs::default()
+        },
+    )
+    .await
+    .unwrap();
+    let both = zeit_imported(
+        "tsimport_alias_berlin_test",
+        WikiArgs {
+            user_alias: vec!["Benutzerin".into()],
+            ..berlin()
+        },
+    )
+    .await
+    .unwrap();
+    // Without the alias her line is no signature: it is text of the comment Bert signs
+    // below it, and nothing is hers.
+    assert_eq!(
+        plain,
+        [
+            post("Bert", JAN_15_AS_PRINTED),
+            post("Carl", JAN_16_AS_PRINTED)
+        ]
+    );
+    // The alias alone: her comment, at the time printed (the dump is UTC).
+    assert_eq!(
+        aliased,
+        [
+            post("Anna", JULY_AS_PRINTED),
+            post("Bert", JAN_15_AS_PRINTED),
+            post("Carl", JAN_16_AS_PRINTED)
+        ]
+    );
+    // With the zone: CEST is two hours ahead of UTC, CET one.
+    assert_eq!(
+        both,
+        [
+            post("Anna", JULY_IN_BERLIN),
+            post("Bert", JAN_15_IN_BERLIN),
+            post("Carl", JAN_16_IN_BERLIN)
+        ]
+    );
+}
+
+// 13 §5.16; 0090 §5 (A8): a queued import from a registered issuer checks the zone before
+// it writes the issuer's accounts, so an unknown one leaves no account, page or post.
+#[tokio::test]
+async fn a_queued_import_from_an_issuer_refuses_an_unknown_zone_before_its_accounts() {
+    let Some((database, _)) = setup("tsimport_queued_issuer_nowhere_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let file = zeit_export("tsimport_queued_issuer_nowhere_test");
+    job_cmd::run(job_cmd::JobCommand::Start {
+        kind: job_cmd::StartKind::Import(job_cmd::StartImport {
+            database: database.clone(),
+            tenant: TENANT.into(),
+            file: file.clone(),
+            source: "zeitwiki".into(),
+            issuer: Some("librarybase".into()),
+            summary: None,
+            subsidiary: None,
+            skip_talk: false,
+            wiki: WikiArgs {
+                timezone: Some("Mars/Olympus".into()),
+                ..WikiArgs::default()
+            },
+        }),
+    })
+    .await
+    .expect("the request is queued as given");
+    let _ = std::fs::remove_file(&file);
+    let queued = query(&database, "SELECT params FROM ops.job_queue").await;
+    assert_eq!(queued[0].get::<_, Value>(0)["issuer"], "librarybase");
+    let held = "SELECT (SELECT count(*) FROM view.actor) + (SELECT count(*) FROM view.page)
+                + (SELECT count(*) FROM view.post)";
+    let before = count(&database, held).await;
+    let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
+    let (store, pipeline) = triplespace_cli::common::store(&database, &farm).unwrap();
+    let runner = jobs::Runner::new("runner test");
+    let failed = jobs::run_once(&store, &pipeline, &runner, triplespace_cli::common::now)
+        .await
+        .expect("the pass")
+        .expect("the import waited");
+    let error = failed.error.expect("an unknown zone fails the job");
+    assert!(
+        error.contains("`Mars/Olympus` is not a timezone in the tz database (ts-unknown-timezone)"),
+        "{error}"
+    );
+    // The file's one account, `Uploader` (9), was not written under the issuer.
+    assert_eq!(
+        count(
+            &database,
+            "SELECT count(*)::bigint FROM view.actor WHERE actor_key LIKE 'librarybase:%'"
+        )
+        .await,
+        0
+    );
+    assert_eq!(count(&database, held).await, before);
+}
+
+/// `triplespace job start import` with the same options (0090 §5, A8, A11; 0104 §4): the
+/// queued request carries them as `wiki`, and the runner's import converts the talk page
+/// as `triplespace import` does under the same words.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_queued_import_carries_the_operators_timezone_and_aliases() {
+    let wiki = || WikiArgs {
+        user_alias: vec!["Benutzerin".into()],
+        ..berlin()
+    };
+    let Some(direct) = zeit_imported("tsimport_queued_direct_test", wiki()).await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let (database, _) = setup("tsimport_queued_test").await.unwrap();
+    let file = zeit_export("tsimport_queued_test");
+    let start = |wiki: WikiArgs| {
+        job_cmd::run(job_cmd::JobCommand::Start {
+            kind: job_cmd::StartKind::Import(job_cmd::StartImport {
+                database: database.clone(),
+                tenant: TENANT.into(),
+                file: file.clone(),
+                source: "zeitwiki".into(),
+                issuer: None,
+                summary: None,
+                subsidiary: None,
+                skip_talk: false,
+                wiki,
+            }),
+        })
+    };
+    start(wiki()).await.expect("job start import");
+    let queued = query(&database, "SELECT params FROM ops.job_queue").await;
+    assert_eq!(queued.len(), 1);
+    assert_eq!(
+        queued[0].get::<_, Value>(0)["wiki"],
+        serde_json::json!({"timezone": "Europe/Berlin", "user": ["Benutzerin"]}),
+    );
+    let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
+    let (store, pipeline) = triplespace_cli::common::store(&database, &farm).unwrap();
+    let runner = jobs::Runner::new("runner test");
+    let ran = jobs::run_once(&store, &pipeline, &runner, triplespace_cli::common::now)
+        .await
+        .expect("the pass")
+        .expect("the import waited");
+    assert_eq!(ran.error, None);
+    let posts = zeit_posts(&database).await;
+    assert_eq!(posts, direct);
+    assert_eq!(
+        posts,
+        [
+            post("Anna", JULY_IN_BERLIN),
+            post("Bert", JAN_15_IN_BERLIN),
+            post("Carl", JAN_16_IN_BERLIN)
+        ]
+    );
+
+    // A request that says nothing of the wiki carries no `wiki` at all.
+    start(WikiArgs::default()).await.expect("job start import");
+    let queued = query(&database, "SELECT params FROM ops.job_queue").await;
+    assert_eq!(queued.len(), 1);
+    assert!(queued[0].get::<_, Value>(0).get("wiki").is_none());
+    query(&database, "DELETE FROM ops.job_queue").await;
+
+    // A name the tz database does not have stops the job before it writes (0090 A11):
+    // the run fails with `ts-unknown-timezone`, and no page or thread comes of it.
+    let (other, _) = setup("tsimport_queued_nowhere_test").await.unwrap();
+    let nowhere = || WikiArgs {
+        timezone: Some("Mars/Olympus".into()),
+        ..WikiArgs::default()
+    };
+    let start_other = job_cmd::run(job_cmd::JobCommand::Start {
+        kind: job_cmd::StartKind::Import(job_cmd::StartImport {
+            database: other.clone(),
+            tenant: TENANT.into(),
+            file: file.clone(),
+            source: "zeitwiki".into(),
+            issuer: None,
+            summary: None,
+            subsidiary: None,
+            skip_talk: false,
+            wiki: nowhere(),
+        }),
+    });
+    start_other.await.expect("the request is queued as given");
+    let farm = triplespace_cli::common::farm_at(&other).await.unwrap();
+    let (store, pipeline) = triplespace_cli::common::store(&other, &farm).unwrap();
+    let failed = jobs::run_once(&store, &pipeline, &runner, triplespace_cli::common::now)
+        .await
+        .expect("the pass")
+        .expect("the import waited");
+    let error = failed.error.expect("an unknown zone fails the job");
+    assert!(
+        error.contains("`Mars/Olympus` is not a timezone in the tz database (ts-unknown-timezone)"),
+        "{error}"
+    );
+    assert_eq!(
+        count(
+            &other,
+            "SELECT count(*)::bigint FROM view.page WHERE tenant = 'wiki' AND title = 'Zeit'"
+        )
+        .await,
+        0
+    );
+    assert_eq!(
+        count(&other, "SELECT count(*)::bigint FROM view.post").await,
+        0
+    );
+
+    // `triplespace import` refuses the same name before its census, with the same error.
+    let refused = import_cmd::run(zeit_args(&other, &file, nowhere()))
+        .await
+        .expect_err("an unknown zone");
+    assert!(
+        refused.to_string().contains("ts-unknown-timezone"),
+        "{refused}"
+    );
+    assert_eq!(
+        count(
+            &other,
+            "SELECT count(*)::bigint FROM view.page WHERE tenant = 'wiki' AND title = 'Zeit'"
+        )
+        .await,
+        0
+    );
+    let _ = std::fs::remove_file(&file);
+}
+
+/// A talk page outside the main and User talk namespaces (0090 §10; 0008 §9): the
+/// census counts `Project talk:Zeit` as a talk page to convert, and its subject
+/// `Project:Zeit` is in the same file, so its comments become a thread on that page.
+#[tokio::test]
+async fn a_project_talk_page_is_converted_onto_its_subject() {
+    let Some((database, _)) = setup("tsimport_project_talk_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let main = zeit_export("tsimport_project_talk_test");
+    let xml = std::fs::read_to_string(&main)
+        .unwrap()
+        .replace(
+            "<title>Zeit</title>\n    <ns>0</ns>",
+            "<title>Project:Zeit</title>\n    <ns>4</ns>",
+        )
+        .replace(
+            "<title>Talk:Zeit</title>\n    <ns>1</ns>",
+            "<title>Project talk:Zeit</title>\n    <ns>5</ns>",
+        );
+    assert!(xml.contains("<ns>4</ns>") && xml.contains("<ns>5</ns>"));
+    std::fs::write(&main, xml).unwrap();
+    import_cmd::run(zeit_args(&database, &main, WikiArgs::default()))
+        .await
+        .expect("import");
+    let _ = std::fs::remove_file(&main);
+    let subject = query(
+        &database,
+        "SELECT page_id FROM view.page WHERE tenant = 'wiki' AND ns = 4 AND title = 'Zeit'",
+    )
+    .await;
+    assert_eq!(subject.len(), 1, "the subject page is here");
+    let subject: i64 = subject[0].get(0);
+    assert_eq!(
+        count(
+            &database,
+            &format!(
+                "SELECT count(*)::bigint FROM view.thread WHERE tenant = 'wiki' AND target_kind <> 2 AND target_id = '{subject}'"
+            ),
+        )
+        .await,
+        1,
+        "the talk page's section is a thread on its subject"
+    );
+    assert_eq!(
+        zeit_posts(&database).await,
+        [
+            post("Bert", JAN_15_AS_PRINTED),
+            post("Carl", JAN_16_AS_PRINTED)
+        ]
     );
 }
 

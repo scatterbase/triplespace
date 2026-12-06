@@ -65,9 +65,23 @@ step "adopt $(basename "$fixture")"
 	--version 20261001 >/dev/null
 
 step "bot account"
-"$bin/triplespace" subsidiary create --tenant $tenant --name CompatBot --operator Alice --group bot >/dev/null
+# The Pywikibot check moves a page and rolls back another account's edits. No default group
+# gives a subsidiary either permission: `move` is `autoconfirmed`'s, which only a registered
+# account joins, and `rollback` is `sysop`'s. A group of the tenant's own holds the two, and
+# the key's grants (`createeditmovepage`, `rollback`) let them through.
+"$bin/triplespace" group set --tenant $tenant compatmover '{"permissions": ["move", "rollback"]}' \
+	--reason "tools/client_compat.sh" >/dev/null
+"$bin/triplespace" subsidiary create --tenant $tenant --name CompatBot --operator Alice \
+	--group bot --group compatmover >/dev/null
 "$bin/triplespace" subsidiary key --tenant $tenant --name CompatBot --label ci \
-	--grant editentity --grant createeditmovepage --grant highvolume --json >"$work/key.json"
+	--grant editentity --grant createeditmovepage --grant highvolume --grant rollback --json >"$work/key.json"
+# A second account, whose edits the Pywikibot check rolls back.
+"$bin/triplespace" subsidiary create --tenant $tenant --name CompatOther --operator Alice --group bot >/dev/null
+"$bin/triplespace" subsidiary key --tenant $tenant --name CompatOther --label ci \
+	--grant createeditmovepage --json >"$work/other.json"
+other="$($python -c 'import json,sys; print(json.load(open(sys.argv[1]))["login"])' "$work/other.json")"
+TRIPLESPACE_OTHER_SECRET="$($python -c 'import json,sys; print(json.load(open(sys.argv[1]))["secret"])' "$work/other.json")"
+export TRIPLESPACE_OTHER_SECRET
 login="$($python -c 'import json,sys; print(json.load(open(sys.argv[1]))["login"])' "$work/key.json")"
 TRIPLESPACE_WBI_SECRET="$($python -c 'import json,sys; print(json.load(open(sys.argv[1]))["secret"])' "$work/key.json")"
 export TRIPLESPACE_WBI_SECRET
@@ -114,7 +128,7 @@ for c in $checks; do
 	wbi) run "WikibaseIntegrator (api_check.py)" "$python" "$here/api_check.py" --api "$api" --tenant $tenant \
 		--db "$url" --ids "$item" --sample 10 --wbi-login "$login" --wbi-create-property ;;
 	pwb) run "Pywikibot (pwb_check.py)" "$python" "$here/pwb_check.py" --api "$api" --tenant $tenant \
-		--login "$login" --item "$item" --item-floor "$item_floor" ;;
+		--login "$login" --other-login "$other" --item "$item" --item-floor "$item_floor" ;;
 	wdi) run "WikidataIntegrator (wdi_check.py)" "$python" "$here/wdi_check.py" --api "$api" \
 		--login "$login" --item "$item" --item-floor "$item_floor" ;;
 	*)

@@ -267,6 +267,11 @@ test( 'recent changes list the adoption, filter without JavaScript, and reach co
 	await expect( page.getByText( 'Mirror syncs are not shown.' ) ).toBeVisible();
 	// The strip's link turns them on.
 	await page.getByRole( 'link', { name: 'Show them' } ).click();
+	// The one sync is older than everything the suite writes, so the list is asked for
+	// enough rows to reach it whatever ran before this.
+	const shown = new URL( page.url() );
+	shown.searchParams.set( 'limit', '500' );
+	await page.goto( shown.pathname + shown.search );
 	await expect( page.locator( '.ts-change--sync' ).first() ).toBeVisible();
 	await expect( page.getByLabel( 'Mirror syncs' ) ).toBeChecked();
 	// The form narrows to properties.

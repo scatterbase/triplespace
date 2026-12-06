@@ -105,6 +105,12 @@ pub async fn run(args: Adopt) -> Result<()> {
             "adoption is a one-way door: declare the source frozen with --frozen once its final dump is taken (0035 §2)"
         );
     }
+    // What the operator says of the source wiki is checked before anything is read or
+    // written, whether or not the dump has talk pages: an unknown zone stops the job
+    // before it writes (13 §5.16; 0090 A8).
+    talk_import::Wiki::english()
+        .with(&args.wiki.names())
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
     let registry = Registry::default_registry();
     let sources: BTreeMap<String, String> = args
         .entity_sources

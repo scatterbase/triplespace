@@ -6,7 +6,8 @@
 #   fuzz/run.sh <target> [seconds]     seed the corpus from the repo's fixtures, then run
 #   cargo +nightly fuzz list           the targets
 #
-# .github/workflows/fuzz.yml runs every target nightly, never on a pull request.
+# .github/workflows/fuzz.yml runs every target nightly, never on a pull request; CI's Lint job
+# checks that they compile.
 [package]
 name = "triplespace-fuzz"
 version = "0.0.0"
@@ -23,6 +24,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 scatter-log = { path = "../crates/scatter-log" }
 scatter-pages = { path = "../crates/scatter-pages", features = ["markdown"] }
+scatter-talk = { path = "../crates/scatter-talk" }
 scatter-wikitext = { path = "../crates/scatter-wikitext" }
 scatter-wikitext-parse = { path = "../crates/scatter-wikitext-parse" }
 scatter-wikitext-expand = { path = "../crates/scatter-wikitext-expand" }
@@ -48,6 +50,15 @@ bench = false
 [[bin]]
 name = "wikitext_expand"
 path = "fuzz_targets/wikitext_expand.rs"
+test = false
+doc = false
+bench = false
+
+# The talk-page splitter of 0090: conversion and attribution never panic, and their result
+# holds together (22 §4.9).
+[[bin]]
+name = "talk"
+path = "fuzz_targets/talk.rs"
 test = false
 doc = false
 bench = false

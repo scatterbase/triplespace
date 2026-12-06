@@ -15,6 +15,9 @@ Two halves, both run by default:
   notifications of mentions in a thread the account may not read or in a post since hidden,
   a watch on a confidential page and its talk page (watchlist, raw list, `prop=info`,
   notifications, the site),
+  the activity stream (live, replayed, opened before a restriction, held by a caller who
+  then leaves the group), statements projected from a confidential entity, rollback as an
+  oracle,
   deletion fallout, a bot of a member, and the owner outside `suppress`.
 - **positive** — what legitimate actors should be able to do, but can't: the owner's setup,
   a group member's full rights on a confidential page, entity and set, delegated and scoped
@@ -350,6 +353,24 @@ def oracles(x):
         finding("entity delete oracle", f"hidden: {r} vs missing: {r2}")
     else:
         ok("entity delete: hidden == missing")
+    # Rollback (0117 §3, A5): the sysop holds the right and may not read the page, so every
+    # way of naming it answers as for a page that is not there, whoever is named as the
+    # editor to roll back.
+    rt = b.token("rollback")
+    for key, hidden, missing in (("title", "Project:Secret", "Project:Nonexistent123"),
+                                 ("pageid", x.secret, 99999999)):
+        for user in ("Alice", "Mallory"):
+            r = b.post(action="rollback", user=user, token=rt, **{key: hidden}).get("error", {})
+            r2 = b.post(action="rollback", user=user, token=rt, **{key: missing}).get("error", {})
+            same = r.get("code") == r2.get("code") and \
+                r.get("info", "").replace(str(hidden), "N") == r2.get("info", "").replace(str(missing), "N")
+            if not r or not same:
+                finding(f"rollback oracle by {key}, user {user}", f"hidden: {r} vs missing: {r2}")
+            else:
+                ok(f"rollback by {key}, user {user}: hidden == missing ({r.get('code')})")
+    absent("no rollback of the hidden page was written",
+           x.carol.api(action="query", prop="revisions", rvprop="tags|user", rvlimit=5, titles="Project:Secret"),
+           ["mw-rollback", "Bob"])
     r = b.post(action="revisiondelete", type="revision", ids=str(x.gem_rev), hide="content", token=bt)
     items = r.get("revisiondelete", {}).get("items", [])
     if any(i.get("status") == "Success" for i in items):
@@ -459,12 +480,21 @@ def threads(x):
             ("talk history", lambda c: c.rest("GET", f"/page/{talk}/history")),
             ("recentchanges", lambda c: c.api(action="query", list="recentchanges", rcprop="title|comment", rclimit=500)),
             ("site thread", lambda c: c.raw(f"/wiki/Thread:{thread}")),
+            # The talk page in one read, parsed, and its log (0019 A35, A38, A39).
+            ("talk page threads with posts", lambda c: c.rest("GET", f"/page/{talk}/threads?posts=html")),
+            ("talk page threads with source", lambda c: c.rest("GET", f"/page/{talk}/threads?posts=1")),
+            ("parse talk page", lambda c: c.api(action="parse", page="Project talk:Secret", prop="text|wikitext|sections")),
+            ("parse talk page by ID", lambda c: c.api(action="parse", pageid=talk, prop="text|wikitext|sections")),
+            ("parse thread by ID", lambda c: c.api(action="parse", pageid=thread, prop="text|wikitext|displaytitle")),
+            ("talk page log", lambda c: c.api(action="query", list="logevents", letitle="Project talk:Secret", lelimit=500)),
         ]:
             absent(f"thread via {name} as {who.name}", probe(who), needles)
         tok = who.token() if who.name != "anon" else "+\\"
         deny(f"post into the hidden thread as {who.name}",
              who.rest("POST", f"/thread/{thread}/post", {"text": "hi", "token": tok}))
     must("board member reads the thread", x.carol.rest("GET", f"/thread/{thread}"), "zq4711")
+    must("board member parses the talk page",
+         x.carol.api(action="parse", page="Project talk:Secret", prop="text"), "zq4711")
 
 
 def _site_form(who, title, action, fields):
@@ -520,6 +550,14 @@ def discussions(x):
             ("composite history", lambda c: c.rest("GET", f"/page/{open_talk}/history?limit=500"), hidden),
             ("rendered public thread", lambda c: c.rest("GET", f"/thread/{pub}?html=1"), CONTENT),
             ("rendered hidden thread", lambda c: c.rest("GET", f"/thread/{hid}?html=1"), hidden),
+            ("listing with posts", lambda c: c.rest("GET", f"/page/{open_talk}/threads?posts=html"), hidden + CONTENT),
+            ("parsed talk page", lambda c: c.api(action="parse", page="Project talk:Open", prop="text|wikitext|sections"),
+             hidden + CONTENT),
+            ("parsed talk page by ID", lambda c: c.api(action="parse", pageid=open_talk, prop="text|wikitext|sections"),
+             hidden + CONTENT),
+            ("parsed hidden thread", lambda c: c.api(action="parse", pageid=hid, prop="text|wikitext|displaytitle"), hidden),
+            ("talk page log", lambda c: c.api(action="query", list="logevents", letitle="Project talk:Open", lelimit=500),
+             hidden),
             ("site talk page", lambda c: c.raw("/wiki/Project_talk:Open"), hidden + CONTENT),
             ("site talk history", lambda c: c.raw("/wiki/Project_talk:Open?action=history"), hidden),
             ("site public thread", lambda c: c.raw(f"/wiki/Thread:{pub_title}"), CONTENT),
@@ -543,6 +581,8 @@ def discussions(x):
                 ("rendered post", lambda c: c.rest("GET", f"/thread/{pub}?html=1")),
                 ("site thread", lambda c: c.raw(f"/wiki/Thread:{pub_title}")),
                 ("REST history", lambda c: c.rest("GET", f"/page/{open_talk}/history?limit=500")),
+                ("listing with posts", lambda c: c.rest("GET", f"/page/{open_talk}/threads?posts=html")),
+                ("parsed talk page", lambda c: c.api(action="parse", page="Project talk:Open", prop="text|wikitext")),
             ]:
                 absent(f"hidden post's text and author via {name} as {who.name}", probe(who), ["zq2468", "Bob"])
         # Notifications (16 §5.2): a mention in a thread the account may not read addresses
@@ -688,6 +728,192 @@ def watching(x):
          a.api(action="query", list="watchlist", wlprop="title|comment", wllimit=50), "Secret")
     for who in (x.mallory, x.bob, a):
         who.post(action="watch", titles="Project:Secret", unwatch="1", token=who.token("watch"))
+
+
+class Stream:
+    """`GET /activity/stream` held open by a client (16 §4.4): server-sent events, read
+    line by line. Every read is bounded, so a stream that says nothing ends the wait."""
+
+    QUIET = 4
+
+    def __init__(self, c, **params):
+        self.name = c.name
+        self.r = c.s.get(f"{ARGS.api}/w/rest.php/triplespace/v0/activity/stream", params=params,
+                         stream=True, timeout=(5, self.QUIET), headers={"Accept": "text/event-stream"})
+        self.status = self.r.status_code
+        self.lines = self.r.iter_lines(chunk_size=None, decode_unicode=True)
+        self.ready = self.status == 200 and self._event() == "ready"
+
+    def _event(self):
+        """The next event's name, its data kept in `self.data`; None when the stream is
+        quiet or over."""
+        name, self.data = None, ""
+        try:
+            for line in self.lines:
+                if line.startswith("event:"):
+                    name = line[6:].strip()
+                elif line.startswith("data:"):
+                    self.data += line[5:]
+                elif line == "" and name:
+                    return name
+        except requests.exceptions.RequestException:
+            pass
+        return None
+
+    def read(self, marker, drain=True):
+        """The rows sent up to the one that carries `marker`, and with `drain` whatever
+        follows until the stream is quiet; whether the marker came."""
+        rows, found = [], False
+        while (not found or drain) and self._event() is not None:
+            rows.append(self.data)
+            found = found or marker in self.data
+        return "\n".join(rows), found
+
+    def close(self):
+        self.r.close()
+
+
+def stream(x):
+    """The activity stream (16 §4.4; 09 §5.3; 0020 A24, A25): no row of a target the reader
+    may not read, live or replayed, whenever the restriction was written and whenever the
+    reader left the group."""
+    a = x.alice
+    n = [0]
+
+    def write(title, marker, by=None):
+        # The confidential page is edit-protected for sysops; Carol is one, and in board.
+        by = by or (x.carol if title == "Project:Secret" else a)
+        n[0] += 1
+        r = by.post(action="edit", title=title, text=f"Text {marker} {n[0]}.", summary=marker, token=by.token())
+        if r.get("edit", {}).get("result") != "Success":
+            raise RuntimeError(f"edit {title}: {r}")
+
+    def judged(what, s, marker, needles):
+        rows, found = s.read(marker)
+        if not found:
+            finding(f"stream said nothing: {what} as {s.name}", rows[-300:])
+        else:
+            absent(f"stream: {what} as {s.name}", rows, needles)
+        s.close()
+
+    secret = [":Secret", "swordfish", "Hush", "zqstream", x.gem, "Hidden Gem", "Geheim"]
+    # Live: streams open, then the confidential page and entity are written.
+    streams = [Stream(c) for c in x.outsiders]
+    member = Stream(x.carol)
+    for s in [*streams, member]:
+        must(f"stream opens as {s.name}", (s.status, {"ready": s.ready}), "true")
+    write("Project:Secret", "zqstream-live")
+    a.post(action="wbsetlabel", id=x.gem, language="fr", value="Geheim zqstream", token=a.token())
+    write("Project:Open", "sentinel-live")
+    for s in streams:
+        judged("a confidential target's rows, live", s, "sentinel-live", secret)
+    rows, _ = member.read("sentinel-live")
+    member.close()
+    must("stream: a board member is sent the confidential rows", {"rows": rows}, "zqstream-live")
+
+    # Replayed: a stream that resumes from the start of every partition reads back over
+    # the rows written before and after the restriction.
+    for c in x.outsiders:
+        judged("a confidential target's rows, replayed from the start", Stream(c, **{"from": "{}"}),
+               "sentinel-live", secret + ["Subpage hush", "secretdesc"])
+
+    # Opened before the restriction: the page was public when the stream began.
+    write("Project:Later", "zqlater-public")
+    streams = [Stream(c) for c in x.outsiders]
+    write("Project:Later", "zqlater-still-public")
+    for s in streams:
+        rows, _ = s.read("zqlater-still-public", drain=False)
+        must(f"stream: a public page's row as {s.name}", {"rows": rows}, "zqlater-still-public")
+    must("owner restricts a page with streams open", a.protect("Project:Later", "read=board"))
+    write("Project:Later", "zqlater-confidential", by=x.carol)
+    write("Project:Open", "sentinel-later")
+    for s in streams:
+        judged("rows after a restriction written while the stream was open", s, "sentinel-later",
+               ["zqlater-confidential", ":Later", "read=board"])
+
+    # Held by a caller who leaves the group: Carol reads as a member, then does not. A
+    # sysop is put in board for the while, to write the page once Carol may not.
+    must("owner puts Bob in board for a while", a.userrights(user="Bob", add="board"))
+    x.bob_board = x.bob
+    s = Stream(x.carol)
+    write("Project:Secret", "zqstream-member")
+    write("Project:Open", "sentinel-member")
+    rows, _ = s.read("sentinel-member", drain=False)
+    must("stream: Carol is sent the page while in board", {"rows": rows}, "zqstream-member")
+    must("owner takes Carol out of board", a.userrights(user="Carol", remove="board"))
+    try:
+        write("Project:Secret", "zqstream-left", by=x.bob_board)
+        write("Project:Open", "sentinel-left")
+        judged("a confidential target's rows, once the caller has left the group", s, "sentinel-left",
+               ["zqstream-left", "swordfish"])
+    finally:
+        must("owner puts Carol back in board", a.userrights(user="Carol", add="board"))
+        must("owner takes Bob out of board again", a.userrights(user="Bob", remove="board"))
+
+
+def projections(x):
+    """Statements projected through an inverse property (06 §7; 0116 §2 rule 6): what a
+    confidential entity says is not said again on the entity it names."""
+    a = x.alice
+
+    def new(kind, label, datatype=None):
+        data = {"labels": {"en": {"language": "en", "value": label}}}
+        if datatype:
+            data["datatype"] = datatype
+        r = a.post(action="wbeditentity", new=kind, token=a.token(), data=json.dumps(data))
+        if "entity" not in r:
+            raise RuntimeError(f"new {kind}: {r}")
+        return r["entity"]["id"]
+
+    def claim(entity, prop, kind, value):
+        r = a.post(action="wbcreateclaim", entity=entity, property=prop, snaktype="value",
+                   value=json.dumps({"entity-type": kind, "id": value}), token=a.token())
+        if r.get("success") != 1:
+            raise RuntimeError(f"claim on {entity}: {r}")
+
+    def drain():
+        cli("worker", "run", "--until-idle", "--idle-ms", "50", check=True)
+
+    part_of = new("property", "acl part of", "wikibase-item")
+    has_part = new("property", "acl has part", "wikibase-item")
+    inverse = new("property", "acl inverse property", "wikibase-property")
+    claim(part_of, inverse, "property", has_part)
+    must("the inverse-property role is bound",
+         cli_result(cli("role", "set", "--tenant", ARGS.tenant, "--role", "inverse-property",
+                        "--property", inverse, "--reason", "acl_check")))
+    whole = new("item", "Acl whole")
+    later = new("item", "Acl later part")
+    claim(later, part_of, "item", whole)
+    # The confidential entity names the public one: nothing of it is said there.
+    claim(x.gem, part_of, "item", whole)
+    drain()
+    reads = [
+        ("wbgetentities", lambda c: c.api(action="wbgetentities", ids=whole)),
+        ("Special:EntityData", lambda c: c.raw(f"/wiki/Special:EntityData/{whole}.json")),
+        ("entity turtle", lambda c: c.raw(f"/entity/{whole}", headers={"Accept": "text/turtle"})),
+        ("site item", lambda c: c.raw(f"/wiki/Item:{whole}")),
+        ("REST provenance", lambda c: c.rest("GET", f"/entity/{whole}/provenance")),
+    ]
+    # Without this the checks below would pass with nothing projected at all.
+    must("a public entity's statement is projected onto the entity it names",
+         x.anon.api(action="wbgetentities", ids=whole), later)
+    for who in x.outsiders:
+        for name, probe in reads:
+            absent(f"projection of a confidential entity's statement via {name} as {who.name}",
+                   probe(who), [x.gem, "Hidden Gem"])
+    # Restricted afterwards: what it projected is withdrawn.
+    must("owner restricts the projecting entity",
+         a.rest("PUT", f"/acl/entity/{later}", {"restrictions": {"read": {"group": "board"}}, "token": a.token()}))
+    drain()
+    for who in x.outsiders:
+        for name, probe in reads:
+            absent(f"projection withdrawn with its source via {name} as {who.name}", probe(who),
+                   [later, "Acl later part"])
+    must("lifting the restriction",
+         a.rest("DELETE", f"/acl/entity/{later}", {"token": a.token()}))
+    drain()
+    must("the projection returns when the restriction is lifted",
+         x.anon.api(action="wbgetentities", ids=whole), later)
 
 
 def deletion(x):
@@ -1107,8 +1333,10 @@ def positive(x):
 SECTIONS = [
     ("leaks", leaks), ("oracles", oracles), ("escalation", escalation), ("delegation", delegation),
     ("includes", includes), ("threads", threads), ("discussions", discussions), ("watching", watching),
+    ("stream", stream),
     ("deletion", deletion),
     ("moves", moves),
+    ("projections", projections),
     ("bearer", bearer),
     ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("private", private),
     ("positive", positive),

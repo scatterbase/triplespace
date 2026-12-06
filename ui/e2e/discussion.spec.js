@@ -1,7 +1,11 @@
 // Talk pages and threads (ADR 0019 §8; chapter 19 §6.1), with JavaScript off: starting a
 // thread, replying with a status, and the signature an editor types by habit removed
 // without comment (chapter 14 §1.6); a thread's actions from the page (14 §1.2, §2.1,
-// §3.6, §4): pin, list on another page, move, rename, close and reopen; then axe.
+// §3.6, §4): pin, list on another page, move, rename, close and reopen; then axe. A talk
+// page imported from another wiki (ADR 0090; chapter 13 §5.13, run.sh's talk-export.xml):
+// its posts under their DiscussionTools anchors, a heading post, the byline's original time
+// and "signed as", and the "edited by" note once someone else edits a post (19 §6.1). The
+// talk page's log, which is its threads' (16 §6.1).
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -235,4 +239,90 @@ test( 'a thread action\'s form passes axe, and a reader is sent to log in', asyn
 	await expect( p.getByRole( 'heading', { level: 1 } ) ).toHaveText( 'Move a thread' );
 	expect( await violations( p ) ).toEqual( [] );
 	await context.close();
+} );
+
+test( 'an imported talk page reads as a thread: anchors, a heading post and the byline', async ( { browser, page } ) => {
+	const response = await page.goto( '/wiki/Talk:Harbour' );
+	expect( response.status() ).toBe( 200 );
+	const thread = page.locator( '.ts-thread' ).filter( { hasText: 'Merge proposal' } );
+	await expect( thread ).toHaveCount( 1 );
+	// A discussion this old arrives archived, folded behind its summary.
+	await expect( thread.locator( '.ts-thread__head .ts-status' ) ).toHaveText( 'Archived' );
+	await thread.locator( 'summary' ).click();
+
+	// Each comment under the ID DiscussionTools gives it, so links made elsewhere land on it.
+	const posts = thread.locator( '.ts-post' );
+	await expect( posts ).toHaveCount( 5 );
+	await expect( posts.nth( 0 ).locator( '.ts-post__anchor' ) ).toHaveAttribute( 'id', 'c-Anna-2019-04-12T09:30:00.000Z-Merge_proposal' );
+	await expect( posts.nth( 1 ).locator( '.ts-post__anchor' ) ).toHaveAttribute( 'id', 'c-Bert-2019-04-12T10:00:00.000Z-Anna-2019-04-12T09:30:00.000Z' );
+	await page.goto( '/wiki/Talk:Harbour#c-Bert-2019-04-12T10:00:00.000Z-Anna-2019-04-12T09:30:00.000Z' );
+	await expect( page.locator( '[id="c-Bert-2019-04-12T10:00:00.000Z-Anna-2019-04-12T09:30:00.000Z"]' ) ).toHaveCount( 1 );
+
+	// The reply is indented under what it answers; the byline gives the time it was signed,
+	// not the import's, and names the author as the import does.
+	await expect( posts.nth( 1 ) ).toHaveAttribute( 'style', /--ts-depth:\s*1/ );
+	await expect( posts.nth( 0 ).locator( '.ts-post__time' ) ).toHaveText( '09:30, 12 April 2019 (UTC)' );
+	await expect( posts.nth( 0 ).locator( '.ts-post__sig' ) ).toContainText( 'harbourwiki>Anna' );
+	// An author who signed with their own name is not "signed as" anyone.
+	await expect( posts.nth( 0 ).locator( '.ts-post__signed-as' ) ).toHaveCount( 0 );
+	await expect( posts.nth( 1 ).locator( '.ts-post__signed-as' ) ).toHaveCount( 0 );
+
+	// A heading below the section's is a post drawn as a heading, with no byline.
+	const heading = posts.nth( 2 );
+	await expect( heading ).toHaveClass( /ts-post--heading/ );
+	await expect( heading.getByRole( 'heading', { level: 3 } ) ).toHaveText( 'Support' );
+	await expect( heading.locator( '.ts-post__sig' ) ).toHaveCount( 0 );
+	await expect( heading.locator( '.ts-post__anchor' ) ).toHaveAttribute( 'id', /^h-Support-Merge_proposal-/ );
+
+	// Dora signed as DD, twice: the posts are hers, and the byline says how she signed.
+	for ( const n of [ 3, 4 ] ) {
+		await expect( posts.nth( n ).locator( '.ts-post__sig' ) ).toContainText( 'harbourwiki>Dora' );
+		await expect( posts.nth( n ).locator( '.ts-post__signed-as' ) ).toHaveText( '(signed as DD)' );
+	}
+	await expect( posts.nth( 4 ).locator( '.ts-post__time' ) ).toHaveText( '11:00, 13 April 2019 (UTC)' );
+
+	const context = await browser.newContext( { javaScriptEnabled: true } );
+	const p = await context.newPage();
+	await p.goto( '/wiki/Talk:Harbour' );
+	expect( await violations( p ) ).toEqual( [] );
+	await context.close();
+} );
+
+test( 'a post someone else edited says who edited it, and when', async ( { page } ) => {
+	// No form edits another's post yet: the route does, for whoever holds ts-editpost.
+	await logIn( page, 'Talk:Harbour' );
+	const thread = page.locator( '.ts-thread' ).filter( { hasText: 'Merge proposal' } );
+	const id = ( await thread.getAttribute( 'id' ) ).replace( 'thread-', '' );
+	const post = ( await thread.locator( '.ts-post' ).first().getAttribute( 'id' ) ).replace( 'post-', '' );
+	await expect( thread.locator( '.ts-post__edited' ) ).toHaveCount( 0 );
+	const rest = `/w/rest.php/triplespace/v0/thread/${ id }`;
+	const base = ( await ( await page.request.get( rest ) ).json() ).base;
+	const tokens = await page.request.get( '/w/api.php?action=query&meta=tokens&type=csrf&format=json&formatversion=2' );
+	const token = ( await tokens.json() ).query.tokens.csrftoken;
+	const edit = await page.request.put( `${ rest }/post/${ post }`, {
+		data: { text: 'Merge this with Port, or not?', base, token },
+		headers: { Origin: new URL( page.url() ).origin }
+	} );
+	expect( edit.status(), await edit.text() ).toBe( 200 );
+
+	await page.goto( '/wiki/Talk:Harbour' );
+	await thread.locator( 'summary' ).click();
+	const first = thread.locator( '.ts-post' ).first();
+	await expect( first ).toContainText( 'Merge this with Port, or not?' );
+	// The author is still Anna, at her time; the note names the editor and the edit's time.
+	await expect( first.locator( '.ts-post__sig' ) ).toContainText( 'harbourwiki>Anna' );
+	await expect( first.locator( '.ts-post__time' ) ).toHaveText( '09:30, 12 April 2019 (UTC)' );
+	await expect( first.locator( '.ts-post__edited' ) ).toHaveText( /^\(edited by Alice; last edited \d\d:\d\d, \d+ \w+ \d{4} \(UTC\)\)$/ );
+	// The posts nobody else touched carry no note.
+	await expect( thread.locator( '.ts-post__edited' ) ).toHaveCount( 1 );
+} );
+
+test( 'a talk page\'s log is its threads\'', async ( { page } ) => {
+	// Item talk:Q5 holds the thread the tests above moved, renamed, closed and reopened.
+	await page.goto( '/wiki/Special:Log?page=Item_talk:Q5' );
+	const rows = page.locator( '.ts-change' );
+	await expect( rows.filter( { hasText: 'Six, or more' } ).first() ).toBeVisible();
+	// A page with no threads has an empty log, not the wiki's.
+	await page.goto( '/wiki/Special:Log?page=Item_talk:Q4' );
+	await expect( page.getByText( 'No changes match these filters.' ) ).toBeVisible();
 } );

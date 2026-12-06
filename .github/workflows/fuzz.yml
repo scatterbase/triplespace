@@ -1,7 +1,7 @@
 # The fuzz targets of chapter 22 §4.9 (0033 §15): nightly and on demand, never on a pull
-# request (CI already takes long enough). Each target runs for a bounded time on a nightly
-# toolchain from a corpus seeded by fuzz/seed.py; a crash fails the job and its artifacts
-# are uploaded. fuzz/README.md says how to reproduce one.
+# request (CI already takes long enough; its Lint job only checks that they compile). Each
+# target runs for a bounded time on a nightly toolchain from a corpus seeded by fuzz/seed.py;
+# a crash fails the job and its artifacts are uploaded. fuzz/README.md says how to reproduce one.
 name: Fuzz
 
 on:
@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [wikitext, wikitext_parse, wikitext_expand, markdown, cbor_record]
+        target: [wikitext, wikitext_parse, wikitext_expand, talk, markdown, cbor_record]
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@nightly

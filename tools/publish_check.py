@@ -9,8 +9,11 @@ does not build fails here rather than at James's publication. The dry run lets w
 satisfy each other's requirements from their paths, so before it each requirement one publishable
 crate has on another that crates.io already has must be met by a published version: a requirement
 raised past what is published (`^0.1.1` when crates.io has 0.1.0) passes the dry run and fails the
-real publication. Then, for each crate crates.io
-already has, it runs `cargo semver-checks` against the latest published version, so a breaking
+real publication. Then each crate that requires another publishable crate is packaged and
+checked against the oldest published version each such requirement allows, with every feature
+on: a crate that uses what a sibling added after that version passes the dry run, which builds
+it against the sibling's path, and would be published promising a version it does not build
+with (0115 A9). Then, for each crate crates.io already has, it runs `cargo semver-checks` against the latest published version, so a breaking
 change needs the version raised as 22 §3.5 says; a crate with no published version is listed and
 skipped, since there is nothing to break yet.
 
@@ -19,13 +22,17 @@ index (https://index.crates.io/) to learn what is published. Standard library on
 
     tools/publish_check.py                 # both checks
     tools/publish_check.py --list          # print the publishable crates and what crates.io has
-    tools/publish_check.py --no-semver     # the dry run only
+    tools/publish_check.py --no-semver     # everything but cargo semver-checks
+    tools/publish_check.py --oldest CRATE  # only the build against the oldest versions, for one crate
 """
 
 import argparse
 import json
+import os
+import shutil
 import subprocess
 import sys
+import tarfile
 import urllib.error
 import urllib.request
 
@@ -108,9 +115,13 @@ def published_versions(name):
         with urllib.request.urlopen(f"{INDEX}/{index_path(name)}", timeout=30) as r:
             lines = r.read().decode().splitlines()
     except urllib.error.HTTPError as e:
-        if e.code in (403, 404):
+        # Cargo's index protocol: these three mean the crate is not there. Anything else (a
+        # proxy's 403, say) is not an answer, and reading it as "not published" would skip
+        # every check that compares with what is published.
+        if e.code in (404, 410, 451):
             return []
-        raise
+        sys.exit(f"publish_check: {INDEX}/{index_path(name)} answered {e.code}; "
+                 "what crates.io has published cannot be read")
     return [
         v["vers"]
         for v in (json.loads(line) for line in lines if line.strip())
@@ -118,15 +129,73 @@ def published_versions(name):
     ]
 
 
-def run(cmd):
+def run(cmd, cwd=None, env=None):
     print("$", " ".join(cmd), flush=True)
-    return subprocess.run(cmd).returncode
+    return subprocess.run(cmd, cwd=cwd, env=env).returncode
+
+
+def oldest_allowed(meta, versions):
+    """For each publishable crate, the oldest published version each of its requirements on a
+    publishable crate allows: `{crate: {dependency: version}}`. A crate with no such
+    requirement, or with one no published version meets (which `unmet_requirements` reports),
+    is left out."""
+    out = {}
+    names = {p["name"] for p in publishable_packages(meta)}
+    for p in publishable_packages(meta):
+        pins = {}
+        for d in p["dependencies"]:
+            name, req = d["name"], d.get("req", "*")
+            if d.get("kind") == "dev" or name not in names or not versions.get(name):
+                continue
+            if any(c in req for c in "<>=~,*") or not req.lstrip("^").strip():
+                continue
+            ok = sorted((parse_version(v), v) for v in versions[name] if caret_matches(req, v))
+            if not ok:
+                pins = None
+                break
+            pins[name] = ok[0][1]
+        if pins:
+            out[p["name"]] = pins
+    return out
+
+
+def check_against_oldest(meta, crate, pins):
+    """Packages `crate` and checks the package, outside the workspace, with each sibling in
+    `pins` at that version from crates.io. Returns whether it builds."""
+    package = next(p for p in meta["packages"] if p["name"] == crate)
+    target = meta["target_directory"]
+    if run(["cargo", "package", "--package", crate, "--no-verify", "--allow-dirty", "--locked"]) != 0:
+        return False
+    stem = f"{crate}-{package['version']}"
+    work = os.path.join(target, "oldest")
+    shutil.rmtree(os.path.join(work, stem), ignore_errors=True)
+    os.makedirs(work, exist_ok=True)
+    with tarfile.open(os.path.join(target, "package", f"{stem}.crate")) as tar:
+        tar.extractall(work, filter="data")
+    src = os.path.join(work, stem)
+    # The package's own lockfile names the newest versions; this build wants the oldest.
+    lock = os.path.join(src, "Cargo.lock")
+    if os.path.exists(lock):
+        os.remove(lock)
+    # The package sits under the workspace's target directory: an empty [workspace] makes it
+    # its own root, as it is when built from crates.io.
+    with open(os.path.join(src, "Cargo.toml"), "a", encoding="utf-8") as fh:
+        fh.write("\n[workspace]\n")
+    # One target directory for all of them, apart from the workspace's.
+    env = dict(os.environ, CARGO_TARGET_DIR=os.path.join(work, "target"))
+    if run(["cargo", "generate-lockfile"], cwd=src, env=env) != 0:
+        return False
+    for dep, version in sorted(pins.items()):
+        if run(["cargo", "update", "--package", dep, "--precise", version], cwd=src, env=env) != 0:
+            return False
+    return run(["cargo", "check", "--all-features", "--locked"], cwd=src, env=env) == 0
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--list", action="store_true", help="list the crates and stop")
     ap.add_argument("--no-semver", action="store_true", help="skip cargo semver-checks")
+    ap.add_argument("--oldest", metavar="CRATE", help="only build CRATE against the oldest versions")
     args = ap.parse_args()
 
     crates = publishable()
@@ -141,16 +210,35 @@ def main():
         return 0
 
     failed = []
-    for crate, dep, req, have in unmet_requirements(metadata(), versions):
+    meta = metadata()
+    oldest = oldest_allowed(meta, versions)
+    if args.oldest:
+        if args.oldest not in oldest:
+            print(f"{args.oldest}: no requirement on a published sibling to check")
+            return 0
+        return 0 if check_against_oldest(meta, args.oldest, oldest[args.oldest]) else 1
+    for crate, dep, req, have in unmet_requirements(meta, versions):
         print(
             f"{crate} requires {dep} {req}, which crates.io does not have "
             f"(it has {', '.join(have)}): lower the requirement in the workspace's "
-            "[workspace.dependencies] to a published version",
+            "[workspace.dependencies] to a published version, or, where the crate needs "
+            f"what that version adds or it is a breaking one, this waits on James publishing {dep}",
             file=sys.stderr,
         )
         failed.append(f"{crate} → {dep} {req}")
     if run(["cargo", "publish", "--workspace", "--dry-run", "--locked"]) != 0:
         failed.append("cargo publish --dry-run")
+    for crate, pins in sorted(oldest.items()):
+        with_ = ", ".join(f"{d} {v}" for d, v in sorted(pins.items()))
+        print(f"{crate}: checking against the oldest versions it allows ({with_})", flush=True)
+        if not check_against_oldest(meta, crate, pins):
+            print(
+                f"{crate} does not build with {with_}: it uses what a later version added, so "
+                "raise that requirement in the workspace's [workspace.dependencies] to the "
+                "version that added it (which must be published first)",
+                file=sys.stderr,
+            )
+            failed.append(f"{crate} with the oldest versions it allows")
 
     if not args.no_semver:
         for c in crates:

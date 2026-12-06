@@ -2,7 +2,7 @@
 
 - **Status:** Accepted with proposed amendment (A2, A3)
 - **Date:** 2026-12-05
-- **Updated:** 2026-12-06 (A4)
+- **Updated:** 2026-12-06 (A5)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0010](0010-site-ui.md), [0012](0012-api-requirements.md), [0030](0030-edit-filters.md), [0104](0104-batches-and-the-job-runner.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -104,3 +104,11 @@ Replaced text: 09 §6.7, the paragraph on threads; 18 §2.3, the row for `action
 - **Source:** Direct: Claude, while building the diff's rollback link (SCA-661), 2026-12-06; unconfirmed
 - **Change:** extends §5
 - **Summary:** SCA-224 asked for rollback on feed rows and the diff; the diff was left out. A diff whose newer side is the latest revision of its page or entity now carries the link for a holder of `rollback`. The calls: on a document page the link is the row's, naming the newer side's author (`from={name}`), and is absent where the author is hidden; on an entity it is the overflow menu's **Roll back…** with no `from`, because the entity diff carries the author's actor key and not the name, so the form rolls back whoever edited last; an entity's sync is offered nothing; the link sits above the diff table, with the views and the permalink, not in the newer column's header. Chapter text: 19 §6.3.
+
+### A5. An unreadable page named by its ID answers `nosuchpageid`
+
+- **Date:** 2026-12-06
+- **Source:** Direct: Claude, while testing rollback of a page the caller cannot read, 2026-12-06; unconfirmed
+- **Change:** extends §4
+- **Summary:** `action=rollback` of a page the caller may not read answers as for a page that does not exist in the way it was named: `missingtitle` by title, `nosuchpageid` by `pageid`. §3 and §4 did not say; 09 §5.3 requires the answer of a genuine miss, and the module answered `missingtitle` for both, which told a hidden page's ID from an unused one. `action=move` already answers `nosuchpageid` here. Chapter text: 18 §2.3 (`action-api.toml`).
+

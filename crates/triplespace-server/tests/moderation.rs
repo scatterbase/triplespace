@@ -4647,6 +4647,195 @@ async fn rollback() {
     assert_eq!(r["error"]["code"], "protectedpage", "{r}");
 }
 
+/// 0117 §3 (09 §6.7, §5.3): a holder of `rollback` who may not read a page learns nothing
+/// of it from `action=rollback` by title. Whoever is named and whichever token is sent,
+/// the answer is the one a title with no page gets, and nothing is written: no revision,
+/// no `mw-rollback` tag, no log event.
+#[tokio::test(flavor = "multi_thread")]
+async fn rollback_of_a_page_the_caller_cannot_read_is_the_answer_for_a_missing_title() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    rollback_unreadable("rollbackhidden", false).await;
+}
+
+/// 0117 §3 (09 §6.7, §5.3): the same by page ID, where the answer is the one an ID with
+/// no page gets, so that page IDs cannot be tried one by one to find what exists.
+#[tokio::test(flavor = "multi_thread")]
+async fn rollback_of_a_page_the_caller_cannot_read_is_the_answer_for_a_missing_page_id() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    rollback_unreadable("rollbackhiddenid", true).await;
+}
+
+/// The two tests above: Bob, an administrator outside `board`, asks to roll back a page
+/// confidential to `board`, naming it by title or (`by_id`) by page ID.
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
+async fn rollback_unreadable(name: &str, by_id: bool) {
+    let (_database, app, mut alice) = instance(name).await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    // Alice and Carol sit on the board; Bob is an administrator outside it, so he holds
+    // `rollback` and `edit` and cannot read what is confidential to `board`.
+    grant(&app, "Alice", "board").await;
+    grant(&app, "Carol", "board").await;
+    grant(&app, "Bob", "sysop").await;
+    let t = enc(&alice.csrf().await);
+    let ct = enc(&carol.csrf().await);
+    let bt = enc(&bob.csrf().await);
+    let rollback_token = |c: Value| {
+        enc(c["query"]["tokens"]["rollbacktoken"]
+            .as_str()
+            .expect("a rollback token"))
+    };
+    let brt = rollback_token(bob.api("action=query&meta=tokens&type=rollback").await);
+    let art = rollback_token(alice.api("action=query&meta=tokens&type=rollback").await);
+
+    // Two pages alike, Alice's text with Carol's two edits on top: one stays open, as
+    // proof that Bob's rollback of such a page works, and one is made confidential.
+    let mut latest = Vec::new();
+    for title in ["Project:Open", "Project:Minutes"] {
+        let e = alice
+            .api_post(&format!("action=edit&title={title}&text=Ours.&token={t}"))
+            .await;
+        assert!(e.get("error").is_none(), "{e}");
+        for text in ["Hers.", "Hers+again."] {
+            let e = carol
+                .api_post(&format!("action=edit&title={title}&text={text}&token={ct}"))
+                .await;
+            assert!(e.get("error").is_none(), "{e}");
+            if text == "Hers+again." {
+                latest.push(e["edit"]["newrevid"].as_u64().expect("a revision"));
+            }
+        }
+    }
+    let hidden_latest = latest[1];
+    let p = alice
+        .api_post(&format!(
+            "action=protect&title=Project:Minutes&protections=read%3Dboard&token={t}"
+        ))
+        .await;
+    assert!(p.get("error").is_none(), "{p}");
+    let i = alice
+        .api("action=query&prop=info&titles=Project:Minutes")
+        .await;
+    let hidden_id = i["query"]["pages"][0]["pageid"].as_u64().expect("the page");
+    // Bob cannot read it: for him it is missing.
+    let i = bob
+        .api("action=query&prop=info&titles=Project:Minutes")
+        .await;
+    assert_eq!(i["query"]["pages"][0]["missing"], true, "{i}");
+    let events = "action=query&list=logevents&leprop=ids%7Ctype%7Ctitle%7Cuser&lelimit=500";
+    let log_before = alice.api(events).await["query"]["logevents"].clone();
+    assert!(log_before.as_array().is_some_and(|l| !l.is_empty()));
+
+    // What a page that does not exist answers, by title or by ID. The hidden page must
+    // answer the same, whole error object, for every way of asking: the right user, a
+    // user who did not edit last (`alreadyrolled` on a readable page), a user who does not
+    // exist, the caller's CSRF token in place of the rollback token, and a token that is
+    // nobody's. Nothing in the order of the tests may tell the two apart.
+    let absent_id = 999_999_u64;
+    let asks = [
+        ("user=Carol", brt.as_str()),
+        ("user=Alice", brt.as_str()),
+        ("user=Bob", brt.as_str()),
+        ("user=Nobody", brt.as_str()),
+        ("user=Carol", bt.as_str()),
+        ("user=Carol&summary=Why&markbot=1&tags=x", brt.as_str()),
+        ("user=Carol", "nonsense%2B%5C"),
+        ("user=Alice", "nonsense%2B%5C"),
+    ];
+    for (ask, token) in asks {
+        let (hidden, absent) = if by_id {
+            (format!("pageid={hidden_id}"), format!("pageid={absent_id}"))
+        } else {
+            (
+                "title=Project:Minutes".to_string(),
+                "title=Project:Absent".to_string(),
+            )
+        };
+        let h = bob
+            .api_post(&format!("action=rollback&{hidden}&{ask}&token={token}"))
+            .await;
+        let a = bob
+            .api_post(&format!("action=rollback&{absent}&{ask}&token={token}"))
+            .await;
+        assert!(h.get("rollback").is_none(), "{ask} {hidden}: {h}");
+        // The same answer, but for the ID the request itself named.
+        let echo = |v: &Value, id: u64| v.to_string().replace(&id.to_string(), "ID");
+        assert_eq!(
+            echo(&h["error"], hidden_id),
+            echo(&a["error"], absent_id),
+            "{ask} {hidden}: a hidden page answers {h}, a missing one {a}"
+        );
+        assert_eq!(
+            echo(&h, hidden_id),
+            echo(&a, absent_id),
+            "{ask} {hidden}: a hidden page answers {h}, a missing one {a}"
+        );
+        assert!(!h.to_string().contains("Minutes"), "{h}");
+        assert!(!h.to_string().contains(&hidden_latest.to_string()), "{h}");
+        // With a good token and a real user, that answer is "no such page".
+        if token != "nonsense%2B%5C" && ask != "user=Nobody" {
+            let code = if by_id {
+                "nosuchpageid"
+            } else {
+                "missingtitle"
+            };
+            assert_eq!(h["error"]["code"], code, "{ask}: {h}");
+        }
+        if token == "nonsense%2B%5C" {
+            assert_eq!(h["error"]["code"], "badtoken", "{ask}: {h}");
+        }
+    }
+
+    // Nothing was written: Carol's revision is still the latest, untagged, no change
+    // anywhere carries `mw-rollback`, and the log is as it was.
+    let v = alice
+        .api("action=query&prop=revisions&titles=Project:Minutes&rvprop=ids%7Cuser%7Ctags%7Ccontent&rvslots=main&rvlimit=10")
+        .await;
+    let revs = v["query"]["pages"][0]["revisions"]
+        .as_array()
+        .expect("revisions");
+    assert_eq!(revs.len(), 3, "{v}");
+    assert_eq!(revs[0]["revid"], hidden_latest, "{v}");
+    assert_eq!(revs[0]["user"], "Carol", "{v}");
+    assert_eq!(revs[0]["slots"]["main"]["content"], "Hers again.", "{v}");
+    assert!(
+        revs.iter()
+            .all(|r| !r["tags"].as_array().is_some_and(|tags| tags
+                .iter()
+                .any(|x| x == "mw-rollback" || x == "mw-reverted"))),
+        "{v}"
+    );
+    let rc = alice
+        .api("action=query&list=recentchanges&rcprop=title%7Ctags%7Cuser&rctag=mw-rollback&rclimit=50")
+        .await;
+    assert_eq!(rc["query"]["recentchanges"], json!([]), "{rc}");
+    let log_after = alice.api(events).await["query"]["logevents"].clone();
+    assert_eq!(log_after, log_before);
+
+    // The refusals were for want of reading, not of anything else: the open twin rolls
+    // back for Bob, and so does the hidden page for Alice, who may read it.
+    let r = bob
+        .api_post(&format!(
+            "action=rollback&title=Project:Open&user=Carol&token={brt}"
+        ))
+        .await;
+    assert_eq!(r["rollback"]["old_revid"], latest[0], "{r}");
+    assert_eq!(r["rollback"]["records"], 1, "{r}");
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&pageid={hidden_id}&user=Carol&token={art}"
+        ))
+        .await;
+    assert_eq!(r["rollback"]["old_revid"], hidden_latest, "{r}");
+    assert_eq!(r["rollback"]["records"], 1, "{r}");
+}
+
 /// 0047 §7, §11 (21 §4.1; 18 §3.2): `GET /nuke/preview` lists what an account did, by
 /// kind, with what will be left alone marked, and `POST /nuke` queues one job that
 /// deletes what the account created, rolls back its latest edits to others' pages and

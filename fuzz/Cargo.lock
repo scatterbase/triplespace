@@ -683,7 +683,7 @@ checksum = "6b1e7f9a428571be2dc5bc0505c13fb6bf936822b894ec87abf8a08a4e51742d"
 
 [[package]]
 name = "scatter-log"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "getrandom 0.3.4",
  "minicbor",
@@ -697,11 +697,21 @@ dependencies = [
 
 [[package]]
 name = "scatter-pages"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "comrak",
  "serde",
  "serde_json",
+ "similar",
+ "toml",
+]
+
+[[package]]
+name = "scatter-talk"
+version = "0.1.1"
+dependencies = [
+ "scatter-wikitext",
+ "serde",
  "similar",
  "toml",
 ]
@@ -973,6 +983,7 @@ dependencies = [
  "libfuzzer-sys",
  "scatter-log",
  "scatter-pages",
+ "scatter-talk",
  "scatter-wikitext",
  "scatter-wikitext-expand",
  "scatter-wikitext-parse",

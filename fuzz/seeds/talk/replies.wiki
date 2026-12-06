@@ -1,0 +1,13 @@
+Text above the first heading.
+
+== Merge? ==
+Should we merge?
+I think so. [[User:A|A]] ([[User talk:A|talk]]) 12:00, 5 June 2025 (UTC)
+:No. [[User:B|B]] 12:05, 5 June 2025 (UTC)
+::Why not? [[User:A|A]] 12:10, 5 June 2025 (UTC)
+{{od}}Because. [[User:B|B]] 12:15, 5 June 2025 (UTC)
+* Agree with B. [[Special:Contributions/192.0.2.7|192.0.2.7]] 12:20, 5 June 2025 (UTC)
+:# Numbered. —[[User:C]]
+=== A subsection ===
+:Unsigned text.{{unsigned|D|12:30, 5 June 2025 (UTC)}}
+Trailing text with no signature.
