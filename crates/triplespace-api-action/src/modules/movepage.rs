@@ -191,6 +191,16 @@ async fn check(
     let tenant = ctx.tenant.slug.clone();
     let who = &ctx.caller.effective;
     let at = scatter_actors::Timestamp(now_micros());
+    // The source is missing when it is confidential to the caller (09 §5.3). This comes
+    // before every other test: each of them answers differently for a page that exists,
+    // and `immobilenamespace` names it.
+    let source_chain =
+        triplespace_projections::acl_read::page_chain(ctx.db(), &tenant, page.page_id)
+            .await
+            .map_err(ApiError::internal)?;
+    if read_decision(who, &source_chain, at) == ReadDecision::Absent {
+        return Err(moderation_missing(ctx));
+    }
     let from = site.prefixed(page.ns, &page.title);
     let to = site.prefixed(ns, &title);
     if !movable(&site.namespaces, page.ns, &page.model) {
@@ -219,14 +229,7 @@ async fn check(
         return Err(ApiError::new("selfmove", "Cannot move a page to itself."));
     }
 
-    // The source: missing when confidential to the caller; then `move` and `edit`.
-    let source_chain =
-        triplespace_projections::acl_read::page_chain(ctx.db(), &tenant, page.page_id)
-            .await
-            .map_err(ApiError::internal)?;
-    if read_decision(who, &source_chain, at) == ReadDecision::Absent {
-        return Err(moderation_missing(ctx));
-    }
+    // Then `move` and `edit` on the source.
     let source_scope = moderation::enclosing(ctx, &Target::Page(page.page_id), None).await?;
     let held = |permission: &str, scope: &[Target]| {
         if who.holds_on(permission, scope) {

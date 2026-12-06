@@ -3928,6 +3928,35 @@ async fn moves() {
         .api("action=query&prop=info&titles=Project:Tree/Hidden")
         .await;
     assert!(i["query"]["pages"][0].get("missing").is_none(), "{i}");
+    // Nor does a move of the hidden page itself say that it exists: the answer is the one
+    // for a missing page, by title and by ID, before any test that would tell them apart
+    // (a move onto itself, a namespace that cannot take it).
+    let hidden_id = i["query"]["pages"][0]["pageid"].as_u64().expect("the page");
+    for (to, by_id) in [
+        ("Project:Tree/Hidden", false),
+        ("Project:Tree/Hidden", true),
+        ("Special:Elsewhere", false),
+        ("Special:Elsewhere", true),
+    ] {
+        let from = if by_id {
+            format!("fromid={hidden_id}")
+        } else {
+            "from=Project:Tree/Hidden".to_string()
+        };
+        let r = bob
+            .api_post(&format!("action=move&{from}&to={to}&token={bt}"))
+            .await;
+        assert_eq!(
+            r["error"]["code"],
+            if by_id {
+                "nosuchpageid"
+            } else {
+                "missingtitle"
+            },
+            "{r}"
+        );
+        assert!(!r.to_string().contains("Hidden"), "{r}");
+    }
 }
 
 /// Partial undeletion (09 §4.3) and hiding log events (`type=logging`).
