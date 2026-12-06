@@ -405,7 +405,48 @@ async fn signer(app: &App, tenant: &str, name: &str) -> Option<PostSigner> {
     })
 }
 
-/// Writes one record and answers with the thread, the record and the next base.
+/// A `create` as the records an editor's request writes (0019 A37): the `create` with its
+/// home alone, then an `attach` for each `also` target and a `pin` on the home where it
+/// asked for one. Any other operation is itself.
+fn split_create(op: ThreadOp) -> (ThreadOp, Vec<ThreadOp>) {
+    match op {
+        ThreadOp::Create {
+            name,
+            target,
+            also,
+            status,
+            pinned,
+            media_type,
+            imported_from,
+        } => {
+            let mut follow: Vec<ThreadOp> = also
+                .into_iter()
+                .map(|target| ThreadOp::Attach { target })
+                .collect();
+            if pinned {
+                follow.push(ThreadOp::Pin {
+                    target: target.clone(),
+                });
+            }
+            (
+                ThreadOp::Create {
+                    name,
+                    target,
+                    also: Vec::new(),
+                    status,
+                    pinned: false,
+                    media_type,
+                    imported_from,
+                },
+                follow,
+            )
+        }
+        other => (other, Vec::new()),
+    }
+}
+
+/// Writes one record, or a `create` with the records that follow it ([`split_create`]),
+/// and answers with the thread, the record and the next base.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 async fn save(
     app: &App,
@@ -477,6 +518,11 @@ async fn save(
     );
     request.base_offset = base;
     request.comment = summary.filter(|_| op.needs_base());
+    // A `create` that also lists the thread elsewhere, or pins it, is written as the
+    // `create` and then an `attach` for each listing and a `pin`, in the one unit of work,
+    // so that each is a log event of its own (16 §6.1; 0019 A37). The gates above were
+    // passed on the whole request, which needs `edit` as before.
+    let (op, follow) = split_create(op);
     let w = ThreadWrite {
         thread,
         op,
@@ -532,6 +578,10 @@ async fn save(
             }
         }
     }
+    let follow_on = ThreadWrite {
+        text: None,
+        ..w.clone()
+    };
     let out = match write(store, app.pipeline(), &mut cx, &request, w).await {
         Ok(out) => out,
         Err(e) => {
@@ -539,6 +589,23 @@ async fn save(
             return refused(&e);
         }
     };
+    let mut last = out.written.offset();
+    for op in follow {
+        request.base_offset = Some(last);
+        request.comment = None;
+        let w = ThreadWrite {
+            thread: Some(out.thread),
+            op,
+            ..follow_on.clone()
+        };
+        match write(store, app.pipeline(), &mut cx, &request, w).await {
+            Ok(o) => last = o.written.offset(),
+            Err(e) => {
+                let _ = scatter_projection::Backend::rollback(store, cx).await;
+                return refused(&e);
+            }
+        }
+    }
     if let Err(e) = scatter_projection::Backend::commit(store, cx).await {
         return internal(&e);
     }
@@ -566,7 +633,7 @@ async fn save(
         "thread": out.thread,
         "title": title,
         "revid": out.revid,
-        "base": out.written.offset(),
+        "base": last,
     });
     if let Some(b) = batch {
         body["batch"] = json!(b);

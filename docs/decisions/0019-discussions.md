@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-06 (A36)
+- **Updated:** 2026-12-06 (A37)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0018](0018-tenants.md), [0022](0022-federation.md)
 
@@ -416,3 +416,10 @@ Replaced text: 14 §1.5, §1.6; 11 §1.2 and §1.5.
 - **Source:** Direct: James, 2026-12-06, on SCA-669
 - **Change:** extends §8
 - **Summary:** The note after the signature of a post others edited gives the time of the post's latest edit beside their names: "(edited by Bob; last edited 14:02, 6 December 2026 (UTC))". James decided it when asked whether the time belongs in the note. The time is the thread read's `updated`, the latest `edit` of the post by anyone, its author included, since the note already says who else edited it and the reader's question is how recent the text is. Where a read gives no time the note is as before. Chapter text: 19 §6.1.
+
+### A37. A `create`'s listings and pin are records of their own
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, on SCA-671
+- **Change:** extends §4, §7
+- **Summary:** `POST /thread` with `also` or `pinned` appends the `create` with its home alone, then an `attach` record for each `also` target and a `pin` record on the home, in one unit of work. James chose this over projecting extra rows from the one record, which would have changed `view.activity`'s key, every cursor over it and the record's attestation: one record stays one activity row with one log ID (16 §6.1), and each listing and the pin becomes a log event of its own with no schema change. The records are written together or not at all; a refused listing writes no thread. They need the `edit` the `create` needs, though an `attach` or `pin` sent alone needs `move`, since the request was already allowed to list and pin under `edit`. The answer's `base` is the last record's and its `revid` the `create`'s. The `create` operation keeps its `also` and `pinned` fields, which an import still writes as one record. Chapter text: 16 §6.1.
