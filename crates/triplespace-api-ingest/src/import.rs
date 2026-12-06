@@ -773,6 +773,13 @@ pub async fn run_request<C: PgClient>(
     now: u64,
     progress: &mut (dyn FnMut(Stage) + Send),
 ) -> Result<ImportReport, IngestError> {
+    // The source wiki as the file describes it, with what the operator added (0090 A8).
+    // Read first: a zone the tz database does not have stops the job before it writes
+    // anything, the issuer's accounts included (13 §5.16).
+    let wiki = wiki
+        .clone()
+        .with(&request.wiki)
+        .map_err(|e| IngestError::Store(e.to_string()))?;
     progress(Stage::Census);
     let c = census(db, tenant, pages.iter())
         .await
@@ -806,11 +813,6 @@ pub async fn run_request<C: PgClient>(
     // The talk pages are the job's work too: converted once its pages are written, since
     // threads need their subject pages and accounts, and before its finish record, which
     // carries their counts. A job is not `finished` with them undone (0104 A8).
-    // The source wiki as the file describes it, with what the operator added (0090 A8).
-    let wiki = wiki
-        .clone()
-        .with(&request.wiki)
-        .map_err(|e| IngestError::Store(e.to_string()))?;
     let mut talk = crate::talk_import::TalkCounts::default();
     let convert = !(request.skip_talk || c.talk == 0);
     let talk_pages: Vec<Page> = if convert {

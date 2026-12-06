@@ -748,3 +748,83 @@ async fn the_runner_loop_picks_up_what_is_queued() {
     assert_eq!(left, "0", "a finished job leaves the queue");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The adoption's dump with a talk page beside its entities.
+fn dump_with_talk() -> String {
+    DUMP_XML
+        .replace(
+            "<namespaces>",
+            "<namespaces>\n    <namespace key=\"1\" case=\"first-letter\">Talk</namespace>",
+        )
+        .replace(
+            "</mediawiki>",
+            r#"  <page><title>Talk:Six</title><ns>1</ns><id>13</id>
+    <revision><id>41878</id><timestamp>2026-09-21T10:00:00Z</timestamp>
+      <contributor><username>Bob</username><id>9</id></contributor>
+      <model>wikitext</model><format>text/x-wiki</format>
+      <text xml:space="preserve">== Six ==
+Half a dozen. [[User:Bob|Bob]] 10:00, 21 September 2026 (UTC)
+</text>
+    </revision></page>
+</mediawiki>"#,
+        )
+}
+
+/// What an instance holds: its log's records, and the tenant's pages, entities, actors
+/// and posts.
+async fn held(database: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for sql in [
+        "SELECT count(*)::text FROM log.record".to_string(),
+        format!("SELECT count(*)::text FROM view.page WHERE tenant = '{TENANT}'"),
+        format!("SELECT count(*)::text FROM view.entity WHERE tenant = '{TENANT}'"),
+        format!("SELECT count(*)::text FROM view.actor WHERE tenant = '{TENANT}'"),
+        format!("SELECT count(*)::text FROM view.post WHERE tenant = '{TENANT}'"),
+    ] {
+        out.push(one(database, &sql).await);
+    }
+    out
+}
+
+/// `triplespace adopt --timezone` with a name the tz database does not have: refused
+/// with `ts-unknown-timezone`, and the instance holds what it held.
+async fn an_adoption_refuses_an_unknown_zone(name: &str, dump: &str) {
+    let Some((database, dir)) = setup(name).await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let xml = dir.join("librarybase.xml");
+    std::fs::write(&xml, dump).unwrap();
+    let before = held(&database).await;
+    let refused = adopt::run(adopt::Adopt {
+        wiki: triplespace_cli::common::WikiArgs {
+            timezone: Some("Mars/Olympus".into()),
+            ..Default::default()
+        },
+        ..adopt_args(&database, &xml)
+    })
+    .await
+    .expect_err("an unknown zone");
+    assert!(
+        refused
+            .to_string()
+            .contains("`Mars/Olympus` is not a timezone in the tz database (ts-unknown-timezone)"),
+        "{refused}"
+    );
+    assert_eq!(held(&database).await, before, "nothing was written");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// 13 §5.16; 0090 §5 (A8): a zone name the database does not have stops an adoption before
+// it writes, here one whose dump has a talk page to convert.
+#[tokio::test]
+async fn an_adoption_with_talk_pages_refuses_an_unknown_zone_before_it_writes() {
+    an_adoption_refuses_an_unknown_zone("tsjobkinds_nowhere_talk", &dump_with_talk()).await;
+}
+
+// 13 §5.16; 0090 §5 (A8): and one whose dump has none, where no conversion would read the
+// zone.
+#[tokio::test]
+async fn an_adoption_without_talk_pages_refuses_an_unknown_zone_before_it_writes() {
+    an_adoption_refuses_an_unknown_zone("tsjobkinds_nowhere_plain", DUMP_XML).await;
+}

@@ -1449,6 +1449,63 @@ async fn an_import_credits_a_signature_under_the_operators_user_alias() {
     );
 }
 
+// 13 §5.16; 0090 §5 (A8): a queued import from a registered issuer checks the zone before
+// it writes the issuer's accounts, so an unknown one leaves no account, page or post.
+#[tokio::test]
+async fn a_queued_import_from_an_issuer_refuses_an_unknown_zone_before_its_accounts() {
+    let Some((database, _)) = setup("tsimport_queued_issuer_nowhere_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let file = zeit_export("tsimport_queued_issuer_nowhere_test");
+    job_cmd::run(job_cmd::JobCommand::Start {
+        kind: job_cmd::StartKind::Import(job_cmd::StartImport {
+            database: database.clone(),
+            tenant: TENANT.into(),
+            file: file.clone(),
+            source: "zeitwiki".into(),
+            issuer: Some("librarybase".into()),
+            summary: None,
+            subsidiary: None,
+            skip_talk: false,
+            wiki: WikiArgs {
+                timezone: Some("Mars/Olympus".into()),
+                ..WikiArgs::default()
+            },
+        }),
+    })
+    .await
+    .expect("the request is queued as given");
+    let _ = std::fs::remove_file(&file);
+    let queued = query(&database, "SELECT params FROM ops.job_queue").await;
+    assert_eq!(queued[0].get::<_, Value>(0)["issuer"], "librarybase");
+    let held = "SELECT (SELECT count(*) FROM view.actor) + (SELECT count(*) FROM view.page)
+                + (SELECT count(*) FROM view.post)";
+    let before = count(&database, held).await;
+    let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
+    let (store, pipeline) = triplespace_cli::common::store(&database, &farm).unwrap();
+    let runner = jobs::Runner::new("runner test");
+    let failed = jobs::run_once(&store, &pipeline, &runner, triplespace_cli::common::now)
+        .await
+        .expect("the pass")
+        .expect("the import waited");
+    let error = failed.error.expect("an unknown zone fails the job");
+    assert!(
+        error.contains("`Mars/Olympus` is not a timezone in the tz database (ts-unknown-timezone)"),
+        "{error}"
+    );
+    // The file's one account, `Uploader` (9), was not written under the issuer.
+    assert_eq!(
+        count(
+            &database,
+            "SELECT count(*)::bigint FROM view.actor WHERE actor_key LIKE 'librarybase:%'"
+        )
+        .await,
+        0
+    );
+    assert_eq!(count(&database, held).await, before);
+}
+
 /// `triplespace job start import` with the same options (0090 §5, A8, A11; 0104 §4): the
 /// queued request carries them as `wiki`, and the runner's import converts the talk page
 /// as `triplespace import` does under the same words.
