@@ -4,6 +4,11 @@
 
   python3 tools/probe_report.py PROBE_FILE...            report; exit 0
   python3 tools/probe_report.py --strict PROBE_FILE...   exit 1 on anything unlisted, or an empty probe
+  python3 tools/probe_report.py --ratchet tools/probe_baseline.txt PROBE_FILE...
+                                                         also exit 1 when the entries not observed
+                                                         differ from the baseline's
+  python3 tools/probe_report.py --write-baseline tools/probe_baseline.txt PROBE_FILE...
+                                                         write the entries not observed as the baseline
 
 A probe file is what `triplespace --probe FILE` and `triplespace-server --probe FILE` write
 (`TRIPLESPACE_PROBE`): one `{kind} {name}` line per name a process used, several processes
@@ -31,6 +36,14 @@ and for each the report names:
 A run observes only the paths its tests take, so "not observed" is not "not built". With
 --strict, anything unlisted, or a probe with no lines at all, fails the run. When
 GITHUB_STEP_SUMMARY is set the report is also appended there, for the CI run's summary page.
+
+The ratchet (0107 A2) holds the not-observed set to a committed baseline, `{kind} {name}` lines
+as a probe file's. It is for the union of every job's probe file, since one job's runs see only
+part of the catalogues. A listed entry that is neither observed nor in the baseline fails: a new
+catalogue entry is exercised through a running server by the client checks, the permission
+battery or the end-to-end suite, or it is added to the baseline, where a reviewer sees it. A
+baseline entry that is observed, or that the catalogues no longer list, fails too, so the
+baseline only shrinks unless a change says otherwise; --write-baseline rewrites it.
 """
 import os
 import re
@@ -120,6 +133,63 @@ TITLES = {"permission": "Permissions checked", "setting": "Settings read", "log-
           "tenancy": "Tenancy switches read", "module": "Action API modules served", "route": "REST routes served"}
 
 
+def quiet_entries(seen, cats):
+    """`(kind, name)` for every listed entry these runs did not use, a `type/*` entry apart."""
+    out = set()
+    for kind, files in cats.items():
+        got = seen.get(kind, set())
+        for n in set().union(*(names for _, names in files)):
+            if not n.endswith("/*") and not used(kind, n, got):
+                out.add((kind, n))
+    return out
+
+
+def read_baseline(path):
+    out = set()
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if line and not line.startswith("#"):
+                kind, _, name = line.partition(" ")
+                out.add((kind, name))
+    return out
+
+
+BASELINE_HEAD = """\
+# Catalogue entries that no run through a real server exercises yet (0107 A2; 24 §11): the
+# client checks, the permission battery and the end-to-end suite together. `{kind} {name}`, as
+# a probe file's lines. tools/probe_report.py --ratchet fails when a listed entry is neither
+# observed nor here, and when an entry here is observed or no longer listed. An entry here is
+# not necessarily unbuilt or untested: the Rust tests run in process and write no probe.
+# Rewritten by: tools/probe_report.py --write-baseline tools/probe_baseline.txt PROBE_FILE...
+"""
+
+
+def write_baseline(path, quiet):
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(BASELINE_HEAD)
+        for kind, name in sorted(quiet):
+            fh.write(f"{kind} {name}\n")
+
+
+def ratchet(quiet, baseline):
+    """The report's ratchet section and its problems."""
+    new, gone = sorted(quiet - baseline), sorted(baseline - quiet)
+    lines = ["### The ratchet", "",
+             f"{len(quiet & baseline)} entries not observed, as the baseline says; "
+             f"{len(new)} not observed and not in it; {len(gone)} in it and observed or no longer listed.", ""]
+    if new:
+        lines += ["**Listed, exercised by no run, and not in the baseline.** Exercise each through a running "
+                  "server (`tools/client_compat.sh`, `tools/acl_check.py`, `ui/e2e`), or add it to "
+                  "`tools/probe_baseline.txt`:", "",
+                  ", ".join(f"`{k} {n}`" for k, n in new), ""]
+    if gone:
+        lines += ["**In the baseline, but observed now or no longer listed.** Remove each from "
+                  "`tools/probe_baseline.txt`:", "",
+                  ", ".join(f"`{k} {n}`" for k, n in gone), ""]
+    return lines, [f"unexercised: {k} {n}" for k, n in new] + [f"stale baseline: {k} {n}" for k, n in gone]
+
+
 def report(seen, cats):
     lines = ["## What the code used from the catalogues (0107; 24 §11)", ""]
     problems = []
@@ -154,16 +224,42 @@ def report(seen, cats):
 
 def main(argv):
     strict = "--strict" in argv
-    paths = [a for a in argv if not a.startswith("--")]
+    opts = {}
+    rest = [a for a in argv if a != "--strict"]
+    paths = []
+    while rest:
+        a = rest.pop(0)
+        if a in ("--ratchet", "--write-baseline"):
+            if not rest:
+                sys.exit(f"probe_report.py: {a} needs a file")
+            opts[a] = rest.pop(0)
+        elif a.startswith("--"):
+            sys.exit(f"probe_report.py: unknown option {a}")
+        else:
+            paths.append(a)
     if not paths:
-        sys.exit("usage: probe_report.py [--strict] PROBE_FILE...")
-    text, problems = report(observed(paths), catalogues())
+        sys.exit("usage: probe_report.py [--strict] [--ratchet BASELINE | --write-baseline BASELINE] PROBE_FILE...")
+    seen, cats = observed(paths), catalogues()
+    text, problems = report(seen, cats)
+    failed = strict and bool(problems)
+    if "--write-baseline" in opts:
+        if not seen:
+            sys.exit("probe_report.py: nothing was observed, so no baseline is written")
+        write_baseline(opts["--write-baseline"], quiet_entries(seen, cats))
+    if "--ratchet" in opts:
+        lines, more = ratchet(quiet_entries(seen, cats), read_baseline(opts["--ratchet"]))
+        text += "\n" + "\n".join(lines)
+        # An empty probe would make every entry look unexercised: the first problem says enough.
+        if more and seen:
+            failed = True
+            for m in more:
+                print(f"probe_report: {m}", file=sys.stderr)
     print(text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as fh:
             fh.write(text + "\n")
-    if strict and problems:
+    if failed:
         sys.exit(1)
 
 

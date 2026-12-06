@@ -1,8 +1,8 @@
 # 0107. Settings and log events checked against the running code
 
-- **Status:** Accepted
+- **Status:** Accepted with proposed amendment (A2)
 - **Date:** 2026-11-09
-- **Updated:** 2026-11-09 (A1)
+- **Updated:** 2026-12-06 (A2)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0099](0099-status-from-the-code.md)
 
@@ -67,3 +67,9 @@ James's direction, from the design discussion of 2026-11-09:
 
 Replaced text: 22 §4.9; 24 §11.
 
+### A2. The not-observed set is held to a baseline
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, asking for a ratchet on the probe report after an audit found catalogue entries no CI run exercised. The baseline file, the job that reads both probe files, and failing on a baseline entry that is observed, Claude, while building it, 2026-12-06; unconfirmed
+- **Change:** extends §1
+- **Summary:** "Not observed" was only reported, so a new route or module no client check, permission probe or end-to-end test reached went unnoticed. `tools/probe_baseline.txt` lists every catalogue entry neither probed job exercises; CI's *Catalogues exercised* job reads both jobs' probe files with `tools/probe_report.py --ratchet` and fails on a listed entry that is neither observed nor in the baseline, and on a baseline entry that is observed or no longer listed. `--write-baseline` rewrites the file. Chapter text: 22 §4.9; 24 §11.

@@ -1,0 +1,577 @@
+# Catalogue entries that no run through a real server exercises yet (0107 A2; 24 §11): the
+# client checks, the permission battery and the end-to-end suite together. `{kind} {name}`, as
+# a probe file's lines. tools/probe_report.py --ratchet fails when a listed entry is neither
+# observed nor here, and when an entry here is observed or no longer listed. An entry here is
+# not necessarily unbuilt or untested: the Rust tests run in process and write no probe.
+# Rewritten by: tools/probe_report.py --write-baseline tools/probe_baseline.txt PROBE_FILE...
+log-event abusefilter/create
+log-event abusefilter/hit
+log-event abusefilter/modify
+log-event bot/transfer
+log-event contentmodel/change
+log-event convert/convert
+log-event delete/event
+log-event delete/statement
+log-event erase/erase
+log-event import/interwiki
+log-event import/upload
+log-event job/fail
+log-event job/interrupt
+log-event job/reject
+log-event job/revert
+log-event key/register
+log-event key/revoke
+log-event key/rotate
+log-event link/link
+log-event managetags/activate
+log-event managetags/create
+log-event managetags/deactivate
+log-event managetags/delete
+log-event move/move_redir
+log-event newusers/create
+log-event newusers/create2
+log-event oauth/approve
+log-event oauth/disable
+log-event oauth/propose
+log-event oauth/reject
+log-event oauth/update
+log-event patrol/patrol
+log-event patrol/unpatrol
+log-event primary/offer
+log-event primary/withdraw
+log-event proposal/propose
+log-event proposal/submit
+log-event proposal/withdraw
+log-event reclaim/reclaim
+log-event renameuser/renameuser
+log-event renameuser/vanish
+log-event retention/apply
+log-event retention/set
+log-event suppress/delete
+log-event suppress/event
+log-event tag/update
+log-event takedown/expunge
+log-event takedown/reinstate
+log-event takedown/takedown
+log-event task/claim
+log-event task/release
+log-event tenant/erase
+log-event tenant/refuse
+log-event tenant/request
+log-event upload/overwrite
+log-event upload/revert
+log-event upload/upload
+module action=abusefiltercheckmatch
+module action=abusefilterchecksyntax
+module action=abusefilterevalexpression
+module action=abusefilterunblockautopromote
+module action=acquiretempusername
+module action=changeauthenticationdata
+module action=changecontentmodel
+module action=discussiontoolsedit
+module action=discussiontoolspageinfo
+module action=entityschema
+module action=expandtemplates
+module action=filerevert
+module action=globalblock
+module action=help
+module action=import
+module action=linkaccount
+module action=oauthconsumer
+module action=patrol
+module action=purge
+module action=removeauthenticationdata
+module action=renameuser
+module action=tag
+module action=templatedata
+module action=upload
+module action=wbcheckconstraints
+module action=wbladdform
+module action=wbladdsense
+module action=wbleditformelements
+module action=wbleditsenseelements
+module action=wblmergelexemes
+module action=wblremoveform
+module action=wblremovesense
+module action=wbremovequalifiers
+module action=wbremovereferences
+module action=wbsetclaimvalue
+module action=wbsetqualifier
+module action=wbsetreference
+module action=wbsetsitelink
+module generator=allpages
+module generator=allredirects
+module generator=categorymembers
+module generator=querypage
+module generator=redirects
+module list=abusefilters
+module list=abuselog
+module list=allcategories
+module list=alldeletedrevisions
+module list=allimages
+module list=allredirects
+module list=alltransclusions
+module list=categorymembers
+module list=deletedrevs
+module list=embeddedin
+module list=filearchive
+module list=globalallusers
+module list=globalblocks
+module list=imageusage
+module list=mystashedfiles
+module list=oauthconsumers
+module list=pageswithprop
+module list=prefixsearch
+module list=proposals
+module list=scopemembers
+module list=sprinttasks
+module list=tags
+module list=wblistentityusage
+module meta=filerepoinfo
+module meta=globaluserinfo
+module prop=categories
+module prop=categoryinfo
+module prop=description
+module prop=duplicatefiles
+module prop=fileusage
+module prop=imageinfo
+module prop=images
+module prop=langlinks
+module prop=links
+module prop=pageprops
+module prop=redirects
+module prop=stashimageinfo
+module prop=transcludedin
+module prop=wbentityusage
+permission abusefilter-bypass
+permission abusefilter-log
+permission abusefilter-log-detail
+permission abusefilter-log-private
+permission abusefilter-modify
+permission abusefilter-modify-restricted
+permission abusefilter-revert
+permission abusefilter-view
+permission abusefilter-view-private
+permission autopatrol
+permission browsearchive
+permission changetags
+permission delete-redirect
+permission deletedtext
+permission editcontentmodel
+permission editinterface
+permission import
+permission importupload
+permission item-merge
+permission item-redirect
+permission item-term
+permission managechangetags
+permission move-categorypages
+permission move-rootuserpages
+permission movefile
+permission mwoauthmanageconsumer
+permission mwoauthmanagemygrants
+permission mwoauthproposeconsumer
+permission mwoauthupdateownconsumer
+permission mwoauthviewprivate
+permission nuke
+permission patrol
+permission property-term
+permission renameuser
+permission reupload
+permission reupload-own
+permission reupload-shared
+permission ts-backup-keys
+permission ts-convert
+permission ts-createtenant
+permission ts-editpost
+permission ts-erase
+permission ts-expunge
+permission ts-keys
+permission ts-link
+permission ts-linkproperty
+permission ts-primary
+permission ts-retain
+permission ts-revertjob
+permission ts-runjob
+permission ts-takedown
+permission ts-transferaccount
+permission ts-unlink
+permission ts-viewerasures
+permission ts-viewip
+permission ts-viewoperator
+permission ts-viewrejects
+permission ts-viewtakedown
+permission upload
+permission upload_by_url
+permission viewmyprivateinfo
+permission viewsuppressed
+route /.well-known/oauth-authorization-server
+route /.well-known/tlog/{}/checkpoint
+route /deny
+route /dumps/local
+route /dumps/updates
+route /oauth/authorize
+route /oauth/device
+route /oauth/identify
+route /oauth/revoke
+route /oauth/token
+route DELETE /account/authorizations/{}/{}
+route DELETE /account/links/{}
+route DELETE /account/preferences/{}
+route DELETE /account/subsidiaries/{}/keys
+route DELETE /acl/set/{}
+route DELETE /category-mappings/{}
+route DELETE /entity/{}/sitelinks/{}
+route DELETE /notifications/fediverse
+route DELETE /page/{}/statements/{}
+route DELETE /palette/{}
+route DELETE /typeset/{}
+route DELETE /watchlist/{}/{}
+route GET /account/authorizations
+route GET /account/export
+route GET /account/pending-subsidiaries
+route GET /account/requests
+route GET /account/subsidiaries/{}/keys
+route GET /acl/set/{}
+route GET /actor/{}
+route GET /actor/{}/contributions
+route GET /auth/authorize
+route GET /auth/invitation
+route GET /auth/{}/callback
+route GET /backup-keys
+route GET /blob/{}/references
+route GET /category-mappings
+route GET /category-mappings/{}
+route GET /category/{}/members
+route GET /constraints/counts
+route GET /constraints/report
+route GET /corrections
+route GET /dumps
+route GET /dumps/local/bundle
+route GET /dumps/local/bundle/{}
+route GET /dumps/local/bundle/{}/{}
+route GET /dumps/local/{}/{}
+route GET /dumps/{}/{}
+route GET /entity-sources
+route GET /entity/E1
+route GET /entity/L1
+route GET /entity/L1-F1
+route GET /entity/{}/compare
+route GET /entity/{}/constraints
+route GET /entity/{}/derivations
+route GET /entity/{}/proposals
+route GET /entity/{}/referrers
+route GET /entity/{}/schemas
+route GET /entity/{}/sitelinks/{}
+route GET /entity/{}/upstream
+route GET /export/{}
+route GET /extraction/{}
+route GET /extraction/{}/orphans
+route GET /extraction/{}/unmapped
+route GET /farm/users/{}
+route GET /file/{}
+route GET /file/{}/mediainfo
+route GET /file/{}/usage
+route GET /file/{}/versions
+route GET /filters/log
+route GET /filters/{}/history
+route GET /filters/{}/hits
+route GET /filters[/{}]
+route GET /inbox
+route GET /instance/check
+route GET /jobs
+route GET /jobs/{}/changes
+route GET /jobs/{}/events
+route GET /jobs/{}/rejects
+route GET /jsonld/by-url
+route GET /kits
+route GET /notifications/preferences
+route GET /notifications/verify/{}
+route GET /nuke/preview
+route GET /oauth/consumers
+route GET /oauth/consumers/{}
+route GET /oauth/requests/{}
+route GET /page/stack/{}
+route GET /page/{}
+route GET /page/{}/categories
+route GET /page/{}/derivations
+route GET /page/{}/fork
+route GET /page/{}/html
+route GET /page/{}/merge-preview
+route GET /page/{}/proposals
+route GET /page/{}/provenance
+route GET /page/{}/render
+route GET /page/{}/statements
+route GET /page/{}/statements/{}
+route GET /page/{}/upstream-diff
+route GET /palettes
+route GET /preferences/schema
+route GET /proposal/{}
+route GET /provider/{}/mirror
+route GET /providers/{}/verification
+route GET /publication/{}
+route GET /purges
+route GET /query/{}/params
+route GET /query/{}/run
+route GET /record/proofs
+route GET /record/{}/{}
+route GET /record/{}/{}/checkpoint
+route GET /record/{}/{}/proof
+route GET /repo/{}
+route GET /reports
+route GET /reports/{}
+route GET /resolve
+route GET /resolvers
+route GET /resolvers/{}/{}
+route GET /schema/{}/report
+route GET /scope/{}
+route GET /scope/{}/dataset.jsonld
+route GET /scope/{}/dumps
+route GET /scope/{}/dumps/{}
+route GET /scope/{}/export
+route GET /scope/{}/facets
+route GET /scope/{}/members
+route GET /sitelinks
+route GET /sitelinks/resolve
+route GET /sparql
+route GET /sparql/prefixes
+route GET /sprint/{}
+route GET /sprint/{}/leaderboard
+route GET /sprint/{}/tasks
+route GET /subject/{}/{}/scopes
+route GET /subject/{}/{}/tasks
+route GET /table/{}/export
+route GET /table/{}/rows
+route GET /takedowns
+route GET /takedowns/{}
+route GET /tenancy/acceptance
+route GET /tenancy/requests
+route GET /tenancy/requests/{}
+route GET /typesets
+route GET /updates
+route GET /updates/cursor
+route GET /updates/stream
+route GET /upstream-post/{}
+route GET /version/licenses/{}
+route GET /watchlist/token
+route GET /workspace/{}
+route PATCH /oauth/consumers/{}
+route PATCH /page/{}/statements/{}
+route POST /account/import
+route POST /account/links
+route POST /account/rename
+route POST /account/requests/{}/approve
+route POST /account/requests/{}/reject
+route POST /account/subsidiaries
+route POST /account/subsidiaries/{}/keys
+route POST /account/subsidiaries/{}/reactivate
+route POST /account/subsidiaries/{}/rename
+route POST /account/subsidiaries/{}/retire
+route POST /account/vanish
+route POST /activity/{}/{}/patrol
+route POST /actor/{}/transfer
+route POST /auth/email
+route POST /auth/email/primary
+route POST /auth/email/remove
+route POST /auth/email/verify
+route POST /auth/invitation
+route POST /category-mappings/{}/make-real
+route POST /constraints/recheck
+route POST /entity/{}/convert
+route POST /entity/{}/retention
+route POST /entity/{}/undo/{}/{}
+route POST /export
+route POST /expunge
+route POST /extraction/{}/run
+route POST /file/{}/versions/{}/erase
+route POST /filters/test
+route POST /filters[/{}]
+route POST /inbox/read
+route POST /inbox/seen
+route POST /jobs/{}/reject
+route POST /jobs/{}/rerun
+route POST /jobs/{}/revert
+route POST /mail/postmark
+route POST /nuke
+route POST /oauth/consumers
+route POST /oauth/consumers/{}/status
+route POST /oauth/requests
+route POST /oauth/requests/{}/approve
+route POST /page/fork
+route POST /page/{}/fork/files
+route POST /page/{}/merge
+route POST /page/{}/refollow
+route POST /page/{}/statements
+route POST /page/{}/talk-follow
+route POST /page/{}/upstream-topic
+route POST /proposal
+route POST /proposal/{}/export
+route POST /proposal/{}/push
+route POST /proposal/{}/withdraw
+route POST /provider/{}/mirror/fetch
+route POST /publication/{}/run
+route POST /schema/{}/check
+route POST /scope/preview
+route POST /scope/{}/refresh
+route POST /sparql
+route POST /sprint/{}/tasks/{}/{}/{}/claim
+route POST /table/{}/rows/{}
+route POST /takedowns
+route POST /takedowns/{}/expunge
+route POST /takedowns/{}/reinstate
+route POST /tenancy/acceptance
+route POST /tenancy/primary/offer
+route POST /tenancy/primary/withdraw
+route POST /tenancy/requests
+route POST /tenancy/requests/{}/invitation
+route POST /thread/{}/upstream-reply
+route POST /watchlist/seen
+route POST /watchlist/token
+route POST /workspace
+route PUT /acl/set/{}
+route PUT /backup-keys
+route PUT /category-mappings/{}
+route PUT /entity/{}/sitelinks/{}
+route PUT /filters[/{}]
+route PUT /notifications/fediverse
+route PUT /page/{}/statements/{}
+route PUT /palette/{}
+route PUT /thread/{}/post/{}
+route PUT /typeset/{}
+route PUT …
+route …/release
+setting autoblock.expiry
+setting badges.local
+setting batches.idle_close
+setting blocks.max_per_page
+setting blocks.max_rows
+setting blocks.refresh_debounce
+setting category.collation
+setting constraints.scope
+setting discussion.share
+setting dumps.keep
+setting entities.closure
+setting entities.closure_depth
+setting entities.label_ttl
+setting entities.mirror
+setting entities.term_languages
+setting export.keep_days
+setting export.max_bytes
+setting export.max_entity_history
+setting export.max_history
+setting export.sync_revisions
+setting federation.accept_fep8b32
+setting federation.accept_rfc9421
+setting federation.clock_skew
+setting federation.replay_window
+setting federation.talk_pages
+setting feeds.related_limit
+setting files.commons_repo
+setting files.max_size
+setting files.orphan_grace
+setting files.reclaim_after
+setting files.repos
+setting files.share
+setting files.stash_ttl
+setting files.thumb_widths
+setting files.types
+setting follow.max_failures
+setting fork.allow
+setting fork.content_revisions
+setting fork.dependencies
+setting fork.history_source
+setting fork.max_dependencies
+setting fork.max_revisions
+setting fork.refollow
+setting fork.refollow_after
+setting fork.talk
+setting ingest.hash_mismatch
+setting integrity.witness_partitions
+setting integrity.witnesses
+setting jobs.max_attempts
+setting lua.client_site
+setting lua.ids
+setting lua.unheld_ttl
+setting mcp.facets
+setting mcp.instructions
+setting mcp.max_results
+setting mcp.scope
+setting mcp.scopes
+setting mediainfo.mirror
+setting notifications.fediverse_domains
+setting notifications.retention
+setting nuke.confirm_threshold
+setting oauth.access_ttl
+setting oauth.refresh_ttl
+setting pages.share
+setting preferences.defaults
+setting projections.sync_budget
+setting projections.sync_time
+setting proposals.adoption_grace
+setting proposals.direct_edit_lines
+setting proposals.max_items
+setting queries.max_params
+setting queries.max_scope_values
+setting query.cache_ttl
+setting query.embedded_max_triples
+setting query.max_concurrent
+setting query.max_lag
+setting query.max_results
+setting query.timeout
+setting rc.max_age
+setting repo.debounce
+setting repo.mirror_grace
+setting reports.term_languages
+setting retention.api_max_entities
+setting retention.auto_properties
+setting retention.default
+setting schemas.max_bound
+setting schemas.max_depth
+setting schemas.max_subjects
+setting schemas.max_triples
+setting schemas.recheck
+setting schemas.source
+setting scopes.facet_limit
+setting scopes.max_depth
+setting scopes.max_ids
+setting scopes.max_members
+setting scopes.refresh
+setting signing.require_for_bot
+setting site.icon
+setting site.landing_text
+setting site.logo
+setting sitelinks.schemes
+setting sprints.cache_ttl
+setting sprints.claim_ttl
+setting sprints.max_claims
+setting sprints.max_rules
+setting sprints.max_tasks
+setting storage.dedup_scope
+setting subsidiaries.name_pattern
+setting subsidiaries.oauth_requires_approval
+setting subsidiaries.pending_ttl
+setting subsidiaries.request_page
+setting talk.archive_window
+setting talk.new_thread_default
+setting talk.upstream_audit_days
+setting talk.upstream_post
+setting templatestyles.max_bytes
+setting tenants.delete_grace_days
+setting ui.count_threshold
+setting ui.theme
+setting updates.enabled
+setting updates.retention
+setting upstream.retire_adopted
+setting wikitext.site_styles
+setting witness.enabled
+tenancy blocks.global
+tenancy discussion.cross_tenant
+tenancy feeds.farm_wide
+tenancy filters.global
+tenancy groups.global
+tenancy identity.auto_link
+tenancy identity.required_issuer
+tenancy identity.shared_names
+tenancy notifications.cross_tenant
+tenancy providers.between_tenants
+tenancy providers.reader_lists

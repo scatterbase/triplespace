@@ -179,6 +179,12 @@ jobs:
       - name: Catalogues checked
         if: always()
         run: python3 tools/probe_report.py --strict "$RUNNER_TEMP/probe.txt"
+      # For the Catalogues exercised job, which reads this job's probe file with the clients'.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: probe-e2e
+          path: ${{ runner.temp }}/probe.txt
+          retention-days: 7
 
   clients:
     name: Client compatibility (WikibaseIntegrator, Pywikibot, WikidataIntegrator)
@@ -235,6 +241,35 @@ jobs:
       - name: Catalogues checked
         if: always()
         run: python3 tools/probe_report.py --strict "$RUNNER_TEMP/probe.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: probe-clients
+          path: ${{ runner.temp }}/probe.txt
+          retention-days: 7
+
+  # The ratchet (0107 A2; 22 §4.9): what neither job above exercised, from both probe files
+  # together, must be exactly what tools/probe_baseline.txt lists. A new route, module,
+  # permission, setting, log event or tenancy switch is exercised through a running server, or
+  # added to the baseline where a reviewer sees it; an entry that becomes exercised leaves it.
+  catalogues:
+    name: Catalogues exercised
+    runs-on: ubuntu-latest
+    needs: [e2e, clients]
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Probe files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "${{ github.run_id }}" --name probe-e2e --dir "$RUNNER_TEMP/e2e"
+          gh run download "${{ github.run_id }}" --name probe-clients --dir "$RUNNER_TEMP/clients"
+      - name: Ratchet
+        run: >-
+          python3 tools/probe_report.py --strict --ratchet tools/probe_baseline.txt
+          "$RUNNER_TEMP/e2e/probe.txt" "$RUNNER_TEMP/clients/probe.txt"
 
   # Every crate without `publish = false` is packaged and built from its package, and checked
   # by cargo-semver-checks against its latest version on crates.io, so that a path-only

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-22
-- **Updated:** 2026-11-23 (A8)
+- **Updated:** 2026-12-06 (A9)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0042](0042-template-expansion-and-parsoid.md), [0097](0097-versioning-and-skins.md)
 
@@ -256,3 +256,12 @@ Replaced text: in 22 §3.6, "**CI checks every publishable crate on every pull r
 - **Summary:** A breaking change to a published crate raises its minor under 0.x, and its requirement in `[workspace.dependencies]` with it, since Cargo's path dependency must meet the requirement; this is the one exception to A7. The *Publishable crates* job's requirement check then fails until James publishes the new version, and the published crates that require the old one (`scatter-wikibase-ids`, `scatter-wikibase-fusion`) take the new one at their next release. `EntitySource` and `SourceNamespace` are `#[non_exhaustive]` and are built outside the crate with `new` and their public fields. Chapter text: 22 §3.6.
 
 Replaced text: in 22 §3.6, "which names the oldest published version that works)".
+
+### A9. A requirement is checked against the oldest version it allows
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, asking for the publish check to catch a lower bound that is too low. Building the package against the oldest allowed versions, and raising the requirement on `scatter-wikibase-model` to 0.1.1, Claude, while building it, 2026-12-06; unconfirmed
+- **Change:** extends §7
+- **Summary:** `scatter-wikibase-fusion` 0.2.1 calls `StatementId::name_based`, which `scatter-wikibase-model` 0.1.1 adds, while the workspace required `scatter-wikibase-model` 0.1.0: the dry run passed, since it builds against the sibling's path. The *Publishable crates* job now packages each crate that requires another publishable crate and checks it, with every feature on, against the oldest published version each requirement allows. A requirement in `[workspace.dependencies]` is raised for a version that adds what a dependent uses, as for a breaking one (A8), and the requirement check fails until James publishes that version: the requirement on `scatter-wikibase-model` is 0.1.1, which waits on its publication. The check also stops reading an HTTP 403 from the index as "not published". Chapter text: 22 §3.6.
+
+Replaced text: in 22 §3.6, "builds it from its package, so a path-only dependency, a file outside the crate's directory or a package that does not build fails the pull request rather than James's publication; then `cargo semver-checks`".
