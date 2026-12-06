@@ -58,6 +58,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0018 A36](0018-tenants.md#a36-instances-and-tenants-created-by-question-and-answer) | 2026-11-12 | Instances and tenants created by question and answer |
 | [0018 A41](0018-tenants.md#a41-viewpartition-joins-the-registry-to-the-view-tables) | 2026-12-05 | `view.partition` joins the registry to the `view` tables |
 | [0019 A31](0019-discussions.md#a31-a-threads-actions-from-the-page-the-calls-made-building-them) | 2026-11-05 | A thread's actions from the page: the calls made building them |
+| [0019 A32](0019-discussions.md#a32-what-a-listing-is-tested-against-before-the-talk-page-exists-and-for-an-actor) | 2026-12-06 | What a listing is tested against before the talk page exists, and for an actor |
 | [0020 A20](0020-change-feeds.md#a20-there-is-no-actionunwatch) | 2026-11-09 | There is no `action=unwatch` |
 | [0020 A22](0020-change-feeds.md#a22-an-entitys-history-reads-its-cluster-when-it-is-read) | 2026-12-04 | An entity's history reads its cluster when it is read |
 | [0020 A23](0020-change-feeds.md#a23-the-activity-stream-as-built-and-the-live-updates-switch) | 2026-12-04 | The activity stream as built, and the Live updates switch |
