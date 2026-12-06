@@ -1477,6 +1477,14 @@ async fn a_posts_links() {
         ))
         .await;
     let item = made["entity"]["id"].as_str().expect("an item").to_string();
+    // The article count before any thread: the item, and no page with links yet.
+    let articles = async |c: &mut Client| {
+        c.api("action=query&meta=siteinfo&siprop=statistics").await["query"]["statistics"]
+            ["articles"]
+            .as_u64()
+            .expect("articles")
+    };
+    let before = articles(&mut c).await;
     let r = c
         .rest(
             "POST",
@@ -1529,6 +1537,9 @@ async fn a_posts_links() {
         .api(&format!("action=query&list=backlinks&bltitle=Item:{item}"))
         .await;
     assert_eq!(backlinks(&to_item), [thread], "{to_item}");
+    // A thread is not an article, though it links to pages (10 §3.3): the count
+    // is of the main namespace and entities, and the Thread namespace is neither.
+    assert_eq!(articles(&mut c).await, before);
 
     // A reply adds its links; a reply without any adds none.
     let r = c
