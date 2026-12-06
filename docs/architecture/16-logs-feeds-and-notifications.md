@@ -202,7 +202,7 @@ This is the one table of every log type and action the ADRs name, generated from
 | `abusefilter/create`, `abusefilter/modify` | A filter record in the local log ([09](09-security-and-moderation.md) §7.5) | — | Everyone, or the filter's viewers if it is private | 0011 §6.1; 0030 §5 |
 | `abusefilter/hit` | A filter-hit record | — | Everyone, or `abusefilter-log-private` for a private filter's hits | 0011 §6.1; 0030 §5 |
 | `move/move` | A page `move`, or a thread `rename` or `move` | The old and new titles, or the source and target talk pages; as MediaWiki's do, whether a redirect was left and its page ID; `noredirect: true` for a move that leaves no redirect (MediaWiki's `suppressredirect`); `keep` for a thread `move` with `keep` | Everyone | 0011 §6.1; 0019 §7; 0049 §9; 0051 §5 |
-| `move/move_redir` | A page `move` onto an existing redirect, with MediaWiki's meaning | As `move/move` | Everyone | 0051 §5 |
+| `move/move_redir` | A page `move` onto an existing redirect, with MediaWiki's meaning | As `move/move`, and `ts-displaced`, the page ID of the redirect displaced | Everyone | 0051 §5 |
 | `thread/attach`, `thread/detach` | A thread `attach` or `detach` record, and each entry in a thread `create` record's `also` | Each event names the thread and the talk page or board, and appears in the logs of both | Everyone | 0011 §6.1; 0049 §9 |
 | `thread/pin`, `thread/unpin` | A thread `pin` or `unpin` record, and a thread `create` with `pinned` | — | Everyone | 0011 §6.1; 0069 §4 |
 | `task/claim`, `task/release` | A `scatter:v0/task` `claim` or `release` record on a sprint | — | Everyone | 0011 §6.1; 0061 §5 |

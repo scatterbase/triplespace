@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-01
-- **Updated:** 2026-12-06 (A9)
+- **Updated:** 2026-12-06 (A10)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0011](0011-logs.md), [0023](0023-moderation.md), [0041](0041-content-models.md), [0042](0042-template-expansion-and-parsoid.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -168,3 +168,10 @@ Replaced text: 10 §3.2.
 - **Source:** Direct: James, 2026-12-06, choosing the first of the options set out for SCA-673
 - **Change:** extends §3
 - **Summary:** `action=move` answered `articleexists` for any occupied destination, which told a mover that a page confidential to others exists at that title. Where the occupant is a page the mover may not read, the refusal is `ts-restricted-title`, as `action=edit` gives at such a title and as a reservation gives (09 §4.8, §5.3); those who may read the occupant are still told `articleexists`. Chapter text: 10 §2.5.
+
+### A10. A move over a redirect is logged as `move/move_redir`, and its record names what it displaced
+
+- **Date:** 2026-12-06
+- **Source:** Direct: Claude, while building `move/move_redir` (SCA-674), 2026-12-06; unconfirmed
+- **Change:** extends §3, §5
+- **Summary:** The log-event catalogue lists `move/move_redir` (16 §2.3), and A8 recorded that it was not emitted: a move over a one-revision redirect was logged as `move/move`. It is now emitted, which overturns that call of A8. The calls: the `move` record carries `displaced`, the page ID of the redirect it displaced, beside `redirect` (A7), because the projection sees one record at a time and the deletion is a record of another partition; the event's parameters carry it as `ts-displaced`; the redirect's own deletion stays a `delete/delete` event, not MediaWiki's `delete/delete_redir`; records written before the field existed stay `move/move`; and a job revert that moves a page back over the redirect its move left writes no `displaced`, since the revert deletes that redirect as a step of its own. Chapter text: 10 §2.5.

@@ -375,7 +375,8 @@ pub fn mirror_facts(record: &Record) -> Result<Option<MirrorFacts>, String> {
 }
 
 /// A page record as an activity row: an `edit` on the page, and for a `move` also the
-/// `move/move` log event (10 §2.5; 16 §2.3), whose params carry the new title as
+/// `move/move` log event, or `move/move_redir` where the move displaced a redirect, whose
+/// ID is then under `ts-displaced` (10 §2.5; 16 §2.3). Its params carry the new title as
 /// MediaWiki's do (`target_ns`, `target_title`, `suppressredirect`, with the catalogue's
 /// `noredirect` beside it), the old title under
 /// `ts-from-ns` and `ts-from-title`, and the ID of the redirect left under `ts-redirect`.
@@ -397,6 +398,7 @@ async fn page_columns(cx: &PgCx, record: &Record) -> Result<Columns, String> {
             ns,
             title,
             redirect,
+            displaced,
         } => {
             let from = title_before(cx, record).await?;
             // The tenant's namespaces, its own included (10 §1.3 rule 4).
@@ -426,7 +428,14 @@ async fn page_columns(cx: &PgCx, record: &Record) -> Result<Columns, String> {
                 params["ts-from-ns"] = serde_json::json!(fns);
                 params["ts-from-title"] = serde_json::json!(prefixed(fns, &ftitle));
             }
-            (Some(("move", "move")), Some(params))
+            // A move over a redirect has MediaWiki's own action (0051 §5, A10).
+            let action = if let Some(d) = displaced {
+                params["ts-displaced"] = serde_json::json!(d);
+                "move_redir"
+            } else {
+                "move"
+            };
+            (Some(("move", action)), Some(params))
         }
         // An adopted or imported revision keeps the upstream revision it came from, for
         // the history's chip (0008 A50).
