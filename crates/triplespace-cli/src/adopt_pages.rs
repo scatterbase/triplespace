@@ -98,8 +98,7 @@ pub fn read_page(page: &Page, issuer: &str, current_only: bool) -> PageRead {
         .revisions
         .last()
         .and_then(|r| r.model.clone())
-        .or_else(|| namespace.default_model.clone())
-        .unwrap_or_else(|| "wikitext".into());
+        .unwrap_or_else(|| namespace.new_page_model(&page.header.title));
     if namespace.kind != scatter_titles::Kind::Pages {
         return PageRead::Deferred(format!("`{}` holds no pages here", namespace.canonical));
     }

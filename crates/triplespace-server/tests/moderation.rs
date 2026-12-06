@@ -3696,6 +3696,32 @@ async fn thread_listings_answer_to_the_talk_page() {
     assert_eq!(r.body["code"], "protectedpage", "{}", r.body);
 }
 
+/// A new page takes the model its namespace's title rules give it (10 §1.2; 0043 §2): a
+/// template's `.css` subpage is a stylesheet, and its other pages are wikitext.
+#[tokio::test]
+async fn a_new_page_takes_the_model_of_its_title_rule() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, _app, mut alice) = instance("titlerules").await;
+    let t = enc(&alice.csrf().await);
+    for (title, text, model) in [
+        ("Template:Box", "A box.", "wikitext"),
+        (
+            "Template:Box/styles.css",
+            ".box%20%7B%20color%3A%20red%3B%20%7D",
+            "sanitized-css",
+        ),
+    ] {
+        let r = alice
+            .api_post(&format!("action=edit&title={title}&text={text}&token={t}"))
+            .await;
+        assert_eq!(r["edit"]["result"], "Success", "{title}: {r}");
+        assert_eq!(r["edit"]["contentmodel"], model, "{title}: {r}");
+    }
+}
+
 /// `action=move` (10 §2.5): one `move` record and a redirect at the old title; the
 /// `move/move` event; moving over a one-revision redirect; subpages; `noredirect`; and
 /// the ACL checks at both ends.

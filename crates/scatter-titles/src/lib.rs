@@ -37,6 +37,15 @@ pub enum Kind {
     Resolver,
 }
 
+/// A title-suffix override of a namespace's default model.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
+pub struct ModelRule {
+    /// The suffix a title ends in.
+    pub suffix: String,
+    /// The model a new page at such a title takes.
+    pub model: String,
+}
+
 /// One namespace.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
 pub struct Namespace {
@@ -55,6 +64,10 @@ pub struct Namespace {
     /// The model a new page takes.
     #[serde(default)]
     pub default_model: Option<String>,
+    /// Title-suffix overrides of `default_model`, the first that matches deciding
+    /// (10 §1.2): a Module's `/doc` page is `wikitext`, its `.json` page `json`.
+    #[serde(default)]
+    pub default_model_rules: Vec<ModelRule>,
     /// The title normalizer (`first-letter`, `entity-id`, …).
     #[serde(default)]
     pub normalizer: Option<String>,
@@ -150,6 +163,23 @@ impl Namespace {
     #[must_use]
     pub fn allows_model(&self, model: &str) -> bool {
         self.content_models.iter().any(|m| m == model)
+    }
+
+    /// The model a new page at `title` takes: the first of the namespace's title rules
+    /// whose suffix the title ends in, else its default model.
+    #[must_use]
+    pub fn default_model_for(&self, title: &str) -> Option<&str> {
+        self.default_model_rules
+            .iter()
+            .find(|r| title.ends_with(r.suffix.as_str()))
+            .map(|r| r.model.as_str())
+            .or(self.default_model.as_deref())
+    }
+
+    /// [`Self::default_model_for`], or `wikitext` in a namespace that names no default.
+    #[must_use]
+    pub fn new_page_model(&self, title: &str) -> String {
+        self.default_model_for(title).unwrap_or("wikitext").into()
     }
 
     /// Whether it holds pages, given whether its enabling setting is on.
@@ -310,6 +340,7 @@ mod tests {
             kind: Kind::Resolver,
             content_models: vec![],
             default_model: None,
+            default_model_rules: vec![],
             normalizer: None,
             case: None,
             subpages: false,
@@ -317,6 +348,21 @@ mod tests {
             enabled_by: None,
             aliases: aliases.iter().map(|a| (*a).to_string()).collect(),
         }
+    }
+
+    // 10 §1.2: a title rule decides a new page's model before the namespace's default.
+    #[test]
+    fn title_rules_override_the_default_model() {
+        let module = Namespaces::embedded().get(828).unwrap();
+        assert_eq!(module.default_model_for("Citation"), Some("Scribunto"));
+        assert_eq!(module.default_model_for("Citation/doc"), Some("wikitext"));
+        assert_eq!(module.default_model_for("Citation/data.json"), Some("json"));
+        let template = Namespaces::embedded().get(10).unwrap();
+        assert_eq!(template.default_model_for("Infobox"), Some("wikitext"));
+        assert_eq!(
+            template.default_model_for("Infobox/styles.css"),
+            Some("sanitized-css")
+        );
     }
 
     // 10 §1.3 rule 4: a tenant's own namespaces take 3000 and up or 100–199, outside the

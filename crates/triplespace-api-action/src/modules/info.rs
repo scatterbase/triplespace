@@ -8,7 +8,7 @@
 //!
 //! `prop=info` reports, for each page of the page set, its content model, language,
 //! latest revision, length, when it last changed, and the `new` and `redirect` flags;
-//! `inprop=protection` (none here yet), `url` and `displaytitle`. Combined with
+//! `inprop=protection`, `url` and `displaytitle`. Combined with
 //! `prop=revisions`, it adds its fields to the pages that one lists. `list=allpages` lists
 //! a namespace's document pages in title order, with `apfrom`, `apto`, `apprefix`,
 //! `apfilterredir`, `apminsize`, `apmaxsize`, `apdir`, `aplimit` and `apcontinue`; the

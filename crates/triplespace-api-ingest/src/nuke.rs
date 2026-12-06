@@ -24,8 +24,8 @@
 //! are read, so a foreign entity is never deleted (0023 §1).
 // not built yet (0047 §7): files (a first upload deleted, a new version reverted), which
 // wait on removing files (0039 §8–§9); rolling back the edits of a change-tag
-// target, which are listed and left alone; the inverse of a change set that others have
-// edited over; and reverting the job, which needs the inverse of an ACL record.
+// target, which are listed and left alone; and the inverse of a change set that others
+// have edited over.
 
 use std::collections::{BTreeMap, BTreeSet};
 

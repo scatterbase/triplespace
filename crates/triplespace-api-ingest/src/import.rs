@@ -154,8 +154,7 @@ pub fn classify(page: &Page) -> PageClass {
         .revisions
         .last()
         .and_then(|r| r.model.clone())
-        .or_else(|| namespace.default_model.clone())
-        .unwrap_or_else(|| "wikitext".into());
+        .unwrap_or_else(|| namespace.new_page_model(&page.header.title));
     if ns == scatter_titles::INTERFACE {
         if let Some(why) = not_a_message(page, &model) {
             return PageClass::Ignored(why);
@@ -232,11 +231,8 @@ pub fn read_page(page: &Page, authors: &Authors<'_>) -> Result<ImportPage, Strin
     let namespace = Namespaces::embedded()
         .get(ns)
         .ok_or_else(|| format!("namespace {ns} is not registered here"))?;
-    let default_model = namespace
-        .default_model
-        .clone()
-        .unwrap_or_else(|| "wikitext".into());
     let title = local_title(page);
+    let default_model = namespace.new_page_model(&title);
     let mut revisions = Vec::with_capacity(page.revisions.len());
     for r in &page.revisions {
         let model = if interface {

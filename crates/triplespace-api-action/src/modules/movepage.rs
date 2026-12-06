@@ -61,13 +61,12 @@ fn immobile(title: &str) -> ApiError {
 }
 
 /// Whether a title may hold a `wikitext` page, so that a redirect may be left there
-/// (10 §2.5): the namespace's default model is `wikitext`, or it allows `wikitext` at
-/// `/doc` subpages (Module, Table, Query, Scope).
+/// (10 §2.5): the model a new page there takes is `wikitext`, by the namespace's default
+/// or by a title rule (a Module's, Table's, Query's or Scope's `/doc` page).
 fn takes_redirect(namespaces: &Namespaces, ns: i32, title: &str) -> bool {
-    namespaces.get(ns).is_some_and(|n| {
-        n.default_model.as_deref() == Some("wikitext")
-            || (n.allows_model("wikitext") && n.subpages && title.ends_with("/doc"))
-    })
+    namespaces
+        .get(ns)
+        .is_some_and(|n| n.default_model_for(title) == Some("wikitext"))
 }
 
 /// Whether a page of `model` may be moved: a directly edited text model, which excludes

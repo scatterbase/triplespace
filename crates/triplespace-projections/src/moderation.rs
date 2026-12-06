@@ -20,8 +20,9 @@
 //! setting a projection does not resolve; the ACL writer resolves it and marks the record
 //! (`suppress: true` in the attestation map, [`marked_suppression`]).
 //!
-//! The log event each ACL record projects as is [`crate::activity`]'s. The cache purges and
-//! search re-sends of 09 §6.3 wait for those subsystems.
+//! The log event each ACL record projects as is [`crate::activity`]'s. The cache purges of
+//! 09 §6.3 are queued here as each read ACL is applied; its search re-sends wait for that
+//! subsystem.
 
 use scatter_actors::acl::{Acl, ReadKind, Target};
 use scatter_log::header::Header;

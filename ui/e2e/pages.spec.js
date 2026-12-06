@@ -54,6 +54,8 @@ const pages = [
 	{ path: '/wiki/Special:Log/delete', heading: 'Logs' },
 	{ path: '/wiki/Special:BlockList', heading: 'Blocked accounts' },
 	{ path: '/wiki/Special:Undelete', heading: 'Undelete' },
+	{ path: '/wiki/Special:MovePage', heading: 'Move a page' },
+	{ path: '/wiki/Special:MovePage/Project:Home', heading: 'Move Project:Home' },
 	{ path: '/wiki/Special:Preferences', heading: 'Preferences' },
 	{ path: '/wiki/Special:BlankPage', heading: 'Blank page' },
 	{ path: '/wiki/Special:EditPage', heading: 'Edit a page' },
