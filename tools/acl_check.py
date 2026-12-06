@@ -18,7 +18,9 @@ Two halves, both run by default:
   the activity stream (live, replayed, opened before a restriction, held by a caller who
   then leaves the group), statements projected from a confidential entity, rollback as an
   oracle,
-  deletion fallout, a bot of a member, and the owner outside `suppress`.
+  deletion fallout, a bot of a member, the owner outside `suppress`, and what a reader
+  without credentials was served before a restriction, a hidden revision, a deletion or a
+  private tenant (the web tier's response cache, when the site is `triplespace-web`).
 - **positive** — what legitimate actors should be able to do, but can't: the owner's setup,
   a group member's full rights on a confidential page, entity and set, delegated and scoped
   administration, bureaucrat and sysop work, notifications, the owner with `suppress`, a
@@ -1110,6 +1112,96 @@ def tokens(x):
     deny("edit with a stale token", m.post(action="edit", title="Project:X", text="x", token="deadbeef+\\"))
 
 
+def cache(x):
+    """What an anonymous reader was served a moment ago must not outlive a restriction (09
+    §5.3; 0057 §8). Under `tools/acl_check.sh` with `WEB=1` every site route here is answered
+    by a web replica from its response cache, which holds what the API said to a caller
+    without credentials and asks again before each use: each read is repeated until every
+    replica (`--replicas`) has answered, first to fill the caches while the target is
+    public, then after each change that should empty them. Against the embedded site the
+    same reads check the API's own validators."""
+    a, at = x.alice, x.alice.token()
+    a.edit("Project:Kumquatpage", "Kumquat7 lives here, linking [[Project:Open]].")
+    gem = a.new_item("Cached Gem", "kumquat7desc")
+    first = a.edit("Project:Oldrev", "Plum88 was written first.")["edit"]["newrevid"]
+    second = a.edit("Project:Oldrev", "A later text.")["edit"]["newrevid"]
+    a.edit("Project:Goner", "Quince55 will be deleted.")
+    rounds = 2 * ARGS.replicas
+    page_routes = [
+        ("site page", "/wiki/Project:Kumquatpage", ["Kumquat7"]),
+        ("site raw", "/w/index.php?title=Project:Kumquatpage&action=raw", ["Kumquat7"]),
+        ("site history", "/w/index.php?title=Project:Kumquatpage&action=history", ["Alice"]),
+        ("site allpages", "/wiki/Special:AllPages?namespace=4", ["Kumquatpage"]),
+        ("site recentchanges", "/wiki/Special:RecentChanges?limit=500", ["Kumquatpage"]),
+        ("site search", "/w/index.php?search=Kumquat7&title=Special:Search", ["Kumquatpage"]),
+        ("site whatlinkshere", "/wiki/Special:WhatLinksHere/Project:Open", ["Kumquatpage"]),
+    ]
+    item_routes = [
+        ("site item", f"/wiki/Item:{gem}", ["Cached Gem", "kumquat7desc"]),
+        ("Special:EntityData", f"/wiki/Special:EntityData/{gem}.json", ["Cached Gem"]),
+        ("site item search", "/w/index.php?search=Cached+Gem&title=Special:Search", ["kumquat7desc"]),
+    ]
+    old = [
+        ("site old revision", f"/w/index.php?title=Project:Oldrev&oldid={first}", ["Plum88"]),
+        ("site old revision, raw", f"/w/index.php?title=Project:Oldrev&oldid={first}&action=raw", ["Plum88"]),
+        ("site diff", f"/w/index.php?title=Project:Oldrev&diff={second}&oldid={first}", ["Plum88"]),
+    ]
+    gone = [("site page to delete", "/wiki/Project:Goner", ["Quince55"])]
+    readers = (x.anon, C())
+
+    def shown(when, routes, who=readers):
+        for c in who:
+            for name, path, needles in routes:
+                for i in range(rounds):
+                    must(f"{name} {when} as {c.name} ({i + 1})", (200, c.raw(path)), needles[0])
+
+    def hidden(when, routes, who=None):
+        for c in who or (*readers, x.mallory):
+            for name, path, needles in routes:
+                for i in range(rounds):
+                    absent(f"{name} {when} as {c.name} ({i + 1})", c.raw(path), needles)
+
+    everything = page_routes + item_routes + old + gone
+    shown("while public", everything)
+
+    # A restriction on the page and on the entity.
+    must("owner restricts the cached page", a.protect("Project:Kumquatpage", "read=board"))
+    must("owner restricts the cached entity",
+         a.rest("PUT", f"/acl/entity/{gem}", {"restrictions": {"read": {"group": "board"}}, "token": at}))
+    hidden("once restricted", page_routes + item_routes)
+    # What a member is served must not be kept for the next reader.
+    shown("for a board member", page_routes[:2] + item_routes[:1], who=(x.carol,))
+    hidden("after a member read it", page_routes[:2] + item_routes[:1], who=readers)
+    must("owner lifts the page's restriction", a.protect("Project:Kumquatpage", "read=all"))
+    must("owner lifts the entity's", a.rest("DELETE", f"/acl/entity/{gem}", {"token": at}))
+    shown("once public again", page_routes + item_routes)
+
+    # A hidden revision and a deleted page.
+    must("sysop hides the old revision's text",
+         x.bob.post(action="revisiondelete", type="revision", ids=str(first), hide="content",
+                    token=x.bob.token()), "Success")
+    hidden("once its text is hidden", old)
+    for c in (*readers, x.mallory):
+        for name, r in [
+            ("parse by oldid", c.api(action="parse", oldid=first, prop="text|wikitext")),
+            ("revisions", c.api(action="query", prop="revisions", revids=first, rvprop="content", rvslots="main")),
+            ("compare", c.api(action="compare", fromrev=first, torev=second)),
+        ]:
+            absent(f"{name} once its text is hidden as {c.name}", r, ["Plum88"])
+    must("sysop deletes a page", x.bob.post(action="delete", title="Project:Goner", token=x.bob.token()))
+    hidden("once deleted", gone)
+
+    # The whole tenant, private and public again.
+    must("owner makes the tenant private",
+         a.rest("PUT", "/acl/tenant/librarybase", {"restrictions": {"read": {"group": "user"}}, "token": at}))
+    private_needles = [(n, p, [*needles, "Kumquat7", "Cached Gem"]) for n, p, needles in page_routes[:1] + item_routes[:2]]
+    private_needles += [(n, p, ["Kumquat7", "Cached Gem"]) for n, p, _ in page_routes[1:3]]
+    # The request names the page, and a missing page's answer echoes its title.
+    hidden("on a private tenant", private_needles, who=readers)
+    must("owner makes the tenant public", a.rest("DELETE", "/acl/tenant/librarybase", {"token": at}))
+    shown("on the tenant, public again", page_routes[:2] + item_routes[:2])
+
+
 def private(x):
     a, anon = x.alice, x.anon
     must("owner makes the tenant private",
@@ -1338,7 +1430,8 @@ SECTIONS = [
     ("moves", moves),
     ("projections", projections),
     ("bearer", bearer),
-    ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("private", private),
+    ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("cache", cache),
+    ("private", private),
     ("positive", positive),
 ]
 
@@ -1353,6 +1446,8 @@ def main():
     p.add_argument("--owner-password-file")
     p.add_argument("--cli", help="the triplespace binary, for registration challenges, bots and the CLI checks")
     p.add_argument("--db", help="TRIPLESPACE_DATABASE_URL for the CLI")
+    p.add_argument("--replicas", type=int, default=1,
+                   help="how many web replicas take turns behind --api; the cache section repeats each read for all of them")
     p.add_argument("--sections", help="comma-separated subset; `--list` names them")
     p.add_argument("--list", action="store_true")
     ARGS = p.parse_args()

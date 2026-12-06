@@ -130,6 +130,9 @@ async fn source(ctx: &Ctx, site: &Site, hidden: &pages::Hidden) -> Result<Source
     }
     let revid = revid.or(page.latest_revid);
     let text = match revid {
+        // A revision whose text was hidden (0023 §5) is parsed for nobody, as
+        // `prop=revisions` shows it to nobody.
+        Some(r) if pages::text_hidden(ctx.db(), tenant, r).await? => None,
         Some(r) => pages::text_at(ctx.db(), tenant, page.page_id, r).await?,
         None => None,
     }

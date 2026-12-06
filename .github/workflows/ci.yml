@@ -214,9 +214,10 @@ jobs:
         with:
           toolchain: 1.95.0
       - uses: Swatinem/rust-cache@v2
-      # No ui/dist: the server runs with its site off, and triplespace-ui builds without it.
+      # No ui/dist: the client checks run the server with its site off, the battery reads
+      # the pages' HTML, not their assets, and triplespace-ui builds without it.
       - name: Binaries
-        run: cargo build -p triplespace-cli -p triplespace-server
+        run: cargo build -p triplespace-cli -p triplespace-server -p triplespace-web
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -239,6 +240,14 @@ jobs:
       - name: Permission model
         env:
           TRIPLESPACE_PROBE: ${{ runner.temp }}/probe.txt
+        run: tools/acl_check.sh
+      # The same battery against the split deployment (0057): the API with its site off, two
+      # web replicas and an edge, so every site probe is answered through the web tier's
+      # response cache, by a replica that may have just answered someone else.
+      - name: Permission model, through the web tier
+        env:
+          TRIPLESPACE_PROBE: ${{ runner.temp }}/probe.txt
+          WEB: "1"
         run: tools/acl_check.sh
       # The permissions, settings and log events the runs used, against permissions.toml,
       # groups.toml, settings.toml and log-events.toml (0107; 24 §11), on the job's summary page:

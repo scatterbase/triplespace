@@ -382,6 +382,18 @@ pub async fn text_at(
         .map(|(_, text)| text))
 }
 
+/// Whether a revision's text is hidden from every reader by its visibility (0023 §5): the
+/// text itself stays stored, so what reads it by revision ID asks this first.
+pub async fn text_hidden(db: &Client, tenant: &str, revid: u64) -> Result<bool, ApiError> {
+    let row = db
+        .query_opt(
+            "SELECT visibility FROM view.activity WHERE tenant = $1 AND revid = $2",
+            &[&tenant, &i64::try_from(revid).unwrap_or(i64::MAX)],
+        )
+        .await?;
+    Ok(row.is_some_and(|r| r.get::<_, i16>(0) & crate::activity::visibility::CONTENT != 0))
+}
+
 /// A page's latest text.
 pub async fn latest_text(
     db: &Client,

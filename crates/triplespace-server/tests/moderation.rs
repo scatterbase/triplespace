@@ -815,6 +815,14 @@ async fn protect_delete_undelete_and_hide() {
         rev.get("content").is_none() && rev.get("slots").is_none(),
         "{rev}"
     );
+    // Nor is it parsed, by its ID or as the page's latest (0023 §5).
+    for ask in [format!("oldid={libel}"), "page=Project:Scope".to_string()] {
+        let url = format!("action=parse&{ask}&prop=text%7Cwikitext");
+        for p in [anon.api(&url).await, c.api(&url).await] {
+            assert_eq!(p["error"]["code"], "permissiondenied", "{ask}: {p}");
+            assert!(!p.to_string().contains("Libel"), "{ask}: {p}");
+        }
+    }
     // Showing the comment again leaves the text hidden.
     let h = c
         .api_post(&format!(

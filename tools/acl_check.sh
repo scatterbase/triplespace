@@ -7,6 +7,11 @@
 #   TRIPLESPACE_TEST_DATABASE_URL=postgres://… tools/acl_check.sh
 #
 # The server serves the site too (`--ui embedded`), so the battery's site probes read real pages.
+# WEB=1 runs it against the split deployment instead (0057): the API with its site off, two
+# `triplespace-web` replicas and an edge that sends the API's paths to the API and the rest
+# to the replicas in turn (ui/e2e/edge.mjs), so every site probe goes through the web
+# tier's response cache (0057 §8), on a replica that may have answered someone else a
+# moment before. That needs `triplespace-web` built too, and Node.
 # Needs `cargo build -p triplespace-cli -p triplespace-server` (BIN overrides target/debug),
 # psql, and a Python with `requests` (PYTHON overrides python3; requirements-compat.txt has
 # it). Everything the run creates lives in a temporary directory removed on exit.
@@ -35,6 +40,9 @@ cleanup() {
 	if [ "$status" -ne 0 ] && [ -f "$work/api.log" ]; then
 		echo "--- API log"
 		tail -n 50 "$work/api.log"
+		for f in "$work"/web-*.log; do
+			[ -f "$f" ] && { echo "--- $(basename "$f")"; tail -n 20 "$f"; }
+		done
 	fi
 	if [ -z "${KEEP_DB:-}" ]; then
 		psql "$admin" -q -c "DROP DATABASE IF EXISTS $db WITH (FORCE)" >/dev/null 2>&1 || true
@@ -67,15 +75,38 @@ step "adopt $(basename "$fixture")"
 "$bin/triplespace" adopt --tenant $tenant --dump "$fixture" \
 	--source https://librarybase.org/ --version sample --frozen 2>&1 | tail -n 3
 
-step "server on $api"
-"$bin/triplespace-server" --listen "127.0.0.1:$port" --key-file "$work/k.key" --mode development \
-	--dev-tenant $tenant --trusted-proxy 127.0.0.1 --ui embedded >"$work/api.log" 2>&1 &
+ui=embedded
+listen="$port"
+if [ -n "${WEB:-}" ]; then
+	# The edge takes the battery's port; the API and the replicas sit after it.
+	ui=off
+	listen=$((port + 1))
+fi
+step "server on http://127.0.0.1:$listen (--ui $ui)"
+"$bin/triplespace-server" --listen "127.0.0.1:$listen" --key-file "$work/k.key" --mode development \
+	--dev-tenant $tenant --trusted-proxy 127.0.0.1 --ui "$ui" >"$work/api.log" 2>&1 &
 pids+=($!)
+if [ -n "${WEB:-}" ]; then
+	step "two web replicas and an edge on $api"
+	for p in $((port + 2)) $((port + 3)); do
+		"$bin/triplespace-web" --api "http://127.0.0.1:$listen" --listen "127.0.0.1:$p" \
+			>"$work/web-$p.log" 2>&1 &
+		pids+=($!)
+	done
+	"$bin/triplespace-web" routes --format json >"$work/routes.json"
+	node "$root/ui/e2e/edge.mjs" "$port" "$work/routes.json" "http://127.0.0.1:$listen" \
+		"http://127.0.0.1:$((port + 2))" "http://127.0.0.1:$((port + 3))" &
+	pids+=($!)
+fi
+ready() {
+	curl -sf -o /dev/null "$api/w/api.php?action=query&meta=siteinfo&format=json" &&
+		curl -sf -o /dev/null "$api/wiki/Special:SpecialPages"
+}
 for _ in $(seq 100); do
-	if curl -sf -o /dev/null "$api/w/api.php?action=query&meta=siteinfo&format=json"; then break; fi
+	if ready; then break; fi
 	sleep 0.2
 done
-curl -sf -o /dev/null "$api/w/api.php?action=query&meta=siteinfo&format=json" || {
+ready || {
 	echo "server did not come up"
 	exit 1
 }
@@ -91,4 +122,4 @@ if [ -n "${BENCH:-}" ]; then
 fi
 step "attack battery"
 "$python" "$here/acl_check.py" --api "$api" --tenant $tenant --owner-password-file "$work/owner.pw" \
-	--cli "$bin/triplespace" --db "$url" ${SECTIONS:+--sections "$SECTIONS"}
+	--cli "$bin/triplespace" --db "$url" ${WEB:+--replicas 2} ${SECTIONS:+--sections "$SECTIONS"}
