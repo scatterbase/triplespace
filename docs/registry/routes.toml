@@ -896,7 +896,7 @@ sources = "[0028](../decisions/0028-tenancy-policy.md) §11; [0046](../decisions
 
 [[route]]
 routes = ["POST /thread"]
-purpose = "`create`; accepts `also`. An actor target may name its account, `{kind: \"actor\", name}`, a registered account or a bot on the tenant; a name none holds is `ts-no-target` ([0019](../decisions/0019-discussions.md) A30)"
+purpose = "`create`; accepts `also` and `pinned`, each written as a record of its own after the `create` ([0019](../decisions/0019-discussions.md) A37). An actor target may name its account, `{kind: \"actor\", name}`, a registered account or a bot on the tenant; a name none holds is `ts-no-target` ([0019](../decisions/0019-discussions.md) A30)"
 sources = "[0019](../decisions/0019-discussions.md) §9; [0049](../decisions/0049-boards.md) §11"
 
 [[route]]

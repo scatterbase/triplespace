@@ -964,6 +964,129 @@ async fn an_imported_post_shows_at_its_original_time() {
     assert_eq!(stamp(&uc, "usercontribs", w.revid), "2019-04-12T09:30:00Z");
 }
 
+/// A `create` that lists the thread elsewhere and pins it is the `create`, an `attach` for
+/// each listing and a `pin`, each a log event of its own (16 §6.1; 0019 A37), written
+/// together or not at all.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_creates_listings_and_pin_are_events_of_their_own() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (mut c, token, scope) = signed_in("alsoevents").await;
+    let maps = new_page(&mut c, &token, "Project:Maps").await;
+    let atlas = new_page(&mut c, &token, "Project:Atlas").await;
+    let r = c
+        .rest(
+            "POST",
+            "/thread",
+            Some(
+                json!({"subject": "Coverage", "target": {"kind": "page", "id": scope},
+                "also": [{"kind": "page", "id": maps}, {"kind": "page", "id": atlas}],
+                "pinned": true, "text": "Maps too?", "token": token}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let thread = r.body["thread"].as_u64().unwrap();
+    let opening = r.body["revid"].as_u64().unwrap();
+
+    // The thread as before: its home pinned, its two listings, one post.
+    let read = c.rest("GET", &format!("/thread/{thread}"), None).await;
+    assert!(read.body["home"]["pinned"].is_string(), "{}", read.body);
+    assert_eq!(read.body["listings"].as_array().unwrap().len(), 2);
+    assert_eq!(read.body["posts"].as_array().unwrap().len(), 1);
+    assert_eq!(read.body["posts"][0]["id"], opening);
+    // The answer's base is the last record's, so the next write follows on.
+    assert_eq!(read.body["base"], r.body["base"]);
+
+    // Four log events, oldest first: the create, the two listings, the pin.
+    let log = c
+        .api(&format!(
+            "action=query&list=logevents&letitle={}&ledir=newer&lelimit=50",
+            enc(&format!("Thread:{}", read.body["title"].as_str().unwrap()))
+        ))
+        .await;
+    let events: Vec<String> = log["query"]["logevents"]
+        .as_array()
+        .expect("logevents")
+        .iter()
+        .map(|e| {
+            format!(
+                "{}/{}",
+                e["type"].as_str().unwrap_or("?"),
+                e["action"].as_str().unwrap_or("?")
+            )
+        })
+        .collect();
+    assert_eq!(
+        events,
+        [
+            "create/create",
+            "thread/attach",
+            "thread/attach",
+            "thread/pin"
+        ],
+        "{log}"
+    );
+    let ids: std::collections::BTreeSet<u64> = log["query"]["logevents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["logid"].as_u64())
+        .collect();
+    assert_eq!(ids.len(), 4, "each has its own log ID: {log}");
+    // A listing's talk page has the thread's events in its log (0019 A35), its own
+    // attach among them, naming it.
+    let on_maps = c
+        .api("action=query&list=logevents&letitle=Project_talk:Maps&letype=thread&lelimit=50")
+        .await;
+    let here: Vec<&Value> = on_maps["query"]["logevents"]
+        .as_array()
+        .expect("logevents")
+        .iter()
+        .filter(|e| e["action"] == "attach" && e["params"]["target"]["id"] == maps)
+        .collect();
+    assert_eq!(here.len(), 1, "{on_maps}");
+
+    // All or nothing: a listing that is refused writes no thread at all.
+    let before = c
+        .rest(
+            "GET",
+            &format!("/page/{}/threads", read.body["home"]["talk_page_id"]),
+            None,
+        )
+        .await
+        .body["threads"]
+        .as_array()
+        .unwrap()
+        .len();
+    let r = c
+        .rest(
+            "POST",
+            "/thread",
+            Some(
+                json!({"subject": "Twice", "target": {"kind": "page", "id": scope},
+                "also": [{"kind": "page", "id": scope}], "text": "x", "token": token}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    let after = c
+        .rest(
+            "GET",
+            &format!("/page/{}/threads", read.body["home"]["talk_page_id"]),
+            None,
+        )
+        .await
+        .body["threads"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(after, before, "the create was rolled back with its listing");
+}
+
 /// The text and media type of each post, in tree order.
 async fn posts(c: &mut Client, thread: u64) -> (Vec<(String, String)>, u64) {
     let r = c.rest("GET", &format!("/thread/{thread}"), None).await;
