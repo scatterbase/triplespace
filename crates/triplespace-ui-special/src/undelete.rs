@@ -132,7 +132,9 @@ pub async fn serve(
             .iter()
             .filter(|r| r.summary.op.as_deref() == Some("delete/delete") || r.logid.is_some())
             .filter_map(|r| {
-                let title = r.target.as_ref()?.title.clone().unwrap_or_default();
+                // A deletion with no title (a thread's post, hidden with the job that wrote
+                // it) is no page to open here: the row would be a link with no name.
+                let title = r.target.as_ref()?.title.clone().filter(|t| !t.is_empty())?;
                 Some(DeletionRow {
                     time: r.time.clone(),
                     page: link_to(format!("/wiki/{}/{}", TITLE, title_url(&title)), title),

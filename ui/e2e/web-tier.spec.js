@@ -120,3 +120,34 @@ test( 'health, readiness and metrics are served apart from the site', async ( { 
 		expect( r.status(), path ).toBe( 404 );
 	}
 } );
+
+test( 'a page asked for again is answered from the response cache', async ( { request } ) => {
+	// Each replica keeps what it read for a public page (ADR 0057 §6), and counts what the
+	// cache did with each request. After one request to each replica, more requests for
+	// the same page are hits, or revalidations, on both.
+	const kept = async () => {
+		let n = 0;
+		for ( const admin of [ process.env.E2E_ADMIN, process.env.E2E_ADMIN_2 ] ) {
+			const text = await ( await request.get( `${ admin }/metrics` ) ).text();
+			for ( const result of [ 'hit', 'revalidated' ] ) {
+				const start = `web_response_cache_requests_total{result="${ result }"} `;
+				const line = text.split( '\n' ).find( ( l ) => l.startsWith( start ) );
+				expect( line, `${ admin }: ${ result }` ).toBeDefined();
+				n += Number( line.slice( start.length ) );
+			}
+		}
+		return n;
+	};
+	const replicas = new Set();
+	for ( let i = 0; i < 2; i++ ) {
+		replicas.add( ( await request.get( '/wiki/Item:Q6' ) ).headers()[ 'x-replica' ] );
+	}
+	expect( replicas.size ).toBe( 2 );
+	const before = await kept();
+	for ( let i = 0; i < 4; i++ ) {
+		const r = await request.get( '/wiki/Item:Q6' );
+		expect( r.status() ).toBe( 200 );
+		expect( r.headers()[ 'cache-control' ] ).toContain( 'public' );
+	}
+	expect( await kept() - before ).toBeGreaterThanOrEqual( 4 );
+} );

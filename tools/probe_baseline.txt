@@ -18,7 +18,6 @@ log-event import/upload
 log-event job/fail
 log-event job/interrupt
 log-event job/reject
-log-event job/revert
 log-event key/register
 log-event key/revoke
 log-event key/rotate
@@ -27,7 +26,6 @@ log-event managetags/activate
 log-event managetags/create
 log-event managetags/deactivate
 log-event managetags/delete
-log-event move/move_redir
 log-event newusers/create
 log-event newusers/create2
 log-event oauth/approve
@@ -154,7 +152,6 @@ permission abusefilter-view-private
 permission autopatrol
 permission browsearchive
 permission changetags
-permission delete-redirect
 permission deletedtext
 permission editcontentmodel
 permission editinterface
@@ -189,7 +186,6 @@ permission ts-link
 permission ts-linkproperty
 permission ts-primary
 permission ts-retain
-permission ts-revertjob
 permission ts-runjob
 permission ts-takedown
 permission ts-transferaccount
@@ -277,7 +273,6 @@ route GET /filters/{}/hits
 route GET /filters[/{}]
 route GET /inbox
 route GET /instance/check
-route GET /jobs
 route GET /jobs/{}/changes
 route GET /jobs/{}/events
 route GET /jobs/{}/rejects
@@ -388,7 +383,6 @@ route POST /inbox/read
 route POST /inbox/seen
 route POST /jobs/{}/reject
 route POST /jobs/{}/rerun
-route POST /jobs/{}/revert
 route POST /mail/postmark
 route POST /nuke
 route POST /oauth/consumers

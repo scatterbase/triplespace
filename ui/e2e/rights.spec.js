@@ -167,6 +167,38 @@ test.describe( 'the owner', () => {
 		await expect( page.getByText( 'A page with that title already exists.' ) ).toBeVisible();
 	} );
 
+	test( 'moves a page back over the redirect it left', async ( { page } ) => {
+		// The redirect a move leaves has one revision and points at the page: a move onto it
+		// displaces it, and is logged as a move over a redirect (chapter 10 §2.5).
+		await logIn( page, 'Project:Home' );
+		await page.goto( '/w/index.php?title=Project:Ferry&action=edit' );
+		await page.locator( '#wpTextbox1' ).fill( 'There and back.' );
+		await page.locator( 'button[name="wpSave"]' ).click();
+		const move = async ( from, to ) => {
+			await page.goto( `/wiki/Special:MovePage/Project:${ from }` );
+			await page.getByLabel( 'New title' ).fill( `Project:${ to }` );
+			await page.getByLabel( 'Reason' ).fill( 'e2e' );
+			await page.getByRole( 'button', { name: 'Move page' } ).click();
+		};
+		await move( 'Ferry', 'Ferry_away' );
+		await expect( page.getByRole( 'heading', { level: 1 } ) ).toHaveText( 'librarybase:Ferry away' );
+		await move( 'Ferry_away', 'Ferry' );
+		await expect( page.getByRole( 'heading', { level: 1 } ) ).toHaveText( 'librarybase:Ferry' );
+		await expect( page.getByText( 'There and back.' ) ).toBeVisible();
+		// The title it left is a redirect in its turn.
+		await page.goto( '/w/index.php?title=Project:Ferry_away&action=edit' );
+		await expect( page.locator( '#wpTextbox1' ) ).toHaveValue( '#REDIRECT [[librarybase:Ferry]]' );
+		await page.goto( '/wiki/Special:Log/move' );
+		const rows = page.locator( '.ts-change' );
+		await expect( rows.first() ).toContainText( 'Project:Ferry away → Project:Ferry' );
+		await expect( rows.nth( 1 ) ).toContainText( 'Project:Ferry → Project:Ferry away' );
+		// The list shows both as moves; the API names the second for what it was.
+		const log = await ( await page.request.get(
+			'/w/api.php?action=query&list=logevents&letype=move&lelimit=2&format=json&formatversion=2'
+		) ).json();
+		expect( log.query.logevents.map( ( e ) => e.action ) ).toEqual( [ 'move_redir', 'move' ] );
+	} );
+
 	test( 'a set is created, renamed and retired on Special:ProtectedPages', async ( { page } ) => {
 		await logIn( page, 'Special:ProtectedPages' );
 		await page.goto( '/wiki/Special:ProtectedPages' );

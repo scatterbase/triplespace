@@ -78,4 +78,17 @@ test.describe( 'with JavaScript', () => {
 		await page.keyboard.press( 'Enter' );
 		await expect( page ).toHaveURL( /\/wiki\/Item:Q6$/ );
 	} );
+
+	test( 'a key is offered as a Go to in the words typed, with the ID beside it', async ( { page } ) => {
+		// A domain typed as it is written names its entity (ADR 0014 A34, A35): the option
+		// keeps the text and shows the ID it resolves to, and leads to the entity's page.
+		await page.goto( '/wiki/Project:Home' );
+		await page.locator( '.ts-header input[type="search"]' ).click();
+		await page.keyboard.type( 'wikipedia.org' );
+		const first = page.locator( '#ts-typeahead' ).getByRole( 'option' ).first();
+		await expect( first ).toContainText( 'Go to wikipedia.org' );
+		await expect( first ).toContainText( '(domain:wikipedia.org)' );
+		await first.click();
+		await expect( page ).toHaveURL( /\/wiki\/Domain:wikipedia\.org$/ );
+	} );
 } );

@@ -1,0 +1,87 @@
+<mediawiki xmlns="http://www.mediawiki.org/xml/export-0.11/" version="0.11" xml:lang="en">
+  <siteinfo>
+    <sitename>Quaywiki</sitename>
+    <dbname>quaywiki</dbname>
+    <base>https://quay.example/wiki/Main_Page</base>
+    <generator>MediaWiki 1.43.0</generator>
+    <case>first-letter</case>
+    <namespaces>
+      <namespace key="0" case="first-letter" />
+      <namespace key="1" case="first-letter">Talk</namespace>
+      <namespace key="2" case="first-letter">User</namespace>
+      <namespace key="3" case="first-letter">User talk</namespace>
+    </namespaces>
+  </siteinfo>
+  <page>
+    <title>Quay</title>
+    <ns>0</ns>
+    <id>10</id>
+    <revision>
+      <id>100</id>
+      <timestamp>2021-08-01T09:00:00Z</timestamp>
+      <contributor><username>Anna</username><id>1</id></contributor>
+      <model>wikitext</model>
+      <format>text/x-wiki</format>
+      <text bytes="12" xml:space="preserve">The quay.</text>
+      <sha1>a</sha1>
+    </revision>
+  </page>
+  <page>
+    <title>Talk:Quay</title>
+    <ns>1</ns>
+    <id>11</id>
+    <revision>
+      <id>101</id>
+      <timestamp>2019-04-12T09:30:00Z</timestamp>
+      <contributor><username>Anna</username><id>1</id></contributor>
+      <model>wikitext</model>
+      <format>text/x-wiki</format>
+      <text bytes="115" xml:space="preserve">== Merge proposal ==
+Merge this with Port? [[User:Anna|Anna]] ([[User talk:Anna|talk]]) 09:30, 12 April 2019 (UTC)
+</text>
+      <sha1>s101</sha1>
+    </revision>
+    <revision>
+      <id>102</id>
+      <timestamp>2019-04-12T10:00:00Z</timestamp>
+      <contributor><username>Bert</username><id>2</id></contributor>
+      <model>wikitext</model>
+      <format>text/x-wiki</format>
+      <text bytes="221" xml:space="preserve">== Merge proposal ==
+Merge this with Port? [[User:Anna|Anna]] ([[User talk:Anna|talk]]) 09:30, 12 April 2019 (UTC)
+:No, they differ. [[User:Bert|Bert]] ([[User talk:Bert|talk]]) 10:00, 12 April 2019 (UTC)
+=== Support ===
+</text>
+      <sha1>s102</sha1>
+    </revision>
+    <revision>
+      <id>103</id>
+      <timestamp>2019-04-13T10:15:00Z</timestamp>
+      <contributor><username>Dora</username><id>4</id></contributor>
+      <model>wikitext</model>
+      <format>text/x-wiki</format>
+      <text bytes="299" xml:space="preserve">== Merge proposal ==
+Merge this with Port? [[User:Anna|Anna]] ([[User talk:Anna|talk]]) 09:30, 12 April 2019 (UTC)
+:No, they differ. [[User:Bert|Bert]] ([[User talk:Bert|talk]]) 10:00, 12 April 2019 (UTC)
+=== Support ===
+Yes, merge. [[User:DD|DD]] ([[User talk:DD|talk]]) 10:15, 13 April 2019 (UTC)
+</text>
+      <sha1>s103</sha1>
+    </revision>
+    <revision>
+      <id>104</id>
+      <timestamp>2019-04-13T11:00:00Z</timestamp>
+      <contributor><username>Dora</username><id>4</id></contributor>
+      <model>wikitext</model>
+      <format>text/x-wiki</format>
+      <text bytes="376" xml:space="preserve">== Merge proposal ==
+Merge this with Port? [[User:Anna|Anna]] ([[User talk:Anna|talk]]) 09:30, 12 April 2019 (UTC)
+:No, they differ. [[User:Bert|Bert]] ([[User talk:Bert|talk]]) 10:00, 12 April 2019 (UTC)
+=== Support ===
+Yes, merge. [[User:DD|DD]] ([[User talk:DD|talk]]) 10:15, 13 April 2019 (UTC)
+:And soon. [[User:DD|DD]] ([[User talk:DD|talk]]) 11:00, 13 April 2019 (UTC)
+</text>
+      <sha1>s104</sha1>
+    </revision>
+  </page>
+</mediawiki>
