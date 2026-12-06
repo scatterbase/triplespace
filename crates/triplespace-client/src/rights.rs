@@ -144,7 +144,7 @@ pub struct MoveForm<'a> {
 
 /// What `Special:Block` submits.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-#[allow(clippy::struct_excessive_bools, reason = "the form's four checkboxes")]
+#[allow(clippy::struct_excessive_bools, reason = "the form's checkboxes")]
 pub struct BlockForm<'a> {
     /// The account.
     pub user: &'a str,
@@ -160,6 +160,10 @@ pub struct BlockForm<'a> {
     pub hidename: bool,
     /// Replace a block in force.
     pub reblock: bool,
+    /// Also block, for a while, the addresses the account then writes from (09 §3.5).
+    pub autoblock: bool,
+    /// For an address: leave requests made logged in alone (09 §3.5).
+    pub anononly: bool,
     /// The CSRF token.
     pub token: &'a str,
 }
@@ -251,6 +255,8 @@ pub struct DeletedRevision {
 
 /// A block in force, as `list=blocks` reports it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+// Each flag is one independent key of the API's row.
+#[allow(clippy::struct_excessive_bools)]
 pub struct BlockRow {
     /// The block's log ID.
     pub id: Option<u64>,
@@ -268,6 +274,18 @@ pub struct BlockRow {
     pub reason: String,
     /// What it removes: `all-but-read`, or the permissions joined.
     pub removes: String,
+    /// Whether this is an autoblock (09 §3.5): an address, never shown, blocked because
+    /// a blocked account wrote from it. `id` then names it, as `#{id}`.
+    pub automatic: bool,
+    /// The account an autoblock follows, where the viewer is told.
+    pub parent: Option<String>,
+    /// Whether the block says `autoblock`.
+    pub autoblock: bool,
+    /// Whether this is a block set by hand on an address or range (09 §3.5), which
+    /// applies to anonymous visitors: `user` is then the address, for those told it.
+    pub address: bool,
+    /// For such a block: whether it leaves requests made logged in alone.
+    pub anon_only: bool,
 }
 
 /// The tenant's own ACL, as `GET /acl/tenant/{slug}` reports it: the `read` group, if
@@ -561,6 +579,8 @@ impl Client {
             ("tsallbutread", form.all_but_read),
             ("hidename", form.hidename),
             ("reblock", form.reblock),
+            ("autoblock", form.autoblock),
+            ("anononly", form.anononly),
         ] {
             if on {
                 fields.push((flag, "1"));
@@ -816,6 +836,28 @@ impl Client {
         self.action(incoming, &fields).await
     }
 
+    /// `action=rollback` (09 §6.7): undoes `user`'s latest run of edits to `title`, with
+    /// `summary` where one is given.
+    pub async fn rollback(
+        &self,
+        incoming: &Incoming,
+        title: &str,
+        user: &str,
+        summary: &str,
+        token: &str,
+    ) -> Result<Saved<Value>, ClientError> {
+        let mut fields: Vec<(&str, &str)> = vec![
+            ("action", "rollback"),
+            ("title", title),
+            ("user", user),
+            ("token", token),
+        ];
+        if !summary.is_empty() {
+            fields.push(("summary", summary));
+        }
+        self.action(incoming, &fields).await
+    }
+
     /// `action=move` (10 §2.5).
     pub async fn move_page(
         &self,
@@ -839,24 +881,27 @@ impl Client {
         self.action(incoming, &fields).await
     }
 
-    /// `action=undelete`.
+    /// `action=undelete`: the whole page, or with `revisions` only those revisions, the
+    /// rest staying hidden (09 §4.3).
     pub async fn undelete_page(
         &self,
         incoming: &Incoming,
         title: &str,
         reason: &str,
         token: &str,
+        revisions: Option<&[u64]>,
     ) -> Result<Saved<Value>, ClientError> {
-        self.action(
-            incoming,
-            &[
-                ("action", "undelete"),
-                ("title", title),
-                ("reason", reason),
-                ("token", token),
-            ],
-        )
-        .await
+        let named = revisions.map(|r| r.iter().map(u64::to_string).collect::<Vec<_>>().join("|"));
+        let mut fields = vec![
+            ("action", "undelete"),
+            ("title", title),
+            ("reason", reason),
+            ("token", token),
+        ];
+        if let Some(named) = &named {
+            fields.push(("revisions", named));
+        }
+        self.action(incoming, &fields).await
     }
 
     /// Purges a page or an entity by title (`action=purge`; 11 §4.6): its cached forms are
@@ -947,6 +992,55 @@ impl Client {
         })
     }
 
+    /// `prop=deletedrevisions` of a title without their content: its deleted revisions,
+    /// newest first, up to 500, for a member of the deletion group; empty for anyone
+    /// else. What `Special:Undelete` lists with a checkbox each (19 §6.3).
+    pub async fn deleted_revisions(
+        &self,
+        incoming: &Incoming,
+        title: &str,
+    ) -> Result<Fetched<Vec<DeletedRevision>>, ClientError> {
+        let r = self
+            .get(
+                incoming,
+                &format!(
+                    "/w/api.php?action=query&prop=deletedrevisions&titles={}&drvprop=ids%7Cuser%7Ctimestamp%7Ccomment&drvlimit=500&format=json&formatversion=2",
+                    q(title)
+                ),
+            )
+            .await?;
+        let v = match check(&r) {
+            Ok(v) => v,
+            Err(ClientError::Api { code, .. }) if code == "permissiondenied" => {
+                return Ok(Fetched {
+                    value: Vec::new(),
+                    cache: CacheInfo::of(&r),
+                });
+            }
+            Err(e) => return Err(e),
+        };
+        let value = v["query"]["pages"]
+            .as_array()
+            .and_then(|a| a.first())
+            .and_then(|p| p["deletedrevisions"].as_array())
+            .map(|a| {
+                a.iter()
+                    .map(|d| DeletedRevision {
+                        revid: d["revid"].as_u64().unwrap_or(0),
+                        user: d["user"].as_str().map(str::to_string),
+                        time: d["timestamp"].as_str().unwrap_or_default().to_string(),
+                        comment: d["comment"].as_str().unwrap_or_default().to_string(),
+                        content: None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(Fetched {
+            value,
+            cache: CacheInfo::of(&r),
+        })
+    }
+
     /// `prop=deletedrevisions` of a title: its newest deleted revision, for a member of the
     /// deletion group; `None` for anyone else.
     pub async fn deleted_revision(
@@ -992,6 +1086,51 @@ impl Client {
         })
     }
 
+    /// `action=globalblock` (0028 §4): a farm-wide block on an address or range, at the
+    /// farm base. `expiry` of `None` lifts it.
+    pub async fn global_block(
+        &self,
+        incoming: &Incoming,
+        form: &BlockForm<'_>,
+        lift: bool,
+    ) -> Result<Saved<Value>, ClientError> {
+        let mut fields: Vec<(&str, &str)> = vec![
+            ("action", "globalblock"),
+            ("target", form.user),
+            ("reason", form.reason),
+            ("token", form.token),
+        ];
+        if lift {
+            fields.push(("unblock", "1"));
+        } else {
+            fields.push(("expiry", form.expiry));
+        }
+        for (flag, on) in [("modify", form.reblock), ("anononly", form.anononly)] {
+            if on && !lift {
+                fields.push((flag, "1"));
+            }
+        }
+        self.action(incoming, &fields).await
+    }
+
+    /// `list=globalblocks`: the farm-wide blocks in force, at the farm base.
+    pub async fn global_blocks(
+        &self,
+        incoming: &Incoming,
+    ) -> Result<Fetched<Vec<BlockRow>>, ClientError> {
+        let r = self
+            .get(
+                incoming,
+                "/w/api.php?action=query&list=globalblocks&bglimit=500&format=json&formatversion=2",
+            )
+            .await?;
+        let v = check(&r)?;
+        Ok(Fetched {
+            value: block_rows(&v["query"]["globalblocks"], true),
+            cache: CacheInfo::of(&r),
+        })
+    }
+
     /// `list=blocks`: the blocks in force.
     pub async fn blocks(&self, incoming: &Incoming) -> Result<Fetched<Vec<BlockRow>>, ClientError> {
         let r = self
@@ -1001,34 +1140,47 @@ impl Client {
             )
             .await?;
         let v = check(&r)?;
-        let value = v["query"]["blocks"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .map(|b| BlockRow {
-                        id: b["id"].as_u64(),
-                        user: b["user"].as_str().map(str::to_string),
-                        hidden: b["ts-hidden"].as_bool().unwrap_or(false)
-                            || b["userhidden"].as_bool().unwrap_or(false),
-                        by: b["by"].as_str().map(str::to_string),
-                        timestamp: b["timestamp"].as_str().unwrap_or_default().to_string(),
-                        expiry: b["expiry"].as_str().unwrap_or("infinite").to_string(),
-                        reason: b["reason"].as_str().unwrap_or_default().to_string(),
-                        removes: match &b["ts-removes"] {
-                            Value::Array(p) => p
-                                .iter()
-                                .filter_map(Value::as_str)
-                                .collect::<Vec<_>>()
-                                .join(", "),
-                            other => other.as_str().unwrap_or_default().to_string(),
-                        },
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
         Ok(Fetched {
-            value,
+            value: block_rows(&v["query"]["blocks"], false),
             cache: CacheInfo::of(&r),
         })
     }
+}
+
+/// The rows of `list=blocks`, or with `global` of `list=globalblocks`, whose rows are
+/// all blocks on addresses and name theirs `address`.
+fn block_rows(rows: &Value, global: bool) -> Vec<BlockRow> {
+    rows.as_array()
+        .map(|a| {
+            a.iter()
+                .map(|b| BlockRow {
+                    id: b["id"].as_u64(),
+                    user: b[if global { "address" } else { "user" }]
+                        .as_str()
+                        .map(str::to_string),
+                    hidden: b["ts-hidden"].as_bool().unwrap_or(false)
+                        || b["userhidden"].as_bool().unwrap_or(false),
+                    by: b["by"].as_str().map(str::to_string),
+                    timestamp: b["timestamp"].as_str().unwrap_or_default().to_string(),
+                    expiry: b["expiry"].as_str().unwrap_or("infinite").to_string(),
+                    reason: b["reason"].as_str().unwrap_or_default().to_string(),
+                    removes: match &b["ts-removes"] {
+                        // A farm-wide block removes these, always (0028 §4).
+                        Value::Null if global => "edit, createpage, createaccount".to_string(),
+                        Value::Array(p) => p
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        other => other.as_str().unwrap_or_default().to_string(),
+                    },
+                    automatic: b["automatic"].as_bool().unwrap_or(false),
+                    parent: b["ts-parent"].as_str().map(str::to_string),
+                    autoblock: b["autoblock"].as_bool().unwrap_or(false),
+                    address: global || b["ts-address"].as_bool().unwrap_or(false),
+                    anon_only: b["anononly"].as_bool().unwrap_or(false),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }

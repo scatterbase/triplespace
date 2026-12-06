@@ -114,12 +114,18 @@ impl Client {
         if let Some(ct) = content_type {
             req = req.header(header::CONTENT_TYPE, ct);
         }
+        // `x-test-peer` is not sent: it is the address the request connects from.
+        let mut peer: std::net::IpAddr = [203, 0, 113, 9].into();
         for (name, value) in extra {
-            req = req.header(name, *value);
+            if name.as_str() == "x-test-peer" {
+                peer = value.parse().unwrap();
+            } else {
+                req = req.header(name, *value);
+            }
         }
         let mut req = req.body(body.map_or_else(Body::empty, Body::from)).unwrap();
         req.extensions_mut()
-            .insert(ConnectInfo(SocketAddr::from(([203, 0, 113, 9], 50000))));
+            .insert(ConnectInfo(SocketAddr::from((peer, 50000))));
         let response = self.router.clone().oneshot(req).await.unwrap();
         let status = response.status();
         let headers = response.headers().clone();
@@ -2822,7 +2828,7 @@ async fn accountability() {
             "action=edit&title=Project:Dave&text=More.&token={dt}"
         ))
         .await;
-    assert_eq!(r["error"]["code"], "permissiondenied", "blocked: {r}");
+    assert_eq!(r["error"]["code"], "blocked", "blocked: {r}");
     let r = alice
         .api_post(&format!("action=block&user=Dave&token={t}"))
         .await;
@@ -3886,6 +3892,42 @@ async fn moves() {
         "{i}"
     );
     let _ = &app;
+    // A subpage the mover may not read is neither moved nor named (09 §5.3): Bob, an
+    // administrator outside `board`, moves the tree and learns nothing of the leaf.
+    for (title, text) in [
+        ("Project:Tree", "Root."),
+        ("Project:Tree/Open", "Open."),
+        ("Project:Tree/Hidden", "Confidential."),
+    ] {
+        alice
+            .api_post(&format!("action=edit&title={title}&text={text}&token={t}"))
+            .await;
+    }
+    let p = alice
+        .api_post(&format!(
+            "action=protect&title=Project:Tree/Hidden&protections=read%3Dboard&token={t}"
+        ))
+        .await;
+    assert!(p.get("error").is_none(), "{p}");
+    let r = bob
+        .api_post(&format!(
+            "action=move&from=Project:Tree&to=Project:Grove&movesubpages=1&token={bt}"
+        ))
+        .await;
+    assert_eq!(
+        r["move"]["subpages"].as_array().map(Vec::len),
+        Some(1),
+        "{r}"
+    );
+    assert_eq!(
+        r["move"]["subpages"][0]["to"], "Library Base:Grove/Open",
+        "{r}"
+    );
+    assert!(!r.to_string().contains("Hidden"), "{r}");
+    let i = alice
+        .api("action=query&prop=info&titles=Project:Tree/Hidden")
+        .await;
+    assert!(i["query"]["pages"][0].get("missing").is_none(), "{i}");
 }
 
 /// Partial undeletion (09 §4.3) and hiding log events (`type=logging`).
@@ -4217,4 +4259,1347 @@ async fn a_deleted_pages_changes_leave_the_lists() {
         "after undeletion: {rc:?}"
     );
     assert!(!rc.iter().any(|x| x == "Item:Q6"), "still deleted: {rc:?}");
+}
+
+/// 0117 §1, §3, §4 (09 §6.7): `action=rollback` undoes the latest actor's run of edits to
+/// a page and to a local entity in one step, tagged `mw-rollback`, for a holder of
+/// `rollback`; it refuses when someone else edited last, when there is nobody to go back
+/// to, and without the right.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
+async fn rollback() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("rollback").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    let t = enc(&alice.csrf().await);
+    let bt = enc(&bob.csrf().await);
+    let rollback_token = |c: Value| {
+        enc(c["query"]["tokens"]["rollbacktoken"]
+            .as_str()
+            .expect("a rollback token"))
+    };
+    let rt = rollback_token(alice.api("action=query&meta=tokens&type=rollback").await);
+    let brt = rollback_token(bob.api("action=query&meta=tokens&type=rollback").await);
+
+    // A page Alice wrote and Bob edited twice.
+    let e = alice
+        .api_post(&format!(
+            "action=edit&title=Project:Roll&text=One.&token={t}"
+        ))
+        .await;
+    let first = e["edit"]["newrevid"].as_u64().unwrap();
+    bob.api_post(&format!(
+        "action=edit&title=Project:Roll&text=Two.&token={bt}"
+    ))
+    .await;
+    let e = bob
+        .api_post(&format!(
+            "action=edit&title=Project:Roll&text=Three.&token={bt}"
+        ))
+        .await;
+    let third = e["edit"]["newrevid"].as_u64().unwrap();
+
+    // Without the right, with a token of the wrong session, or naming the wrong user,
+    // nothing is rolled back.
+    let r = bob
+        .api_post(&format!(
+            "action=rollback&title=Project:Roll&user=Bob&token={brt}"
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "permissiondenied", "{r}");
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&title=Project:Roll&user=Bob&token={brt}"
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "badtoken", "{r}");
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&title=Project:Roll&user=Alice&token={rt}"
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "alreadyrolled", "{r}");
+    assert_eq!(r["error"]["currentrevid"], third, "{r}");
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&title=Project:Roll&user=Nobody&token={rt}"
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "nosuchuser", "{r}");
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&title=Project:Missing&user=Bob&token={rt}"
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "missingtitle", "{r}");
+
+    // Rolled back: Alice's text again, in one revision, tagged, with MediaWiki's summary.
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&title=Project:Roll&user=Bob&token={rt}"
+        ))
+        .await;
+    let done = &r["rollback"];
+    assert_eq!(done["title"], "Library Base:Roll", "{r}");
+    assert_eq!(done["old_revid"], third, "{r}");
+    assert_eq!(done["last_revid"], first, "{r}");
+    assert_eq!(done["records"], 1, "{r}");
+    let new = done["revid"].as_u64().unwrap();
+    assert!(new > third, "{r}");
+    let v = alice
+        .api("action=query&prop=revisions&titles=Project:Roll&rvprop=ids%7Cuser%7Ccomment%7Ctags%7Ccontent&rvslots=main&rvlimit=1")
+        .await;
+    let rev = &v["query"]["pages"][0]["revisions"][0];
+    assert_eq!(rev["revid"], new, "{v}");
+    assert_eq!(rev["user"], "Alice", "{v}");
+    assert_eq!(rev["slots"]["main"]["content"], "One.", "{v}");
+    assert!(
+        rev["tags"]
+            .as_array()
+            .is_some_and(|tags| tags.iter().any(|x| x == "mw-rollback")),
+        "{v}"
+    );
+    let comment = rev["comment"].as_str().unwrap_or_default();
+    assert!(
+        comment.starts_with("Reverted edits by [[Special:Contributions/Bob|Bob]]")
+            && comment.ends_with("to last revision by [[User:Alice|Alice]]"),
+        "{v}"
+    );
+    // A second rollback finds Alice's own revision on top.
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&title=Project:Roll&user=Bob&token={rt}"
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "alreadyrolled", "{r}");
+
+    // A page only Bob wrote has nobody to go back to.
+    bob.api_post(&format!(
+        "action=edit&title=Project:Solo&text=Mine.&token={bt}"
+    ))
+    .await;
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&title=Project:Solo&user=Bob&token={rt}"
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "onlyauthor", "{r}");
+
+    // An entity: Bob's two edits go in one rollback, by inverse operations, with the
+    // summary given; Alice's label is back and Bob's description gone.
+    let data = enc(r#"{"labels":{"en":{"language":"en","value":"Catalogue"}}}"#);
+    let r = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={data}&token={t}"
+        ))
+        .await;
+    let q = r["entity"]["id"].as_str().expect("an item").to_string();
+    let r = bob
+        .api_post(&format!(
+            "action=wbsetlabel&id={q}&language=en&value=Vandalised&token={bt}"
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    let r = bob
+        .api_post(&format!(
+            "action=wbsetdescription&id={q}&language=en&value=Nonsense&token={bt}"
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&title=Item:{q}&user=Bob&summary=Vandalism&token={rt}"
+        ))
+        .await;
+    let done = &r["rollback"];
+    assert_eq!(done["id"], q.as_str(), "{r}");
+    assert_eq!(done["summary"], "Vandalism", "{r}");
+    assert!(done["records"].as_u64().is_some_and(|n| n >= 1), "{r}");
+    let v = alice.api(&format!("action=wbgetentities&ids={q}")).await;
+    let entity = &v["entities"][&q];
+    assert_eq!(entity["labels"]["en"]["value"], "Catalogue", "{v}");
+    assert!(entity["descriptions"].get("en").is_none(), "{v}");
+    assert_eq!(entity["lastrevid"], done["revid"], "{v}");
+    let rc = alice
+        .api("action=query&list=recentchanges&rcprop=title%7Ctags%7Ccomment%7Cuser&rctag=mw-rollback&rclimit=20")
+        .await;
+    let rows = rc["query"]["recentchanges"].as_array().unwrap();
+    assert!(
+        rows.iter().any(|row| row["title"] == format!("Item:{q}")
+            && row["user"] == "Alice"
+            && row["comment"]
+                .as_str()
+                .is_some_and(|c| c.ends_with("Vandalism"))),
+        "{rc}"
+    );
+    assert!(
+        rows.iter().any(|row| row["title"] == "Project:Roll"),
+        "{rc}"
+    );
+
+    // A holder who may not edit the page may not roll it back: `rollback` is checked
+    // with `edit` along the page's chain (0117 §3). Bob, now an administrator, rolls
+    // back Carol's edit to an open page, and not her edit to one protected beyond him.
+    grant(&app, "Bob", "sysop").await;
+    let ct = enc(&carol.csrf().await);
+    for title in ["Project:Roll", "Project:Solo"] {
+        alice
+            .api_post(&format!("action=edit&title={title}&text=Ours.&token={t}"))
+            .await;
+        let e = carol
+            .api_post(&format!("action=edit&title={title}&text=Hers.&token={ct}"))
+            .await;
+        assert!(e.get("error").is_none(), "{e}");
+    }
+    let p = alice
+        .api_post(&format!(
+            "action=protect&title=Project:Roll&protections=edit%3Dsuppress&token={t}"
+        ))
+        .await;
+    assert!(p.get("error").is_none(), "{p}");
+    let brt = rollback_token(bob.api("action=query&meta=tokens&type=rollback").await);
+    let r = bob
+        .api_post(&format!(
+            "action=rollback&title=Project:Solo&user=Carol&token={brt}"
+        ))
+        .await;
+    assert_eq!(r["rollback"]["records"], 1, "{r}");
+    let r = bob
+        .api_post(&format!(
+            "action=rollback&title=Project:Roll&user=Carol&token={brt}"
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "protectedpage", "{r}");
+}
+
+/// 0047 §7, §11 (21 §4.1; 18 §3.2): `GET /nuke/preview` lists what an account did, by
+/// kind, with what will be left alone marked, and `POST /nuke` queues one job that
+/// deletes what the account created, rolls back its latest edits to others' pages and
+/// entities, and hides its posts in others' threads, leaving alone what someone else
+/// edited since and what the selection left out. Both need `nuke`.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
+async fn nuke() {
+    use triplespace_api_ingest::jobs;
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("nuke").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    let t = enc(&alice.csrf().await);
+    let bt = enc(&bob.csrf().await);
+    let ct = enc(&carol.csrf().await);
+    let (token, btoken) = (alice.csrf().await, bob.csrf().await);
+
+    // What Bob did: a page of his own; two edits to Alice's page; an edit Carol edited
+    // over; a label on Alice's item; an item of his own; a thread, and a post in Alice's.
+    bob.api_post(&format!(
+        "action=edit&title=Project:Spam&text=Buy.&token={bt}"
+    ))
+    .await;
+    let e = alice
+        .api_post(&format!(
+            "action=edit&title=Project:Good&text=Fine.&token={t}"
+        ))
+        .await;
+    let good = e["edit"]["pageid"].as_u64().unwrap();
+    for text in ["Worse.", "Worst."] {
+        bob.api_post(&format!(
+            "action=edit&title=Project:Good&text={text}&token={bt}"
+        ))
+        .await;
+    }
+    alice
+        .api_post(&format!(
+            "action=edit&title=Project:Mixed&text=One.&token={t}"
+        ))
+        .await;
+    bob.api_post(&format!(
+        "action=edit&title=Project:Mixed&text=Two.&token={bt}"
+    ))
+    .await;
+    carol
+        .api_post(&format!(
+            "action=edit&title=Project:Mixed&text=Three.&token={ct}"
+        ))
+        .await;
+    let data = enc(r#"{"labels":{"en":{"language":"en","value":"Catalogue"}}}"#);
+    let r = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={data}&token={t}"
+        ))
+        .await;
+    let q = r["entity"]["id"].as_str().expect("an item").to_string();
+    bob.api_post(&format!(
+        "action=wbsetlabel&id={q}&language=en&value=Vandalised&token={bt}"
+    ))
+    .await;
+    let r = bob
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={data}&token={bt}"
+        ))
+        .await;
+    let q2 = r["entity"]["id"].as_str().expect("an item").to_string();
+    let r = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(json!({"subject": "Welcome", "target": {"kind": "page", "id": good}, "text": "Hello", "token": token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let hers = r.body["thread"].as_u64().unwrap();
+    let base = r.body["base"].as_u64().unwrap();
+    let read = alice.rest("GET", &format!("/thread/{hers}"), None).await;
+    let first = read.body["posts"][0]["id"].as_u64().unwrap();
+    let r = bob
+        .rest(
+            "POST",
+            &format!("/thread/{hers}/post"),
+            Some(json!({"inReplyTo": first, "text": "Buy now", "base": base, "token": btoken})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = bob
+        .rest(
+            "POST",
+            "/thread",
+            Some(json!({"subject": "Offers", "target": {"kind": "page", "id": good}, "text": "Cheap", "token": btoken})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let his = r.body["thread"].as_u64().unwrap();
+
+    // The preview needs the right, and a target.
+    let r = bob.rest("GET", "/nuke/preview?target=Bob", None).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let r = alice.rest("GET", "/nuke/preview", None).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    assert_eq!(r.body["code"], "nuke-target", "{}", r.body);
+    let r = alice.rest("GET", "/nuke/preview?target=Nobody", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+
+    let r = alice.rest("GET", "/nuke/preview?target=Bob", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let found = r.body["candidates"].as_array().unwrap().clone();
+    let by_group = |group: &str| -> Vec<Value> {
+        found
+            .iter()
+            .filter(|c| c["group"] == group)
+            .cloned()
+            .collect()
+    };
+    let spam = by_group("created-page");
+    assert_eq!(spam.len(), 1, "{}", r.body);
+    assert!(
+        spam[0]["title"].as_str().unwrap().ends_with(":Spam"),
+        "{}",
+        r.body
+    );
+    let edited = by_group("edited-page");
+    assert_eq!(edited.len(), 2, "{}", r.body);
+    let mixed = edited
+        .iter()
+        .find(|c| c["title"].as_str().unwrap().ends_with(":Mixed"))
+        .expect("Mixed");
+    assert_eq!(mixed["left"], "edited since by someone else", "{}", r.body);
+    let rolled = edited
+        .iter()
+        .find(|c| c["title"].as_str().unwrap().ends_with(":Good"))
+        .expect("Good");
+    assert!(rolled.get("left").is_none(), "{}", r.body);
+    assert_eq!(rolled["records"], 2, "{}", r.body);
+    assert_eq!(by_group("created-entity")[0]["id"], format!("entity:{q2}"));
+    assert_eq!(by_group("edited-entity")[0]["id"], format!("entity:{q}"));
+    assert_eq!(by_group("created-thread")[0]["id"], format!("thread:{his}"));
+    let posts = by_group("post");
+    assert_eq!(posts.len(), 1, "{}", r.body);
+    assert_eq!(posts[0]["title"], "Welcome", "{}", r.body);
+    assert_eq!(r.body["actionable"], 6, "{}", r.body);
+    assert_eq!(r.body["counts"]["edited-page"], 2, "{}", r.body);
+
+    // A pattern and a namespace narrow it.
+    let r = alice
+        .rest("GET", "/nuke/preview?target=Bob&pattern=Sp%25", None)
+        .await;
+    assert_eq!(
+        r.body["candidates"].as_array().unwrap().len(),
+        1,
+        "{}",
+        r.body
+    );
+    let r = alice
+        .rest("GET", "/nuke/preview?target=Bob&namespace=4", None)
+        .await;
+    assert!(
+        r.body["candidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["ns"] == 4),
+        "{}",
+        r.body
+    );
+    // Carol did nothing Bob-like: her own edit to Alice's page is the latest.
+    let r = alice.rest("GET", "/nuke/preview?target=Carol", None).await;
+    assert_eq!(r.body["actionable"], 1, "{}", r.body);
+
+    // Starting it needs the right and a token; the selection leaves Bob's item out.
+    let select: Vec<Value> = found
+        .iter()
+        .filter(|c| c["id"] != format!("entity:{q2}").as_str())
+        .map(|c| c["id"].clone())
+        .collect();
+    let r = bob
+        .rest(
+            "POST",
+            "/nuke",
+            Some(json!({"target": "Bob", "token": btoken})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let r = alice
+        .rest("POST", "/nuke", Some(json!({"target": "Bob"})))
+        .await;
+    assert_ne!(r.status, StatusCode::OK, "{}", r.body);
+    let r = alice
+        .rest(
+            "POST",
+            "/nuke",
+            Some(json!({"target": "Bob", "select": [], "token": token})),
+        )
+        .await;
+    assert_eq!(r.body["code"], "nuke-nothing", "{}", r.body);
+    let r = alice
+        .rest(
+            "POST",
+            "/nuke",
+            Some(json!({"target": "Bob", "select": select, "reason": "Spam", "token": token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let job = r.body["job"].as_u64().expect("a job");
+    assert_eq!(r.body["candidates"], 5, "{}", r.body);
+
+    // The runner carries it, under the ID the route answered with.
+    let ran = jobs::run_once(
+        app.store(),
+        app.pipeline(),
+        &jobs::Runner::new("runner test"),
+        triplespace_cli::common::now,
+    )
+    .await
+    .expect("the pass")
+    .expect("a job waited");
+    assert_eq!(ran.job_id, job);
+    assert_eq!(ran.error, None);
+
+    // Bob's page and thread are deleted; his item, left out, is not.
+    let v = carol.api("action=query&titles=Project:Spam").await;
+    assert!(!v.to_string().contains("pageid"), "{v}");
+    let r = carol.rest("GET", &format!("/thread/{his}"), None).await;
+    assert_ne!(r.status, StatusCode::OK, "{}", r.body);
+    let v = carol.api(&format!("action=wbgetentities&ids={q2}")).await;
+    assert_eq!(
+        v["entities"][&q2]["labels"]["en"]["value"], "Catalogue",
+        "{v}"
+    );
+    // Alice's page and item are back as she left them, in one rollback each.
+    let v = carol
+        .api("action=query&prop=revisions&titles=Project:Good&rvprop=content%7Ctags")
+        .await;
+    let rev = &v["query"]["pages"][0]["revisions"][0];
+    assert_eq!(rev["content"], "Fine.", "{v}");
+    assert!(
+        rev["tags"]
+            .as_array()
+            .is_some_and(|tags| tags.iter().any(|x| x == "mw-rollback")),
+        "{v}"
+    );
+    let v = carol.api(&format!("action=wbgetentities&ids={q}")).await;
+    assert_eq!(
+        v["entities"][&q]["labels"]["en"]["value"], "Catalogue",
+        "{v}"
+    );
+    // The page Carol edited over is as she left it.
+    let v = carol
+        .api("action=query&prop=revisions&titles=Project:Mixed&rvprop=content")
+        .await;
+    assert_eq!(
+        v["query"]["pages"][0]["revisions"][0]["content"], "Three.",
+        "{v}"
+    );
+    // Bob's post in Alice's thread is hidden from Carol; the thread stands.
+    let r = carol.rest("GET", &format!("/thread/{hers}"), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(!r.body.to_string().contains("Buy now"), "{}", r.body);
+    assert!(r.body.to_string().contains("Hello"), "{}", r.body);
+
+    // The job says what it did and what it left alone, and each deletion is its own
+    // `delete/delete` event.
+    let r = alice.rest("GET", &format!("/jobs/{job}"), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["mode"], "nuke", "{}", r.body);
+    let did = &r.body["counts"]["nuke"];
+    assert_eq!(did["deleted"], 2, "{}", r.body);
+    assert_eq!(did["rolled_back"], 2, "{}", r.body);
+    assert_eq!(did["hidden"], 1, "{}", r.body);
+    assert_eq!(
+        did["left"][0]["reason"], "edited since by someone else",
+        "{}",
+        r.body
+    );
+    let v = alice
+        .api("action=query&list=logevents&letype=delete&leprop=title%7Ctype%7Ccomment")
+        .await;
+    let events = v["query"]["logevents"].as_array().unwrap();
+    assert!(
+        events.iter().any(|e| e["title"] == "Project:Spam"
+            && e["action"] == "delete"
+            && e["comment"].as_str().is_some_and(|c| c.ends_with("Spam"))),
+        "{v}"
+    );
+
+    // Nothing is left for a second Nuke but what the first left alone.
+    let r = alice.rest("GET", "/nuke/preview?target=Bob", None).await;
+    let again = r.body["candidates"].as_array().unwrap();
+    assert!(
+        again
+            .iter()
+            .filter(|c| c.get("left").is_none())
+            .all(|c| c["id"] == format!("entity:{q2}").as_str()),
+        "{}",
+        r.body
+    );
+}
+
+/// 0047 §7 (21 §4.1): with `deletetalk` a deleted page's talk page goes with it, and with
+/// `hide_summaries` the edit summaries of the target's records are hidden, which needs
+/// `deleterevision`.
+#[tokio::test(flavor = "multi_thread")]
+async fn nuke_takes_talk_pages_and_hides_summaries() {
+    use triplespace_api_ingest::jobs;
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("nukeoptions").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    let t = enc(&alice.csrf().await);
+    let bt = enc(&bob.csrf().await);
+    let token = alice.csrf().await;
+
+    // Bob's page, with a thread of Alice's on its talk page, and his edit to her page.
+    let e = bob
+        .api_post(&format!(
+            "action=edit&title=Project:Junk&text=Buy.&token={bt}"
+        ))
+        .await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+    let junk =
+        bob.api("action=query&prop=info&titles=Project:Junk").await["query"]["pages"][0]["pageid"]
+            .as_u64()
+            .unwrap();
+    let r = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(
+                json!({"target": {"kind": "page", "id": junk}, "subject": "What is this?",
+                "text": "Spam?", "token": token}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let thread = r.body["thread"].as_u64().unwrap();
+    alice
+        .api_post(&format!(
+            "action=edit&title=Project:Good&text=Fine.&summary=A+start&token={t}"
+        ))
+        .await;
+    bob.api_post(&format!(
+        "action=edit&title=Project:Good&text=Worse.&summary=Call+555-0100&token={bt}"
+    ))
+    .await;
+
+    let r = alice
+        .rest(
+            "POST",
+            "/nuke",
+            Some(
+                json!({"target": "Bob", "reason": "Spam", "deletetalk": true,
+                "hide_summaries": true, "token": token}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let job = r.body["job"].as_u64().expect("a job");
+    let ran = jobs::run_once(
+        app.store(),
+        app.pipeline(),
+        &jobs::Runner::new("runner test"),
+        triplespace_cli::common::now,
+    )
+    .await
+    .expect("the pass")
+    .expect("a job waited");
+    assert_eq!(ran.error, None);
+
+    // The page is gone, and its talk page with it: Alice's thread is no longer read.
+    let v = carol.api("action=query&titles=Project:Junk").await;
+    assert!(!v.to_string().contains("pageid"), "{v}");
+    let r = carol.rest("GET", &format!("/thread/{thread}"), None).await;
+    assert_ne!(r.status, StatusCode::OK, "{}", r.body);
+    // Bob's summary is hidden from Carol; Alice's stands.
+    let v = carol
+        .api("action=query&prop=revisions&titles=Project:Good&rvprop=comment%7Cuser&rvlimit=10")
+        .await;
+    assert!(!v.to_string().contains("555-0100"), "{v}");
+    assert!(v.to_string().contains("A start"), "{v}");
+    let revs = v["query"]["pages"][0]["revisions"].as_array().unwrap();
+    assert!(
+        revs.iter()
+            .any(|r| r["user"] == "Bob" && r["commenthidden"] == true),
+        "{v}"
+    );
+    let r = alice.rest("GET", &format!("/jobs/{job}"), None).await;
+    assert!(
+        r.body["counts"]["nuke"]["summaries"].as_u64() >= Some(1),
+        "{}",
+        r.body
+    );
+}
+
+/// 0117 §1, §4, §5 (09 §6.7): the rows a rollback undid are tagged `mw-reverted` in the
+/// views, `markbot` makes them bot edits with the rollback, and only the latest revision
+/// of a page is `top`.
+#[tokio::test(flavor = "multi_thread")]
+async fn rollback_marks_what_it_undid() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("reverted").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    grant(&app, "Alice", "bot").await;
+    let token = enc(&alice.csrf().await);
+    let bobs = enc(&bob.csrf().await);
+    alice
+        .api_post(&format!(
+            "action=edit&title=Project:Mark&text=One.&token={token}"
+        ))
+        .await;
+    for text in ["Two.", "Three."] {
+        bob.api_post(&format!(
+            "action=edit&title=Project:Mark&text={text}&token={bobs}"
+        ))
+        .await;
+    }
+    let contribs = "action=query&list=usercontribs&ucuser=Bob&ucprop=ids%7Cflags%7Ctags&uclimit=10";
+    let before = bob.api(contribs).await;
+    let rows = before["query"]["usercontribs"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{before}");
+    // Newest first: only the latest revision is `top`, and nothing is reverted yet.
+    assert_eq!(rows[0]["top"], true, "{before}");
+    assert_eq!(rows[1]["top"], false, "{before}");
+    assert!(!before.to_string().contains("mw-reverted"), "{before}");
+
+    let tokens = alice.api("action=query&meta=tokens&type=rollback").await;
+    let rollback = enc(tokens["query"]["tokens"]["rollbacktoken"].as_str().unwrap());
+    let done = alice
+        .api_post(&format!(
+            "action=rollback&title=Project:Mark&user=Bob&markbot=1&token={rollback}"
+        ))
+        .await;
+    assert!(done.get("error").is_none(), "{done}");
+
+    let after = bob.api(contribs).await;
+    let rows = after["query"]["usercontribs"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{after}");
+    for row in rows {
+        assert!(
+            row["tags"]
+                .as_array()
+                .is_some_and(|tags| tags.iter().any(|x| x == "mw-reverted")),
+            "{after}"
+        );
+        assert_eq!(row["top"], false, "{after}");
+    }
+    // The rollback is not reverted itself, and Alice's first revision is untouched.
+    let history = alice
+        .api("action=query&prop=revisions&titles=Project:Mark&rvprop=user%7Ctags&rvlimit=10")
+        .await;
+    let revisions = history["query"]["pages"][0]["revisions"]
+        .as_array()
+        .unwrap();
+    assert_eq!(revisions.len(), 4, "{history}");
+    for revision in revisions.iter().filter(|r| r["user"] == "Alice") {
+        assert!(
+            !revision["tags"].to_string().contains("mw-reverted"),
+            "{history}"
+        );
+    }
+    // 0117 §2: a thread has no rollback.
+    let csrf = alice.csrf().await;
+    let made = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(
+                json!({"target": {"kind": "page", "id": 1}, "subject": "Talk", "text": "Hi",
+                "token": csrf}),
+            ),
+        )
+        .await;
+    let thread = made.body["thread"].as_u64().expect("a thread");
+    let refused = alice
+        .api_post(&format!(
+            "action=rollback&pageid={thread}&user=Alice&token={rollback}"
+        ))
+        .await;
+    assert_eq!(refused["error"]["code"], "ts-rollback-thread", "{refused}");
+
+    // `markbot`: the rollback and the edits it undid leave the default recent changes.
+    let shown = alice
+        .api("action=query&list=recentchanges&rcshow=!bot&rcprop=title%7Cuser&rclimit=50")
+        .await;
+    let rows = shown["query"]["recentchanges"].as_array().unwrap();
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row["title"] == "Project:Mark" && row["user"] == "Bob"),
+        "{shown}"
+    );
+    let tagged = alice
+        .api("action=query&list=recentchanges&rctag=mw-reverted&rcprop=title%7Cuser&rclimit=50")
+        .await;
+    assert_eq!(
+        tagged["query"]["recentchanges"].as_array().unwrap().len(),
+        2,
+        "{tagged}"
+    );
+}
+
+/// 0047 §9 (03 §4.10): `siprop=statistics` counts what an anonymous reader can see, from
+/// `view.site_stats`, and keeps the row until it is old enough to count again.
+#[tokio::test(flavor = "multi_thread")]
+async fn site_statistics_count_what_is_public() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("statistics").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let t = enc(&alice.csrf().await);
+    let bt = enc(&bob.csrf().await);
+    // A main-namespace page with a link, one without, a redirect, a project page, a
+    // deleted page, and an item.
+    for (title, text) in [
+        ("Linked", "See [[Plain]]."),
+        ("Plain", "No links."),
+        ("Pointer", "#REDIRECT [[Linked]]"),
+        ("Project:Notes", "See [[Linked]]."),
+        ("Gone", "See [[Linked]]."),
+    ] {
+        let e = alice
+            .api_post(&format!(
+                "action=edit&title={}&text={}&token={t}",
+                enc(title),
+                enc(text)
+            ))
+            .await;
+        assert_eq!(e["edit"]["result"], "Success", "{e}");
+    }
+    let e = bob
+        .api_post(&format!(
+            "action=edit&title=Plain&text=Still+none.&token={bt}"
+        ))
+        .await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+    let gone = alice
+        .api_post(&format!("action=delete&title=Gone&token={t}"))
+        .await;
+    assert!(gone.get("error").is_none(), "{gone}");
+    let data = enc(r#"{"labels":{"en":{"language":"en","value":"Thing"}}}"#);
+    let e = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={data}&token={t}"
+        ))
+        .await;
+    assert_eq!(e["success"], 1, "{e}");
+
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let v = anon
+        .api("action=query&meta=siteinfo&siprop=statistics")
+        .await;
+    let stats = &v["query"]["statistics"];
+    // Linked, Plain, Pointer, Project:Notes and the item's page; Gone is deleted.
+    assert_eq!(stats["pages"], 5, "{v}");
+    // Linked (a link, no redirect) and the item.
+    assert_eq!(stats["articles"], 2, "{v}");
+    assert_eq!(stats["ts-entities"], 1, "{v}");
+    // Five edits to pages that stand, and the item's creation; the deleted page's
+    // edit is not counted.
+    assert_eq!(stats["edits"], 6, "{v}");
+    assert_eq!(stats["users"], 2, "{v}");
+    assert_eq!(stats["activeusers"], 2, "{v}");
+    assert_eq!(stats["admins"], 1, "{v}");
+    assert_eq!(stats["images"], 0, "{v}");
+    assert_eq!(stats["jobs"], 0, "{v}");
+
+    // The row is kept until it is old enough: a new page shows after the next count.
+    alice
+        .api_post(&format!("action=edit&title=Later&text=x&token={t}"))
+        .await;
+    let v = anon
+        .api("action=query&meta=siteinfo&siprop=statistics")
+        .await;
+    assert_eq!(v["query"]["statistics"]["pages"], 5, "{v}");
+    let again =
+        triplespace_projections::site_stats::read(app.pool(), TENANT, std::time::Duration::ZERO)
+            .await
+            .expect("the count");
+    assert_eq!(again.pages, 6);
+}
+
+/// One Action API request from an address.
+async fn api_from(client: &mut Client, peer: &str, method: &str, form: &str) -> Value {
+    let from = [(header::HeaderName::from_static("x-test-peer"), peer)];
+    let r = if method == "GET" {
+        client
+            .send(
+                "GET",
+                &format!("/w/api.php?{form}&format=json&formatversion=2"),
+                None,
+                None,
+                &from,
+            )
+            .await
+    } else {
+        client
+            .send(
+                "POST",
+                "/w/api.php",
+                Some("application/x-www-form-urlencoded"),
+                Some(format!("{form}&format=json&formatversion=2")),
+                &from,
+            )
+            .await
+    };
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    r.body
+}
+
+/// 09 §3.5 (0016 §3, A49): a block with `autoblock` blocks, for a while, each address
+/// the blocked account then writes from: for anonymous callers and other accounts, not
+/// for a holder of `ipblock-exempt`. The address is never listed, the autoblock ends
+/// with the block, and one can be lifted by its ID.
+#[tokio::test]
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)] // one story, told in order
+async fn autoblocks() {
+    const HOME: &str = "203.0.113.9";
+    const CAFE: &str = "198.51.100.7";
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, _app, mut alice) = instance("autoblock").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    let t = enc(&alice.csrf().await);
+    let bt = enc(&bob.csrf().await);
+    let ct = enc(&carol.csrf().await);
+    let automatic = |v: &Value| -> Vec<Value> {
+        v["query"]["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|b| b["automatic"] == true)
+            .cloned()
+            .collect()
+    };
+
+    let b = alice
+        .api_post(&format!(
+            "action=block&user=Bob&reason=Spam&autoblock=1&nocreate=1&token={t}"
+        ))
+        .await;
+    assert_eq!(b["block"]["autoblock"], true, "{b}");
+    assert!(b.get("warnings").is_none(), "{b}");
+    let l = alice.api("action=query&list=blocks").await;
+    assert_eq!(l["query"]["blocks"][0]["autoblock"], true, "{l}");
+    assert!(automatic(&l).is_empty(), "{l}");
+
+    // Reading from an address notes nothing; a write does, though the block refuses it.
+    api_from(&mut bob, CAFE, "GET", "action=query&meta=userinfo").await;
+    assert!(automatic(&alice.api("action=query&list=blocks").await).is_empty());
+    let e = api_from(
+        &mut bob,
+        CAFE,
+        "POST",
+        &format!("action=edit&title=Project:Spam&text=Buy.&token={bt}"),
+    )
+    .await;
+    assert_eq!(e["error"]["code"], "blocked", "{e}");
+
+    // The list shows it without its address; who it follows is for holders of `block`.
+    let l = alice.api("action=query&list=blocks").await;
+    let auto = automatic(&l);
+    assert_eq!(auto.len(), 1, "{l}");
+    assert_eq!(auto[0]["ts-parent"], "Bob", "{l}");
+    assert!(!l.to_string().contains(CAFE), "{l}");
+    let id = auto[0]["id"].as_i64().unwrap();
+    let l = carol.api("action=query&list=blocks").await;
+    assert_eq!(automatic(&l).len(), 1, "{l}");
+    assert!(automatic(&l)[0].get("ts-parent").is_none(), "{l}");
+
+    // Another account at that address is refused, and told why; elsewhere it is not.
+    let edit = format!("action=edit&title=Project:Notes&text=Hello.&token={ct}");
+    let e = api_from(&mut carol, CAFE, "POST", &edit).await;
+    assert_eq!(e["error"]["code"], "autoblocked", "{e}");
+    let u = api_from(
+        &mut carol,
+        CAFE,
+        "GET",
+        "action=query&meta=userinfo&uiprop=blockinfo|rights",
+    )
+    .await;
+    assert_eq!(u["query"]["userinfo"]["blockautomatic"], true, "{u}");
+    assert_eq!(u["query"]["userinfo"]["blockid"], id, "{u}");
+    let rights = |v: &Value| -> Vec<String> {
+        v["query"]["userinfo"]["rights"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r.as_str().unwrap().to_string())
+            .collect()
+    };
+    assert!(!rights(&u).contains(&"edit".to_string()), "{u}");
+    assert!(rights(&u).contains(&"read".to_string()), "{u}");
+    let e = api_from(&mut carol, HOME, "POST", &edit).await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+
+    // An anonymous caller there may not create an account, as the block says.
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let rights_q = "action=query&meta=userinfo&uiprop=rights";
+    let there = api_from(&mut anon, CAFE, "GET", rights_q).await;
+    let here = api_from(&mut anon, HOME, "GET", rights_q).await;
+    assert!(
+        rights(&here).contains(&"createaccount".to_string()),
+        "{here}"
+    );
+    assert!(
+        !rights(&there).contains(&"createaccount".to_string()),
+        "{there}"
+    );
+
+    // An administrator is exempt.
+    let e = api_from(
+        &mut alice,
+        CAFE,
+        "POST",
+        &format!("action=edit&title=Project:Admin&text=Fine.&token={t}"),
+    )
+    .await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+
+    // Lifting the one autoblock frees the address until the account writes again.
+    let u = alice
+        .api_post(&format!("action=unblock&user=%23{id}&token={t}"))
+        .await;
+    assert_eq!(u["unblock"]["automatic"], true, "{u}");
+    let u = alice
+        .api_post(&format!("action=unblock&user=%23{id}&token={t}"))
+        .await;
+    assert_eq!(u["error"]["code"], "cantunblock", "{u}");
+    let e = api_from(&mut carol, CAFE, "POST", &edit.replace("Hello.", "Again.")).await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+    api_from(
+        &mut bob,
+        CAFE,
+        "POST",
+        &format!("action=edit&title=Project:Spam&text=Buy.&token={bt}"),
+    )
+    .await;
+    let e = api_from(&mut carol, CAFE, "POST", &edit.replace("Hello.", "Third.")).await;
+    assert_eq!(e["error"]["code"], "autoblocked", "{e}");
+
+    // Unblocking the account ends its autoblocks with it.
+    let u = alice
+        .api_post(&format!("action=unblock&user=Bob&token={t}"))
+        .await;
+    assert!(u.get("error").is_none(), "{u}");
+    let e = api_from(&mut carol, CAFE, "POST", &edit.replace("Hello.", "Third.")).await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+    assert!(automatic(&alice.api("action=query&list=blocks").await).is_empty());
+
+    // A block without the flag blocks no address.
+    alice
+        .api_post(&format!("action=block&user=Bob&reason=Spam&token={t}"))
+        .await;
+    api_from(
+        &mut bob,
+        CAFE,
+        "POST",
+        &format!("action=edit&title=Project:Spam&text=Buy.&token={bt}"),
+    )
+    .await;
+    let e = api_from(&mut carol, CAFE, "POST", &edit.replace("Hello.", "Fourth.")).await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+}
+
+/// 09 §3.5 (0016 §3, A50): a block set by hand on an address or a range applies to
+/// anonymous requests from it and to nobody logged in; it is kept out of the log, listed
+/// with its address only for holders of `block`, and lifted by address or by ID.
+#[tokio::test]
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)] // one story, told in order
+async fn ip_blocks() {
+    const HOME: &str = "203.0.113.9";
+    const CAFE: &str = "198.51.100.7";
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, _app, mut alice) = instance("ipblock").await;
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    let t = enc(&alice.csrf().await);
+    let ct = enc(&carol.csrf().await);
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let rights = |v: &Value| -> Vec<String> {
+        v["query"]["userinfo"]["rights"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r.as_str().unwrap().to_string())
+            .collect()
+    };
+    let info = "action=query&meta=userinfo&uiprop=rights|blockinfo";
+    let before = rights(&api_from(&mut anon, CAFE, "GET", info).await);
+    assert!(before.contains(&"createaccount".to_string()), "{before:?}");
+    let events = alice.api("action=query&list=logevents&letype=block").await;
+
+    // A range wider than a /16 is refused; a /24 is set, once.
+    let b = alice
+        .api_post(&format!("action=block&user=10.0.0.0/8&token={t}"))
+        .await;
+    assert_eq!(b["error"]["code"], "rangeblock-toolarge", "{b}");
+    let block = format!(
+        "action=block&user=198.51.100.0/24&reason=Spam+range&expiry=1+day&nocreate=1&anononly=1&token={t}"
+    );
+    let b = alice.api_post(&block).await;
+    assert_eq!(b["block"]["user"], "198.51.100.0/24", "{b}");
+    assert_eq!(b["block"]["anononly"], true, "{b}");
+    assert_eq!(b["block"]["nocreate"], true, "{b}");
+    let id = b["block"]["id"].as_i64().unwrap();
+    let again = alice.api_post(&block).await;
+    assert_eq!(again["error"]["code"], "alreadyblocked", "{again}");
+    let again = alice.api_post(&format!("{block}&reblock=1")).await;
+    assert_eq!(again["block"]["id"].as_i64(), Some(id), "{again}");
+    // Nothing of it is in the log.
+    assert_eq!(
+        alice.api("action=query&list=logevents&letype=block").await,
+        events
+    );
+
+    // An anonymous caller in the range loses what the block removes, and is told why.
+    let there = api_from(&mut anon, CAFE, "GET", info).await;
+    let now = rights(&there);
+    for p in ["edit", "createpage", "createaccount"] {
+        assert!(!now.contains(&p.to_string()), "{p}: {there}");
+    }
+    assert!(now.contains(&"read".to_string()), "{there}");
+    let u = &there["query"]["userinfo"];
+    assert_eq!(u["blockid"].as_i64(), Some(id), "{there}");
+    assert_eq!(u["blockreason"], "Spam range", "{there}");
+    assert_eq!(u["blockanononly"], true, "{there}");
+    assert!(u.get("blockautomatic").is_none(), "{there}");
+    let e = api_from(
+        &mut anon,
+        CAFE,
+        "POST",
+        "action=edit&title=Project:Spam&text=Buy.&token=%2B%5C",
+    )
+    .await;
+    assert_eq!(e["error"]["code"], "blocked", "{e}");
+    // Outside the range nothing changed, and an account inside it is not touched.
+    assert_eq!(
+        rights(&api_from(&mut anon, HOME, "GET", info).await),
+        before
+    );
+    let e = api_from(
+        &mut carol,
+        CAFE,
+        "POST",
+        &format!("action=edit&title=Project:Notes&text=Hello.&token={ct}"),
+    )
+    .await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+
+    // The list tells the address to those who may block, and to nobody else.
+    let l = alice.api("action=query&list=blocks").await;
+    let row = &l["query"]["blocks"][0];
+    assert_eq!(row["user"], "198.51.100.0/24", "{l}");
+    assert_eq!(row["by"], "Alice", "{l}");
+    assert_eq!(row["reason"], "Spam range", "{l}");
+    assert_eq!(row["anononly"], true, "{l}");
+    let l = carol.api("action=query&list=blocks").await;
+    assert_eq!(l["query"]["blocks"][0]["ts-address-withheld"], true, "{l}");
+    assert!(!l.to_string().contains("198.51.100"), "{l}");
+
+    // `bkip` gives the blocks that hold an address, and an address among `bkusers`
+    // the block on exactly it: to those who may block, since either tells an address.
+    let l = alice
+        .api("action=query&list=blocks&bkip=198.51.100.7")
+        .await;
+    assert_eq!(l["query"]["blocks"][0]["id"].as_i64(), Some(id), "{l}");
+    let l = alice.api("action=query&list=blocks&bkip=203.0.113.9").await;
+    assert_eq!(l["query"]["blocks"], json!([]), "{l}");
+    let l = alice
+        .api("action=query&list=blocks&bkusers=198.51.100.0/24")
+        .await;
+    assert_eq!(l["query"]["blocks"][0]["id"].as_i64(), Some(id), "{l}");
+    let l = alice
+        .api("action=query&list=blocks&bkusers=198.51.100.7")
+        .await;
+    assert_eq!(l["query"]["blocks"], json!([]), "{l}");
+    let l = carol
+        .api("action=query&list=blocks&bkip=198.51.100.7")
+        .await;
+    assert_eq!(l["error"]["code"], "permissiondenied", "{l}");
+    let l = alice
+        .api("action=query&list=blocks&bkip=198.51.100.7&bkusers=Carol")
+        .await;
+    assert_eq!(l["error"]["code"], "invalidparammix", "{l}");
+
+    // Without `anononly` the block also holds for an account in the range, but not
+    // for a holder of `ipblock-exempt`, which an administrator is.
+    let hard = block.replace("&anononly=1", "&reblock=1");
+    let b = alice.api_post(&hard).await;
+    assert!(b["block"].get("anononly").is_none(), "{b}");
+    let e = api_from(
+        &mut carol,
+        CAFE,
+        "POST",
+        &format!("action=edit&title=Project:Notes&text=Again.&token={ct}"),
+    )
+    .await;
+    assert_eq!(e["error"]["code"], "blocked", "{e}");
+    let there = api_from(&mut carol, CAFE, "GET", info).await;
+    assert_eq!(there["query"]["userinfo"]["blockid"].as_i64(), Some(id));
+    assert!(there["query"]["userinfo"].get("blockanononly").is_none());
+    let e = api_from(
+        &mut carol,
+        HOME,
+        "POST",
+        &format!("action=edit&title=Project:Notes&text=Home.&token={ct}"),
+    )
+    .await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+    let e = api_from(
+        &mut alice,
+        CAFE,
+        "POST",
+        &format!("action=edit&title=Project:Notes&text=Admin.&token={t}"),
+    )
+    .await;
+    assert_eq!(e["edit"]["result"], "Success", "{e}");
+
+    // One address, lifted by naming it; the range, by its ID.
+    let b = alice
+        .api_post(&format!("action=block&user=198.51.100.7&token={t}"))
+        .await;
+    assert_eq!(b["block"]["user"], "198.51.100.7", "{b}");
+    let u = alice
+        .api_post(&format!("action=unblock&user=198.51.100.7&token={t}"))
+        .await;
+    assert_eq!(u["unblock"]["user"], "198.51.100.7", "{u}");
+    let u = alice
+        .api_post(&format!("action=unblock&user=198.51.100.7&token={t}"))
+        .await;
+    assert_eq!(u["error"]["code"], "cantunblock", "{u}");
+    let u = alice
+        .api_post(&format!("action=unblock&user=%23{id}&token={t}"))
+        .await;
+    assert_eq!(u["unblock"]["id"].as_i64(), Some(id), "{u}");
+    assert_eq!(
+        rights(&api_from(&mut anon, CAFE, "GET", info).await),
+        before
+    );
+    assert_eq!(
+        alice.api("action=query&list=blocks").await["query"]["blocks"],
+        json!([])
+    );
+
+    // An account's own block is reported to it, in MediaWiki's fields (09 §3.3).
+    let b = alice
+        .api_post(&format!(
+            "action=block&user=Carol&reason=Edit+warring&expiry=1+day&nocreate=1&token={t}"
+        ))
+        .await;
+    let logid = b["block"]["id"].as_i64().unwrap();
+    let mine = carol.api(info).await;
+    let u = &mine["query"]["userinfo"];
+    assert_eq!(u["blockid"].as_i64(), Some(logid), "{mine}");
+    assert_eq!(u["blockedby"], "Alice", "{mine}");
+    assert_eq!(u["blockreason"], "Edit warring", "{mine}");
+    assert_eq!(u["blocknocreate"], true, "{mine}");
+    assert!(u["blockedtimestamp"].is_string(), "{mine}");
+    assert!(u["blockexpiry"].as_str().unwrap().ends_with('Z'), "{mine}");
+    assert!(
+        alice.api(info).await["query"]["userinfo"]
+            .get("blockid")
+            .is_none()
+    );
+    alice
+        .api_post(&format!("action=unblock&user=Carol&token={t}"))
+        .await;
+}
+
+/// 09 §3.5 (0028 §4; 0016 A51): a farm-wide block on an address or range is set at the
+/// farm base by a holder of `block` there, removes `edit`, `createpage` and
+/// `createaccount` on every tenant, and is listed with its address for those who may
+/// block.
+#[tokio::test]
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)] // one scenario, in order
+async fn farm_wide_ip_blocks() {
+    const HOME: &str = "203.0.113.9";
+    const CAFE: &str = "198.51.100.7";
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, _app, mut alice) = instance("farmipblock").await;
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    let t = enc(&alice.csrf().await);
+    let ct = enc(&carol.csrf().await);
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let info = "action=query&meta=userinfo&uiprop=rights|blockinfo";
+    let holds = |v: &Value, p: &str| {
+        v["query"]["userinfo"]["rights"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r == p)
+    };
+
+    // Only an address, only by those who may block.
+    let b = carol
+        .api_post(&format!(
+            "action=globalblock&target=198.51.100.0/24&token={ct}"
+        ))
+        .await;
+    assert_eq!(b["error"]["code"], "permissiondenied", "{b}");
+    let b = alice
+        .api_post(&format!("action=globalblock&target=Carol&token={t}"))
+        .await;
+    assert_eq!(b["error"]["code"], "ts-globalblock-address-only", "{b}");
+    let block = format!(
+        "action=globalblock&target=198.51.100.0/24&reason=Open+proxy&expiry=1+week&anononly=1&token={t}"
+    );
+    let b = alice.api_post(&block).await;
+    assert_eq!(b["globalblock"]["user"], "198.51.100.0/24", "{b}");
+    let id = b["globalblock"]["id"].as_i64().unwrap();
+    let again = alice.api_post(&block).await;
+    assert_eq!(
+        again["error"]["code"], "globalblocking-block-alreadyblocked",
+        "{again}"
+    );
+
+    // An anonymous request from the range may no longer edit or create an account.
+    let there = api_from(&mut anon, CAFE, "GET", info).await;
+    for p in ["edit", "createpage", "createaccount"] {
+        assert!(!holds(&there, p), "{p}: {there}");
+    }
+    assert!(holds(&there, "read"), "{there}");
+    let u = &there["query"]["userinfo"];
+    assert_eq!(u["blockid"].as_i64(), Some(id), "{there}");
+    assert_eq!(u["blockreason"], "Open proxy", "{there}");
+    assert_eq!(u["ts-blockglobal"], true, "{there}");
+    assert!(holds(
+        &api_from(&mut anon, HOME, "GET", info).await,
+        "createaccount"
+    ));
+    // It is not among the tenant's own blocks.
+    let l = alice.api("action=query&list=blocks").await;
+    assert_eq!(l["query"]["blocks"], json!([]), "{l}");
+
+    // `anononly` leaves an account alone; `modify` without it does not.
+    assert!(holds(
+        &api_from(&mut carol, CAFE, "GET", info).await,
+        "edit"
+    ));
+    let b = alice
+        .api_post(&block.replace("&anononly=1", "&modify=1"))
+        .await;
+    assert_eq!(b["globalblock"]["id"].as_i64(), Some(id), "{b}");
+    let e = api_from(
+        &mut carol,
+        CAFE,
+        "POST",
+        &format!("action=edit&title=Project:Notes&text=Hello.&token={ct}"),
+    )
+    .await;
+    assert_eq!(e["error"]["code"], "blocked", "{e}");
+
+    // The list tells the address to those who may block.
+    let l = alice.api("action=query&list=globalblocks").await;
+    let row = &l["query"]["globalblocks"][0];
+    assert_eq!(row["address"], "198.51.100.0/24", "{l}");
+    assert_eq!(row["by"], "Alice", "{l}");
+    assert_eq!(row["reason"], "Open proxy", "{l}");
+    let l = carol.api("action=query&list=globalblocks").await;
+    assert_eq!(
+        l["query"]["globalblocks"][0]["ts-address-withheld"], true,
+        "{l}"
+    );
+    assert!(!l.to_string().contains("198.51.100"), "{l}");
+    let l = alice
+        .api("action=query&list=globalblocks&bgip=198.51.100.7")
+        .await;
+    assert_eq!(
+        l["query"]["globalblocks"][0]["id"].as_i64(),
+        Some(id),
+        "{l}"
+    );
+    let l = alice
+        .api("action=query&list=globalblocks&bgip=203.0.113.9")
+        .await;
+    assert_eq!(l["query"]["globalblocks"], json!([]), "{l}");
+
+    // Lifted, it is gone everywhere.
+    let u = alice
+        .api_post(&format!(
+            "action=globalblock&target=198.51.100.0/24&unblock=1&token={t}"
+        ))
+        .await;
+    assert_eq!(u["globalblock"]["unblocked"], "", "{u}");
+    let u = alice
+        .api_post(&format!(
+            "action=globalblock&target=198.51.100.0/24&unblock=1&token={t}"
+        ))
+        .await;
+    assert_eq!(u["error"]["code"], "globalblocking-notblocked", "{u}");
+    assert!(holds(
+        &api_from(&mut anon, CAFE, "GET", info).await,
+        "createaccount"
+    ));
 }

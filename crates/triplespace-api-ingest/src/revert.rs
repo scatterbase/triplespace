@@ -137,8 +137,37 @@ async fn state_before<C: GenericClient>(
     Ok(row.map(|r| r.get(0)))
 }
 
+/// The operations that take an entity's local graph from its current state back to an
+/// earlier one, `before`, as `view.entity_revision` holds it; `None` where neither state
+/// names the entity. Shared with rollback ([`crate::rollback`]).
+pub(crate) async fn operations_back_to<C: GenericClient + PgClient>(
+    client: &C,
+    tenant: &str,
+    key: &str,
+    before: &[u8],
+) -> Result<Option<Vec<scatter_wikibase_changeset::Operation>>, IngestError> {
+    let before = revision_state::decode(before).map_err(store_err)?;
+    let current = revision_state::graph_state(client, tenant, key, "local")
+        .await
+        .map_err(store_err)?
+        .map_or_else(LocalState::new, |(s, _, _)| s);
+    let id = EntityId::parse(key).map_err(|e| store_err(e.to_string()))?;
+    let as_entity = |s: &LocalState, other: Option<&Entity>| -> Option<Entity> {
+        s.entity
+            .clone()
+            .or_else(|| other.map(|o| Entity::new(id.clone(), o.entity_type.clone())))
+    };
+    let was = as_entity(&current, before.entity.as_ref());
+    let after = as_entity(&before, current.entity.as_ref());
+    let (Some(was), Some(after)) = (was, after) else {
+        return Ok(None);
+    };
+    let local: Vec<_> = was.all_statements().filter_map(|s| s.id.clone()).collect();
+    Ok(Some(operations_from(&was, &local, &after)))
+}
+
 /// The tenant's deletion and suppression groups (09 §6.2).
-async fn groups<C: GenericClient>(
+pub(crate) async fn groups<C: GenericClient>(
     client: &C,
     tenant: &str,
 ) -> Result<(String, String), IngestError> {
@@ -154,6 +183,173 @@ async fn groups<C: GenericClient>(
         get("moderation.delete_group", "sysop"),
         get("moderation.suppress_group", "suppress"),
     ))
+}
+
+/// How a deletion or a hiding ended, short of the store failing to read.
+pub(crate) enum Moderated {
+    /// Written.
+    Done,
+    /// It was deleted, or hidden, already: nothing was written.
+    Already,
+    /// The actor lacks the right named.
+    Denied(&'static str),
+    /// The write failed.
+    Failed(IngestError),
+}
+
+/// Hides the text of the post a thread record is (0104 §3, A14, A15), as revision
+/// deletion hides one: its `text` part goes under a `record` ACL to the deletion group,
+/// and what is already hidden of the record stays hidden.
+///
+/// # Errors
+///
+/// The store's, reading the record's current ACL.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn hide_post(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    cx: &mut triplespace_projections::PgCx,
+    tenant: &str,
+    actor: &str,
+    who: &scatter_actors::evaluate::Effective,
+    partition: u64,
+    offset: u64,
+    groups: &(String, String),
+    reason: &str,
+    job: u64,
+    now: u64,
+) -> Result<Moderated, IngestError> {
+    hide_part(
+        store, pipeline, cx, tenant, actor, who, partition, offset, POST_TEXT, groups, reason, job,
+        now,
+    )
+    .await
+}
+
+/// Hides one part of a record (`text`, or `comment` for an edit summary; 0023 §5): the
+/// part goes under a `record` ACL to the deletion group, and what is already hidden of
+/// the record stays hidden.
+///
+/// # Errors
+///
+/// The store's, reading the record's current ACL.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn hide_part(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    cx: &mut triplespace_projections::PgCx,
+    tenant: &str,
+    actor: &str,
+    who: &scatter_actors::evaluate::Effective,
+    partition: u64,
+    offset: u64,
+    part: &str,
+    groups: &(String, String),
+    reason: &str,
+    job: u64,
+    now: u64,
+) -> Result<Moderated, IngestError> {
+    let target = Target::Record { partition, offset };
+    let existing = crate::acl::current(cx, tenant, &target)
+        .await
+        .map_err(store_err)?;
+    let whole = existing.as_ref().is_some_and(|a| a.parts.is_empty());
+    let mut parts = existing
+        .as_ref()
+        .map(|a| a.parts.clone())
+        .unwrap_or_default();
+    if whole || parts.iter().any(|p| p == part) {
+        return Ok(Moderated::Already);
+    }
+    parts.push(part.into());
+    parts.sort();
+    let group = existing
+        .as_ref()
+        .and_then(|a| a.restrictions.get(scatter_actors::acl::READ))
+        .and_then(|r| r.group.clone())
+        .unwrap_or_else(|| groups.0.clone());
+    let mut acl = Acl::read(target.clone(), ReadKind::Moderation, &group, None);
+    acl.parts = parts;
+    let wrote = write_acl(
+        store,
+        pipeline,
+        cx,
+        tenant,
+        actor,
+        who,
+        AclWrite {
+            target,
+            acl: Some(acl),
+            reason: reason.to_string(),
+            suppress_group: groups.1.clone(),
+            reserve: None,
+            enclosing: Vec::new(),
+            job: Some(job),
+        },
+        now,
+    )
+    .await;
+    Ok(match wrote {
+        Ok(_) => Moderated::Done,
+        Err(AclWriteError::Denied(right)) => Moderated::Denied(right),
+        Err(e) => Moderated::Failed(store_err(e.to_string())),
+    })
+}
+
+/// Deletes a page, a thread or a local entity: a `read` ACL naming the deletion group
+/// (0023 §4), written under `job`. With `talk`, a page's talk page goes with it.
+///
+/// # Errors
+///
+/// The store's, reading the target's current ACL.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn delete_target(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    cx: &mut triplespace_projections::PgCx,
+    tenant: &str,
+    actor: &str,
+    who: &scatter_actors::evaluate::Effective,
+    target: Target,
+    talk: bool,
+    groups: &(String, String),
+    reason: &str,
+    job: u64,
+    now: u64,
+) -> Result<Moderated, IngestError> {
+    if let Some(a) = crate::acl::current(cx, tenant, &target)
+        .await
+        .map_err(store_err)?
+        && crate::acl::deletes(&a, now)
+    {
+        return Ok(Moderated::Already);
+    }
+    let mut acl = Acl::read(target.clone(), ReadKind::Moderation, &groups.0, None);
+    acl.talk = talk && matches!(target, Target::Page(_));
+    let wrote = write_acl(
+        store,
+        pipeline,
+        cx,
+        tenant,
+        actor,
+        who,
+        AclWrite {
+            target,
+            acl: Some(acl),
+            reason: reason.to_string(),
+            suppress_group: groups.1.clone(),
+            reserve: None,
+            enclosing: Vec::new(),
+            job: Some(job),
+        },
+        now,
+    )
+    .await;
+    Ok(match wrote {
+        Ok(_) => Moderated::Done,
+        Err(AclWriteError::Denied(right)) => Moderated::Denied(right),
+        Err(e) => Moderated::Failed(store_err(e.to_string())),
+    })
 }
 
 /// What the revert does with one record.
@@ -201,7 +397,7 @@ pub async fn run_revert<C: GenericClient + PgClient>(
         )));
     }
     let records = records_of(client, tenant, reverts).await?;
-    let (delete_group, suppress_group) = groups(client, tenant).await?;
+    let groups = groups(client, tenant).await?;
     let who = triplespace_accounts::identity::effective_of(client, tenant, actor)
         .await
         .map_err(store_err)?
@@ -265,6 +461,14 @@ pub async fn run_revert<C: GenericClient + PgClient>(
         };
         let mut request = Request::new(tenant, job.record_attestation(), now());
         request.comment = Some(comment.clone());
+        // The first record of an inverse names the record it takes back, so that the
+        // activity view marks that row reverted (0104 §3; 09 §6.7).
+        if matches!(inverse, Inverse::Operations(..) | Inverse::PageText(..)) {
+            request
+                .attestation
+                .minted
+                .push(crate::rollback::reverts(r.offset, r.offset));
+        }
         let outcome: Result<u64, IngestError> = match inverse {
             Inverse::Skip(reason) => {
                 let _ = store.rollback(cx).await;
@@ -279,6 +483,10 @@ pub async fn run_revert<C: GenericClient + PgClient>(
                     match write_operation(store, pipeline, &mut cx, &request, op, registry).await {
                         Ok(w) => {
                             request.base_offset = Some(w.offset());
+                            request
+                                .attestation
+                                .minted
+                                .retain(|(k, _)| k != crate::rollback::REVERTS);
                             n += 1;
                         }
                         Err(e) => {
@@ -309,104 +517,74 @@ pub async fn run_revert<C: GenericClient + PgClient>(
                     .map(|_| 1)
             }
             Inverse::HidePost => {
-                // 0104 §3 (A14, A15): a post is hidden, as revision deletion hides
-                // one; what is already hidden of the record stays hidden.
-                let target = Target::Record {
-                    partition: r.partition,
-                    offset: r.offset,
-                };
-                let existing = match crate::acl::current(&cx, tenant, &target).await {
-                    Ok(e) => e,
-                    Err(e) => {
-                        let _ = store.rollback(cx).await;
-                        return Err(store_err(e));
-                    }
-                };
-                let whole = existing.as_ref().is_some_and(|a| a.parts.is_empty());
-                let mut parts = existing
-                    .as_ref()
-                    .map(|a| a.parts.clone())
-                    .unwrap_or_default();
-                if whole || parts.iter().any(|p| p == POST_TEXT) {
-                    let _ = store.rollback(cx).await;
-                    skipped.push(skip("the post is already hidden".into()));
-                    continue;
-                }
-                parts.push(POST_TEXT.into());
-                parts.sort();
-                let group = existing
-                    .as_ref()
-                    .and_then(|a| a.restrictions.get(scatter_actors::acl::READ))
-                    .and_then(|r| r.group.clone())
-                    .unwrap_or_else(|| delete_group.clone());
-                let mut acl = Acl::read(target.clone(), ReadKind::Moderation, &group, None);
-                acl.parts = parts;
-                let wrote = write_acl(
+                let hid = hide_post(
                     store,
                     pipeline,
                     &mut cx,
                     tenant,
                     actor,
                     &who,
-                    AclWrite {
-                        target,
-                        acl: Some(acl),
-                        reason: comment.clone(),
-                        suppress_group: suppress_group.clone(),
-                        reserve: None,
-                        enclosing: Vec::new(),
-                        job: Some(job.id),
-                    },
+                    r.partition,
+                    r.offset,
+                    &groups,
+                    &comment,
+                    job.id,
                     now(),
                 )
                 .await;
-                match wrote {
-                    Ok(_) => Ok(1),
-                    Err(AclWriteError::Denied(right)) => {
+                match hid {
+                    Ok(Moderated::Done) => Ok(1),
+                    Ok(Moderated::Already) => {
+                        let _ = store.rollback(cx).await;
+                        skipped.push(skip("the post is already hidden".into()));
+                        continue;
+                    }
+                    Ok(Moderated::Denied(right)) => {
                         let _ = store.rollback(cx).await;
                         skipped.push(skip(format!("hiding a post needs the \"{right}\" right")));
                         continue;
                     }
-                    Err(e) => Err(store_err(e.to_string())),
+                    Ok(Moderated::Failed(e)) => Err(e),
+                    Err(e) => {
+                        let _ = store.rollback(cx).await;
+                        return Err(e);
+                    }
                 }
             }
             Inverse::Delete(target) => {
-                // 0104 §3 (A15): what is deleted already is listed, so that a second
-                // revert writes nothing.
-                match crate::acl::current(&cx, tenant, &target).await {
-                    Ok(Some(a)) if crate::acl::deletes(&a, now()) => {
-                        let _ = store.rollback(cx).await;
-                        skipped.push(skip("already deleted".into()));
-                        continue;
-                    }
-                    Ok(_) => {}
-                    Err(e) => {
-                        let _ = store.rollback(cx).await;
-                        return Err(store_err(e));
-                    }
-                }
-                let acl = Acl::read(target.clone(), ReadKind::Moderation, &delete_group, None);
-                write_acl(
+                let deleted = delete_target(
                     store,
                     pipeline,
                     &mut cx,
                     tenant,
                     actor,
                     &who,
-                    AclWrite {
-                        target,
-                        acl: Some(acl),
-                        reason: comment.clone(),
-                        suppress_group: suppress_group.clone(),
-                        reserve: None,
-                        enclosing: Vec::new(),
-                        job: Some(job.id),
-                    },
+                    target,
+                    false,
+                    &groups,
+                    &comment,
+                    job.id,
                     now(),
                 )
-                .await
-                .map(|_| 1)
-                .map_err(|e| store_err(e.to_string()))
+                .await;
+                match deleted {
+                    Ok(Moderated::Done) => Ok(1),
+                    // 0104 §3 (A15): what is deleted already is listed, so that a second
+                    // revert writes nothing.
+                    Ok(Moderated::Already) => {
+                        let _ = store.rollback(cx).await;
+                        skipped.push(skip("already deleted".into()));
+                        continue;
+                    }
+                    Ok(Moderated::Denied(right)) => {
+                        Err(store_err(AclWriteError::Denied(right).to_string()))
+                    }
+                    Ok(Moderated::Failed(e)) => Err(e),
+                    Err(e) => {
+                        let _ = store.rollback(cx).await;
+                        return Err(e);
+                    }
+                }
             }
         };
         match outcome {
@@ -525,26 +703,11 @@ async fn inverse_of<C: GenericClient + PgClient>(
                 // The job created the entity: the inverse is its deletion.
                 return Ok(Inverse::Delete(Target::Entity(key)));
             };
-            let before = revision_state::decode(&before).map_err(store_err)?;
-            let current = revision_state::graph_state(client, tenant, &key, "local")
-                .await
-                .map_err(store_err)?
-                .map_or_else(LocalState::new, |(s, _, _)| s);
-            let id = EntityId::parse(&key).map_err(|e| store_err(e.to_string()))?;
-            let as_entity = |s: &LocalState, other: Option<&Entity>| -> Option<Entity> {
-                s.entity
-                    .clone()
-                    .or_else(|| other.map(|o| Entity::new(id.clone(), o.entity_type.clone())))
-            };
-            let was = as_entity(&current, before.entity.as_ref());
-            let after = as_entity(&before, current.entity.as_ref());
-            let (Some(was), Some(after)) = (was, after) else {
+            let Some(ops) = operations_back_to(client, tenant, &key, &before).await? else {
                 return Ok(Inverse::Skip(
                     "the entity's states could not be read".into(),
                 ));
             };
-            let local: Vec<_> = was.all_statements().filter_map(|s| s.id.clone()).collect();
-            let ops = operations_from(&was, &local, &after);
             if ops.is_empty() {
                 return Ok(Inverse::Skip("nothing to take back".into()));
             }

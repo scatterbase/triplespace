@@ -437,8 +437,59 @@ pub struct UndeleteForm {
     pub token: String,
     /// The reason.
     pub reason: FieldRow,
+    /// Said over the revisions, where there are several to choose among.
+    pub choose: Option<String>,
+    /// The deleted revisions, newest first, each with its checkbox: unticking some
+    /// restores the rest and leaves those hidden (09 §4.3). Empty for a page with one.
+    pub revisions: Vec<RevisionCheck>,
     /// **Undelete**.
     pub submit: ButtonModel,
+}
+
+/// One deleted revision in the Undelete form.
+#[derive(Debug, Clone, Serialize)]
+pub struct RevisionCheck {
+    /// Its checkbox, labelled with its time.
+    pub check: ControlModel,
+    /// Who wrote it, and its summary.
+    pub note: String,
+}
+
+/// The checkboxes of a page's deleted revisions; none where there is one revision, which
+/// leaves nothing to choose. Each is ticked, as MediaWiki restores everything unless told
+/// otherwise; a form that came back keeps what was ticked (`kept`).
+fn revision_checks(
+    m: &Messages,
+    listed: &[triplespace_client::rights::DeletedRevision],
+    kept: Option<&[u64]>,
+) -> Vec<RevisionCheck> {
+    if listed.len() < 2 {
+        return Vec::new();
+    }
+    listed
+        .iter()
+        .map(|r| {
+            let name = revision_box(r.revid);
+            let on = kept.is_none_or(|k| k.contains(&r.revid));
+            let by = r
+                .user
+                .clone()
+                .unwrap_or_else(|| m.get("ts-changes-hidden-user"));
+            RevisionCheck {
+                check: ControlModel::check(&name, &name, on, r.time.clone()),
+                note: if r.comment.is_empty() {
+                    by
+                } else {
+                    format!("{by}: {}", r.comment)
+                },
+            }
+        })
+        .collect()
+}
+
+/// The name of a revision's checkbox.
+fn revision_box(revid: u64) -> String {
+    format!("r:{revid}")
 }
 
 /// A message for an API refusal.
@@ -686,6 +737,8 @@ pub enum Form {
     Undelete,
     /// `action=purge`.
     Purge,
+    /// `action=rollback`.
+    Rollback,
 }
 
 impl Form {
@@ -697,6 +750,7 @@ impl Form {
             "delete" => Some(Self::Delete),
             "undelete" => Some(Self::Undelete),
             "purge" => Some(Self::Purge),
+            "rollback" => Some(Self::Rollback),
             _ => None,
         }
     }
@@ -715,8 +769,12 @@ pub async fn serve(
     match form {
         Form::Protect => serve_protect(site, headers, incoming, cx, title, params).await,
         Form::Delete => delete_page(site, cx, headers, incoming, &title, None, None).await,
-        Form::Undelete => undelete_page(site, cx, headers, incoming, &title, None).await,
+        Form::Undelete => undelete_page(site, cx, headers, incoming, &title, None, None, "").await,
         Form::Purge => purge_page(&cx, headers, &title, None),
+        Form::Rollback => {
+            let from = params.map.get("from").cloned();
+            rollback_page(site, cx, headers, incoming, &title, from, None, "").await
+        }
     }
 }
 
@@ -735,6 +793,7 @@ pub async fn post(
         Form::Delete => post_delete(site, cx, headers, incoming, &title, fields).await,
         Form::Undelete => post_undelete(site, cx, headers, incoming, &title, fields).await,
         Form::Purge => post_purge(site, cx, headers, incoming, &title).await,
+        Form::Rollback => post_rollback(site, cx, headers, incoming, &title, fields).await,
     }
 }
 
@@ -778,6 +837,181 @@ pub fn gate(
         }));
     }
     None
+}
+
+/// The Rollback form (`moderation/rollback.html`; 0117 §5).
+#[derive(Debug, Clone, Serialize)]
+pub struct RollbackPage {
+    /// The notice it came back with, then what the rollback will do.
+    pub notices: Vec<MessageModel>,
+    /// Where it posts; `None` where there is nothing to roll back.
+    pub action: Option<String>,
+    /// The rollback token.
+    pub token: String,
+    /// Whose edits go.
+    pub user: String,
+    /// The summary, optional.
+    pub summary: FieldRow,
+    /// **Roll back**.
+    pub submit: ButtonModel,
+    /// Back to the page.
+    pub cancel: Choice,
+}
+
+/// The Rollback form: a confirmation that names whose edits go, with an optional summary
+/// (0117 §5). The latest revision's author is read here, so a link drawn for someone
+/// whose edit is no longer the latest says so instead of offering a button.
+#[allow(clippy::too_many_arguments)]
+async fn rollback_page(
+    site: &Site,
+    mut cx: Context,
+    headers: &HeaderMap,
+    incoming: &Incoming,
+    title: &str,
+    from: Option<String>,
+    notice: Option<(MessageKind, String)>,
+    typed: &str,
+) -> Response {
+    if !cx.features.has(Feature::Rollback) {
+        return pages::no_page(&cx, headers, title.to_string());
+    }
+    let heading = cx.m.with("ts-rollback-title", &[title]);
+    if let Some(r) = gate(&cx, headers, title, &heading, "rollback", "rollback") {
+        return r;
+    }
+    let (latest, token) = tokio::join!(
+        site.client().revisions(incoming, title, 1),
+        site.client().token(incoming, "rollback")
+    );
+    let (latest, token) = match (latest, token) {
+        (Ok(l), Ok(t)) => (l, t),
+        (Err(e), _) | (_, Err(e)) => return pages::api_failed(&cx, headers, &e),
+    };
+    cx.inputs.push(latest.cache);
+    cx.inputs.push(token.value.cache);
+    let m = &cx.m;
+    let author = latest.value.first().and_then(|r| r.user.clone());
+    let mut notices_now = notices(notice.as_ref());
+    // Whose edits: the latest author's, who must be the one a link named.
+    let user = match (&author, &from) {
+        (None, _) => {
+            notices_now
+                .push(Message::block(MessageKind::Warning, &m.get("ts-rollback-nothing")).model());
+            None
+        }
+        (Some(a), Some(f)) if !a.eq_ignore_ascii_case(f) => {
+            notices_now.push(
+                Message::block(
+                    MessageKind::Warning,
+                    &m.with("ts-rollback-already", &[f, a]),
+                )
+                .model(),
+            );
+            None
+        }
+        (Some(a), _) => {
+            notices_now.push(
+                Message::block(
+                    MessageKind::Notice,
+                    &m.with("ts-rollback-confirm", &[a, title]),
+                )
+                .model(),
+            );
+            Some(a.clone())
+        }
+    };
+    let model = RollbackPage {
+        notices: notices_now,
+        action: user
+            .is_some()
+            .then(|| format!("/w/index.php?title={}&action=rollback", title_url(title))),
+        token: token.value.value.clone(),
+        user: user.unwrap_or_default(),
+        summary: FieldRow::text(
+            "ts-rollback-summary",
+            "summary",
+            m.get("ts-rollback-summary"),
+            typed,
+            false,
+        ),
+        submit: submit(&m.get("ts-rollback-submit"), Action::Destructive),
+        cancel: link_to(
+            format!("/wiki/{}", title_url(title)),
+            m.get("ts-protect-cancel"),
+        ),
+    };
+    let body = cx.draw("moderation/rollback.html", &model);
+    let r = pages::respond(&cx, headers, StatusCode::OK, |_| Page {
+        title: heading.clone(),
+        returnto: Some(title.to_string()),
+        body,
+        ..Page::default()
+    });
+    pages::with_cookies(r, &token.set_cookies)
+}
+
+fn rollback_refusal(m: &Messages, code: &str, info: &str) -> String {
+    match code {
+        "missingtitle" | "nosuchpageid" | "ts-restricted-title" => m.get("ts-protect-missing"),
+        "permissiondenied" => m.with("ts-moderation-denied", &["rollback"]),
+        "protectedpage" | "protectednamespace" => m.get("ts-protect-denied"),
+        "badtoken" => m.get("ts-login-expired"),
+        "onlyauthor" => m.get("ts-rollback-onlyauthor"),
+        "ts-rollback-thread" => m.get("ts-rollback-thread"),
+        _ => {
+            if info.is_empty() {
+                code.to_string()
+            } else {
+                info.to_string()
+            }
+        }
+    }
+}
+
+/// `POST …&action=rollback`: back to the page's history, where the rollback is the
+/// newest row.
+async fn post_rollback(
+    site: &Site,
+    cx: Context,
+    headers: &HeaderMap,
+    incoming: &Incoming,
+    title: &str,
+    fields: &Params,
+) -> Response {
+    if !cx.features.has(Feature::Rollback) {
+        return pages::no_page(&cx, headers, title.to_string());
+    }
+    let field = |k: &str| fields.map.get(k).map_or("", String::as_str);
+    let (user, summary) = (field("user"), field("summary").trim());
+    match site
+        .client()
+        .rollback(incoming, title, user, summary, field("token"))
+        .await
+    {
+        Ok(Saved::Ok(_)) => {
+            pages::see_other(&format!("/wiki/{}?action=history", title_url(title)), &[])
+        }
+        Ok(Saved::Refused(r)) => {
+            let first = r.first();
+            let text = rollback_refusal(
+                &cx.m,
+                first.map_or("", |x| x.code.as_str()),
+                first.map_or("", |x| x.message.as_str()),
+            );
+            rollback_page(
+                site,
+                cx,
+                headers,
+                incoming,
+                title,
+                Some(user.to_string()).filter(|u| !u.is_empty()),
+                Some((MessageKind::Error, text)),
+                summary,
+            )
+            .await
+        }
+        Err(e) => pages::api_failed(&cx, headers, &e),
+    }
 }
 
 /// The Delete form.
@@ -894,7 +1128,8 @@ async fn post_delete(
 }
 
 /// The Undelete form on its own page (`action=undelete`): the deleted page's view, which
-/// carries it, or the missing page.
+/// carries it, or the missing page. A form that came back keeps its ticks and reason.
+#[allow(clippy::too_many_arguments)]
 async fn undelete_page(
     site: &Site,
     cx: Context,
@@ -902,6 +1137,8 @@ async fn undelete_page(
     incoming: &Incoming,
     title: &str,
     notice: Option<(MessageKind, String)>,
+    kept: Option<&[u64]>,
+    reason: &str,
 ) -> Response {
     if !cx.features.has(Feature::Delete) {
         return pages::no_page(&cx, headers, title.to_string());
@@ -911,13 +1148,18 @@ async fn undelete_page(
         return r;
     }
     let mut cx = cx;
-    match deleted(site, &mut cx, headers, incoming, title, notice).await {
+    match deleted_with(
+        site, &mut cx, headers, incoming, title, notice, true, kept, reason,
+    )
+    .await
+    {
         Some(r) => r,
         None => pages::no_page(&cx, headers, title.to_string()),
     }
 }
 
-/// `POST …&action=undelete`.
+/// `POST …&action=undelete`: the whole page, or, where some of the listed revisions were
+/// unticked, the ticked ones alone (09 §4.3; 19 §6.3).
 async fn post_undelete(
     site: &Site,
     cx: Context,
@@ -930,9 +1172,32 @@ async fn post_undelete(
         return pages::no_page(&cx, headers, title.to_string());
     }
     let field = |k: &str| fields.map.get(k).map_or("", String::as_str);
+    let reason = field("reason").trim();
+    // `revs` is how many revisions the form listed; with none listed the page had one.
+    let listed: usize = field("revs").parse().unwrap_or(0);
+    let ticked: Vec<u64> = fields
+        .map
+        .keys()
+        .filter_map(|k| k.strip_prefix("r:").and_then(|id| id.parse().ok()))
+        .collect();
+    if listed > 0 && ticked.is_empty() {
+        let text = cx.m.get("ts-undelete-none-ticked");
+        return undelete_page(
+            site,
+            cx,
+            headers,
+            incoming,
+            title,
+            Some((MessageKind::Error, text)),
+            Some(&ticked),
+            reason,
+        )
+        .await;
+    }
+    let partial = (listed > 0 && ticked.len() < listed).then_some(ticked.as_slice());
     match site
         .client()
-        .undelete_page(incoming, title, field("reason").trim(), field("token"))
+        .undelete_page(incoming, title, reason, field("token"), partial)
         .await
     {
         Ok(Saved::Ok(_)) => pages::see_other(&format!("/wiki/{}", title_url(title)), &[]),
@@ -950,6 +1215,8 @@ async fn post_undelete(
                 incoming,
                 title,
                 Some((MessageKind::Error, text)),
+                (listed > 0).then_some(ticked.as_slice()),
+                reason,
             )
             .await
         }
@@ -968,6 +1235,36 @@ pub async fn deleted(
     incoming: &Incoming,
     title: &str,
     notice: Option<(MessageKind, String)>,
+) -> Option<Response> {
+    deleted_with(site, cx, headers, incoming, title, notice, false, None, "").await
+}
+
+/// [`deleted`] as `Special:Undelete/{title}` shows it: the Undelete form also lists the
+/// deleted revisions, each with a checkbox, where there are several (19 §6.3).
+pub async fn deleted_choosing(
+    site: &Site,
+    cx: &mut Context,
+    headers: &HeaderMap,
+    incoming: &Incoming,
+    title: &str,
+    notice: Option<(MessageKind, String)>,
+) -> Option<Response> {
+    deleted_with(site, cx, headers, incoming, title, notice, true, None, "").await
+}
+
+/// [`deleted`], with the revisions listed where `choose`, and for a form that came back:
+/// `kept` is the revisions that were ticked.
+#[allow(clippy::too_many_arguments)]
+async fn deleted_with(
+    site: &Site,
+    cx: &mut Context,
+    headers: &HeaderMap,
+    incoming: &Incoming,
+    title: &str,
+    notice: Option<(MessageKind, String)>,
+    choose: bool,
+    kept: Option<&[u64]>,
+    reason: &str,
 ) -> Option<Response> {
     if !cx.features.has(Feature::Delete) {
         return None;
@@ -1025,11 +1322,26 @@ pub async fn deleted(
         };
         cx.inputs.push(token.value.cache);
         cookies = token.set_cookies;
+        let listed = if choose {
+            match site.client().deleted_revisions(incoming, title).await {
+                Ok(l) => {
+                    cx.inputs.push(l.cache);
+                    l.value
+                }
+                Err(e) => return Some(pages::api_failed(cx, headers, &e)),
+            }
+        } else {
+            Vec::new()
+        };
         let m = &cx.m;
+        let revisions = revision_checks(m, &listed, kept);
+        let several = !revisions.is_empty();
         model.undelete = Some(UndeleteForm {
             action: format!("/w/index.php?title={}&action=undelete", title_url(title)),
             token: token.value.value,
-            reason: reason_row(m, "ts-undelete-reason", ""),
+            reason: reason_row(m, "ts-undelete-reason", reason),
+            choose: several.then(|| m.get("ts-undelete-choose")),
+            revisions,
             submit: submit(&m.get("ts-undelete-submit"), Action::Progressive),
         });
     }

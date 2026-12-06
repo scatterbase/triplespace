@@ -475,6 +475,17 @@ fn actions(m: &Messages, title: &str, offered: ModerationTabs) -> Vec<Item> {
             .needs("protect"),
         );
     }
+    if offered.rollback {
+        v.push(
+            Item::new(
+                m,
+                "rollback",
+                "ts-action-rollback",
+                format!("{base}?action=rollback"),
+            )
+            .needs("rollback"),
+        );
+    }
     if offered.delete {
         v.push(
             Item::new(

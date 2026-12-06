@@ -7060,6 +7060,329 @@
         }
       }
     },
+    "/nuke/preview": {
+      "get": {
+        "operationId": "previewNuke",
+        "summary": "Preview a Nuke",
+        "description": "What an account, with its subsidiaries, or a change tag did on the tenant inside the window, by kind: what it created (deleted), its latest edits to others' pages and entities (rolled back) and its posts in others' threads (hidden), with what would be left alone marked (ADR 0047 §7). Needs `nuke`.",
+        "parameters": [
+          {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "description": "An account, by user name or actor key. Exactly one of `target` and `tag`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "description": "A change tag, in place of an account.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "subsidiaries",
+            "in": "query",
+            "required": false,
+            "description": "Whether the account's subsidiaries go with it. Default true.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "The start of the window, a timestamp. Default `rc.max_age` ago.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "description": "The end of the window, a timestamp. Default now.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pattern",
+            "in": "query",
+            "required": false,
+            "description": "A `LIKE` pattern (`%`, `_`) on a page's title without its namespace, a thread's subject or an entity's ID.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "namespace",
+            "in": "query",
+            "required": false,
+            "description": "A namespace number: only its pages and threads.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The candidates, grouped.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "named": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string"
+                    },
+                    "tag": {
+                      "type": "string"
+                    },
+                    "subsidiaries": {
+                      "type": "boolean"
+                    },
+                    "actors": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "from": {
+                      "type": "string"
+                    },
+                    "until": {
+                      "type": "string"
+                    },
+                    "confirm_threshold": {
+                      "type": "integer"
+                    },
+                    "actionable": {
+                      "type": "integer"
+                    },
+                    "counts": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer"
+                      }
+                    },
+                    "candidates": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "`page:{id}`, `thread:{id}`, `entity:{id}` or `post:{partition}:{offset}`."
+                          },
+                          "group": {
+                            "type": "string",
+                            "enum": [
+                              "created-page",
+                              "created-thread",
+                              "created-entity",
+                              "edited-page",
+                              "edited-entity",
+                              "post"
+                            ]
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "ns": {
+                            "type": "integer"
+                          },
+                          "records": {
+                            "type": "integer"
+                          },
+                          "left": {
+                            "type": "string",
+                            "description": "Why it will be left alone, where it will."
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`nuke-target`, `badtimestamp` or `badnamespace`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`permissiondenied` without `nuke`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`nosuchuser`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/nuke": {
+      "post": {
+        "operationId": "startNuke",
+        "summary": "Start a Nuke",
+        "description": "Queues a job of mode `nuke` that deletes, rolls back and hides the selected candidates as they stand when it runs, every record carrying the job's ID; the job's page lists what was left alone (ADR 0047 §7). Needs `nuke`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "target": {
+                    "type": "string",
+                    "description": "An account, by user name or actor key. Exactly one of `target` and `tag`."
+                  },
+                  "tag": {
+                    "type": "string",
+                    "description": "A change tag, in place of an account."
+                  },
+                  "subsidiaries": {
+                    "type": "boolean",
+                    "description": "Whether the account's subsidiaries go with it. Default true."
+                  },
+                  "from": {
+                    "type": "string",
+                    "description": "The start of the window, a timestamp. Default `rc.max_age` ago."
+                  },
+                  "until": {
+                    "type": "string",
+                    "description": "The end of the window, a timestamp. Default now."
+                  },
+                  "pattern": {
+                    "type": "string",
+                    "description": "A `LIKE` pattern (`%`, `_`) on a page's title without its namespace, a thread's subject or an entity's ID."
+                  },
+                  "namespace": {
+                    "type": "integer",
+                    "description": "A namespace number: only its pages and threads."
+                  },
+                  "token": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "select": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The candidates to act on, by ID; all of them where absent."
+                  },
+                  "confirm": {
+                    "type": "string",
+                    "description": "The target's name again, above `nuke.confirm_threshold` candidates."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The job, queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "job": {
+                      "type": "integer"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "candidates": {
+                      "type": "integer"
+                    },
+                    "links": {
+                      "type": "object",
+                      "properties": {
+                        "page": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`nuke-target`, `nuke-nothing`, `badselect`, `badtimestamp` or `badnamespace`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`permissiondenied` without `nuke`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`nosuchuser`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`nuke-confirm`: more than `nuke.confirm_threshold` candidates and no matching `confirm`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/backup-keys": {
       "get": {
         "operationId": "getBackupKeys",

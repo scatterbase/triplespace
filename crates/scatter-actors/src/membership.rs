@@ -101,6 +101,11 @@ pub enum Block {
         /// When the block lapses; absent means indefinite.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         expires: Option<Timestamp>,
+        /// Whether the addresses the blocked account writes from are blocked with it
+        /// (09 §3.5). Absent means not, so a record written before the flag reads and
+        /// encodes as it did.
+        #[serde(default, skip_serializing_if = "is_false")]
+        autoblock: bool,
     },
     /// An unblock: the actor's block in this layer is lifted.
     Unblock,
@@ -115,6 +120,11 @@ pub enum BlockScope {
     AllButRead,
     /// The named permissions; by default `edit` and `createpage`.
     Permissions(BTreeSet<String>),
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 mod all_but_read {
@@ -145,6 +155,7 @@ impl Block {
         Self::Block {
             removes: BlockScope::Permissions(["edit".to_string(), "createpage".to_string()].into()),
             expires,
+            autoblock: false,
         }
     }
 
@@ -154,6 +165,7 @@ impl Block {
         Self::Block {
             removes: BlockScope::AllButRead,
             expires,
+            autoblock: false,
         }
     }
 }
@@ -169,12 +181,12 @@ pub fn blocked_as_of(
 ) -> BTreeSet<String> {
     let current = records.iter().rfind(|r| r.at <= at);
     match current.map(|r| &r.content) {
-        Some(Block::Block { removes, expires }) if expires.is_none_or(|e| at < e) => {
-            match removes {
-                BlockScope::AllButRead => all.iter().filter(|p| *p != "read").cloned().collect(),
-                BlockScope::Permissions(ps) => ps.clone(),
-            }
-        }
+        Some(Block::Block {
+            removes, expires, ..
+        }) if expires.is_none_or(|e| at < e) => match removes {
+            BlockScope::AllButRead => all.iter().filter(|p| *p != "read").cloned().collect(),
+            BlockScope::Permissions(ps) => ps.clone(),
+        },
         _ => BTreeSet::new(),
     }
 }
@@ -263,6 +275,23 @@ mod tests {
             serde_json::from_str(r#"{"action":"block","removes":"all-but-read"}"#).unwrap();
         assert_eq!(back, Block::full(None));
         assert_eq!(
+            serde_json::from_str::<Block>(
+                r#"{"action":"block","removes":["edit"],"autoblock":true}"#
+            )
+            .unwrap(),
+            Block::Block {
+                removes: BlockScope::Permissions(["edit".to_string()].into()),
+                expires: None,
+                autoblock: true,
+            }
+        );
+        // Absent is false, and false is not written: old records encode as they did.
+        assert!(
+            !serde_json::to_string(&Block::full(None))
+                .unwrap()
+                .contains("autoblock")
+        );
+        assert_eq!(
             serde_json::from_str::<Block>(r#"{"action":"unblock"}"#).unwrap(),
             Block::Unblock
         );
@@ -283,6 +312,7 @@ mod tests {
             Block::Block {
                 removes: BlockScope::Permissions(["edit".to_string()].into()),
                 expires: None,
+                autoblock: false,
             },
         )];
         let b = |t| blocked_in_layers(&tenant, &instance, Timestamp(t), &all);
@@ -311,6 +341,7 @@ mod tests {
             Block::Block {
                 removes: BlockScope::Permissions(["edit".to_string()].into()),
                 expires: Some(Timestamp(100)),
+                autoblock: false,
             },
         )];
         let b = |t| blocked_in_layers(&tenant, &instance, Timestamp(t), &all);

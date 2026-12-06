@@ -26,6 +26,9 @@ pub enum Mode {
     Batch,
     /// A revert of another job (0104 §3): the inverse of each record it wrote.
     Revert,
+    /// A Nuke (0047 §7): what one account or change tag did, deleted, rolled back or
+    /// hidden.
+    Nuke,
 }
 
 /// Which partition a job writes.

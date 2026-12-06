@@ -40,6 +40,7 @@ mediawiki = [
   "viewmywatchlist", "editmywatchlist",          # 0020 §7
   "editmyoptions", "viewmyprivateinfo",          # 0021 §9
   "patrol", "autopatrol", "browsearchive",       # 0023 §11
+  "rollback",                                    # 0117 §3: undo the latest actor's run of edits
   "createaccount", "noratelimit",                # 0024 §11: createaccount creates a subsidiary account; 0024 A13: and governs self-registration
   "skipcaptcha",                                 # 0087 §7: ConfirmEdit's exemption from every challenge trigger
   "confirmaccount",                              # 0087 §6: ConfirmAccount's review of account requests
@@ -51,6 +52,7 @@ mediawiki = [
   "changetags", "managechangetags",              # 0030 §5 as amended 2026-09-27: apply a registered tag; manage the tag registry
   "upload", "reupload", "reupload-own", "reupload-shared", "upload_by_url", "movefile",   # 0039 §21
   "nuke",                                         # 0047 §12: Special:Nuke (the Nuke extension's right)
+  "ipblock-exempt",                               # 0016 §3 (A49): not under autoblocks, as MediaWiki's sysop
   "suppressredirect", "delete-redirect", "move-subpages", "move-rootuserpages", "move-categorypages",   # 0051 §8
   "editinterface",                                # 0095 §4: edit, create and move pages of the Interface namespace
 ]
@@ -71,7 +73,7 @@ triplespace = [
 targeted = [
   "read", "edit", "createpage", "move", "editcontentmodel",
   "delete", "undelete", "deletedhistory", "deletedtext", "deleterevision", "deletelogentry",
-  "suppressrevision", "viewsuppressed", "protect", "patrol", "autopatrol",
+  "suppressrevision", "viewsuppressed", "protect", "patrol", "autopatrol", "rollback",
   "suppressredirect", "delete-redirect", "move-subpages", "move-rootuserpages", "move-categorypages",
   "upload", "reupload", "reupload-own", "movefile",
   "item-term", "property-term", "item-redirect", "item-merge", "property-create",
@@ -143,10 +145,12 @@ permissions = [
   "managechangetags",                            # 0030 §5 as amended: the tag registry
   "reupload-shared",                             # 0039 §21: shadow a foreign repository's file
   "nuke",                                        # 0047 §12: Special:Nuke
+  "ipblock-exempt",                              # 0016 §3 (A49): not under autoblocks, as MediaWiki's sysop
   "suppressredirect",                            # 0051 §8: move without leaving a redirect
   "skipcaptcha",                                 # 0087 §7: ConfirmEdit's default
   "ts-viewip",                                   # 0007 §3: addresses in the abuse-handling store
   "editinterface",                               # 0095 §4: Interface pages, as MediaWiki's sysop holds it
+  "rollback",                                    # 0117 §3: as MediaWiki's sysop holds it
 ]
 
 [[group]]

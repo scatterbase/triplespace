@@ -15,7 +15,7 @@
 {%- if p.replying_to %}<p class="ts-post__replying">{{ p.replying_to }}</p>{% endif -%}
 {%- if p.post_html is not none %}{{ p.post_html|safe }}{% else %}<p class="ts-post__hidden">{{ p.hidden }}</p>{% endif -%}
 {%- if p.event %}<p class="ts-post__event">{{ p.event.text }} {{ chip(p.event.chip) }}</p>{% endif -%}
-<p class="ts-post__sig">{% if p.signature.author %}<a href="{{ p.signature.author.user.href }}">{{ p.signature.author.user.label }}</a> (<a href="{{ p.signature.author.talk.href }}">{{ p.signature.author.talk.label }}</a>){% else %}<span class="ts-post__hidden">{{ p.signature.hidden }}</span>{% endif %} {% if p.signature.time %}<a href="{{ p.signature.time.href }}" class="ts-post__time">{{ p.signature.time.label }}</a>{% endif %}</p>
+<p class="ts-post__sig">{% if p.signature.author %}<a href="{{ p.signature.author.user.href }}">{{ p.signature.author.user.label }}</a> (<a href="{{ p.signature.author.talk.href }}">{{ p.signature.author.talk.label }}</a>){% else %}<span class="ts-post__hidden">{{ p.signature.hidden }}</span>{% endif %} {% if p.signature.time %}<a href="{{ p.signature.time.href }}" class="ts-post__time">{{ p.signature.time.label }}</a>{% endif %}{% if p.signature.edited %} <span class="ts-post__edited">{{ p.signature.edited }}</span>{% endif %}</p>
 {%- if p.reply %}<p class="ts-post__actions"><a href="{{ p.reply.href }}" class="ts-post__reply">{{ p.reply.label }}</a></p>{% endif -%}
 </div>
 {%- endmacro -%}

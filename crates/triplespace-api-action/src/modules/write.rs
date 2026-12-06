@@ -71,7 +71,7 @@ async fn existing(ctx: &Ctx, id: EntityId) -> Result<Subject, ApiError> {
 /// `moderation::enforce` for pages): an entity absent for the caller is `no-such-entity`,
 /// a deleted one likewise outside its group, and a restriction on the permission refuses
 /// as a protected page does. A scoped group's right counts within its scope (09 §3.4).
-async fn enforce(
+pub(crate) async fn enforce(
     ctx: &Ctx,
     id: &EntityId,
     graph: Option<&str>,

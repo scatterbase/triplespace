@@ -45,6 +45,27 @@ pub struct Caller {
     pub identity: Identity,
     /// What they may do.
     pub effective: Effective,
+    /// The block the request's address is under (09 §3.5).
+    pub address_block: Option<AddressBlocked>,
+}
+
+/// A block on the request's address: one set by hand, or an autoblock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddressBlocked {
+    /// Its ID.
+    pub id: i64,
+    /// What it removes; `None` is everything but `read`.
+    pub removes: Option<Vec<String>>,
+    /// When it lapses, in microseconds since the epoch; `None` is never.
+    pub expires: Option<u64>,
+    /// Whether it is an autoblock.
+    pub automatic: bool,
+    /// Why it was set; empty for an autoblock.
+    pub reason: String,
+    /// Whether it leaves requests made logged in alone.
+    pub anon_only: bool,
+    /// Whether it is the farm's, in force on every tenant (0028 §4).
+    pub farm: bool,
 }
 
 impl Caller {
@@ -68,12 +89,82 @@ impl Caller {
             (None, None) => Auth::None,
         };
         let r = resolve(client, tenant, auth).await?;
-        let caller = Self {
+        let mut caller = Self {
             identity: r.identity,
             effective: r.effective,
+            address_block: None,
         };
+        if let Some(address) = crate::rate::client_address() {
+            caller.apply_address_blocks(client, tenant, address).await?;
+        }
         crate::rate::hold_caller(tenant, cookie.as_deref(), bearer.as_deref(), &caller);
         Ok(caller)
+    }
+
+    /// Takes away what the blocks on the request's address remove (09 §3.5). A block
+    /// set by hand on the address or a range holding it, by the tenant or farm-wide,
+    /// applies to an anonymous caller, and unless it is `anon_only` to every account
+    /// but a holder of `ipblock-exempt`. An autoblock, on an address a blocked account
+    /// wrote from, applies to an anonymous caller and to every other account but a
+    /// holder of `ipblock-exempt`.
+    async fn apply_address_blocks<C: GenericClient>(
+        &mut self,
+        client: &C,
+        tenant: &str,
+        address: std::net::IpAddr,
+    ) -> Result<(), ApiError> {
+        let anonymous = self.identity.actor_key.is_none();
+        let exempt = self.effective.holds("ipblock-exempt");
+        let held = triplespace_accounts::ip_block::of_address(client, tenant, address).await?;
+        let mut blocks: Vec<AddressBlocked> = held
+            .into_iter()
+            .filter(|b| anonymous || !(b.anon_only || exempt))
+            .map(|b| AddressBlocked {
+                id: b.id,
+                removes: b.removes,
+                expires: b.expires,
+                automatic: false,
+                reason: b.reason,
+                anon_only: b.anon_only,
+                farm: b.farm,
+            })
+            .collect();
+        if !exempt {
+            let auto = triplespace_accounts::autoblock::of_address(
+                client,
+                tenant,
+                address,
+                self.identity.actor_key.as_deref(),
+            )
+            .await?;
+            blocks.extend(auto.into_iter().map(|b| AddressBlocked {
+                id: b.id,
+                removes: b.removes,
+                expires: Some(b.expires),
+                automatic: true,
+                reason: String::new(),
+                anon_only: false,
+                farm: false,
+            }));
+        }
+        for block in blocks {
+            if let Some(list) = &block.removes {
+                for p in list {
+                    self.effective.permissions.remove(p);
+                    self.effective.scoped.remove(p);
+                }
+            } else {
+                self.effective.permissions.retain(|p| p == "read");
+                self.effective.scoped.retain(|p, _| p == "read");
+            }
+            // A refusal names one: a block set by hand before an autoblock, and among
+            // each kind the first found (the tenant's before the farm's and the
+            // narrowest range of each; the newest autoblock).
+            if self.address_block.is_none() {
+                self.address_block = Some(block);
+            }
+        }
+        Ok(())
     }
 
     /// Whether a session is attached (anonymous ones included).
@@ -138,7 +229,34 @@ impl Caller {
         if self.effective.holds_somewhere(permission) {
             Ok(())
         } else {
-            Err(ApiError::permission_denied(permission))
+            Err(self.denied(permission))
+        }
+    }
+
+    /// The refusal for a permission not held: MediaWiki's `blocked` where the account's
+    /// own block removes it (09 §3.3), `blocked` or `autoblocked` where a block on the
+    /// request's address does (09 §3.5), and `permissiondenied` otherwise.
+    fn denied(&self, permission: &str) -> ApiError {
+        if self.identity.blocked.contains(permission) {
+            return ApiError::new("blocked", "You have been blocked from editing.");
+        }
+        let by_address = self.address_block.as_ref().filter(|b| {
+            b.removes
+                .as_ref()
+                .is_none_or(|list| list.iter().any(|p| p == permission))
+                && permission != "read"
+        });
+        match by_address {
+            Some(b) if b.automatic => ApiError::new(
+                "autoblocked",
+                "Your IP address has been blocked automatically, because it was used by a blocked user.",
+            ),
+            Some(b) if b.farm => ApiError::new(
+                "blocked",
+                "Your IP address has been blocked on every wiki of this farm.",
+            ),
+            Some(_) => ApiError::new("blocked", "Your IP address has been blocked."),
+            None => ApiError::permission_denied(permission),
         }
     }
 
@@ -147,7 +265,7 @@ impl Caller {
         if self.effective.holds(permission) {
             Ok(())
         } else {
-            Err(ApiError::permission_denied(permission))
+            Err(self.denied(permission))
         }
     }
 }

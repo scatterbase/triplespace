@@ -168,6 +168,8 @@ pub struct Signature {
     pub hidden: String,
     /// The time, which is the post's permalink on its thread page.
     pub time: Option<Choice>,
+    /// "edited by X", where anyone but the author edited the post (19 §6.1).
+    pub edited: Option<String>,
 }
 
 /// A status a post set.
@@ -409,7 +411,21 @@ fn signature_model(m: &Messages, p: &PostView, thread_title: &str) -> Signature 
                 sig_time(m, t),
             )
         }),
+        edited: edited_note(m, &p.editors),
     }
+}
+
+/// The "edited by" note (19 §6.1): the others who edited a post, named, a hidden one as
+/// the signature names a hidden author. A post is speech, so the note is always shown.
+fn edited_note(m: &Messages, editors: &[Option<String>]) -> Option<String> {
+    if editors.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = editors
+        .iter()
+        .map(|e| e.clone().unwrap_or_else(|| m.get("ts-thread-user-hidden")))
+        .collect();
+    Some(m.with("ts-thread-edited-by", &[&names.join(", ")]))
 }
 
 /// One post: its text, its status line, its signature, and Reply.
@@ -1421,6 +1437,20 @@ mod tests {
             depth,
             ..PostView::default()
         }
+    }
+
+    // 19 §6.1: a post someone else edited always says so, since a post is speech; a
+    // hidden editor is named as a hidden author is.
+    #[test]
+    fn a_post_others_edited_says_who() {
+        let m = Messages::for_language("en");
+        let mut p = post(2, 1, "Bob");
+        assert_eq!(signature_model(&m, &p, "T").edited, None);
+        p.editors = vec![Some("Alice".into()), None];
+        assert_eq!(
+            signature_model(&m, &p, "T").edited.as_deref(),
+            Some("(edited by Alice, (username removed))")
+        );
     }
 
     #[test]

@@ -73,6 +73,9 @@ pub enum TalkOutcome {
         threads: u64,
         /// Records written, `create`s included.
         posts: u64,
+        /// The reason of each section, or of the page, that fell back to one post
+        /// (0090 §4).
+        fallbacks: Vec<&'static str>,
     },
     /// Already converted by an earlier run.
     Present,
@@ -93,20 +96,55 @@ pub struct TalkCounts {
     pub posts: u64,
     /// Pages deferred, by reason.
     pub deferred: BTreeMap<String, u64>,
+    /// Sections and pages that would not split and became one post, by reason (0090 §4).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fallbacks: BTreeMap<String, u64>,
 }
 
 impl TalkCounts {
     fn add(&mut self, outcome: &TalkOutcome) {
         match outcome {
-            TalkOutcome::Converted { threads, posts } => {
+            TalkOutcome::Converted {
+                threads,
+                posts,
+                fallbacks,
+            } => {
                 self.pages += 1;
                 self.threads += threads;
                 self.posts += posts;
+                for why in fallbacks {
+                    *self.fallbacks.entry((*why).to_string()).or_default() += 1;
+                }
             }
             TalkOutcome::Present => self.present += 1,
             TalkOutcome::Deferred(why) => *self.deferred.entry(why.clone()).or_default() += 1,
         }
     }
+}
+
+/// The site a dump describes, for its talk pages' signatures (0090 §5): its language and
+/// namespace names from `<siteinfo>`, English's where the dump has none.
+#[must_use]
+pub fn site_of(info: Option<&mwdump::SiteInfo>) -> Site {
+    match info {
+        Some(info) => Site::of_dump(
+            info.lang.as_deref(),
+            info.namespaces.iter().map(|n| (n.key, n.name.as_str())),
+        ),
+        None => Site::english(),
+    }
+}
+
+/// An export's pages, and the site its `<siteinfo>` describes ([`site_of`]).
+///
+/// # Errors
+///
+/// The reader's, at the first page that does not parse.
+pub fn read_export(bytes: &[u8]) -> Result<(Vec<Page>, Site), mwdump::DumpError> {
+    let mut dump = mwdump::DumpReader::new(bytes).pages();
+    let pages = dump.by_ref().collect::<Result<Vec<_>, _>>()?;
+    let site = site_of(dump.site_info());
+    Ok((pages, site))
 }
 
 /// Whether a dump page is a talk page this run converts: a talk namespace whose model is
@@ -307,7 +345,20 @@ pub async fn convert_page(
         posts += write_thread(store, pipeline, cx, ctx, t, &home, surrogates, now).await?;
         threads += 1;
     }
-    Ok(TalkOutcome::Converted { threads, posts })
+    // Every fallback is counted by reason (0090 §4): the page's own, or each section's.
+    let fallbacks = match conv.fallback {
+        Some(why) => vec![why.reason()],
+        None => conv
+            .threads
+            .iter()
+            .filter_map(|t| t.fallback.map(scatter_talk::Fallback::reason))
+            .collect(),
+    };
+    Ok(TalkOutcome::Converted {
+        threads,
+        posts,
+        fallbacks,
+    })
 }
 
 /// Writes one planned thread's records in order (0090 §8), returning how many.
@@ -563,6 +614,33 @@ pub fn observe_accounts(into: &mut BTreeMap<String, u64>, page: &Page) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 0090 §4: every fallback is counted in the job's report by reason, a section's and
+    /// a page's alike, and a report with none says nothing of them.
+    #[test]
+    fn fallbacks_are_counted_by_reason() {
+        let mut counts = TalkCounts::default();
+        counts.add(&TalkOutcome::Converted {
+            threads: 3,
+            posts: 5,
+            fallbacks: vec!["no-signature", "open-table"],
+        });
+        counts.add(&TalkOutcome::Converted {
+            threads: 1,
+            posts: 1,
+            fallbacks: vec!["no-signature"],
+        });
+        assert_eq!(counts.pages, 2);
+        assert_eq!(counts.fallbacks["no-signature"], 2);
+        assert_eq!(counts.fallbacks["open-table"], 1);
+        let json = serde_json::to_value(&counts).unwrap();
+        assert_eq!(json["fallbacks"]["no-signature"], 2);
+        let none = serde_json::to_value(TalkCounts::default()).unwrap();
+        assert!(none.get("fallbacks").is_none());
+        // A report stored before the counts existed still reads.
+        let old: TalkCounts = serde_json::from_value(none).unwrap();
+        assert!(old.fallbacks.is_empty());
+    }
 
     #[test]
     fn authors_resolve_by_origin() {

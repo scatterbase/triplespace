@@ -54,6 +54,8 @@ pub struct Scope {
     stale: AtomicBool,
     tenant: Mutex<Option<(String, Tenant)>>,
     caller: Mutex<Option<Held>>,
+    /// The client's address, for the autoblocks it is under (09 §3.5).
+    client: Mutex<Option<IpAddr>>,
     stats: Arc<Stats>,
 }
 
@@ -73,6 +75,7 @@ impl Scope {
             stale: AtomicBool::new(false),
             tenant: Mutex::new(None),
             caller: Mutex::new(None),
+            client: Mutex::new(None),
             stats: app.stats().clone(),
         })
     }
@@ -80,6 +83,12 @@ impl Scope {
     fn current() -> Option<Arc<Self>> {
         REQUEST.try_with(Arc::clone).ok()
     }
+}
+
+/// The address of the client this request came from, where the request's layer knows
+/// one: what [`crate::auth::Caller::resolve`] checks autoblocks against (09 §3.5).
+pub(crate) fn client_address() -> Option<IpAddr> {
+    *Scope::current()?.client.lock().ok()?
 }
 
 /// The tenant this request already resolved for `host`, if it has.
@@ -265,7 +274,12 @@ pub fn charge(
 /// Resolves the request's tenant and caller, leaving both in the scope, and counts one
 /// read. `Err` is how long a caller over its limit waits. A request whose tenant or
 /// caller cannot be resolved is let through: its handler answers for that.
-async fn admit(app: &App, origin: &Origin, headers: &HeaderMap) -> Result<(), u64> {
+async fn admit(app: &App, origin: &Origin, headers: &HeaderMap, writes: bool) -> Result<(), u64> {
+    if let Some(scope) = Scope::current()
+        && let Ok(mut held) = scope.client.lock()
+    {
+        *held = origin.client;
+    }
     let Ok(client) = app.pool().get().await else {
         return Ok(());
     };
@@ -275,6 +289,9 @@ async fn admit(app: &App, origin: &Origin, headers: &HeaderMap) -> Result<(), u6
     let Ok(caller) = Caller::resolve(&**client, &tenant.slug, headers).await else {
         return Ok(());
     };
+    if writes {
+        note_autoblock(&**client, &tenant.slug, &caller, origin.client).await;
+    }
     let Some(limit) = app.rate_limits().limit_for(READ, &caller.effective) else {
         return Ok(());
     };
@@ -282,6 +299,36 @@ async fn admit(app: &App, origin: &Origin, headers: &HeaderMap) -> Result<(), u6
         return Ok(());
     };
     app.rates().hit(READ, &key, limit)
+}
+
+/// A person whose block says `autoblock` is writing from an address: the address is
+/// blocked with them for `autoblock.expiry` (09 §3.5; 0016 §3, A49). A subsidiary's key
+/// or bot password is not a person's browser, so a request with a credential notes
+/// nothing: a tool's server is not blocked for its operator.
+// not built yet (0028 §4): an autoblock that follows a farm account's global block, which
+// waits on farm accounts and their blocks (0028 §2).
+async fn note_autoblock<C: tokio_postgres::GenericClient>(
+    client: &C,
+    tenant: &str,
+    caller: &Caller,
+    address: Option<IpAddr>,
+) {
+    let id = &caller.identity;
+    let (true, None, Some(actor), Some(address)) =
+        (id.autoblock, &id.credential, &id.actor_key, address)
+    else {
+        return;
+    };
+    let ttl = match triplespace_accounts::settings::load(client, Some(tenant)).await {
+        Ok((settings, _)) => settings
+            .value("autoblock.expiry")
+            .and_then(|v| v.as_u64())
+            .and_then(|v| u32::try_from(v).ok())
+            .unwrap_or(triplespace_accounts::autoblock::EXPIRY_SECS),
+        Err(_) => triplespace_accounts::autoblock::EXPIRY_SECS,
+    };
+    // A failure here must not fail the request: the block itself still refuses the write.
+    let _ = triplespace_accounts::autoblock::note(client, tenant, actor, address, ttl).await;
 }
 
 /// 429 with `Retry-After` (07 §6.3): the Action API's `ratelimited` error at `api.php`,
@@ -341,9 +388,10 @@ pub async fn layer(State(app): State<App>, req: Request, next: Next) -> Response
         .get::<Origin>()
         .cloned()
         .unwrap_or_default();
+    let writes = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
     REQUEST
         .scope(Scope::new(&app, false), async move {
-            match admit(&app, &origin, req.headers()).await {
+            match admit(&app, &origin, req.headers(), writes).await {
                 Ok(()) => next.run(req).await,
                 Err(wait) => refused(req.uri().path(), wait),
             }
@@ -364,9 +412,10 @@ pub async fn page(State(app): State<App>, req: Request, next: Next) -> Response 
         .get::<ConnectInfo<SocketAddr>>()
         .map(|c| c.0.ip());
     let origin = crate::forwarded::origin(&app, peer, req.headers()).await;
+    let writes = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
     REQUEST
         .scope(Scope::new(&app, true), async move {
-            match admit(&app, &origin, req.headers()).await {
+            match admit(&app, &origin, req.headers(), writes).await {
                 Ok(()) => next.run(req).await,
                 Err(wait) => refused(req.uri().path(), wait),
             }

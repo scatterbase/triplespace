@@ -87,6 +87,9 @@ pub struct PostView {
     pub texthidden: bool,
     /// Whether an import wrote it.
     pub imported: bool,
+    /// The others who edited it, by name, in the order of their first edit; `None` for
+    /// one whose name is hidden (`editors`; 19 §6.1).
+    pub editors: Vec<Option<String>>,
 }
 
 /// A thread, ready to show.
@@ -189,6 +192,10 @@ fn post(v: &Value) -> PostView {
         status: s(&v["status"]),
         texthidden: v["texthidden"].as_bool().unwrap_or(false),
         imported: v["imported"].as_bool().unwrap_or(false),
+        editors: v["editors"]
+            .as_array()
+            .map(|a| a.iter().map(s).collect())
+            .unwrap_or_default(),
     }
 }
 

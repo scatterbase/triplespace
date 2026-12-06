@@ -40,6 +40,7 @@ pub mod index;
 pub mod info;
 pub mod movepage;
 pub mod new_entity;
+pub mod nuke;
 pub mod redirects;
 pub mod reports;
 pub mod search;
@@ -95,6 +96,7 @@ pub async fn serve(
         "SpecialPages" => Some(index::serve(site, headers, peer, query).await),
         "Undelete" => Some(undelete::serve(site, headers, peer, title, params).await),
         "MovePage" => Some(movepage::serve(site, headers, peer, title, params).await),
+        "Nuke" => Some(nuke::serve(site, headers, peer, params).await),
         "CreateManyEntities" => {
             Some(create_entities::serve(site, headers, peer, title, params).await)
         }
@@ -148,6 +150,7 @@ pub async fn post(
     }
     match name.as_str() {
         "MovePage" => Some(movepage::post(site, headers, peer, title, params).await),
+        "Nuke" => Some(nuke::post(site, headers, peer, params).await),
         "CreateManyEntities" | "CreateEntities" => {
             Some(create_entities::post(site, headers, peer, query, params).await)
         }

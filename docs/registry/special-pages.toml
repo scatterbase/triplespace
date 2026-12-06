@@ -409,11 +409,11 @@ adr = "0016 §7, 0023 §9"
 [[page]]
 name = "AutoblockList"
 origin = "mediawiki"
-status = "deferred"
+status = "served"
 scope = "tenant"
 group = "users"
 aliases = ["ListAutoblocks"]
-until = "autoblocks, which 0016 does not specify"
+adr = "0016 §3"
 
 [[page]]
 name = "PasswordReset"

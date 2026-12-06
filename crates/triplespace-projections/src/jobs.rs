@@ -116,7 +116,8 @@ async fn close(cx: &PgCx, ev: &Event<'_>, action: &str) -> Result<u64, String> {
             // An import's own counts (0008 §9): revisions written, present, restored; a
             // revert's: the job reverted, how many records, and what was skipped (0104 §3);
             // an export job's: its file, its size, what was missing, its notices (0104 A9).
-            for key in ["import", "reverts", "reverted", "skipped", "export"] {
+            // A Nuke's: what it deleted, rolled back and hid, and what it left alone (0047 §7).
+            for key in ["import", "reverts", "reverted", "skipped", "export", "nuke"] {
                 if let (Some(v), Some(obj)) = (params.get(key), c.as_object_mut()) {
                     obj.insert(key.into(), to_jsonb(v));
                 }

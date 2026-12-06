@@ -6,10 +6,10 @@
     "status": 200,
     "headers": {
       "cache-control": "private, no-cache",
-      "content-length": "89308",
+      "content-length": "89617",
       "content-type": "application/json; charset=utf-8",
-      "date": "Fri, 04 Dec 2026 06:40:51 GMT",
-      "etag": "\"a70a682e5ff50e4b0519f523f0e7eacf\"",
+      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
+      "etag": "\"cb8c00e593aa1e25c6385417a70990f9\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -75,7 +75,7 @@
             "4": 250,
             "5": 300
           },
-          "time": "2026-12-04T06:40:51Z",
+          "time": "2026-12-05T19:55:16Z",
           "timeoffset": 0,
           "timezone": "UTC",
           "uploadsenabled": false,
@@ -514,10 +514,10 @@
             "names": "chosen",
             "statement": "optional"
           },
-          "api_version": 6,
+          "api_version": "0.7.0",
           "at_farm": true,
           "build": {
-            "commit": "f368a2a605fcbf8e9cc1dc864a7c41b3ec9e669a",
+            "commit": "eceb8efca25aa1c0689e77060aad47d6f951a84a",
             "modified": true,
             "version": "0.1.0"
           },
@@ -549,6 +549,8 @@
             "renameuser",
             "block",
             "delete",
+            "rollback",
+            "nuke",
             "notifications",
             "watchlist",
             "reports",
@@ -570,7 +572,7 @@
             "history": true
           },
           "farm": "scatter",
-          "farm_code": "ipxhcrlnkzfbd2vwxgqg2qmogj",
+          "farm_code": "6pkauezeupzluofyn5fbj5pfwo",
           "grants": [
             "basic",
             "highvolume",
@@ -579,6 +581,7 @@
             "editentity",
             "editprotected",
             "patrol",
+            "rollback",
             "delete",
             "protect",
             "blockusers",
@@ -594,7 +597,7 @@
           "interface": {
             "messages": {}
           },
-          "issuer": "mx4s4hr726sqclgttnkidfxolm",
+          "issuer": "5qoggd3a46ddeqft5dbk5wkhjb",
           "login": [],
           "own_namespaces": [],
           "primary": "librarybase",
@@ -609,6 +612,26 @@
             "gdelt"
           ],
           "rate_limits": [],
+          "roles": {
+            "deprecation-reason": [
+              "WDP2241"
+            ],
+            "reference-work": [
+              "WDP248"
+            ],
+            "series-ordinal": [
+              "WDP1545"
+            ],
+            "time-end": [
+              "WDP582"
+            ],
+            "time-point": [
+              "WDP585"
+            ],
+            "time-start": [
+              "WDP580"
+            ]
+          },
           "search": "postgres",
           "skins": {
             "default": "worksheet"
@@ -884,7 +907,7 @@
                   "background-color-progressive-subtle--hover": "#303B55",
                   "background-color-success-subtle": "#2C3733",
                   "background-color-warning-subtle": "#3B3736",
-                  "border-color-base": "#777C92",
+                  "border-color-base": "#7D8197",
                   "border-color-destructive": "#F5A1B8",
                   "border-color-emphasized": "#E2E7FA",
                   "border-color-error": "#F5A1B8",
@@ -927,23 +950,23 @@
                   "background-color-progressive-subtle--hover": "#C5D5F5",
                   "background-color-success-subtle": "#DAE7DD",
                   "background-color-warning-subtle": "#EDE5DB",
-                  "border-color-base": "#868A9E",
+                  "border-color-base": "#7F8399",
                   "border-color-destructive": "#C00E34",
                   "border-color-divider": "#CCD0DA",
                   "border-color-emphasized": "#4C4F69",
                   "border-color-error": "#C00E34",
-                  "border-color-interactive": "#868A9D",
+                  "border-color-interactive": "#7F8398",
                   "border-color-interactive--active": "#4C4F69",
                   "border-color-interactive--hover": "#5C5F77",
                   "border-color-muted": "#DCE0E8",
-                  "border-color-progressive": "#6A80FD",
+                  "border-color-progressive": "#6178FD",
                   "border-color-progressive--active": "#07399C",
-                  "border-color-progressive--focus": "#6A80FD",
+                  "border-color-progressive--focus": "#6178FD",
                   "border-color-progressive--hover": "#0847C3",
                   "border-color-subtle": "#CCD0DA",
                   "border-color-success": "#2F741F",
                   "border-color-warning": "#905B13",
-                  "box-shadow-color-progressive--focus": "#6A80FD",
+                  "box-shadow-color-progressive--focus": "#6178FD",
                   "color-base": "#4C4F69",
                   "color-destructive": "#C00E34",
                   "color-emphasized": "#363849",
@@ -960,7 +983,7 @@
                   "color-visited--active": "#5F10C6",
                   "color-visited--hover": "#7113EC",
                   "color-warning": "#905B13",
-                  "outline-color-progressive--focus": "#6A80FD"
+                  "outline-color-progressive--focus": "#6178FD"
                 },
                 "light-more": {
                   "background-color-destructive": "#B10D30",
@@ -970,20 +993,20 @@
                   "background-color-progressive--active": "#073AA1",
                   "background-color-progressive--focus": "#094CD2",
                   "background-color-progressive--hover": "#0843BA",
-                  "border-color-base": "#686D83",
+                  "border-color-base": "#63677C",
                   "border-color-destructive": "#8B0A26",
                   "border-color-emphasized": "#2F3145",
                   "border-color-error": "#8B0A26",
-                  "border-color-interactive": "#696D81",
+                  "border-color-interactive": "#64677A",
                   "border-color-interactive--active": "#2F3145",
                   "border-color-interactive--hover": "#3E4058",
-                  "border-color-progressive": "#3E5BFC",
+                  "border-color-progressive": "#3553FC",
                   "border-color-progressive--active": "#04215B",
-                  "border-color-progressive--focus": "#3E5BFC",
+                  "border-color-progressive--focus": "#3553FC",
                   "border-color-progressive--hover": "#052F82",
                   "border-color-success": "#215316",
                   "border-color-warning": "#68420E",
-                  "box-shadow-color-progressive--focus": "#3E5BFC",
+                  "box-shadow-color-progressive--focus": "#3553FC",
                   "color-base": "#2F3145",
                   "color-destructive": "#8B0A26",
                   "color-emphasized": "#1E1F2E",
@@ -1000,7 +1023,7 @@
                   "color-visited--active": "#430B8B",
                   "color-visited--hover": "#550EB1",
                   "color-warning": "#68420E",
-                  "outline-color-progressive--focus": "#3E5BFC"
+                  "outline-color-progressive--focus": "#3553FC"
                 },
                 "name": "catppuccin"
               },
@@ -1243,6 +1266,7 @@
                   "background-color-progressive-subtle--hover": "#4D5E65",
                   "background-color-success-subtle": "#275068",
                   "background-color-warning-subtle": "#394C5E",
+                  "border-color-base": "#81A2CD",
                   "border-color-destructive": "#FFD0C9",
                   "border-color-emphasized": "#FFFFFF",
                   "border-color-error": "#FFD0C9",
@@ -1288,7 +1312,7 @@
                   "background-color-progressive-subtle--hover": "#C5DDE1",
                   "background-color-success-subtle": "#DEE7E4",
                   "background-color-warning-subtle": "#E9E5DD",
-                  "border-color-base": "#7D8FB0",
+                  "border-color-base": "#7689AC",
                   "border-color-destructive": "#B3261E",
                   "border-color-divider": "#D3DEEE",
                   "border-color-emphasized": "#1B2F5C",
@@ -1336,10 +1360,11 @@
                   "background-color-progressive-subtle--hover": "#CCE2E4",
                   "background-color-success-subtle": "#E6EEE7",
                   "background-color-warning-subtle": "#F1EBE0",
-                  "border-color-base": "#61769F",
+                  "border-color-base": "#5B6E95",
                   "border-color-destructive": "#931F19",
                   "border-color-emphasized": "#0F1F40",
                   "border-color-error": "#931F19",
+                  "border-color-interactive": "#5B6E93",
                   "border-color-interactive--active": "#0F1F40",
                   "border-color-interactive--hover": "#1B2F5C",
                   "border-color-progressive--active": "#000B0C",
@@ -1380,9 +1405,9 @@
                   "background-color-progressive--active": "#152A55",
                   "background-color-progressive--focus": "#264C98",
                   "background-color-progressive--hover": "#1D3A75",
-                  "border-color-base": "#80868C",
+                  "border-color-base": "#83898E",
                   "border-color-divider": "#72777D",
-                  "border-color-interactive": "#80868C",
+                  "border-color-interactive": "#83898E",
                   "border-color-progressive": "#9DB3EC",
                   "border-color-progressive--focus": "#9DB3EC",
                   "box-shadow-color-progressive--focus": "#9DB3EC",
@@ -1405,7 +1430,7 @@
                 },
                 "label": "Encyclopedia",
                 "light": {
-                  "border-color-base": "#8C959F"
+                  "border-color-base": "#87909B"
                 },
                 "light-more": {
                   "background-color-destructive": "#8F2D21",
@@ -1415,7 +1440,7 @@
                   "background-color-progressive--active": "#152A55",
                   "background-color-progressive--focus": "#264C98",
                   "background-color-progressive--hover": "#1D3A75",
-                  "border-color-base": "#6E7783",
+                  "border-color-base": "#6A737F",
                   "border-color-divider": "#72777D",
                   "border-color-interactive": "#5C6168",
                   "border-color-progressive": "#264C98",
@@ -1680,7 +1705,7 @@
                   "background-color-progressive-subtle--hover": "#422F12",
                   "background-color-success-subtle": "#112923",
                   "background-color-warning-subtle": "#2C2916",
-                  "border-color-base": "#4F8059",
+                  "border-color-base": "#53875E",
                   "border-color-destructive": "#FF8373",
                   "border-color-emphasized": "#D2FFD8",
                   "border-color-error": "#FF8373",
@@ -1717,7 +1742,7 @@
                   "background-color-progressive-subtle--hover": "#CFD8DD",
                   "background-color-success-subtle": "#DFE9DD",
                   "background-color-warning-subtle": "#EAE7D6",
-                  "border-color-base": "#7F8F82",
+                  "border-color-base": "#7B8B7E",
                   "border-color-destructive": "#A3271F",
                   "border-color-divider": "#C9DEC1",
                   "border-color-emphasized": "#1A221C",
@@ -1766,10 +1791,11 @@
                   "background-color-progressive-subtle--hover": "#D5DCE7",
                   "background-color-success-subtle": "#E6EEE7",
                   "background-color-warning-subtle": "#F1EBE0",
-                  "border-color-base": "#6B7A6E",
+                  "border-color-base": "#637166",
                   "border-color-destructive": "#90231B",
                   "border-color-emphasized": "#0E140F",
                   "border-color-error": "#90231B",
+                  "border-color-interactive": "#627166",
                   "border-color-interactive--active": "#0E140F",
                   "border-color-interactive--hover": "#1A221C",
                   "border-color-progressive--active": "#192946",
@@ -2032,7 +2058,7 @@
                   "background-color-progressive-subtle--hover": "#384340",
                   "background-color-success-subtle": "#393C22",
                   "background-color-warning-subtle": "#453C24",
-                  "border-color-base": "#938475",
+                  "border-color-base": "#9B8D7F",
                   "border-color-destructive": "#FDA59A",
                   "border-color-emphasized": "#FBF1C7",
                   "border-color-error": "#FDA59A",
@@ -2082,7 +2108,7 @@
                   "background-color-progressive-subtle--hover": "#CAD5B7",
                   "background-color-success-subtle": "#EBE2B1",
                   "background-color-warning-subtle": "#F3E2B2",
-                  "border-color-base": "#928374",
+                  "border-color-base": "#8F7F70",
                   "border-color-destructive": "#9D0006",
                   "border-color-divider": "#D5C4A1",
                   "border-color-emphasized": "#3C3836",
@@ -2122,11 +2148,11 @@
                   "background-color-progressive--active": "#043843",
                   "background-color-progressive--focus": "#076173",
                   "background-color-progressive--hover": "#064D5B",
-                  "border-color-base": "#796B5E",
+                  "border-color-base": "#716458",
                   "border-color-destructive": "#8B0005",
                   "border-color-emphasized": "#282828",
                   "border-color-error": "#8B0005",
-                  "border-color-interactive": "#786B61",
+                  "border-color-interactive": "#70645B",
                   "border-color-interactive--active": "#282828",
                   "border-color-interactive--hover": "#3C3836",
                   "border-color-progressive--active": "#010B0D",
@@ -2342,7 +2368,7 @@
                   "background-color-progressive-subtle--hover": "#455865",
                   "background-color-success-subtle": "#434D4E",
                   "background-color-warning-subtle": "#504F4E",
-                  "border-color-base": "#727D96",
+                  "border-color-base": "#7B869D",
                   "border-color-destructive": "#D79CA1",
                   "border-color-divider": "#434C5E",
                   "border-color-emphasized": "#E5E9F0",
@@ -2395,11 +2421,11 @@
                   "background-color-progressive-subtle--hover": "#3E505C",
                   "background-color-success-subtle": "#3B4443",
                   "background-color-warning-subtle": "#484643",
-                  "border-color-base": "#8590A4",
+                  "border-color-base": "#939DAE",
                   "border-color-destructive": "#E4BDC1",
                   "border-color-emphasized": "#ECEFF4",
                   "border-color-error": "#E4BDC1",
-                  "border-color-interactive": "#8390A7",
+                  "border-color-interactive": "#919DB1",
                   "border-color-interactive--active": "#ECEFF4",
                   "border-color-interactive--hover": "#E5E9F0",
                   "border-color-progressive--active": "#FAFDFD",
@@ -2446,7 +2472,7 @@
                   "background-color-progressive-subtle--hover": "#D0D9E6",
                   "background-color-success-subtle": "#E3E9E8",
                   "background-color-warning-subtle": "#E9E3E4",
-                  "border-color-base": "#7B88A1",
+                  "border-color-base": "#77859E",
                   "border-color-destructive": "#A6434C",
                   "border-color-divider": "#D8DEE9",
                   "border-color-emphasized": "#2E3440",
@@ -2489,20 +2515,20 @@
                   "background-color-progressive--active": "#2F4159",
                   "background-color-progressive--focus": "#405A7B",
                   "background-color-progressive--hover": "#374E6A",
-                  "border-color-base": "#606D86",
+                  "border-color-base": "#5C6880",
                   "border-color-destructive": "#773037",
                   "border-color-emphasized": "#242933",
                   "border-color-error": "#773037",
-                  "border-color-interactive": "#606D86",
+                  "border-color-interactive": "#5C6880",
                   "border-color-interactive--active": "#242933",
                   "border-color-interactive--hover": "#2E3440",
-                  "border-color-progressive": "#4E6E97",
+                  "border-color-progressive": "#4B6A92",
                   "border-color-progressive--active": "#18222E",
-                  "border-color-progressive--focus": "#4E6E97",
+                  "border-color-progressive--focus": "#4B6A92",
                   "border-color-progressive--hover": "#263549",
                   "border-color-success": "#3E512E",
                   "border-color-warning": "#743926",
-                  "box-shadow-color-progressive--focus": "#4E6E97",
+                  "box-shadow-color-progressive--focus": "#4B6A92",
                   "color-base": "#242933",
                   "color-destructive": "#773037",
                   "color-emphasized": "#1A1E26",
@@ -2519,7 +2545,7 @@
                   "color-visited--active": "#362433",
                   "color-visited--hover": "#4E344A",
                   "color-warning": "#743926",
-                  "outline-color-progressive--focus": "#4E6E97"
+                  "outline-color-progressive--focus": "#4B6A92"
                 },
                 "name": "nord"
               },
@@ -3157,15 +3183,15 @@
       "cache-control": "private, no-cache",
       "content-length": "93",
       "content-type": "application/json; charset=utf-8",
-      "date": "Fri, 04 Dec 2026 06:40:51 GMT",
-      "etag": "\"90485ac1e5634644d00ac248bd3bdceb\"",
+      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
+      "etag": "\"e7db7c3254fbfd2a5f7c2d878459a553\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
       "batchcomplete": true,
       "query": {
         "tokens": {
-          "csrftoken": "tU-C4Wy9lsq2OpG-YxkWGNA_WEEnC5Bb+\\"
+          "csrftoken": "bjCL8W39O6FD9MMwmmGofu1wkOpg6jLm+\\"
         }
       }
     }
@@ -3177,10 +3203,10 @@
     "status": 200,
     "headers": {
       "cache-control": "private, no-cache",
-      "content-length": "3143",
+      "content-length": "3171",
       "content-type": "application/json; charset=utf-8",
-      "date": "Fri, 04 Dec 2026 06:40:51 GMT",
-      "etag": "\"4a88990d1700b5bba69d2a6a03cda361\"",
+      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
+      "etag": "\"4b5cff1adb95656676c834d7ae17ffdc\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -3188,7 +3214,7 @@
       "query": {
         "notifications": {
           "alert": {
-            "continue": "1796366394|13",
+            "continue": "1796500466|13",
             "count": "7",
             "list": [
               {
@@ -3201,17 +3227,17 @@
                 "revid": 248274,
                 "section": "alert",
                 "timestamp": {
-                  "mw": "20261204063954",
-                  "unix": "1796366394",
-                  "utciso8601": "2026-12-04T06:39:54Z",
-                  "utcmw": "20261204063954",
-                  "utcunix": "1796366394"
+                  "mw": "20261205195426",
+                  "unix": "1796500466",
+                  "utciso8601": "2026-12-05T19:54:26Z",
+                  "utcmw": "20261205195426",
+                  "utcunix": "1796500466"
                 },
                 "title": {
-                  "full": "Thread:2026-12-04/Is five a city?",
+                  "full": "Thread:2026-12-05/Is five a city?",
                   "namespace": "Thread",
                   "namespace-key": 214,
-                  "text": "2026-12-04/Is five a city?"
+                  "text": "2026-12-05/Is five a city?"
                 },
                 "ts-params": null,
                 "ts-reason": "reply",
@@ -3227,14 +3253,14 @@
               }
             ],
             "rawcount": 7,
-            "seenTime": "2026-12-04T06:40:49Z"
+            "seenTime": "2026-12-05T19:55:13Z"
           },
           "count": "7",
           "message": {
             "count": "0",
             "list": [],
             "rawcount": 0,
-            "seenTime": "2026-12-04T06:40:49Z"
+            "seenTime": "2026-12-05T19:55:13Z"
           },
           "rawcount": 7
         },
@@ -3317,6 +3343,7 @@
             "hideuser",
             "import",
             "importupload",
+            "ipblock-exempt",
             "item-merge",
             "item-redirect",
             "item-term",
@@ -3342,6 +3369,7 @@
             "reupload",
             "reupload-own",
             "reupload-shared",
+            "rollback",
             "skipcaptcha",
             "suppressredirect",
             "suppressrevision",
@@ -3388,7 +3416,7 @@
       "cache-control": "private, no-cache",
       "content-length": "25",
       "content-type": "application/json; charset=utf-8",
-      "date": "Fri, 04 Dec 2026 06:40:51 GMT",
+      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
       "etag": "\"1b93036d44139baa5e61a025acae2959\"",
       "vary": "Accept, Accept-Language"
     },

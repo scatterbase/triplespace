@@ -41,8 +41,8 @@ fn form(body: &[u8]) -> BTreeMap<String, String> {
 fn siteinfo() -> Value {
     json!({"query": {
         "general": {"sitename": "librarybase", "server": "https://librarybase.org", "lang": "en", "mainpage": "Project:Home"},
-        "triplespace": {"api_version": 1, "tenant": "librarybase",
-            "capabilities": ["wbgetentities", "clientlogin", "pages", "parse", "edit", "history", "recentchanges", "activity", "protect", "userrights", "renameuser", "block", "delete", "move", "settings"]},
+        "triplespace": {"api_version": 1, "tenant": "librarybase", "at_farm": true,
+            "capabilities": ["wbgetentities", "clientlogin", "pages", "parse", "edit", "history", "recentchanges", "activity", "protect", "userrights", "renameuser", "block", "delete", "move", "rollback", "nuke", "settings"]},
         "usergroups": [
             {"name": "*", "rights": ["read"], "implicit": ""},
             {"name": "user", "rights": ["read", "edit"], "implicit": ""},
@@ -57,7 +57,7 @@ fn siteinfo() -> Value {
 fn userinfo(s: Option<&str>) -> Value {
     match s {
         Some("alice") => json!({"query": {"userinfo": {"id": 7, "name": "Alice",
-            "rights": ["read", "edit", "protect", "delete", "undelete", "userrights", "renameuser", "block", "hideuser", "ts-config", "move", "suppressredirect", "move-subpages"],
+            "rights": ["read", "edit", "protect", "delete", "undelete", "userrights", "renameuser", "block", "hideuser", "ts-config", "move", "suppressredirect", "move-subpages", "rollback", "nuke"],
             "groups": ["*", "user", "owner", "board"],
             "changeablegroups": {"add": ["sysop", "board", "suppress"], "remove": ["sysop", "board", "suppress"], "add-self": ["sysop", "board", "suppress"], "remove-self": ["board"]}}}}),
         Some("bob") => json!({"query": {"userinfo": {"id": 8, "name": "Bob",
@@ -81,6 +81,8 @@ impl FakeApi {
         if q.contains("meta=tokens") {
             let kind = if q.contains("type=userrights") {
                 "userrights"
+            } else if q.contains("type=rollback") {
+                "rollback"
             } else {
                 "csrf"
             };
@@ -111,6 +113,17 @@ impl FakeApi {
                     "protection": protection, "restrictiontypes": ["edit", "move", "read", "create"]}]}}),
             );
         }
+        if q.contains("prop=revisions")
+            && q.contains("rvlimit=1&")
+            && q.contains("titles=Project:Open")
+        {
+            // Project:Open was last edited by Mallory.
+            return (
+                StatusCode::OK,
+                json!({"query": {"pages": [{"pageid": 5, "ns": 4, "title": "Project:Open", "revisions": [
+                    {"revid": 31, "parentid": 30, "user": "Mallory", "timestamp": "2026-11-01T10:00:00Z", "comment": "lol"}]}]}}),
+            );
+        }
         if q.contains("list=logevents") {
             // Project:Gone was deleted by Alice; Project:Open was not.
             if q.contains("Project%3AGone") || q.contains("Project:Gone") {
@@ -122,6 +135,30 @@ impl FakeApi {
                 );
             }
             return (StatusCode::OK, json!({"query": {"logevents": []}}));
+        }
+        if q.contains("prop=deletedrevisions") && q.contains("drvlimit=500") {
+            // The list the Undelete form draws: Project:Gone has three, others one.
+            let all = [
+                (77, "Alice", ""),
+                (76, "Mallory", "spam link"),
+                (75, "Alice", "start"),
+            ];
+            let n = if q.contains("Gone") { 3 } else { 1 };
+            let revs: Vec<Value> = all[..n]
+                .iter()
+                .map(|(id, user, comment)| json!({"revid": id, "user": user, "timestamp": format!("2026-10-24T19:00:{id}Z"), "comment": comment}))
+                .collect();
+            return if s.as_deref() == Some("alice") {
+                (
+                    StatusCode::OK,
+                    json!({"query": {"pages": [{"pageid": 8, "ns": 4, "title": "Project:Gone", "deletedrevisions": revs}]}}),
+                )
+            } else {
+                (
+                    StatusCode::OK,
+                    json!({"error": {"code": "permissiondenied", "info": "no"}}),
+                )
+            };
         }
         if q.contains("prop=deletedrevisions") {
             return if s.as_deref() == Some("alice") {
@@ -137,13 +174,37 @@ impl FakeApi {
                 )
             };
         }
+        if q.contains("list=globalblocks") {
+            // A farm-wide block that also holds for accounts; its address for alice.
+            let row = if s.as_deref() == Some("alice") {
+                json!({"id": 51, "address": "203.0.113.0/24", "by": "Alice", "timestamp": "2026-10-24T23:00:00Z", "expiry": "infinite", "reason": "botnet"})
+            } else {
+                json!({"id": 51, "ts-address-withheld": true, "by": "Alice", "timestamp": "2026-10-24T23:00:00Z", "expiry": "infinite", "reason": "botnet"})
+            };
+            return (StatusCode::OK, json!({"query": {"globalblocks": [row]}}));
+        }
         if q.contains("list=blocks") {
             let row = if s.as_deref() == Some("alice") {
                 json!({"id": 11, "user": "Mallory", "userid": 9, "ts-hidden": true, "by": "Alice", "timestamp": "2026-10-24T20:00:00Z", "expiry": "infinite", "reason": "spam", "ts-removes": ["edit", "createpage"]})
             } else {
                 json!({"id": 11, "userhidden": true, "userid": 9, "by": "Alice", "timestamp": "2026-10-24T20:00:00Z", "expiry": "infinite", "reason": "spam", "ts-removes": "all-but-read"})
             };
-            return (StatusCode::OK, json!({"query": {"blocks": [row]}}));
+            // An autoblock: no name and no address; who it follows only for alice.
+            let auto = if s.as_deref() == Some("alice") {
+                json!({"id": 31, "automatic": true, "ts-parent": "Mallory", "timestamp": "2026-10-24T21:00:00Z", "expiry": "2026-10-25T21:00:00Z"})
+            } else {
+                json!({"id": 31, "automatic": true, "timestamp": "2026-10-24T21:00:00Z", "expiry": "2026-10-25T21:00:00Z"})
+            };
+            // A block on a range: its address only for alice, who may block.
+            let range = if s.as_deref() == Some("alice") {
+                json!({"id": 41, "ts-address": true, "anononly": true, "user": "198.51.100.0/24", "by": "Alice", "timestamp": "2026-10-24T22:00:00Z", "expiry": "infinite", "reason": "open proxy", "ts-removes": ["edit", "createpage"]})
+            } else {
+                json!({"id": 41, "ts-address": true, "anononly": true, "ts-address-withheld": true, "by": "Alice", "timestamp": "2026-10-24T22:00:00Z", "expiry": "infinite", "reason": "open proxy", "ts-removes": ["edit", "createpage"]})
+            };
+            return (
+                StatusCode::OK,
+                json!({"query": {"blocks": [row, auto, range]}}),
+            );
         }
         if q.contains("/activity") {
             let row = json!({"kind": "log", "time": "2026-10-24T20:00:00Z", "source": "log",
@@ -327,6 +388,41 @@ impl FakeApi {
                 );
             }
             return (StatusCode::OK, json!({(action): {"result": "ok"}}));
+        }
+        if q.contains("/nuke/preview") {
+            if q.contains("target=Nobody") {
+                return (
+                    StatusCode::NOT_FOUND,
+                    json!({"code": "nosuchuser", "message": "no such user"}),
+                );
+            }
+            let threshold = if q.contains("pattern=big") { 2 } else { 500 };
+            return (
+                StatusCode::OK,
+                json!({"named": "Mallory", "confirm_threshold": threshold, "actionable": 3,
+                "candidates": [
+                    {"id": "page:1", "group": "created-page", "title": "Project:Spam", "records": 1},
+                    {"id": "page:3", "group": "edited-page", "title": "Project:Mixed", "records": 1,
+                     "left": "edited since by someone else"},
+                    {"id": "entity:Q9", "group": "edited-entity", "title": "Q9", "records": 2},
+                    {"id": "post:5:8", "group": "post", "title": "Welcome", "records": 1},
+                ]}),
+            );
+        }
+        if q.ends_with("/nuke") {
+            let sent: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
+            let fields: BTreeMap<String, String> = sent
+                .as_object()
+                .map(|o| o.iter().map(|(k, v)| (k.clone(), v.to_string())).collect())
+                .unwrap_or_default();
+            self.writes.lock().unwrap().push((q.clone(), fields));
+            if sent["pattern"] == "big" && sent["confirm"] != "Mallory" {
+                return (
+                    StatusCode::CONFLICT,
+                    json!({"code": "nuke-confirm", "message": "repeat the name"}),
+                );
+            }
+            return (StatusCode::OK, json!({"job": 12, "status": "queued"}));
         }
         if q.contains("/acl/") {
             let f: BTreeMap<String, String> = serde_json::from_slice::<Value>(&r.body)
@@ -767,6 +863,86 @@ async fn a_deleted_page_shows_its_deletion_and_the_way_back() {
     assert_eq!(f["action"], "undelete");
     assert_eq!(f["title"], "Project:Gone");
     assert_eq!(f["reason"], "back");
+    assert!(!f.contains_key("revisions"), "{f:?}");
+}
+
+/// 19 §6.3 (0023 §9; 09 §4.3): the Undelete form lists a deleted page's revisions with a
+/// checkbox each where there are several; unticking some restores the rest alone.
+#[tokio::test]
+async fn the_undelete_form_restores_the_ticked_revisions() {
+    let api = FakeApi::default();
+    let (status, body) = get(&api, "/wiki/Special:Undelete/Project:Gone", Some("alice")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("Revisions to restore."), "{body}");
+    assert!(body.contains("name=\"revs\" value=\"3\""), "{body}");
+    for id in [77, 76, 75] {
+        assert!(
+            body.contains(&format!("name=\"r:{id}\" value=\"1\" checked")),
+            "{body}"
+        );
+    }
+    assert!(body.contains("Mallory: spam link"), "{body}");
+    // A page with one deleted revision has nothing to choose.
+    let (_, body) = get(&api, "/wiki/Special:Undelete/Project:Single", Some("alice")).await;
+    assert!(!body.contains("name=\"revs\""), "{body}");
+
+    let uri = "/w/index.php?title=Project:Gone&action=undelete";
+    // All ticked: the whole page.
+    let (status, _, _) = post(
+        &api,
+        uri,
+        "alice",
+        &[
+            ("token", "csrf-alice+\\"),
+            ("revs", "3"),
+            ("r:77", "1"),
+            ("r:76", "1"),
+            ("r:75", "1"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, f) = last_write(&api);
+    assert!(!f.contains_key("revisions"), "{f:?}");
+    // One unticked: the others alone.
+    let (status, _, _) = post(
+        &api,
+        uri,
+        "alice",
+        &[
+            ("token", "csrf-alice+\\"),
+            ("revs", "3"),
+            ("r:77", "1"),
+            ("r:75", "1"),
+            ("reason", "without the spam"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, f) = last_write(&api);
+    assert_eq!(f["action"], "undelete");
+    assert_eq!(f["revisions"], "75|77");
+    assert_eq!(f["reason"], "without the spam");
+    // None ticked: nothing is sent, and the form says so.
+    let before = api.writes.lock().unwrap().len();
+    let (status, _, body) = post(
+        &api,
+        uri,
+        "alice",
+        &[("token", "csrf-alice+\\"), ("revs", "3"), ("reason", "why")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(api.writes.lock().unwrap().len(), before);
+    assert!(
+        body.contains("Tick at least one revision to restore."),
+        "{body}"
+    );
+    assert!(
+        !body.contains("name=\"r:77\" value=\"1\" checked"),
+        "{body}"
+    );
+    assert!(body.contains("value=\"why\""), "{body}");
 }
 
 #[tokio::test]
@@ -809,6 +985,91 @@ async fn the_delete_form_posts_with_the_talk_page() {
     let (status, body) = get(&api, "/w/index.php?title=Project:Open&action=delete", None).await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains("Log in to do this."), "{body}");
+}
+
+/// 0117 §5 (19 §6.3): the Rollback form names whose edits go and takes a summary; a link
+/// drawn for someone whose edit is no longer the latest gets no button; the submission
+/// rolls back through the API with a `rollback` token and lands on the history.
+#[tokio::test]
+async fn the_rollback_form_confirms_and_then_rolls_back() {
+    let api = FakeApi::default();
+    // The page's overflow menu offers it to a holder of the right, and to nobody else.
+    let (_, body) = get(&api, "/wiki/Project:Open", Some("alice")).await;
+    assert!(
+        body.contains("/wiki/Project:Open?action=rollback"),
+        "{body}"
+    );
+    let (_, body) = get(&api, "/wiki/Project:Open", Some("bob")).await;
+    assert!(!body.contains("action=rollback"), "{body}");
+    let (status, _) = get(
+        &api,
+        "/w/index.php?title=Project:Open&action=rollback",
+        Some("bob"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (_, body) = get(
+        &api,
+        "/w/index.php?title=Project:Open&action=rollback",
+        None,
+    )
+    .await;
+    assert!(body.contains("Log in to do this."), "{body}");
+
+    // The form: who, a summary, and the token of its own type.
+    for path in [
+        "/w/index.php?title=Project:Open&action=rollback",
+        "/w/index.php?title=Project:Open&action=rollback&from=Mallory",
+    ] {
+        let (status, body) = get(&api, path, Some("alice")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("Roll back Project:Open"), "{body}");
+        assert!(
+            body.contains("undoes every edit Mallory made to Project:Open"),
+            "{body}"
+        );
+        assert!(body.contains("name=\"user\" value=\"Mallory\""), "{body}");
+        assert!(body.contains("value=\"rollback-alice+\\\""), "{body}");
+        assert!(body.contains("name=\"summary\""), "{body}");
+    }
+    // Someone else has edited since the link was drawn: no form to submit.
+    let (status, body) = get(
+        &api,
+        "/w/index.php?title=Project:Open&action=rollback&from=Eve",
+        Some("alice"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains("The latest edit is by Mallory, not Eve"),
+        "{body}"
+    );
+    assert!(!body.contains("class=\"ts-rollback\""), "{body}");
+
+    let (status, headers, _) = post(
+        &api,
+        "/w/index.php?title=Project:Open&action=rollback",
+        "alice",
+        &[
+            ("token", "rollback-alice+\\"),
+            ("user", "Mallory"),
+            ("summary", "Vandalism"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert!(
+        headers[header::LOCATION]
+            .to_str()
+            .unwrap()
+            .ends_with("/wiki/Project:Open?action=history")
+    );
+    let (_, f) = last_write(&api);
+    assert_eq!(f["action"], "rollback");
+    assert_eq!(f["title"], "Project:Open");
+    assert_eq!(f["user"], "Mallory");
+    assert_eq!(f["summary"], "Vandalism");
+    assert_eq!(f["token"], "rollback-alice+\\");
 }
 
 /// 11 §4.6; 0057 §14 (A11): `action=purge` on a page's URL asks first, of any reader and
@@ -858,6 +1119,80 @@ async fn the_purge_form_asks_and_then_purges() {
     assert!(body.contains("cdx-message--error"), "{body}");
 }
 
+/// 19 §6.3 (09 §3.5; 0028 §11): a block on an address may also hold for logged-in
+/// users, and the farm's blocks on addresses have their own three pages.
+#[tokio::test]
+async fn address_blocks_hard_and_farm_wide() {
+    let api = FakeApi::default();
+    // Without the checkbox a block on an address is for anonymous visitors only.
+    let (_, body) = get(&api, "/wiki/Special:Block", Some("alice")).await;
+    assert!(body.contains("name=\"hard\""), "{body}");
+    for hard in [false, true] {
+        let mut fields = vec![("token", "csrf-alice+\\"), ("user", "198.51.100.7")];
+        if hard {
+            fields.push(("hard", "1"));
+        }
+        let (status, _, _) = post(&api, "/wiki/Special:Block", "alice", &fields).await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+        let (_, f) = last_write(&api);
+        assert_eq!(f["action"], "block");
+        assert_eq!(f.contains_key("anononly"), !hard, "{f:?}");
+    }
+
+    let (status, body) = get(&api, "/wiki/Special:GlobalBlockList", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains("Address block #51 (everyone from the address)"),
+        "{body}"
+    );
+    assert!(!body.contains("203.0.113"), "{body}");
+    let (_, body) = get(&api, "/wiki/Special:GlobalBlockList", Some("alice")).await;
+    assert!(
+        body.contains("203.0.113.0/24 (everyone from this address)"),
+        "{body}"
+    );
+    assert!(
+        body.contains("/wiki/Special:RemoveGlobalBlock/203.0.113.0/24"),
+        "{body}"
+    );
+    assert!(body.contains("edit, createpage, createaccount"), "{body}");
+
+    let (status, body) = get(&api, "/wiki/Special:GlobalBlock", Some("alice")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("IP address or range"), "{body}");
+    assert!(!body.contains("name=\"autoblock\""), "{body}");
+    let (status, _, _) = post(
+        &api,
+        "/wiki/Special:GlobalBlock",
+        "alice",
+        &[
+            ("token", "csrf-alice+\\"),
+            ("user", "203.0.113.0/24"),
+            ("expiry", "1 week"),
+            ("reason", "botnet"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, f) = last_write(&api);
+    assert_eq!(f["action"], "globalblock");
+    assert_eq!(f["target"], "203.0.113.0/24");
+    assert_eq!(f["expiry"], "1 week");
+    assert_eq!(f["anononly"], "1");
+    let (status, _, _) = post(
+        &api,
+        "/wiki/Special:RemoveGlobalBlock",
+        "alice",
+        &[("token", "csrf-alice+\\"), ("user", "203.0.113.0/24")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, f) = last_write(&api);
+    assert_eq!(f["action"], "globalblock");
+    assert_eq!(f["unblock"], "1");
+    assert!(!f.contains_key("expiry"), "{f:?}");
+}
+
 #[tokio::test]
 async fn blocklist_and_log_and_undelete_index() {
     let api = FakeApi::default();
@@ -870,6 +1205,52 @@ async fn blocklist_and_log_and_undelete_index() {
     assert!(body.contains("Mallory"), "{body}");
     assert!(body.contains("(name hidden)"), "{body}");
     assert!(body.contains("/wiki/Special:Unblock/Mallory"), "{body}");
+    // An autoblock (09 §3.5) is listed by its ID, never an address; who it follows is
+    // told to those who may block, who may lift it by that ID.
+    assert!(body.contains("Autoblock #31, following Mallory"), "{body}");
+    assert!(body.contains("/wiki/Special:Unblock/%2331"), "{body}");
+    let (_, body) = get(&api, "/wiki/Special:BlockList", None).await;
+    assert!(body.contains("Autoblock #31"), "{body}");
+    assert!(!body.contains("following"), "{body}");
+    // A block on an address (09 §3.5) shows the address to those who may block, who
+    // lift it by naming it; everyone else sees its ID.
+    assert!(
+        body.contains("Address block #41 (anonymous visitors)"),
+        "{body}"
+    );
+    assert!(!body.contains("198.51.100"), "{body}");
+    let (_, body) = get(&api, "/wiki/Special:BlockList", Some("alice")).await;
+    assert!(
+        body.contains("198.51.100.0/24 (anonymous visitors from this address)"),
+        "{body}"
+    );
+    assert!(
+        body.contains("/wiki/Special:Unblock/198.51.100.0/24"),
+        "{body}"
+    );
+    assert!(!body.contains("Special:Contributions/198.51.100"), "{body}");
+    // `Special:AutoblockList` is the autoblocks alone.
+    let (status, body) = get(&api, "/wiki/Special:AutoblockList", Some("alice")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("Autoblock #31, following Mallory"), "{body}");
+    assert!(!body.contains("spam"), "{body}");
+    assert!(!body.contains("open proxy"), "{body}");
+    let (_, body) = get(&api, "/wiki/Special:Block/Carol", Some("alice")).await;
+    assert!(body.contains("name=\"autoblock\""), "{body}");
+    let (_, _, _) = post(
+        &api,
+        "/wiki/Special:Block",
+        "alice",
+        &[
+            ("token", "csrf-alice+\\"),
+            ("user", "Carol"),
+            ("autoblock", "1"),
+        ],
+    )
+    .await;
+    let (_, f) = last_write(&api);
+    assert_eq!(f["action"], "block");
+    assert_eq!(f["autoblock"], "1");
     let (status, body) = get(
         &api,
         "/w/index.php?title=Special:Log&type=delete&page=Project:Gone",
@@ -1047,4 +1428,143 @@ async fn renameuser_sends_one_rename() {
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains("That name is reserved"), "{body}");
     assert!(body.contains("value=\"Dave\""), "{body}");
+}
+
+/// 21 §4.1 (0047 §7): Nuke's options. Talk pages for anyone; **Block after nuking** for
+/// a holder of `block`, which lands on the Block form naming the job; hiding summaries
+/// only for a holder of `deleterevision`, which Alice is not.
+#[tokio::test]
+async fn special_nuke_offers_its_options() {
+    let api = FakeApi::default();
+    let listed = "/w/index.php?title=Special:Nuke&listed=1&subsidiaries=1&target=Mallory";
+    let (_, body) = get(&api, listed, Some("alice")).await;
+    assert!(body.contains("name=\"deletetalk\""), "{body}");
+    assert!(body.contains("name=\"blockafter\""), "{body}");
+    assert!(!body.contains("name=\"hidesummaries\""), "{body}");
+    let (status, headers, _) = post(
+        &api,
+        "/wiki/Special:Nuke",
+        "alice",
+        &[
+            ("token", "csrf-alice+\\"),
+            ("target", "Mallory"),
+            ("listed", "1"),
+            ("s:page:1", "1"),
+            ("deletetalk", "1"),
+            ("hidesummaries", "1"),
+            ("blockafter", "1"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        headers[header::LOCATION],
+        "/wiki/Special:Block/Mallory?nuked=12"
+    );
+    let sent = api.writes.lock().unwrap().last().unwrap().1.clone();
+    assert_eq!(sent["deletetalk"], "true");
+    assert_eq!(sent["hide_summaries"], "true");
+    let (_, body) = get(&api, "/wiki/Special:Block/Mallory?nuked=12", Some("alice")).await;
+    assert!(body.contains("Nuke job 12 is queued."), "{body}");
+}
+
+/// 21 §4.1 (0047 §7): `Special:Nuke` asks a holder of `nuke` for an account, lists what
+/// it did by kind with a checkbox each and the reason beside what will be left alone,
+/// and starts the job with the boxes that were ticked, landing on the job's page; a
+/// large Nuke comes back asking for the name.
+#[tokio::test]
+async fn special_nuke_lists_then_starts_the_job() {
+    let api = FakeApi::default();
+    let (status, _) = get(&api, "/wiki/Special:Nuke", Some("bob")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (_, body) = get(&api, "/wiki/Special:Nuke", None).await;
+    assert!(body.contains("Log in to do this."), "{body}");
+
+    // Nothing named: the search form alone, the subsidiaries box ticked.
+    let (status, body) = get(&api, "/wiki/Special:Nuke", Some("alice")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("name=\"target\""), "{body}");
+    assert!(body.contains("name=\"pattern\""), "{body}");
+    assert!(!body.contains("ts-nuke__form"), "{body}");
+
+    let listed = "/w/index.php?title=Special:Nuke&listed=1&subsidiaries=1&target=Mallory";
+    let (status, body) = get(&api, listed, Some("alice")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("Pages it created, to delete"), "{body}");
+    assert!(
+        body.contains("Posts in others&#39; threads, to hide")
+            || body.contains("Posts in others' threads, to hide"),
+        "{body}"
+    );
+    assert!(body.contains("name=\"s:page:1\""), "{body}");
+    assert!(body.contains("name=\"s:entity:Q9\""), "{body}");
+    assert!(body.contains("2 changes"), "{body}");
+    // What will be left alone has its reason and no checkbox.
+    assert!(!body.contains("name=\"s:page:3\""), "{body}");
+    assert!(
+        body.contains("left alone: edited since by someone else"),
+        "{body}"
+    );
+    assert!(body.contains("value=\"csrf-alice+\\\""), "{body}");
+    assert!(body.contains("/wiki/Special:Block/Mallory"), "{body}");
+    assert!(!body.contains("name=\"confirm\""), "{body}");
+
+    let (_, body) = get(
+        &api,
+        "/w/index.php?title=Special:Nuke&listed=1&target=Nobody",
+        Some("alice"),
+    )
+    .await;
+    assert!(body.contains("There is no account by that name."), "{body}");
+
+    // Starting it sends the boxes ticked and lands on the job.
+    let (status, headers, _) = post(
+        &api,
+        "/wiki/Special:Nuke",
+        "alice",
+        &[
+            ("token", "csrf-alice+\\"),
+            ("target", "Mallory"),
+            ("listed", "1"),
+            ("subsidiaries", "1"),
+            ("s:page:1", "1"),
+            ("s:post:5:8", "1"),
+            ("reason", "Spam"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(headers[header::LOCATION], "/wiki/Special:Jobs/12");
+    let (path, f) = api.writes.lock().unwrap().last().unwrap().clone();
+    assert!(path.ends_with("/nuke"), "{path}");
+    assert_eq!(f["target"], "\"Mallory\"");
+    assert_eq!(f["select"], "[\"page:1\",\"post:5:8\"]");
+    assert_eq!(f["reason"], "\"Spam\"");
+    assert!(!f.contains_key("subsidiaries"), "{f:?}");
+    assert!(!f.contains_key("deletetalk"), "{f:?}");
+
+    // A large Nuke without the name comes back with the field, the ticks kept.
+    let (status, _, body) = post(
+        &api,
+        "/wiki/Special:Nuke",
+        "alice",
+        &[
+            ("token", "csrf-alice+\\"),
+            ("target", "Mallory"),
+            ("pattern", "big"),
+            ("listed", "1"),
+            ("s:page:1", "1"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains("Type the target&#39;s name to confirm")
+            || body.contains("Type the target's name to confirm"),
+        "{body}"
+    );
+    assert!(body.contains("name=\"confirm\""), "{body}");
+    assert_eq!(f.get("confirm"), None);
+    let last = api.writes.lock().unwrap().last().unwrap().1.clone();
+    assert_eq!(last["subsidiaries"], "\"0\"");
 }

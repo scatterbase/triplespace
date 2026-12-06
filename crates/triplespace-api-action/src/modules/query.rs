@@ -137,6 +137,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             "protectedsets" => super::protected::sets(ctx, &mut query).await?,
             "users" => super::userrights::users(ctx, &mut query).await?,
             "blocks" => super::block::list(ctx, &mut query).await?,
+            "globalblocks" => super::block::global_list(ctx, &mut query).await?,
             "querypage" => super::querypage::querypage(ctx, &mut query, &mut body).await?,
             "categorymembers" => {
                 super::export::categorymembers(ctx, &mut query, &mut body).await?;
@@ -335,6 +336,38 @@ fn scoped_rights(e: &scatter_actors::Effective) -> Option<Value> {
     (!scoped.is_empty()).then_some(Value::Object(scoped))
 }
 
+/// The block the caller is under, in MediaWiki's fields: the account's own (09 §3.3),
+/// or else the one on the request's address (09 §3.5).
+async fn blockinfo(ctx: &Ctx, u: &mut Map<String, Value>) -> Result<(), ApiError> {
+    if let Some(own) = super::block::own(ctx).await? {
+        u.extend(own);
+        return Ok(());
+    }
+    let Some(b) = &ctx.caller.address_block else {
+        return Ok(());
+    };
+    u.insert("blockid".into(), json!(b.id));
+    u.insert(
+        "blockexpiry".into(),
+        match b.expires {
+            Some(t) => json!(crate::entity_json::iso8601(t)),
+            None => json!("infinite"),
+        },
+    );
+    if b.automatic {
+        u.insert("blockautomatic".into(), json!(true));
+    } else {
+        u.insert("blockreason".into(), json!(b.reason));
+        if b.anon_only {
+            u.insert("blockanononly".into(), json!(true));
+        }
+        if b.farm {
+            u.insert("ts-blockglobal".into(), json!(true));
+        }
+    }
+    Ok(())
+}
+
 async fn userinfo(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiError> {
     let id = &ctx.caller.identity;
     let mut u = Map::new();
@@ -388,7 +421,7 @@ async fn userinfo(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiEr
         );
     }
     if want("blockinfo") {
-        // No blocks in the milestone's write path; the field is present and empty-shaped.
+        blockinfo(ctx, &mut u).await?;
     }
     if want("ratelimits") {
         u.insert("ratelimits".into(), json!({}));
@@ -881,6 +914,9 @@ pub const TERM_LANGUAGES: &[&str] = &[
 /// a page of that title exists.
 pub const MAIN_PAGE: &str = "Project:Home";
 
+/// How old `siprop=statistics` may be before it is counted again (03 §4.10).
+const STATISTICS_MAX_AGE: std::time::Duration = std::time::Duration::from_mins(5);
+
 /// `meta=siteinfo`: `general`, `namespaces`, `namespacealiases`, `extensions`,
 /// `libraries`, `statistics`, `usergroups`, `providers`, `triplespace`; unknown `siprop`
 /// values warn.
@@ -999,7 +1035,25 @@ async fn siteinfo(ctx: &mut Ctx, query: &mut Map<String, Value>) -> Result<(), A
                 query.insert("libraries".into(), json!(ctx.app.build().libraries()));
             }
             "statistics" => {
-                query.insert("statistics".into(), json!({"pages": 0, "articles": 0, "edits": 0, "images": 0, "users": 0, "activeusers": 0, "admins": 1, "jobs": 0}));
+                // The tenant's row of `view.site_stats`, counted again when it is older
+                // than `STATISTICS_MAX_AGE` (0047 §9; 03 §4.10); `jobs` is the queue now.
+                let s = triplespace_projections::site_stats::read(
+                    ctx.app.pool(),
+                    &slug,
+                    STATISTICS_MAX_AGE,
+                )
+                .await
+                .map_err(ApiError::internal)?;
+                let jobs: i64 = ctx
+                    .db()
+                    .query_one(
+                        "SELECT count(*) FROM ops.job_queue WHERE tenant = $1",
+                        &[&slug],
+                    )
+                    .await
+                    .map_err(ApiError::internal)?
+                    .get(0);
+                query.insert("statistics".into(), json!({"pages": s.pages, "articles": s.articles, "edits": s.edits, "images": s.files, "users": s.users, "activeusers": s.active_users, "admins": s.admins, "jobs": jobs, "ts-entities": s.entities}));
             }
             "usergroups" => {
                 let groups = triplespace_accounts::groups::registry(ctx.db(), &slug).await?;
@@ -1048,7 +1102,7 @@ async fn siteinfo(ctx: &mut Ctx, query: &mut Map<String, Value>) -> Result<(), A
                     "tenant": slug,
                     "farm": ctx.app.config().farm.slug,
                     "search": "postgres",
-                    "capabilities": ["wbgetentities", "wbsearchentities", "wbeditentity", "statements", "terms", "login", "clientlogin", "createaccount", "bearer", "version", "recentchanges", "activity", "history", "revisions", "diff", "options", "preferences", "settings", "pages", "parse", "edit", "move", "protect", "userrights", "renameuser", "block", "delete", "notifications", "watchlist", "reports", "export", "import"],
+                    "capabilities": ["wbgetentities", "wbsearchentities", "wbeditentity", "statements", "terms", "login", "clientlogin", "createaccount", "bearer", "version", "recentchanges", "activity", "history", "revisions", "diff", "options", "preferences", "settings", "pages", "parse", "edit", "move", "protect", "userrights", "renameuser", "block", "delete", "rollback", "nuke", "notifications", "watchlist", "reports", "export", "import"],
                     "providers": Registry::default_registry().providers().iter().map(|p| p.slug.clone()).collect::<Vec<_>>(),
                     "rate_limits": [],
                     "grants": scatter_actors::grant::GrantRegistry::default_registry().grants().iter().map(|g| g.name.clone()).collect::<Vec<_>>(),
@@ -2191,6 +2245,7 @@ pub fn paraminfo_modules(requested: &[String]) -> Vec<Value> {
                             "search" => "sr",
                             "users" => "us",
                             "blocks" => "bk",
+                            "globalblocks" => "bg",
                             "querypage" => "qp",
                             _ => "",
                         },

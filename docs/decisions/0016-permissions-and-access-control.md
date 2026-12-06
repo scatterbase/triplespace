@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-04 (A47)
+- **Updated:** 2026-12-05 (A53)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -495,3 +495,48 @@ Replaced text: 09 §3.2.
   Chapter text: 09 §3.2; 16 §2.3.
 
 Replaced text: 09 §3.2.
+
+### A48. The `rollback` permission
+
+- **Date:** 2026-12-05
+- **Source:** 0117 §3
+- **Change:** extends §2
+- **Summary:** `rollback` joins the permission set, held by `sysop` by default as in MediaWiki and covered by a `rollback` grant; it acts on a target, so a scoped group may hold it, and a rollback also needs `edit` on its target. Chapter text: 09 §2.2, §6.7.
+
+### A49. Autoblocks
+
+- **Date:** 2026-12-05
+- **Source:** Direct: James, confirmed 2026-12-05; Claude's call while building autoblocks
+- **Change:** extends §3, §7
+- **Summary:** A block may say `autoblock`, and each address the blocked account then sends a write from is blocked with it for `autoblock.expiry`, one day by default, for anonymous callers and for other accounts without the new `ipblock-exempt`, which `sysop` holds. §3 had left autoblocks unspecified. The calls made: the address is kept only as its address key in `private` and is never listed; an autoblock follows writes made after the block and never the address used before it, since no address is kept; a request with a key, a bot password or a token notes nothing; the autoblock removes what the account's block removes and ends with it; the refusal and `meta=userinfo` do not name the blocked account; `list=blocks` names it to holders of `block` only; nothing is logged; the option is off unless asked for, on `Special:Block` too, where MediaWiki's form has it ticked. Not built: global autoblocks, and an account's own block in `blockinfo`; IP blocks set by hand came with A50. Chapter text: 09 §3.3, §3.5; 19 §6.3; 03 §5.
+
+### A50. Blocks on addresses, as built
+
+- **Date:** 2026-12-05
+- **Source:** Direct: James, confirmed 2026-12-05; Claude's call while building IP blocks set by hand
+- **Change:** extends §3, §7
+- **Summary:** `action=block` and `Special:Block` take an address or a CIDR range, and the block is a row in `private` that applies to anonymous requests from it, as §3 had it. The calls made: a range is at most a /16, or a /19 in IPv6, as MediaWiki's limit; the block applies to nobody logged in, so there is no hard block; its address is shown in `list=blocks` to holders of `block` only, where MediaWiki shows it to everyone, and everyone sees who set it, why and until when; it has an ID of its own and is lifted by address or by that ID; the refusal is `blocked` and `meta=userinfo` gives the reason. Not built: farm-wide blocks on addresses (`blocks.global = ip`), `bkip`, and a filter of `list=blocks` by address. Chapter text: 09 §3.5; 19 §6.3; 03 §5.
+
+### A51. A block on an address may hold for accounts too
+
+- **Date:** 2026-12-05
+- **Source:** Direct: James, review of A50, 2026-12-05
+- **Change:** amends §3
+- **Summary:** The blocking administrator has the option to make a block on an address apply to everyone who uses the address, whichever account they use or none. A50 had it apply to nobody logged in, and James confirmed the rest of A50: the address is hidden from those who cannot block, the range limits are MediaWiki's, and nothing is logged. Chapter text: 09 §3.5; 19 §6.3.
+
+Replaced text: 09 §3.5, the paragraph on whom a block on an address applies to.
+
+### A52. Hard blocks, `bkip` and an account's own block info, as built
+
+- **Date:** 2026-12-05
+- **Source:** Direct: James, confirmed 2026-12-05; Claude's call while building hard blocks on addresses
+- **Change:** extends §3, §7
+- **Summary:** The calls made in building A51 and what A50 left unbuilt. The option is MediaWiki's `anononly`, so through the API a block on an address reaches accounts unless `anononly` is given, as in MediaWiki, while `Special:Block` has a box to block logged-in users too, unticked by default. A holder of `ipblock-exempt` is not touched by such a block. `list=blocks&bkip=` and an address among `bkusers` need `block`, since either would tell which address a block is on, and neither matches an autoblock. `meta=userinfo&uiprop=blockinfo` reports the account's own block before one on the address, in MediaWiki's fields. A refusal for an account's own block is still `permissiondenied`. Farm-wide blocks on addresses are 0028 A27. Chapter text: 09 §3.5; 19 §6.3.
+
+### A53. A blocked account's refusal is `blocked`
+
+- **Date:** 2026-12-05
+- **Source:** Direct: James, review of A52, 2026-12-05
+- **Change:** extends §3, §7
+- **Summary:** A request refused because the account's own block removes the permission it needs is refused as `blocked`, as MediaWiki refuses it, because clients such as Pywikibot read that code to tell a block from a missing right. A52 had left it `permissiondenied`; James confirmed the rest of A52. Chapter text: 09 §3.3.
+

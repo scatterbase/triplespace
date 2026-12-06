@@ -222,10 +222,20 @@ allows = "Writing patrol events; seeing the unpatrolled mark (§6.4)"
 sources = "[0023](../decisions/0023-moderation.md) §11"
 
 [[permission]]
+names = ["rollback"]
+allows = "Rolling back: undoing the latest actor's run of edits to a page or local entity in one step (§6.7), with `edit` on the target. The `rollback` grant in `grants.toml`"
+sources = "[0117](../decisions/0117-rollback.md) §3"
+
+[[permission]]
 names = ["autopatrol"]
 new = true
 allows = "Changes by this actor are patrolled from the start (§6.4)"
 sources = "[0023](../decisions/0023-moderation.md) §11"
+
+[[permission]]
+names = ["ipblock-exempt"]
+allows = "Writing from an address that is under an autoblock (§3.5), as MediaWiki's right of the same name"
+sources = "[0016](../decisions/0016-permissions-and-access-control.md) §3"
 
 [[permission]]
 names = ["nuke"]

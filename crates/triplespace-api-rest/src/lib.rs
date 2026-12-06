@@ -87,6 +87,7 @@ pub mod invitation;
 pub mod jobs;
 pub mod labels;
 pub mod mirror;
+pub mod nuke;
 pub mod page_bundle;
 pub mod provenance;
 pub mod purges;
@@ -237,6 +238,8 @@ rest_operations! {
     post "/jobs/{id}/reject" => jobs::reject;
     post "/jobs/{id}/revert" => jobs::revert;
     post "/jobs/{id}/close" => jobs::close;
+    get "/nuke/preview" => nuke::preview;
+    post "/nuke" => nuke::post;
     get "/entity-sources" => entity_sources::handle;
     get "/provider/{code}/mirror" => mirror::handle;
     post "/provider/{code}/mirror/fetch" => mirror::fetch;

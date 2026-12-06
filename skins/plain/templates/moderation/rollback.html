@@ -1,0 +1,6 @@
+{#- The Rollback form (0117 §5; 19 §6.3): whose edits go, an optional summary and **Roll
+    back**; with nothing to roll back, the notice alone and the way back. -#}
+{%- import "codex.html" as codex -%}
+{%- import "forms.html" as forms -%}
+<div class="ts-protect-page">{% for n in notices %}{{ codex.message(n) }}{% endfor -%}
+{% if action %}<form class="ts-rollback" method="post" action="{{ action }}"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="user" value="{{ user }}">{{ forms.field(summary) }}<div class="ts-protect__actions">{{ codex.button(submit) }}<a href="{{ cancel.href }}" class="ts-protect__cancel">{{ cancel.label }}</a></div></form>{% else %}<p><a href="{{ cancel.href }}" class="ts-protect__cancel">{{ cancel.label }}</a></p>{% endif %}</div>

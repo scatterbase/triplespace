@@ -535,6 +535,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0116 Q4](0116-inverse-properties.md) | Declaring a property transitive | §10 reads it from the property's class, through a role that names an item. |
 | [0116 Q5](0116-inverse-properties.md) | The depth | §9 and §10 use `entities.closure_depth`, the shallow mirror's setting (0070 §2.3), as `class` badges do. |
 | [0116 Q6](0116-inverse-properties.md) | Property chains | Whether a statement implied by two different properties in sequence (a work's author's employer) is ever projected, or always a query. |
+| [0117 Q5](0117-rollback.md) | Undo | Undo of one change set (19 §3.8) shares the inverse with rollback and is still unspecified beyond that sentence and unbuilt. |
 
 ## Pending registry allocations
 

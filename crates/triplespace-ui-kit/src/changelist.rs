@@ -703,6 +703,7 @@ const COLUMNS: [(&str, &str); 8] = [
 /// What a row's menu may offer the viewer (19 §3.4): each a moderation page the viewer's
 /// rights open and the wiki serves.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // one per right
 pub struct RowActions {
     /// `Special:Block`, for a holder of `block`.
     pub block: bool,
@@ -710,6 +711,8 @@ pub struct RowActions {
     pub protect: bool,
     /// The Delete form, for a holder of `delete`.
     pub delete: bool,
+    /// The Rollback form, for a holder of `rollback` (0117 §5).
+    pub rollback: bool,
 }
 
 impl RowActions {
@@ -721,11 +724,12 @@ impl RowActions {
             block: cx.holds("block") && cx.features.has(Feature::Block),
             protect: tabs.protect,
             delete: tabs.delete,
+            rollback: tabs.rollback,
         }
     }
 
     fn any(self) -> bool {
-        self.block || self.protect || self.delete
+        self.block || self.protect || self.delete || self.rollback
     }
 }
 
@@ -756,6 +760,17 @@ fn menu_model(m: &Messages, row: &ActivityRow, actions: RowActions) -> Option<Ro
         .filter(|_| !is_thread_row(row));
     if let Some(title) = title {
         let base = format!("/wiki/{}", title_url(title));
+        // Rollback (0117 §5): on a local edit by a named actor that is still the latest
+        // revision of its target, the row MediaWiki marks `top`.
+        if let (true, true, Some(name), "edit") =
+            (actions.rollback, row.flags.top, actor, row.kind.as_str())
+        {
+            items.push(Choice {
+                href: format!("{base}?action=rollback&from={}", title_url(name)),
+                label: m.with("ts-changes-menu-rollback", &[name]),
+                current: false,
+            });
+        }
         if actions.protect {
             items.push(Choice {
                 href: format!("{base}?action=protect"),
@@ -983,12 +998,14 @@ mod tests {
             "actor": {"key": "local:8", "name": "Mallory", "kind": "registered"},
             "summary": {"op": "move"},
             "comment": "/* News */ see [[Help:Moving|help]]",
+            "flags": {"top": true},
         }))
         .unwrap();
         let all = RowActions {
             block: true,
             protect: true,
             delete: true,
+            rollback: true,
         };
         let r = row_model(&m, &SiteInfo::default(), &row, None, all);
         let items: Vec<(String, String)> = r
@@ -1005,6 +1022,11 @@ mod tests {
                     "Block Mallory".to_string(),
                     "/wiki/Special:Block/Mallory".to_string()
                 ),
+                // 0117 §5: rollback, for the row's actor on the row's page.
+                (
+                    "Roll back Mallory's edits".to_string(),
+                    "/wiki/Project:Home?action=rollback&from=Mallory".to_string()
+                ),
                 (
                     "Protect Project:Home".to_string(),
                     "/wiki/Project:Home?action=protect".to_string()
@@ -1014,6 +1036,20 @@ mod tests {
                     "/wiki/Project:Home?action=delete".to_string()
                 ),
             ]
+        );
+        // A row that is no longer the latest revision is not offered rollback.
+        let mut older = row.clone();
+        older.flags.top = false;
+        let labels: Vec<String> = row_model(&m, &SiteInfo::default(), &older, None, all)
+            .menu
+            .expect("a menu")
+            .items
+            .into_iter()
+            .map(|c| c.label)
+            .collect();
+        assert!(
+            !labels.iter().any(|l| l.starts_with("Roll back")),
+            "{labels:?}"
         );
         assert!(r.menu_cell);
         assert_eq!(r.summary.auto.as_deref(), Some("move"));

@@ -1,7 +1,9 @@
 //! `Special:Undelete` (0023 §9; 19 §6.3): the deletions the viewer may see, newest first,
 //! each leading to the deleted page's view, which carries the Undelete form for a member
 //! of the deletion group holding `undelete` (`moderation::deleted`).
-//! `Special:Undelete/{title}` goes straight to that view.
+//! `Special:Undelete/{title}` goes straight to that view, where the form also lists the
+//! page's deleted revisions with a checkbox each: unticking some restores the rest and
+//! leaves those hidden (09 §4.3).
 //!
 //! The list is the `delete` log (`GET /activity?kind=log&log_type=delete`), so a deletion
 //! of a confidential page is listed only to its group, as every feed does (09 §5.3), and a
@@ -89,7 +91,7 @@ pub async fn serve(
         .or_else(|| params.map.get("target").map(|t| t.trim().to_string()))
         .filter(|s| !s.is_empty());
     if let Some(page) = subject {
-        if let Some(r) = triplespace_ui_pages::moderation::deleted(
+        if let Some(r) = triplespace_ui_pages::moderation::deleted_choosing(
             site, &mut cx, headers, &incoming, &page, None,
         )
         .await

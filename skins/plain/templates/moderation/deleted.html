@@ -1,11 +1,12 @@
 {#- A deleted page (09 §5.3; 19 §6.3): the deletion log's entry for everyone; for the
     deletion group the newest deleted revision as the API renders it, and for a holder of
-    `undelete` the Undelete form. -#}
+    `undelete` the Undelete form, listing the deleted revisions with a checkbox each where
+    there are several. -#}
 {%- import "codex.html" as codex -%}
 {%- import "forms.html" as forms -%}
 <div class="ts-deleted">{% for n in notices %}{{ codex.message(n) }}{% endfor -%}
 <div class="cdx-message cdx-message--block cdx-message--warning ts-deleted__banner" aria-live="polite"><span class="cdx-message__icon"></span><div class="cdx-message__content">{{ banner }} <a href="{{ log.href }}">{{ log.label }}</a></div></div>
 {%- if content_html is not none %}<div class="ts-document ts-deleted__content"><div class="ts-document__content">{{ content_html|safe }}</div></div>
 {%- elif source is not none %}<pre class="ts-deleted__source">{{ source }}</pre>{% endif -%}
-{%- if undelete %}<form class="ts-undelete" method="post" action="{{ undelete.action }}"><input type="hidden" name="token" value="{{ undelete.token }}">{{ forms.field(undelete.reason) }}<div class="ts-protect__actions">{{ codex.button(undelete.submit) }}</div></form>{% endif -%}
+{%- if undelete %}<form class="ts-undelete" method="post" action="{{ undelete.action }}"><input type="hidden" name="token" value="{{ undelete.token }}">{% if undelete.revisions %}<input type="hidden" name="revs" value="{{ undelete.revisions|length }}"><fieldset class="ts-undelete__revisions"><legend>{{ undelete.choose }}</legend><ul class="ts-undelete__items">{% for r in undelete.revisions %}<li>{{ forms.control(r.check) }} <span class="ts-undelete__note">{{ r.note }}</span></li>{% endfor %}</ul></fieldset>{% endif %}{{ forms.field(undelete.reason) }}<div class="ts-protect__actions">{{ codex.button(undelete.submit) }}</div></form>{% endif -%}
 </div>

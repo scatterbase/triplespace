@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-20
-- **Updated:** 2026-10-30 (A4)
+- **Updated:** 2026-12-05 (A7)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0007](0007-actor-identity.md), [0015](0015-record-format-and-partition-registry.md), [0035](0035-adopting-a-wikibase.md), [0049](0049-boards.md), [0053](0053-mirrored-pages.md), [0085](0085-settings-and-preferences.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -192,3 +192,28 @@ Replaced text: §5 of this ADR; §6 of this ADR; §13 of this ADR.
 - **Date:** 2026-10-30
 - **Source:** 0050 §14
 - **Change:** relocates §1–§13
+
+### A5. What a dump's `<siteinfo>` gives the site
+
+- **Date:** 2026-12-05
+- **Source:** Direct: James, confirmed 2026-12-05; Claude's call while building the conversion's `Site` from a dump's `<siteinfo>`
+- **Change:** amends §5
+- **Summary:** §5 said everything wiki-specific comes from `meta=siteinfo` or a dump's `<siteinfo>`. A dump's has only the content language and one local name per namespace, so a conversion from a dump adds those to the canonical English names and keeps English's `Contributions` aliases and UTC. The timezone, zone abbreviations and aliases still need `meta=siteinfo` and the tz database, which no caller reads yet. Chapter text: 13 §5.16.
+
+Replaced text: 13 §5.16.
+
+### A6. The split's own checks, as built
+
+- **Date:** 2026-12-05
+- **Source:** Direct: James, confirmed 2026-12-05; Claude's call while building the split's own checks
+- **Change:** amends §4
+- **Summary:** "Every line in exactly one post" is checked as "no line in two posts, and none outside its section": the splitter leaves blank lines, wrapper calls and outdent marks out of every post by design, so a line in none is not a failure. "Every reply after its parent" also covers a collapsed range, which must name posts of the thread. The reasons recorded are `check-line-twice` and `check-reply-before-parent`; `scatter-talk` carries them as `Fallback::Construct` values behind two constants, since a new variant would break its published API. Chapter text: 13 §5.15.
+
+Replaced text: 13 §5.15.
+
+### A7. Fallback counts in the job report
+
+- **Date:** 2026-12-05
+- **Source:** Direct: James, confirmed 2026-12-05; Claude's call while building the fallback counts
+- **Change:** extends §4
+- **Summary:** The job report's talk counts gain `fallbacks`, a map from reason to the number of sections and pages kept as one post, absent when empty; the reasons are those `imported_from.fallback` records. `triplespace import` and `triplespace adopt` print them. Chapter text: 13 §5.15.

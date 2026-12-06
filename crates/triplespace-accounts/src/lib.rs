@@ -45,6 +45,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod autoblock;
 pub mod bindings;
 pub mod challenge;
 pub mod email;
@@ -52,6 +53,7 @@ pub mod forwarder;
 pub mod groups;
 pub mod identity;
 pub mod invitations;
+pub mod ip_block;
 pub mod keys;
 pub mod login;
 pub mod logins;

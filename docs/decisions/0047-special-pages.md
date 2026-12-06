@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-11-08 (A39)
+- **Updated:** 2026-12-05 (A43)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0019](0019-discussions.md), [0021](0021-notifications.md), [0028](0028-tenancy-policy.md), [0034](0034-frontend-stack.md), [0038](0038-page-metadata-and-categories.md), [0039](0039-files-and-media.md), [0040](0040-instance-prerogatives.md)
 
@@ -475,3 +475,39 @@ Replaced text: 21 §4.2.
 - **Source:** 0104 §11
 - **Change:** extends §5
 - **Summary:** Beside the Wikibase compatibility forms, a form of Triplespace's own: `Special:CreateEntities`, many items from one table, each row one `wbeditentity` through the same handler as `Special:NewItem`, under a batch, after a preview checks the rows. Registered in `special-pages.toml` under `wikibaserepo`, restricted to `createpage`. Chapter text: 21 §6.6.
+
+### A40. `Special:Nuke`'s routes and job, as built
+
+- **Date:** 2026-12-05
+- **Source:** Direct: James, confirmed 2026-12-05; Claude's call while building the Nuke job and its routes
+- **Change:** amends §7; extends §11
+- **Summary:** The routes' fields, the candidates' IDs and groups, `select`, `confirm` and the job's `nuke` result are fixed as built. `namespace` leaves entities out, and `pattern` is a `LIKE` pattern as MediaWiki's is. Edits to others' entities are rolled back where the target's records are the latest and otherwise listed, where §7 had inverse change sets that keep later edits by others: the job revert it pointed to skips those too. A change-tag target's edits are listed and left alone. The job recomputes its candidates when it runs. Not built: files, hiding edit summaries, `deletetalk`, reverting the job (an ACL record has no inverse yet), and **Block after nuking**: the page links to `Special:Block` for an account. The page lists each candidate with a checkbox, ticked, and shows what will be left alone with its reason and no box. Chapter text: 21 §4.1.
+
+Replaced text: 21 §4.1, the row for change sets on others' entities.
+
+### A41. `Special:AutoblockList` is served
+
+- **Date:** 2026-12-05
+- **Source:** 0016 A49
+- **Change:** amends §10
+- **Summary:** `AutoblockList` leaves the deferred pages and is served, restricted to no right, as the list of autoblocks without their addresses: §10 deferred it until autoblocks were specified, which 0016 A49 does. Chapter text: 21 §7, §8; 09 §3.5.
+
+Replaced text: 21 §7, the row for `AutoblockList`.
+
+### A42. Nuke's options: talk pages, edit summaries, Block after nuking
+
+- **Date:** 2026-12-05
+- **Source:** Direct: James, confirmed 2026-12-05; Claude's call while building Nuke's options
+- **Change:** amends §7; extends §11
+- **Summary:** `POST /nuke` takes two flags, off unless sent. `deletetalk` puts the talk page of each page the job deletes under the same ACL. `hide_summaries` hides the `comment` part of the target's edits in the window under the selected pages, threads and entities, where §7 had each of the target's records: a candidate left out of the selection keeps its summaries, and one that is selected but left alone loses them. The route refuses the flag without `deleterevision`, and the job counts `summaries`. **Block after nuking** is a checkbox for a holder of `block`: the submission lands on `Special:Block/{account}?nuked={job}`, which shows a notice naming the job, and nothing is blocked until that form is submitted. Still not built: files (0039 §8, §9) and reverting the job. Chapter text: 21 §4.1.
+
+Replaced text: 21 §4.1, the row for edit summaries and the paragraph on blocking.
+
+### A43. Site statistics, as built for `siprop=statistics`
+
+- **Date:** 2026-12-05
+- **Source:** Direct: James, confirmed 2026-12-05; Claude's call while building siprop=statistics
+- **Change:** amends §13; extends §9
+- **Summary:** `view.site_stats` is built as a row counted from `view` and kept for five minutes: a read counts again when the row is older, where §13 had the write path's deltas keeping it current. The row gains `admins` and `computed_at`. The calls made: the counts are the anonymous reader's, so a deleted or restricted page and its edits are left out, where MediaWiki counts every edit; `articles` adds every local entity to the main-namespace pages with a link; `users` leaves pending accounts out; an active user has an edit or a log entry in 30 days; `admins` counts `owner` with `sysop`, both layers; `jobs` is the queue's length, read live; the answer carries `ts-entities`. Not built: the deltas, `files`, and the row's other readers (`Special:Statistics`, `NUMBEROF*`, `mw.site.stats`). Chapter text: 03 §4.10.
+
+Replaced text: 03 §4.10, the table's columns and the sentence on `articles`.

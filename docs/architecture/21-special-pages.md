@@ -299,7 +299,7 @@ All four are in the `identity` group of `Special:SpecialPages`.
 
 ### 4.1 Special:Nuke
 
-*Sources: [0047](../decisions/0047-special-pages.md) §7.*
+*Sources: [0047](../decisions/0047-special-pages.md) §7, A42.*
 
 **MediaWiki's Nuke** lists pages that one user created, taken from recent changes, and deletes the selected pages one deletion at a time. It takes `target`, `pattern`, `namespace` and `limit`, and needs the `nuke` right, held by `sysop` ([09](09-security-and-moderation.md) §8.6). Triplespace serves `Special:Nuke` at that address with that right and those parameters. It extends Nuke in three ways that the log makes cheap.
 
@@ -310,10 +310,10 @@ All four are in the `identity` group of `Special:SpecialPages`.
 | A page, thread or local entity it created | Deletes it: a `read` ACL naming the deletion group ([0023](../decisions/0023-moderation.md) §4). With `deletetalk`, the talk page too. |
 | A file it uploaded first | Deletes the file page (0039 §9) |
 | A new version of someone else's file | Reverts the file to the previous version ([0039](../decisions/0039-files-and-media.md) §2, `upload/revert`) |
-| Change sets on others' entities, or on page statements ([0038](../decisions/0038-page-metadata-and-categories.md) §1) | Appends the inverse change sets. Later edits by others are kept, as a job revert keeps them ([0010](../decisions/0010-site-ui.md) §9). |
+| Change sets on others' entities, or on page statements ([0038](../decisions/0038-page-metadata-and-categories.md) §1) | Rolls back, as for text edits: where the target's records are the latest, the operations that restore the state the previous other actor left. Otherwise the entity is listed and left alone. |
 | Text edits to others' pages | Rolls back, restoring the latest revision by another actor, where the target's edits are the latest. Otherwise the page is listed and left alone, as rollback does. |
 | Posts in others' threads | Hides the post's `text` part with a `record` ACL (0023 §5), since only a whole thread is deleted ([0019](../decisions/0019-discussions.md) §1) and a post's text is its record's `text` part (0019 §4) |
-| Edit summaries, optionally | Hides the `comment` part of each of the target's records. Needs `deleterevision`. |
+| Edit summaries, optionally | Hides the `comment` part of each of the target's records under the selected pages, threads and entities, those that stay included. Needs `deleterevision`. |
 
 Foreign entities are never deleted (0023 §1). The target's local assertions about them are reverted, and upstream's content is untouched.
 
@@ -347,9 +347,15 @@ Foreign entities are never deleted (0023 §1). The target's local assertions abo
 
 It needs `ts-revertjob` and, because it retires deletions, `undelete`.
 
-**Blocking is separate.** A block is an actor record with its own form ([0016](../decisions/0016-permissions-and-access-control.md) §3). The Nuke page links to `Special:Block` for the target and offers **Block after nuking**, which opens that form prefilled.
+**Blocking is separate.** A block is an actor record with its own form ([0016](../decisions/0016-permissions-and-access-control.md) §3). The Nuke page links to `Special:Block` for the target and, to a holder of `block`, offers **Block after nuking**: once the job is queued the administrator lands on that form with the account filled in and a notice naming the job, in place of the job's page. Nothing is blocked until that form is submitted.
 
 The REST routes `GET /nuke/preview` and `POST /nuke`, and the revert `POST /jobs/{id}/revert`, are in [18](18-api.md).
+
+**As the routes take it.** `target` is a user name or an actor key, `from` and `until` are timestamps, `pattern` is a `LIKE` pattern (`%`, `_`) matched against a page's title without its namespace, a thread's subject and an entity's ID, and `namespace` keeps only that namespace's pages and threads, so entities are left out when one is given. Each candidate has an ID (`page:{id}`, `thread:{id}`, `entity:{id}`, `post:{partition}:{offset}`), a group (`created-page`, `created-thread`, `created-entity`, `edited-page`, `edited-entity`, `post`), the count of the target's records it stands for, and `left` with the reason where it will be left alone. `POST /nuke` takes the same fields with `select` (the IDs to act on, all where absent), `reason`, and `confirm`, the target's name again, above `nuke.confirm_threshold`; it refuses a selection with nothing to act on. Two flags are off unless sent: `deletetalk`, with which the talk page of each page the job deletes goes under the same ACL (a thread's or an entity's deletion takes none), and `hide_summaries`, which is refused with `permissiondenied` for a caller without `deleterevision`. The job computes the candidates again when it runs and acts on those of the selection that still are, so what changed in between is left alone and listed. Its finish record carries `nuke`: the counts `deleted`, `rolled_back`, `hidden` and `summaries`, and `left`, each item with its reason. Summaries are hidden after the groups are acted on, one record at a time: the `comment` part of each of the target's edits in the window under a selected page, thread or entity, whether the job deleted it, rolled it back or left it alone. A candidate outside the selection keeps its summaries.
+
+**Edits to others' entities are rolled back as text edits are:** where the target's records are the latest under the entity, the operations that take it back to the state the previous other actor left; otherwise the entity is listed and left alone. With subsidiaries, the run of latest records by the account and its subsidiaries together is one run. For a change-tag target, edits are listed and left alone, since a rollback undoes an actor's run; what the tag's records created is deleted and their posts are hidden.
+
+**As the page draws it.** The page opens with a form for the account or the change tag, the title pattern, the namespace, the window and whether subsidiaries go with the account. Once one is named it lists the candidates under a heading per group, each with a checkbox that starts ticked and the count of records it stands for; what will be left alone has its reason in place of a box. Below are the reason, the name to type again where the list is above the threshold, three options, each off until ticked (the talk pages too; hide the edit summaries, shown to a holder of `deleterevision`; **Block after nuking**, shown for an account to a holder of `block`), the button that starts the job and, for an account, a link to `Special:Block`. Starting the job lands on its page at `Special:Jobs`, which shows the counts and what was left alone, or with **Block after nuking** on `Special:Block/{account}?nuked={job}`.
 
 ### 4.2 Special:Export
 
@@ -719,7 +725,6 @@ A line that the table cannot hold is refused, with its number and the reason, an
 | `LinkSearch` | deferred | An external-links table. [0042](../decisions/0042-template-expansion-and-parsoid.md) §9 extracts external links, but no table holds them. |
 | `Mute` | deferred | Undecided |
 | `BookSources` | deferred | A bound ISBN resolver (`resolvers.toml` has a draft). It would then be an alias of that resolver. |
-| `AutoblockList` | deferred | Autoblocks, which [0016](../decisions/0016-permissions-and-access-control.md) does not specify |
 | `PageLanguage` | deferred | Per-page content language, which nothing specifies |
 | `EditRecovery` | deferred | The source editor's own recovery ([0034](../decisions/0034-frontend-stack.md) §7) |
 | `PageData` | deferred | Whether to alias it to the document node `{base}/page/{id}` (0008 §10) |

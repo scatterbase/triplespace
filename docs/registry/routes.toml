@@ -496,7 +496,7 @@ sources = "[0047](../decisions/0047-special-pages.md) §11"
 
 [[route]]
 routes = ["POST /nuke"]
-purpose = "Starts the job; returns its ID"
+purpose = "Starts the job; returns its ID. `deletetalk` and `hide_summaries` are flags"
 sources = "[0047](../decisions/0047-special-pages.md) §11"
 
 [[route]]

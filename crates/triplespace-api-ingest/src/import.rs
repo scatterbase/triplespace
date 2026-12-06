@@ -766,6 +766,7 @@ pub async fn run_request<C: PgClient>(
     request: &ImportRequest,
     job_id: Option<u64>,
     pages: Vec<Page>,
+    site: &scatter_talk::Site,
     now: u64,
     progress: &mut (dyn FnMut(Stage) + Send),
 ) -> Result<ImportReport, IngestError> {
@@ -836,14 +837,13 @@ pub async fn run_request<C: PgClient>(
                 return Ok(extra);
             }
             progress(Stage::Talk);
-            let site = scatter_talk::Site::english();
             let ctx = crate::talk_import::TalkContext {
                 tenant,
                 source: &request.source,
                 authors: authors.clone(),
                 actor,
                 job: Some(job),
-                site: &site,
+                site,
             };
             talk =
                 crate::talk_import::convert_all(store, pipeline, &ctx, talk_pages.into_iter(), now)

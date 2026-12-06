@@ -82,6 +82,8 @@ pub struct Summary {
 }
 
 /// The flags.
+// Each is a flag of the row, as the API sends them.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Flags {
     /// Minor.
@@ -93,6 +95,9 @@ pub struct Flags {
     /// A creation.
     #[serde(default)]
     pub new: bool,
+    /// The latest revision of its page or entity (0117 §5).
+    #[serde(default)]
+    pub top: bool,
 }
 
 /// A log event's type and action.
