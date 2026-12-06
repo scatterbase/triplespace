@@ -1,0 +1,14 @@
+Signed before any heading. [[User:A|A]] 01:00, 1 January 2005 (UTC)
+==Same heading==
+Old style. -- [[User:Old]]
+Auto. <small class="autosigned">— Preceding [[Wikipedia:Signatures|unsigned]] comment added by [[User:E|E]] ([[User talk:E#top|talk]] • [[Special:Contribs/E|contribs]]) 03:04, 5 March 2010 (UTC)</small><!-- Template:Unsigned -->
+==Same heading==
+Same time, same user. [[User:A|A]] 01:00, 1 January 2005 (UTC)
+Same time, same user. [[User:A|A]] 01:00, 1 January 2005 (UTC)
+<nowiki>== Not a heading ==</nowiki> [[User:B|B]] 12:00, 31 December 2024 (UTC)
+{| class="wikitable"
+| A table cell signed [[User:C|C]] 12:00, 1 August 2023 (UTC)
+|}
+<!-- == hidden == [[User:Z|Z]] 00:00, 1 July 2022 (UTC) -->
+== ==
+;:*#Mixed. [[User talk:D|D]] 23:59, 11 July 2022 (UTC)

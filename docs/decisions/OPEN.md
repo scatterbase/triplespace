@@ -118,6 +118,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0090 A9](0090-converting-talk-pages-comment-by-comment.md#a9-imported-posts-on-the-page-what-the-thread-read-sends-and-how-a-heading-post-is-drawn) | 2026-12-06 | Imported posts on the page: what the thread read sends, and how a heading post is drawn |
 | [0090 A10](0090-converting-talk-pages-comment-by-comment.md#a10-an-imported-posts-activity-row-shows-at-its-original-time) | 2026-12-06 | An imported post's activity row shows at its original time |
 | [0090 A11](0090-converting-talk-pages-comment-by-comment.md#a11-the-timezone-as-built-what-is-read-from-the-tz-database-and-the-operators-options) | 2026-12-06 | The timezone as built: what is read from the tz database, and the operator's options |
+| [0090 A13](0090-converting-talk-pages-comment-by-comment.md#a13-a-fuzz-target-for-the-splitter) | 2026-12-06 | A fuzz target for the splitter |
 | [0091 A3](0091-one-wikibase-adapter.md#a3-concept-links-name-wikidata-items-deprecated-properties-are-skipped) | 2026-11-21 | Concept links name Wikidata items; deprecated properties are skipped |
 | [0092 A3](0092-following-recent-changes.md#a3-a-state-that-will-not-parse-is-rejected-and-the-follower-goes-on) | 2026-11-09 | A state that will not parse is rejected, and the follower goes on |
 | [0092 A10](0092-following-recent-changes.md#a10-the-position-and-the-jobs-commit-with-what-they-describe) | 2026-11-19 | The position and the jobs commit with what they describe |

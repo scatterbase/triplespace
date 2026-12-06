@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-20
-- **Updated:** 2026-12-06 (A12)
+- **Updated:** 2026-12-06 (A13)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0007](0007-actor-identity.md), [0015](0015-record-format-and-partition-registry.md), [0035](0035-adopting-a-wikibase.md), [0049](0049-boards.md), [0053](0053-mirrored-pages.md), [0085](0085-settings-and-preferences.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -252,3 +252,10 @@ Replaced text: 13 §5.15.
 - **Source:** Direct: James, 2026-12-06, on SCA-665
 - **Change:** extends §8, §9
 - **Summary:** `imported_from` gains the key `legacy_id`: an imported post's legacy DiscussionTools ID, written only where it differs from `id`. James decided it when asked whether the payload should carry it, so that links in the older form land on the post: the conversion already derived the legacy ID and dropped it, since the payload's keys are closed (§8). The thread read sends it in `importedFrom`, and the site writes it as a second anchor on the post. A thread converted before the key existed has no legacy anchor until it is converted again. `Special:GoToComment` does not look a post up by it yet. Chapter text: 13 §5.17; 14 §1.5.
+
+### A13. A fuzz target for the splitter
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, asking for a fuzz target for `scatter-talk`. What it asserts, and the history cut from the text, Claude, while building it, 2026-12-06; unconfirmed
+- **Change:** extends §13
+- **Summary:** `fuzz/fuzz_targets/talk.rs` runs `convert` and `attribute` over any text, nightly with the other targets: no panic, and the result holds together (lines in the page, a parent that is another post of the thread, a collapsed range that exists, a fallback of one post, every post attributed, no DiscussionTools ID twice on a page). The history is three revisions, each a longer prefix of the page's lines, by the first user who signed in the lines it added. Chapter text: 22 §4.9.

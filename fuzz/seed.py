@@ -10,6 +10,8 @@ copied, never moved, so a run can be repeated from the same start.
   wikitext     every revision of Librarybase's wikitext pages (docs/samples/librarybase/parse)
                and the head of each talk page of docs/samples/enwiki-talk/current.xml.bz2
   wikitext_parse, wikitext_expand  the same seeds as wikitext
+  talk         the head of each talk page of the same dump, and fuzz/seeds/talk/, short pages
+               with each construct the splitter reads
   markdown     the repository's own Markdown (README, docs/) and fuzz/seeds/markdown/
   cbor_record  every CBOR byte string of the log test vectors (docs/api/vectors/log-v1.json)
 
@@ -37,10 +39,10 @@ def put(target: str, name: str, data: bytes) -> bool:
     return True
 
 
-def wikitext(target: str = "wikitext") -> int:
+def wikitext(target: str = "wikitext", librarybase: bool = True) -> int:
     n = 0
     pages = ROOT / "docs/samples/librarybase/parse/pages"
-    for wiki in sorted(pages.glob("*/*.wiki")):
+    for wiki in sorted(pages.glob("*/*.wiki")) if librarybase else []:
         n += put(target, f"librarybase-{wiki.parent.name}-{wiki.stem}.wiki", wiki.read_bytes())
     dump = ROOT / "docs/samples/enwiki-talk/current.xml.bz2"
     if dump.exists():
@@ -53,6 +55,13 @@ def wikitext(target: str = "wikitext") -> int:
                 # character boundary, still carries signatures, indentation and templates.
                 head = (text.text or "")[:MAX_SEED].encode()[:MAX_SEED]
                 n += put(target, f"enwiki-talk-{i}-head.wiki", head.decode("utf-8", "ignore").encode())
+    return n
+
+
+def talk() -> int:
+    n = wikitext("talk", librarybase=False)
+    for f in sorted((ROOT / "fuzz/seeds/talk").glob("*.wiki")):
+        n += put("talk", f"seed-{f.name}", f.read_bytes())
     return n
 
 
@@ -98,6 +107,7 @@ TARGETS = {
     "wikitext": wikitext,
     "wikitext_parse": lambda: wikitext("wikitext_parse"),
     "wikitext_expand": lambda: wikitext("wikitext_expand"),
+    "talk": talk,
     "markdown": markdown,
     "cbor_record": cbor_record,
 }

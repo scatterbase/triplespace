@@ -23,6 +23,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 scatter-log = { path = "../crates/scatter-log" }
 scatter-pages = { path = "../crates/scatter-pages", features = ["markdown"] }
+scatter-talk = { path = "../crates/scatter-talk" }
 scatter-wikitext = { path = "../crates/scatter-wikitext" }
 scatter-wikitext-parse = { path = "../crates/scatter-wikitext-parse" }
 scatter-wikitext-expand = { path = "../crates/scatter-wikitext-expand" }
@@ -48,6 +49,15 @@ bench = false
 [[bin]]
 name = "wikitext_expand"
 path = "fuzz_targets/wikitext_expand.rs"
+test = false
+doc = false
+bench = false
+
+# The talk-page splitter of 0090: conversion and attribution never panic, and their result
+# holds together (22 §4.9).
+[[bin]]
+name = "talk"
+path = "fuzz_targets/talk.rs"
 test = false
 doc = false
 bench = false
