@@ -212,8 +212,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         .get("contentmodel")
         .map(str::to_string)
         .or_else(|| current_model.clone())
-        .or_else(|| namespace.default_model.clone())
-        .unwrap_or_else(|| "wikitext".into());
+        .unwrap_or_else(|| namespace.new_page_model(&title));
     let direct = models
         .get(&model)
         .is_some_and(|m| m.direct_editing && m.implemented);

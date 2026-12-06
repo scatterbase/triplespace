@@ -140,6 +140,7 @@ pub fn own_namespace(
         subpages: kind == Kind::Pages,
         talk: Some(talk),
         enabled_by: None,
+        default_model_rules: Vec::new(),
         aliases: list("aliases"),
     };
     let talk_ns = Namespace {
@@ -162,6 +163,7 @@ pub fn own_namespace(
         subpages: false,
         talk: None,
         enabled_by: None,
+        default_model_rules: Vec::new(),
         aliases: list("aliases")
             .iter()
             .map(|a| format!("{a} talk"))
