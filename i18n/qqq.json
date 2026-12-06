@@ -2027,6 +2027,7 @@
 	"ts-thread-talk": "The talk link in a post's signature line, as in MediaWiki's default signature.",
 	"ts-thread-user-hidden": "Shown in a post's signature line when the author is hidden from the viewer, as MediaWiki's revision deletion writes it.",
 	"ts-thread-edited-by": "Note after a post's signature when anyone other than its author edited the post (19 §6.1). $1 is the editors' names, comma-separated; a hidden one reads as {{msg-ts|ts-thread-user-hidden}}.",
+	"ts-thread-edited-by-at": "As {{msg-ts|ts-thread-edited-by}}, where the time of the post's latest edit is known. $1 is the editors' names, comma-separated; $2 is that time, as a signature writes one.",
 	"ts-thread-signed-as": "Note after an imported post's author, where the signature in its text named someone other than the author its history gives, such as a signing bot's or a delivered message's (13 §5.13). $1 is the name the signature gave.",
 	"ts-thread-text-hidden": "Shown in place of a post whose text is hidden from the viewer or erased.",
 	"ts-thread-replying-to": "Line above a post nested deeper than the page indents. $1: the author of the post it answers.",

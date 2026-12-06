@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-20
-- **Updated:** 2026-12-06 (A11)
+- **Updated:** 2026-12-06 (A12)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0007](0007-actor-identity.md), [0015](0015-record-format-and-partition-registry.md), [0035](0035-adopting-a-wikibase.md), [0049](0049-boards.md), [0053](0053-mirrored-pages.md), [0085](0085-settings-and-preferences.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -245,3 +245,10 @@ Replaced text: 13 §5.15.
 - **Source:** Direct: Claude, while building the wiki's timezone and aliases (SCA-664), 2026-12-06; unconfirmed
 - **Change:** extends §5, §9
 - **Summary:** The calls made in building A8. The offset of a timestamp without a zone is the zone's standard time under the database's latest rules: the splitter takes one offset, which cannot follow daylight saving, and MediaWiki's signatures print their zone, so it is read only for older or hand-written ones. An abbreviation with several historical offsets means the latest; an offset-only name (`+03`) is no abbreviation. The DiscussionTools switch is midnight on 2022-07-12 in the zone, from the same database. The operator's options are `--timezone` and the four repeatable alias flags on `adopt`, `import pages` and `job start-import`, carried by a queued import as `wiki` in its request; an unknown zone name stops the job before it writes. `action=import` and `Special:Import` do not take them yet, which leaves an upload through the site in UTC; adding parameters there changes the Action API's catalogue and is left for James. The `meta=siteinfo` reader is built and tested and has no caller, because no import reads a live wiki yet. `jiff` is a dependency of `triplespace-api-ingest`, with only its bundled database (`docs/registry/crates.toml`). Chapter text: 13 §5.16.
+
+### A12. `imported_from` keeps the legacy DiscussionTools ID
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, on SCA-665
+- **Change:** extends §8, §9
+- **Summary:** `imported_from` gains the key `legacy_id`: an imported post's legacy DiscussionTools ID, written only where it differs from `id`. James decided it when asked whether the payload should carry it, so that links in the older form land on the post: the conversion already derived the legacy ID and dropped it, since the payload's keys are closed (§8). The thread read sends it in `importedFrom`, and the site writes it as a second anchor on the post. A thread converted before the key existed has no legacy anchor until it is converted again. `Special:GoToComment` does not look a post up by it yet. Chapter text: 13 §5.17; 14 §1.5.

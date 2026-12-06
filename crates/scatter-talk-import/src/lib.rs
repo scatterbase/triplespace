@@ -255,6 +255,7 @@ fn record(post: &Post, heading_first: bool) -> PlannedRecord {
     let mut from = ImportedFrom {
         name: post.dt.as_ref().map(|d| d.name.clone()),
         id: post.dt.as_ref().map(|d| d.id.clone()),
+        legacy_id: post.dt.as_ref().and_then(|d| d.legacy_id.clone()),
         signed_as,
         added_by: attribution
             .and_then(|a| a.added_by.as_ref())
