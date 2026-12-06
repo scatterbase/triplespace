@@ -51,11 +51,14 @@ pub struct Import {
     /// Leave the file's talk pages unconverted.
     #[arg(long)]
     pub skip_talk: bool,
+    /// The source wiki's timezone and aliases.
+    #[command(flatten)]
+    pub wiki: crate::common::WikiArgs,
 }
 
 /// Reads the file's pages, errors written to stderr and counted, and the site its
 /// `<siteinfo>` describes (0090 §5).
-fn pages(path: &std::path::Path, errors: &mut u64) -> Result<(Vec<Page>, scatter_talk::Site)> {
+fn pages(path: &std::path::Path, errors: &mut u64) -> Result<(Vec<Page>, talk_import::Wiki)> {
     let mut out = Vec::new();
     let mut dump = xml_dump::open(path).context("open file")?;
     for page in dump.by_ref() {
@@ -147,8 +150,18 @@ pub fn print_census(c: &Census) {
 }
 
 /// Runs the import.
-#[allow(clippy::too_many_lines)]
+///
+/// # Errors
+///
+/// The import's: the file, the database, a refused page.
 pub async fn run(args: Import) -> Result<()> {
+    // Boxed: the import holds its pages, the source wiki and the conversion across its
+    // awaits, too much to keep inline in every caller's future.
+    Box::pin(run_boxed(args)).await
+}
+
+#[allow(clippy::too_many_lines)]
+async fn run_boxed(args: Import) -> Result<()> {
     let client = connect(&args.database).await?;
     let farm = farm_of(&client).await?;
     let owner: Option<String> = client
@@ -168,7 +181,10 @@ pub async fn run(args: Import) -> Result<()> {
 
     // Pass 1: the census.
     let mut errors = 0u64;
-    let (all, site) = pages(&args.file, &mut errors)?;
+    let (all, wiki) = pages(&args.file, &mut errors)?;
+    let wiki = wiki
+        .with(&args.wiki.names())
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
     let c = census(&client, &args.tenant, all.iter()).await?;
     print_census(&c);
     if errors > 0 {
@@ -270,7 +286,8 @@ pub async fn run(args: Import) -> Result<()> {
                 authors: authors.clone(),
                 actor: &actor,
                 job: Some(job),
-                site: &site,
+                site: &wiki.site,
+                options: &wiki.options,
             };
             let counts =
                 talk_import::convert_all(&store, &pipeline, &ctx, talk_pages.into_iter(), now())

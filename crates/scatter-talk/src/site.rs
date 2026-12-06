@@ -41,10 +41,9 @@ impl Site {
     /// (-1) namespaces, beside the canonical English ones, which every wiki resolves.
     ///
     /// A dump's `<siteinfo>` carries neither namespace aliases, special-page aliases nor
-    /// the timezone, so those stay English's and UTC here.
-    // not built yet (0090 §5): the timezone and the zone abbreviations, and the namespace
-    // and special-page aliases, come only from `meta=siteinfo`, which no caller reads; the
-    // tz database it needs is not a dependency.
+    /// the timezone, so those stay English's and UTC here; the import layer adds what the
+    /// operator or a live wiki's `meta=siteinfo` says, with the offsets the tz database
+    /// gives the zone's name (0090 A8).
     pub fn of_dump<'a>(
         lang: Option<&str>,
         namespaces: impl IntoIterator<Item = (i64, &'a str)>,

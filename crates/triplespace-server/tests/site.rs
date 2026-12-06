@@ -139,6 +139,7 @@ async fn the_web_tier_and_the_embedded_site_serve_the_same_pages() {
         subsidiary: None,
         batch: 200,
         skip_talk: false,
+        wiki: triplespace_cli::common::WikiArgs::default(),
         no_accounts: false,
     })
     .await

@@ -4346,6 +4346,7 @@ async fn a_deleted_pages_changes_leave_the_lists() {
         subsidiary: None,
         batch: 200,
         skip_talk: false,
+        wiki: triplespace_cli::common::WikiArgs::default(),
         no_accounts: false,
     })
     .await

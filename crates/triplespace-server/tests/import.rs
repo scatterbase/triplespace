@@ -169,6 +169,7 @@ fn import_args(database: &str) -> import_cmd::Import {
         subsidiary: None,
         census_only: false,
         skip_talk: false,
+        wiki: triplespace_cli::common::WikiArgs::default(),
     }
 }
 
@@ -1162,6 +1163,7 @@ async fn wikipedia_talk_pages_are_attributed_from_their_history() {
         subsidiary: None,
         census_only: false,
         skip_talk: false,
+        wiki: triplespace_cli::common::WikiArgs::default(),
     };
     import_cmd::run(args("current.xml.bz2"))
         .await

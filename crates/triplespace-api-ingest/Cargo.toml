@@ -33,6 +33,7 @@ scatter-threads.workspace = true
 scatter-talk.workspace = true
 scatter-talk-import.workspace = true
 mwdump.workspace = true
+jiff.workspace = true
 scatter-pages.workspace = true
 scatter-titles.workspace = true
 serde.workspace = true

@@ -132,6 +132,7 @@ fn adopt_args(database: &str, dump: &Path) -> adopt::Adopt {
         subsidiary: None,
         batch: 200,
         skip_talk: false,
+        wiki: triplespace_cli::common::WikiArgs::default(),
         no_accounts: false,
     }
 }
