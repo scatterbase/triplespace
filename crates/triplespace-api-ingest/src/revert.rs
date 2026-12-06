@@ -5,7 +5,8 @@
 //! to it ([`crate::diff`]); a deletion for an entity or page the job created; the
 //! previous text as an `edit` for a page revision, with the previous content model
 //! where the record changed it; a move back for a page move, where the title it left is
-//! free and nobody has moved it again; an undeletion for a deletion of a page or an
+//! free and nobody has moved it again, the redirect the move left being displaced under
+//! `delete-redirect` (A19); an undeletion for a deletion of a page or an
 //! entity, by a holder of `undelete` in the deletion's group, where the page's title is
 //! still free (A18). A record someone has
 //! changed since, whose key has a newer record that neither the reverted job nor this
@@ -20,7 +21,7 @@
 //! Reverting a job again writes nothing: every key's newest record is then the revert's
 //! own, so each record is skipped as changed since.
 //!
-//! implements 0104 §3 (A18)
+//! implements 0104 §3 (A19)
 
 use scatter_actors::acl::{Acl, READ, ReadKind, Target};
 use scatter_ingest::IngestError;
@@ -368,8 +369,9 @@ enum Inverse {
     MoveBack(u64, i32, String, u64),
     /// A deletion lifted: the target's ACL as it is to stand, or `None` to retire it.
     Undelete(Target, Option<Box<Acl>>),
-    /// Delete what the record created.
-    Delete(Target),
+    /// Delete what the record created; `true` where it is the redirect a move of the
+    /// job left, which `delete-redirect` is enough to displace (A19).
+    Delete(Target, bool),
     /// Hide the text of the post the record is.
     HidePost,
     /// Nothing: left as it is, for the reason given.
@@ -625,14 +627,15 @@ pub async fn run_revert<C: GenericClient + PgClient>(
                     }
                 }
             }
-            Inverse::Delete(target) => {
+            Inverse::Delete(target, own_redirect) => {
+                let as_mover = crate::acl::displacing(&who);
                 let deleted = delete_target(
                     store,
                     pipeline,
                     &mut cx,
                     tenant,
                     actor,
-                    &who,
+                    if own_redirect { &as_mover } else { &who },
                     target,
                     false,
                     &groups,
@@ -777,14 +780,14 @@ async fn inverse_of<C: GenericClient + PgClient>(
     }
     match (r.graph.as_str(), r.target_kind) {
         ("pages", Some(target_kind::PAGE)) if thread_begun => match key.parse::<u64>() {
-            Ok(page_id) => Ok(Inverse::Delete(Target::Page(page_id))),
+            Ok(page_id) => Ok(Inverse::Delete(Target::Page(page_id), false)),
             Err(_) => Ok(Inverse::Skip("the thread's ID could not be read".into())),
         },
         ("local", Some(target_kind::ENTITY)) => {
             let before = state_before(client, tenant, &key, r.offset).await?;
             let Some(before) = before else {
                 // The job created the entity: the inverse is its deletion.
-                return Ok(Inverse::Delete(Target::Entity(key)));
+                return Ok(Inverse::Delete(Target::Entity(key), false));
             };
             let Some(ops) = operations_back_to(client, tenant, &key, &before).await? else {
                 return Ok(Inverse::Skip(
@@ -805,7 +808,20 @@ async fn inverse_of<C: GenericClient + PgClient>(
             };
             let op = PageOp::from_json(to_jsonb(&c)).map_err(store_err)?;
             match op {
-                PageOp::Create { .. } => Ok(Inverse::Delete(Target::Page(page_id))),
+                PageOp::Create { .. } => {
+                    let own = latest_offset == r.offset
+                        && moves_redirect(
+                            client,
+                            cx,
+                            tenant,
+                            r.partition,
+                            page_id,
+                            reverts,
+                            revert_job,
+                        )
+                        .await?;
+                    Ok(Inverse::Delete(Target::Page(page_id), own))
+                }
                 PageOp::Edit { model, .. } => {
                     // A record that changed the content model is taken back with the
                     // model the page had before it.
@@ -831,7 +847,7 @@ async fn inverse_of<C: GenericClient + PgClient>(
                     ))
                 }
                 PageOp::Move { .. } => {
-                    if moved_since(cx, r, &key, reverts, revert_job).await? {
+                    if moved_since(cx, r.partition, r.offset, &key, reverts, revert_job).await? {
                         return Ok(Inverse::Skip("moved again since the job".into()));
                     }
                     let (Some((ns, title)), _) =
@@ -874,16 +890,17 @@ async fn changed_since(
 /// Whether a page has a move above the record that neither job wrote.
 async fn moved_since(
     cx: &triplespace_projections::PgCx,
-    r: &JobRecord,
+    partition: u64,
+    offset: u64,
     key: &str,
     reverts: u64,
     revert_job: u64,
 ) -> Result<bool, IngestError> {
-    let records = scatter_log_postgres::log::read_by_key(cx, r.partition, key)
+    let records = scatter_log_postgres::log::read_by_key(cx, partition, key)
         .await
         .map_err(store_err)?;
     for (o, record) in records {
-        if o <= r.offset || record.header().payload_type != PAYLOAD_PAGE {
+        if o <= offset || record.header().payload_type != PAYLOAD_PAGE {
             continue;
         }
         let by = attested(&record).job;
@@ -894,6 +911,55 @@ async fn moved_since(
             && matches!(PageOp::from_json(to_jsonb(&c)), Ok(PageOp::Move { .. }))
         {
             return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether a page is the redirect a move of the reverted job left, still pointing at the
+/// page that moved, where that move is one the revert takes back: nobody has moved the
+/// page again. The caller has found the redirect to have its one revision only.
+async fn moves_redirect<C: GenericClient>(
+    client: &C,
+    cx: &triplespace_projections::PgCx,
+    tenant: &str,
+    partition: u64,
+    redirect: u64,
+    reverts: u64,
+    revert_job: u64,
+) -> Result<bool, IngestError> {
+    let Some(row) = GenericClient::query_opt(
+        client,
+        "SELECT target_page_id FROM view.redirect WHERE tenant = $1 AND page_id = $2",
+        &[&tenant, &i64::try_from(redirect).map_err(store_err)?],
+    )
+    .await
+    .map_err(store_err)?
+    else {
+        return Ok(false);
+    };
+    let Some(moved) = row
+        .get::<_, Option<i64>>(0)
+        .and_then(|p| u64::try_from(p).ok())
+    else {
+        return Ok(false);
+    };
+    let key = moved.to_string();
+    let records = scatter_log_postgres::log::read_by_key(cx, partition, &key)
+        .await
+        .map_err(store_err)?;
+    for (o, record) in records {
+        if record.header().payload_type != PAYLOAD_PAGE || attested(&record).job != Some(reverts) {
+            continue;
+        }
+        if let Some(c) = content(&record)?
+            && let Ok(PageOp::Move {
+                redirect: Some(left),
+                ..
+            }) = PageOp::from_json(to_jsonb(&c))
+            && left == redirect
+        {
+            return Ok(!moved_since(cx, partition, o, &key, reverts, revert_job).await?);
         }
     }
     Ok(false)

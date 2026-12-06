@@ -938,8 +938,9 @@ async fn a_revert_takes_back_moves_deletions_and_model_changes() {
         .await;
     assert_eq!(closed.status, StatusCode::OK, "{}", closed.text());
 
-    // Carol may revert jobs and holds neither `undelete` nor `delete`: the deletion is
-    // listed and left, as is the redirect she may not delete, and so the move.
+    // Carol may revert jobs and move pages, and holds neither `undelete` nor `delete`:
+    // the deletion is listed and left. The move she takes back, displacing the redirect
+    // it left with `delete-redirect`, which every user holds (A19).
     let mut carol = Client {
         router: api.clone(),
         cookie: None,
@@ -949,7 +950,7 @@ async fn a_revert_takes_back_moves_deletions_and_model_changes() {
         .rest(
             "PUT",
             "/group/reverters",
-            Some(json!({"permissions": ["ts-revertjob"], "token": csrf})),
+            Some(json!({"permissions": ["ts-revertjob", "move"], "token": csrf})),
         )
         .await;
     assert_eq!(made.status, StatusCode::OK, "{}", made.text());
@@ -974,6 +975,8 @@ async fn a_revert_takes_back_moves_deletions_and_model_changes() {
     let ran = run_runner(&app).await;
     assert_eq!((ran.job_id, ran.error.clone()), (r0, None), "{ran:?}");
     let done = owner.rest("GET", &format!("/jobs/{r0}"), None).await.json();
+    // The redirect, the move and the model change.
+    assert_eq!(done["counts"]["reverted"], 3, "{done}");
     assert!(
         done["counts"]["skipped"]
             .as_array()
@@ -985,7 +988,7 @@ async fn a_revert_takes_back_moves_deletions_and_model_changes() {
     let still = carol.api(&info("Project:Doomed")).await;
     assert_eq!(still["query"]["pages"][0]["missing"], true, "{still}");
 
-    // The owner may. Carol's revert took the model change back already.
+    // The owner may. Carol's revert took the rest back already.
     let revert = owner
         .rest(
             "POST",
@@ -998,8 +1001,8 @@ async fn a_revert_takes_back_moves_deletions_and_model_changes() {
     let ran = run_runner(&app).await;
     assert_eq!((ran.job_id, ran.error.clone()), (r, None), "{ran:?}");
     let done = owner.rest("GET", &format!("/jobs/{r}"), None).await.json();
-    // The move, its redirect, the deletion and the model change; the second move stays.
-    assert_eq!(done["counts"]["reverted"], 3, "{done}");
+    // The deletion; the second move stays.
+    assert_eq!(done["counts"]["reverted"], 1, "{done}");
     let skipped = done["counts"]["skipped"].as_array().unwrap();
     assert!(
         skipped
@@ -1038,6 +1041,23 @@ async fn a_revert_takes_back_moves_deletions_and_model_changes() {
     // The move that could not be taken back stands.
     let unstuck = owner.api(&info("Project:Unstuck")).await;
     assert_eq!(id_of(&unstuck), Some(stuck_id), "{unstuck}");
+
+    // 10 §2.5: outside a revert too, `delete-redirect` is what moving a page back over
+    // its own redirect needs.
+    let away = carol
+        .post(
+            "action=move",
+            &format!("from=Project:Moved&to=Project:Away&token={}", enc(&hers)),
+        )
+        .await;
+    assert_eq!(away["error"], Value::Null, "{away}");
+    let home = carol
+        .post(
+            "action=move",
+            &format!("from=Project:Away&to=Project:Moved&token={}", enc(&hers)),
+        )
+        .await;
+    assert_eq!(home["move"]["moveoverredirect"], true, "{home}");
 
     // Reverting again writes nothing.
     let again = owner
