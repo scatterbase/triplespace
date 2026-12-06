@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-06 (A35)
+- **Updated:** 2026-12-06 (A36)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0018](0018-tenants.md), [0022](0022-federation.md)
 
@@ -409,3 +409,10 @@ Replaced text: 14 §1.5, §1.6; 11 §1.2 and §1.5.
 - **Source:** Direct: Claude, while building threads in logs and feeds (SCA-671), 2026-12-06; unconfirmed
 - **Change:** extends §7
 - **Summary:** `list=logevents&letitle=` on a talk page or board reads the set its composite history reads: the log events of every thread attached to it, a `thread/detach` naming it and a `move/move` that took a thread away from it. Before, it read only rows whose target was the talk page itself, of which there are none, so a talk page's log was empty and a departure showed in its history but not in its log. Any other page's log is unchanged. Chapter text: 16 §6.1.
+
+### A36. The "edited by" note says when
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, on SCA-669
+- **Change:** extends §8
+- **Summary:** The note after the signature of a post others edited gives the time of the post's latest edit beside their names: "(edited by Bob; last edited 14:02, 6 December 2026 (UTC))". James decided it when asked whether the time belongs in the note. The time is the thread read's `updated`, the latest `edit` of the post by anyone, its author included, since the note already says who else edited it and the reader's question is how recent the text is. Where a read gives no time the note is as before. Chapter text: 19 §6.1.

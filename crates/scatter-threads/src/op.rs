@@ -57,6 +57,10 @@ pub struct ImportedFrom {
     /// The comment's DiscussionTools ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// Its legacy DiscussionTools ID, where that differs from `id` (0090 §9, A12): the
+    /// form older links carry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy_id: Option<String>,
     /// The user its signature names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signed_as: Option<String>,

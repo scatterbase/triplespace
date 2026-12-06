@@ -12121,12 +12121,15 @@
           },
           "importedFrom": {
             "type": "object",
-            "description": "On a post an import wrote, what it recorded of the comment (architecture 14 §1.5): its DiscussionTools `name` and `id`, which the site writes as the post's anchor; `signed_as`, the user its signature names, left out where the author is hidden from the viewer; and `timestamp`, its original time. Each is absent where the import recorded none.",
+            "description": "On a post an import wrote, what it recorded of the comment (architecture 14 §1.5): its DiscussionTools `name` and `id`, which the site writes as the post's anchor, with `legacy_id` as a second one where it differs; `signed_as`, the user its signature names, left out where the author is hidden from the viewer; and `timestamp`, its original time. Each is absent where the import recorded none.",
             "properties": {
               "name": {
                 "type": "string"
               },
               "id": {
+                "type": "string"
+              },
+              "legacy_id": {
                 "type": "string"
               },
               "signed_as": {

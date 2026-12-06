@@ -13,6 +13,7 @@
 {%- macro post(p) -%}
 <div class="ts-post{% if p.heading %} ts-post--heading{% endif %}" id="post-{{ p.id }}" style="--ts-depth:{{ p.depth }}">
 {%- if p.anchor %}<span class="ts-post__anchor" id="{{ p.anchor }}"></span>{% endif -%}
+{%- if p.legacy_anchor %}<span class="ts-post__anchor" id="{{ p.legacy_anchor }}"></span>{% endif -%}
 {%- if p.replying_to %}<p class="ts-post__replying">{{ p.replying_to }}</p>{% endif -%}
 {%- if p.post_html is not none %}{{ p.post_html|safe }}{% else %}<p class="ts-post__hidden">{{ p.hidden }}</p>{% endif -%}
 {%- if p.event %}<p class="ts-post__event">{{ p.event.text }} {{ chip(p.event.chip) }}</p>{% endif -%}

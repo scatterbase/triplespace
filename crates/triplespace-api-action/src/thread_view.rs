@@ -336,6 +336,7 @@ fn notes(
             for (key, value, shown) in [
                 ("name", &f.name, true),
                 ("id", &f.id, true),
+                ("legacy_id", &f.legacy_id, true),
                 ("signed_as", &f.signed_as, user_shown),
                 ("timestamp", &f.timestamp, true),
             ] {

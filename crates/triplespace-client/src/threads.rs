@@ -95,6 +95,9 @@ pub struct PostView {
     /// An imported post's DiscussionTools ID, which is its anchor (`importedFrom.id`;
     /// 0090 §9).
     pub dt_id: Option<String>,
+    /// Its legacy DiscussionTools ID, where it differs: a second anchor
+    /// (`importedFrom.legacy_id`; 0090 A12).
+    pub dt_legacy_id: Option<String>,
     /// The user an imported post's signature names (`importedFrom.signed_as`; 0090 §6).
     pub signed_as: Option<String>,
     /// An imported post's original time, ISO 8601 (`importedFrom.timestamp`).
@@ -207,6 +210,7 @@ fn post(v: &Value) -> PostView {
             .unwrap_or_default(),
         heading: v["heading"].as_u64().and_then(|h| u8::try_from(h).ok()),
         dt_id: s(&v["importedFrom"]["id"]),
+        dt_legacy_id: s(&v["importedFrom"]["legacy_id"]),
         signed_as: s(&v["importedFrom"]["signed_as"]),
         original: s(&v["importedFrom"]["timestamp"]),
     }

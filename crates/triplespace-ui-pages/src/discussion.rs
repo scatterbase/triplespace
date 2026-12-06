@@ -238,6 +238,8 @@ pub struct PostModel {
     /// An imported post's DiscussionTools ID, an anchor that links made to the comment
     /// or heading elsewhere land on (0090 §9).
     pub anchor: Option<String>,
+    /// Its legacy ID, where different: a second anchor, for older links (0090 A12).
+    pub legacy_anchor: Option<String>,
     /// Whether it is a heading post, drawn as its heading alone (0090 §3).
     pub heading: bool,
     /// The depth shown, at most `MAX_DEPTH` (6).
@@ -470,13 +472,14 @@ fn signature_model(m: &Messages, p: &PostView, thread_title: &str) -> Signature 
                 sig_time(m, t),
             )
         }),
-        edited: edited_note(m, &p.editors),
+        edited: edited_note(m, &p.editors, p.updated.as_deref()),
     }
 }
 
 /// The "edited by" note (19 §6.1): the others who edited a post, named, a hidden one as
-/// the signature names a hidden author. A post is speech, so the note is always shown.
-fn edited_note(m: &Messages, editors: &[Option<String>]) -> Option<String> {
+/// the signature names a hidden author, and when the post was last edited (0019 A36). A
+/// post is speech, so the note is always shown.
+fn edited_note(m: &Messages, editors: &[Option<String>], updated: Option<&str>) -> Option<String> {
     if editors.is_empty() {
         return None;
     }
@@ -484,7 +487,11 @@ fn edited_note(m: &Messages, editors: &[Option<String>]) -> Option<String> {
         .iter()
         .map(|e| e.clone().unwrap_or_else(|| m.get("ts-thread-user-hidden")))
         .collect();
-    Some(m.with("ts-thread-edited-by", &[&names.join(", ")]))
+    let names = names.join(", ");
+    Some(match updated {
+        Some(when) => m.with("ts-thread-edited-by-at", &[&names, &sig_time(m, when)]),
+        None => m.with("ts-thread-edited-by", &[&names]),
+    })
 }
 
 /// One post: its text, its status line, its signature, and Reply.
@@ -498,6 +505,10 @@ fn post_model(
     PostModel {
         id: p.id,
         anchor: p.dt_id.clone(),
+        legacy_anchor: p
+            .dt_legacy_id
+            .clone()
+            .filter(|l| p.dt_id.as_ref() != Some(l)),
         heading: p.heading.is_some(),
         depth: p.depth.min(MAX_DEPTH),
         replying_to: (p.depth > MAX_DEPTH)
@@ -1575,6 +1586,12 @@ mod tests {
         assert_eq!(
             signature_model(&m, &p, "T").edited.as_deref(),
             Some("(edited by Alice, (username removed))")
+        );
+        // With the time of the latest edit, where the API gives one (0019 A36).
+        p.updated = Some("2026-12-06T14:02:00Z".into());
+        assert_eq!(
+            signature_model(&m, &p, "T").edited.as_deref(),
+            Some("(edited by Alice, (username removed); last edited 14:02, 6 December 2026 (UTC))")
         );
     }
 

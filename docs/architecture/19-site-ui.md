@@ -957,7 +957,7 @@ The data model of threads, posts and boards is [14](14-discussions.md).
 - **A talk page that follows a repository's talk page** also lists that page's sections as foreign threads, by their first comment's time, each marked with its origin, with a filter by origin; its new-thread form offers to post here or upstream ([0069](../decisions/0069-synchronized-talk-pages.md) §3, §6; [13](13-mirrored-pages.md)).
 - **Subject pages** get the talk tab of §1.3, with the thread count.
 - **Watching** a subject watches its talk page and the threads attached to it; a thread can be watched on its own. The watchlist is [16](16-logs-feeds-and-notifications.md).
-- **Editing another actor's post** is permitted only with `ts-editpost` ([09](09-security-and-moderation.md)) and always shows an "edited by" note, because a post is speech.
+- **Editing another actor's post** is permitted only with `ts-editpost` ([09](09-security-and-moderation.md)) and always shows an "edited by" note, because a post is speech. The note names the others who edited the post and, where the read gives it, the time of the post's latest edit ([0019](../decisions/0019-discussions.md) A36).
 
 ### 6.2 Notifications and watching
 

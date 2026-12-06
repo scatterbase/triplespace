@@ -1740,11 +1740,15 @@ async fn an_imported_thread_on_the_page() {
                 post(
                     r[1],
                     None,
-                    from(
-                        "c-SineBot-2019-04-13T10:15:00.000Z-Support",
-                        Some("Bob"),
-                        Some("2019-04-13T10:15:00Z"),
-                    ),
+                    ImportedFrom {
+                        // The legacy form, where it differs (0090 A12).
+                        legacy_id: Some("c-SineBot_-2019-04-13T10:15:00.000Z-Support".into()),
+                        ..from(
+                            "c-SineBot-2019-04-13T10:15:00.000Z-Support",
+                            Some("Bob"),
+                            Some("2019-04-13T10:15:00Z"),
+                        )
+                    },
                 )
             }),
             "Yes. <small>Preceding unsigned comment added by [[User:Bob|Bob]]</small>",
@@ -1806,6 +1810,11 @@ async fn an_imported_thread_on_the_page() {
         "{drawn}"
     );
     assert_eq!(of(revids[2])["importedFrom"]["signed_as"], "Bob");
+    assert_eq!(
+        of(revids[2])["importedFrom"]["legacy_id"],
+        "c-SineBot_-2019-04-13T10:15:00.000Z-Support"
+    );
+    assert!(of(revids[0])["importedFrom"].get("legacy_id").is_none());
 
     // The page: anchors, the heading, and the byline.
     let title = read.body["title"].as_str().unwrap().to_string();
@@ -1829,6 +1838,7 @@ async fn an_imported_thread_on_the_page() {
             "c-Alice-2019-04-12T09:30:00.000Z-Merge_proposal",
             "h-Support-Merge_proposal-20190413101500",
             "c-SineBot-2019-04-13T10:15:00.000Z-Support",
+            "c-SineBot_-2019-04-13T10:15:00.000Z-Support",
         ] {
             assert!(
                 html.contains(&format!(
