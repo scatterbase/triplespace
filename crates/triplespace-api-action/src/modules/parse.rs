@@ -10,7 +10,9 @@
 //! after expansion, which is part of wikitext (0042 A19). The Triplespace flag
 //! `tstemplates` marks each top-level block one of the page's template calls drew with
 //! `data-ts-template` and `data-ts-template-at` (0042 A22). Entity pages are not
-//! parsed: their HTML is the site's.
+//! parsed: their HTML is the site's. A talk page or a thread is its posts, each rendered in
+//! its own markup and assembled ([`crate::talk_html`]; 0019 A39), with the talk page's
+//! wikitext serialization as `prop=wikitext`.
 
 use std::collections::BTreeSet;
 
@@ -48,6 +50,9 @@ struct Source {
     revid: Option<u64>,
     text: String,
     redirected_from: Option<String>,
+    /// For a talk page or a thread: its HTML, assembled from its posts, and its sections
+    /// (0019 A39). `text` is then its wikitext serialization.
+    discussion: Option<(String, Vec<Value>)>,
 }
 
 async fn source(ctx: &Ctx, site: &Site, hidden: &pages::Hidden) -> Result<Source, ApiError> {
@@ -62,6 +67,7 @@ async fn source(ctx: &Ctx, site: &Site, hidden: &pages::Hidden) -> Result<Source
             revid: None,
             text: text.to_string(),
             redirected_from: None,
+            discussion: None,
         });
     }
     let (mut page, revid) = if let Some(oldid) = ctx.params.get("oldid") {
@@ -120,7 +126,7 @@ async fn source(ctx: &Ctx, site: &Site, hidden: &pages::Hidden) -> Result<Source
         }
     }
     if crate::modules::revisions::is_discussion(&page.model) {
-        return Err(crate::modules::revisions::discussion_content());
+        return discussion(ctx, site, page, revid, redirected_from).await;
     }
     let revid = revid.or(page.latest_revid);
     let text = match revid {
@@ -132,6 +138,39 @@ async fn source(ctx: &Ctx, site: &Site, hidden: &pages::Hidden) -> Result<Source
         title: Title::new(page.ns, &page.title),
         page: Some(page),
         revid,
+        text,
+        redirected_from,
+        discussion: None,
+    })
+}
+
+/// A talk page or a thread as what to parse: its posts, each rendered in its own markup
+/// and assembled (0019 A39), with its wikitext serialization as the text. `revid` names a
+/// thread's revision: the thread as it stood after it.
+async fn discussion(
+    ctx: &Ctx,
+    site: &Site,
+    page: Page,
+    revid: Option<u64>,
+    redirected_from: Option<String>,
+) -> Result<Source, ApiError> {
+    let tenant = ctx.tenant.slug.as_str();
+    let is_talk = page.model == "triplespace-talk";
+    let who = &ctx.caller.effective;
+    let mut bodies =
+        crate::talk_text::bodies_at(ctx.db(), tenant, who, page.page_id, is_talk, revid).await?;
+    if bodies.is_empty() && !is_talk {
+        return Err(missing_title());
+    }
+    let text = crate::talk_text::text_of(ctx.db(), tenant, who, &bodies).await?;
+    for body in &mut bodies {
+        crate::thread_html::add_html(ctx.db(), tenant, who, body).await?;
+    }
+    Ok(Source {
+        title: Title::new(page.ns, &page.title),
+        revid: revid.or(page.latest_revid),
+        discussion: Some(crate::talk_html::render(site, &bodies, is_talk)),
+        page: Some(page),
         text,
         redirected_from,
     })
@@ -249,6 +288,42 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     }
     if want("revid") {
         out.insert("revid".into(), json!(src.revid.unwrap_or(0)));
+    }
+
+    if let Some((html, sections)) = src.discussion.take() {
+        let text_value = |t: &str| if v2 { json!(t) } else { json!({"*": t}) };
+        if want("text") {
+            out.insert("text".into(), text_value(&html));
+        }
+        if want("wikitext") {
+            out.insert("wikitext".into(), text_value(&src.text));
+        }
+        if want("sections") {
+            out.insert("sections".into(), Value::Array(sections));
+        }
+        if want("displaytitle") {
+            out.insert(
+                "displaytitle".into(),
+                json!(display_title(&site, &src.title)),
+            );
+        }
+        // What a post links to is its own business: the thread read renders each.
+        for empty in [
+            "langlinks",
+            "categories",
+            "links",
+            "templates",
+            "images",
+            "externallinks",
+            "iwlinks",
+            "properties",
+            "parsewarnings",
+        ] {
+            if want(empty) {
+                out.insert(empty.into(), json!([]));
+            }
+        }
+        return Ok(ApiResponse::ok(json!({"parse": Value::Object(out)})));
     }
 
     if model != "wikitext" {

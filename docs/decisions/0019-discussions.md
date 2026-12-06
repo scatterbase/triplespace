@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-06 (A38)
+- **Updated:** 2026-12-06 (A39)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0018](0018-tenants.md), [0022](0022-federation.md)
 
@@ -430,3 +430,10 @@ Replaced text: 14 §1.5, §1.6; 11 §1.2 and §1.5.
 - **Source:** Direct: Claude, while building talk-page reads and thread settings (SCA-670), 2026-12-06; unconfirmed
 - **Change:** extends §6, §7, §9
 - **Summary:** Three calls made in building SCA-670. `GET /page/{id}/threads` takes `posts=1` or `posts=html` and then carries each thread as `GET /thread/{id}` gives it, with its rendering for `html`: the site read the listing and then each thread, one request apiece, and now reads a talk page once. It is a parameter of the listing, not a new route, since it lists the same threads under the same read checks. A talk page's `view.page` row moves with its threads: every thread record sets the latest revision and time of each talk page the thread is attached to, where before the row kept the revision that created it and `prop=info` disagreed with `prop=revisions`; a board, a page with revisions of its own, is left alone. `siprop=triplespace` reports the statuses, with category, order and whether retired, and the instance's `thread.max_depth`, and the site reads both in place of its own constants. A tenant's own `thread-status` records are still not read: no config kind writes or projects them. Chapter text: 14 §2.1; 16 §6.1; `docs/registry/routes.toml`.
+
+### A39. `action=parse` on talk pages and threads, and status and collapse in talk wikitext
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, on SCA-670
+- **Change:** extends §7, §9
+- **Summary:** James decided three formats. `action=parse` on a talk page or a thread answers with HTML assembled from the posts, each rendered in its own markup, and no longer refuses with `ts-not-supported`: rendering the talk page's wikitext would have read markdown posts as wikitext. A talk page's wikitext marks a thread's status, where it is not `open`, as a plain line under the heading, `Status: resolved`, chosen over a template call so that rendering the text transcludes nothing the wiki happens to have under that name. It wraps each run of collapsed posts in `{{collapse top|…}}` and `{{collapse bottom}}`. In building them: the hat's title and the `<details>` summary are the first line of the collapsing post, with `|`, `{` and `}` taken out of the template argument; `prop=sections` lists a talk page's threads; `oldid` on a thread's revision gives the thread as it stood; link, template and category lists are empty for these pages. Chapter text: 16 §6.1.

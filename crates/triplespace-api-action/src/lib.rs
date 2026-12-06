@@ -42,6 +42,7 @@ pub mod purge_hook;
 pub mod rate;
 pub mod reports;
 pub mod response;
+pub mod talk_html;
 pub mod talk_text;
 pub mod tenant;
 pub mod thread_html;

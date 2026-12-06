@@ -9,6 +9,10 @@
 //!   `[[User:Alice|Alice]] ([[User talk:Alice|talk]]) 16:22, 25 October 2026 (UTC)`.
 //! - A post keeps the markup it was written in; markdown is not converted. An imported post
 //!   already carries its signature, and a heading post is a heading at its level.
+//! - A thread whose status is not `open` says so in a line under its heading, `Status:
+//!   resolved`: plain text, so that rendering the page transcludes nothing (0019 A39).
+//! - A collapsed range is wrapped in `{{collapse top|…}}` and `{{collapse bottom}}`, as a
+//!   MediaWiki talk page hats a discussion, titled with the collapsing post's first line.
 //! - What the viewer may not see is written as MediaWiki writes it: `(comment removed)` for
 //!   hidden or erased text, `(username removed)` for a hidden author or a hidden name.
 //!
@@ -87,13 +91,51 @@ fn thread_text<S: BuildHasher>(
     authors: &HashMap<String, Option<String>, S>,
 ) -> String {
     let mut out = format!("== {} ==\n", thread["subject"].as_str().unwrap_or_default());
-    for p in thread["posts"].as_array().into_iter().flatten() {
+    if let Some(status) = thread["status"].as_str().filter(|s| *s != "open") {
+        let _ = writeln!(out, "Status: {status}");
+    }
+    let posts: Vec<&Value> = thread["posts"].as_array().into_iter().flatten().collect();
+    // A standing collapse's title: the first line of the post that collapsed the range
+    // a post is the first of, with what would end a template argument taken out.
+    let title_of = |first: &Value| -> String {
+        posts
+            .iter()
+            .find(|c| c["collapse"]["first"] == first["id"] && !first["id"].is_null())
+            .or_else(|| posts.iter().find(|c| c["collapse"].is_object()))
+            .and_then(|c| c["content"].as_str())
+            .and_then(|t| t.lines().find(|l| !l.trim().is_empty()))
+            .map(|l| {
+                l.replace(['|', '{', '}'], " ")
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default()
+    };
+    let collapsed = |p: &Value| p["collapsed"].as_bool().unwrap_or(false);
+    let mut open = false;
+    for (k, p) in posts.iter().enumerate() {
+        // Each run of collapsed posts, in the order shown, is one hat.
+        if collapsed(p) && !open {
+            let title = title_of(p);
+            if title.is_empty() {
+                out.push_str("{{collapse top}}\n");
+            } else {
+                let _ = writeln!(out, "{{{{collapse top|{title}}}}}");
+            }
+            open = true;
+        }
+        let closes = open && posts.get(k + 1).is_none_or(|next| !collapsed(next));
         let depth = usize::try_from(p["depth"].as_u64().unwrap_or(0)).unwrap_or(0);
         let indent = ":".repeat(depth);
         if let Some(level) = p["heading"].as_u64() {
             let marks = "=".repeat(usize::try_from(level).unwrap_or(3));
             let text = p["content"].as_str().unwrap_or_default().trim();
             let _ = writeln!(out, "{marks} {text} {marks}");
+            if closes {
+                out.push_str("{{collapse bottom}}\n");
+                open = false;
+            }
             continue;
         }
         let text = match p["content"].as_str() {
@@ -125,6 +167,10 @@ fn thread_text<S: BuildHasher>(
         for l in lines {
             out.push_str(&l);
             out.push('\n');
+        }
+        if closes {
+            out.push_str("{{collapse bottom}}\n");
+            open = false;
         }
     }
     out
@@ -176,46 +222,78 @@ async fn attached(
     Ok(out)
 }
 
-/// A talk page's content after revision `upto` (the latest when `None`), as this viewer may
-/// see it.
+/// A thread as it stood after revision `upto` (now when `None`), as this viewer may see
+/// it; `None` if it did not exist yet.
+async fn body_at(
+    db: &Client,
+    tenant: &str,
+    who: &Effective,
+    thread: u64,
+    upto: Option<u64>,
+    at: Timestamp,
+) -> Result<Option<Value>, ApiError> {
+    // The thread's latest revision at or before `upto`; none means it did not exist yet.
+    let revid: Option<i64> = db
+        .query_one(
+            "SELECT max(revid) FROM view.activity
+             WHERE tenant = $1 AND target_kind = 2 AND target_id = $2 AND revid IS NOT NULL
+               AND ($3::bigint IS NULL OR revid <= $3)",
+            &[
+                &tenant,
+                &thread.to_string(),
+                &upto.and_then(|u| i64::try_from(u).ok()),
+            ],
+        )
+        .await?
+        .get(0);
+    let Some(revid) = revid.and_then(|r| u64::try_from(r).ok()) else {
+        return Ok(None);
+    };
+    crate::thread_view::body(db, tenant, who, thread, Some(revid), at)
+        .await
+        .map_err(ApiError::internal)
+}
+
+/// The threads of a talk page, in its order, or the one thread a thread page is, each as it
+/// stood after revision `upto` (now when `None`) and as this viewer may see it.
 ///
 /// # Errors
 ///
 /// A database failure.
-pub async fn text_at(
+pub async fn bodies_at(
     db: &Client,
     tenant: &str,
     who: &Effective,
-    talk: u64,
+    page: u64,
+    is_talk: bool,
     upto: Option<u64>,
-) -> Result<String, ApiError> {
+) -> Result<Vec<Value>, ApiError> {
     let at = Timestamp(crate::edit::now_micros());
+    let threads = if is_talk {
+        attached(db, tenant, who, page, at).await?
+    } else {
+        vec![page]
+    };
     let mut bodies = Vec::new();
-    for thread in attached(db, tenant, who, talk, at).await? {
-        // The thread's latest revision at or before `upto`; none means it did not exist yet.
-        let revid: Option<i64> = db
-            .query_one(
-                "SELECT max(revid) FROM view.activity
-                 WHERE tenant = $1 AND target_kind = 2 AND target_id = $2 AND revid IS NOT NULL
-                   AND ($3::bigint IS NULL OR revid <= $3)",
-                &[
-                    &tenant,
-                    &thread.to_string(),
-                    &upto.and_then(|u| i64::try_from(u).ok()),
-                ],
-            )
-            .await?
-            .get(0);
-        let Some(revid) = revid.and_then(|r| u64::try_from(r).ok()) else {
-            continue;
-        };
-        if let Some(body) = crate::thread_view::body(db, tenant, who, thread, Some(revid), at)
-            .await
-            .map_err(ApiError::internal)?
-        {
+    for thread in threads {
+        if let Some(body) = body_at(db, tenant, who, thread, upto, at).await? {
             bodies.push(body);
         }
     }
+    Ok(bodies)
+}
+
+/// Thread bodies as a talk page's wikitext ([`render`]), with the tenant's names.
+///
+/// # Errors
+///
+/// A database failure.
+pub async fn text_of(
+    db: &Client,
+    tenant: &str,
+    who: &Effective,
+    bodies: &[Value],
+) -> Result<String, ApiError> {
     let keys: Vec<String> = bodies
         .iter()
         .flat_map(|b| b["posts"].as_array().cloned().unwrap_or_default())
@@ -230,15 +308,76 @@ pub async fn text_at(
             user: &user,
             user_talk: &user_talk,
         },
-        &bodies,
+        bodies,
         &authors,
     ))
+}
+
+/// A talk page's content after revision `upto` (the latest when `None`), as this viewer may
+/// see it.
+///
+/// # Errors
+///
+/// A database failure.
+pub async fn text_at(
+    db: &Client,
+    tenant: &str,
+    who: &Effective,
+    talk: u64,
+    upto: Option<u64>,
+) -> Result<String, ApiError> {
+    let bodies = bodies_at(db, tenant, who, talk, true, upto).await?;
+    text_of(db, tenant, who, &bodies).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    // 0019 A39: a status other than `open` is a plain line under the heading, and each run
+    // of collapsed posts is wrapped as a hat, titled with the collapsing post's first line.
+    #[test]
+    fn status_and_collapsed_ranges_are_marked() {
+        let names = Names {
+            user: "User",
+            user_talk: "User talk",
+        };
+        let authors: HashMap<String, Option<String>> =
+            [("lb:7".to_string(), Some("Alice".to_string()))]
+                .into_iter()
+                .collect();
+        let post = |id: u64, depth: u64, text: &str, collapsed: bool| {
+            json!({"id": id, "depth": depth, "attributedTo": "lb:7",
+                   "published": "2026-10-25T16:22:00Z", "content": text, "collapsed": collapsed})
+        };
+        let mut hat = post(5, 0, "Off topic | {{here}}\nMore.", false);
+        hat["collapse"] = json!({"first": 3, "last": 4});
+        let t = json!({
+            "subject": "Coverage",
+            "status": "resolved",
+            "posts": [post(2, 0, "Maps?", false), post(3, 1, "Trains!", true),
+                      post(4, 2, "Buses!", true), hat],
+        });
+        let text = thread_text(&names, &t, &authors);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], "== Coverage ==");
+        assert_eq!(lines[1], "Status: resolved");
+        assert!(lines[2].starts_with("Maps? [[User:Alice|Alice]]"), "{text}");
+        assert_eq!(lines[3], "{{collapse top|Off topic here}}");
+        assert!(lines[4].starts_with(":Trains! "), "{text}");
+        assert!(lines[5].starts_with("::Buses! "), "{text}");
+        assert_eq!(lines[6], "{{collapse bottom}}");
+        assert!(lines[7].starts_with("Off topic | {{here}}"), "{text}");
+        // An open thread with nothing collapsed says neither.
+        let open =
+            json!({"subject": "Dates", "status": "open", "posts": [post(9, 0, "1900?", false)]});
+        let text = thread_text(&names, &open, &authors);
+        assert!(
+            !text.contains("Status:") && !text.contains("collapse"),
+            "{text}"
+        );
+    }
 
     #[test]
     fn a_talk_page_reads_as_wikitext() {

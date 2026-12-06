@@ -519,16 +519,90 @@ async fn threads_over_rest() {
         .api(&format!("action=compare&fromrev={opening}&torev={reply}"))
         .await;
     assert!(cmp["compare"]["body"].is_string(), "{cmp}");
-    let r = c
-        .send(
-            "GET",
-            &format!("/w/api.php?action=parse&pageid={thread}&format=json&formatversion=2"),
-            None,
-            None,
-            &[],
-        )
+    // `action=parse` on the thread and on its talk page: the posts, each rendered in its
+    // own markup, assembled (0019 A39), with the talk wikitext as `prop=wikitext`.
+    let parsed = c
+        .api(&format!(
+            "action=parse&pageid={thread}&prop=text|wikitext|sections|revid"
+        ))
         .await;
-    assert_eq!(r.body["error"]["code"], "ts-not-supported", "{}", r.body);
+    let html = parsed["parse"]["text"].as_str().expect("text").to_string();
+    assert!(
+        html.starts_with("<div class=\"mw-parser-output\"><div class=\"ts-thread\""),
+        "{html}"
+    );
+    assert!(
+        !html.contains("<h2"),
+        "a thread page has no thread heading: {html}"
+    );
+    assert!(html.contains("Really?"), "{html}");
+    assert!(
+        html.contains("<p class=\"ts-post__sig\"><a href=\"/wiki/User:Alice\">Alice</a> (<a href=\"/wiki/User_talk:Alice\">talk</a>) "),
+        "{html}"
+    );
+    let wikitext = parsed["parse"]["wikitext"].as_str().expect("wikitext");
+    assert!(
+        wikitext.starts_with(
+            "== P31 is fine ==\nStatus: resolved\nBecause, really. [[User:Alice|Alice]]"
+        ),
+        "{wikitext}"
+    );
+    // The collapsed range, in both: a hat titled with the collapsing post's first line.
+    assert!(
+        wikitext.contains("\n{{collapse top|Off topic.}}\n:Really? ")
+            && wikitext.contains("\n{{collapse bottom}}\nOff topic. "),
+        "{wikitext}"
+    );
+    assert!(
+        html.contains("<p class=\"ts-thread__status\">Status: resolved</p>"),
+        "{html}"
+    );
+    assert!(
+        html.contains(
+            "<details class=\"ts-hat\"><summary>Off topic.</summary><div class=\"ts-post\" id=\"post-"
+        ),
+        "{html}"
+    );
+    assert!(
+        html.contains("data-depth=\"2\"><div class=\"ts-markdown\"><p>Yes.</p>"),
+        "{html}"
+    );
+    assert_eq!(parsed["parse"]["sections"], json!([]), "{parsed}");
+    let talk_id = c.rest("GET", &path, None).await.body["home"]["talk_page_id"]
+        .as_u64()
+        .unwrap();
+    let parsed = c
+        .api(&format!(
+            "action=parse&pageid={talk_id}&prop=text|wikitext|sections"
+        ))
+        .await;
+    let html = parsed["parse"]["text"].as_str().expect("text");
+    assert!(
+        html.contains("<h2 id=\"P31_is_fine\">P31 is fine</h2>"),
+        "{html}"
+    );
+    assert_eq!(
+        parsed["parse"]["sections"][0]["line"], "P31 is fine",
+        "{parsed}"
+    );
+    assert_eq!(parsed["parse"]["sections"][0]["anchor"], "P31_is_fine");
+    // The talk page's wikitext is its threads', this one first (it is pinned).
+    assert!(
+        parsed["parse"]["wikitext"]
+            .as_str()
+            .is_some_and(|t| t.starts_with(wikitext) && t.contains("\n\n== Another question ==\n")),
+        "{parsed}"
+    );
+    assert_eq!(
+        parsed["parse"]["sections"].as_array().map(Vec::len),
+        Some(2)
+    );
+    // As of an earlier revision: the thread before the reply.
+    let old = c
+        .api(&format!("action=parse&oldid={opening}&prop=text|wikitext"))
+        .await;
+    let old_html = old["parse"]["text"].as_str().expect("text");
+    assert!(!old_html.contains("Really?"), "{old_html}");
 
     // A post's text can be revision-deleted now that it has an activity row.
     let off_topic = c.rest("GET", &path, None).await.body["posts"][3]["id"]
