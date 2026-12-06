@@ -680,11 +680,7 @@ async fn a_stream_sends_no_row_of_a_confidential_target_to_a_reader_outside_its_
 // no row of it once it is confidential, neither the event that restricted it nor an edit
 // after. 16 §4.4 fixes what the caller may read at the moment it subscribed, which is
 // about the caller's groups; it does not make an open stream a way around a restriction.
-//
-// Fails as built: the hidden set is computed once, when the stream is opened. Ignored
-// until James decides whether 09 §5.3 or 16 §4.4 (0020 A23, unconfirmed) holds here.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "awaits a decision: 09 §5.3 against 16 §4.4 for a stream already open"]
 async fn a_stream_opened_before_a_restriction_sends_no_row_of_the_target_after_it() {
     let Some(mut wiki) = Wiki::new("tsactivitystream_restricted_later_test").await else {
         eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");

@@ -196,7 +196,7 @@ sources = "[0023](../decisions/0023-moderation.md) §8; [0039](../decisions/0039
 [[module]]
 kind = "action"
 modules = ["action=rollback"]
-changes = "As in MediaWiki: `title` or `pageid`, `user`, `summary`, `markbot`, `tags`, `watchlist`, with a `rollback` token. The title may be a local entity's, whose local graph is rolled back with inverse operations; a thread is refused with `ts-rollback-thread`, since threads have no rollback. `markbot` marks the rollback and the edits it undoes as bot edits. The reply adds `records`, how many records were written, and `id` for an entity"
+changes = "As in MediaWiki: `title` or `pageid`, `user`, `summary`, `markbot`, `tags`, `watchlist`, with a `rollback` token. The title may be a local entity's, whose local graph is rolled back with inverse operations; a thread is refused with `ts-rollback-thread`, since threads have no rollback. `markbot` marks the rollback and the edits it undoes as bot edits. The reply adds `records`, how many records were written, and `id` for an entity. A page the caller may not read answers as one that does not exist: `missingtitle` named by title, `nosuchpageid` named by ID ([0117](../decisions/0117-rollback.md) A5)"
 sources = "[0117](../decisions/0117-rollback.md) §4"
 
 [[module]]

@@ -486,6 +486,9 @@ struct Subscription {
     names: triplespace_projections::pages::TenantNames,
     feed: Feed,
     viewer: feed::Viewer,
+    /// The caller as it subscribed: what it may not read is asked again of the ACLs as
+    /// they stand whenever there are rows to send.
+    effective: scatter_actors::Effective,
     holding: Option<Holding>,
     /// Where the next poll reads from.
     marks: feed::Marks,
@@ -513,7 +516,7 @@ async fn next_change(
         // Every row read is sent: what the filters passed over is passed too.
         sub.sent.clone_from(&sub.marks);
         let client = sub.app.pool().get().await.ok()?;
-        let (rows, next) = feed::since(
+        let (mut rows, mut next) = feed::since(
             &**client,
             &sub.tenant.slug,
             &sub.feed,
@@ -522,6 +525,32 @@ async fn next_change(
         )
         .await
         .ok()?;
+        // No row of a target the caller may not read is sent, whenever the restriction
+        // was written (09 §5.3): something was written since the last read, so what is
+        // hidden is asked again, and where it has changed the rows are read again with
+        // it. A stream nothing is written under asks nothing more.
+        if next != sub.marks {
+            let hidden = triplespace_projections::acl_read::hidden(
+                &**client,
+                &sub.tenant.slug,
+                &sub.effective,
+                scatter_actors::Timestamp(triplespace_api_action::edit::now_micros()),
+            )
+            .await
+            .ok()?;
+            if hidden != sub.viewer.hidden {
+                sub.viewer.hidden = hidden;
+                (rows, next) = feed::since(
+                    &**client,
+                    &sub.tenant.slug,
+                    &sub.feed,
+                    &sub.viewer,
+                    &sub.marks,
+                )
+                .await
+                .ok()?;
+            }
+        }
         drop(client);
         sub.marks = next;
         if rows.is_empty() {
@@ -604,6 +633,7 @@ pub async fn stream(
         names,
         feed,
         viewer,
+        effective: ctx.caller.effective.clone(),
         holding,
         sent: marks.clone(),
         marks,

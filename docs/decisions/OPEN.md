@@ -152,6 +152,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0115 A8](0115-publishing-the-shared-crates.md#a8-the-first-breaking-release-scatter-providers-020) | 2026-11-23 | The first breaking release: `scatter-providers` 0.2.0 |
 | [0116 A4](0116-inverse-properties.md#a4-an-acl-change-queues-what-it-encloses) | 2026-12-03 | An ACL change queues what it encloses |
 | [0117 A4](0117-rollback.md#a4-rollback-from-the-diff-of-the-latest-revision) | 2026-12-06 | Rollback from the diff of the latest revision |
+| [0117 A5](0117-rollback.md#a5-an-unreadable-page-named-by-its-id-answers-nosuchpageid) | 2026-12-06 | An unreadable page named by its ID answers `nosuchpageid` |
 
 ## Open questions
 

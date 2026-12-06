@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-04 (A23)
+- **Updated:** 2026-12-06 (A24)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0011](0011-logs.md), [0018](0018-tenants.md), [0022](0022-federation.md)
 
@@ -262,3 +262,12 @@ Replaced text: 18 §2.3, `action-api.toml`.
 - **Summary:** `GET /activity/stream` takes `GET /activity`'s parameters less `dir`, `limit` and `continue`, which it refuses. It opens with a `ready` event and then sends one `change` event per activity row written from then on, the event's data being the row as `GET /activity` gives it, in commit order within each partition and in no promised order between partitions. Every event's ID is the vector of marks as JSON, `{"partition": offset, …}`, naming every partition the tenant reads; `Last-Event-ID`, or `from` for a client that cannot set the header, resumes after it, and a partition the vector does not name is read from its start. The marks pass the rows a feed's filters leave out, so a narrow stream does not read them again. The route reads `view.activity` once a second and holds no database connection between reads. What the caller may read, and the members of a watchlist, are those of the moment it subscribed; a change of either needs a new subscription. A change to a row already sent (its erasure, a visibility change) is not sent again as that row, though the log event that records it is a row and is sent; record bodies for a consumer tenant are not carried yet. The Live updates switch is Codex's ToggleSwitch in its CSS-only form, shown by the site's script on the first page of `Special:RecentChanges`, `Special:NewPages`, `Special:Log`, `Special:Contributions` and `Special:Watchlist`; switched on, it subscribes to the page's own feed as a stream and, when a change arrives, reads the page again and puts the server's rows in place of the old, so a reader loads no Vue for it. History tabs and later pages of a feed have no switch. Chapter text: 16 §4.4; 19 §5.3.
 
 Replaced text: 19 §5.3.
+
+### A24. An open stream sends no row of a target restricted after it was opened
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, design discussion of 2026-12-06
+- **Change:** amends §4
+- **Summary:** 09 §5.3 holds for a stream that is already open: no row of a target the caller may not read is sent, whenever the restriction was written. A23 had fixed what the caller may read at the moment it subscribed, and the route computed the hidden set once, so a stream opened while a page was public went on carrying its rows after it became confidential, the `protect/protect` event naming it included; a test written for the missing case found it, and James ruled that 09 §5.3 is the one that holds. The route now reads what is hidden from the caller again whenever something has been written since its last read, and reads the rows again where that has changed. The caller's groups and a watchlist's members stay those of the subscription, as A23 says. Chapter text: 16 §4.4.
+
+Replaced text: 16 §4.4.
