@@ -68,7 +68,8 @@ pub enum TargetSet {
     /// a board: its composite history (16 §6.1; 14 §3.7). A thread attached now brings
     /// its whole history, and one that moved away or was detached takes its rows with it,
     /// all but the event of its leaving: a `thread/detach` naming the page, or a
-    /// `move/move` whose `from_talk` is it (14 §1.3). A deleted thread's rows are left out.
+    /// `move/move` whose `from_talk` is it (14 §1.3). A deleted thread's rows are left out
+    /// likewise, all but its `delete` events, which are public (09 §5.2; 0019 A40).
     /// For any other page, its own rows.
     Talk(u64),
     /// A watch set, expanded by [`crate::watched::expand`] (16 §4.2–4.3): the rows of these
@@ -732,6 +733,9 @@ fn build_in(tenant: &str, feed: &Feed, viewer: &Viewer, window: Option<&Window>)
                    SELECT ta.thread_id::text FROM view.thread_attachment ta
                    JOIN view.page tp ON tp.tenant = ta.tenant AND tp.page_id = ta.thread_id
                    WHERE ta.tenant = a.tenant AND ta.talk_page_id = $n::bigint AND NOT tp.deleted)
+                   OR (a.log_type = 'delete' AND a.target_id IN (
+                   SELECT ta.thread_id::text FROM view.thread_attachment ta
+                   WHERE ta.tenant = a.tenant AND ta.talk_page_id = $n::bigint))
                    OR (a.log_type = 'thread' AND a.log_action = 'detach' AND a.params->>'talk' = $n)
                    OR (a.log_type = 'move' AND a.params->>'from_talk' = $n))",
                 Box::new(id.to_string()),

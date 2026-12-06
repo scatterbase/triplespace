@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-06 (A39)
+- **Updated:** 2026-12-06 (A41)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0018](0018-tenants.md), [0022](0022-federation.md)
 
@@ -437,3 +437,20 @@ Replaced text: 14 §1.5, §1.6; 11 §1.2 and §1.5.
 - **Source:** Direct: James, 2026-12-06, on SCA-670
 - **Change:** extends §7, §9
 - **Summary:** James decided three formats. `action=parse` on a talk page or a thread answers with HTML assembled from the posts, each rendered in its own markup, and no longer refuses with `ts-not-supported`: rendering the talk page's wikitext would have read markdown posts as wikitext. A talk page's wikitext marks a thread's status, where it is not `open`, as a plain line under the heading, `Status: resolved`, chosen over a template call so that rendering the text transcludes nothing the wiki happens to have under that name. It wraps each run of collapsed posts in `{{collapse top|…}}` and `{{collapse bottom}}`. In building them: the hat's title and the `<details>` summary are the first line of the collapsing post, with `|`, `{` and `}` taken out of the template argument; `prop=sections` lists a talk page's threads; `oldid` on a thread's revision gives the thread as it stood; link, template and category lists are empty for these pages. Chapter text: 16 §6.1.
+
+### A40. A deleted thread's deletion stays in its talk page's log
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, design discussion of 2026-12-06
+- **Change:** amends §7
+- **Summary:** A talk page's or board's log keeps the `delete/delete` and `delete/restore` events of a thread attached to it, for everyone; the deleted thread's other events leave the log with it, as before. A35 made the log read the set the composite history reads, which leaves out a deleted thread's rows, so the deletion itself vanished from the one place a reader would look for what became of the discussion, for the deletion group too. 09 §5.2 makes a deletion's log event public and naming its target, and 09 §6.2 takes a deleted thread out of the listing and the history, not the log. A confidential thread's events stay absent outside its group (09 §5.3). Chapter text: 16 §6.1.
+
+Replaced text: 16 §6.1.
+
+### A41. The composite history shows a deleted thread's deletion too
+
+- **Date:** 2026-12-06
+- **Source:** Direct: Claude, while building A40, 2026-12-06; unconfirmed
+- **Change:** extends §7
+- **Summary:** The composite history keeps a deleted thread's `delete` events as the log does. The history and the log read one set (A35), and the history already carries the event of a thread's leaving by detachment or by a move, so the deletion is kept in the set and not in the log alone; a deleted thread's revisions still leave the history (09 §6.2). The alternative is a second set for the log. Chapter text: 16 §6.1.
+

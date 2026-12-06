@@ -3416,7 +3416,8 @@ async fn an_unreadable_talk_page_reads_as_missing_on_the_new_talk_reads() {
 /// - A post whose text and author are hidden reads `(comment removed)` and `(username
 ///   removed)`.
 /// - A deleted thread leaves the page, the listing and the page's log, as it leaves its
-///   history (09 §6.2), for everyone.
+///   history (09 §6.2), for everyone; the event that deleted it stays in the log, for
+///   everyone (09 §5.2; 0019 A40).
 ///
 /// The owner still reads all of it.
 #[tokio::test]
@@ -3636,11 +3637,7 @@ async fn the_new_talk_reads_keep_what_a_reader_may_not_see() {
         // public thread's are there.
         let (status, body) = answer(c, &log).await;
         assert_eq!(status, StatusCode::OK, "{who}: {body}");
-        assert_eq!(
-            found(&body, &nor_named),
-            Vec::<&str>::new(),
-            "{who}: {body}"
-        );
+        assert_eq!(found(&body, &never), Vec::<&str>::new(), "{who}: {body}");
         let v = json_of(&body);
         let events = v["query"]["logevents"].as_array().expect("logevents");
         assert!(
@@ -3649,10 +3646,19 @@ async fn the_new_talk_reads_keep_what_a_reader_may_not_see() {
                 .any(|e| e["pageid"] == open && e["type"] == "create"),
             "{who}: {v}"
         );
+        assert!(events.iter().all(|e| e["pageid"] != hid), "{who}: {v}");
+        // A deletion is a public act (09 §5.2; 0019 A40): the deleted thread's other
+        // events have left the log with it, and the event that deleted it, which names
+        // it, is everyone's to read.
+        let of_gone: Vec<&Value> = events.iter().filter(|e| e["pageid"] == gone).collect();
+        assert_eq!(of_gone.len(), 1, "{who}: {v}");
+        assert_eq!(of_gone[0]["type"], "delete", "{who}: {v}");
+        assert_eq!(of_gone[0]["action"], "delete", "{who}: {v}");
         assert!(
-            events
-                .iter()
-                .all(|e| e["pageid"] != hid && e["pageid"] != gone),
+            of_gone[0]["title"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("zq5521"),
             "{who}: {v}"
         );
     }
@@ -3709,6 +3715,13 @@ async fn the_new_talk_reads_keep_what_a_reader_may_not_see() {
         "{v}"
     );
     assert!(body.contains("zq9931"), "{body}");
-    // The deleted thread has left the log as it left the history (09 §6.2; 16 §6.1).
-    assert!(events.iter().all(|e| e["pageid"] != gone), "{v}");
+    // The deleted thread has left the log as it left the history (09 §6.2; 16 §6.1), all
+    // but the event that deleted it (0019 A40).
+    assert!(
+        events
+            .iter()
+            .all(|e| e["pageid"] != gone || e["type"] == "delete"),
+        "{v}"
+    );
+    assert!(events.iter().any(|e| e["pageid"] == gone), "{v}");
 }
