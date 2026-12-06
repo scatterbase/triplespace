@@ -2,9 +2,9 @@
 //! page. `?type=revision&ids=1|2` names them, as MediaWiki's page takes them; `type` may
 //! be `logging` for log events, and `target` is the page to go back to. For each of the
 //! three parts (the text, the summary, the author's name) the form offers to leave it,
-//! hide it or show it again, with a reason, to a holder of `deleterevision`. The API
-//! decides the rest (`action=revisiondelete`; 09 §6.3) and its answer is shown over the
-//! form, revision by revision.
+//! hide it or show it again, with a reason, to a holder of `deleterevision`. Over the
+//! form it says what is hidden of each revision now (A21), read again after a change.
+//! The API decides the rest (`action=revisiondelete`; 09 §6.3).
 //!
 //! A post in a thread is a revision too, and this is how one hidden with the job that
 //! wrote it (0104 §3) is shown again: its thread links here.
@@ -13,6 +13,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde_json::Value;
 use triplespace_client::Incoming;
+use triplespace_client::rights::RevisionVisibility;
 use triplespace_client::settings::Saved;
 
 use triplespace_ui_kit::Site;
@@ -40,6 +41,8 @@ pub struct RevisionDeletePage {
     pub action: String,
     /// The CSRF token.
     pub token: String,
+    /// What is hidden of each revision now, one line each; empty for log events.
+    pub state: Vec<String>,
     /// `type`, `ids` and `target`, carried through.
     pub hidden: Vec<(String, String)>,
     /// One select per part: leave, hide, show.
@@ -181,6 +184,19 @@ async fn form(
         )
         .model(),
     );
+    // What is hidden now, as `prop=revisions` reports it; log events are not read.
+    let mut state = Vec::new();
+    if ask.kind == "revision" {
+        let now = match site.client().revision_visibility(incoming, &ask.ids).await {
+            Ok(v) => v,
+            Err(e) => return pages::api_failed(&cx, headers, &e),
+        };
+        state = ask
+            .ids
+            .iter()
+            .map(|id| state_line(m, *id, now.iter().find(|v| v.revid == *id)))
+            .collect();
+    }
     let mut hidden = vec![
         ("type".to_string(), ask.kind.clone()),
         ("ids".to_string(), joined(&ask.ids, "|")),
@@ -192,6 +208,7 @@ async fn form(
         notices: notices_now,
         action: format!("/wiki/{TITLE}"),
         token: token.value.value.clone(),
+        state,
         hidden,
         parts: PARTS.iter().map(|p| part_row(m, p, field(p))).collect(),
         reason: reason_row(m, "ts-revdel-reason", field("reason")),
@@ -254,34 +271,47 @@ fn refusal(m: &Messages, code: &str, info: &str) -> String {
     }
 }
 
-/// What the API said of each revision, one notice each.
+/// What is hidden of one revision now, or that there is none by that ID.
+fn state_line(m: &Messages, id: u64, now: Option<&RevisionVisibility>) -> String {
+    let id = id.to_string();
+    let Some(v) = now else {
+        return m.with("ts-revdel-missing", &[&id]);
+    };
+    let hidden: Vec<String> = [
+        (v.text, "ts-revdel-content"),
+        (v.comment, "ts-revdel-comment"),
+        (v.user, "ts-revdel-user"),
+    ]
+    .iter()
+    .filter(|(on, _)| *on)
+    .map(|(_, key)| m.get(key))
+    .collect();
+    if hidden.is_empty() {
+        m.with("ts-revdel-state-shown", &[&id])
+    } else if v.suppressed {
+        m.with("ts-revdel-state-suppressed", &[&id, &hidden.join(", ")])
+    } else {
+        m.with("ts-revdel-state-hidden", &[&id, &hidden.join(", ")])
+    }
+}
+
+/// What the API said: one notice that the change was made, where any was, and one for
+/// each revision it did not find. The state over the form says the rest.
 fn outcomes(m: &Messages, answer: &Value) -> Vec<(MessageKind, String)> {
     let items = answer["revisiondelete"]["items"].as_array();
-    items
+    let mut out = Vec::new();
+    if items.is_some_and(|i| i.iter().any(|i| i["status"] == "Success")) {
+        out.push((MessageKind::Success, m.get("ts-revdel-changed")));
+    }
+    for i in items
         .into_iter()
         .flatten()
-        .map(|i| {
-            let id = i["id"].as_u64().unwrap_or_default().to_string();
-            if i["status"] != "Success" {
-                return (MessageKind::Error, m.with("ts-revdel-missing", &[&id]));
-            }
-            let hidden: Vec<String> = [
-                ("texthidden", "ts-revdel-content"),
-                ("commenthidden", "ts-revdel-comment"),
-                ("userhidden", "ts-revdel-user"),
-            ]
-            .iter()
-            .filter(|(flag, _)| i[*flag] == true)
-            .map(|(_, key)| m.get(key))
-            .collect();
-            let text = if hidden.is_empty() {
-                m.with("ts-revdel-done-shown", &[&id])
-            } else {
-                m.with("ts-revdel-done-hidden", &[&id, &hidden.join(", ")])
-            };
-            (MessageKind::Success, text)
-        })
-        .collect()
+        .filter(|i| i["status"] != "Success")
+    {
+        let id = i["id"].as_u64().unwrap_or_default().to_string();
+        out.push((MessageKind::Error, m.with("ts-revdel-missing", &[&id])));
+    }
+    out
 }
 
 /// `POST Special:RevisionDelete`.
@@ -406,8 +436,31 @@ mod tests {
         assert!(ask(&params(&[("type", "oldimage"), ("ids", "7")])).is_none());
     }
 
+    // 0023 A21: what is hidden now is said of each revision.
     #[test]
-    fn each_revision_is_answered_for() {
+    fn the_state_of_each_revision_is_said() {
+        let m = Messages::for_language("en");
+        let v = |text, suppressed| RevisionVisibility {
+            revid: 4,
+            text,
+            comment: false,
+            user: false,
+            suppressed,
+        };
+        assert_eq!(
+            state_line(&m, 4, Some(&v(false, false))),
+            "Revision 4: nothing is hidden."
+        );
+        assert_eq!(
+            state_line(&m, 4, Some(&v(true, false))),
+            "Revision 4: hidden now: Text."
+        );
+        assert!(state_line(&m, 4, Some(&v(true, true))).contains("suppressed"));
+        assert_eq!(state_line(&m, 9, None), "There is no revision 9.");
+    }
+
+    #[test]
+    fn a_change_is_said_once_and_each_miss_named() {
         let m = Messages::for_language("en");
         let answer = serde_json::json!({"revisiondelete": {"items": [
             {"id": 4, "status": "Success", "texthidden": true},
@@ -415,10 +468,11 @@ mod tests {
             {"id": 6, "status": "Fail"},
         ]}});
         let out = outcomes(&m, &answer);
-        assert_eq!(out.len(), 3);
+        assert_eq!(out.len(), 2);
         assert_eq!(out[0].0, MessageKind::Success);
-        assert!(out[0].1.contains('4'), "{}", out[0].1);
-        assert_eq!(out[1].0, MessageKind::Success);
-        assert_eq!(out[2].0, MessageKind::Error);
+        assert_eq!(
+            out[1],
+            (MessageKind::Error, "There is no revision 6.".to_string())
+        );
     }
 }

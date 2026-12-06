@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-06 (A20)
+- **Updated:** 2026-12-06 (A21)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0006](0006-log-integrity-and-erasure.md), [0009](0009-keyed-entity-types-and-domain.md), [0017](0017-entity-id-grammar.md), [0018](0018-tenants.md), [0021](0021-notifications.md), [0022](0022-federation.md), [0028](0028-tenancy-policy.md), [0030](0030-edit-filters.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -287,6 +287,15 @@ Replaced text: 09 §6.5.
 ### A20. Special:RevisionDelete as a form, and the link to it from a post
 
 - **Date:** 2026-12-06
-- **Source:** Direct: James, 2026-12-06, that a post hidden with the job that wrote it is reachable for showing again, one post at a time; the page's form and the link from a post are Claude's calls while building it, unconfirmed
+- **Source:** Direct: James, 2026-12-06, that a post hidden with the job that wrote it is reachable for showing again, one post at a time; the page's form and the link from a post are Claude's calls while building it; confirmed by James, 2026-12-06, but for the current state, which A21 changes
 - **Change:** extends §9
 - **Summary:** `Special:RevisionDelete?type=revision|logging&ids=…&target=…` is built as a page that works without JavaScript: for each of the three parts a choice of *leave as it is*, *hide* or *show*, and a reason, for a holder of `deleterevision`; the API's answer is shown per revision over the form, which comes back for another change. The calls made: the form does not read the parts' current state, so each part offers all three choices; it offers no suppress option yet, and a part hidden under the suppression group keeps that group; the page is not listed on `Special:SpecialPages`, since it does nothing without IDs. A thread's own page gives a holder of `deleterevision` a **Change visibility** link under each post, and marks a post whose text is hidden from others, which such a viewer reads, with "This comment is hidden from readers." The talk page's list of threads carries neither. `Special:Undelete` leaves out a deletion that has no title, which is what a hidden post's log event is. The history rows' checkboxes and dialog of §9 stay unbuilt. Chapter text: 19 §6.3; 21 §6.1.
+
+### A21. Special:RevisionDelete says what is hidden now
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, on reading A20
+- **Change:** amends A20
+- **Summary:** Over its form the page says, of each revision named, which parts are hidden now, whether under the suppression group, or that there is no such revision; it reads this again after a change, which is then announced once. The flags are those `prop=revisions` gives every viewer. The three choices per part stay, since one form may name several revisions in different states. Log events (`type=logging`) are not read yet. Chapter text: 19 §6.3.
+
+Replaced text: in 19 §6.3, "it does not read what is hidden now, and what the API then reports of each revision is shown over the form."

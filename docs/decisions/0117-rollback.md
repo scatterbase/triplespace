@@ -108,7 +108,7 @@ Replaced text: 09 §6.7, the paragraph on threads; 18 §2.3, the row for `action
 ### A5. An unreadable page named by its ID answers `nosuchpageid`
 
 - **Date:** 2026-12-06
-- **Source:** Direct: Claude, while testing rollback of a page the caller cannot read, 2026-12-06; unconfirmed
+- **Source:** Direct: Claude, while testing rollback of a page the caller cannot read, 2026-12-06; confirmed by James, 2026-12-06
 - **Change:** extends §4
 - **Summary:** `action=rollback` of a page the caller may not read answers as for a page that does not exist in the way it was named: `missingtitle` by title, `nosuchpageid` by `pageid`. §3 and §4 did not say; 09 §5.3 requires the answer of a genuine miss, and the module answered `missingtitle` for both, which told a hidden page's ID from an unused one. `action=move` already answers `nosuchpageid` here. Chapter text: 18 §2.3 (`action-api.toml`).
 
