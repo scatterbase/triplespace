@@ -135,6 +135,22 @@ test.describe.serial( 'a page with three revisions', () => {
 		await expect( page.locator( '.ts-page-diff__table tr:has(.diff-lineno)' ) ).toHaveCount( 2 );
 	} );
 
+	test( 'a diff of the latest revision offers rollback to a holder of the right', async ( { page } ) => {
+		const [ third, second, first ] = await revids( page );
+		// A reader is offered nothing.
+		await page.goto( `/wiki/${ TITLE }?diff=${ third }&oldid=${ second }` );
+		await expect( page.locator( '.ts-diff__actions' ) ).toHaveCount( 0 );
+		await logIn( page, 'Project:Home' );
+		// An older pair is not the latest revision.
+		await page.goto( `/wiki/${ TITLE }?diff=${ second }&oldid=${ first }` );
+		await expect( page.locator( '.ts-diff__actions' ) ).toHaveCount( 0 );
+		// The latest leads to the form for its author.
+		await page.goto( `/wiki/${ TITLE }?diff=${ third }&oldid=${ second }` );
+		await page.getByRole( 'link', { name: "Roll back Alice's edits" } ).click();
+		await toHaveQuery( page, { action: 'rollback', from: 'Alice' } );
+		await expect( page.getByRole( 'heading', { level: 1 } ) ).toContainText( 'Roll back' );
+	} );
+
 	test( 'the history and every view of the diff pass axe', async ( { page, browser } ) => {
 		const [ , second, first ] = await revids( page );
 		const diff = `/wiki/${ TITLE }?diff=${ second }&oldid=${ first }`;

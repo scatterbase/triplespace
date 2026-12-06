@@ -2,7 +2,7 @@
 
 - **Status:** Accepted with proposed amendment (A2, A3)
 - **Date:** 2026-12-05
-- **Updated:** 2026-12-06 (A3)
+- **Updated:** 2026-12-06 (A4)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0010](0010-site-ui.md), [0012](0012-api-requirements.md), [0030](0030-edit-filters.md), [0104](0104-batches-and-the-job-runner.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -97,3 +97,10 @@ Replaced text: 09 §6.7, the paragraph on threads; 18 §2.3, the row for `action
 - **Source:** Direct: James, 2026-12-06, settling Q5
 - **Change:** extends §1, §4, §5
 - **Summary:** Undo takes back one revision or a run of consecutive ones on a page or a local entity, which need not be the latest, as MediaWiki's `undo` and `undoafter` do. A page's undo is a three-way merge of the text, refused with `undofailure` where it conflicts; an entity's writes the inverse operations only where every value the undone edit set still holds, and is otherwise refused whole. It needs `edit` alone, is tagged `mw-undo`, and names what it takes back with `reverts`, so the rows are marked `mw-reverted`. The API is `action=edit` with `undo` and `undoafter`, which also takes an entity's title; the site offers Undo on history rows and the diff, behind a form with a summary. Posts have no undo. Not built. Chapter text: 09 §6.7; 18 §2.3; 19 §3.8.
+
+### A4. Rollback from the diff of the latest revision
+
+- **Date:** 2026-12-06
+- **Source:** Direct: Claude, while building the diff's rollback link (SCA-661), 2026-12-06; unconfirmed
+- **Change:** extends §5
+- **Summary:** SCA-224 asked for rollback on feed rows and the diff; the diff was left out. A diff whose newer side is the latest revision of its page or entity now carries the link for a holder of `rollback`. The calls: on a document page the link is the row's, naming the newer side's author (`from={name}`), and is absent where the author is hidden; on an entity it is the overflow menu's **Roll back…** with no `from`, because the entity diff carries the author's actor key and not the name, so the form rolls back whoever edited last; an entity's sync is offered nothing; the link sits above the diff table, with the views and the permalink, not in the newer column's header. Chapter text: 19 §6.3.
