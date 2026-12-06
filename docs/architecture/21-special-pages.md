@@ -589,7 +589,7 @@ An ADR that adds a setting turning a feature on or off adds it to `[[feature]]`.
 
 ### 6.1 Pages served with MediaWiki's or Wikibase's meaning
 
-*Sources: [0047](../decisions/0047-special-pages.md) §9; [0090](../decisions/0090-converting-talk-pages-comment-by-comment.md) §9.*
+*Sources: [0047](../decisions/0047-special-pages.md) §9; [0090](../decisions/0090-converting-talk-pages-comment-by-comment.md) §9; [0023](../decisions/0023-moderation.md) A20.*
 
 These are served with MediaWiki's or Wikibase's meaning and parameters. The notes say what they read or write.
 
@@ -599,7 +599,7 @@ These are served with MediaWiki's or Wikibase's meaning and parameters. The note
 | `Search` | The full results page of 0010 §3: `search`, `fulltext`, `ns{n}`, `profile`, `offset`, `limit`. `go` follows 0010 §3's **Go to** rule. |
 | `MovePage` | The overflow menu's **Move** (0010 §2); a `move` record ([0008](../decisions/0008-namespaces-and-document-pages.md) §4) |
 | `GoToComment` | DiscussionTools' page: finds an imported post by its DiscussionTools name or ID and redirects to it on its thread through `Special:PermanentLink/{revid}`, listing the posts where several share a name ([0090](../decisions/0090-converting-talk-pages-comment-by-comment.md) §9; [13](13-mirrored-pages.md) §5.17). Origin `DiscussionTools`; group `redirects` |
-| `RevisionDelete` | The history dialog of 0023 §9 as a page: `type`, `target`, `ids` |
+| `RevisionDelete` | The history dialog of 0023 §9 as a page: `type`, `target`, `ids`. A form of three choices per part and a reason; reached from a post on its thread's page, and not listed on `SpecialPages` ([0023](../decisions/0023-moderation.md) A20; [19](19-site-ui.md) §6.3) |
 | `Unblock`, `RemoveGlobalBlock` | Retire a block, or a global block at the farm base ([0028](../decisions/0028-tenancy-policy.md)) |
 | `EditWatchlist` | The watch set, with `/raw` and `/clear` ([0020](../decisions/0020-change-feeds.md) §3) |
 | `ChangeContentModel` | [0041](../decisions/0041-content-models.md)'s `action=changecontentmodel` |

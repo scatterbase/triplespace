@@ -10,6 +10,7 @@
 //!   (0010 §3; 0047 §9).
 //! - [`undelete`]: `Special:Undelete`, the deletions and the way back (09 §6.2).
 //! - [`movepage`]: `Special:MovePage`, the Move form (10 §2.5).
+//! - [`revisiondelete`]: `Special:RevisionDelete`, the visibility of revisions (09 §6.3).
 //! - [`blank`]: `Special:BlankPage`, the frame around nothing.
 //! - [`info`]: `Special:NamespaceInfo`, `Special:ListGroupRights`, `Special:ListDatatypes`
 //!   and `Special:MyLanguageFallbackChain`, read-only pages about the wiki.
@@ -43,6 +44,7 @@ pub mod new_entity;
 pub mod nuke;
 pub mod redirects;
 pub mod reports;
+pub mod revisiondelete;
 pub mod search;
 pub mod set_terms;
 pub mod undelete;
@@ -96,6 +98,7 @@ pub async fn serve(
         "SpecialPages" => Some(index::serve(site, headers, peer, query).await),
         "Undelete" => Some(undelete::serve(site, headers, peer, title, params).await),
         "MovePage" => Some(movepage::serve(site, headers, peer, title, params).await),
+        "RevisionDelete" => Some(revisiondelete::serve(site, headers, peer, params).await),
         "Nuke" => Some(nuke::serve(site, headers, peer, params).await),
         "CreateManyEntities" => {
             Some(create_entities::serve(site, headers, peer, title, params).await)
@@ -150,6 +153,7 @@ pub async fn post(
     }
     match name.as_str() {
         "MovePage" => Some(movepage::post(site, headers, peer, title, params).await),
+        "RevisionDelete" => Some(revisiondelete::post(site, headers, peer, params).await),
         "Nuke" => Some(nuke::post(site, headers, peer, params).await),
         "CreateManyEntities" | "CreateEntities" => {
             Some(create_entities::post(site, headers, peer, query, params).await)

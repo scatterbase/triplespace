@@ -1,7 +1,8 @@
 // A job's revert from its page (ADR 0104 §3, §6; chapter 21): Special:Jobs lists the jobs,
 // a job's page offers the revert to who may run it, the worker carries it, and the posts
 // the job wrote are hidden with it. run.sh imports revert-export.xml as a job of its own
-// for this. With JavaScript off, and axe.
+// for this. The thread the job began comes back through Special:Undelete, and a post is
+// shown again through Special:RevisionDelete. With JavaScript off, and axe.
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -90,4 +91,44 @@ test( 'a reader no longer finds what the reverted job wrote', async ( { page } )
 	await page.goto( '/wiki/Talk:Harbour' );
 	await page.locator( '.ts-thread summary' ).first().click();
 	await expect( page.getByText( 'No, they differ.' ) ).toBeVisible();
+} );
+
+test( 'the owner undeletes the thread and shows one of its posts again', async ( { browser, page } ) => {
+	// The thread the job began was deleted with it and comes back through Special:Undelete;
+	// its posts were hidden one by one, and each is shown again from the thread's own page,
+	// through Special:RevisionDelete (ADR 0023 A20).
+	await logIn( page, 'Special:Undelete' );
+	await page.locator( 'main' ).getByRole( 'link', { name: /^Thread:/ } ).first().click();
+	await page.getByRole( 'button', { name: 'Undelete' } ).click();
+	const thread = new URL( page.url() ).pathname;
+	// The owner reads the hidden posts, each marked as hidden from readers.
+	const posts = page.locator( '.ts-post' ).filter( { hasText: 'This comment is hidden from readers.' } );
+	await expect( posts ).not.toHaveCount( 0 );
+	const post = posts.filter( { hasText: 'No, they differ.' } );
+	await post.getByRole( 'link', { name: 'Change visibility' } ).click();
+	await expect( page.getByRole( 'heading', { level: 1 } ) ).toHaveText( 'Change visibility' );
+	const form = new URL( page.url() );
+	expect( await violations( browser, form.pathname + form.search, true ) ).toEqual( [] );
+
+	// Nothing chosen is refused; Show for the text lifts the hiding.
+	await page.getByRole( 'button', { name: 'Change visibility' } ).click();
+	await expect( page.locator( '.cdx-message--error' ) ).toContainText( 'Choose Hide or Show' );
+	await page.getByLabel( 'Text' ).selectOption( 'show' );
+	await page.getByLabel( 'Reason' ).fill( 'e2e: this one stays' );
+	await page.getByRole( 'button', { name: 'Change visibility' } ).click();
+	await expect( page.locator( '.cdx-message--success' ) ).toContainText( 'nothing is hidden' );
+	await page.getByRole( 'link', { name: /^Back to Thread:/ } ).click();
+	expect( new URL( page.url() ).pathname ).toBe( thread );
+
+	// A reader sees that post, and of the others only that they were removed; a reader is
+	// offered no way to the form, and the form itself asks them to log in.
+	const context = await browser.newContext();
+	const reader = await context.newPage();
+	await reader.goto( thread );
+	await expect( reader.getByText( 'No, they differ.' ) ).toBeVisible();
+	await expect( reader.getByText( '(comment removed)' ).first() ).toBeVisible();
+	await expect( reader.getByRole( 'link', { name: 'Change visibility' } ) ).toHaveCount( 0 );
+	await reader.goto( form.pathname + form.search );
+	await expect( reader.getByLabel( 'Text' ) ).toHaveCount( 0 );
+	await context.close();
 } );
