@@ -164,6 +164,9 @@ pub struct SiteInfo {
     /// `triplespace.own_namespaces`: the tenant's own namespaces, numbered outside the
     /// registry (10 §1.3 rule 4), each subject followed by its talk namespace.
     pub own_namespaces: Vec<OwnNamespace>,
+    /// `triplespace.namespace_names`: what this wiki calls the registry's namespaces,
+    /// where that is not the canonical name, and their aliases (0008 A55).
+    pub namespace_names: Vec<NamespaceName>,
     /// `triplespace.roles`: the role map, each role with the properties that play it
     /// (06 §1.4); empty from an API that reports none, such as a stock Wikibase.
     pub roles: std::collections::BTreeMap<String, Vec<String>>,
@@ -181,6 +184,20 @@ pub struct OwnNamespace {
     pub aliases: Vec<String>,
     /// `pages`, `resolver` or `reserved`.
     pub kind: String,
+}
+
+/// A registry namespace's names on this wiki, as `triplespace.namespace_names` reports
+/// them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct NamespaceName {
+    /// Its number.
+    pub id: i32,
+    /// Its local name.
+    #[serde(default)]
+    pub name: String,
+    /// Its other names.
+    #[serde(default)]
+    pub aliases: Vec<String>,
 }
 
 /// What `triplespace.import` reports: the tenant's `import.max_upload`.
@@ -613,6 +630,11 @@ impl Client {
             },
             own_namespaces: if ts["own_namespaces"].is_array() {
                 section(&ts["own_namespaces"], "triplespace.own_namespaces")?
+            } else {
+                Vec::new()
+            },
+            namespace_names: if ts["namespace_names"].is_array() {
+                section(&ts["namespace_names"], "triplespace.namespace_names")?
             } else {
                 Vec::new()
             },

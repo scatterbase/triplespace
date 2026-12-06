@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-06 (A32)
+- **Updated:** 2026-12-06 (A33)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0018](0018-tenants.md), [0022](0022-federation.md)
 
@@ -388,3 +388,10 @@ Replaced text: 14 §1.5, §1.6; 11 §1.2 and §1.5.
 - **Source:** Direct: Claude, while fixing the listing checks of SCA-673, 2026-12-06; unconfirmed
 - **Change:** extends §12
 - **Summary:** A thread write that names a target needs `edit` on the page the target lists it on (09 §4.4). Two cases were not tested: a target with no talk page yet was held only to the `pages` graph and the tenant, so the first thread on a page passed a talk namespace restricted for `edit`; and an actor target was not tested at all, so user talk pages and namespace 3 restrictions did not apply. James asked for both to be fixed. The calls made in doing so: while a target has no talk page, the test is against the chain of the title the talk page will take, which is the talk namespace, the title's restricted ancestors and a reservation of it, or the page already at that title; an actor's listing is their user talk page, or that title's chain in namespace 3 before it exists; a page that is its own talk page is tested as itself; and for a scoped group the talk page's enclosing namespaces and sets count beside the target's. The read test on a target is unchanged and still covers page targets only. Chapter text: 09 §4.4.
+
+### A33. The site's diff of a talk page is its wikitext, in one view
+
+- **Date:** 2026-12-06
+- **Source:** Direct: Claude, while testing the site's diff pages for talk pages and threads (SCA-672), 2026-12-06; unconfirmed
+- **Change:** extends §7
+- **Summary:** The site's `?diff=` on a talk title asks `action=compare` with the talk page named on each side, so the page shows the talk page as wikitext (A29) under the talk page's title. Before, it asked by revision ID alone and showed the thread's JSON under the thread's title, whichever title the reader came by. A talk page's diff offers the source view only: more context, the text-only and side-by-side views and the rendering below the table each read one revision's text or rendering by its ID, which for a shared revision is the thread's, and `action=parse` does not render a talk page yet (SCA-670). They can be offered once a talk page's text and rendering as of a revision can be asked for. A thread's own title still shows the thread's JSON. Chapter text: 16 §6.1.

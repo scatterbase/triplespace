@@ -538,6 +538,7 @@ async fn draw(
 async fn target_of(
     site: &Site,
     incoming: &Incoming,
+    names: &triplespace_client::SiteInfo,
     title: &str,
 ) -> Result<Option<Target>, ClientError> {
     let info = site.client().page_info(incoming, title).await?.value;
@@ -549,7 +550,7 @@ async fn target_of(
     match kind_of(ns) {
         Some(Kind::Thread) => Ok(None),
         Some(Kind::Talk) => {
-            let Some(subject) = subject_of(&prefixed) else {
+            let Some(subject) = subject_of(&prefixed, names) else {
                 return Ok(None);
             };
             if let Some((p, name)) = subject.split_once(':')
@@ -641,7 +642,7 @@ pub async fn post(
                 kept.notice = Some(cx.m.get("ts-thread-action-no-target"));
                 return back!(cx, kept);
             };
-            match target_of(site, incoming, text).await {
+            match target_of(site, incoming, &cx.site, text).await {
                 Ok(Some(t)) => Some(t),
                 Ok(None) => {
                     kept.notice = Some(cx.m.with("ts-thread-action-no-such-target", &[text]));

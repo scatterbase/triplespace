@@ -1182,6 +1182,26 @@ async fn siteinfo(ctx: &mut Ctx, query: &mut Map<String, Value>) -> Result<(), A
                         }))
                         .collect::<Vec<_>>()
                 );
+                // What this wiki calls the registry's namespaces where that is not the
+                // canonical name (0008 A55): Project under the site's name, a name or
+                // aliases a `namespace` record gives, so that the site reads a title's
+                // namespace as the API does.
+                t["namespace_names"] = json!(
+                    names
+                        .source()
+                        .namespaces
+                        .iter()
+                        .filter(
+                            |n| scatter_titles::Namespaces::embedded().get(n.id).is_some()
+                                && (n.canonical.is_some() || !n.aliases.is_empty())
+                        )
+                        .map(|n| json!({
+                            "id": n.id,
+                            "name": n.name,
+                            "aliases": n.aliases,
+                        }))
+                        .collect::<Vec<_>>()
+                );
                 // The role map (06 §1.4): the site reads it here and keeps no copy.
                 t["roles"] = json!(role_map(ctx.db(), &slug).await?);
                 // The tenant's entity sources (0078 §10), as `GET /entity-sources` lists them.

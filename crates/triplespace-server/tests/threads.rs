@@ -779,6 +779,12 @@ async fn threads_over_rest() {
 /// A fresh instance with Alice signed in: her client, its CSRF token, and a page to talk
 /// about.
 async fn signed_in(tag: &str) -> (Client, String, u64) {
+    let (c, token, page, _) = signed_in_at(tag).await;
+    (c, token, page)
+}
+
+/// [`signed_in`], and the database's address.
+async fn signed_in_at(tag: &str) -> (Client, String, u64, String) {
     let database = fresh_database(tag).await;
     let dir = std::env::temp_dir().join(format!("tsthreads-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -840,7 +846,7 @@ async fn signed_in(tag: &str) -> (Client, String, u64) {
         ))
         .await;
     let page = e["edit"]["pageid"].as_u64().expect("the page was created");
-    (c, token, page)
+    (c, token, page, database)
 }
 
 /// The text and media type of each post, in tree order.
@@ -2022,4 +2028,370 @@ async fn the_watch_set() {
     };
     let r = anon.api("action=query&list=watchlist").await;
     assert_eq!(r["error"]["code"], "notloggedin", "{r}");
+}
+
+/// Another actor's post is theirs: without `ts-editpost` an editor may edit only their
+/// own (09 §8.1; 0019 §9).
+#[tokio::test]
+async fn anothers_post_needs_ts_editpost() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (mut alice, token, scope) = signed_in("editpost").await;
+    let r = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(json!({"subject": "Coverage", "target": {"kind": "page", "id": scope}, "text": "Maps too?", "token": token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let thread = r.body["thread"].as_u64().unwrap();
+    let opening = r.body["revid"].as_u64().unwrap();
+    let path = format!("/thread/{thread}");
+
+    let mut bob = account(&alice.router, "Bob", "bob-secret-12345").await;
+    let bob_token = bob.csrf().await;
+    let base = bob.rest("GET", &path, None).await.body["base"]
+        .as_u64()
+        .unwrap();
+    let r = bob
+        .rest(
+            "PUT",
+            &format!("{path}/post/{opening}"),
+            Some(json!({"text": "Maps only.", "base": base, "token": bob_token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    assert_eq!(r.body["code"], "permissiondenied", "{}", r.body);
+    assert!(r.body.to_string().contains("ts-editpost"), "{}", r.body);
+    // Nothing was written: the post reads as Alice wrote it and names no editor.
+    let read = bob.rest("GET", &path, None).await;
+    assert_eq!(read.body["base"], base, "{}", read.body);
+    assert_eq!(read.body["posts"][0]["content"], "Maps too?");
+    assert!(read.body["posts"][0].get("editedBy").is_none());
+
+    // His own post he may edit, with `edit` alone.
+    let r = bob
+        .rest(
+            "POST",
+            &format!("{path}/post"),
+            Some(json!({"inReplyTo": opening, "text": "And atlsaes.", "token": bob_token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let reply = r.body["revid"].as_u64().unwrap();
+    let base = bob.rest("GET", &path, None).await.body["base"]
+        .as_u64()
+        .unwrap();
+    let r = bob
+        .rest(
+            "PUT",
+            &format!("{path}/post/{reply}"),
+            Some(json!({"text": "And atlases.", "base": base, "token": bob_token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+}
+
+/// A site over the API, as the server mounts it.
+fn site_over(api: &Router) -> Router {
+    api.clone()
+        .fallback_service(triplespace_ui::router(triplespace_client::Client::new(
+            triplespace_client::ServiceTransport::new(api.clone()),
+        )))
+}
+
+/// A tenant `namespace` record (0008 §7, A37).
+async fn namespace_record(database: &str, id: i32, content: &Value) {
+    let farm = triplespace_cli::common::farm_at(database).await.unwrap();
+    let (store, pipeline) = triplespace_cli::common::store(database, &farm).unwrap();
+    let mut cx = scatter_projection::Backend::begin(&store).await.unwrap();
+    let config = scatter_ingest::store::IngestStore::partition(&store, &mut cx, TENANT, "config")
+        .await
+        .unwrap()
+        .expect("the tenant has a config partition");
+    let d = triplespace_cli::common::draft(
+        scatter_log::registry::PAYLOAD_CONFIG,
+        &format!("namespace:{id}"),
+        content,
+        &format!(
+            "{}:7",
+            triplespace_cli::common::issuer_at(database, TENANT)
+                .await
+                .unwrap()
+        ),
+        None,
+        triplespace_cli::common::now(),
+    )
+    .unwrap();
+    scatter_ingest::write::append_projected(
+        &store,
+        &pipeline,
+        &mut cx,
+        config,
+        d,
+        scatter_projection::Budget::NONE,
+    )
+    .await
+    .unwrap();
+    scatter_projection::Backend::commit(&store, cx)
+        .await
+        .unwrap();
+}
+
+/// `prop=info` on a thread and on a talk page (0019 §2; 10 §1.3 rule 2), the diff page the
+/// site shows for each (16 §6.1; 19 §3.8), and a talk namespace this wiki calls something
+/// else (0008 A55).
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn info_diffs_and_a_renamed_talk_namespace() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (mut c, token, scope, database) = signed_in_at("talkinfo").await;
+    let r = c
+        .rest(
+            "POST",
+            "/thread",
+            Some(json!({"subject": "Coverage", "target": {"kind": "page", "id": scope}, "text": "Maps too?", "token": token})),
+        )
+        .await;
+    let thread = r.body["thread"].as_u64().unwrap();
+    let opening = r.body["revid"].as_u64().unwrap();
+    let read = c.rest("GET", &format!("/thread/{thread}"), None).await;
+    let talk = read.body["home"]["talk_page_id"].as_u64().unwrap();
+    let thread_title = read.body["title"].as_str().unwrap().to_string();
+    let r = c
+        .rest(
+            "POST",
+            &format!("/thread/{thread}/post"),
+            Some(json!({"inReplyTo": opening, "text": "Yes, and atlases.", "token": token})),
+        )
+        .await;
+    let reply = r.body["revid"].as_u64().unwrap();
+
+    // `prop=info`, by ID and by title.
+    let v = c
+        .api(&format!("action=query&prop=info&pageids={talk}|{thread}"))
+        .await;
+    let pages = v["query"]["pages"].as_array().expect("pages");
+    let of = |id: u64| pages.iter().find(|p| p["pageid"] == id).unwrap().clone();
+    let t = of(talk);
+    assert_eq!(t["ns"], 5, "{v}");
+    assert_eq!(t["title"], "Library Base talk:Scope", "{v}");
+    assert_eq!(t["contentmodel"], "triplespace-talk", "{v}");
+    let th = of(thread);
+    assert_eq!(th["ns"], i64::from(scatter_threads::NS_THREAD), "{v}");
+    assert_eq!(th["contentmodel"], "triplespace-thread", "{v}");
+    assert_eq!(th["lastrevid"], reply, "{v}");
+    let by_title = c
+        .api(&format!(
+            "action=query&prop=info&titles={}|Project_talk:Scope",
+            enc(&format!("Thread:{thread_title}"))
+        ))
+        .await;
+    let mut ids: Vec<u64> = by_title["query"]["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["pageid"].as_u64())
+        .collect();
+    ids.sort_unstable();
+    let mut want = [talk, thread];
+    want.sort_unstable();
+    assert_eq!(ids, want, "{by_title}");
+
+    // The wiki calls its talk namespaces something else: siteinfo says so, and the site
+    // reads the title as a talk page.
+    namespace_record(
+        &database,
+        1,
+        &json!({"kind": "namespace", "id": 1, "name": "Diskussion", "aliases": ["D"]}),
+    )
+    .await;
+    namespace_record(
+        &database,
+        5,
+        &json!({"kind": "namespace", "id": 5, "name": "Bibliothek Diskussion"}),
+    )
+    .await;
+    let si = c.api("action=query&meta=siteinfo&siprop=triplespace").await;
+    let reported = si["query"]["triplespace"]["namespace_names"]
+        .as_array()
+        .expect("namespace_names");
+    let name_of = |id: i64| reported.iter().find(|n| n["id"] == id).cloned();
+    assert_eq!(
+        name_of(1),
+        Some(json!({"id": 1, "name": "Diskussion", "aliases": ["D"]})),
+        "{si}"
+    );
+    assert_eq!(name_of(5).unwrap()["name"], "Bibliothek Diskussion", "{si}");
+    assert_eq!(name_of(4).unwrap()["name"], "Library Base", "{si}");
+    assert!(name_of(2).is_none(), "User keeps its canonical name: {si}");
+
+    let mut site = Client {
+        router: site_over(&c.router),
+        cookie: c.cookie.clone(),
+    };
+    for path in [
+        "/wiki/Bibliothek_Diskussion:Scope",
+        "/wiki/Project_talk:Scope",
+    ] {
+        let page = site.send("GET", path, None, None, &[]).await;
+        assert_eq!(page.status, StatusCode::OK, "{path}: {}", page.body);
+        let html = page.body.as_str().unwrap_or_default();
+        assert!(html.contains("Coverage"), "{path}: {html}");
+        assert!(html.contains("Yes, and atlases."), "{path}: {html}");
+    }
+    // A talk page under the renamed main talk namespace, of a page that is not there:
+    // read as a talk page, which says so, not as a document.
+    let none = site
+        .send("GET", "/wiki/Diskussion:Nowhere", None, None, &[])
+        .await;
+    let html = none.body.as_str().unwrap_or_default().to_string();
+    assert_eq!(none.status, StatusCode::NOT_FOUND, "{html}");
+    let english = site
+        .send("GET", "/wiki/Talk:Nowhere", None, None, &[])
+        .await;
+    assert_eq!(english.status, none.status);
+    let strip = |h: &str| h.replace("Diskussion:Nowhere", "Talk:Nowhere");
+    assert_eq!(
+        strip(&html).len(),
+        strip(english.body.as_str().unwrap_or_default()).len(),
+        "the two names draw the same page"
+    );
+
+    // The diff page of the talk page, and of the thread.
+    let diff = site
+        .send(
+            "GET",
+            &format!("/wiki/Project_talk:Scope?diff={reply}&oldid={opening}"),
+            None,
+            None,
+            &[],
+        )
+        .await;
+    let html = diff.body.as_str().unwrap_or_default();
+    assert_eq!(diff.status, StatusCode::OK, "{html}");
+    // The talk page as wikitext (0019 A29), under its own title: the reply as an added,
+    // signed line, and nothing of the thread's JSON.
+    assert!(
+        html.contains("Difference between revisions of &quot;Bibliothek Diskussion:Scope&quot;"),
+        "{html}"
+    );
+    assert!(
+        html.contains("<div>:Yes, and atlases. [[User:Alice|Alice]]"),
+        "{html}"
+    );
+    assert!(!html.contains("attributedTo"), "{html}");
+    for view in ["text", "rendered"] {
+        let other = site
+            .send(
+                "GET",
+                &format!("/wiki/Project_talk:Scope?diff={reply}&oldid={opening}&view={view}"),
+                None,
+                None,
+                &[],
+            )
+            .await;
+        let html = other.body.as_str().unwrap_or_default();
+        assert_eq!(other.status, StatusCode::OK, "{view}: {html}");
+        // The one view a talk page's diff has, whatever is asked.
+        assert!(
+            html.contains("<div>:Yes, and atlases. [[User:Alice|Alice]]"),
+            "{view}: {html}"
+        );
+        assert!(!html.contains("attributedTo"), "{view}: {html}");
+        assert!(!html.contains("view=rendered"), "{view}: {html}");
+    }
+    let diff = site
+        .send(
+            "GET",
+            &format!(
+                "/wiki/{}?diff={reply}",
+                enc(&format!("Thread:{thread_title}")).replace('+', "_")
+            ),
+            None,
+            None,
+            &[],
+        )
+        .await;
+    let html = diff.body.as_str().unwrap_or_default();
+    assert_eq!(diff.status, StatusCode::OK, "{html}");
+    // The thread as its JSON (10 §4.4).
+    assert!(
+        html.contains("&quot;content&quot;: &quot;Yes, and atlases.&quot;"),
+        "{html}"
+    );
+}
+
+/// A mirrored entity's talk page exists without a local record of the entity, and takes
+/// the entity's ID in its namespace's talk namespace: `Item talk:WDQ42` (14 §1.3).
+#[tokio::test]
+async fn a_mirrored_entitys_talk_page_is_an_item_talk_row() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (mut c, token, _, database) = signed_in_at("mirrortalk").await;
+    let (db, conn) = database
+        .parse::<Config>()
+        .unwrap()
+        .connect(NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    // The shared row of a mirrored entity, as the mirror projection writes it: the empty
+    // tenant, a provider-ranged page ID.
+    let entity: i64 = (1 << 40) + 42;
+    db.execute(
+        "INSERT INTO view.entity (tenant, id, type, page_id, cluster_id, canonical_id,
+           first_seen, resolved_version, resolved_kind, resolved_size, deleted)
+         VALUES ('', 'WDQ42', 'item', $1, NULL, 'WDQ42', now(), 1, 'source', 0, false)",
+        &[&entity],
+    )
+    .await
+    .unwrap();
+    let r = c
+        .rest(
+            "POST",
+            "/thread",
+            Some(json!({"subject": "Is P31 right here?", "target": {"kind": "page", "id": entity}, "text": "It says human.", "token": token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let thread = r.body["thread"].as_u64().unwrap();
+    let talk = c.rest("GET", &format!("/thread/{thread}"), None).await.body["home"]["talk_page_id"]
+        .as_u64()
+        .unwrap();
+    // Item talk, as `namespaces.toml` numbers it.
+    let item_talk = 121_i32;
+    let row = db
+        .query_one(
+            "SELECT ns, title, content_model FROM view.page WHERE tenant = $1 AND page_id = $2",
+            &[&TENANT, &i64::try_from(talk).unwrap()],
+        )
+        .await
+        .unwrap();
+    assert_eq!(row.get::<_, i32>(0), item_talk);
+    assert_eq!(row.get::<_, String>(1), "WDQ42");
+    assert_eq!(row.get::<_, String>(2), "triplespace-talk");
+    // And the API names it so.
+    let v = c
+        .api(&format!("action=query&prop=info&pageids={talk}"))
+        .await;
+    assert_eq!(v["query"]["pages"][0]["title"], "Item talk:WDQ42", "{v}");
+    assert_eq!(v["query"]["pages"][0]["contentmodel"], "triplespace-talk");
+    let listed = c.rest("GET", &format!("/page/{talk}/threads"), None).await;
+    assert_eq!(listed.status, StatusCode::OK, "{}", listed.body);
+    assert!(
+        listed.body.to_string().contains("Is P31 right here?"),
+        "{}",
+        listed.body
+    );
 }
