@@ -63,6 +63,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0019 A33](0019-discussions.md#a33-the-sites-diff-of-a-talk-page-is-its-wikitext-in-one-view) | 2026-12-06 | The site's diff of a talk page is its wikitext, in one view |
 | [0019 A34](0019-discussions.md#a34-a-posts-links-rows-from-the-thread-labels-and-missing-pages-in-markdown) | 2026-12-06 | A post's links: rows from the thread, labels and missing pages in markdown |
 | [0019 A35](0019-discussions.md#a35-a-talk-pages-log-is-composite-as-its-history-is) | 2026-12-06 | A talk page's log is composite, as its history is |
+| [0019 A38](0019-discussions.md#a38-a-talk-page-in-one-read-its-latest-revision-and-the-thread-settings-in-siteinfo) | 2026-12-06 | A talk page in one read, its latest revision, and the thread settings in siteinfo |
 | [0020 A20](0020-change-feeds.md#a20-there-is-no-actionunwatch) | 2026-11-09 | There is no `action=unwatch` |
 | [0020 A22](0020-change-feeds.md#a22-an-entitys-history-reads-its-cluster-when-it-is-read) | 2026-12-04 | An entity's history reads its cluster when it is read |
 | [0020 A23](0020-change-feeds.md#a23-the-activity-stream-as-built-and-the-live-updates-switch) | 2026-12-04 | The activity stream as built, and the Live updates switch |

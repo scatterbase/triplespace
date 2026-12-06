@@ -1087,6 +1087,110 @@ async fn a_creates_listings_and_pin_are_events_of_their_own() {
     assert_eq!(after, before, "the create was rolled back with its listing");
 }
 
+/// A talk page in one read (0019 A38): `GET /page/{id}/threads?posts=html` gives each
+/// thread as `GET /thread/{id}?html=1` does; and siteinfo reports the depth a thread
+/// indents to and the statuses a post may set (14 §2.1).
+#[tokio::test]
+async fn a_talk_page_in_one_read() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (mut c, token, scope, database) = signed_in_at("oneread").await;
+    let mut ids = Vec::new();
+    for (subject, text) in [
+        ("Coverage", "Maps too? See [[Project:Scope]]."),
+        ("Dates", "Before 1900?"),
+    ] {
+        let r = c
+            .rest(
+                "POST",
+                "/thread",
+                Some(json!({"subject": subject, "target": {"kind": "page", "id": scope}, "text": text, "token": token})),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+        ids.push(r.body["thread"].as_u64().unwrap());
+    }
+    let talk = c
+        .rest("GET", &format!("/thread/{}", ids[0]), None)
+        .await
+        .body["home"]["talk_page_id"]
+        .as_u64()
+        .unwrap();
+
+    // Without `posts`, the listing as before.
+    let plain = c.rest("GET", &format!("/page/{talk}/threads"), None).await;
+    assert!(
+        plain.body["threads"][0].get("thread").is_none(),
+        "{}",
+        plain.body
+    );
+    // With `posts=html`, each entry carries the thread exactly as its own read gives it.
+    let full = c
+        .rest("GET", &format!("/page/{talk}/threads?posts=html"), None)
+        .await;
+    assert_eq!(full.status, StatusCode::OK, "{}", full.body);
+    let listed = full.body["threads"].as_array().expect("threads");
+    assert_eq!(listed.len(), 2, "{}", full.body);
+    for entry in listed {
+        let id = entry["id"].as_u64().unwrap();
+        let own = c.rest("GET", &format!("/thread/{id}?html=1"), None).await;
+        assert_eq!(entry["thread"], own.body, "thread {id}");
+        assert!(entry["thread"]["posts"][0]["html"].is_string());
+    }
+    // `posts=1` leaves the rendering out.
+    let raw = c
+        .rest("GET", &format!("/page/{talk}/threads?posts=1"), None)
+        .await;
+    assert!(raw.body["threads"][0]["thread"]["posts"][0]["content"].is_string());
+    assert!(
+        raw.body["threads"][0]["thread"]["posts"][0]
+            .get("html")
+            .is_none()
+    );
+    let bad = c
+        .rest("GET", &format!("/page/{talk}/threads?posts=all"), None)
+        .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST, "{}", bad.body);
+
+    // Siteinfo: the statuses in menu order, and no depth until the instance sets one.
+    let si = c.api("action=query&meta=siteinfo&siprop=triplespace").await;
+    let thread = &si["query"]["triplespace"]["thread"];
+    assert!(thread["max_depth"].is_null(), "{si}");
+    let names: Vec<&str> = thread["statuses"]
+        .as_array()
+        .expect("statuses")
+        .iter()
+        .filter_map(|s| s["name"].as_str())
+        .collect();
+    assert_eq!(names[..3], ["open", "in-progress", "blocked"], "{si}");
+    let resolved = thread["statuses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "resolved")
+        .unwrap();
+    assert_eq!(resolved["category"], "closed", "{si}");
+    settings::run(settings::Settings::Set(settings::Set {
+        at: settings::Where {
+            database: database.clone(),
+            tenant: None,
+            instance: true,
+        },
+        key: "thread.max_depth".into(),
+        value: "3".into(),
+        default: false,
+        lock: false,
+        tenancy: false,
+        summary: None,
+    }))
+    .await
+    .expect("set thread.max_depth");
+    let si = c.api("action=query&meta=siteinfo&siprop=triplespace").await;
+    assert_eq!(si["query"]["triplespace"]["thread"]["max_depth"], 3, "{si}");
+}
+
 /// The text and media type of each post, in tree order.
 async fn posts(c: &mut Client, thread: u64) -> (Vec<(String, String)>, u64) {
     let r = c.rest("GET", &format!("/thread/{thread}"), None).await;
@@ -2826,6 +2930,8 @@ async fn info_diffs_and_a_renamed_talk_namespace() {
     assert_eq!(t["ns"], 5, "{v}");
     assert_eq!(t["title"], "Library Base talk:Scope", "{v}");
     assert_eq!(t["contentmodel"], "triplespace-talk", "{v}");
+    // Its latest revision is its threads' latest, as `prop=revisions` has it (0019 A38).
+    assert_eq!(t["lastrevid"], reply, "{v}");
     let th = of(thread);
     assert_eq!(th["ns"], i64::from(scatter_threads::NS_THREAD), "{v}");
     assert_eq!(th["contentmodel"], "triplespace-thread", "{v}");

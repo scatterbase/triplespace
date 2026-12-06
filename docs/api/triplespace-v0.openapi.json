@@ -3721,6 +3721,19 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "posts",
+            "in": "query",
+            "required": false,
+            "description": "`1`: each thread carries `thread`, the thread with its posts as `GET /thread/{id}` gives it; `html`: with each post's rendering and the names too, as `GET /thread/{id}?html=1`. A talk page is then one read (ADR 0019 A38).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1",
+                "html"
+              ]
+            }
           }
         ],
         "responses": {
@@ -12283,6 +12296,10 @@
                 },
                 "deleted": {
                   "type": "boolean"
+                },
+                "thread": {
+                  "$ref": "#/components/schemas/Thread",
+                  "description": "With `posts`: the thread and its posts."
                 }
               }
             }

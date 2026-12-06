@@ -52,12 +52,12 @@ use triplespace_ui_kit::titles;
 
 pub mod actions;
 
-/// The deepest a post is indented; a deeper one is shown at this depth with a "replying
-/// to" line. The instance's `thread.max_depth` is not reported yet.
+/// The deepest a post is indented where the instance sets no `thread.max_depth`; a deeper one
+/// is shown at this depth with a "replying to" line.
 const MAX_DEPTH: usize = 6;
 
-/// The statuses the Status menu offers: the shipped defaults (`thread-statuses.toml`), less
-/// `archived`, which imports write. A tenant's own statuses are not reported yet.
+/// The statuses the Status menu offers where the API reports none: the shipped defaults
+/// (`thread-statuses.toml`), less `archived`, which imports write.
 const STATUSES: &[&str] = &[
     "open",
     "in-progress",
@@ -68,6 +68,32 @@ const STATUSES: &[&str] = &[
     "declined",
     "stale",
 ];
+
+/// The depth to which a thread indents its posts here (`thread.max_depth`; 0019 A38).
+fn max_depth(site: &SiteInfo) -> usize {
+    site.thread_max_depth.unwrap_or(MAX_DEPTH)
+}
+
+/// The statuses the Status menu offers, in order: what the API reports, less the retired
+/// ones and `archived`, which only an import sets (14 §2.1; 0019 A38).
+fn offered_statuses(site: &SiteInfo) -> Vec<String> {
+    if site.thread_statuses.is_empty() {
+        return STATUSES.iter().map(ToString::to_string).collect();
+    }
+    site.thread_statuses
+        .iter()
+        .filter(|s| !s.retired && s.name != "archived")
+        .map(|s| s.name.clone())
+        .collect()
+}
+
+/// Whether a status closes a thread, by the API's word, or the shipped defaults'.
+fn closes(site: &SiteInfo, status: &str) -> bool {
+    match site.thread_statuses.iter().find(|s| s.name == status) {
+        Some(s) => s.closed,
+        None => !matches!(status, "open" | "in-progress" | "blocked"),
+    }
+}
 
 /// What a title in a discussion namespace is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -496,6 +522,7 @@ fn edited_note(m: &Messages, editors: &[Option<String>], updated: Option<&str>) 
 
 /// One post: its text, its status line, its signature, and Reply.
 fn post_model(
+    site: &SiteInfo,
     m: &Messages,
     p: &PostView,
     thread: &ThreadView,
@@ -510,15 +537,15 @@ fn post_model(
             .clone()
             .filter(|l| p.dt_id.as_ref() != Some(l)),
         heading: p.heading.is_some(),
-        depth: p.depth.min(MAX_DEPTH),
-        replying_to: (p.depth > MAX_DEPTH)
+        depth: p.depth.min(max_depth(site)),
+        replying_to: (p.depth > max_depth(site))
             .then_some(parent_name)
             .flatten()
             .map(|name| m.with("ts-thread-replying-to", &[name])),
         post_html: p.html.clone(),
         hidden: m.get("ts-thread-text-hidden"),
         event: p.status.as_ref().map(|st| {
-            let closed = !matches!(st.as_str(), "open" | "in-progress" | "blocked");
+            let closed = closes(site, st);
             Event {
                 text: m.with(
                     "ts-thread-set-status",
@@ -536,6 +563,7 @@ fn post_model(
 /// `<details>` at the place of its first post, under the collapsing post's text.
 /// `reply` makes a post's Reply link.
 fn posts_model(
+    site: &SiteInfo,
     m: &Messages,
     t: &ThreadView,
     reply: &dyn Fn(&PostView) -> Option<String>,
@@ -560,7 +588,7 @@ fn posts_model(
         }
         if let Some(c) = at_first.get(&p.id) {
             items.push(PostItem::HatOpen {
-                depth: p.depth.min(MAX_DEPTH),
+                depth: p.depth.min(max_depth(site)),
                 post_html: c.html.clone().unwrap_or_default(),
                 by: m.with(
                     "ts-thread-collapsed-by",
@@ -574,7 +602,7 @@ fn posts_model(
             .and_then(|r| by_id.get(&r))
             .and_then(|q| q.author.as_deref());
         items.push(PostItem::Post {
-            post: post_model(m, p, t, parent, reply(p)),
+            post: post_model(site, m, p, t, parent, reply(p)),
         });
         while open_until.last() == Some(&p.id) {
             open_until.pop();
@@ -639,7 +667,9 @@ fn submit(label: &str) -> ButtonModel {
 }
 
 /// The reply form of a thread page.
+#[allow(clippy::too_many_arguments)]
 fn reply_form(
+    site: &SiteInfo,
     m: &Messages,
     t: &ThreadView,
     markup: &str,
@@ -662,12 +692,12 @@ fn reply_form(
         text: text_area("ts-reply-text", "wpTextbox1", &label, text, 5),
         status_label: m.get("ts-thread-status"),
         no_change: m.get("ts-thread-status-nochange"),
-        statuses: STATUSES
-            .iter()
+        statuses: offered_statuses(site)
+            .into_iter()
             .map(|st| StatusOption {
-                value: (*st).to_string(),
-                label: status_label(m, st),
-                selected: *st == status,
+                label: status_label(m, &st),
+                selected: st == status,
+                value: st,
             })
             .collect(),
         markup: markup_line(m, markup),
@@ -966,20 +996,11 @@ async fn talk(
     }
     let mut threads: Vec<ThreadView> = Vec::new();
     if let Some(id) = talk_id {
-        match site.client().talk_threads(incoming, id).await {
+        // The page's threads with their posts, in one read (0019 A38).
+        match site.client().talk_page(incoming, id).await {
             Ok(l) => {
                 cx.inputs.push(l.cache);
-                for listed in l.value.threads {
-                    match site.client().thread(incoming, listed.id).await {
-                        Ok(t) => {
-                            cx.inputs.push(t.cache);
-                            threads.push(t.value);
-                        }
-                        // A thread gone between the listing and the read is left out.
-                        Err(ClientError::Api { .. }) => {}
-                        Err(e) => return pages::api_failed(&cx, headers, &e),
-                    }
-                }
+                threads = l.value;
             }
             Err(ClientError::Api { .. }) => {}
             Err(e) => return pages::api_failed(&cx, headers, &e),
@@ -1066,7 +1087,7 @@ async fn talk(
                     .map(|t| ListedThread {
                         pin: talk_id
                             .and_then(|_| actions::pin_here(&cx, t, &prefixed, t.attached_to(tid))),
-                        ..listed_thread(m, t, tid)
+                        ..listed_thread(&cx.site, m, t, tid)
                     })
                     .collect(),
             },
@@ -1117,7 +1138,7 @@ fn order(threads: &mut [ThreadView], talk_id: u64, by_activity: bool) {
 }
 
 /// One thread on a talk page.
-fn listed_thread(m: &Messages, t: &ThreadView, talk_id: u64) -> ListedThread {
+fn listed_thread(site: &SiteInfo, m: &Messages, t: &ThreadView, talk_id: u64) -> ListedThread {
     let here = t.attached_to(talk_id);
     let elsewhere: Vec<&triplespace_client::Attached> = std::iter::once(&t.home)
         .chain(&t.listings)
@@ -1156,7 +1177,7 @@ fn listed_thread(m: &Messages, t: &ThreadView, talk_id: u64) -> ListedThread {
                 &[&status_label(m, &t.status), &t.posts.len().to_string()],
             )
         }),
-        posts: posts_model(m, t, &|p| {
+        posts: posts_model(site, m, t, &|p| {
             Some(format!("{}?replyto={}#reply", thread_href(&t.title), p.id))
         }),
         pin: None,
@@ -1230,7 +1251,7 @@ async fn thread(
                 },
                 chip: chip_model(m, &t.status, t.closed),
                 meta: meta(m, &t),
-                posts: posts_model(m, &t, &|p| {
+                posts: posts_model(&cx.site, m, &t, &|p| {
                     cx.user
                         .as_ref()
                         .map(|_| format!("{}?replyto={}#reply", thread_href(&title), p.id))
@@ -1243,7 +1264,16 @@ async fn thread(
                     let reply_to = kept
                         .reply_to
                         .and_then(|r| t.posts.iter().find(|p| p.id == r));
-                    reply_form(m, &t, &markup, &tok, reply_to, kept.text, kept.status)
+                    reply_form(
+                        &cx.site,
+                        m,
+                        &t,
+                        &markup,
+                        &tok,
+                        reply_to,
+                        kept.text,
+                        kept.status,
+                    )
                 }),
                 login: cx
                     .user
@@ -1310,7 +1340,7 @@ async fn thread_fragment(
             .map(|_| format!("{}?replyto={}#reply", thread_href(&title), p.id))
     };
     let posts = match params.map.get("region").map(String::as_str) {
-        None => posts_model(&cx.m, &t, &reply),
+        None => posts_model(&cx.site, &cx.m, &t, &reply),
         Some(region) => {
             let post = region
                 .strip_prefix("post/")
@@ -1324,7 +1354,7 @@ async fn thread_fragment(
                 .and_then(|r| t.posts.iter().find(|q| q.id == r))
                 .and_then(|q| q.author.as_deref());
             vec![PostItem::Post {
-                post: post_model(&cx.m, p, &t, parent, reply(p)),
+                post: post_model(&cx.site, &cx.m, p, &t, parent, reply(p)),
             }]
         }
     };
@@ -1614,7 +1644,7 @@ mod tests {
             posts: vec![post(1, 0, "Hollis"), p2, p3, hat],
             ..ThreadView::default()
         };
-        let items = posts_model(&m, &t, &|_| None);
+        let items = posts_model(&SiteInfo::default(), &m, &t, &|_| None);
         let kinds: Vec<String> = items
             .iter()
             .map(|i| match i {

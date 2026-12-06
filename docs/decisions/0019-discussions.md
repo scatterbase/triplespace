@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-06 (A37)
+- **Updated:** 2026-12-06 (A38)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0018](0018-tenants.md), [0022](0022-federation.md)
 
@@ -423,3 +423,10 @@ Replaced text: 14 §1.5, §1.6; 11 §1.2 and §1.5.
 - **Source:** Direct: James, 2026-12-06, on SCA-671
 - **Change:** extends §4, §7
 - **Summary:** `POST /thread` with `also` or `pinned` appends the `create` with its home alone, then an `attach` record for each `also` target and a `pin` record on the home, in one unit of work. James chose this over projecting extra rows from the one record, which would have changed `view.activity`'s key, every cursor over it and the record's attestation: one record stays one activity row with one log ID (16 §6.1), and each listing and the pin becomes a log event of its own with no schema change. The records are written together or not at all; a refused listing writes no thread. They need the `edit` the `create` needs, though an `attach` or `pin` sent alone needs `move`, since the request was already allowed to list and pin under `edit`. The answer's `base` is the last record's and its `revid` the `create`'s. The `create` operation keeps its `also` and `pinned` fields, which an import still writes as one record. Chapter text: 16 §6.1.
+
+### A38. A talk page in one read, its latest revision, and the thread settings in siteinfo
+
+- **Date:** 2026-12-06
+- **Source:** Direct: Claude, while building talk-page reads and thread settings (SCA-670), 2026-12-06; unconfirmed
+- **Change:** extends §6, §7, §9
+- **Summary:** Three calls made in building SCA-670. `GET /page/{id}/threads` takes `posts=1` or `posts=html` and then carries each thread as `GET /thread/{id}` gives it, with its rendering for `html`: the site read the listing and then each thread, one request apiece, and now reads a talk page once. It is a parameter of the listing, not a new route, since it lists the same threads under the same read checks. A talk page's `view.page` row moves with its threads: every thread record sets the latest revision and time of each talk page the thread is attached to, where before the row kept the revision that created it and `prop=info` disagreed with `prop=revisions`; a board, a page with revisions of its own, is left alone. `siprop=triplespace` reports the statuses, with category, order and whether retired, and the instance's `thread.max_depth`, and the site reads both in place of its own constants. A tenant's own `thread-status` records are still not read: no config kind writes or projects them. Chapter text: 14 §2.1; 16 §6.1; `docs/registry/routes.toml`.

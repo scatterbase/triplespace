@@ -6,10 +6,10 @@
     "status": 200,
     "headers": {
       "cache-control": "private, no-cache",
-      "content-length": "89617",
+      "content-length": "90695",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
-      "etag": "\"cb8c00e593aa1e25c6385417a70990f9\"",
+      "date": "Sun, 06 Dec 2026 05:50:32 GMT",
+      "etag": "\"a739eb1510adc9241e55c14c9a143dc1\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -75,7 +75,7 @@
             "4": 250,
             "5": 300
           },
-          "time": "2026-12-05T19:55:16Z",
+          "time": "2026-12-06T05:50:31Z",
           "timeoffset": 0,
           "timezone": "UTC",
           "uploadsenabled": false,
@@ -517,7 +517,7 @@
           "api_version": "0.7.0",
           "at_farm": true,
           "build": {
-            "commit": "eceb8efca25aa1c0689e77060aad47d6f951a84a",
+            "commit": "5f1174934cf8c8bcf11ab1613cef52248a55b350",
             "modified": true,
             "version": "0.1.0"
           },
@@ -572,7 +572,7 @@
             "history": true
           },
           "farm": "scatter",
-          "farm_code": "6pkauezeupzluofyn5fbj5pfwo",
+          "farm_code": "t74dwq4rtya7qmxyjuh76sacac",
           "grants": [
             "basic",
             "highvolume",
@@ -597,8 +597,44 @@
           "interface": {
             "messages": {}
           },
-          "issuer": "5qoggd3a46ddeqft5dbk5wkhjb",
+          "issuer": "vggm3v67hqrvlfkv55fcnvlyhg",
           "login": [],
+          "namespace_names": [
+            {
+              "aliases": [],
+              "id": 4,
+              "name": "librarybase"
+            },
+            {
+              "aliases": [],
+              "id": 5,
+              "name": "librarybase talk"
+            },
+            {
+              "aliases": [
+                "Image"
+              ],
+              "id": 6,
+              "name": "File"
+            },
+            {
+              "aliases": [
+                "Image talk"
+              ],
+              "id": 7,
+              "name": "File talk"
+            },
+            {
+              "aliases": [],
+              "id": 8,
+              "name": "Interface"
+            },
+            {
+              "aliases": [],
+              "id": 9,
+              "name": "Interface talk"
+            }
+          ],
           "own_namespaces": [],
           "primary": "librarybase",
           "providers": [
@@ -3167,7 +3203,73 @@
             ]
           },
           "thread": {
-            "markup": "markdown"
+            "markup": "markdown",
+            "max_depth": null,
+            "statuses": [
+              {
+                "category": "open",
+                "label": "Open",
+                "name": "open",
+                "order": 10,
+                "retired": false
+              },
+              {
+                "category": "open",
+                "label": "In progress",
+                "name": "in-progress",
+                "order": 20,
+                "retired": false
+              },
+              {
+                "category": "open",
+                "label": "Blocked",
+                "name": "blocked",
+                "order": 30,
+                "retired": false
+              },
+              {
+                "category": "closed",
+                "label": "Resolved",
+                "name": "resolved",
+                "order": 40,
+                "retired": false
+              },
+              {
+                "category": "closed",
+                "label": "Closed",
+                "name": "closed",
+                "order": 45,
+                "retired": false
+              },
+              {
+                "category": "closed",
+                "label": "Won't fix",
+                "name": "wontfix",
+                "order": 50,
+                "retired": false
+              },
+              {
+                "category": "closed",
+                "label": "Declined",
+                "name": "declined",
+                "order": 60,
+                "retired": false
+              },
+              {
+                "category": "closed",
+                "label": "Stale",
+                "name": "stale",
+                "order": 70,
+                "retired": false
+              },
+              {
+                "category": "closed",
+                "label": "Archived",
+                "name": "archived",
+                "order": 80,
+                "retired": false
+              }
+            ]
           },
           "visibility": "public"
         }
@@ -3183,15 +3285,15 @@
       "cache-control": "private, no-cache",
       "content-length": "93",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
-      "etag": "\"e7db7c3254fbfd2a5f7c2d878459a553\"",
+      "date": "Sun, 06 Dec 2026 05:50:32 GMT",
+      "etag": "\"dcaf9204a6597e6d3ad1b811cdc4194a\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
       "batchcomplete": true,
       "query": {
         "tokens": {
-          "csrftoken": "bjCL8W39O6FD9MMwmmGofu1wkOpg6jLm+\\"
+          "csrftoken": "zpVj6FTm6gFE0EQJrTXtvQvClw7O00SW+\\"
         }
       }
     }
@@ -3205,8 +3307,8 @@
       "cache-control": "private, no-cache",
       "content-length": "3171",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
-      "etag": "\"4b5cff1adb95656676c834d7ae17ffdc\"",
+      "date": "Sun, 06 Dec 2026 05:50:32 GMT",
+      "etag": "\"7fd0466f95128aeb5a0ff6f2a5bbe956\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -3214,7 +3316,7 @@
       "query": {
         "notifications": {
           "alert": {
-            "continue": "1796500466|13",
+            "continue": "1796536175|11",
             "count": "7",
             "list": [
               {
@@ -3223,21 +3325,21 @@
                   "name": "Bob"
                 },
                 "category": "ts-reply",
-                "id": 13,
+                "id": 11,
                 "revid": 248274,
                 "section": "alert",
                 "timestamp": {
-                  "mw": "20261205195426",
-                  "unix": "1796500466",
-                  "utciso8601": "2026-12-05T19:54:26Z",
-                  "utcmw": "20261205195426",
-                  "utcunix": "1796500466"
+                  "mw": "20261206054935",
+                  "unix": "1796536175",
+                  "utciso8601": "2026-12-06T05:49:35Z",
+                  "utcmw": "20261206054935",
+                  "utcunix": "1796536175"
                 },
                 "title": {
-                  "full": "Thread:2026-12-05/Is five a city?",
+                  "full": "Thread:2026-12-06/Is five a city?",
                   "namespace": "Thread",
                   "namespace-key": 214,
-                  "text": "2026-12-05/Is five a city?"
+                  "text": "2026-12-06/Is five a city?"
                 },
                 "ts-params": null,
                 "ts-reason": "reply",
@@ -3253,14 +3355,14 @@
               }
             ],
             "rawcount": 7,
-            "seenTime": "2026-12-05T19:55:13Z"
+            "seenTime": "2026-12-06T05:50:28Z"
           },
           "count": "7",
           "message": {
             "count": "0",
             "list": [],
             "rawcount": 0,
-            "seenTime": "2026-12-05T19:55:13Z"
+            "seenTime": "2026-12-06T05:50:28Z"
           },
           "rawcount": 7
         },
@@ -3416,7 +3518,7 @@
       "cache-control": "private, no-cache",
       "content-length": "25",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
+      "date": "Sun, 06 Dec 2026 05:50:32 GMT",
       "etag": "\"1b93036d44139baa5e61a025acae2959\"",
       "vary": "Accept, Accept-Language"
     },

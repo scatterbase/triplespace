@@ -142,6 +142,12 @@ pub struct SiteInfo {
     /// The markup of new posts, `markdown` or `wikitext` (`triplespace.thread.markup`;
     /// 14 §1.6).
     pub thread_markup: String,
+    /// The depth to which a thread indents its posts, where the instance sets one
+    /// (`triplespace.thread.max_depth`).
+    pub thread_max_depth: Option<usize>,
+    /// The statuses a post may set, in menu order (`triplespace.thread.statuses`; 14
+    /// §2.1); empty from an API that reports none.
+    pub thread_statuses: Vec<ThreadStatus>,
     /// `media.base_url`, where the wiki has set it (`triplespace.media.base_url`): the
     /// origin its site assets are served from (0086 §5).
     pub media_base: Option<String>,
@@ -170,6 +176,17 @@ pub struct SiteInfo {
     /// `triplespace.roles`: the role map, each role with the properties that play it
     /// (06 §1.4); empty from an API that reports none, such as a stock Wikibase.
     pub roles: std::collections::BTreeMap<String, Vec<String>>,
+}
+
+/// A thread status, as `triplespace.thread.statuses` reports it (14 §2.1).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ThreadStatus {
+    /// Its name, as posts carry it.
+    pub name: String,
+    /// Whether it closes a thread.
+    pub closed: bool,
+    /// Whether it is retired: kept by the threads that carry it, no longer set.
+    pub retired: bool,
 }
 
 /// A namespace of the tenant's own, as `triplespace.own_namespaces` reports it.
@@ -603,6 +620,23 @@ impl Client {
                 .as_str()
                 .unwrap_or("markdown")
                 .to_string(),
+            thread_max_depth: ts["thread"]["max_depth"]
+                .as_u64()
+                .and_then(|d| usize::try_from(d).ok()),
+            thread_statuses: ts["thread"]["statuses"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|s| {
+                            Some(ThreadStatus {
+                                name: s["name"].as_str()?.to_string(),
+                                closed: s["category"].as_str() == Some("closed"),
+                                retired: s["retired"].as_bool().unwrap_or(false),
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
             media_base: ts["media"]["base_url"].as_str().map(str::to_string),
             issuer: ts["issuer"].as_str().unwrap_or_default().to_string(),
             farm_code: ts["farm_code"].as_str().unwrap_or_default().to_string(),
