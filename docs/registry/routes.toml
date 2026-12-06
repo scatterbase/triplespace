@@ -606,7 +606,7 @@ sources = "[0069](../decisions/0069-synchronized-talk-pages.md) §9"
 
 [[route]]
 routes = ["GET /page/{talk page or board ID}/threads"]
-purpose = "Every attached thread with status, `home` (`true` or `false`) and last activity, without their posts; foreign threads, each with `origin` `{repo, n, state, anchor}` and no title; filter `origin=local|upstream`"
+purpose = "Every attached thread with status, `home` (`true` or `false`) and last activity, without their posts, or with `posts=1` or `posts=html` each with its thread as `GET /thread/{id}` gives it, so that a talk page is one read ([0019](../decisions/0019-discussions.md) A38); foreign threads, each with `origin` `{repo, n, state, anchor}` and no title; filter `origin=local|upstream`"
 sources = "[0019](../decisions/0019-discussions.md) §9; [0049](../decisions/0049-boards.md) §11; [0069](../decisions/0069-synchronized-talk-pages.md) §9"
 
 [[route]]

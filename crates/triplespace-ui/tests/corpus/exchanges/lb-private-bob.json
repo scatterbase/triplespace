@@ -8,7 +8,7 @@
       "cache-control": "private, no-cache",
       "content-length": "171",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:17 GMT",
+      "date": "Sun, 06 Dec 2026 05:50:33 GMT",
       "etag": "\"0f890ae67e9854a3d427c0d0c6de80f5\"",
       "mediawiki-api-error": "missingtitle",
       "vary": "Accept, Accept-Language"
@@ -30,7 +30,7 @@
       "cache-control": "private, no-cache",
       "content-length": "900",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
+      "date": "Sun, 06 Dec 2026 05:50:32 GMT",
       "etag": "\"cf2dbeecf83f77df60a69382e32d2cc1\"",
       "vary": "Accept, Accept-Language"
     },
@@ -65,7 +65,7 @@
       "cache-control": "private, no-cache",
       "content-length": "833",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
+      "date": "Sun, 06 Dec 2026 05:50:32 GMT",
       "etag": "\"c1dbd4c8b2af828ff972db88c752c37d\"",
       "vary": "Accept, Accept-Language"
     },
@@ -94,7 +94,7 @@
       "cache-control": "private, no-cache",
       "content-length": "47",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:17 GMT",
+      "date": "Sun, 06 Dec 2026 05:50:33 GMT",
       "etag": "\"9b8a5359db2b6f583784e5b74003b5e0\"",
       "vary": "Accept, Accept-Language"
     },
@@ -114,7 +114,7 @@
       "cache-control": "private, no-cache",
       "content-length": "254",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:17 GMT",
+      "date": "Sun, 06 Dec 2026 05:50:33 GMT",
       "etag": "\"3b6c324b8fc028cd312f959bb84282c0\"",
       "vary": "Accept, Accept-Language"
     },
@@ -152,7 +152,7 @@
       "cache-control": "private, no-cache",
       "content-length": "236",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:17 GMT",
+      "date": "Sun, 06 Dec 2026 05:50:33 GMT",
       "etag": "\"1e733cf4f2eafa1743ff4b58ac38ccf6\"",
       "vary": "Accept, Accept-Language"
     },
@@ -191,7 +191,7 @@
       "cache-control": "private, no-cache",
       "content-length": "44",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
+      "date": "Sun, 06 Dec 2026 05:50:33 GMT",
       "etag": "\"f4c8d270ac583a3a29ae12673f241e01\"",
       "vary": "Accept, Accept-Language"
     },
@@ -209,10 +209,10 @@
     "status": 200,
     "headers": {
       "cache-control": "private, no-cache",
-      "content-length": "89618",
+      "content-length": "90696",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:17 GMT",
-      "etag": "\"1f6e0e87cae71b76112aa7cee7128c5f\"",
+      "date": "Sun, 06 Dec 2026 05:50:33 GMT",
+      "etag": "\"90baa23ddf8267196e9d389e9b55b53e\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -278,7 +278,7 @@
             "4": 250,
             "5": 300
           },
-          "time": "2026-12-05T19:55:17Z",
+          "time": "2026-12-06T05:50:33Z",
           "timeoffset": 0,
           "timezone": "UTC",
           "uploadsenabled": false,
@@ -720,7 +720,7 @@
           "api_version": "0.7.0",
           "at_farm": true,
           "build": {
-            "commit": "eceb8efca25aa1c0689e77060aad47d6f951a84a",
+            "commit": "5f1174934cf8c8bcf11ab1613cef52248a55b350",
             "modified": true,
             "version": "0.1.0"
           },
@@ -775,7 +775,7 @@
             "history": true
           },
           "farm": "scatter",
-          "farm_code": "6pkauezeupzluofyn5fbj5pfwo",
+          "farm_code": "t74dwq4rtya7qmxyjuh76sacac",
           "grants": [
             "basic",
             "highvolume",
@@ -800,8 +800,44 @@
           "interface": {
             "messages": {}
           },
-          "issuer": "5qoggd3a46ddeqft5dbk5wkhjb",
+          "issuer": "vggm3v67hqrvlfkv55fcnvlyhg",
           "login": [],
+          "namespace_names": [
+            {
+              "aliases": [],
+              "id": 4,
+              "name": "librarybase"
+            },
+            {
+              "aliases": [],
+              "id": 5,
+              "name": "librarybase talk"
+            },
+            {
+              "aliases": [
+                "Image"
+              ],
+              "id": 6,
+              "name": "File"
+            },
+            {
+              "aliases": [
+                "Image talk"
+              ],
+              "id": 7,
+              "name": "File talk"
+            },
+            {
+              "aliases": [],
+              "id": 8,
+              "name": "Interface"
+            },
+            {
+              "aliases": [],
+              "id": 9,
+              "name": "Interface talk"
+            }
+          ],
           "own_namespaces": [],
           "primary": "librarybase",
           "providers": [
@@ -3370,7 +3406,73 @@
             ]
           },
           "thread": {
-            "markup": "markdown"
+            "markup": "markdown",
+            "max_depth": null,
+            "statuses": [
+              {
+                "category": "open",
+                "label": "Open",
+                "name": "open",
+                "order": 10,
+                "retired": false
+              },
+              {
+                "category": "open",
+                "label": "In progress",
+                "name": "in-progress",
+                "order": 20,
+                "retired": false
+              },
+              {
+                "category": "open",
+                "label": "Blocked",
+                "name": "blocked",
+                "order": 30,
+                "retired": false
+              },
+              {
+                "category": "closed",
+                "label": "Resolved",
+                "name": "resolved",
+                "order": 40,
+                "retired": false
+              },
+              {
+                "category": "closed",
+                "label": "Closed",
+                "name": "closed",
+                "order": 45,
+                "retired": false
+              },
+              {
+                "category": "closed",
+                "label": "Won't fix",
+                "name": "wontfix",
+                "order": 50,
+                "retired": false
+              },
+              {
+                "category": "closed",
+                "label": "Declined",
+                "name": "declined",
+                "order": 60,
+                "retired": false
+              },
+              {
+                "category": "closed",
+                "label": "Stale",
+                "name": "stale",
+                "order": 70,
+                "retired": false
+              },
+              {
+                "category": "closed",
+                "label": "Archived",
+                "name": "archived",
+                "order": 80,
+                "retired": false
+              }
+            ]
           },
           "visibility": "private"
         }
@@ -3386,7 +3488,7 @@
       "cache-control": "private, no-cache",
       "content-length": "3327",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:17 GMT",
+      "date": "Sun, 06 Dec 2026 05:50:33 GMT",
       "etag": "\"6e4e26fe51b57c49ce021ccd0ce5139a\"",
       "vary": "Accept, Accept-Language"
     },
@@ -3655,15 +3757,15 @@
       "cache-control": "private, no-cache",
       "content-length": "94",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
-      "etag": "\"18de7d8d25901db996ef3b98392b975a\"",
+      "date": "Sun, 06 Dec 2026 05:50:32 GMT",
+      "etag": "\"efb0710a7019a68c185840bc8e26e768\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
       "batchcomplete": true,
       "query": {
         "tokens": {
-          "watchtoken": "VeItJ8iN5WfIi3Um3YUgcJCgGj1gPkAq+\\"
+          "watchtoken": "zafG5PGqdSk8uupVRKF17JS8m4kNEgO-+\\"
         }
       }
     }
@@ -3677,8 +3779,8 @@
       "cache-control": "private, no-cache",
       "content-length": "3007",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
-      "etag": "\"2b996d816dbe54b00b929b5e72da19a1\"",
+      "date": "Sun, 06 Dec 2026 05:50:33 GMT",
+      "etag": "\"89ffb9b916b02845fc0d83d20864869e\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -3703,7 +3805,7 @@
               "help": "The challenge the solution is for.",
               "label": "Challenge",
               "type": "hidden",
-              "value": "1.librarybase.createaccount.13.1796501116.uu4QG81Q4q1klGGfUovzxg.iwmWT-Jj2qpXmhm-27vaeA"
+              "value": "1.librarybase.createaccount.13.1796536833.1bTSDfqb_JAyoOHOnSpIRg.WFUS9uYIykb5NI18h0r2xg"
             },
             "tschallengeinfo": {
               "help": "The browser does this while the form is filled in.",
@@ -3786,7 +3888,7 @@
                   "help": "The challenge the solution is for.",
                   "label": "Challenge",
                   "type": "hidden",
-                  "value": "1.librarybase.createaccount.13.1796501116.uu4QG81Q4q1klGGfUovzxg.iwmWT-Jj2qpXmhm-27vaeA"
+                  "value": "1.librarybase.createaccount.13.1796536833.1bTSDfqb_JAyoOHOnSpIRg.WFUS9uYIykb5NI18h0r2xg"
                 },
                 "tschallengeinfo": {
                   "help": "The browser does this while the form is filled in.",
@@ -3804,7 +3906,7 @@
               "metadata": {
                 "algorithm": "sha256-leading-zero-bits",
                 "bits": 13,
-                "expires": 1796501116
+                "expires": 1796536833
               },
               "provider": "Triplespace challenge",
               "required": "required"
@@ -3812,8 +3914,8 @@
           ]
         },
         "tokens": {
-          "createaccounttoken": "34Yc83l9Tz-i2yyYdMrYtqRTneo8MZED+\\",
-          "logintoken": "s3ljNDsV5c5h6wzPeVFs51LGbsW2gXDW+\\"
+          "createaccounttoken": "i23KCEQslCuTfGmvscNH8-J3jZOXO2e5+\\",
+          "logintoken": "YiqkIz4E4Mt3U-rNUzbl8V2wldYdI7MH+\\"
         }
       }
     }
@@ -3825,10 +3927,10 @@
     "status": 200,
     "headers": {
       "cache-control": "private, no-cache",
-      "content-length": "2139",
+      "content-length": "2141",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:17 GMT",
-      "etag": "\"da6db7fc0c3fe1975c426f9cf219f0d8\"",
+      "date": "Sun, 06 Dec 2026 05:50:33 GMT",
+      "etag": "\"b6089420687cdd44c6d7efefb257a057\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -3836,7 +3938,7 @@
       "query": {
         "notifications": {
           "alert": {
-            "continue": "1796500466|8",
+            "continue": "1796536176|14",
             "count": "6",
             "list": [
               {
@@ -3845,14 +3947,14 @@
                   "name": "Alice"
                 },
                 "category": "user-rights",
-                "id": 8,
+                "id": 14,
                 "section": "alert",
                 "timestamp": {
-                  "mw": "20261205195426",
-                  "unix": "1796500466",
-                  "utciso8601": "2026-12-05T19:54:26Z",
-                  "utcmw": "20261205195426",
-                  "utcunix": "1796500466"
+                  "mw": "20261206054936",
+                  "unix": "1796536176",
+                  "utciso8601": "2026-12-06T05:49:36Z",
+                  "utcmw": "20261206054936",
+                  "utcunix": "1796536176"
                 },
                 "title": {
                   "full": "User:Bob",
@@ -3871,14 +3973,14 @@
               }
             ],
             "rawcount": 6,
-            "seenTime": "2026-12-05T19:54:55Z"
+            "seenTime": "2026-12-06T05:50:07Z"
           },
           "count": "6",
           "message": {
             "count": "0",
             "list": [],
             "rawcount": 0,
-            "seenTime": "2026-12-05T19:54:55Z"
+            "seenTime": "2026-12-06T05:50:07Z"
           },
           "rawcount": 6
         },
@@ -3973,10 +4075,10 @@
     "status": 200,
     "headers": {
       "cache-control": "private, no-cache",
-      "content-length": "2481",
+      "content-length": "2483",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
-      "etag": "\"a4a2536cb622d3833d5604f52dbbd4b5\"",
+      "date": "Sun, 06 Dec 2026 05:50:32 GMT",
+      "etag": "\"953babfbe399b1bbca3c02076890d45a\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -3984,7 +4086,7 @@
       "query": {
         "notifications": {
           "alert": {
-            "continue": "1796500466|8",
+            "continue": "1796536176|14",
             "count": "6",
             "list": [
               {
@@ -3993,14 +4095,14 @@
                   "name": "Alice"
                 },
                 "category": "user-rights",
-                "id": 8,
+                "id": 14,
                 "section": "alert",
                 "timestamp": {
-                  "mw": "20261205195426",
-                  "unix": "1796500466",
-                  "utciso8601": "2026-12-05T19:54:26Z",
-                  "utcmw": "20261205195426",
-                  "utcunix": "1796500466"
+                  "mw": "20261206054936",
+                  "unix": "1796536176",
+                  "utciso8601": "2026-12-06T05:49:36Z",
+                  "utcmw": "20261206054936",
+                  "utcunix": "1796536176"
                 },
                 "title": {
                   "full": "User:Bob",
@@ -4019,14 +4121,14 @@
               }
             ],
             "rawcount": 6,
-            "seenTime": "2026-12-05T19:54:55Z"
+            "seenTime": "2026-12-06T05:50:07Z"
           },
           "count": "6",
           "message": {
             "count": "0",
             "list": [],
             "rawcount": 0,
-            "seenTime": "2026-12-05T19:54:55Z"
+            "seenTime": "2026-12-06T05:50:07Z"
           },
           "rawcount": 6
         },
@@ -4046,8 +4148,8 @@
           }
         ],
         "tokens": {
-          "csrftoken": "rW6vSOsIVhHrmS2LN3DX-MVdx4VIhKgc+\\",
-          "watchtoken": "VeItJ8iN5WfIi3Um3YUgcJCgGj1gPkAq+\\"
+          "csrftoken": "jYF3ZVyVlaLu_7fDA__relTBWeTlw4El+\\",
+          "watchtoken": "zafG5PGqdSk8uupVRKF17JS8m4kNEgO-+\\"
         },
         "userinfo": {
           "groups": [
@@ -4142,15 +4244,15 @@
       "cache-control": "private, no-cache",
       "content-length": "638",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
-      "etag": "\"69508632e89386b058082500da6e7bb2\"",
+      "date": "Sun, 06 Dec 2026 05:50:32 GMT",
+      "etag": "\"96cb3627c21191bf84fccd1fa8f51b01\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
       "batchcomplete": true,
       "continue": {
         "continue": "||",
-        "rvcontinue": "1689039998000000|11691455381570797112|73"
+        "rvcontinue": "1689039998000000|10585330612639516843|73"
       },
       "query": {
         "pages": [
@@ -4190,7 +4292,7 @@
               }
             ],
             "title": "librarybase:Home",
-            "touched": "2026-12-05T19:54:25Z"
+            "touched": "2026-12-06T05:49:34Z"
           }
         ]
       }
@@ -4205,8 +4307,8 @@
       "cache-control": "private, no-cache",
       "content-length": "296",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
-      "etag": "\"762bf7fdf9775645e285f133c308c19d\"",
+      "date": "Sun, 06 Dec 2026 05:50:32 GMT",
+      "etag": "\"c86243985e4c93beaec87cc88fc50e59\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -4224,7 +4326,7 @@
             "pagelanguagedir": "ltr",
             "pagelanguagehtmlcode": "en",
             "title": "librarybase:Home",
-            "touched": "2026-12-05T19:54:25Z",
+            "touched": "2026-12-06T05:49:34Z",
             "watched": true
           }
         ]
@@ -4240,7 +4342,7 @@
       "cache-control": "private, no-cache",
       "content-length": "121",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
+      "date": "Sun, 06 Dec 2026 05:50:32 GMT",
       "etag": "\"46cfb77a27e3f1fc059d8bfdd461e089\"",
       "vary": "Accept, Accept-Language"
     },
@@ -4272,7 +4374,7 @@
       "cache-control": "private, no-cache",
       "content-length": "110",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
+      "date": "Sun, 06 Dec 2026 05:50:33 GMT",
       "etag": "\"ef4ca7ea88defd2774b260efd754a98d\"",
       "vary": "Accept, Accept-Language"
     },
@@ -4303,7 +4405,7 @@
       "cache-control": "private, no-cache",
       "content-length": "55",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
+      "date": "Sun, 06 Dec 2026 05:50:33 GMT",
       "etag": "\"78bb77ce8e2f423644c7cb75888004e3\"",
       "vary": "Accept, Accept-Language"
     },
@@ -4324,7 +4426,7 @@
       "cache-control": "private, no-cache",
       "content-length": "415",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
+      "date": "Sun, 06 Dec 2026 05:50:33 GMT",
       "etag": "\"87c179102d05c9bf610c88621fda134d\"",
       "vary": "Accept, Accept-Language"
     },
@@ -4371,7 +4473,7 @@
       "cache-control": "private, no-cache",
       "content-length": "55",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
+      "date": "Sun, 06 Dec 2026 05:50:33 GMT",
       "etag": "\"78bb77ce8e2f423644c7cb75888004e3\"",
       "vary": "Accept, Accept-Language"
     },
@@ -4385,15 +4487,15 @@
   },
   {
     "method": "GET",
-    "path_and_query": "/w/rest.php/triplespace/v0/activity?kind=edit%7Cjob%7Clog%7Cerased&since=2026-11-05T19:55:16Z&limit=50&lang=de",
+    "path_and_query": "/w/rest.php/triplespace/v0/activity?kind=edit%7Cjob%7Clog%7Cerased&since=2026-11-06T05:50:32Z&limit=50&lang=de",
     "credentialed": true,
     "status": 200,
     "headers": {
       "cache-control": "private, no-cache",
-      "content-length": "37980",
+      "content-length": "38565",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
-      "etag": "\"4fa38de963624cc50a913c297f803cb3\"",
+      "date": "Sun, 06 Dec 2026 05:50:32 GMT",
+      "etag": "\"78dfd91315dbb202939d138f4102f681\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -4403,12 +4505,12 @@
         "log",
         "erased"
       ],
-      "next": "1796500465221606|11691455381570797112|146",
+      "next": "1796536174959048|10585330612639516843|146",
       "rows": [
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -4416,7 +4518,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "log",
           "links": {},
@@ -4438,7 +4541,7 @@
           "patrolled": false,
           "record": {
             "offset": 11,
-            "partition": 18142941866728933146
+            "partition": 11114172676182786632
           },
           "source": "config",
           "summary": {
@@ -4446,13 +4549,13 @@
             "text": "/* protect/protect */ "
           },
           "tags": [],
-          "time": "2026-12-05T19:55:16Z",
+          "time": "2026-12-06T05:50:32Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -4460,7 +4563,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "log",
           "links": {
@@ -4479,7 +4583,7 @@
           "patrolled": false,
           "record": {
             "offset": 11,
-            "partition": 14579325163183396696
+            "partition": 16762457660184330665
           },
           "source": "actors",
           "summary": {
@@ -4488,7 +4592,7 @@
           },
           "tags": [],
           "target": {
-            "id": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "id": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "actor",
             "label": {
               "language": "",
@@ -4498,13 +4602,13 @@
             "title": "User:Alice",
             "url": "https://librarybase.org/wiki/User:Alice"
           },
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:36Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -4512,7 +4616,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "log",
           "links": {
@@ -4531,7 +4636,7 @@
           "patrolled": false,
           "record": {
             "offset": 10,
-            "partition": 14579325163183396696
+            "partition": 16762457660184330665
           },
           "source": "actors",
           "summary": {
@@ -4540,7 +4645,7 @@
           },
           "tags": [],
           "target": {
-            "id": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "id": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "actor",
             "label": {
               "language": "",
@@ -4550,13 +4655,13 @@
             "title": "User:Alice",
             "url": "https://librarybase.org/wiki/User:Alice"
           },
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:36Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -4564,7 +4669,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "log",
           "links": {},
@@ -4586,7 +4692,7 @@
           "patrolled": false,
           "record": {
             "offset": 11,
-            "partition": 4896189064959456472
+            "partition": 11566793354343394247
           },
           "source": "log",
           "summary": {
@@ -4594,17 +4700,18 @@
             "text": "/* protect/protect */ "
           },
           "tags": [],
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:36Z",
           "visibility": []
         },
         {
           "actor": {
-            "key": "instance:6pkauezeupzluofyn5fbj5pfwo"
+            "key": "instance:t74dwq4rtya7qmxyjuh76sacac"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "log",
           "links": {},
@@ -4635,7 +4742,7 @@
           "patrolled": false,
           "record": {
             "offset": 8,
-            "partition": 7745872305606678122
+            "partition": 408177860576241065
           },
           "source": "log",
           "summary": {
@@ -4643,17 +4750,18 @@
             "text": "/* settings/change */"
           },
           "tags": [],
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:36Z",
           "visibility": []
         },
         {
           "actor": {
-            "key": "instance:6pkauezeupzluofyn5fbj5pfwo"
+            "key": "instance:t74dwq4rtya7qmxyjuh76sacac"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "log",
           "links": {},
@@ -4676,7 +4784,7 @@
           "patrolled": false,
           "record": {
             "offset": 7,
-            "partition": 7745872305606678122
+            "partition": 408177860576241065
           },
           "source": "log",
           "summary": {
@@ -4684,17 +4792,18 @@
             "text": "/* settings/change */"
           },
           "tags": [],
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:36Z",
           "visibility": []
         },
         {
           "actor": {
-            "key": "instance:6pkauezeupzluofyn5fbj5pfwo"
+            "key": "instance:t74dwq4rtya7qmxyjuh76sacac"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "log",
           "links": {},
@@ -4717,7 +4826,7 @@
           "patrolled": false,
           "record": {
             "offset": 6,
-            "partition": 7745872305606678122
+            "partition": 408177860576241065
           },
           "source": "log",
           "summary": {
@@ -4725,17 +4834,18 @@
             "text": "/* settings/change */"
           },
           "tags": [],
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:36Z",
           "visibility": []
         },
         {
           "actor": {
-            "key": "instance:6pkauezeupzluofyn5fbj5pfwo"
+            "key": "instance:t74dwq4rtya7qmxyjuh76sacac"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "log",
           "links": {},
@@ -4758,7 +4868,7 @@
           "patrolled": false,
           "record": {
             "offset": 5,
-            "partition": 7745872305606678122
+            "partition": 408177860576241065
           },
           "source": "log",
           "summary": {
@@ -4766,17 +4876,18 @@
             "text": "/* settings/change */"
           },
           "tags": [],
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:36Z",
           "visibility": []
         },
         {
           "actor": {
-            "key": "instance:6pkauezeupzluofyn5fbj5pfwo"
+            "key": "instance:t74dwq4rtya7qmxyjuh76sacac"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "log",
           "links": {},
@@ -4799,7 +4910,7 @@
           "patrolled": false,
           "record": {
             "offset": 10,
-            "partition": 4896189064959456472
+            "partition": 11566793354343394247
           },
           "source": "log",
           "summary": {
@@ -4807,13 +4918,13 @@
             "text": "/* settings/change */"
           },
           "tags": [],
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:36Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -4821,7 +4932,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "log",
           "links": {
@@ -4840,7 +4952,7 @@
           "patrolled": false,
           "record": {
             "offset": 9,
-            "partition": 14579325163183396696
+            "partition": 16762457660184330665
           },
           "source": "actors",
           "summary": {
@@ -4849,7 +4961,7 @@
           },
           "tags": [],
           "target": {
-            "id": "5qoggd3a46ddeqft5dbk5wkhjb:25",
+            "id": "vggm3v67hqrvlfkv55fcnvlyhg:25",
             "kind": "actor",
             "label": {
               "language": "",
@@ -4859,13 +4971,13 @@
             "title": "User:Bob",
             "url": "https://librarybase.org/wiki/User:Bob"
           },
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:36Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -4873,7 +4985,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "log",
           "links": {
@@ -4882,7 +4995,7 @@
           "log": {
             "action": "block",
             "params": {
-              "expires": 1797105266481463,
+              "expires": 1797140976238307,
               "removes": [
                 "createpage",
                 "edit"
@@ -4894,7 +5007,7 @@
           "patrolled": false,
           "record": {
             "offset": 8,
-            "partition": 14579325163183396696
+            "partition": 16762457660184330665
           },
           "source": "actors",
           "summary": {
@@ -4903,7 +5016,7 @@
           },
           "tags": [],
           "target": {
-            "id": "5qoggd3a46ddeqft5dbk5wkhjb:26",
+            "id": "vggm3v67hqrvlfkv55fcnvlyhg:26",
             "kind": "actor",
             "label": {
               "language": "",
@@ -4913,13 +5026,13 @@
             "title": "User:Carol",
             "url": "https://librarybase.org/wiki/User:Carol"
           },
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:36Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -4927,7 +5040,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "log",
           "links": {
@@ -4954,7 +5068,7 @@
           "patrolled": false,
           "record": {
             "offset": 9,
-            "partition": 4896189064959456472
+            "partition": 11566793354343394247
           },
           "source": "log",
           "summary": {
@@ -4975,13 +5089,13 @@
             "title": "Item:Q6",
             "url": "https://librarybase.org/wiki/Item:Q6"
           },
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:36Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -4989,7 +5103,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "log",
           "links": {},
@@ -5018,7 +5133,7 @@
           "patrolled": false,
           "record": {
             "offset": 7,
-            "partition": 4896189064959456472
+            "partition": 11566793354343394247
           },
           "source": "log",
           "summary": {
@@ -5027,10 +5142,10 @@
           },
           "tags": [],
           "target": {
-            "id": "11691455381570797112:174",
+            "id": "10585330612639516843:174",
             "kind": "record"
           },
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:36Z",
           "visibility": []
         },
         {
@@ -5041,7 +5156,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": true
           },
           "kind": "edit",
           "links": {
@@ -5051,7 +5167,7 @@
           "patrolled": false,
           "record": {
             "offset": 175,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248279,
           "size": 42,
@@ -5067,7 +5183,7 @@
             "title": "Project:Sandbox",
             "url": "https://librarybase.org/wiki/Project:Sandbox"
           },
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:36Z",
           "visibility": [
             "content",
             "comment",
@@ -5083,7 +5199,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "edit",
           "links": {
@@ -5093,7 +5210,7 @@
           "patrolled": false,
           "record": {
             "offset": 174,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248278,
           "size": 54,
@@ -5109,7 +5226,7 @@
             "title": "Project:Sandbox",
             "url": "https://librarybase.org/wiki/Project:Sandbox"
           },
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:36Z",
           "visibility": [
             "comment",
             "user"
@@ -5118,19 +5235,20 @@
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": true
+            "new": true,
+            "top": true
           },
           "kind": "edit",
           "links": {
-            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FHouse_style&diff=248277",
-            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FHouse_style&action=history"
+            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FHouse_style&diff=248277",
+            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FHouse_style&action=history"
           },
           "log": {
             "action": "create",
@@ -5151,7 +5269,7 @@
           "patrolled": false,
           "record": {
             "offset": 173,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248277,
           "size": 26,
@@ -5166,33 +5284,34 @@
             "id": "247197",
             "kind": "page",
             "ns": 214,
-            "title": "Thread:2026-12-05/House style",
-            "url": "https://librarybase.org/wiki/Thread:2026-12-05/House_style"
+            "title": "Thread:2026-12-06/House style",
+            "url": "https://librarybase.org/wiki/Thread:2026-12-06/House_style"
           },
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": true
           },
           "kind": "edit",
           "links": {
-            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FWelcome_text&diff=248276",
-            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FWelcome_text&action=history"
+            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FWelcome_text&diff=248276",
+            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FWelcome_text&action=history"
           },
           "patrolled": false,
           "record": {
             "offset": 172,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248276,
           "size": 28,
@@ -5206,28 +5325,29 @@
             "id": "247195",
             "kind": "page",
             "ns": 214,
-            "title": "Thread:2026-12-05/Welcome text",
-            "url": "https://librarybase.org/wiki/Thread:2026-12-05/Welcome_text"
+            "title": "Thread:2026-12-06/Welcome text",
+            "url": "https://librarybase.org/wiki/Thread:2026-12-06/Welcome_text"
           },
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/25",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:25",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:25",
             "kind": "registered",
             "name": "Bob"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": true
+            "new": true,
+            "top": false
           },
           "kind": "edit",
           "links": {
-            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FWelcome_text&diff=248275",
-            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FWelcome_text&action=history"
+            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FWelcome_text&diff=248275",
+            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FWelcome_text&action=history"
           },
           "log": {
             "action": "create",
@@ -5248,7 +5368,7 @@
           "patrolled": false,
           "record": {
             "offset": 171,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248275,
           "size": 47,
@@ -5263,33 +5383,34 @@
             "id": "247195",
             "kind": "page",
             "ns": 214,
-            "title": "Thread:2026-12-05/Welcome text",
-            "url": "https://librarybase.org/wiki/Thread:2026-12-05/Welcome_text"
+            "title": "Thread:2026-12-06/Welcome text",
+            "url": "https://librarybase.org/wiki/Thread:2026-12-06/Welcome_text"
           },
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/25",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:25",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:25",
             "kind": "registered",
             "name": "Bob"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": true
           },
           "kind": "edit",
           "links": {
-            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&diff=248274",
-            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&action=history"
+            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&diff=248274",
+            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&action=history"
           },
           "patrolled": false,
           "record": {
             "offset": 170,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248274,
           "size": 15,
@@ -5303,33 +5424,34 @@
             "id": "247193",
             "kind": "page",
             "ns": 214,
-            "title": "Thread:2026-12-05/Is five a city?",
-            "url": "https://librarybase.org/wiki/Thread:2026-12-05/Is_five_a_city%3F"
+            "title": "Thread:2026-12-06/Is five a city?",
+            "url": "https://librarybase.org/wiki/Thread:2026-12-06/Is_five_a_city%3F"
           },
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "edit",
           "links": {
-            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&diff=248273",
-            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&action=history"
+            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&diff=248273",
+            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&action=history"
           },
           "patrolled": false,
           "record": {
             "offset": 169,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248273,
           "size": 15,
@@ -5343,33 +5465,34 @@
             "id": "247193",
             "kind": "page",
             "ns": 214,
-            "title": "Thread:2026-12-05/Is five a city?",
-            "url": "https://librarybase.org/wiki/Thread:2026-12-05/Is_five_a_city%3F"
+            "title": "Thread:2026-12-06/Is five a city?",
+            "url": "https://librarybase.org/wiki/Thread:2026-12-06/Is_five_a_city%3F"
           },
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/25",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:25",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:25",
             "kind": "registered",
             "name": "Bob"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "edit",
           "links": {
-            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&diff=248272",
-            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&action=history"
+            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&diff=248272",
+            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&action=history"
           },
           "patrolled": false,
           "record": {
             "offset": 168,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248272,
           "size": 15,
@@ -5383,33 +5506,34 @@
             "id": "247193",
             "kind": "page",
             "ns": 214,
-            "title": "Thread:2026-12-05/Is five a city?",
-            "url": "https://librarybase.org/wiki/Thread:2026-12-05/Is_five_a_city%3F"
+            "title": "Thread:2026-12-06/Is five a city?",
+            "url": "https://librarybase.org/wiki/Thread:2026-12-06/Is_five_a_city%3F"
           },
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "edit",
           "links": {
-            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&diff=248271",
-            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&action=history"
+            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&diff=248271",
+            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&action=history"
           },
           "patrolled": false,
           "record": {
             "offset": 167,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248271,
           "size": 15,
@@ -5423,33 +5547,34 @@
             "id": "247193",
             "kind": "page",
             "ns": 214,
-            "title": "Thread:2026-12-05/Is five a city?",
-            "url": "https://librarybase.org/wiki/Thread:2026-12-05/Is_five_a_city%3F"
+            "title": "Thread:2026-12-06/Is five a city?",
+            "url": "https://librarybase.org/wiki/Thread:2026-12-06/Is_five_a_city%3F"
           },
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/25",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:25",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:25",
             "kind": "registered",
             "name": "Bob"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "edit",
           "links": {
-            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&diff=248270",
-            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&action=history"
+            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&diff=248270",
+            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&action=history"
           },
           "patrolled": false,
           "record": {
             "offset": 166,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248270,
           "size": 15,
@@ -5463,33 +5588,34 @@
             "id": "247193",
             "kind": "page",
             "ns": 214,
-            "title": "Thread:2026-12-05/Is five a city?",
-            "url": "https://librarybase.org/wiki/Thread:2026-12-05/Is_five_a_city%3F"
+            "title": "Thread:2026-12-06/Is five a city?",
+            "url": "https://librarybase.org/wiki/Thread:2026-12-06/Is_five_a_city%3F"
           },
-          "time": "2026-12-05T19:54:26Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "edit",
           "links": {
-            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&diff=248269",
-            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&action=history"
+            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&diff=248269",
+            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&action=history"
           },
           "patrolled": false,
           "record": {
             "offset": 165,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248269,
           "size": 15,
@@ -5503,33 +5629,34 @@
             "id": "247193",
             "kind": "page",
             "ns": 214,
-            "title": "Thread:2026-12-05/Is five a city?",
-            "url": "https://librarybase.org/wiki/Thread:2026-12-05/Is_five_a_city%3F"
+            "title": "Thread:2026-12-06/Is five a city?",
+            "url": "https://librarybase.org/wiki/Thread:2026-12-06/Is_five_a_city%3F"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/25",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:25",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:25",
             "kind": "registered",
             "name": "Bob"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "edit",
           "links": {
-            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&diff=248268",
-            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&action=history"
+            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&diff=248268",
+            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&action=history"
           },
           "patrolled": false,
           "record": {
             "offset": 164,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248268,
           "size": 15,
@@ -5543,33 +5670,34 @@
             "id": "247193",
             "kind": "page",
             "ns": 214,
-            "title": "Thread:2026-12-05/Is five a city?",
-            "url": "https://librarybase.org/wiki/Thread:2026-12-05/Is_five_a_city%3F"
+            "title": "Thread:2026-12-06/Is five a city?",
+            "url": "https://librarybase.org/wiki/Thread:2026-12-06/Is_five_a_city%3F"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "edit",
           "links": {
-            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&diff=248267",
-            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&action=history"
+            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&diff=248267",
+            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&action=history"
           },
           "patrolled": false,
           "record": {
             "offset": 163,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248267,
           "size": 37,
@@ -5583,33 +5711,34 @@
             "id": "247193",
             "kind": "page",
             "ns": 214,
-            "title": "Thread:2026-12-05/Is five a city?",
-            "url": "https://librarybase.org/wiki/Thread:2026-12-05/Is_five_a_city%3F"
+            "title": "Thread:2026-12-06/Is five a city?",
+            "url": "https://librarybase.org/wiki/Thread:2026-12-06/Is_five_a_city%3F"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/26",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:26",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:26",
             "kind": "registered",
             "name": "Carol"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "edit",
           "links": {
-            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&diff=248266",
-            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&action=history"
+            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&diff=248266",
+            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&action=history"
           },
           "patrolled": false,
           "record": {
             "offset": 162,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248266,
           "size": 17,
@@ -5623,33 +5752,34 @@
             "id": "247193",
             "kind": "page",
             "ns": 214,
-            "title": "Thread:2026-12-05/Is five a city?",
-            "url": "https://librarybase.org/wiki/Thread:2026-12-05/Is_five_a_city%3F"
+            "title": "Thread:2026-12-06/Is five a city?",
+            "url": "https://librarybase.org/wiki/Thread:2026-12-06/Is_five_a_city%3F"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "edit",
           "links": {
-            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&diff=248265",
-            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&action=history"
+            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&diff=248265",
+            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&action=history"
           },
           "patrolled": false,
           "record": {
             "offset": 161,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248265,
           "size": 28,
@@ -5663,33 +5793,34 @@
             "id": "247193",
             "kind": "page",
             "ns": 214,
-            "title": "Thread:2026-12-05/Is five a city?",
-            "url": "https://librarybase.org/wiki/Thread:2026-12-05/Is_five_a_city%3F"
+            "title": "Thread:2026-12-06/Is five a city?",
+            "url": "https://librarybase.org/wiki/Thread:2026-12-06/Is_five_a_city%3F"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/25",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:25",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:25",
             "kind": "registered",
             "name": "Bob"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "edit",
           "links": {
-            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&diff=248264",
-            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&action=history"
+            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&diff=248264",
+            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&action=history"
           },
           "patrolled": false,
           "record": {
             "offset": 160,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248264,
           "size": 21,
@@ -5703,33 +5834,34 @@
             "id": "247193",
             "kind": "page",
             "ns": 214,
-            "title": "Thread:2026-12-05/Is five a city?",
-            "url": "https://librarybase.org/wiki/Thread:2026-12-05/Is_five_a_city%3F"
+            "title": "Thread:2026-12-06/Is five a city?",
+            "url": "https://librarybase.org/wiki/Thread:2026-12-06/Is_five_a_city%3F"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "edit",
           "links": {
-            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&diff=248263",
-            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&action=history"
+            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&diff=248263",
+            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&action=history"
           },
           "patrolled": false,
           "record": {
             "offset": 159,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248263,
           "size": 26,
@@ -5743,33 +5875,34 @@
             "id": "247193",
             "kind": "page",
             "ns": 214,
-            "title": "Thread:2026-12-05/Is five a city?",
-            "url": "https://librarybase.org/wiki/Thread:2026-12-05/Is_five_a_city%3F"
+            "title": "Thread:2026-12-06/Is five a city?",
+            "url": "https://librarybase.org/wiki/Thread:2026-12-06/Is_five_a_city%3F"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/25",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:25",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:25",
             "kind": "registered",
             "name": "Bob"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "edit",
           "links": {
-            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&diff=248262",
-            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&action=history"
+            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&diff=248262",
+            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&action=history"
           },
           "patrolled": false,
           "record": {
             "offset": 158,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248262,
           "size": 19,
@@ -5783,28 +5916,29 @@
             "id": "247193",
             "kind": "page",
             "ns": 214,
-            "title": "Thread:2026-12-05/Is five a city?",
-            "url": "https://librarybase.org/wiki/Thread:2026-12-05/Is_five_a_city%3F"
+            "title": "Thread:2026-12-06/Is five a city?",
+            "url": "https://librarybase.org/wiki/Thread:2026-12-06/Is_five_a_city%3F"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": true
+            "new": true,
+            "top": false
           },
           "kind": "edit",
           "links": {
-            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&diff=248261",
-            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-05%2FIs_five_a_city%3F&action=history"
+            "diff": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&diff=248261",
+            "history": "https://librarybase.org/w/index.php?title=Thread%3A2026-12-06%2FIs_five_a_city%3F&action=history"
           },
           "log": {
             "action": "create",
@@ -5825,7 +5959,7 @@
           "patrolled": false,
           "record": {
             "offset": 157,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248261,
           "size": 38,
@@ -5840,16 +5974,16 @@
             "id": "247193",
             "kind": "page",
             "ns": 214,
-            "title": "Thread:2026-12-05/Is five a city?",
-            "url": "https://librarybase.org/wiki/Thread:2026-12-05/Is_five_a_city%3F"
+            "title": "Thread:2026-12-06/Is five a city?",
+            "url": "https://librarybase.org/wiki/Thread:2026-12-06/Is_five_a_city%3F"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -5857,7 +5991,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": true
           },
           "kind": "edit",
           "links": {
@@ -5867,7 +6002,7 @@
           "patrolled": false,
           "record": {
             "offset": 21,
-            "partition": 15033467803047831858
+            "partition": 12630686589140040575
           },
           "revid": 248260,
           "size": 972,
@@ -5891,13 +6026,13 @@
             "title": "Item:Q6",
             "url": "https://librarybase.org/wiki/Item:Q6"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -5905,7 +6040,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "edit",
           "links": {
@@ -5915,7 +6051,7 @@
           "patrolled": false,
           "record": {
             "offset": 20,
-            "partition": 15033467803047831858
+            "partition": 12630686589140040575
           },
           "revid": 248259,
           "size": 135,
@@ -5939,20 +6075,21 @@
             "title": "Item:Q6",
             "url": "https://librarybase.org/wiki/Item:Q6"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": true
           },
           "kind": "edit",
           "links": {
@@ -5962,7 +6099,7 @@
           "patrolled": false,
           "record": {
             "offset": 19,
-            "partition": 15033467803047831858
+            "partition": 12630686589140040575
           },
           "revid": 248258,
           "size": 208,
@@ -5986,20 +6123,21 @@
             "title": "Item:Q5",
             "url": "https://librarybase.org/wiki/Item:Q5"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "edit",
           "links": {
@@ -6009,7 +6147,7 @@
           "patrolled": false,
           "record": {
             "offset": 18,
-            "partition": 15033467803047831858
+            "partition": 12630686589140040575
           },
           "revid": 248257,
           "size": 222,
@@ -6033,20 +6171,21 @@
             "title": "Item:Q6",
             "url": "https://librarybase.org/wiki/Item:Q6"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/25",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:25",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:25",
             "kind": "registered",
             "name": "Bob"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "edit",
           "links": {
@@ -6056,7 +6195,7 @@
           "patrolled": false,
           "record": {
             "offset": 17,
-            "partition": 15033467803047831858
+            "partition": 12630686589140040575
           },
           "revid": 248256,
           "size": 1234,
@@ -6080,20 +6219,21 @@
             "title": "Item:Q6",
             "url": "https://librarybase.org/wiki/Item:Q6"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/25",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:25",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:25",
             "kind": "registered",
             "name": "Bob"
           },
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "edit",
           "links": {
@@ -6103,7 +6243,7 @@
           "patrolled": false,
           "record": {
             "offset": 16,
-            "partition": 15033467803047831858
+            "partition": 12630686589140040575
           },
           "revid": 248255,
           "size": 152,
@@ -6127,13 +6267,13 @@
             "title": "Item:Q6",
             "url": "https://librarybase.org/wiki/Item:Q6"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -6141,7 +6281,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": false
           },
           "kind": "log",
           "links": {
@@ -6165,7 +6306,7 @@
           "patrolled": false,
           "record": {
             "offset": 6,
-            "partition": 4896189064959456472
+            "partition": 11566793354343394247
           },
           "source": "log",
           "summary": {
@@ -6180,13 +6321,13 @@
             "title": "Project:Consensus",
             "url": "https://librarybase.org/wiki/Project:Consensus"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -6195,7 +6336,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": true
+            "new": true,
+            "top": true
           },
           "kind": "edit",
           "links": {
@@ -6205,7 +6347,7 @@
           "patrolled": false,
           "record": {
             "offset": 156,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248254,
           "size": 41,
@@ -6221,13 +6363,13 @@
             "title": "Project:Analytics/Orb",
             "url": "https://librarybase.org/wiki/Project:Analytics/Orb"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -6235,7 +6377,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": true
           },
           "kind": "edit",
           "links": {
@@ -6257,7 +6400,7 @@
           "patrolled": false,
           "record": {
             "offset": 155,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248253,
           "source": "pages",
@@ -6273,13 +6416,13 @@
             "title": "Project:Analytics/Orbit",
             "url": "https://librarybase.org/wiki/Project:Analytics/Orbit"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -6287,7 +6430,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": true
+            "new": true,
+            "top": true
           },
           "kind": "edit",
           "links": {
@@ -6297,7 +6441,7 @@
           "patrolled": false,
           "record": {
             "offset": 154,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248252,
           "size": 30,
@@ -6313,13 +6457,13 @@
             "title": "Project:Shortcut/Again",
             "url": "https://librarybase.org/wiki/Project:Shortcut/Again"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -6327,7 +6471,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": true
+            "new": true,
+            "top": true
           },
           "kind": "edit",
           "links": {
@@ -6337,7 +6482,7 @@
           "patrolled": false,
           "record": {
             "offset": 153,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248251,
           "size": 35,
@@ -6353,13 +6498,13 @@
             "title": "Project:Old name",
             "url": "https://librarybase.org/wiki/Project:Old_name"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -6367,7 +6512,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": true
+            "new": true,
+            "top": true
           },
           "kind": "edit",
           "links": {
@@ -6377,7 +6523,7 @@
           "patrolled": false,
           "record": {
             "offset": 152,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248250,
           "size": 27,
@@ -6393,13 +6539,13 @@
             "title": "Category:Unused",
             "url": "https://librarybase.org/wiki/Category:Unused"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -6407,7 +6553,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": true
+            "new": true,
+            "top": true
           },
           "kind": "edit",
           "links": {
@@ -6417,7 +6564,7 @@
           "patrolled": false,
           "record": {
             "offset": 151,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248249,
           "size": 24,
@@ -6433,13 +6580,13 @@
             "title": "Category:Guides",
             "url": "https://librarybase.org/wiki/Category:Guides"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -6447,7 +6594,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": true
+            "new": true,
+            "top": true
           },
           "kind": "edit",
           "links": {
@@ -6457,7 +6605,7 @@
           "patrolled": false,
           "record": {
             "offset": 150,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248248,
           "size": 42,
@@ -6473,13 +6621,13 @@
             "title": "Orphan",
             "url": "https://librarybase.org/wiki/Orphan"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/25",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:25",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:25",
             "kind": "registered",
             "name": "Bob"
           },
@@ -6487,7 +6635,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": true
+            "new": true,
+            "top": true
           },
           "kind": "edit",
           "links": {
@@ -6497,7 +6646,7 @@
           "patrolled": false,
           "record": {
             "offset": 149,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248247,
           "size": 6,
@@ -6513,13 +6662,13 @@
             "title": "Stub",
             "url": "https://librarybase.org/wiki/Stub"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/25",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:25",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:25",
             "kind": "registered",
             "name": "Bob"
           },
@@ -6527,7 +6676,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": false
+            "new": false,
+            "top": true
           },
           "kind": "edit",
           "links": {
@@ -6537,7 +6687,7 @@
           "patrolled": false,
           "record": {
             "offset": 148,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248246,
           "size": 176,
@@ -6553,13 +6703,13 @@
             "title": "Citing sources",
             "url": "https://librarybase.org/wiki/Citing_sources"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:35Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -6567,7 +6717,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": true
+            "new": true,
+            "top": false
           },
           "kind": "edit",
           "links": {
@@ -6577,7 +6728,7 @@
           "patrolled": false,
           "record": {
             "offset": 147,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248245,
           "size": 72,
@@ -6593,13 +6744,13 @@
             "title": "Citing sources",
             "url": "https://librarybase.org/wiki/Citing_sources"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:34Z",
           "visibility": []
         },
         {
           "actor": {
             "iri": "https://librarybase.org/user/2",
-            "key": "5qoggd3a46ddeqft5dbk5wkhjb:2",
+            "key": "vggm3v67hqrvlfkv55fcnvlyhg:2",
             "kind": "registered",
             "name": "Alice"
           },
@@ -6607,7 +6758,8 @@
           "flags": {
             "bot": false,
             "minor": false,
-            "new": true
+            "new": true,
+            "top": true
           },
           "kind": "edit",
           "links": {
@@ -6617,7 +6769,7 @@
           "patrolled": false,
           "record": {
             "offset": 146,
-            "partition": 11691455381570797112
+            "partition": 10585330612639516843
           },
           "revid": 248244,
           "size": 151,
@@ -6633,7 +6785,7 @@
             "title": "Project:Wishlist",
             "url": "https://librarybase.org/wiki/Project:Wishlist"
           },
-          "time": "2026-12-05T19:54:25Z",
+          "time": "2026-12-06T05:49:34Z",
           "visibility": []
         }
       ],
@@ -6650,8 +6802,8 @@
       "cache-control": "private, no-cache",
       "content-length": "6839",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
-      "etag": "\"f928a2d14b1cdc011591006347b1067a\"",
+      "date": "Sun, 06 Dec 2026 05:50:32 GMT",
+      "etag": "\"6203aba084ba503ef60d17b299a729bb\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -6989,7 +7141,7 @@
           }
         },
         "lastrevid": 248260,
-        "modified": "2026-12-05T19:54:25Z",
+        "modified": "2026-12-06T05:49:35Z",
         "ns": 120,
         "pageid": 26,
         "sitelinks": {},
@@ -7001,13 +7153,13 @@
         "canonical": "Q6",
         "corrections": {},
         "dominant": "local",
-        "first_seen": "2026-12-05T19:54:23Z",
+        "first_seen": "2026-12-06T05:49:33Z",
         "graphs": [
           {
             "graph": "local",
             "history": "full",
             "statements": 12,
-            "synced_at": "2026-12-05T19:54:25Z"
+            "synced_at": "2026-12-06T05:49:35Z"
           }
         ],
         "id": "Q6",
@@ -7017,7 +7169,7 @@
           "kind": "tenant",
           "tenant": "librarybase"
         },
-        "modified": "2026-12-05T19:54:25Z",
+        "modified": "2026-12-06T05:49:35Z",
         "page_id": 26,
         "statements": {
           "Q6$00000001-0000-0000-0000-000000000000": {
@@ -7136,7 +7288,7 @@
       "cache-control": "private, no-cache",
       "content-length": "42",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:16 GMT",
+      "date": "Sun, 06 Dec 2026 05:50:32 GMT",
       "etag": "\"2aec489184061c9fcc2f9528a0adff6f\"",
       "vary": "Accept, Accept-Language"
     },
@@ -7158,8 +7310,8 @@
       "cache-control": "private, no-cache",
       "content-length": "43405",
       "content-type": "application/json; charset=utf-8",
-      "date": "Sat, 05 Dec 2026 19:55:17 GMT",
-      "etag": "\"396dae3c558fc0a91b2b6b675610f22b\"",
+      "date": "Sun, 06 Dec 2026 05:50:33 GMT",
+      "etag": "\"826859e9bad49704c67ee197ff834b37\"",
       "vary": "Accept, Accept-Language"
     },
     "json": {
@@ -7185,8 +7337,8 @@
         }
       ],
       "build": {
-        "commit": "eceb8efca25aa1c0689e77060aad47d6f951a84a",
-        "commit_date": "2026-12-05T19:23:45+00:00",
+        "commit": "5f1174934cf8c8bcf11ab1613cef52248a55b350",
+        "commit_date": "2026-12-05T21:40:26-08:00",
         "features": [
           "default",
           "mimalloc"

@@ -1062,13 +1062,23 @@ async fn talk_gate(
 
 /// `GET /page/{id}/threads`: the threads attached to a talk page or board, pinned first in
 /// the order they were pinned, then by last activity.
+#[allow(clippy::too_many_lines)]
 pub async fn list(
     State(app): State<App>,
     Extension(origin): Extension<Origin>,
     method: Method,
     headers: HeaderMap,
     Path(id): Path<u64>,
+    axum::extract::Query(q): axum::extract::Query<std::collections::BTreeMap<String, String>>,
 ) -> Response {
+    // `posts=1`: each thread with its posts, as `GET /thread/{id}` gives it, and
+    // `posts=html` with their rendering too, so a talk page is one read (0019 A38).
+    let posts = q.get("posts").map(String::as_str);
+    if !matches!(posts, None | Some("" | "0" | "1" | "true" | "html")) {
+        return bad("`posts` is 1 or html");
+    }
+    let with_html = posts == Some("html");
+    let with_posts = with_html || matches!(posts, Some("1" | "true"));
     let client = match app.pool().get().await {
         Ok(c) => c,
         Err(e) => return internal(&e),
@@ -1141,7 +1151,7 @@ pub async fn list(
             Category::Open => "open",
             Category::Closed => "closed",
         });
-        threads.push(json!({
+        let mut entry = json!({
             "id": thread,
             "title": r.get::<_, String>(1),
             "subject": r.get::<_, String>(2),
@@ -1152,7 +1162,28 @@ pub async fn list(
             "last_post": r.get::<_, Option<String>>(6),
             "posts": r.get::<_, i32>(7),
             "deleted": removed(&chain, at),
-        }));
+        });
+        if with_posts {
+            match thread_with_posts(
+                &client,
+                &tenant.slug,
+                &caller.effective,
+                thread,
+                at,
+                with_html,
+            )
+            .await
+            {
+                Ok(Some(mut body)) => {
+                    body["deleted"] = json!(removed(&chain, at));
+                    entry["thread"] = body;
+                }
+                // A thread whose records are gone since the listing was read.
+                Ok(None) => continue,
+                Err(r) => return r,
+            }
+        }
+        threads.push(entry);
     }
     let body = json!({
         "talk_page_id": id,
@@ -1160,6 +1191,30 @@ pub async fn list(
         "threads": threads,
     });
     respond(&headers, &method, &caller, &body)
+}
+
+/// A thread with its posts, as `GET /thread/{id}` gives it, rendered and named for `html`;
+/// `None` for a thread with no records.
+async fn thread_with_posts(
+    client: &deadpool_postgres::Object,
+    tenant: &str,
+    who: &Effective,
+    thread: u64,
+    at: Timestamp,
+    html: bool,
+) -> Result<Option<Value>, Response> {
+    let body = triplespace_api_action::thread_view::body(&**client, tenant, who, thread, None, at)
+        .await
+        .map_err(|e| internal(&e))?;
+    let Some(mut body) = body else {
+        return Ok(None);
+    };
+    if html {
+        triplespace_api_action::thread_html::add_html(client, tenant, who, &mut body)
+            .await
+            .map_err(|e| internal(&e))?;
+    }
+    Ok(Some(body))
 }
 
 /// `GET /page/{id}/history`: the page's activity rows, with those of the threads attached

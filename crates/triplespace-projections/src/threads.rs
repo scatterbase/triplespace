@@ -154,6 +154,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ThreadProjection {
                 time: time_of(h.appended_at),
             };
             let mut rows = apply(cx, &at, &rec).await?;
+            rows += usize::try_from(touch_talk_pages(cx, &at).await?).unwrap_or(0);
             rows += usize::try_from(link(cx, &at, h.partition, h.offset, &rec, record).await?)
                 .unwrap_or(0);
             Ok(Applied::rows(rows))
@@ -177,6 +178,24 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ThreadProjection {
             Ok(())
         })
     }
+}
+
+/// A talk page's latest revision is its threads' latest (16 §6.1; 0019 A38): each record
+/// of a thread moves the `view.page` row of every talk page the thread is attached to,
+/// home or listing, to itself, so `prop=info` reports the `lastrevid` and `touched` that
+/// `prop=revisions` on the talk title begins with. A board, which is a page of its own
+/// with its own revisions, is left alone.
+async fn touch_talk_pages(cx: &PgCx, at: &At<'_>) -> Result<u64, String> {
+    cx.execute(
+        "UPDATE view.page p SET latest_revid = $3, latest_at = $4, latest_offset = $5
+         FROM view.thread_attachment a
+         WHERE a.tenant = $1 AND a.thread_id = $2 AND p.tenant = a.tenant
+           AND p.page_id = a.talk_page_id AND p.content_model = 'triplespace-talk'
+           AND (p.latest_offset IS NULL OR p.latest_offset < $5)",
+        &[&at.tenant, &at.thread, &at.revid, &at.time, &at.offset],
+    )
+    .await
+    .map_err(|e| sql(&e))
 }
 
 /// What a post's text links to, as `view.page_link` rows name it (10 §5.2): an entity by

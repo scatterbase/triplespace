@@ -1126,9 +1126,25 @@ async fn siteinfo(ctx: &mut Ctx, query: &mut Map<String, Value>) -> Result<(), A
                     setting("theme.typeset").as_deref(),
                     setting("theme.choice").as_deref(),
                 ));
-                // The markup a client's new posts must have (14 §1.6; 0019 A28).
+                // The markup a client's new posts must have (14 §1.6; 0019 A28), the depth
+                // to which a thread indents its posts where the instance sets one, and the
+                // statuses a post may set, in menu order (14 §2.1; 0019 A38).
                 t["thread"] = json!({
                     "markup": setting("thread.markup").unwrap_or_else(|| "markdown".into()),
+                    "max_depth": settings.value("thread.max_depth").and_then(|v| v.as_u64()),
+                    "statuses": scatter_threads::Statuses::embedded()
+                        .iter()
+                        .map(|s| json!({
+                            "name": s.name,
+                            "label": s.label,
+                            "category": match s.category {
+                                scatter_threads::Category::Open => "open",
+                                scatter_threads::Category::Closed => "closed",
+                            },
+                            "order": s.order,
+                            "retired": s.retired,
+                        }))
+                        .collect::<Vec<_>>(),
                 });
                 // Where site assets are served from, where the wiki names another origin
                 // than its own: the site's Content Security Policy admits its fonts and

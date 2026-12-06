@@ -392,6 +392,40 @@ impl Client {
         })
     }
 
+    /// `GET /page/{id}/threads?posts=html`: a talk page's or board's threads, each with its
+    /// posts rendered and named, pinned first, in one read (0019 A38). Threads marked
+    /// deleted, which only the deletion group sees, are left out.
+    ///
+    /// # Errors
+    ///
+    /// The API's refusal (`ts-not-a-talk-page`, `ts-page-deleted`), or the API away.
+    pub async fn talk_page(
+        &self,
+        incoming: &Incoming,
+        talk_page_id: u64,
+    ) -> Result<Fetched<Vec<ThreadView>>, ClientError> {
+        let r = self
+            .get(
+                incoming,
+                &format!("{REST}/page/{talk_page_id}/threads?posts=html"),
+            )
+            .await?;
+        let v = rest_value(&r)?;
+        let value = v["threads"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter(|t| t["deleted"].as_bool() != Some(true) && t["thread"].is_object())
+                    .map(|t| thread_of(&t["thread"]))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(Fetched {
+            value,
+            cache: CacheInfo::of(&r),
+        })
+    }
+
     /// `GET /thread/{id}?html=1`: a thread with its posts rendered and named.
     ///
     /// # Errors
