@@ -1477,6 +1477,225 @@ async fn account(router: &Router, name: &str, password: &str) -> Client {
     a
 }
 
+/// An imported thread on the page (0090 §3, §6, §9; 13 §5.13): each post carries its
+/// DiscussionTools ID as an anchor, a heading post is drawn as a heading, and the byline
+/// gives the original time and "signed as" where the signature named someone else.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn an_imported_thread_on_the_page() {
+    use scatter_threads::{ImportedFrom, Limits, Target, ThreadOp, Writer};
+    use triplespace_api_ingest::threads::{ThreadWrite, write};
+    type Op<'a> = Box<dyn Fn(&[u64]) -> ThreadOp + 'a>;
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (mut c, _, scope) = signed_in("importedpage").await;
+    // The same database, for the one writer: an import writes what no route does.
+    let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").unwrap();
+    let database = url
+        .rsplit_once('/')
+        .map(|(head, _)| format!("{head}/{DB}_importedpage"))
+        .unwrap();
+    let app = App::new(
+        triplespace_db::scratch::pools(&database, 2),
+        Secret::derive(&[7u8; 32]),
+        ServerConfig {
+            mode: Mode::Production,
+            trusted_proxies: vec![],
+            dev_tenant: None,
+            farm: triplespace_cli::common::farm_at(&database).await.unwrap(),
+            auth_base: None,
+            generator: "Triplespace test".into(),
+            version: None,
+        },
+    )
+    .unwrap();
+    let issuer = triplespace_cli::common::issuer_at(&database, TENANT)
+        .await
+        .unwrap();
+    let alice = format!("{issuer}:7");
+    let from = |id: &str, signed_as: Option<&str>, timestamp: Option<&str>| ImportedFrom {
+        name: Some(id.rsplit_once('-').map_or(id, |(n, _)| n).to_string()),
+        id: Some(id.to_string()),
+        signed_as: signed_as.map(str::to_string),
+        timestamp: timestamp.map(str::to_string),
+        ..ImportedFrom::default()
+    };
+    let wikitext = || Some(scatter_threads::WIKITEXT.to_string());
+    let post =
+        |in_reply_to: u64, heading: Option<u8>, imported_from: ImportedFrom| ThreadOp::Post {
+            in_reply_to: Some(in_reply_to),
+            status: None,
+            media_type: wikitext(),
+            heading,
+            collapse: None,
+            uncollapse: None,
+            imported_from: Some(imported_from),
+        };
+    let store = app.store();
+    let mut cx = scatter_projection::Backend::begin(store).await.unwrap();
+    let mut revids = Vec::new();
+    let mut thread = None;
+    // Each write's operation, from the revision IDs written before it, and its text.
+    let ops: Vec<(Op<'_>, &str)> = vec![
+        (
+            Box::new(|_| ThreadOp::Create {
+                name: "Merge proposal".into(),
+                target: Target::Page(scope),
+                also: Vec::new(),
+                status: None,
+                pinned: false,
+                media_type: wikitext(),
+                imported_from: Some(ImportedFrom {
+                    page: Some("Talk:Scope".into()),
+                    ..from(
+                        "c-Alice-2019-04-12T09:30:00.000Z-Merge_proposal",
+                        Some("Alice"),
+                        Some("2019-04-12T09:30:00Z"),
+                    )
+                }),
+            }),
+            "Merge these? [[User:Alice|Alice]] 09:30, 12 April 2019 (UTC)",
+        ),
+        (
+            Box::new(|r| {
+                post(
+                    r[0],
+                    Some(3),
+                    from("h-Support-Merge_proposal-20190413101500", None, None),
+                )
+            }),
+            "Support",
+        ),
+        (
+            Box::new(|r| {
+                post(
+                    r[1],
+                    None,
+                    from(
+                        "c-SineBot-2019-04-13T10:15:00.000Z-Support",
+                        Some("Bob"),
+                        Some("2019-04-13T10:15:00Z"),
+                    ),
+                )
+            }),
+            "Yes. <small>Preceding unsigned comment added by [[User:Bob|Bob]]</small>",
+        ),
+    ];
+    for (op, text) in &ops {
+        let w = write(
+            store,
+            app.pipeline(),
+            &mut cx,
+            &scatter_ingest::Request::new(
+                TENANT,
+                scatter_ingest::Attestation::by(&alice),
+                triplespace_api_action::edit::now_micros(),
+            ),
+            ThreadWrite {
+                thread,
+                op: op(&revids),
+                text: Some((*text).into()),
+                writer: Writer::Import,
+                limits: Limits::default(),
+                date: Some("2019-04-12".into()),
+                signer: None,
+            },
+        )
+        .await
+        .unwrap();
+        thread = Some(w.thread);
+        revids.push(w.revid);
+    }
+    scatter_projection::Backend::commit(store, cx)
+        .await
+        .unwrap();
+    let thread = thread.unwrap();
+
+    // The API sends what the import recorded of each post.
+    let read = c
+        .rest("GET", &format!("/thread/{thread}?html=1"), None)
+        .await;
+    let posts = read.body["posts"].as_array().expect("posts");
+    let of = |revid: u64| posts.iter().find(|p| p["id"] == revid).unwrap().clone();
+    assert_eq!(
+        of(revids[0])["importedFrom"],
+        json!({"name": "c-Alice-2019-04-12T09:30:00.000Z",
+               "id": "c-Alice-2019-04-12T09:30:00.000Z-Merge_proposal",
+               "signed_as": "Alice", "timestamp": "2019-04-12T09:30:00Z"}),
+        "{}",
+        read.body
+    );
+    let h = of(revids[1]);
+    assert_eq!(h["heading"], 3, "{h}");
+    assert_eq!(
+        h["importedFrom"]["id"],
+        "h-Support-Merge_proposal-20190413101500"
+    );
+    let drawn = h["html"].as_str().unwrap();
+    assert!(
+        drawn.contains("<h3") && drawn.contains("Support"),
+        "{drawn}"
+    );
+    assert_eq!(of(revids[2])["importedFrom"]["signed_as"], "Bob");
+
+    // The page: anchors, the heading, and the byline.
+    let title = read.body["title"].as_str().unwrap().to_string();
+    assert!(title.starts_with("2019-04-12/"), "{title}");
+    let mut site = Client {
+        router: c.router.clone().fallback_service(triplespace_ui::router(
+            triplespace_client::Client::new(triplespace_client::ServiceTransport::new(
+                c.router.clone(),
+            )),
+        )),
+        cookie: c.cookie.clone(),
+    };
+    for path in [
+        format!("/wiki/Thread:{}", title.replace(' ', "_")),
+        "/wiki/Project_talk:Scope".to_string(),
+    ] {
+        let page = site.send("GET", &path, None, None, &[]).await;
+        assert_eq!(page.status, StatusCode::OK, "{path}: {}", page.body);
+        let html = page.body.as_str().unwrap_or_default();
+        for anchor in [
+            "c-Alice-2019-04-12T09:30:00.000Z-Merge_proposal",
+            "h-Support-Merge_proposal-20190413101500",
+            "c-SineBot-2019-04-13T10:15:00.000Z-Support",
+        ] {
+            assert!(
+                html.contains(&format!(
+                    "<span class=\"ts-post__anchor\" id=\"{anchor}\"></span>"
+                )),
+                "{path}: no anchor {anchor}: {html}"
+            );
+        }
+        assert!(html.contains("ts-post--heading"), "{path}: {html}");
+        assert!(html.contains("<h3"), "{path}: {html}");
+        // The original times, not the import's; the bot's addition is signed as Bob.
+        assert!(
+            html.contains("09:30, 12 April 2019 (UTC)</a>"),
+            "{path}: {html}"
+        );
+        assert!(
+            html.contains("10:15, 13 April 2019 (UTC)</a>"),
+            "{path}: {html}"
+        );
+        assert_eq!(
+            html.matches("<span class=\"ts-post__signed-as\">(signed as Bob)</span>")
+                .count(),
+            1,
+            "{path}: {html}"
+        );
+        // A heading post has no signature line of its own: two posts are signed.
+        assert_eq!(
+            html.matches("<p class=\"ts-post__sig\">").count(),
+            2,
+            "{path}: {html}"
+        );
+    }
+}
+
 /// One account's notifications as `(ts-reason, section, thread subject, agent)`, newest
 /// first, and the unread counts by section.
 async fn inbox(c: &mut Client) -> (Vec<(String, String, String, String)>, Value) {

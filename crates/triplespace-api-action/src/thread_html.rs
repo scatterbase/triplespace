@@ -255,6 +255,15 @@ pub async fn add_html(
             .as_str()
             .unwrap_or(scatter_threads::MARKDOWN)
             .to_string();
+        // A heading post's text is a subsection's heading (0090 §3; 14 §1.6): rendered as
+        // one at its level, with the anchor the renderer gives a heading.
+        let text = match note["heading"].as_u64() {
+            Some(level @ 3..=6) if media == WIKITEXT => {
+                let marks = "=".repeat(usize::try_from(level).unwrap_or(3));
+                format!("{marks} {} {marks}", text.trim())
+            }
+            _ => text,
+        };
         let html = render_post(db, tenant, &site, &hidden, &page, &media, &text).await?;
         note["html"] = json!(html);
     }

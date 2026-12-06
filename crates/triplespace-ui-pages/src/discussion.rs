@@ -212,7 +212,10 @@ pub struct Signature {
     pub author: Option<Author>,
     /// What the line says of a hidden author.
     pub hidden: String,
-    /// The time, which is the post's permalink on its thread page.
+    /// "signed as X", on an imported post whose signature named someone else (13 §5.13).
+    pub signed_as: Option<String>,
+    /// The time, which is the post's permalink on its thread page: an imported post's
+    /// original time.
     pub time: Option<Choice>,
     /// "edited by X", where anyone but the author edited the post (19 §6.1).
     pub edited: Option<String>,
@@ -232,6 +235,11 @@ pub struct Event {
 pub struct PostModel {
     /// The post ID.
     pub id: u64,
+    /// An imported post's DiscussionTools ID, an anchor that links made to the comment
+    /// or heading elsewhere land on (0090 §9).
+    pub anchor: Option<String>,
+    /// Whether it is a heading post, drawn as its heading alone (0090 §3).
+    pub heading: bool,
     /// The depth shown, at most `MAX_DEPTH` (6).
     pub depth: usize,
     /// "Replying to X", for a post deeper than the depth shown.
@@ -451,7 +459,12 @@ fn signature_model(m: &Messages, p: &PostView, thread_title: &str) -> Signature 
             ),
         }),
         hidden: m.get("ts-thread-user-hidden"),
-        time: p.published.as_deref().map(|t| {
+        signed_as: p
+            .signed_as
+            .as_ref()
+            .filter(|s| p.author.as_ref() != Some(s))
+            .map(|s| m.with("ts-thread-signed-as", &[s])),
+        time: p.original.as_deref().or(p.published.as_deref()).map(|t| {
             choice(
                 format!("{}#post-{}", thread_href(thread_title), p.id),
                 sig_time(m, t),
@@ -484,6 +497,8 @@ fn post_model(
 ) -> PostModel {
     PostModel {
         id: p.id,
+        anchor: p.dt_id.clone(),
+        heading: p.heading.is_some(),
         depth: p.depth.min(MAX_DEPTH),
         replying_to: (p.depth > MAX_DEPTH)
             .then_some(parent_name)
