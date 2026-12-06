@@ -849,6 +849,121 @@ async fn signed_in_at(tag: &str) -> (Client, String, u64, String) {
     (c, token, page, database)
 }
 
+/// An imported post is history (16 §6.1; 0090 A10): its activity row shows at the post's
+/// original time, so recent changes and contributions do not show a converted discussion
+/// as new.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn an_imported_post_shows_at_its_original_time() {
+    use scatter_threads::{ImportedFrom, Limits, Target, ThreadOp, Writer};
+    use triplespace_api_ingest::threads::{ThreadWrite, write};
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (mut c, token, scope) = signed_in("importtime").await;
+    let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").unwrap();
+    let database = url
+        .rsplit_once('/')
+        .map(|(head, _)| format!("{head}/{DB}_importtime"))
+        .unwrap();
+    let app = App::new(
+        triplespace_db::scratch::pools(&database, 2),
+        Secret::derive(&[7u8; 32]),
+        ServerConfig {
+            mode: Mode::Production,
+            trusted_proxies: vec![],
+            dev_tenant: None,
+            farm: triplespace_cli::common::farm_at(&database).await.unwrap(),
+            auth_base: None,
+            generator: "Triplespace test".into(),
+            version: None,
+        },
+    )
+    .unwrap();
+    let issuer = triplespace_cli::common::issuer_at(&database, TENANT)
+        .await
+        .unwrap();
+    let store = app.store();
+    let mut cx = scatter_projection::Backend::begin(store).await.unwrap();
+    let w = write(
+        store,
+        app.pipeline(),
+        &mut cx,
+        &scatter_ingest::Request::new(
+            TENANT,
+            scatter_ingest::Attestation::by(&format!("{issuer}:7")),
+            triplespace_api_action::edit::now_micros(),
+        ),
+        ThreadWrite {
+            thread: None,
+            op: ThreadOp::Create {
+                name: "Merge proposal".into(),
+                target: Target::Page(scope),
+                also: Vec::new(),
+                status: None,
+                pinned: false,
+                media_type: Some(scatter_threads::WIKITEXT.into()),
+                imported_from: Some(ImportedFrom {
+                    page: Some("Talk:Scope".into()),
+                    timestamp: Some("2019-04-12T09:30:00Z".into()),
+                    ..ImportedFrom::default()
+                }),
+            },
+            text: Some("Merge these? [[User:Alice|Alice]] 09:30, 12 April 2019 (UTC)".into()),
+            writer: Writer::Import,
+            limits: Limits::default(),
+            date: Some("2019-04-12".into()),
+            signer: None,
+        },
+    )
+    .await
+    .unwrap();
+    scatter_projection::Backend::commit(store, cx)
+        .await
+        .unwrap();
+    // A reply written here, now.
+    let r = c
+        .rest(
+            "POST",
+            &format!("/thread/{}/post", w.thread),
+            Some(json!({"inReplyTo": w.revid, "text": "Still open?", "token": token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let reply = r.body["revid"].as_u64().unwrap();
+
+    let stamp = |v: &Value, list: &str, revid: u64| -> String {
+        v["query"][list]
+            .as_array()
+            .and_then(|a| a.iter().find(|e| e["revid"] == revid))
+            .and_then(|e| e["timestamp"].as_str())
+            .unwrap_or_else(|| panic!("no row for {revid} in {v}"))
+            .to_string()
+    };
+    let rc = c
+        .api("action=query&list=recentchanges&rcprop=ids|timestamp|title&rclimit=50")
+        .await;
+    assert_eq!(stamp(&rc, "recentchanges", w.revid), "2019-04-12T09:30:00Z");
+    assert!(
+        stamp(&rc, "recentchanges", reply).starts_with("2026-"),
+        "{rc}"
+    );
+    // Newest first: the reply is above the imported post.
+    let order: Vec<u64> = rc["query"]["recentchanges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["revid"].as_u64())
+        .collect();
+    let at = |r: u64| order.iter().position(|x| *x == r).unwrap();
+    assert!(at(reply) < at(w.revid), "{rc}");
+    let uc = c
+        .api("action=query&list=usercontribs&ucuser=Alice&ucprop=ids|timestamp&uclimit=50")
+        .await;
+    assert_eq!(stamp(&uc, "usercontribs", w.revid), "2019-04-12T09:30:00Z");
+}
+
 /// The text and media type of each post, in tree order.
 async fn posts(c: &mut Client, thread: u64) -> (Vec<(String, String)>, u64) {
     let r = c.rest("GET", &format!("/thread/{thread}"), None).await;
@@ -1186,6 +1301,47 @@ async fn a_talk_pages_history_is_composite() {
     );
     // A thread's own history is all its rows, wherever it lives.
     assert_eq!(history(&mut c, thread).await, new);
+
+    // `list=logevents&letitle=` reads a talk page's log as its history does (0019 A35):
+    // the page the thread left keeps the move, and its new home has its events.
+    let log = |v: &Value| -> Vec<String> {
+        v["query"]["logevents"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|e| {
+                        format!(
+                            "{}/{}",
+                            e["type"].as_str().unwrap_or("?"),
+                            e["action"].as_str().unwrap_or("?")
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let left = c
+        .api("action=query&list=logevents&letitle=Project_talk:Scope&lelimit=50")
+        .await;
+    assert_eq!(log(&left), ["move/move"], "{left}");
+    let home = c
+        .api("action=query&list=logevents&letitle=Project_talk:Atlas&lelimit=50")
+        .await;
+    assert_eq!(
+        log(&home),
+        [
+            "move/move",
+            "thread/detach",
+            "thread/attach",
+            "create/create"
+        ],
+        "{home}"
+    );
+    // A page that is not a talk page keeps its own log.
+    let own = c
+        .api("action=query&list=logevents&letitle=Project:Scope&lelimit=50")
+        .await;
+    assert!(!log(&own).iter().any(|e| e.starts_with("thread/")), "{own}");
 }
 
 #[tokio::test]

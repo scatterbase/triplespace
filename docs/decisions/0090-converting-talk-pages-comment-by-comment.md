@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-20
-- **Updated:** 2026-12-06 (A9)
+- **Updated:** 2026-12-06 (A10)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0007](0007-actor-identity.md), [0015](0015-record-format-and-partition-registry.md), [0035](0035-adopting-a-wikibase.md), [0049](0049-boards.md), [0053](0053-mirrored-pages.md), [0085](0085-settings-and-preferences.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -231,3 +231,10 @@ Replaced text: 13 §5.15.
 - **Source:** Direct: Claude, while building anchors, bylines and heading posts on the discussion page (SCA-665, SCA-666), 2026-12-06; unconfirmed
 - **Change:** extends §3, §6, §9
 - **Summary:** The thread read (`GET /thread/{id}`) sends each imported post's `importedFrom`, with the comment's own keys of `imported_from`: `name`, `id`, `signed_as` and `timestamp`; `signed_as` is left out where the author is hidden from the viewer. The site writes the ID as an empty anchor at the head of the post, shows the original time in the byline in place of the import's, and adds "signed as" only where the signature's name is not the author's. A heading post is rendered as a heading at its level by the wikitext renderer and is drawn without a byline, since a heading upstream has none; its author stays in the record and the history. The legacy ID is not written as an anchor: the conversion derives it but `imported_from` has no key for it, and adding one changes the payload (§8), which is left for James. Chapter text: 13 §5.13, §5.17.
+
+### A10. An imported post's activity row shows at its original time
+
+- **Date:** 2026-12-06
+- **Source:** Direct: Claude, while building threads in logs and feeds (SCA-671), 2026-12-06; unconfirmed
+- **Change:** extends §6
+- **Summary:** The activity row of an imported `create` or `post` shows at `imported_from.timestamp` where the import recorded one, so recent changes and contributions list a converted discussion in the past and not as new. This follows adopted revisions, whose rows show at their source time (0035 A12). The record's own time and `as:published` stay the import's, as §6 has them, and so do `view.post.published` and a thread's `created` and `last_post`; whether the talk page's order by last activity should also read original times is left open. Chapter text: 16 §6.1.

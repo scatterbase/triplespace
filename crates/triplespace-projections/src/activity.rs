@@ -557,7 +557,20 @@ fn thread_columns(record: &Record) -> Result<Columns, String> {
         ),
         ThreadOp::Post { .. } | ThreadOp::Edit { .. } => (None, None, None),
     };
+    // An imported post is history, as an adopted revision is (0035 A12): its row shows at
+    // the post's original time, so a converted discussion stands in the past in recent
+    // changes and contributions (0090 A10).
+    let time = match &rec.op {
+        ThreadOp::Create { imported_from, .. } | ThreadOp::Post { imported_from, .. } => {
+            imported_from
+                .as_ref()
+                .and_then(|f| f.timestamp.as_deref())
+                .and_then(crate::feed::parse_timestamp)
+        }
+        _ => None,
+    };
     Ok(Columns {
+        time,
         kind: "edit",
         target: Target {
             kind: Some(target_kind::PAGE),
