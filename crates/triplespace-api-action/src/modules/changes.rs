@@ -442,8 +442,8 @@ async fn run(
     Ok(())
 }
 
-/// The target set `letitle` names: an entity, the page with the title, or the newest
-/// deleted page that had it (the group's to see; outsiders find nothing, 09 §5.3).
+/// The target set `letitle` names: an entity, the page with the title (with its threads,
+/// for a talk page or board), or the newest deleted page that had it (the group's to see; outsiders find nothing, 09 §5.3).
 async fn log_target(ctx: &Ctx, title: &str) -> Result<Option<TargetSet>, ApiError> {
     use triplespace_projections::common::target_kind;
     let site = crate::pages::Site::load(ctx).await?;
@@ -461,7 +461,10 @@ async fn log_target(ctx: &Ctx, title: &str) -> Result<Option<TargetSet>, ApiErro
         match crate::pages::by_title(ctx.db(), &ctx.tenant.slug, &hidden, t.namespace, &t.text)
             .await?
         {
-            Some(p) => Some(p.page_id),
+            // A talk page's or board's log is composite, as its history is (16 §6.1;
+            // 0019 A35): the events of the threads attached to it, and of a thread's
+            // leaving. For any other page the set is the page's own rows.
+            Some(p) => return Ok(Some(TargetSet::Talk(p.page_id))),
             // The newest deleted page that had the title: its public deletion is everyone's
             // to see; the feed's own visibility hides a confidential one's rows (09 §5.3).
             None => ctx

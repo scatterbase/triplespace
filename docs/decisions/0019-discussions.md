@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-06 (A34)
+- **Updated:** 2026-12-06 (A35)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0018](0018-tenants.md), [0022](0022-federation.md)
 
@@ -402,3 +402,10 @@ Replaced text: 14 §1.5, §1.6; 11 §1.2 and §1.5.
 - **Source:** Direct: Claude, while building links and mentions in thread posts (SCA-669), 2026-12-06; unconfirmed
 - **Change:** extends §5
 - **Summary:** The thread projection writes the `page_link` rows §5 calls for, and a markdown post's wiki links are shown as a wikitext post's are. The calls made in building them: the rows belong to the thread's page, with no record of which post wrote each, so a `create` or `post` adds its links and an `edit` rewrites the thread's rows from the current text of every post; a wikitext post's links are read from its text with templates unexpanded, as the mention rule of 16 §5.2 reads them; an entity mentioned in markdown shows what the wikitext renderer shows for the same link, the label with the ID; a page the viewer may not read is a red link, as on a page. No API erases a post's text yet; when one does, it rewrites the thread's rows as an edit does. Chapter text: 14 §1.6.
+
+### A35. A talk page's log is composite, as its history is
+
+- **Date:** 2026-12-06
+- **Source:** Direct: Claude, while building threads in logs and feeds (SCA-671), 2026-12-06; unconfirmed
+- **Change:** extends §7
+- **Summary:** `list=logevents&letitle=` on a talk page or board reads the set its composite history reads: the log events of every thread attached to it, a `thread/detach` naming it and a `move/move` that took a thread away from it. Before, it read only rows whose target was the talk page itself, of which there are none, so a talk page's log was empty and a departure showed in its history but not in its log. Any other page's log is unchanged. Chapter text: 16 §6.1.

@@ -62,6 +62,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0019 A32](0019-discussions.md#a32-what-a-listing-is-tested-against-before-the-talk-page-exists-and-for-an-actor) | 2026-12-06 | What a listing is tested against before the talk page exists, and for an actor |
 | [0019 A33](0019-discussions.md#a33-the-sites-diff-of-a-talk-page-is-its-wikitext-in-one-view) | 2026-12-06 | The site's diff of a talk page is its wikitext, in one view |
 | [0019 A34](0019-discussions.md#a34-a-posts-links-rows-from-the-thread-labels-and-missing-pages-in-markdown) | 2026-12-06 | A post's links: rows from the thread, labels and missing pages in markdown |
+| [0019 A35](0019-discussions.md#a35-a-talk-pages-log-is-composite-as-its-history-is) | 2026-12-06 | A talk page's log is composite, as its history is |
 | [0020 A20](0020-change-feeds.md#a20-there-is-no-actionunwatch) | 2026-11-09 | There is no `action=unwatch` |
 | [0020 A22](0020-change-feeds.md#a22-an-entitys-history-reads-its-cluster-when-it-is-read) | 2026-12-04 | An entity's history reads its cluster when it is read |
 | [0020 A23](0020-change-feeds.md#a23-the-activity-stream-as-built-and-the-live-updates-switch) | 2026-12-04 | The activity stream as built, and the Live updates switch |
@@ -114,6 +115,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0086 A15](0086-theming.md#a15-control-boundaries-and-the-focus-outline-on-the-pages-canvas) | 2026-12-05 | Control boundaries and the focus outline on the page's canvas |
 | [0087 A6](0087-account-registration-and-challenges.md#a6-registration-loose-ends-from-building-the-challenge) | 2026-10-30 | Registration: loose ends from building the challenge |
 | [0090 A9](0090-converting-talk-pages-comment-by-comment.md#a9-imported-posts-on-the-page-what-the-thread-read-sends-and-how-a-heading-post-is-drawn) | 2026-12-06 | Imported posts on the page: what the thread read sends, and how a heading post is drawn |
+| [0090 A10](0090-converting-talk-pages-comment-by-comment.md#a10-an-imported-posts-activity-row-shows-at-its-original-time) | 2026-12-06 | An imported post's activity row shows at its original time |
 | [0091 A3](0091-one-wikibase-adapter.md#a3-concept-links-name-wikidata-items-deprecated-properties-are-skipped) | 2026-11-21 | Concept links name Wikidata items; deprecated properties are skipped |
 | [0092 A3](0092-following-recent-changes.md#a3-a-state-that-will-not-parse-is-rejected-and-the-follower-goes-on) | 2026-11-09 | A state that will not parse is rejected, and the follower goes on |
 | [0092 A10](0092-following-recent-changes.md#a10-the-position-and-the-jobs-commit-with-what-they-describe) | 2026-11-19 | The position and the jobs commit with what they describe |
