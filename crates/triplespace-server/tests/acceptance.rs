@@ -208,6 +208,7 @@ async fn a_bot_logs_in_reads_and_edits() {
         subsidiary: None,
         batch: 200,
         skip_talk: false,
+        wiki: triplespace_cli::common::WikiArgs::default(),
         no_accounts: false,
     })
     .await

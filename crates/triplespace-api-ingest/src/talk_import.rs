@@ -30,7 +30,9 @@ use scatter_ingest::import::surrogate;
 use scatter_ingest::write::{Attestation, Request};
 use scatter_log_postgres::PgClient;
 use scatter_projection::{Backend, Pipeline};
-use scatter_talk::{Blame, Conversion, Markup, Options, Revision, Site, Stamp, attribute, convert};
+use scatter_talk::{
+    Blame, Conversion, Markup, Options, Revision, Site, Stamp, Zone, attribute, convert,
+};
 use scatter_talk_import::{PlannedThread, Source, plan};
 use scatter_threads::{Limits, Target, Writer};
 use scatter_titles::Namespaces;
@@ -122,29 +124,260 @@ impl TalkCounts {
     }
 }
 
-/// The site a dump describes, for its talk pages' signatures (0090 §5): its language and
-/// namespace names from `<siteinfo>`, English's where the dump has none.
-#[must_use]
-pub fn site_of(info: Option<&mwdump::SiteInfo>) -> Site {
-    match info {
-        Some(info) => Site::of_dump(
-            info.lang.as_deref(),
-            info.namespaces.iter().map(|n| (n.key, n.name.as_str())),
-        ),
-        None => Site::english(),
+/// What the operator of a conversion from a dump says of the source wiki (0090 §5, A8): a
+/// dump's `<siteinfo>` has no timezone, no namespace aliases and no special-page aliases,
+/// so these come from whoever starts the job. Each is optional: a conversion without them
+/// reads unzoned timestamps as UTC and knows the dump's names and the English ones.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct WikiNames {
+    /// The wiki's timezone, a tz database name (`Europe/Berlin`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<String>,
+    /// Aliases of the User namespace (`Benutzerin`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub user: Vec<String>,
+    /// Aliases of the User talk namespace.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub user_talk: Vec<String>,
+    /// Aliases of the Special namespace.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub special: Vec<String>,
+    /// The wiki's names for `Special:Contributions` (`Beiträge`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contributions: Vec<String>,
+}
+
+impl WikiNames {
+    /// Whether the operator said nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == WikiNames::default()
     }
 }
 
-/// An export's pages, and the site its `<siteinfo>` describes ([`site_of`]).
+/// A source wiki as a conversion reads it: the site, for signatures, and the splitter's
+/// options, whose DiscussionTools switch time is in the wiki's timezone (0090 §9).
+#[derive(Debug, Clone)]
+pub struct Wiki {
+    /// The site (0090 §5).
+    pub site: Site,
+    /// The options of each conversion.
+    pub options: Options,
+}
+
+impl Wiki {
+    /// English names, UTC.
+    #[must_use]
+    pub fn english() -> Self {
+        Wiki {
+            site: Site::english(),
+            options: Options::default(),
+        }
+    }
+}
+
+/// The timezone a name gives.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("`{0}` is not a timezone in the tz database (ts-unknown-timezone)")]
+pub struct UnknownTimezone(pub String);
+
+/// DiscussionTools' format switch, `$wgDiscussionToolsTimestampFormatSwitchTime`'s default:
+/// midnight on this date, in the wiki's local time (0090 §9).
+const DT_SWITCH: (i16, i8, i8) = (2022, 7, 12);
+
+/// The last year a zone's transitions are read to. A zone with a daylight-saving rule has
+/// transitions without end; its abbreviations are all seen long before.
+const LAST_YEAR: i16 = 2037;
+
+/// A timezone as the splitter takes one (0090 A8; 13 §5.16): the offset of a timestamp
+/// that prints no zone, every abbreviation the zone has printed with its offset, and the
+/// DiscussionTools switch time in the zone, as UTC.
+///
+/// The offset without a zone is the zone's standard time as it stands at the end of the
+/// database's rules, since one number cannot follow daylight saving; MediaWiki's
+/// signatures print their zone, so this is read only for older or hand-written ones. An
+/// abbreviation that has meant several offsets means the latest.
+///
+/// # Errors
+///
+/// [`UnknownTimezone`] for a name the bundled tz database does not have.
+pub fn zone_of(name: &str) -> Result<(Zone, Stamp), UnknownTimezone> {
+    use jiff::tz::{Dst, TimeZone};
+    let unknown = || UnknownTimezone(name.to_string());
+    let tz = TimeZone::get(name.trim()).map_err(|_| unknown())?;
+    let minutes = |o: jiff::tz::Offset| i64::from(o.seconds()) / 60;
+    let end = jiff::civil::date(LAST_YEAR, 12, 31)
+        .to_zoned_datetime(TimeZone::UTC)
+        .map_err(|_| unknown())?
+        .timestamp();
+    let first = tz.to_offset_info(jiff::Timestamp::MIN);
+    let mut abbreviations: Vec<(String, i64)> = Vec::new();
+    let mut standard = (first.dst() != Dst::Yes).then(|| minutes(first.offset()));
+    let mut latest = minutes(first.offset());
+    let mut note = |abbreviation: &str, offset: i64| {
+        // A zone the database names only by its offset (`+03`) prints nothing to match.
+        if abbreviation.is_empty() || abbreviation.starts_with(['+', '-']) {
+            return;
+        }
+        match abbreviations.iter_mut().find(|(n, _)| n == abbreviation) {
+            Some(known) => known.1 = offset,
+            None => abbreviations.push((abbreviation.to_string(), offset)),
+        }
+    };
+    note(first.abbreviation(), minutes(first.offset()));
+    for t in tz
+        .following(jiff::Timestamp::MIN)
+        .take_while(|t| t.timestamp() <= end)
+    {
+        let offset = minutes(t.offset());
+        note(t.abbreviation(), offset);
+        latest = offset;
+        if t.dst() != Dst::Yes {
+            standard = Some(offset);
+        }
+    }
+    let (y, m, d) = DT_SWITCH;
+    let switch = jiff::civil::date(y, m, d)
+        .to_zoned_datetime(tz)
+        .map_err(|_| unknown())?
+        .timestamp()
+        .as_second()
+        .div_euclid(60);
+    Ok((
+        Zone {
+            default_offset: standard.unwrap_or(latest),
+            abbreviations,
+        },
+        Stamp(switch),
+    ))
+}
+
+fn add_names(to: &mut Vec<String>, names: &[String]) {
+    for name in names {
+        let name = name.trim().replace('_', " ");
+        if !name.is_empty() && !to.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
+            to.push(name);
+        }
+    }
+}
+
+impl Wiki {
+    /// Adds what an operator or a live wiki says of the source to what is known: the
+    /// timezone, with the switch time read in it, and the aliases.
+    ///
+    /// # Errors
+    ///
+    /// [`UnknownTimezone`].
+    pub fn with(mut self, names: &WikiNames) -> Result<Self, UnknownTimezone> {
+        if let Some(tz) = names.timezone.as_deref().filter(|t| !t.trim().is_empty()) {
+            let (zone, switch) = zone_of(tz)?;
+            self.site.zone = zone;
+            self.options.dt_switch = switch;
+        }
+        add_names(&mut self.site.user, &names.user);
+        add_names(&mut self.site.user_talk, &names.user_talk);
+        add_names(&mut self.site.special, &names.special);
+        add_names(&mut self.site.contributions, &names.contributions);
+        Ok(self)
+    }
+}
+
+/// What a live wiki's `meta=siteinfo` says of it (0090 §5, A8), from a response to
+/// `siprop=general|namespaces|namespacealiases|specialpagealiases` in either format
+/// version: `general.timezone`, the names and aliases of the User (2), User talk (3) and
+/// Special (-1) namespaces, and the names of `Special:Contributions`. The content language
+/// is `general.lang`, returned beside them.
+#[must_use]
+pub fn names_of_siteinfo(response: &serde_json::Value) -> (Option<String>, WikiNames) {
+    let q = match response.get("query") {
+        Some(q) => q,
+        None => response,
+    };
+    let text = |v: &serde_json::Value| v.as_str().map(str::to_string);
+    let mut names = WikiNames {
+        timezone: text(&q["general"]["timezone"]),
+        ..WikiNames::default()
+    };
+    let mut namespace = |id: i64, name: Option<String>| {
+        let to = match id {
+            2 => &mut names.user,
+            3 => &mut names.user_talk,
+            -1 => &mut names.special,
+            _ => return,
+        };
+        to.extend(name.filter(|n| !n.is_empty()));
+    };
+    // Format version 1 keys the namespaces by number; version 2 lists them.
+    let listed: Vec<&serde_json::Value> = match &q["namespaces"] {
+        serde_json::Value::Object(o) => o.values().collect(),
+        serde_json::Value::Array(a) => a.iter().collect(),
+        _ => Vec::new(),
+    };
+    for n in listed {
+        let Some(id) = n["id"].as_i64() else { continue };
+        namespace(id, text(&n["name"]).or_else(|| text(&n["*"])));
+        namespace(id, text(&n["canonical"]));
+    }
+    for a in q["namespacealiases"].as_array().into_iter().flatten() {
+        let Some(id) = a["id"].as_i64() else { continue };
+        namespace(id, text(&a["alias"]).or_else(|| text(&a["*"])));
+    }
+    for page in q["specialpagealiases"].as_array().into_iter().flatten() {
+        if page["realname"].as_str() == Some("Contributions") {
+            names.contributions.extend(
+                page["aliases"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(text),
+            );
+        }
+    }
+    (text(&q["general"]["lang"]), names)
+}
+
+/// The wiki a live `meta=siteinfo` response describes ([`names_of_siteinfo`]): its
+/// language, timezone, names and aliases, beside the English ones every wiki resolves.
+///
+/// # Errors
+///
+/// [`UnknownTimezone`], for a zone the bundled tz database does not have.
+pub fn wiki_of_siteinfo(response: &serde_json::Value) -> Result<Wiki, UnknownTimezone> {
+    let (lang, names) = names_of_siteinfo(response);
+    let mut wiki = Wiki::english();
+    if let Some(lang) = lang.filter(|l| !l.is_empty()) {
+        wiki.site.lang = lang;
+    }
+    wiki.with(&names)
+}
+
+/// The site a dump describes, for its talk pages' signatures (0090 §5): its language and
+/// namespace names from `<siteinfo>`, English's where the dump has none. Its timezone is
+/// UTC and its aliases none until the operator names them ([`Wiki::with`]).
+#[must_use]
+pub fn site_of(info: Option<&mwdump::SiteInfo>) -> Wiki {
+    Wiki {
+        site: match info {
+            Some(info) => Site::of_dump(
+                info.lang.as_deref(),
+                info.namespaces.iter().map(|n| (n.key, n.name.as_str())),
+            ),
+            None => Site::english(),
+        },
+        options: Options::default(),
+    }
+}
+
+/// An export's pages, and the wiki its `<siteinfo>` describes ([`site_of`]).
 ///
 /// # Errors
 ///
 /// The reader's, at the first page that does not parse.
-pub fn read_export(bytes: &[u8]) -> Result<(Vec<Page>, Site), mwdump::DumpError> {
+pub fn read_export(bytes: &[u8]) -> Result<(Vec<Page>, Wiki), mwdump::DumpError> {
     let mut dump = mwdump::DumpReader::new(bytes).pages();
     let pages = dump.by_ref().collect::<Result<Vec<_>, _>>()?;
-    let site = site_of(dump.site_info());
-    Ok((pages, site))
+    let wiki = site_of(dump.site_info());
+    Ok((pages, wiki))
 }
 
 /// Whether a dump page is a talk page this run converts: a talk namespace whose model is
@@ -233,6 +466,9 @@ pub struct TalkContext<'a> {
     pub job: Option<u64>,
     /// The site, for signature parsing (0090 §5).
     pub site: &'a Site,
+    /// The splitter's options, with the DiscussionTools switch time in the wiki's timezone
+    /// (0090 §9).
+    pub options: &'a Options,
 }
 
 /// The actor key of an author, minting a surrogate's record where it has none yet.
@@ -329,7 +565,7 @@ pub async fn convert_page(
 
     // The current text, split and attributed.
     let text = &current.text;
-    let mut conv: Conversion = convert(text, markup, ctx.site, &Options::default());
+    let mut conv: Conversion = convert(text, markup, ctx.site, ctx.options);
     attribute(&mut conv, text, Some(&blame), "", markup, ctx.site);
 
     let source = Source {
@@ -640,6 +876,149 @@ mod tests {
         // A report stored before the counts existed still reads.
         let old: TalkCounts = serde_json::from_value(none).unwrap();
         assert!(old.fallbacks.is_empty());
+    }
+
+    /// 0090 A8; 13 §5.16: a zone's name gives the offset of an unzoned timestamp and every
+    /// abbreviation the zone prints, and DiscussionTools' switch is midnight in the zone.
+    #[test]
+    fn a_zone_name_gives_offsets_abbreviations_and_the_switch() {
+        let (berlin, switch) = zone_of("Europe/Berlin").unwrap();
+        assert_eq!(berlin.default_offset, 60);
+        let of = |z: &Zone, a: &str| z.abbreviations.iter().find(|(n, _)| n == a).map(|x| x.1);
+        assert_eq!(of(&berlin, "CET"), Some(60));
+        assert_eq!(of(&berlin, "CEST"), Some(120));
+        // Midnight on 2022-07-12 in Berlin, in summer time, is 22:00 UTC the day before.
+        assert_eq!(switch, Stamp::from_civil(2022, 7, 11, 22, 0).unwrap());
+
+        let (utc, switch) = zone_of("UTC").unwrap();
+        assert_eq!(utc.default_offset, 0);
+        assert_eq!(switch, Options::default().dt_switch);
+
+        // West of Greenwich, and a zone without daylight saving.
+        let (la, switch) = zone_of("America/Los_Angeles").unwrap();
+        assert_eq!(la.default_offset, -480);
+        assert_eq!(of(&la, "PDT"), Some(-420));
+        assert_eq!(switch, Stamp::from_civil(2022, 7, 12, 7, 0).unwrap());
+        let (tokyo, _) = zone_of("Asia/Tokyo").unwrap();
+        assert_eq!(tokyo.default_offset, 540);
+        assert_eq!(of(&tokyo, "JST"), Some(540));
+
+        assert_eq!(
+            zone_of("Mars/Olympus").unwrap_err(),
+            UnknownTimezone("Mars/Olympus".into())
+        );
+    }
+
+    /// 0090 §5, A8: what the operator says joins what the dump says, and a signature that
+    /// prints the wiki's zone, or none, is read at the zone's offset.
+    #[test]
+    fn the_operators_timezone_and_aliases_reach_the_splitter() {
+        let names = WikiNames {
+            timezone: Some("Europe/Berlin".into()),
+            user: vec!["Benutzerin".into(), "user".into()],
+            contributions: vec!["Beiträge".into()],
+            ..WikiNames::default()
+        };
+        let plain = Wiki {
+            site: Site::of_dump(Some("en"), [(2, "Benutzer")]),
+            options: Options::default(),
+        };
+        let wiki = plain.clone().with(&names).unwrap();
+        assert_eq!(wiki.site.user, ["User", "Benutzer", "Benutzerin"]);
+        assert_eq!(
+            wiki.site.contributions,
+            ["Contributions", "Contribs", "Beiträge"]
+        );
+        assert_eq!(
+            wiki.options.dt_switch,
+            Stamp::from_civil(2022, 7, 11, 22, 0).unwrap()
+        );
+        let text = "== Zeit ==\n\
+            Sommer. [[Benutzerin:Anna|Anna]] 14:02, 12 July 2022 (CEST)\n\
+            :Winter. [[User:Bert|Bert]] 14:02, 12 January 2022 (CET)\n\
+            :Ohne Zone. [[Special:Beiträge/Carl|Carl]] 14:02, 12 January 2022\n";
+        let stamps = |w: &Wiki| -> Vec<(String, Stamp)> {
+            convert(text, Markup::embedded(), &w.site, &w.options).threads[0]
+                .posts
+                .iter()
+                .filter_map(|p| p.signature.as_ref())
+                .filter_map(|s| Some((s.user.clone(), s.when?)))
+                .collect()
+        };
+        let at = |month: i64, hour: i64| Stamp::from_civil(2022, month, 12, hour, 2).unwrap();
+        assert_eq!(
+            stamps(&wiki),
+            [
+                ("Anna".to_string(), at(7, 12)),
+                ("Bert".to_string(), at(1, 13)),
+                ("Carl".to_string(), at(1, 13)),
+            ]
+        );
+        // Without the operator's word the zone is UTC and the aliases unknown: only the
+        // canonical link is a signature, read at the time it prints.
+        assert_eq!(stamps(&plain), [("Bert".to_string(), at(1, 14))]);
+        assert!(
+            plain
+                .with(&WikiNames {
+                    timezone: Some("Nowhere".into()),
+                    ..WikiNames::default()
+                })
+                .is_err()
+        );
+    }
+
+    /// 0090 §5, A8: a live wiki's `meta=siteinfo` gives the zone, the namespace names and
+    /// aliases and the localized `Contributions`, in either format version.
+    #[test]
+    fn siteinfo_names_a_live_wiki() {
+        let v2 = serde_json::json!({"query": {
+            "general": {"lang": "de", "timezone": "Europe/Berlin", "timeoffset": 60},
+            "namespaces": [
+                {"id": -1, "name": "Spezial", "canonical": "Special"},
+                {"id": 0, "name": ""},
+                {"id": 2, "name": "Benutzer", "canonical": "User"},
+                {"id": 3, "name": "Benutzer Diskussion", "canonical": "User talk"}
+            ],
+            "namespacealiases": [
+                {"id": 2, "alias": "Benutzerin"},
+                {"id": 3, "alias": "BD"},
+                {"id": 4, "alias": "WP"}
+            ],
+            "specialpagealiases": [
+                {"realname": "Contributions", "aliases": ["Beiträge", "Contributions", "Contribs"]},
+                {"realname": "Search", "aliases": ["Suche"]}
+            ]
+        }});
+        let v1 = serde_json::json!({"query": {
+            "general": {"lang": "de", "timezone": "Europe/Berlin"},
+            "namespaces": {
+                "-1": {"id": -1, "*": "Spezial", "canonical": "Special"},
+                "2": {"id": 2, "*": "Benutzer", "canonical": "User"},
+                "3": {"id": 3, "*": "Benutzer Diskussion", "canonical": "User talk"}
+            },
+            "namespacealiases": [{"id": 2, "*": "Benutzerin"}, {"id": 3, "*": "BD"}],
+            "specialpagealiases": [
+                {"realname": "Contributions", "aliases": ["Beiträge", "Contributions", "Contribs"]}
+            ]
+        }});
+        for response in [v2, v1] {
+            let wiki = wiki_of_siteinfo(&response).unwrap();
+            assert_eq!(wiki.site.lang, "de");
+            assert_eq!(wiki.site.zone.default_offset, 60);
+            assert_eq!(wiki.site.user, ["User", "Benutzer", "Benutzerin"]);
+            assert_eq!(
+                wiki.site.user_talk,
+                ["User talk", "Benutzer Diskussion", "BD"]
+            );
+            assert_eq!(wiki.site.special, ["Special", "Spezial"]);
+            assert_eq!(
+                wiki.site.contributions,
+                ["Contributions", "Contribs", "Beiträge"]
+            );
+        }
+        // A wiki that reports no zone signs in UTC.
+        let bare = wiki_of_siteinfo(&serde_json::json!({"query": {"general": {"lang": "en"}}}));
+        assert_eq!(bare.unwrap().site.zone.default_offset, 0);
     }
 
     #[test]

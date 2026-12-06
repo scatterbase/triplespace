@@ -142,6 +142,7 @@ fn import(tenant: &str, actor: &str, prefix: &str, pages: usize) -> jobs::Submis
         summary: Some("two processes".into()),
         tags: Vec::new(),
         skip_talk: true,
+        wiki: triplespace_api_ingest::talk_import::WikiNames::default(),
     };
     jobs::Submission {
         tenant: tenant.into(),

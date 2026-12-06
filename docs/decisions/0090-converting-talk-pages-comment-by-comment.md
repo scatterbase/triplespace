@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-20
-- **Updated:** 2026-12-06 (A10)
+- **Updated:** 2026-12-06 (A11)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0007](0007-actor-identity.md), [0015](0015-record-format-and-partition-registry.md), [0035](0035-adopting-a-wikibase.md), [0049](0049-boards.md), [0053](0053-mirrored-pages.md), [0085](0085-settings-and-preferences.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -238,3 +238,10 @@ Replaced text: 13 §5.15.
 - **Source:** Direct: Claude, while building threads in logs and feeds (SCA-671), 2026-12-06; unconfirmed
 - **Change:** extends §6
 - **Summary:** The activity row of an imported `create` or `post` shows at `imported_from.timestamp` where the import recorded one, so recent changes and contributions list a converted discussion in the past and not as new. This follows adopted revisions, whose rows show at their source time (0035 A12). The record's own time and `as:published` stay the import's, as §6 has them, and so do `view.post.published` and a thread's `created` and `last_post`; whether the talk page's order by last activity should also read original times is left open. Chapter text: 16 §6.1.
+
+### A11. The timezone as built: what is read from the tz database, and the operator's options
+
+- **Date:** 2026-12-06
+- **Source:** Direct: Claude, while building the wiki's timezone and aliases (SCA-664), 2026-12-06; unconfirmed
+- **Change:** extends §5, §9
+- **Summary:** The calls made in building A8. The offset of a timestamp without a zone is the zone's standard time under the database's latest rules: the splitter takes one offset, which cannot follow daylight saving, and MediaWiki's signatures print their zone, so it is read only for older or hand-written ones. An abbreviation with several historical offsets means the latest; an offset-only name (`+03`) is no abbreviation. The DiscussionTools switch is midnight on 2022-07-12 in the zone, from the same database. The operator's options are `--timezone` and the four repeatable alias flags on `adopt`, `import pages` and `job start-import`, carried by a queued import as `wiki` in its request; an unknown zone name stops the job before it writes. `action=import` and `Special:Import` do not take them yet, which leaves an upload through the site in UTC; adding parameters there changes the Action API's catalogue and is left for James. The `meta=siteinfo` reader is built and tested and has no caller, because no import reads a live wiki yet. `jiff` is a dependency of `triplespace-api-ingest`, with only its bundled database (`docs/registry/crates.toml`). Chapter text: 13 §5.16.

@@ -91,6 +91,7 @@ async fn setup() -> Option<(String, PathBuf)> {
         subsidiary: None,
         batch: 50,
         skip_talk: false,
+        wiki: triplespace_cli::common::WikiArgs::default(),
         no_accounts: false,
     })
     .await

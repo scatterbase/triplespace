@@ -90,6 +90,7 @@ async fn setup(name: &str) -> Option<(String, PathBuf)> {
         subsidiary: None,
         batch: 50,
         skip_talk: false,
+        wiki: triplespace_cli::common::WikiArgs::default(),
         no_accounts: false,
     })
     .await
@@ -154,6 +155,7 @@ async fn adopting_again_changes_nothing(database: &str) {
         subsidiary: None,
         batch: 50,
         skip_talk: false,
+        wiki: triplespace_cli::common::WikiArgs::default(),
         no_accounts: false,
     })
     .await
@@ -2486,6 +2488,7 @@ async fn an_xml_export_of_librarybase_items_round_trips() {
         subsidiary: None,
         batch: 50,
         skip_talk: true,
+        wiki: triplespace_cli::common::WikiArgs::default(),
         no_accounts: false,
     })
     .await

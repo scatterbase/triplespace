@@ -705,6 +705,13 @@ pub struct ImportRequest {
     /// Whether to leave the talk pages unconverted.
     #[serde(default)]
     pub skip_talk: bool,
+    /// What the operator says of the source wiki, which an export does not: its timezone
+    /// and aliases, for the talk pages' signatures (0090 §5, A8).
+    #[serde(
+        default,
+        skip_serializing_if = "crate::talk_import::WikiNames::is_empty"
+    )]
+    pub wiki: crate::talk_import::WikiNames,
 }
 
 /// What an import came to: the census it ran under, the job's outcome, what the reader
@@ -762,7 +769,7 @@ pub async fn run_request<C: PgClient>(
     request: &ImportRequest,
     job_id: Option<u64>,
     pages: Vec<Page>,
-    site: &scatter_talk::Site,
+    wiki: &crate::talk_import::Wiki,
     now: u64,
     progress: &mut (dyn FnMut(Stage) + Send),
 ) -> Result<ImportReport, IngestError> {
@@ -799,6 +806,11 @@ pub async fn run_request<C: PgClient>(
     // The talk pages are the job's work too: converted once its pages are written, since
     // threads need their subject pages and accounts, and before its finish record, which
     // carries their counts. A job is not `finished` with them undone (0104 A8).
+    // The source wiki as the file describes it, with what the operator added (0090 A8).
+    let wiki = wiki
+        .clone()
+        .with(&request.wiki)
+        .map_err(|e| IngestError::Store(e.to_string()))?;
     let mut talk = crate::talk_import::TalkCounts::default();
     let convert = !(request.skip_talk || c.talk == 0);
     let talk_pages: Vec<Page> = if convert {
@@ -839,7 +851,8 @@ pub async fn run_request<C: PgClient>(
                 authors: authors.clone(),
                 actor,
                 job: Some(job),
-                site,
+                site: &wiki.site,
+                options: &wiki.options,
             };
             talk =
                 crate::talk_import::convert_all(store, pipeline, &ctx, talk_pages.into_iter(), now)

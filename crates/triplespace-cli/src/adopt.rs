@@ -80,6 +80,10 @@ pub struct Adopt {
     /// Skip the source's accounts.
     #[arg(long)]
     pub no_accounts: bool,
+    /// The source wiki's timezone and aliases.
+    #[command(flatten)]
+    #[serde(default)]
+    pub wiki: crate::common::WikiArgs,
 }
 
 fn parse_pairs(text: &str) -> Result<BTreeMap<String, String>> {
@@ -421,7 +425,9 @@ pub async fn run(args: Adopt) -> Result<()> {
         // The site is the dump's own (0090 §5), known once its first page is read.
         let mut dump = xml_dump::open(&args.dump).context("open dump")?;
         let first = dump.next();
-        let site = talk_import::site_of(dump.site_info());
+        let wiki = talk_import::site_of(dump.site_info())
+            .with(&args.wiki.names())
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
         let ctx = talk_import::TalkContext {
             tenant: &args.tenant,
             source: &args.source,
@@ -431,7 +437,8 @@ pub async fn run(args: Adopt) -> Result<()> {
             },
             actor: &actor,
             job: Some(outcome.job_id),
-            site: &site,
+            site: &wiki.site,
+            options: &wiki.options,
         };
         let pages = first
             .into_iter()

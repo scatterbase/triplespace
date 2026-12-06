@@ -185,3 +185,41 @@ fn decode_hex(s: &str) -> Option<[u8; 32]> {
     }
     Some(out)
 }
+
+/// What the operator says of the source wiki of a dump or export (0090 §5, A8): a dump's
+/// `<siteinfo>` has no timezone and no aliases, so a conversion of its talk pages reads
+/// unzoned signature times as UTC and knows only the dump's own names unless told.
+#[derive(Debug, Clone, Default, clap::Args, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct WikiArgs {
+    /// The source wiki's timezone, a tz database name such as `Europe/Berlin`, for its talk
+    /// pages' signatures; UTC without it.
+    #[arg(long, value_name = "ZONE")]
+    pub timezone: Option<String>,
+    /// An alias of the source's User namespace, as its signatures may link it; repeatable.
+    #[arg(long = "user-alias", value_name = "NAME")]
+    pub user_alias: Vec<String>,
+    /// An alias of the source's User talk namespace; repeatable.
+    #[arg(long = "user-talk-alias", value_name = "NAME")]
+    pub user_talk_alias: Vec<String>,
+    /// An alias of the source's Special namespace; repeatable.
+    #[arg(long = "special-alias", value_name = "NAME")]
+    pub special_alias: Vec<String>,
+    /// The source's name for `Special:Contributions`; repeatable.
+    #[arg(long = "contributions-alias", value_name = "NAME")]
+    pub contributions_alias: Vec<String>,
+}
+
+impl WikiArgs {
+    /// As the conversion takes them.
+    #[must_use]
+    pub fn names(&self) -> triplespace_api_ingest::talk_import::WikiNames {
+        triplespace_api_ingest::talk_import::WikiNames {
+            timezone: self.timezone.clone(),
+            user: self.user_alias.clone(),
+            user_talk: self.user_talk_alias.clone(),
+            special: self.special_alias.clone(),
+            contributions: self.contributions_alias.clone(),
+        }
+    }
+}

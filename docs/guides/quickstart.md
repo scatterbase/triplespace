@@ -189,6 +189,10 @@ Node 22 or later, and PostgreSQL (CI uses 18). A small instance needs Postgres a
    Add `--entity-source wikidata=WD` if the source used federated properties from Wikidata.
    Re-running over the same dump is a no-op.
 
+   A dump does not say what timezone the wiki signed its talk pages in. If it was not UTC, add
+   `--timezone Europe/Berlin` (a tz database name), so that the times of converted comments are
+   right; `--user-alias` and `--contributions-alias` name aliases its signatures link.
+
 9. **Mirror a remote Wikibase (optional).** Syncing loads a provider's entity dump into its
    mirror, under the provider's prefix (`WDQ42`). A first load into an empty mirror uses the fast
    bootstrap path. Then follow the wiki's recent changes to stay current.

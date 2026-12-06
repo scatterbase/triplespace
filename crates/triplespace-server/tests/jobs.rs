@@ -487,6 +487,7 @@ async fn a_large_import_runs_through_the_queue() {
                 summary: None,
                 tags: Vec::new(),
                 skip_talk: false,
+                wiki: triplespace_api_ingest::talk_import::WikiNames::default(),
             })
             .unwrap(),
             payload: Some(xml.clone()),
@@ -1090,6 +1091,7 @@ async fn a_job_that_loses_its_claim_is_stopped() {
                 summary: None,
                 tags: Vec::new(),
                 skip_talk: false,
+                wiki: triplespace_api_ingest::talk_import::WikiNames::default(),
             })
             .unwrap(),
             payload: Some(dump_xml()),

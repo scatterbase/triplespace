@@ -20,6 +20,8 @@ use crate::common::{connect, farm_of, store};
 use crate::settings::{self, Set, Where};
 
 /// The `job` commands.
+// Parsed once per run: the size of `Start`'s arguments costs nothing worth a box.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Subcommand)]
 pub enum JobCommand {
     /// What waits for the runner, what runs, and the tenant's recent jobs.
@@ -135,6 +137,9 @@ pub struct StartImport {
     /// Leave the file's talk pages unconverted.
     #[arg(long)]
     pub skip_talk: bool,
+    /// The source wiki's timezone and aliases.
+    #[command(flatten)]
+    pub wiki: crate::common::WikiArgs,
 }
 
 /// The tenant's owner, or the subsidiary named: the job's actor.
@@ -425,6 +430,7 @@ async fn start_import(args: StartImport) -> Result<()> {
         summary: args.summary.clone(),
         tags: Vec::new(),
         skip_talk: args.skip_talk,
+        wiki: args.wiki.names(),
     };
     let (store, _pipeline) = store(&args.database, &farm)?;
     let id = jobs::submit(
