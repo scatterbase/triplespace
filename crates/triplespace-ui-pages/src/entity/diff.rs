@@ -294,6 +294,9 @@ pub struct DiffModel {
     pub nav: Option<Nav>,
     /// A comparison's two revisions.
     pub revisions: Option<Revisions>,
+    /// The Rollback form, where the newer side is the entity's latest revision and the
+    /// viewer holds `rollback` (0117 §5, A4).
+    pub rollback: Option<Choice>,
     /// The view switch, for a change.
     pub switch: Option<Switch>,
     /// The content.
@@ -653,6 +656,30 @@ fn upstream_text(v: Option<&Value>) -> String {
     .unwrap_or_else(|| "–".into())
 }
 
+/// The link to the Rollback form (0117 §5, A4): for a holder of `rollback`, where the
+/// newer side is a local edit and the entity's latest revision. The form rolls back
+/// whoever edited last, so the link names nobody.
+fn rollback_choice(
+    m: &Messages,
+    title: &str,
+    held: bool,
+    latest: Option<u64>,
+    change: Option<&Change>,
+    comparison: Option<&Comparison>,
+) -> Option<Choice> {
+    let newer = match (change, comparison) {
+        (Some(c), _) => (c.kind == "edit").then_some(c.revision.revid).flatten(),
+        (None, Some(c)) => c.to.revid,
+        (None, None) => None,
+    };
+    (held && newer.is_some() && newer == latest).then(|| {
+        choice(
+            format!("/wiki/{}?action=rollback", title_url(title)),
+            m.get("ts-action-rollback"),
+        )
+    })
+}
+
 /// The diff page's model.
 #[allow(clippy::too_many_arguments)]
 fn diff_page_model(
@@ -664,12 +691,14 @@ fn diff_page_model(
     change: Option<&Change>,
     comparison: Option<&Comparison>,
     diff: Option<&EntityDiff>,
+    rollback: Option<Choice>,
 ) -> DiffModel {
     let m = r.m;
     let mut model = DiffModel {
         head: None,
         nav: None,
         revisions: None,
+        rollback,
         switch: None,
         main: Main::None,
         about: change.map(|c| about_model(m, site, c)),
@@ -1002,6 +1031,14 @@ pub async fn serve(
         notes: super::Endnotes::default(),
     };
     let m = &cx.m;
+    let rollback = rollback_choice(
+        m,
+        &title,
+        cx.moderation_tabs().rollback,
+        provenance.and_then(|p| p.lastrevid),
+        change.as_ref(),
+        comparison.as_ref(),
+    );
     let body = cx.draw(
         "entity/diff.html",
         diff_page_model(
@@ -1013,6 +1050,7 @@ pub async fn serve(
             change.as_ref(),
             comparison.as_ref(),
             diff,
+            rollback,
         ),
     );
     let (display, identity, terms, doc_title) = (
@@ -1037,6 +1075,44 @@ pub async fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 0117 §5, A4: the diff of an entity's latest revision offers the Rollback form to a
+    // holder of `rollback`; an older revision, a sync and a viewer without the right
+    // are offered nothing.
+    #[test]
+    fn the_latest_revisions_diff_offers_rollback() {
+        let m = Messages::for_language("en");
+        let edit = |revid: u64, kind: &str| Change {
+            kind: kind.into(),
+            revision: RevisionFacts {
+                revid: Some(revid),
+                ..RevisionFacts::default()
+            },
+            ..Change::default()
+        };
+        let offered = |held, latest, change: &Change| {
+            rollback_choice(&m, "Item:Q6", held, latest, Some(change), None)
+        };
+        let link = offered(true, Some(907), &edit(907, "edit")).unwrap();
+        assert_eq!(link.href, "/wiki/Item:Q6?action=rollback");
+        assert_eq!(link.label, m.get("ts-action-rollback"));
+        assert_eq!(offered(false, Some(907), &edit(907, "edit")), None);
+        assert_eq!(offered(true, Some(908), &edit(907, "edit")), None);
+        assert_eq!(offered(true, Some(907), &edit(907, "sync")), None);
+        assert_eq!(offered(true, None, &edit(907, "edit")), None);
+        let compared = Comparison {
+            to: RevisionFacts {
+                revid: Some(907),
+                ..RevisionFacts::default()
+            },
+            ..Comparison::default()
+        };
+        assert!(rollback_choice(&m, "Item:Q6", true, Some(907), None, Some(&compared)).is_some());
+        assert_eq!(
+            rollback_choice(&m, "Item:Q6", true, Some(906), None, Some(&compared)),
+            None
+        );
+    }
 
     #[test]
     fn asks_follow_mediawikis_addresses() {

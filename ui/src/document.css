@@ -329,6 +329,10 @@
 	margin: 0;
 }
 
+.ts-diff__actions {
+	margin: 0;
+}
+
 .ts-page-diff__permalink {
 	display: flex;
 	align-items: center;

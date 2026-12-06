@@ -554,6 +554,9 @@ pub struct DiffPage {
     pub views: Switch,
     /// "More context" and "Show every line", in a line diff with changes.
     pub context: Vec<Choice>,
+    /// The Rollback form for the newer side's author, where that side is the page's
+    /// latest revision and the viewer holds `rollback` (0117 §5, A4).
+    pub rollback: Option<Choice>,
     /// The diff as a wiki link to copy.
     pub permalink: Permalink,
     /// The table.
@@ -1663,6 +1666,20 @@ fn views_model(
     }
 }
 
+/// The link from a diff of the latest revision to the Rollback form for its author
+/// (0117 §5, A4), as a feed row's menu has it; none where the author is hidden.
+fn rollback_choice(m: &Messages, title: &str, user: Option<&str>) -> Option<Choice> {
+    user.map(|name| Choice {
+        href: format!(
+            "/wiki/{}?action=rollback&from={}",
+            title_url(title),
+            title_url(name)
+        ),
+        label: m.with("ts-changes-menu-rollback", &[name]),
+        current: false,
+    })
+}
+
 /// "More context" and "Show every line", for a line diff that has changes.
 fn context_model(
     m: &Messages,
@@ -1849,6 +1866,7 @@ async fn page_diff(
             }
         }
     }
+    let rollback = latest.is_some() && cx.moderation_tabs().rollback;
     pages::respond(&cx, headers, StatusCode::OK, |m| {
         let keep = diffview::keep(view, context);
         let mut table = diff_table_keeping(m, &diff, latest, &keep);
@@ -1863,6 +1881,9 @@ async fn page_diff(
             DiffPage {
                 views: views_model(m, &page_title, &diff, view, context),
                 context: context_model(m, &page_title, &diff, view, context, !diff.body.is_empty()),
+                rollback: rollback
+                    .then(|| rollback_choice(m, &page_title, diff.to.user.as_deref()))
+                    .flatten(),
                 permalink: Permalink {
                     label: m.get("ts-pagediff-permalink"),
                     text: diffview::permalink(from_rev, to_rev),
@@ -2092,6 +2113,12 @@ mod tests {
         assert_eq!(a[0].href, "/wiki/Project:Home?action=protect");
         assert_eq!(a[1].href, "/wiki/Special:MovePage/Project:Home");
         assert_eq!(a[2].href, "/wiki/Project:Home?action=delete");
+        // 0117 §5, A4: a diff of the latest revision leads to the Rollback form for its
+        // author, and names nobody whose name is hidden.
+        let r = rollback_choice(&m, "Project:Home", Some("Mallory M")).unwrap();
+        assert_eq!(r.href, "/wiki/Project:Home?action=rollback&from=Mallory_M");
+        assert_eq!(r.label, "Roll back Mallory M's edits");
+        assert_eq!(rollback_choice(&m, "Project:Home", None), None);
         // 0097 §11: each item has a key, which Plain draws as MediaWiki's ID, and the
         // right it needs.
         let keys: Vec<_> = a

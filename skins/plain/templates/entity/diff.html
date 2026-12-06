@@ -91,6 +91,7 @@
 {%- if head and not table %}<p class="ts-diff__head">{{ revision_line(head) }}</p>{% endif -%}
 {%- if nav and not table %}<p class="ts-diff__nav"><a href="{{ nav.previous.href }}" rel="prev">{{ nav.previous.label }}</a> · <a href="{{ nav.compare.href }}">{{ nav.compare.label }}</a></p>{% endif -%}
 {%- if revisions and not table %}<table class="ts-diff__revisions"><tr><th>{{ msg("ts-diff-before") }}</th><td>{{ revision_line(revisions.before) }}</td></tr><tr><th>{{ msg("ts-diff-after") }}</th><td>{{ revision_line(revisions.after) }}</td></tr></table>{% endif -%}
+{%- if rollback %}<p class="ts-diff__actions"><a href="{{ rollback.href }}">{{ rollback.label }}</a></p>{% endif -%}
 {%- if switch %}{{ shared.switch(switch, "ts-diff__views") }}{% endif -%}
 {%- if permalink %}<div class="ts-page-diff__permalink"><label for="ts-diff-permalink">{{ permalink.label }}</label> <div class="cdx-text-input"><input class="cdx-text-input__input" id="ts-diff-permalink" type="text" readonly dir="ltr" value="{{ permalink.text }}"></div></div>{% endif -%}
 <div class="ts-diff__body"><div class="ts-diff__main">
