@@ -226,7 +226,7 @@ Replaced text: 16 §2.2.
 ### A17. A revert's inverses name what they take back
 
 - **Date:** 2026-12-05
-- **Source:** Direct: Claude, while building the reverted mark, 2026-12-05; unconfirmed
+- **Source:** Direct: James, confirmed 2026-12-06; Claude's call while building the reverted mark
 - **Change:** extends §3
 - **Summary:** The first record of each inverse a job revert writes for an entity record or a page revision carries `reverts` in its attestation, naming that record by its offset under the key, as a rollback's first record names its run (0117 A2). The activity view tags the named row `mw-reverted`. A record the revert skips is not tagged, and neither is one it answers with a deletion or by hiding a post, which write ACL records elsewhere. James asked for the key to be generic across rollback and jobs (2026-12-05). Chapter text: 05 §3.3; 09 §6.7.
 

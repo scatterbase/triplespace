@@ -87,6 +87,6 @@ Replaced text: 09 §6.7, the paragraph on threads; 18 §2.3, the row for `action
 ### A2. How the view knows what a rollback undid
 
 - **Date:** 2026-12-05
-- **Source:** Direct: Claude, while building the reverted mark, 2026-12-05; unconfirmed
+- **Source:** Direct: James, confirmed 2026-12-06; Claude's call while building the reverted mark
 - **Change:** extends §1
 - **Summary:** The first record a rollback writes carries `reverts` in its attestation, minted by the appending transaction: the first and last offsets, under the record's key, of the run it takes back. The key is generic at James's asking (2026-12-05): a job revert's inverses carry it too (0104 A17), and an undo of one change set would. The activity projection reads it and tags the run's edit rows `mw-reverted`, and makes them bot edits where the record carries the `bot` tag. It names records under a key, not a job: a job revert skips what was changed since, and a Nuke rolls back a different run on each page, so a job's ID would mark rows nothing took back. Guessing the run from the rows before a rollback fails for a Nuke that rolls back an account and its subsidiaries as one run. A rollback that writes nothing marks nothing; records written before the key existed stay unmarked, which James accepted. The latest-revision mark (`top`) is read from `view.page` and `view.entity`, not stored. Chapter text: 09 §6.7; payloads.md §2.3.

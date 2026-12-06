@@ -129,7 +129,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0103 A11](0103-export-transfer-and-backup.md#a11-a-backup-of-an-older-schema-is-migrated-forward) | 2026-11-12 | A backup of an older schema is migrated forward |
 | [0103 A12](0103-export-transfer-and-backup.md#a12-what-a-restore-refuses-before-it-starts) | 2026-11-12 | What a restore refuses before it starts |
 | [0103 A13](0103-export-transfer-and-backup.md#a13-a-bundle-says-what-it-holds-and-no-table-is-held-whole) | 2026-11-13 | A bundle says what it holds, and no table is held whole |
-| [0104 A17](0104-batches-and-the-job-runner.md#a17-a-reverts-inverses-name-what-they-take-back) | 2026-12-05 | A revert's inverses name what they take back |
 | [0106 A5](0106-create-entities-grid-and-drafts.md#a5-what-a-draft-needed-to-hold-the-tables-text-found-while-building) | 2026-11-10 | What a draft needed to hold the table's text, found while building |
 | [0106 A6](0106-create-entities-grid-and-drafts.md#a6-how-the-grid-and-the-mapping-step-are-built-found-while-building) | 2026-11-10 | How the grid and the mapping step are built, found while building |
 | [0106 A7](0106-create-entities-grid-and-drafts.md#a7-a-quantitys-unit-in-the-text-found-while-building) | 2026-11-10 | A quantity's unit in the text, found while building |
@@ -142,7 +141,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0114 A2](0114-badges.md#a2-badges-drawn-everywhere-the-site-names-an-entity) | 2026-11-22 | Badges drawn everywhere the site names an entity |
 | [0115 A8](0115-publishing-the-shared-crates.md#a8-the-first-breaking-release-scatter-providers-020) | 2026-11-23 | The first breaking release: `scatter-providers` 0.2.0 |
 | [0116 A4](0116-inverse-properties.md#a4-an-acl-change-queues-what-it-encloses) | 2026-12-03 | An ACL change queues what it encloses |
-| [0117 A2](0117-rollback.md#a2-how-the-view-knows-what-a-rollback-undid) | 2026-12-05 | How the view knows what a rollback undid |
 
 ## Open questions
 
