@@ -490,7 +490,13 @@ fn signature_model(m: &Messages, p: &PostView, thread_title: &str) -> Signature 
         signed_as: p
             .signed_as
             .as_ref()
-            .filter(|s| p.author.as_ref() != Some(s))
+            // An author an import named `source>Name` (07 §1.4) is the Name that signed.
+            .filter(|s| {
+                p.author
+                    .as_deref()
+                    .map(|a| a.split_once('>').map_or(a, |(_, name)| name))
+                    != Some(s.as_str())
+            })
             .map(|s| m.with("ts-thread-signed-as", &[s])),
         time: p.original.as_deref().or(p.published.as_deref()).map(|t| {
             choice(

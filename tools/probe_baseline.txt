@@ -182,7 +182,6 @@ permission reupload-shared
 permission ts-backup-keys
 permission ts-convert
 permission ts-createtenant
-permission ts-editpost
 permission ts-erase
 permission ts-expunge
 permission ts-keys
@@ -435,7 +434,6 @@ route PUT /filters[/{}]
 route PUT /notifications/fediverse
 route PUT /page/{}/statements/{}
 route PUT /palette/{}
-route PUT /thread/{}/post/{}
 route PUT /typeset/{}
 route PUT …
 route …/release

@@ -58,6 +58,13 @@ sed "s/2026-09-20T14:02:11Z/$yesterday/g" "$fixtures/site-entities.xml" > "$work
 # The wiki's own "note" (P12) is what a deprecated value's reason is written with (ADR 0003
 # §4, §7), which group-shapes.spec.js edits.
 "$bin/triplespace" role set --tenant librarybase --role deprecation-reason --property P12 >/dev/null
+# A talk page from another wiki, with its history, converted comment by comment (ADR 0090):
+# what discussion.spec.js reads imported posts from. Dora signs her two comments
+# as DD, so their bylines say so.
+"$bin/triplespace" import --tenant librarybase --file "$here/talk-export.xml" --source harbourwiki >"$work/import.log" 2>&1 || {
+	echo "--- import log"; cat "$work/import.log"
+	exit 1
+}
 "$bin/triplespace" sync --provider internetdomains --dump "$fixtures/internetdomains.json" \
 	--version 20261001 >/dev/null
 # A load writes no activity rows for its records (ADR 0013 §5.5); the follower's records are
@@ -81,7 +88,9 @@ kill "$wiki" 2>/dev/null || true
 	--dev-tenant librarybase --trusted-proxy 127.0.0.1 --ui off >"$work/api.log" 2>&1 &
 pids+=($!)
 for port in $((edge + 81)) $((edge + 82)); do
-	"$bin/triplespace-web" --api "http://127.0.0.1:$api_port" --listen "127.0.0.1:$port" >"$work/web-$port.log" 2>&1 &
+	# Health, readiness and metrics on a listener of their own, two ports up (0057 §11).
+	"$bin/triplespace-web" --api "http://127.0.0.1:$api_port" --listen "127.0.0.1:$port" \
+		--admin-listen "127.0.0.1:$((port + 2))" >"$work/web-$port.log" 2>&1 &
 	pids+=($!)
 done
 "$bin/triplespace-web" routes --format json >"$work/routes.json"
@@ -95,7 +104,7 @@ for _ in $(seq 50); do
 done
 
 cd "$here/.."
-E2E_BASE="http://127.0.0.1:$edge" E2E_OWNER_PASSWORD="$(cat "$work/owner.pw")" npx playwright test "$@" || {
+E2E_ADMIN="http://127.0.0.1:$((edge + 83))" E2E_BASE="http://127.0.0.1:$edge" E2E_OWNER_PASSWORD="$(cat "$work/owner.pw")" npx playwright test "$@" || {
 	status=$?
 	echo "--- API log"; tail -n 50 "$work/api.log"
 	exit $status
