@@ -90,6 +90,15 @@ pub struct PostView {
     /// The others who edited it, by name, in the order of their first edit; `None` for
     /// one whose name is hidden (`editors`; 19 §6.1).
     pub editors: Vec<Option<String>>,
+    /// Its heading level, 3 to 6, for a heading post (0090 §3).
+    pub heading: Option<u8>,
+    /// An imported post's DiscussionTools ID, which is its anchor (`importedFrom.id`;
+    /// 0090 §9).
+    pub dt_id: Option<String>,
+    /// The user an imported post's signature names (`importedFrom.signed_as`; 0090 §6).
+    pub signed_as: Option<String>,
+    /// An imported post's original time, ISO 8601 (`importedFrom.timestamp`).
+    pub original: Option<String>,
 }
 
 /// A thread, ready to show.
@@ -196,6 +205,10 @@ fn post(v: &Value) -> PostView {
             .as_array()
             .map(|a| a.iter().map(s).collect())
             .unwrap_or_default(),
+        heading: v["heading"].as_u64().and_then(|h| u8::try_from(h).ok()),
+        dt_id: s(&v["importedFrom"]["id"]),
+        signed_as: s(&v["importedFrom"]["signed_as"]),
+        original: s(&v["importedFrom"]["timestamp"]),
     }
 }
 

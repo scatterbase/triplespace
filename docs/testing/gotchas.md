@@ -73,6 +73,11 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   them: `triplespace-ui`'s tests then panic on missing fixtures, and `cargo xtask skin-parity`
   writes its report under the old path. `cargo clean -p` the crates that use it (`grep -rl
   'env!("CARGO_MANIFEST_DIR")' crates xtask`) and `xtask`, or build in place.
+- Two checkouts (git worktrees) must not share a `CARGO_TARGET_DIR`. Cargo names a
+  workspace crate's artifacts the same from either tree and judges freshness by file times,
+  so a crate built from one tree is reused, stale, for the other whenever its sources there
+  are older: a test then passes or fails against the other tree's code, and a build fails
+  on items "missing" from a crate that has them. Give each worktree its own `target/`.
 - A site page that makes an API call it did not make before fails `triplespace-ui`'s
   `parity` test with `503` and "not recorded: GET …" for every corpus case that reaches
   it: the corpus replays recorded exchanges. Record it again with `tools/skin_corpus.sh`

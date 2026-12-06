@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use scatter_actors::Timestamp;
 use scatter_actors::evaluate::Effective;
 use scatter_log_postgres::{PgClient, log};
-use scatter_threads::{Category, Statuses, Target, Thread};
+use scatter_threads::{Category, ImportedFrom, Statuses, Target, Thread, ThreadOp};
 use serde_json::{Value, json};
 use triplespace_projections::acl_read::record_acls;
 use triplespace_projections::common::partition_of;
@@ -83,6 +83,16 @@ pub async fn body<C: PgClient + triplespace_projections::common::Partitions>(
         .iter()
         .map(|(r, _)| (r.revid, r.actor.clone()))
         .collect();
+    // What an import recorded of each post it wrote (0090 §6, §9).
+    let imported: HashMap<u64, ImportedFrom> = folded
+        .iter()
+        .filter_map(|(r, _)| match &r.op {
+            ThreadOp::Create { imported_from, .. } | ThreadOp::Post { imported_from, .. } => {
+                imported_from.clone().map(|f| (r.revid, f))
+            }
+            _ => None,
+        })
+        .collect();
     let thread = Thread::replay(folded.iter().map(|(r, _)| r)).map_err(|e| e.to_string())?;
     let shown = redactions(
         client, tenant, partition, &thread, &offsets, &actors, &erased, who, at,
@@ -99,7 +109,7 @@ pub async fn body<C: PgClient + triplespace_projections::common::Partitions>(
         "category": match thread.category(statuses) { Category::Open => "open", Category::Closed => "closed" },
         "home": home,
         "listings": attachments,
-        "posts": notes(&thread, &texts, &appended, &shown),
+        "posts": notes(&thread, &texts, &appended, &shown, &imported),
         "base": last_offset,
     })))
 }
@@ -258,6 +268,7 @@ fn notes(
     texts: &HashMap<u64, String>,
     appended: &HashMap<u64, u64>,
     shown: &HashMap<u64, Shown>,
+    imported: &HashMap<u64, ImportedFrom>,
 ) -> Vec<Value> {
     let posts = thread.posts();
     let mut children: HashMap<Option<u64>, Vec<usize>> = HashMap::new();
@@ -314,6 +325,27 @@ fn notes(
         }
         if p.imported {
             note["imported"] = json!(true);
+        }
+        // An imported post's own fields (14 §1.5): its DiscussionTools name and ID, which
+        // its anchors are (0090 §9), and for its byline the user its signature names and
+        // its original time (0090 §6). The name its signature gives is the author's, so
+        // it goes where the author is hidden.
+        if let Some(f) = imported.get(&p.revid) {
+            let mut from = serde_json::Map::new();
+            let user_shown = !sh.user.hidden || sh.user.visible;
+            for (key, value, shown) in [
+                ("name", &f.name, true),
+                ("id", &f.id, true),
+                ("signed_as", &f.signed_as, user_shown),
+                ("timestamp", &f.timestamp, true),
+            ] {
+                if let (Some(v), true) = (value, shown) {
+                    from.insert(key.to_string(), json!(v));
+                }
+            }
+            if !from.is_empty() {
+                note["importedFrom"] = Value::Object(from);
+            }
         }
         out.push(note);
         if let Some(kids) = children.get(&Some(p.revid)) {

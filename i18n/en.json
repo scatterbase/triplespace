@@ -2027,6 +2027,7 @@
 	"ts-thread-talk": "talk",
 	"ts-thread-user-hidden": "(username removed)",
 	"ts-thread-edited-by": "(edited by $1)",
+	"ts-thread-signed-as": "(signed as $1)",
 	"ts-thread-text-hidden": "(comment removed)",
 	"ts-thread-replying-to": "↳ replying to $1",
 	"ts-thread-set-status": "$1 set the status to",
