@@ -258,7 +258,13 @@ async fn effective<C: GenericClient>(
         kind: Some(row.kind),
         status: row.status,
         groups: groups.clone(),
-        autoconfirmed: row.kind == ActorKind::Registered,
+        // A person's account, or a subsidiary a bureaucrat has approved by giving it the
+        // bot flag (0024 A27): its operator answers for it, so it does not wait out a
+        // threshold of its own.
+        autoconfirmed: row.kind == ActorKind::Registered
+            || (row.kind == ActorKind::Bot
+                && row.status != ActorStatus::Pending
+                && groups.contains(scatter_actors::group::BOT)),
         blocked: blocked_own.clone(),
         credential,
         ..Principal::default()

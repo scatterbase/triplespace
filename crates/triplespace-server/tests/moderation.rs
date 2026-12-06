@@ -3816,6 +3816,20 @@ async fn moves() {
         .api("action=query&list=logevents&letitle=Project:New")
         .await;
     assert_eq!(l["query"]["logevents"][0]["action"], "move", "{l}");
+    // 0051 A11: and under the title it left, where MediaWiki files it and its clients
+    // look, though the title is now the redirect's.
+    let l = anon
+        .api("action=query&list=logevents&letitle=Project:Old&letype=move")
+        .await;
+    let found = l["query"]["logevents"].as_array().unwrap();
+    assert_eq!(found.len(), 1, "{l}");
+    assert_eq!(found[0]["pageid"], page_id, "{l}");
+    assert_eq!(found[0]["params"]["target_title"], "Project:New", "{l}");
+    // A title nothing was moved from, and no page has, still finds nothing.
+    let l = anon
+        .api("action=query&list=logevents&letitle=Project:Never_was")
+        .await;
+    assert_eq!(l["query"]["logevents"], json!([]), "{l}");
 
     // Moving back over the one-revision redirect displaces it: the redirect is deleted
     // with the move as its reason, and the title is the page's again.

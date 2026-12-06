@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-05 (A26)
+- **Updated:** 2026-12-06 (A27)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0018](0018-tenants.md), [0023](0023-moderation.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -312,3 +312,11 @@ Replaced text: 07 §6.3.
 - **Source:** Direct: Claude, while building the `read` rate class that the embedded page is exempted from (SCA-397), 2026-12-05; unconfirmed
 - **Change:** extends §5
 - **Summary:** The `read` class is enforced, the first class that is counted outside Postgres, with four calls. (1) A layer of the API's router counts every request but the health check before its handler runs, and resolves the caller to do so; the handler takes that caller in place of looking the session up again. (2) The counters are in process, the approximate counting §5 allows an instance without a shared cache; the shared `rl:` counters and the lazy counting of authenticated reads wait for the shared cache layer (0014 §4). (3) A counter's key carries the tenant, and an anonymous request with no connection address, one made in process, is not counted. (4) Over the limit a page of the embedded site is answered 429 with `Retry-After` in plain text, not in the site's frame. The policy is the defaults of §5 until `ts-config` can set it. Chapter text: 07 §6.3.
+
+### A27. An approved subsidiary is autoconfirmed
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, on finding that a subsidiary could not move a page under the default groups
+- **Change:** extends §2
+- **Summary:** `autoconfirmed` was a person's account's alone, so `move` and the rest of that group reached no subsidiary and the `createeditmovepage` grant did nothing for one. A subsidiary that holds the `bot` group and is not pending is now treated as autoconfirmed, on top of the bot flag: its operator answers for it and a bureaucrat has reviewed it. "Approved" is read as holding `bot`; a subsidiary without the flag stays as it was. `rollback` stays `sysop`'s. Chapter text: 09 §3.4.
+
