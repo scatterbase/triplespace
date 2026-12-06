@@ -28,7 +28,7 @@
 //!   each thread of a talk page.
 //!
 //! Not yet: the Page data tab, starting a thread on a user talk page, boards, foreign
-//! threads, and a talk title in a namespace whose local name is not `… talk`.
+//! threads.
 
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -48,6 +48,7 @@ use triplespace_ui_kit::codex::{
 use triplespace_ui_kit::frame::{Page, Tab, title_url};
 use triplespace_ui_kit::i18n::Messages;
 use triplespace_ui_kit::pages::{self, Context, Params};
+use triplespace_ui_kit::titles;
 
 pub mod actions;
 
@@ -93,25 +94,70 @@ pub fn kind_of(ns: i64) -> Option<Kind> {
     }
 }
 
-/// Whether a title may name a talk page or thread, by its prefix alone: `Talk:`,
-/// `… talk:` or `Thread:`. Only these titles cost the extra lookup that decides.
+/// The namespace a title's prefix names, by number, as this wiki names its namespaces:
+/// one of its own (by its canonical name or an alias, 10 §1.3 rule 4), a registry
+/// namespace under the wiki's name for it or an alias (`namespace_names`; 0008 A55), or
+/// the registry's canonical or local name. `None` where the prefix names none, or there
+/// is no prefix.
+fn prefix_number(title: &str, site: &SiteInfo) -> Option<(i32, String)> {
+    let (prefix, rest) = title.split_once(':')?;
+    let p = prefix.replace('_', " ");
+    let p = p.trim();
+    let named = |name: &str, aliases: &[String]| {
+        name.eq_ignore_ascii_case(p) || aliases.iter().any(|a| a.eq_ignore_ascii_case(p))
+    };
+    let id = site
+        .own_namespaces
+        .iter()
+        .find(|n| named(&n.canonical, &n.aliases))
+        .map(|n| n.id)
+        .or_else(|| {
+            site.namespace_names
+                .iter()
+                .find(|n| named(&n.name, &n.aliases))
+                .map(|n| n.id)
+        })
+        .or_else(|| titles::namespace_named(p).map(|n| n.id))?;
+    Some((id, rest.to_string()))
+}
+
+/// Whether a title may name a talk page or thread, by its prefix alone: one that names a
+/// talk namespace or `Thread:`, whatever the namespace is called on this wiki (0008 A55),
+/// or, for a name the site was not told of, one that ends in ` talk`. Only these titles
+/// cost the extra lookup that decides.
 #[must_use]
-pub fn may_be_discussion(title: &str) -> bool {
+pub fn may_be_discussion(title: &str, site: &SiteInfo) -> bool {
+    if let Some((id, _)) = prefix_number(title, site) {
+        return kind_of(i64::from(id)).is_some();
+    }
     let Some((prefix, _)) = title.split_once(':') else {
         return false;
     };
     let p = prefix.trim().replace('_', " ").to_lowercase();
-    p == "talk" || p == "thread" || p.ends_with(" talk")
+    p.ends_with(" talk")
 }
 
-/// The subject of a talk title: `Item talk:Q42` → `Item:Q42`, `Talk:Foo` → `Foo`.
+/// The subject of a talk title: `Item talk:Q42` → `Item:Q42`, `Talk:Foo` → `Foo`, and in a
+/// talk namespace of the wiki's own, whatever its name, the title in the subject namespace
+/// numbered before it, under its canonical name, which every wiki reads (`Diskussion:Foo`
+/// → `Foo`, `Benutzer Diskussion:A` → `User:A`). A prefix the site does not know is read
+/// by its ` talk` ending.
 #[must_use]
-pub fn subject_of(talk: &str) -> Option<String> {
+pub fn subject_of(talk: &str, site: &SiteInfo) -> Option<String> {
+    if let Some((id, rest)) = prefix_number(talk, site) {
+        let subject = scatter_titles::subject_number(id)?;
+        let name = match site.own_namespaces.iter().find(|n| n.id == subject) {
+            Some(n) => n.canonical.clone(),
+            None => Namespaces::embedded().get(subject)?.canonical.clone(),
+        };
+        return Some(if name.is_empty() {
+            rest
+        } else {
+            format!("{name}:{rest}")
+        });
+    }
     let (prefix, rest) = talk.split_once(':')?;
     let p = prefix.replace('_', " ");
-    if p.eq_ignore_ascii_case("talk") {
-        return Some(rest.to_string());
-    }
     let lower = p.to_lowercase();
     let cut = lower.strip_suffix(" talk")?.len();
     Some(format!("{}:{rest}", &p[..cut]))
@@ -740,7 +786,7 @@ async fn history(
         },
         None => triplespace_client::ActivityPage::default(),
     };
-    let subject = subject_of(&prefixed).unwrap_or_else(|| prefixed.clone());
+    let subject = subject_of(&prefixed, &cx.site).unwrap_or_else(|| prefixed.clone());
     pages::respond(&cx, headers, StatusCode::OK, |m| Page {
         title: prefixed.clone(),
         returnto: Some(prefixed.clone()),
@@ -783,7 +829,7 @@ pub async fn serve(
         None | Some("view" | "addtopic" | "history" | "thread" | "render")
     ) || params.map.contains_key("diff")
         || params.map.contains_key("oldid")
-        || !may_be_discussion(title)
+        || !may_be_discussion(title, &cx.site)
     {
         return Err(cx);
     }
@@ -868,7 +914,7 @@ async fn talk(
         Lookup::Missing { title, .. } => (title, None),
         Lookup::Invalid => unreachable!("checked by the caller"),
     };
-    let subject = subject_of(&prefixed).unwrap_or_else(|| prefixed.clone());
+    let subject = subject_of(&prefixed, &cx.site).unwrap_or_else(|| prefixed.clone());
     let user_talk = subject
         .split_once(':')
         .is_some_and(|(p, _)| p.eq_ignore_ascii_case("user"));
@@ -1282,7 +1328,7 @@ pub async fn post(
     action: &str,
     form: &Params,
 ) -> Result<Response, Context> {
-    if !matches!(action, "addtopic" | "reply" | "thread") || !may_be_discussion(title) {
+    if !matches!(action, "addtopic" | "reply" | "thread") || !may_be_discussion(title, &cx.site) {
         return Err(cx);
     }
     // The page is the viewer's alone: it holds their token and their text.
@@ -1314,7 +1360,7 @@ pub async fn post(
                 Lookup::Invalid => return Err(cx),
             };
             let subject = form.map.get("wpSummary").map_or("", String::as_str);
-            let subject_title = subject_of(&prefixed).unwrap_or_default();
+            let subject_title = subject_of(&prefixed, &cx.site).unwrap_or_default();
             let user = subject_title
                 .split_once(':')
                 .filter(|(p, _)| p.eq_ignore_ascii_case("user"))
@@ -1407,20 +1453,84 @@ mod tests {
 
     #[test]
     fn talk_titles_and_their_subjects() {
-        assert!(may_be_discussion("Item talk:Q42"));
-        assert!(may_be_discussion("Talk:Foo"));
-        assert!(may_be_discussion("Thread:2026-10-22/Why"));
-        assert!(may_be_discussion("Librarybase_talk:Scope"));
-        assert!(!may_be_discussion("Item:Q42"));
-        assert!(!may_be_discussion("Talkative"));
-        assert_eq!(subject_of("Item talk:Q42").as_deref(), Some("Item:Q42"));
-        assert_eq!(subject_of("Talk:Foo").as_deref(), Some("Foo"));
-        assert_eq!(subject_of("User talk:Alice").as_deref(), Some("User:Alice"));
+        let none = &SiteInfo::default();
+        assert!(may_be_discussion("Item talk:Q42", none));
+        assert!(may_be_discussion("Talk:Foo", none));
+        assert!(may_be_discussion("Thread:2026-10-22/Why", none));
+        assert!(may_be_discussion("Librarybase_talk:Scope", none));
+        assert!(!may_be_discussion("Item:Q42", none));
+        assert!(!may_be_discussion("Talkative", none));
         assert_eq!(
-            subject_of("Librarybase talk:Scope").as_deref(),
+            subject_of("Item talk:Q42", none).as_deref(),
+            Some("Item:Q42")
+        );
+        assert_eq!(subject_of("Talk:Foo", none).as_deref(), Some("Foo"));
+        assert_eq!(
+            subject_of("User talk:Alice", none).as_deref(),
+            Some("User:Alice")
+        );
+        assert_eq!(
+            subject_of("Librarybase talk:Scope", none).as_deref(),
             Some("Librarybase:Scope")
         );
-        assert_eq!(subject_of("Item:Q42"), None);
+        assert_eq!(subject_of("Thread:2026-10-22/Why", none), None);
+        assert_eq!(subject_of("Item:Q42", none), None);
+    }
+
+    // 0008 A55; 14 §1.3: a talk namespace is one whatever this wiki calls it, and its
+    // subject is the namespace numbered before it.
+    #[test]
+    fn a_talk_namespace_under_another_name_is_a_talk_namespace() {
+        use triplespace_client::{NamespaceName, OwnNamespace};
+        let name = |id: i32, name: &str, aliases: &[&str]| NamespaceName {
+            id,
+            name: name.to_string(),
+            aliases: aliases.iter().map(ToString::to_string).collect(),
+        };
+        let own = |id: i32, canonical: &str, aliases: &[&str]| OwnNamespace {
+            id,
+            canonical: canonical.to_string(),
+            aliases: aliases.iter().map(ToString::to_string).collect(),
+            kind: "pages".to_string(),
+        };
+        let site = SiteInfo {
+            namespace_names: vec![
+                name(1, "Diskussion", &["D"]),
+                name(2, "Benutzer", &[]),
+                name(3, "Benutzer Diskussion", &["BD"]),
+                name(4, "Bibliothek", &[]),
+            ],
+            own_namespaces: vec![
+                own(3000, "Rezept", &["R"]),
+                own(3001, "Rezept talk", &["RD"]),
+            ],
+            ..SiteInfo::default()
+        };
+        for talk in [
+            "Diskussion:Foo",
+            "diskussion:Foo",
+            "D:Foo",
+            "Benutzer_Diskussion:Alice",
+            "BD:Alice",
+            "Talk:Foo",
+            "RD:Brot",
+        ] {
+            assert!(may_be_discussion(talk, &site), "{talk}");
+        }
+        for other in [
+            "Benutzer:Alice",
+            "Bibliothek:Scope",
+            "Rezept:Brot",
+            "R:Brot",
+        ] {
+            assert!(!may_be_discussion(other, &site), "{other}");
+        }
+        assert_eq!(subject_of("Diskussion:Foo", &site).as_deref(), Some("Foo"));
+        assert_eq!(subject_of("BD:Alice", &site).as_deref(), Some("User:Alice"));
+        assert_eq!(subject_of("RD:Brot", &site).as_deref(), Some("Rezept:Brot"));
+        assert_eq!(subject_of("Benutzer:Alice", &site), None);
+        // A wiki that says nothing of the name does not read it.
+        assert!(!may_be_discussion("Diskussion:Foo", &SiteInfo::default()));
         assert_eq!(kind_of(1), Some(Kind::Talk));
         assert_eq!(kind_of(214), Some(Kind::Thread));
         assert_eq!(kind_of(0), None);

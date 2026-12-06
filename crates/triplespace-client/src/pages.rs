@@ -269,6 +269,10 @@ pub enum DiffAsk {
     /// Any two pages or revisions (`Special:ComparePages`): `fromtitle` or `fromrev`,
     /// `totitle` or `torev`.
     Between(DiffEnd, DiffEnd),
+    /// Two revisions of a talk page, which shares its revisions with its threads: the
+    /// ask with the talk page's title on each side, so that the answer is the talk page's
+    /// wikitext as of each and not the thread's (16 §6.1; 0019 A29).
+    OnTalk(String, Box<DiffAsk>),
 }
 
 /// One side of [`DiffAsk::Between`]: a page's latest revision, or one revision.
@@ -751,6 +755,16 @@ impl Client {
         with_diff: bool,
     ) -> Result<Fetched<PageDiff>, ClientError> {
         let which = match ask {
+            DiffAsk::OnTalk(talk, inner) => match inner.as_ref() {
+                DiffAsk::Revisions(from, to) => format!(
+                    "fromtitle={t}&fromrev={from}&totitle={t}&torev={to}",
+                    t = q(talk)
+                ),
+                DiffAsk::Relative(from, rel) => {
+                    format!("fromtitle={}&fromrev={from}&torelative={rel}", q(talk))
+                }
+                _ => format!("fromtitle={}&torelative=prev", q(talk)),
+            },
             DiffAsk::Revisions(from, to) => format!("fromrev={from}&torev={to}"),
             DiffAsk::Relative(from, rel) => format!("fromrev={from}&torelative={rel}"),
             DiffAsk::Latest(title) => format!("fromtitle={}&torelative=prev", q(title)),

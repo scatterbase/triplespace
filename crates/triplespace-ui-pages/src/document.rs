@@ -1776,8 +1776,22 @@ async fn page_diff(
             ..Page::default()
         });
     };
-    let view = View::of(&params.map);
-    let context = diffview::Context::of(&params.map);
+    // A talk page's revisions are its threads': asked under the talk page's title, the
+    // two are the talk page as wikitext, not the thread (16 §6.1; 0019 A29).
+    // Its diff is the API's line diff alone: the other views, more context and the
+    // rendering below read one revision's text or rendering by its ID, which for these
+    // revisions is the thread's.
+    let on_talk = crate::discussion::subject_of(&title, &cx.site).is_some();
+    let ask = if on_talk {
+        DiffAsk::OnTalk(title.clone(), Box::new(ask))
+    } else {
+        ask
+    };
+    let (view, context) = if on_talk {
+        (View::Source, diffview::Context(None))
+    } else {
+        (View::of(&params.map), diffview::Context::of(&params.map))
+    };
     // The API's diff serves the default view; the others draw their own from the sides.
     let own = view != View::Source || context.0.is_some();
     let fetched = if own {
@@ -1803,7 +1817,7 @@ async fn page_diff(
     let page_title = diff.to.title.clone();
     // Whether the newer side is the page's latest revision.
     let latest = diff.next.is_none().then_some(diff.to.revid);
-    let diffonly = params.map.get("diffonly").is_some_and(|v| v == "1");
+    let diffonly = on_talk || params.map.get("diffonly").is_some_and(|v| v == "1");
     let from_rev = diff.from.as_ref().map(|f| f.revid);
     let to_rev = diff.to.revid;
     let lineno = |m: &Messages, n: usize| m.with("ts-pagediff-lineno", &[&n.to_string()]);
@@ -1866,7 +1880,8 @@ async fn page_diff(
             }
         }
     }
-    let rollback = latest.is_some() && cx.moderation_tabs().rollback;
+    // A talk page is not rolled back: its revisions are its threads'.
+    let rollback = !on_talk && latest.is_some() && cx.moderation_tabs().rollback;
     pages::respond(&cx, headers, StatusCode::OK, |m| {
         let keep = diffview::keep(view, context);
         let mut table = diff_table_keeping(m, &diff, latest, &keep);
@@ -1879,8 +1894,18 @@ async fn page_diff(
         let body = cx.draw(
             "document/diff.html",
             DiffPage {
-                views: views_model(m, &page_title, &diff, view, context),
-                context: context_model(m, &page_title, &diff, view, context, !diff.body.is_empty()),
+                views: {
+                    let mut views = views_model(m, &page_title, &diff, view, context);
+                    if on_talk {
+                        views.items.truncate(1);
+                    }
+                    views
+                },
+                context: if on_talk {
+                    Vec::new()
+                } else {
+                    context_model(m, &page_title, &diff, view, context, !diff.body.is_empty())
+                },
                 rollback: rollback
                     .then(|| rollback_choice(m, &page_title, diff.to.user.as_deref()))
                     .flatten(),

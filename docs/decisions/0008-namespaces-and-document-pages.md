@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-11-21 (A54)
+- **Updated:** 2026-12-06 (A55)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [0001](0001-revision-metadata-rdf.md), [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -611,3 +611,10 @@ Replaced text: 10 §6.1.
 - **Source:** Direct: Claude, while building tenant-defined namespaces (SCA-458), 2026-11-21; confirmed by James, 2026-11-21
 - **Change:** extends §2
 - **Summary:** A tenant `namespace` record with a number rule 4 leaves to tenants adds that namespace to the tenant, where before only a registered number's names could be changed. The record carries the row's kind as `namespace_kind`, since the record's own `kind` is `namespace`. A subject takes an even number and its talk namespace comes with it at the next, a `triplespace-talk` namespace or, for a resolver, a reserved one; a `pages` namespace without models holds `wikitext` and has subpages. Fixing these by rule lets the talk mapping and the subpage check on the ACL path work without reading the tenant's names. The tenant's table is read by the Action API, link extraction, the activity and watch projections and the site, which `siprop=triplespace` tells of the tenant's namespaces as `own_namespaces`. A record rule 4 would refuse adds nothing; the writer and its refusals are SCA-430's. Chapter text: 10 §1.3.
+
+### A55. The site is told the wiki's names for registered namespaces
+
+- **Date:** 2026-12-06
+- **Source:** Direct: Claude, while building talk titles in other languages (SCA-672), 2026-12-06; unconfirmed
+- **Change:** extends §7
+- **Summary:** `siprop=triplespace` reports `namespace_names`: each registered namespace whose local name on the tenant differs from its canonical name, or that has aliases, with its number, `name` and `aliases`. The site recognised a talk title by an English ` talk` ending, so a talk namespace a `namespace` record renames (A37) was read as a document. It now reads a title's namespace from these names, `own_namespaces` (A54) and the registry, and takes a talk page's subject from the namespace number, not from the name. The alternatives were a second request per page view for `siprop=namespaces|namespacealiases`, or dropping the check that spares most titles a lookup; siteinfo is already read for every page. A prefix the site was told nothing of is still read by its ` talk` ending. Chapter text: 10 §1.3.
