@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-06 (A33)
+- **Updated:** 2026-12-06 (A34)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0018](0018-tenants.md), [0022](0022-federation.md)
 
@@ -395,3 +395,10 @@ Replaced text: 14 §1.5, §1.6; 11 §1.2 and §1.5.
 - **Source:** Direct: Claude, while testing the site's diff pages for talk pages and threads (SCA-672), 2026-12-06; unconfirmed
 - **Change:** extends §7
 - **Summary:** The site's `?diff=` on a talk title asks `action=compare` with the talk page named on each side, so the page shows the talk page as wikitext (A29) under the talk page's title. Before, it asked by revision ID alone and showed the thread's JSON under the thread's title, whichever title the reader came by. A talk page's diff offers the source view only: more context, the text-only and side-by-side views and the rendering below the table each read one revision's text or rendering by its ID, which for a shared revision is the thread's, and `action=parse` does not render a talk page yet (SCA-670). They can be offered once a talk page's text and rendering as of a revision can be asked for. A thread's own title still shows the thread's JSON. Chapter text: 16 §6.1.
+
+### A34. A post's links: rows from the thread, labels and missing pages in markdown
+
+- **Date:** 2026-12-06
+- **Source:** Direct: Claude, while building links and mentions in thread posts (SCA-669), 2026-12-06; unconfirmed
+- **Change:** extends §5
+- **Summary:** The thread projection writes the `page_link` rows §5 calls for, and a markdown post's wiki links are shown as a wikitext post's are. The calls made in building them: the rows belong to the thread's page, with no record of which post wrote each, so a `create` or `post` adds its links and an `edit` rewrites the thread's rows from the current text of every post; a wikitext post's links are read from its text with templates unexpanded, as the mention rule of 16 §5.2 reads them; an entity mentioned in markdown shows what the wikitext renderer shows for the same link, the label with the ID; a page the viewer may not read is a red link, as on a page. No API erases a post's text yet; when one does, it rewrites the thread's rows as an edit does. Chapter text: 14 §1.6.

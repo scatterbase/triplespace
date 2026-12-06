@@ -9,6 +9,8 @@
 //! - **`view.thread_attachment`**: the home and the listings, with their pins.
 //! - **`view.post`**: one row per post, with the record holding its current text, and an
 //!   imported post's DiscussionTools name, ID and original time.
+//! - **`view.page_link`**: the links its posts write, from the thread's page (14 §1.6;
+//!   0019 §5, A34), so that "What links here" lists the threads that discuss a page.
 //!
 //! The records are trusted as validated: the write path checks each against the thread's
 //! fold before appending it. [`read_record`] gives the fold's view of a log record, which
@@ -151,7 +153,9 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ThreadProjection {
                 offset: i64_of(h.offset)?,
                 time: time_of(h.appended_at),
             };
-            let rows = apply(cx, &at, &rec).await?;
+            let mut rows = apply(cx, &at, &rec).await?;
+            rows += usize::try_from(link(cx, &at, h.partition, h.offset, &rec, record).await?)
+                .unwrap_or(0);
             Ok(Applied::rows(rows))
         })
     }
@@ -160,6 +164,9 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ThreadProjection {
         Box::pin(async move {
             let info = partition_info(cx, partition).await?;
             for q in [
+                "DELETE FROM view.page_link l USING view.thread t
+                 WHERE l.tenant = $1 AND t.tenant = $1 AND l.from_page = t.page_id
+                   AND NOT l.from_render",
                 "DELETE FROM view.post WHERE tenant = $1",
                 "DELETE FROM view.thread_attachment WHERE tenant = $1",
                 "DELETE FROM view.thread WHERE tenant = $1",
@@ -170,6 +177,158 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ThreadProjection {
             Ok(())
         })
     }
+}
+
+/// What a post's text links to, as `view.page_link` rows name it (10 §5.2): an entity by
+/// its ID, any other page of this wiki by `{ns}:{title}`. A markdown post's links are its
+/// `[[wiki links]]`; a wikitext post's are the links it writes, templates unexpanded.
+#[must_use]
+pub fn post_links(
+    text: &str,
+    media_type: &str,
+    config: &scatter_wikitext::Config,
+    page: &scatter_wikitext::Title,
+) -> std::collections::BTreeSet<(i16, String)> {
+    let titles: Vec<scatter_wikitext::Title> = if media_type == scatter_threads::WIKITEXT {
+        scatter_wikitext::extract(text, config, page)
+            .links
+            .into_iter()
+            .map(|l| l.target)
+            .collect()
+    } else {
+        scatter_pages::markdown::render(text, &|_| String::new(), &|h| h.to_string())
+            .links
+            .iter()
+            .filter_map(|t| scatter_wikitext::parse_target(t, config, page))
+            .map(|t| t.title)
+            .collect()
+    };
+    let namespaces = Namespaces::embedded();
+    titles
+        .into_iter()
+        .filter(|t| t.interwiki.is_none() && !t.text.is_empty())
+        .map(|t| {
+            match namespaces
+                .get(t.namespace)
+                .and_then(|n| n.entity_id(&t.text))
+            {
+                Some(id) => (crate::common::target_kind::ENTITY, id),
+                None => (
+                    crate::common::target_kind::TITLE,
+                    format!("{}:{}", t.namespace, t.text),
+                ),
+            }
+        })
+        .collect()
+}
+
+/// Writes the `view.page_link` rows a record's text makes, from the thread's page (14
+/// §1.6). A `create` or `post` adds its links. An `edit` may have removed some, so the
+/// thread's rows are rewritten from the current text of every post: the text a post's
+/// latest `edit` holds, and nothing for text that was erased.
+async fn link(
+    cx: &PgCx,
+    at: &At<'_>,
+    partition: u64,
+    offset: u64,
+    rec: &scatter_threads::Record,
+    record: &Record,
+) -> Result<u64, String> {
+    use std::collections::{BTreeSet, HashMap};
+    const TITLE: i16 = crate::common::target_kind::TITLE;
+    if !rec.op.has_text() {
+        return Ok(0);
+    }
+    let editing = matches!(rec.op, ThreadOp::Edit { .. });
+    let own = text(record);
+    if !editing && own.as_deref().is_none_or(|t| !t.contains("[[")) {
+        return Ok(0);
+    }
+    let title: String = cx
+        .query_opt(
+            "SELECT title FROM view.page WHERE tenant = $1 AND page_id = $2",
+            &[&at.tenant, &at.thread],
+        )
+        .await
+        .map_err(|e| sql(&e))?
+        .map(|r| r.get(0))
+        .unwrap_or_default();
+    let page = scatter_wikitext::Title::new(NS_THREAD, &title);
+    let config = crate::pages::TenantNames::load(cx.conn(), at.tenant)
+        .await?
+        .config();
+    let markup = |m: Option<&str>| m.unwrap_or(scatter_threads::MARKDOWN).to_string();
+    let mut links: BTreeSet<(i16, String)> = BTreeSet::new();
+    let mut touched: BTreeSet<String> = BTreeSet::new();
+    if editing {
+        // Each post's current text: its own, or its latest edit's.
+        let records = scatter_log_postgres::log::read_by_key(
+            cx,
+            partition,
+            &u64::try_from(at.thread).unwrap_or(0).to_string(),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        let mut current: HashMap<u64, (String, Option<String>)> = HashMap::new();
+        for (o, r) in &records {
+            if *o > offset {
+                break;
+            }
+            if r.header().payload_type != PAYLOAD_THREAD {
+                continue;
+            }
+            let Some(prior) = read_record(r)? else {
+                continue;
+            };
+            let media = markup(prior.op.media_type());
+            match &prior.op {
+                ThreadOp::Create { .. } | ThreadOp::Post { .. } => {
+                    current.insert(prior.revid, (media, text(r)));
+                }
+                ThreadOp::Edit { object, .. } => {
+                    current.insert(*object, (media, text(r)));
+                }
+                _ => {}
+            }
+        }
+        for (media, t) in current.values() {
+            if let Some(t) = t {
+                links.extend(post_links(t, media, &config, &page));
+            }
+        }
+        for r in cx
+            .query(
+                "DELETE FROM view.page_link WHERE tenant = $1 AND from_page = $2 AND NOT from_render
+                 RETURNING target_kind, target_id",
+                &[&at.tenant, &at.thread],
+            )
+            .await
+            .map_err(|e| sql(&e))?
+        {
+            if r.get::<_, i16>(0) == TITLE {
+                touched.insert(format!("title:{}", r.get::<_, String>(1)));
+            }
+        }
+    } else if let Some(t) = &own {
+        links = post_links(t, &markup(rec.op.media_type()), &config, &page);
+    }
+    let mut rows = 0;
+    for (kind, id) in &links {
+        let n = cx
+            .execute(
+                "INSERT INTO view.page_link (tenant, from_page, target_kind, target_id, from_render)
+                 VALUES ($1, $2, $3, $4, false) ON CONFLICT DO NOTHING",
+                &[&at.tenant, &at.thread, kind, id],
+            )
+            .await
+            .map_err(|e| sql(&e))?;
+        if *kind == TITLE && (n > 0 || editing) {
+            touched.insert(format!("title:{id}"));
+        }
+        rows += n;
+    }
+    crate::reports::queue(cx, at.tenant, partition, offset, &touched).await?;
+    Ok(rows)
 }
 
 #[allow(clippy::too_many_lines)]
