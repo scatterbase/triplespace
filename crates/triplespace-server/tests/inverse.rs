@@ -16,7 +16,7 @@ use tokio_postgres::{Config, NoTls};
 use tower::ServiceExt as _;
 use triplespace_accounts::Secret;
 use triplespace_api_action::{App, Config as ServerConfig, Mode as ServerMode, router_with};
-use triplespace_cli::{instance, role, worker};
+use triplespace_cli::{adopt, instance, role, worker};
 
 const DB: &str = "tsinverse_test";
 const TENANT: &str = "wiki";
@@ -55,6 +55,12 @@ fn enc(s: &str) -> String {
 }
 
 async fn setup(name: &str) -> Option<(String, PathBuf)> {
+    setup_with(name, false).await
+}
+
+/// [`setup`], the tenant adopting the wiki at its own base URL when `adopting`, with the
+/// owner the dump's user 7.
+async fn setup_with(name: &str, adopting: bool) -> Option<(String, PathBuf)> {
     admin_config()?;
     let database = fresh_database(name).await;
     let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
@@ -72,8 +78,8 @@ async fn setup(name: &str) -> Option<(String, PathBuf)> {
         tenancy: "isolated".into(),
         farm_base: None,
         providers: vec!["wikidata".into()],
-        adopt: None,
-        owner: None,
+        adopt: adopting.then(|| format!("https://{HOST}/")),
+        owner: adopting.then_some(7),
         owner_name: "Owner".into(),
         owner_password_file: Some(pw),
     })
@@ -176,6 +182,21 @@ impl Browser {
             )
             .await;
         serde_json::from_str(&g.body).unwrap_or(Value::Null)
+    }
+
+    /// A REST route under `/w/rest.php/triplespace/v0`, with a JSON body when given.
+    async fn rest(&mut self, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let g = self
+            .send(
+                method,
+                &format!("/w/rest.php/triplespace/v0{path}"),
+                body.map(|b| ("application/json".into(), b.to_string().into_bytes())),
+            )
+            .await;
+        (
+            g.status,
+            serde_json::from_str(&g.body).unwrap_or(Value::Null),
+        )
     }
 
     async fn login(&mut self, name: &str, password: &str) {
@@ -799,4 +820,548 @@ async fn a_statement_projects_its_inverse_onto_the_entity_it_names() {
     assert!(restored["error"].is_null(), "{restored}");
     drain(&database).await;
     assert_eq!(count(&database, rows).await, 1, "projected again");
+}
+
+/// The owner, logged in, and its CSRF token.
+async fn owner_of(site: &Router) -> (Browser, String) {
+    let mut owner = Browser {
+        router: site.clone(),
+        cookie: None,
+    };
+    owner.login("Owner", "owner-secret-1234").await;
+    let csrf = owner.api("action=query&meta=tokens").await["query"]["tokens"]["csrftoken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    (owner, csrf)
+}
+
+async fn new_entity(who: &mut Browser, csrf: &str, kind: &str, data: Value) -> String {
+    let r = who
+        .post_api(
+            "action=wbeditentity",
+            &format!(
+                "new={kind}&data={}&token={}",
+                enc(&data.to_string()),
+                enc(csrf)
+            ),
+        )
+        .await;
+    r["entity"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_string()
+}
+
+async fn new_property(who: &mut Browser, csrf: &str, label: &str, datatype: &str) -> String {
+    let data = json!({"labels": {"en": {"language": "en", "value": label}}, "datatype": datatype});
+    new_entity(who, csrf, "property", data).await
+}
+
+async fn new_item(who: &mut Browser, csrf: &str, label: &str) -> String {
+    let data = json!({"labels": {"en": {"language": "en", "value": label}}});
+    new_entity(who, csrf, "item", data).await
+}
+
+async fn new_claim(who: &mut Browser, csrf: &str, entity: &str, p: &str, value: String) {
+    let r = who
+        .post_api(
+            "action=wbcreateclaim",
+            &format!(
+                "entity={}&property={p}&snaktype=value&value={}&token={}",
+                enc(entity),
+                enc(&value),
+                enc(csrf)
+            ),
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+}
+
+/// *part of* and *has part*, declared inverses of each other's direction (*part of*
+/// names *has part*), with the role bound: a *part of* statement projects *has part*.
+async fn part_of_and_has_part(database: &str, who: &mut Browser, csrf: &str) -> (String, String) {
+    let part_of = new_property(who, csrf, "part of", "wikibase-item").await;
+    let has_part = new_property(who, csrf, "has part", "wikibase-item").await;
+    let inverse = new_property(who, csrf, "inverse property", "wikibase-property").await;
+    new_claim(
+        who,
+        csrf,
+        &part_of,
+        &inverse,
+        entity_value("property", &has_part),
+    )
+    .await;
+    bind(database, "inverse-property", &[&inverse]).await;
+    drain(database).await;
+    (part_of, has_part)
+}
+
+/// The values of `entity`'s `property` statements as `who` reads them; empty where the
+/// entity or the statements are not there for them.
+async fn values(who: &mut Browser, entity: &str, property: &str) -> Vec<String> {
+    let got = who
+        .api(&format!("action=wbgetentities&ids={}", enc(entity)))
+        .await;
+    got["entities"][entity]["claims"][property]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|s| s["mainsnak"]["datavalue"]["value"]["id"].as_str())
+                .map(ToString::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+// 0116 §2 rule 6 (A4): a `read` restriction put on a source after it is composed
+// withdraws what it projects, and lifting it brings that back, whichever ACL encloses
+// the source: its own, a set's it is a member of, or its namespace's.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_read_restriction_on_the_source_withdraws_what_it_projects_until_it_is_lifted() {
+    let Some((database, key_file)) = setup("tsinverse_acl_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let site = site(&database, &key_file).await;
+    let (mut owner, csrf) = owner_of(&site).await;
+    let mut reader = Browser {
+        router: site.clone(),
+        cookie: None,
+    };
+    let (part_of, has_part) = part_of_and_has_part(&database, &mut owner, &csrf).await;
+    let whole = new_item(&mut owner, &csrf, "A scrapbook").await;
+    let part = new_item(&mut owner, &csrf, "A page of the scrapbook").await;
+    new_claim(
+        &mut owner,
+        &csrf,
+        &part,
+        &part_of,
+        entity_value("item", &whole),
+    )
+    .await;
+    drain(&database).await;
+    // The owner joins the group the restrictions name: an ACL's writer may not lock
+    // itself out (09).
+    let rights = owner.api("action=query&meta=tokens&type=userrights").await["query"]["tokens"]
+        ["userrightstoken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let granted = owner
+        .post_api(
+            "action=userrights",
+            &format!("user=Owner&add=sysop&token={}", enc(&rights)),
+        )
+        .await;
+    assert!(granted["error"].is_null(), "{granted}");
+
+    let rows = "SELECT count(*) FROM view.projected_statement";
+    let queue = "SELECT count(*) FROM ops.projection_work WHERE projection = 'entity'";
+    let restriction = json!({"read": {"group": "sysop"}});
+    // What both readers see on the target, and the rows, while the source is public and
+    // while it is not. The owner may read the source throughout, and still is not told
+    // the projected statement: the target's readers are not all the source's.
+    let shown = async |owner: &mut Browser, reader: &mut Browser, what: &str| {
+        assert_eq!(count(&database, rows).await, 1, "{what}: the row");
+        for who in [&mut *owner, &mut *reader] {
+            assert_eq!(
+                values(who, &whole, &has_part).await,
+                std::slice::from_ref(&part),
+                "{what}"
+            );
+        }
+        assert_eq!(
+            values(reader, &part, &part_of).await,
+            std::slice::from_ref(&whole),
+            "{what}"
+        );
+    };
+    let withdrawn = async |owner: &mut Browser, reader: &mut Browser, what: &str| {
+        assert_eq!(count(&database, rows).await, 0, "{what}: the row");
+        for who in [&mut *owner, &mut *reader] {
+            assert!(values(who, &whole, &has_part).await.is_empty(), "{what}");
+        }
+        assert!(
+            values(reader, &part, &part_of).await.is_empty(),
+            "{what}: the source is hidden from the reader"
+        );
+        assert_eq!(
+            values(owner, &part, &part_of).await,
+            std::slice::from_ref(&whole),
+            "{what}: the source is as it was for those who may read it"
+        );
+    };
+    shown(&mut owner, &mut reader, "before any restriction").await;
+
+    // The entity's own ACL.
+    let (status, body) = owner
+        .rest(
+            "PUT",
+            &format!("/acl/entity/{part}"),
+            Some(json!({"restrictions": restriction, "reason": "test", "token": csrf})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        count(&database, queue).await > 0,
+        "the ACL queued the entity's composition"
+    );
+    drain(&database).await;
+    withdrawn(&mut owner, &mut reader, "the entity restricted").await;
+    let (status, body) = owner
+        .rest(
+            "DELETE",
+            &format!("/acl/entity/{part}"),
+            Some(json!({"reason": "test", "token": csrf})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    drain(&database).await;
+    shown(&mut owner, &mut reader, "the entity's restriction lifted").await;
+
+    // A set's ACL: its members as they are once it is written, and as they were before
+    // it is changed.
+    let (status, body) = owner
+        .rest(
+            "POST",
+            "/acl/set",
+            Some(json!({
+                "name": "Private papers",
+                "restrictions": restriction,
+                "members": [{"kind": "entity", "id": part}],
+                "reason": "test",
+                "token": csrf,
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let set = body["id"].as_u64().expect("a set ID");
+    drain(&database).await;
+    withdrawn(&mut owner, &mut reader, "a member of a restricted set").await;
+    let (status, body) = owner
+        .rest(
+            "DELETE",
+            &format!("/acl/set/{set}/members/entity/{part}"),
+            Some(json!({"token": csrf})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    drain(&database).await;
+    shown(&mut owner, &mut reader, "taken out of the set").await;
+    let (status, body) = owner
+        .rest(
+            "POST",
+            &format!("/acl/set/{set}/members"),
+            Some(json!({"kind": "entity", "id": part, "token": csrf})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    drain(&database).await;
+    withdrawn(&mut owner, &mut reader, "added to the set").await;
+    let (status, body) = owner
+        .rest(
+            "DELETE",
+            &format!("/acl/set/{set}"),
+            Some(json!({"reason": "test", "token": csrf})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    drain(&database).await;
+    shown(&mut owner, &mut reader, "the set retired").await;
+
+    // A namespace's ACL, the items' (120): every entity that projects a statement.
+    let (status, body) = owner
+        .rest(
+            "PUT",
+            "/acl/namespace/120",
+            Some(json!({"restrictions": restriction, "reason": "test", "token": csrf})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    drain(&database).await;
+    withdrawn(&mut owner, &mut reader, "the namespace restricted").await;
+    let (status, body) = owner
+        .rest(
+            "DELETE",
+            "/acl/namespace/120",
+            Some(json!({"reason": "test", "token": csrf})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    drain(&database).await;
+    shown(
+        &mut owner,
+        &mut reader,
+        "the namespace's restriction lifted",
+    )
+    .await;
+}
+
+/// A page of a MediaWiki XML export holding one revision of an entity, by user 7.
+fn dump_page(title: &str, ns: u32, page: u32, model: &str, body: &Value) -> String {
+    let text = body
+        .to_string()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    format!(
+        "<page><title>{title}</title><ns>{ns}</ns><id>{page}</id><revision><id>{page}</id>\
+         <timestamp>2026-01-01T00:00:00Z</timestamp>\
+         <contributor><username>Owner</username><id>7</id></contributor>\
+         <model>{model}</model><format>application/json</format>\
+         <text xml:space=\"preserve\">{text}</text></revision></page>\n"
+    )
+}
+
+/// An export of `pages`, written to `path`.
+fn write_dump(path: &std::path::Path, pages: &[String]) {
+    std::fs::write(
+        path,
+        format!(
+            "<mediawiki xmlns=\"http://www.mediawiki.org/xml/export-0.11/\" version=\"0.11\" \
+             xml:lang=\"en\">\n<siteinfo><sitename>Wiki</sitename><namespaces>\
+             <namespace key=\"120\" case=\"first-letter\">Item</namespace>\
+             <namespace key=\"122\" case=\"first-letter\">Property</namespace>\
+             </namespaces></siteinfo>\n{}</mediawiki>\n",
+            pages.concat()
+        ),
+    )
+    .unwrap();
+}
+
+async fn adopt_dump(database: &str, dump: PathBuf, version: &str) {
+    adopt::run(adopt::Adopt {
+        job_id: None,
+        database: database.to_string(),
+        tenant: TENANT.into(),
+        dump,
+        source: format!("https://{HOST}/"),
+        version: Some(version.into()),
+        frozen: true,
+        current_only: false,
+        counters: None,
+        log_floor: 0,
+        entity_sources: vec![],
+        subsidiary: None,
+        batch: 200,
+        skip_talk: false,
+        wiki: triplespace_cli::common::WikiArgs::default(),
+        no_accounts: false,
+    })
+    .await
+    .expect("adopt");
+}
+
+// 0116 §5 (A5): a bulk load onto a tenant that projects statements. The adoption writes
+// its entities as blocks; the block path keeps the entities that neither project a
+// statement nor carry one, and the ones that do are composed with what they project.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_bulk_load_projects_its_statements_and_keeps_the_rest_of_its_block() {
+    const WHOLES: u32 = 3;
+    const PARTS: u32 = 17;
+    const PLAIN: u32 = 10;
+    let Some((database, key_file)) = setup_with("tsinverse_block_test", true).await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let dir = key_file.parent().unwrap().to_path_buf();
+    let snak = |p: &str, datatype: &str, value: Value, kind: &str| {
+        json!({"snaktype": "value", "property": p, "datatype": datatype,
+            "datavalue": {"value": value, "type": kind}})
+    };
+    let entity = |kind: &str, id: &str| json!({"entity-type": kind, "numeric-id": id[1..].parse::<u32>().unwrap(), "id": id});
+    let statement = |id: String, mainsnak: Value| json!({"mainsnak": mainsnak, "type": "statement", "rank": "normal", "id": id});
+    // P1 a string; P2 *part of*, which declares P3 *has part* its inverse through P4.
+    let properties: Vec<String> = [
+        ("P1", "string", "note"),
+        ("P2", "wikibase-item", "part of"),
+        ("P3", "wikibase-item", "has part"),
+        ("P4", "wikibase-property", "inverse property"),
+    ]
+    .iter()
+    .zip(1u32..)
+    .map(|((id, datatype, label), page)| {
+        let claims = if *id == "P2" {
+            json!({"P4": [statement(
+                "P2$00000000-0000-4000-8000-000000000001".into(),
+                snak("P4", "wikibase-property", entity("property", "P3"), "wikibase-entityid"),
+            )]})
+        } else {
+            json!({})
+        };
+        dump_page(
+            &format!("Property:{id}"),
+            122,
+            page,
+            "wikibase-property",
+            &json!({"type": "property", "id": id, "datatype": datatype,
+                "labels": {"en": {"language": "en", "value": label}}, "claims": claims}),
+        )
+    })
+    .collect();
+    // The wholes Q1..Q3, named by the parts and saying nothing themselves; the parts,
+    // each *part of* one whole; and the plain items, which neither project nor carry.
+    let whole_of = |n: u32| format!("Q{}", (n % WHOLES) + 1);
+    let items: Vec<String> = (1..=WHOLES + PARTS + PLAIN)
+        .map(|n| {
+            let id = format!("Q{n}");
+            let mut claims = json!({"P1": [statement(
+                format!("{id}$00000000-0000-4000-8000-{n:012}"),
+                snak("P1", "string", json!(format!("item {n}")), "string"),
+            )]});
+            if n > WHOLES && n <= WHOLES + PARTS {
+                claims["P2"] = json!([statement(
+                    format!("{id}$00000000-0000-4000-9000-{n:012}"),
+                    snak(
+                        "P2",
+                        "wikibase-item",
+                        entity("item", &whole_of(n)),
+                        "wikibase-entityid"
+                    ),
+                )]);
+            }
+            dump_page(
+                &format!("Item:{id}"),
+                120,
+                100 + n,
+                "wikibase-item",
+                &json!({"type": "item", "id": id,
+                    "labels": {"en": {"language": "en", "value": format!("Item {n}")}},
+                    "claims": claims}),
+            )
+        })
+        .collect();
+
+    // The properties come first, so that the role is bound when the items are loaded.
+    write_dump(&dir.join("properties.xml"), &properties);
+    adopt_dump(&database, dir.join("properties.xml"), "properties").await;
+    bind(&database, "inverse-property", &["P4"]).await;
+    drain(&database).await;
+    assert!(
+        count(&database, "SELECT count(*) FROM view.projection_rule").await > 0,
+        "the rules are there before the load"
+    );
+    write_dump(&dir.join("items.xml"), &[properties, items].concat());
+    adopt_dump(&database, dir.join("items.xml"), "items").await;
+    drain(&database).await;
+
+    let site = site(&database, &key_file).await;
+    let mut reader = Browser {
+        router: site.clone(),
+        cookie: None,
+    };
+    assert_eq!(
+        count(&database, "SELECT count(*) FROM view.projected_statement").await,
+        i64::from(PARTS),
+        "one row for each part's statement"
+    );
+    assert_eq!(
+        count(
+            &database,
+            "SELECT count(*) FROM view.entity WHERE id LIKE 'Q%'"
+        )
+        .await,
+        i64::from(WHOLES + PARTS + PLAIN),
+        "every item of the block is composed"
+    );
+    for w in 1..=WHOLES {
+        let whole = format!("Q{w}");
+        let mut expected: Vec<String> = (WHOLES + 1..=WHOLES + PARTS)
+            .filter(|n| whole_of(*n) == whole)
+            .map(|n| format!("Q{n}"))
+            .collect();
+        expected.sort();
+        let mut got = values(&mut reader, &whole, "P3").await;
+        got.sort();
+        assert_eq!(got, expected, "{whole} has its parts");
+    }
+    // A part and a plain item are as the dump has them, with nothing projected on them.
+    let part = format!("Q{}", WHOLES + 1);
+    assert_eq!(
+        values(&mut reader, &part, "P2").await,
+        [whole_of(WHOLES + 1)]
+    );
+    assert!(values(&mut reader, &part, "P3").await.is_empty());
+    let plain = format!("Q{}", WHOLES + PARTS + 1);
+    let got = reader
+        .api(&format!("action=wbgetentities&ids={plain}"))
+        .await;
+    let got = &got["entities"][&plain];
+    assert_eq!(
+        got["labels"]["en"]["value"],
+        format!("Item {}", WHOLES + PARTS + 1),
+        "{got}"
+    );
+    assert_eq!(
+        got["claims"].as_object().map(serde_json::Map::len),
+        Some(1),
+        "{got}"
+    );
+}
+
+// 0116 §5 (A5): a target queued by each of its sources. The worker that claims one of a
+// key's queued items claims every other waiting item for the key with it, however few
+// it asked for, so the key is composed once (03 §6.2).
+#[tokio::test]
+async fn a_key_queued_by_each_of_its_sources_is_claimed_whole() {
+    use scatter_projection::Backend as _;
+    const PARTS: usize = 5;
+    let Some((database, key_file)) = setup("tsinverse_queue_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let site = site(&database, &key_file).await;
+    let (mut owner, csrf) = owner_of(&site).await;
+    let (part_of, has_part) = part_of_and_has_part(&database, &mut owner, &csrf).await;
+    let whole = new_item(&mut owner, &csrf, "A scrapbook").await;
+    let mut parts = Vec::new();
+    for n in 1..=PARTS {
+        let part = new_item(&mut owner, &csrf, &format!("Page {n} of the scrapbook")).await;
+        new_claim(
+            &mut owner,
+            &csrf,
+            &part,
+            &part_of,
+            entity_value("item", &whole),
+        )
+        .await;
+        parts.push(part);
+    }
+    parts.sort();
+    // Each part's statement queued the whole's composition, and no worker has run.
+    let waiting = format!(
+        "SELECT count(*) FROM ops.projection_work
+          WHERE projection = 'entity' AND tenant = '{TENANT}' AND key = '{whole}'"
+    );
+    assert_eq!(
+        count(&database, &waiting).await,
+        i64::try_from(PARTS).unwrap(),
+        "once for each source"
+    );
+
+    // A worker that asks for one item is leased all of the key's.
+    let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
+    let (store, _pipeline) = triplespace_cli::common::store(&database, &farm).unwrap();
+    let mut cx = store.begin().await.unwrap();
+    let leased = store
+        .claim(&mut cx, "entity", TENANT, 1, 5)
+        .await
+        .expect("the claim");
+    store.rollback(cx).await.unwrap();
+    assert_eq!(leased.len(), PARTS, "{leased:?}");
+    assert!(leased.iter().all(|q| q.work.key == whole), "{leased:?}");
+    let mut ids: Vec<u64> = leased.iter().map(|q| q.id).collect();
+    ids.dedup();
+    assert_eq!(ids.len(), PARTS, "each item once, oldest first: {leased:?}");
+    assert!(ids.is_sorted(), "{leased:?}");
+
+    // Applied, the queue is empty and the whole has each part once.
+    drain(&database).await;
+    assert_eq!(count(&database, &waiting).await, 0);
+    let mut got = values(&mut owner, &whole, &has_part).await;
+    got.sort();
+    assert_eq!(got, parts);
 }

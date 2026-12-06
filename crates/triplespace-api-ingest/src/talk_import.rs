@@ -739,14 +739,11 @@ async fn home_of(
             .is_some();
         return Ok(present.then_some(Target::Actor(key)));
     }
-    let subject_title = if subject_ns == 0 {
-        name.to_string()
-    } else {
-        match namespaces.get(subject_ns) {
-            Some(s) => format!("{}:{name}", s.canonical),
-            None => return Ok(None),
-        }
-    };
+    // `view.page` holds a title without its namespace's name.
+    if subject_ns != 0 && namespaces.get(subject_ns).is_none() {
+        return Ok(None);
+    }
+    let subject_title = name.to_string();
     let row = cx
         .query_opt(
             "SELECT page_id FROM view.page WHERE tenant = $1 AND ns = $2 AND title = $3 AND NOT deleted",

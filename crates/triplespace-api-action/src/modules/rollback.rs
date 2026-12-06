@@ -157,12 +157,20 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             .await
             .map_err(ApiError::internal)?;
         // A page absent for the caller is missing, not restricted: a rollback creates
-        // nothing, so there is no title to refuse.
+        // nothing, so there is no title to refuse. Named by its ID it is the answer for an
+        // ID with no page, so that the IDs of hidden pages cannot be told from unused
+        // ones (09 §5.3).
+        let by_id = ctx.params.get("pageid").is_some();
         moderation::enforce("edit", &who, &scope, &chain, at, &prefixed).map_err(|e| {
-            if e.code == "ts-restricted-title" {
-                missing()
-            } else {
+            if e.code != "ts-restricted-title" {
                 e
+            } else if by_id {
+                ApiError::new(
+                    "nosuchpageid",
+                    format!("There is no page with ID {}.", page.page_id),
+                )
+            } else {
+                missing()
             }
         })?;
         moderation::enforce("rollback", &who, &scope, &chain, at, &prefixed)?;
