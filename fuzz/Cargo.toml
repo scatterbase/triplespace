@@ -6,7 +6,8 @@
 #   fuzz/run.sh <target> [seconds]     seed the corpus from the repo's fixtures, then run
 #   cargo +nightly fuzz list           the targets
 #
-# .github/workflows/fuzz.yml runs every target nightly, never on a pull request.
+# .github/workflows/fuzz.yml runs every target nightly, never on a pull request; CI's Lint job
+# checks that they compile.
 [package]
 name = "triplespace-fuzz"
 version = "0.0.0"

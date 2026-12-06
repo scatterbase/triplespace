@@ -111,6 +111,11 @@ jobs:
         run: cargo hack check --workspace --feature-powerset --no-dev-deps
       - name: wasm32 build of rule-7 crates
         run: cargo xtask wasm
+      # The fuzz targets are their own workspace, which nothing above builds, and they run
+      # only nightly (fuzz.yml): a change to an API they call is caught here, not that night.
+      # A check on the pinned toolchain, without cargo-fuzz or the sanitizers.
+      - name: Fuzz targets compile
+        run: cargo check --manifest-path fuzz/Cargo.toml --locked --bins
 
   frontend:
     name: Front end (ui/)

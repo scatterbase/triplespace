@@ -16,8 +16,8 @@ use std::collections::HashSet;
 
 use libfuzzer_sys::fuzz_target;
 use scatter_talk::{
-    Blame, Conversion, Markup, Options, PostKind, Revision, Site, Stamp, ThreadOrigin, attribute,
-    convert, signatures,
+    attribute, convert, signatures, Blame, Conversion, Markup, Options, PostKind, Revision, Site,
+    Stamp, ThreadOrigin,
 };
 
 fn check(conv: &Conversion, text: &str, attributed: bool) {

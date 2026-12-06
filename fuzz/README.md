@@ -38,4 +38,6 @@ A crash lands in `fuzz/artifacts/<target>/`; reproduce it with
 (your host triple, `rustc -vV`; see `docs/testing/gotchas.md`).
 
 `.github/workflows/fuzz.yml` runs every target nightly and on manual dispatch, never on a
-pull request, and uploads the artifacts of a failed run.
+pull request, and uploads the artifacts of a failed run. On a pull request CI's *Lint* job
+checks that the targets compile (`cargo check --manifest-path fuzz/Cargo.toml --bins`, on the
+pinned toolchain), so a change to an API a target calls fails there.
