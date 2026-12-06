@@ -1302,6 +1302,130 @@ async fn a_talk_pages_revisions_and_diffs_are_wikitext() {
     );
 }
 
+/// A markdown post's links (14 §1.6; 0019 §5, A34): an entity is mentioned by its label, a
+/// missing page is marked, and the links are `view.page_link` rows from the thread's page,
+/// so "What links here" lists the thread, until an edit takes a link away.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_posts_links() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (mut c, token, scope) = signed_in("postlinks").await;
+    let made = c
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={}&token={}",
+            enc(r#"{"labels":{"en":{"language":"en","value":"Douglas Adams"}}}"#),
+            enc(&token)
+        ))
+        .await;
+    let item = made["entity"]["id"].as_str().expect("an item").to_string();
+    let r = c
+        .rest(
+            "POST",
+            "/thread",
+            Some(json!({"subject": "Authors", "target": {"kind": "page", "id": scope},
+                "text": format!("See [[Item:{item}]], [[Item:{item}|him]], [[Project:Scope]] and [[Project:Nowhere]]."),
+                "token": token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let thread = r.body["thread"].as_u64().unwrap();
+    let opening = r.body["revid"].as_u64().unwrap();
+    let path = format!("/thread/{thread}");
+
+    let shown = c.rest("GET", &format!("{path}?html=1"), None).await;
+    let html = shown.body["posts"][0]["html"].as_str().unwrap().to_string();
+    assert!(
+        html.contains(&format!(
+            "<a href=\"/wiki/Item:{item}\" data-wikilink=\"true\">Douglas Adams ({item})</a>"
+        )),
+        "{html}"
+    );
+    assert!(html.contains("data-wikilink=\"true\">him</a>"), "{html}");
+    assert!(
+        html.contains(
+            "<a href=\"/wiki/Library_Base:Scope\" data-wikilink=\"true\">Project:Scope</a>"
+        ),
+        "{html}"
+    );
+    assert!(
+        html.contains(
+            "<a href=\"/w/index.php?title=Library_Base:Nowhere&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"Library Base:Nowhere (page does not exist)\" data-wikilink=\"true\">Project:Nowhere</a>"
+        ),
+        "{html}"
+    );
+
+    // What links here, for the page and for the item.
+    let backlinks = |v: &Value| -> Vec<u64> {
+        v["query"]["backlinks"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|b| b["pageid"].as_u64()).collect())
+            .unwrap_or_default()
+    };
+    let to_scope = c
+        .api("action=query&list=backlinks&bltitle=Project:Scope")
+        .await;
+    assert_eq!(backlinks(&to_scope), [thread], "{to_scope}");
+    assert_eq!(to_scope["query"]["backlinks"][0]["ns"], 214, "{to_scope}");
+    let to_item = c
+        .api(&format!("action=query&list=backlinks&bltitle=Item:{item}"))
+        .await;
+    assert_eq!(backlinks(&to_item), [thread], "{to_item}");
+
+    // A reply adds its links; a reply without any adds none.
+    let r = c
+        .rest(
+            "POST",
+            &format!("{path}/post"),
+            Some(json!({"inReplyTo": opening, "text": "And [[Project:Maps]], `[[Project:Code]]` aside.", "token": token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let to_maps = c
+        .api("action=query&list=backlinks&bltitle=Project:Maps")
+        .await;
+    assert_eq!(backlinks(&to_maps), [thread], "{to_maps}");
+    let to_code = c
+        .api("action=query&list=backlinks&bltitle=Project:Code")
+        .await;
+    assert!(
+        backlinks(&to_code).is_empty(),
+        "a link in code is not one: {to_code}"
+    );
+
+    // An edit that drops a link drops its row, and keeps the other posts' links.
+    let base = c.rest("GET", &path, None).await.body["base"]
+        .as_u64()
+        .unwrap();
+    let r = c
+        .rest(
+            "PUT",
+            &format!("{path}/post/{opening}"),
+            Some(json!({"text": format!("See [[Item:{item}]] and [[Project:Atlases]]."), "base": base, "token": token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let to_scope = c
+        .api("action=query&list=backlinks&bltitle=Project:Scope")
+        .await;
+    assert!(backlinks(&to_scope).is_empty(), "{to_scope}");
+    for kept in [
+        format!("Item:{item}"),
+        "Project:Maps".into(),
+        "Project:Atlases".into(),
+    ] {
+        let v = c
+            .api(&format!(
+                "action=query&list=backlinks&bltitle={}",
+                enc(&kept)
+            ))
+            .await;
+        assert_eq!(backlinks(&v), [thread], "{kept}: {v}");
+    }
+}
+
 /// A second account, signed in.
 async fn account(router: &Router, name: &str, password: &str) -> Client {
     let mut a = Client {

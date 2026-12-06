@@ -139,7 +139,9 @@ The markdown renderer, in `scatter-pages`, is `comrak`, with its wikilinks exten
 
 **Rendered HTML is a projection,** produced when the post is read and cached by version ([0014](../decisions/0014-caches-and-search.md); [03](03-storage-caches-and-search.md) §9), never stored.
 
-**Links become `page_link` rows** with `from_page` the thread's page ID ([10](10-pages-and-content-models.md) §5.2). "What links here" on `Item:Q42` therefore lists the threads that discuss it, alongside the project pages that link to it, and `list=backlinks` needs nothing new. Erasing a post's text removes its rows.
+**Links become `page_link` rows** with `from_page` the thread's page ID ([10](10-pages-and-content-models.md) §5.2). "What links here" on `Item:Q42` therefore lists the threads that discuss it, alongside the project pages that link to it, and `list=backlinks` needs nothing new. Erasing a post's text removes its rows. The rows are the thread's, not a post's: a `create` or `post` adds the links its text writes, and an `edit` rewrites the thread's rows from the current text of every post, since it may have taken a link away ([0019](../decisions/0019-discussions.md) A34). A markdown post's links are its `[[wiki links]]`, so a link inside code is not one; a wikitext post's are the links it writes, templates unexpanded.
+
+**A markdown post's wiki links are shown as a wikitext post's are** (0019 A34): an entity mentioned without text of its own shows its label as the wikitext renderer writes it, a link with text keeps it, and a link to a page that does not exist, or that the viewer may not read (09 §5.3), carries the class `new`, the title MediaWiki gives a missing page and the address that creates it.
 
 **A size limit** on the text part is site configuration.
 

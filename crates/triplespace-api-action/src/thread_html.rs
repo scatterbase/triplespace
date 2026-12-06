@@ -9,8 +9,10 @@
 //! thread's own title, so templates render through the stack as an imported talk page's
 //! do. Rendered HTML is never stored.
 //!
-//! Not yet: an entity mention, `[[Item:Q42]]` in markdown, renders its title rather than
-//! the entity's label, and links are not marked as missing.
+//! A markdown post's wiki links are read as a wikitext post's are (0019 §5, A34): an
+//! entity mention, `[[Item:Q42]]`, shows the entity's label, and a link to a page that
+//! does not exist, or that the viewer may not read, is marked `new` and leads to its
+//! creation.
 
 use std::collections::HashMap;
 
@@ -18,7 +20,7 @@ use scatter_actors::Timestamp;
 use scatter_actors::evaluate::Effective;
 use scatter_threads::{NS_THREAD, WIKITEXT};
 use scatter_wikitext::html::url_encode_title;
-use scatter_wikitext::{Title, parse_target};
+use scatter_wikitext::{Resolver as _, Title, parse_target};
 use serde_json::{Value, json};
 use tokio_postgres::Client;
 
@@ -60,14 +62,71 @@ pub async fn render_post(
         let r = pages::render(db, tenant, site, hidden, text, page, false).await?;
         return Ok(r.rendered.html);
     }
-    Ok(
-        scatter_pages::markdown::render(
+    // What the post links to, read as a wikitext text's links are: the targets as wiki
+    // links, one a line.
+    let targets = scatter_pages::markdown::render(text, &|_| String::new(), &str::to_string).links;
+    if targets.is_empty() {
+        return Ok(scatter_pages::markdown::render(
             text,
             &|t| href(site, page, t),
             &scatter_wikitext::sanitize,
         )
-        .html,
+        .html);
+    }
+    let mut as_links = String::new();
+    for t in &targets {
+        as_links.push_str("[[");
+        as_links.push_str(t);
+        as_links.push_str("]]\n");
+    }
+    let links = pages::Links::read(db, tenant, site, hidden, &as_links, page).await?;
+    Ok(scatter_pages::markdown::render_links(
+        text,
+        &|t| shown(site, &links, page, t),
+        &scatter_wikitext::sanitize,
     )
+    .html)
+}
+
+/// What a markdown post's wiki link shows (14 §1.6): an entity by its label, a missing
+/// page as MediaWiki marks one, anything else as [`href`] has it.
+fn shown(
+    site: &Site,
+    links: &pages::Links,
+    page: &Title,
+    target: &str,
+) -> scatter_pages::markdown::WikiLink {
+    use scatter_pages::markdown::WikiLink;
+    let plain = || WikiLink {
+        href: href(site, page, target),
+        ..WikiLink::default()
+    };
+    let Some(t) = parse_target(target, &site.config, page) else {
+        return plain();
+    };
+    // Another wiki's page, and a link to a section of this thread, are not looked up.
+    if t.title.interwiki.is_some() || t.title.text.is_empty() {
+        return plain();
+    }
+    let title = t.title.without_fragment();
+    let info = links.info(&title);
+    if info.exists {
+        return WikiLink {
+            label: info.label,
+            ..plain()
+        };
+    }
+    WikiLink {
+        href: links.missing_url(&title),
+        label: None,
+        class: Some("new".into()),
+        title: Some(
+            site.config
+                .messages()
+                .missing_page
+                .replace("$1", &title.prefixed(&site.config)),
+        ),
+    }
 }
 
 /// The names actors show to a viewer: the user name, a surrogate's raw value, or the key
