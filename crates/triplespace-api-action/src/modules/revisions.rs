@@ -37,14 +37,6 @@ pub(crate) fn is_discussion(model: &str) -> bool {
     matches!(model, "triplespace-thread" | "triplespace-talk")
 }
 
-/// The refusal for rendering a discussion page.
-pub(crate) fn discussion_content() -> ApiError {
-    ApiError::new(
-        "ts-not-supported",
-        "Threads and talk pages are not rendered by the Action API; read GET /thread/{id} or GET /page/{id}/threads.",
-    )
-}
-
 /// Whether a page is a talk page, whose revisions are its threads' (composite,
 /// content-models.toml `source = "composite"`; 16 §6.1).
 pub(crate) fn is_talk(page: &PageAsk) -> bool {
