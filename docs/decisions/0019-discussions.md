@@ -450,7 +450,7 @@ Replaced text: 16 §6.1.
 ### A41. The composite history shows a deleted thread's deletion too
 
 - **Date:** 2026-12-06
-- **Source:** Direct: Claude, while building A40, 2026-12-06; unconfirmed
+- **Source:** Direct: Claude, while building A40, 2026-12-06; confirmed by James, 2026-12-06
 - **Change:** extends §7
 - **Summary:** The composite history keeps a deleted thread's `delete` events as the log does. The history and the log read one set (A35), and the history already carries the event of a thread's leaving by detachment or by a move, so the deletion is kept in the set and not in the log alone; a deleted thread's revisions still leave the history (09 §6.2). The alternative is a second set for the log. Chapter text: 16 §6.1.
 

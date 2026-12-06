@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-06 (A24)
+- **Updated:** 2026-12-06 (A25)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0011](0011-logs.md), [0018](0018-tenants.md), [0022](0022-federation.md)
 
@@ -271,3 +271,13 @@ Replaced text: 19 §5.3.
 - **Summary:** 09 §5.3 holds for a stream that is already open: no row of a target the caller may not read is sent, whenever the restriction was written. A23 had fixed what the caller may read at the moment it subscribed, and the route computed the hidden set once, so a stream opened while a page was public went on carrying its rows after it became confidential, the `protect/protect` event naming it included; a test written for the missing case found it, and James ruled that 09 §5.3 is the one that holds. The route now reads what is hidden from the caller again whenever something has been written since its last read, and reads the rows again where that has changed. The caller's groups and a watchlist's members stay those of the subscription, as A23 says. Chapter text: 16 §4.4.
 
 Replaced text: 16 §4.4.
+
+### A25. An open stream follows its caller's groups
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, design discussion of 2026-12-06
+- **Change:** amends §4
+- **Summary:** What a stream's caller may read is its groups' as they stand, not as they stood when it subscribed: a caller removed from a group is sent nothing more that only the group may read, on a stream it already holds. A23 and A24 had left the caller's groups those of the subscription, so removal from a group took effect everywhere but on an open stream, for as long as its holder kept the connection. Whenever something has been written since its last read, the route resolves the caller again from the session or key it subscribed with; a caller that is no longer the account that subscribed, or may no longer read, ends the stream. Nothing more is asked of a stream nothing is written under. A watchlist's members stay those of the subscription. Chapter text: 16 §4.4.
+
+Replaced text: 16 §4.4.
+

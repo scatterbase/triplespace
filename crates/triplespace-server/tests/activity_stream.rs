@@ -729,6 +729,64 @@ async fn a_stream_opened_before_a_restriction_sends_no_row_of_the_target_after_i
     }
 }
 
+// 09 §5.3; 16 §4.4 (0020 A25): a stream opened by a member of the group is sent the
+// confidential target's rows only while its caller is one. Once the caller has left the
+// group, the stream it already holds is sent no further row of the target.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stream_sends_no_row_of_a_confidential_target_once_its_caller_has_left_the_group() {
+    let Some(mut wiki) = Wiki::new("tsactivitystream_left_group_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let router = wiki.router.clone();
+    let mallory = wiki.mallory.cookie.clone();
+    let membership = async |wiki: &mut Wiki, change: &str| {
+        let rights = wiki
+            .owner
+            .get("action=query&meta=tokens&type=userrights")
+            .await["query"]["tokens"]["userrightstoken"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let r = wiki
+            .owner
+            .post(
+                "action=userrights",
+                &format!("user=Mallory&{change}=board&token={}", enc(&rights)),
+            )
+            .await;
+        assert!(r.get("error").is_none(), "{r}");
+    };
+    wiki.restrict().await;
+    membership(&mut wiki, "add").await;
+    let (mut stream, _) = subscribe(&router, mallory.as_deref(), "/activity/stream", None).await;
+
+    // A member: the confidential page's row is hers to read.
+    wiki.edit("Project:Minutes", "For the board.", "sentinel-member")
+        .await;
+    let got = stream.through("sentinel-member").await;
+    assert!(
+        got.iter().any(|e| wiki.names_the_confidential(e)),
+        "{got:?}"
+    );
+
+    // No longer one: the same stream is sent the public row and nothing of the page.
+    membership(&mut wiki, "remove").await;
+    wiki.edit(
+        "Project:Minutes",
+        "Hush. The password is swordfish.",
+        "swordfish in the summary",
+    )
+    .await;
+    wiki.edit("Project:Open", "Public text, changed.", "sentinel-left")
+        .await;
+    let got = stream.through("sentinel-left").await;
+    assert!(
+        !got.iter().any(|e| wiki.names_the_confidential(e)),
+        "a stream held from before its caller left the group is sent the row: {got:?}"
+    );
+}
+
 // 16 §4.4; 0020 §5 (A23)
 #[tokio::test(flavor = "multi_thread")]
 #[allow(clippy::too_many_lines)]
