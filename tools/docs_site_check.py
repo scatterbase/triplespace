@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Checks the documentation site's generated pages (0109 §1–4; 24 §16) without building it, so
 `docs/check.sh` can run it where MkDocs is not installed; CI also builds the site strictly.
+It also checks that every relative link in a page the site builds names a file that exists,
+which is what the strict build most often refuses.
 
   python3 tools/docs_site_check.py      exit 1 on any problem
 """
@@ -46,8 +48,36 @@ for path, item in contract["paths"].items():
         if method in item and f"## `{method.upper()} {path}`" not in ref:
             problems.append(f"the REST reference lacks {method.upper()} {path}")
 
+# 24 §16: a relative link in a page the site builds names a file that exists. The strict
+# build refuses one that does not; this finds it where MkDocs is not installed.
+LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+LEFT_OUT = ("samples", "audits", "__pycache__")   # mkdocs.yml, exclude_docs
+links = 0
+for root, dirs, names in os.walk(site.DOCS):
+    rel = os.path.relpath(root, site.DOCS)
+    dirs[:] = [d for d in dirs if not (rel == "." and d in LEFT_OUT)]
+    for name in sorted(names):
+        if not name.endswith(".md") or (rel == "decisions" and name == "TEMPLATE.md"):
+            continue
+        fenced = False
+        with open(os.path.join(root, name), encoding="utf-8") as fh:
+            for number, line in enumerate(fh, 1):
+                if line.lstrip().startswith("```"):
+                    fenced = not fenced
+                    continue
+                if fenced:
+                    continue
+                for m in LINK.finditer(re.sub(r"`[^`]*`", "", line)):
+                    target = m.group(1).split("#")[0]
+                    if not target or target.startswith("/") or re.match(r"[a-z][a-z0-9+.-]*:", target):
+                        continue
+                    links += 1
+                    if not os.path.exists(os.path.normpath(os.path.join(root, target))):
+                        where = os.path.normpath(os.path.join("docs", rel, name))
+                        problems.append(f"{where}:{number} links to {target}, which does not exist")
+
 for p in problems:
     print("   -", p)
 if problems:
     sys.exit(1)
-print(f"ok: the site's navigation, {len(site.chapters())} As built pages and the REST reference are generated, none committed")
+print(f"ok: the site's navigation, {len(site.chapters())} As built pages and the REST reference are generated, none committed; {links} relative links name files that exist")
