@@ -541,13 +541,13 @@ async fn batches_are_keyed_rejected_closed_and_reverted() {
     assert!(entity[0].get::<_, bool>(0), "the created entity is deleted");
     // The edit the revert took back is marked reverted in the views; the page records it
     // skipped are not (0104 §3; 09 §6.7).
-    let marked = query(
+    let taken_back = query(
         &database,
         "SELECT target_id FROM view.activity WHERE tenant = 'wiki' AND 'mw-reverted' = ANY(tags)",
     )
     .await;
-    assert_eq!(marked.len(), 1, "one reverted row");
-    assert_eq!(marked[0].get::<_, String>(0), q);
+    assert_eq!(taken_back.len(), 1, "one reverted row");
+    assert_eq!(taken_back[0].get::<_, String>(0), q);
     let text = query(
         &database,
         "SELECT r.state FROM view.page p JOIN view.entity_revision r ON r.tenant = p.tenant AND r.entity_id = p.page_id::text WHERE p.tenant = 'wiki' AND p.ns = 4 AND p.title = 'Thing' ORDER BY r.\"offset\" DESC LIMIT 1",
