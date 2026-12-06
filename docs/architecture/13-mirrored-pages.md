@@ -698,13 +698,15 @@ Closing and collapsing posts are ordinary posts, which any editor may also write
 
 ### 5.16 Signature conventions: `talk-markup.toml`
 
-*Sources: [0090](../decisions/0090-converting-talk-pages-comment-by-comment.md) §5.*
+*Sources: [0090](../decisions/0090-converting-talk-pages-comment-by-comment.md) §5, A8.*
 
 **The conventions of wikitext talk pages are one universal registry,** `docs/registry/talk-markup.toml` ([23](23-configuration-and-registry.md) §4.7): an entry applies on every wiki where it matches, because the same formats recur across wikis. It lists timestamp formats as MediaWiki date-format strings, with an optional zone in parentheses (the content-language defaults and the user date preferences signatures used until about 2005); month names and abbreviations per language; the marks that may precede an undated signature; and template names by role and language, `unsigned`, `outdent`, `wrapper` (a pair) and `autosign`.
 
 **A wiki configures nothing.** Everything wiki-specific comes from `meta=siteinfo` or a dump's `<siteinfo>`: the content language, which selects the month names; the timezone; and the namespace names, aliases and special-page aliases a user link may use. A timestamp that prints its zone, as MediaWiki's signatures do (`(UTC)`, `(CEST)`), is read at that zone's offset, daylight saving included, and one without at the wiki's offset; the caller of `scatter-talk` derives both the offset and the table of zone abbreviations from siteinfo's `timezone` with the tz database, so the pure crate has none of its own. Every registered format is tried on every wiki, and a format counts as a signature only next to a user link. The file starts with English; other languages are added by commits, from MediaWiki's localisation data.
 
-**A dump says less than the API.** Its `<siteinfo>` gives the content language (the root element's `xml:lang`) and each namespace's one local name, which join the canonical English names; it has no aliases, no special-page aliases and no timezone, so a conversion from a dump reads `Contributions` and `Contribs` only and takes unzoned timestamps as UTC.
+**A dump says less than the API.** Its `<siteinfo>` gives the content language (the root element's `xml:lang`) and each namespace's one local name, which join the canonical English names; it has no aliases, no special-page aliases and no timezone, so a conversion from a dump reads `Contributions` and `Contribs` only and takes unzoned timestamps as UTC, unless the operator names the wiki's timezone and aliases when starting it.
+
+**The timezone is a name; the offsets come from the tz database** ([0090](../decisions/0090-converting-talk-pages-comment-by-comment.md) A8). `meta=siteinfo` gives a zone name such as `Europe/Berlin`. The import layer turns it into the default offset and every abbreviation the zone has printed with its offset (`CET`, `CEST`), using `jiff` with its bundled database, and hands the splitter those as data, so `scatter-talk` stays pure. An adoption from a live wiki reads `meta=siteinfo` itself; a conversion from a dump takes the zone from the operator and is UTC without one. It is not built.
 
 ### 5.17 DiscussionTools names and IDs
 

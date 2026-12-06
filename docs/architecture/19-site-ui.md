@@ -418,7 +418,7 @@ Two narrower histories exist:
 
 ### 3.8 Diffs
 
-*Sources: [0010](../decisions/0010-site-ui.md) §6.*
+*Sources: [0010](../decisions/0010-site-ui.md) §6; [0117](../decisions/0117-rollback.md) §5, A3.*
 
 **The unit** is either one change set or two states of one source (§3.7).
 
@@ -457,7 +457,7 @@ A line diff keeps MediaWiki's two lines of context around each change; **More co
 - the size change;
 - the log checkpoint that includes the record, with a link to get an inclusion proof ([0006](../decisions/0006-log-integrity-and-erasure.md) §9; [01](01-log-and-records.md)).
 
-**Actions.** Undo appends the inverse change set, with the record as its base. The structured diff the page draws from is the API's ([18](18-api.md)).
+**Actions.** **Undo** is offered on a history row and on the diff, for one revision or the diff's range, to anyone who may edit the target ([09](09-security-and-moderation.md) §6.7; [0117](../decisions/0117-rollback.md) A3). It opens a form that shows what will change and takes a summary, as the rollback form does (§6.3); nothing is undone by following a link. It is not built. The structured diff the page draws from is the API's ([18](18-api.md)).
 
 ### 3.9 Recent changes
 

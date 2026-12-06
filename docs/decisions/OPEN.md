@@ -129,6 +129,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0103 A11](0103-export-transfer-and-backup.md#a11-a-backup-of-an-older-schema-is-migrated-forward) | 2026-11-12 | A backup of an older schema is migrated forward |
 | [0103 A12](0103-export-transfer-and-backup.md#a12-what-a-restore-refuses-before-it-starts) | 2026-11-12 | What a restore refuses before it starts |
 | [0103 A13](0103-export-transfer-and-backup.md#a13-a-bundle-says-what-it-holds-and-no-table-is-held-whole) | 2026-11-13 | A bundle says what it holds, and no table is held whole |
+| [0104 A18](0104-batches-and-the-job-runner.md#a18-a-revert-takes-back-moves-deletions-and-content-model-changes) | 2026-12-06 | A revert takes back moves, deletions and content-model changes |
 | [0106 A5](0106-create-entities-grid-and-drafts.md#a5-what-a-draft-needed-to-hold-the-tables-text-found-while-building) | 2026-11-10 | What a draft needed to hold the table's text, found while building |
 | [0106 A6](0106-create-entities-grid-and-drafts.md#a6-how-the-grid-and-the-mapping-step-are-built-found-while-building) | 2026-11-10 | How the grid and the mapping step are built, found while building |
 | [0106 A7](0106-create-entities-grid-and-drafts.md#a7-a-quantitys-unit-in-the-text-found-while-building) | 2026-11-10 | A quantity's unit in the text, found while building |
@@ -238,7 +239,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0027 Q5](0027-preferences-and-portability.md) | Retention of an unreclaimed account's extract | : the grace period of 0018 §10 is not yet a number. |
 | [0027 Q6](0027-preferences-and-portability.md) | Third-party import | : whether to read a MediaWiki `list=watchlistraw` dump or an Echo preference export directly, for people arriving from a Wikibase. |
 | [0028 Q3](0028-tenancy-policy.md) | Home tenant selection | and whether the aggregated bell should be the default view or a switch. |
-| [0028 Q4](0028-tenancy-policy.md) | Name registry at scale | : a unique index over every account name on a farm of thousands of tenants is one large index; whether it should be per farm issuer only, with tenant names checked against it on creation. |
 | [0028 Q5](0028-tenancy-policy.md) | Templates for non-config state | , such as a default set of project pages for a new tenant, which are page records rather than configuration. |
 | [0028 Q6](0028-tenancy-policy.md) | Reader lists on discussion | , if a provider tenant wants to share data but not threads (today `discussion.share` is all or nothing). |
 | [0028 Q8](0028-tenancy-policy.md) |  | (Rest of Q7.) Whether a deleted tenant's former referrers should be told before it is erased (§5). |
@@ -535,7 +535,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0116 Q4](0116-inverse-properties.md) | Declaring a property transitive | §10 reads it from the property's class, through a role that names an item. |
 | [0116 Q5](0116-inverse-properties.md) | The depth | §9 and §10 use `entities.closure_depth`, the shallow mirror's setting (0070 §2.3), as `class` badges do. |
 | [0116 Q6](0116-inverse-properties.md) | Property chains | Whether a statement implied by two different properties in sequence (a work's author's employer) is ever projected, or always a query. |
-| [0117 Q5](0117-rollback.md) | Undo | Undo of one change set (19 §3.8) shares the inverse with rollback and is still unspecified beyond that sentence and unbuilt. |
 
 ## Pending registry allocations
 

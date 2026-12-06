@@ -1,8 +1,8 @@
 # 0117. Rollback
 
-- **Status:** Accepted with proposed amendment (A2)
+- **Status:** Accepted with proposed amendment (A2, A3)
 - **Date:** 2026-12-05
-- **Updated:** 2026-12-05 (A2)
+- **Updated:** 2026-12-06 (A3)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0010](0010-site-ui.md), [0012](0012-api-requirements.md), [0030](0030-edit-filters.md), [0104](0104-batches-and-the-job-runner.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -64,7 +64,7 @@ The ticket James wrote for this (SCA-224, 2026-11-05), which this ADR follows:
 - **Q2. Feed rows.** *Settled by A1.*
 - **Q3. Marking the undone edits.** *Settled by A1.*
 - **Q4. `markbot`.** *Settled by A1.*
-- **Q5. Undo.** Undo of one change set ([19](../architecture/19-site-ui.md) §3.8) shares the inverse with rollback and is still unspecified beyond that sentence and unbuilt.
+- **Q5. Undo.** *Settled by A3.*
 
 ## References
 
@@ -90,3 +90,10 @@ Replaced text: 09 §6.7, the paragraph on threads; 18 §2.3, the row for `action
 - **Source:** Direct: James, confirmed 2026-12-06; Claude's call while building the reverted mark
 - **Change:** extends §1
 - **Summary:** The first record a rollback writes carries `reverts` in its attestation, minted by the appending transaction: the first and last offsets, under the record's key, of the run it takes back. The key is generic at James's asking (2026-12-05): a job revert's inverses carry it too (0104 A17), and an undo of one change set would. The activity projection reads it and tags the run's edit rows `mw-reverted`, and makes them bot edits where the record carries the `bot` tag. It names records under a key, not a job: a job revert skips what was changed since, and a Nuke rolls back a different run on each page, so a job's ID would mark rows nothing took back. Guessing the run from the rows before a rollback fails for a Nuke that rolls back an account and its subsidiaries as one run. A rollback that writes nothing marks nothing; records written before the key existed stay unmarked, which James accepted. The latest-revision mark (`top`) is read from `view.page` and `view.entity`, not stored. Chapter text: 09 §6.7; payloads.md §2.3.
+
+### A3. Undo
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, settling Q5
+- **Change:** extends §1, §4, §5
+- **Summary:** Undo takes back one revision or a run of consecutive ones on a page or a local entity, which need not be the latest, as MediaWiki's `undo` and `undoafter` do. A page's undo is a three-way merge of the text, refused with `undofailure` where it conflicts; an entity's writes the inverse operations only where every value the undone edit set still holds, and is otherwise refused whole. It needs `edit` alone, is tagged `mw-undo`, and names what it takes back with `reverts`, so the rows are marked `mw-reverted`. The API is `action=edit` with `undo` and `undoafter`, which also takes an entity's title; the site offers Undo on history rows and the diff, behind a form with a summary. Posts have no undo. Not built. Chapter text: 09 §6.7; 18 §2.3; 19 §3.8.

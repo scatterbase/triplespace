@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-08
-- **Updated:** 2026-12-05 (A17)
+- **Updated:** 2026-12-06 (A18)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0007](0007-actor-identity.md), [0024](0024-subsidiary-accounts.md), [0030](0030-edit-filters.md), [0047](0047-special-pages.md)
 
@@ -230,3 +230,9 @@ Replaced text: 16 §2.2.
 - **Change:** extends §3
 - **Summary:** The first record of each inverse a job revert writes for an entity record or a page revision carries `reverts` in its attestation, naming that record by its offset under the key, as a rollback's first record names its run (0117 A2). The activity view tags the named row `mw-reverted`. A record the revert skips is not tagged, and neither is one it answers with a deletion or by hiding a post, which write ACL records elsewhere. James asked for the key to be generic across rollback and jobs (2026-12-05). Chapter text: 05 §3.3; 09 §6.7.
 
+### A18. A revert takes back moves, deletions and content-model changes
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, on SCA-343; the conditions are Claude's, while building them; unconfirmed
+- **Change:** extends §3
+- **Summary:** A job revert moves a page back to the title a move took it from, where no other page or reservation holds that title; the redirect the move left is a `create` of the same job, newer than the move, so the revert has deleted it by then. It lifts a deletion of a page or an entity as an undeletion does, keeping the ACL's other restrictions, for a person who holds the right the deletion needed, and lists it where the ACL has a newer record from elsewhere, where the target is no longer deleted, and where the page's title has been taken. A page revision that changed the content model is taken back with the previous model and the previous text in one `edit`. The move back carries `reverts`, as the other page inverses do (A17). A suppression, a restore and a protection stay without an inverse. Chapter text: 05 §3.3.

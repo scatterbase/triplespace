@@ -847,6 +847,153 @@ async fn a_revert_hides_a_batchs_posts() {
     );
 }
 
+// 0104 §3 (A18); 05 §3.3: a revert moves a page back where the title it left is free,
+// undeletes what the batch deleted, and puts back the content model a record changed
+// with the text; a move whose old title has been taken is listed and left.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_revert_takes_back_moves_deletions_and_model_changes() {
+    let Some((database, key_file)) = setup("tsbatches_inverses_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let (app, api) = app(&database, &key_file).await;
+    let mut owner = Client {
+        router: api.clone(),
+        cookie: None,
+    };
+    owner.login("Owner", "owner-secret-1234").await;
+
+    // Four pages made outside any batch.
+    for (title, text) in [
+        ("Project:Moved", "here"),
+        ("Project:Doomed", "kept"),
+        ("Project:Modelled", "plain"),
+        ("Project:Stuck", "first"),
+    ] {
+        let made = owner.edit_page(title, text, "").await;
+        assert_eq!(made["error"], Value::Null, "{made}");
+    }
+    let id_of = |info: &Value| -> Option<u64> { info["query"]["pages"][0]["pageid"].as_u64() };
+    let info = |title: &str| format!("action=query&prop=info&formatversion=2&titles={title}");
+    let moved_id = id_of(&owner.api(&info("Project:Moved")).await).expect("the page");
+    let doomed_id = id_of(&owner.api(&info("Project:Doomed")).await).expect("the page");
+    let stuck_id = id_of(&owner.api(&info("Project:Stuck")).await).expect("the page");
+
+    // The batch: a move that leaves a redirect, a deletion, a content-model change, and a
+    // move that leaves none.
+    let csrf = owner.token("csrf").await;
+    let moved = owner
+        .post(
+            "action=move",
+            &format!(
+                "from=Project:Moved&to=Project:Elsewhere&batch=tidy&token={}",
+                enc(&csrf)
+            ),
+        )
+        .await;
+    assert_eq!(moved["error"], Value::Null, "{moved}");
+    let j = moved["batch"].as_u64().expect("the batch's job");
+    let deleted = owner
+        .post(
+            "action=delete",
+            &format!("title=Project:Doomed&batch=tidy&token={}", enc(&csrf)),
+        )
+        .await;
+    assert_eq!(deleted["error"], Value::Null, "{deleted}");
+    let modelled = owner
+        .post(
+            "action=edit",
+            &format!(
+                "title=Project:Modelled&text={}&contentmodel=json&batch=tidy&token={}",
+                enc(r#"{"a": 1}"#),
+                enc(&csrf)
+            ),
+        )
+        .await;
+    assert_eq!(modelled["error"], Value::Null, "{modelled}");
+    let stuck = owner
+        .post(
+            "action=move",
+            &format!(
+                "from=Project:Stuck&to=Project:Unstuck&noredirect=1&batch=tidy&token={}",
+                enc(&csrf)
+            ),
+        )
+        .await;
+    assert_eq!(stuck["error"], Value::Null, "{stuck}");
+    // Outside the batch, a new page takes the title the second move left.
+    let taken = owner.edit_page("Project:Stuck", "second", "").await;
+    assert_eq!(taken["error"], Value::Null, "{taken}");
+
+    let closed = owner
+        .rest(
+            "POST",
+            &format!("/jobs/{j}/close"),
+            Some(json!({"token": csrf})),
+        )
+        .await;
+    assert_eq!(closed.status, StatusCode::OK, "{}", closed.text());
+    let revert = owner
+        .rest(
+            "POST",
+            &format!("/jobs/{j}/revert"),
+            Some(json!({"token": csrf})),
+        )
+        .await;
+    assert_eq!(revert.status, StatusCode::OK, "{}", revert.text());
+    let r = revert.json()["job"].as_u64().unwrap();
+    let ran = run_runner(&app).await;
+    assert_eq!((ran.job_id, ran.error.clone()), (r, None), "{ran:?}");
+    let done = owner.rest("GET", &format!("/jobs/{r}"), None).await.json();
+    // The move, its redirect, the deletion and the model change; the second move stays.
+    assert_eq!(done["counts"]["reverted"], 4, "{done}");
+    let skipped = done["counts"]["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+    assert_eq!(
+        skipped[0]["reason"], "the title it was moved from is taken",
+        "{skipped:?}"
+    );
+
+    // The page is back under its title, and the redirect the move left is deleted.
+    let back = owner.api(&info("Project:Moved")).await;
+    assert_eq!(id_of(&back), Some(moved_id), "{back}");
+    let gone = owner.api(&info("Project:Elsewhere")).await;
+    assert_eq!(gone["query"]["pages"][0]["missing"], true, "{gone}");
+    // The deleted page is readable again, to anyone.
+    let mut anon = Client {
+        router: api.clone(),
+        cookie: None,
+    };
+    let restored = anon.api(&info("Project:Doomed")).await;
+    assert_eq!(id_of(&restored), Some(doomed_id), "{restored}");
+    // The model and the text are what they were.
+    let plain = owner
+        .api("action=query&prop=revisions&rvprop=content|contentmodel&rvslots=main&formatversion=2&titles=Project:Modelled")
+        .await;
+    let slot = &plain["query"]["pages"][0]["revisions"][0]["slots"]["main"];
+    assert_eq!(slot["contentmodel"], "wikitext", "{plain}");
+    assert_eq!(slot["content"], "plain", "{plain}");
+    // The move that could not be taken back stands.
+    let unstuck = owner.api(&info("Project:Unstuck")).await;
+    assert_eq!(id_of(&unstuck), Some(stuck_id), "{unstuck}");
+
+    // Reverting again writes nothing.
+    let again = owner
+        .rest(
+            "POST",
+            &format!("/jobs/{j}/revert"),
+            Some(json!({"token": csrf})),
+        )
+        .await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.text());
+    let r2 = again.json()["job"].as_u64().unwrap();
+    let ran = run_runner(&app).await;
+    assert_eq!((ran.job_id, ran.error.clone()), (r2, None), "{ran:?}");
+    let second = owner.rest("GET", &format!("/jobs/{r2}"), None).await.json();
+    assert_eq!(second["counts"]["reverted"], 0, "{second}");
+}
+
 // 0104 §1 (A14, A16); 16 §2.2: a keyed batch that has taken no write for
 // `batches.idle_close` is closed as its submitter would close it, a write counts from
 // when it was made, and a period of zero waives the close.
