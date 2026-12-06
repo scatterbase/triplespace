@@ -91,7 +91,8 @@ struct Step {
     displace: Option<u64>,
 }
 
-/// The occupant of a destination title, if any: `articleexists`, unless it is a redirect
+/// The occupant of a destination title, if any: `ts-restricted-title` when the caller may
+/// not read it, else `articleexists`, unless it is a redirect
 /// with one revision pointing at `page`, which the move may displace with
 /// `delete-redirect` (10 §2.5).
 async fn occupant(
@@ -101,6 +102,7 @@ async fn occupant(
     title: &str,
     to: &str,
 ) -> Result<Option<u64>, ApiError> {
+    use scatter_actors::acl::{ReadDecision, read_decision};
     let tenant = &ctx.tenant.slug;
     let Some(there) = pages::by_title(ctx.db(), tenant, &pages::Hidden::NONE, ns, title).await?
     else {
@@ -114,6 +116,15 @@ async fn occupant(
             ),
         )
     };
+    // A page the caller may not read is not told apart from a reserved title (0051 A9;
+    // 09 §4.8, §5.3): `articleexists` would say that a page is there.
+    let chain = triplespace_projections::acl_read::page_chain(ctx.db(), tenant, there.page_id)
+        .await
+        .map_err(ApiError::internal)?;
+    let at = scatter_actors::Timestamp(now_micros());
+    if read_decision(&ctx.caller.effective, &chain, at) == ReadDecision::Absent {
+        return Err(moderation::restricted_title(to));
+    }
     if !there.is_redirect || there.revisions != 1 {
         return Err(exists());
     }

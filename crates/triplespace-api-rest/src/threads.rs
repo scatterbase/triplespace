@@ -36,8 +36,9 @@
 //! is accepted on a deleted thread.
 //!
 //! **Writes follow the ACLs too** (09 §2; 0019 §12, A27): `edit` on the thread's chain for
-//! `create`, a post or an edit, `move` for the rest; and `edit` on the page each page
-//! target lists the thread on (its talk page, a board itself) for `create` (the home and
+//! `create`, a post or an edit, `move` for the rest; and `edit` on the page each
+//! target lists the thread on (its talk page or the title that page will take, a board
+//! itself, an actor's user talk page) for `create` (the home and
 //! every `also`), `move`, `attach`, `detach`, `pin` and `unpin`. A refusal is 403
 //! `protectedpage` (`protectednamespace` for a namespace). Foreign threads and
 //! `upstream-reply` are not served yet.
@@ -63,7 +64,7 @@ use triplespace_api_action::thread_view::target_json;
 use triplespace_api_action::watching::{Auto, after_write_with};
 use triplespace_api_ingest::threads::{PostSigner, ThreadError, ThreadWrite, write};
 use triplespace_projections::acl_read::{
-    current, listing_chain, page_chain, page_scope, removed, thread_chain,
+    current, listing_chain, listing_scope, page_chain, page_scope, removed, thread_chain,
 };
 
 use crate::entity_route::{error, internal};
@@ -91,14 +92,10 @@ fn gone(id: u64) -> Response {
     )
 }
 
-/// The page IDs a record names as targets.
-fn page_targets(op: &ThreadOp) -> Vec<u64> {
+/// The targets a record names: pages, and actors for their user talk pages.
+fn targets(op: &ThreadOp) -> Vec<&Target> {
     let mut out = Vec::new();
-    let mut push = |t: &Target| {
-        if let Target::Page(id) = t {
-            out.push(*id);
-        }
-    };
+    let mut push = |t| out.push(t);
     match op {
         ThreadOp::Create { target, also, .. } => {
             push(target);
@@ -175,7 +172,7 @@ fn protected(e: &Denied) -> Response {
 
 /// The ACL checks a record needs beyond reading (see the module documentation): its own
 /// permission on the thread's chain, which for a `create` is the `Thread` namespace, the
-/// `pages` graph and the tenant, and `edit` on the page each page target lists it on.
+/// `pages` graph and the tenant, and `edit` on the page each target lists it on.
 async fn write_rights(
     app: &App,
     tenant: &str,
@@ -214,9 +211,9 @@ async fn write_rights(
             .map_err(|e| internal(&e))?
     } else {
         let mut s = vec![AclTarget::Namespace(i64::from(scatter_threads::NS_THREAD))];
-        for page in page_targets(op) {
+        for target in targets(op) {
             s.extend(
-                page_scope(&*client, tenant, page)
+                listing_scope(&*client, tenant, target)
                     .await
                     .map_err(|e| internal(&e))?,
             );
@@ -224,14 +221,14 @@ async fn write_rights(
         s
     };
     check_on(own, who, &scope, &chain, at).map_err(|e| protected(&e))?;
-    for page in page_targets(op) {
-        let chain = listing_chain(&*client, tenant, page)
+    for target in targets(op) {
+        let chain = listing_chain(&*client, tenant, target)
             .await
             .map_err(|e| internal(&e))?;
         let scope = if who.scoped.is_empty() {
             Vec::new()
         } else {
-            page_scope(&*client, tenant, page)
+            listing_scope(&*client, tenant, target)
                 .await
                 .map_err(|e| internal(&e))?
         };
@@ -463,8 +460,10 @@ async fn save(
     {
         return r;
     }
-    for page in page_targets(&op) {
-        if let Err(r) = page_gate(app, &tenant.slug, who, page, at).await {
+    for target in targets(&op) {
+        if let Target::Page(page) = target
+            && let Err(r) = page_gate(app, &tenant.slug, who, *page, at).await
+        {
             return r;
         }
     }

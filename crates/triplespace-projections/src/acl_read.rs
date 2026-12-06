@@ -864,37 +864,111 @@ pub async fn title_chain<C: PgClient>(
     Ok(chain)
 }
 
-/// The chain of the page a page target lists threads on: the target's talk page, which
-/// for a board is the board; while the target has no talk page, the `pages` graph and the
-/// tenant, since nothing more specific can be restricted yet.
-pub async fn listing_chain<C: PgClient>(
+/// The talk page a target lists threads on, when it has one: for a board, the board.
+async fn talk_page_of<C: PgClient>(
     client: &C,
     tenant: &str,
-    target: u64,
-) -> Result<Vec<Acl>, String> {
-    let talk = client
+    target: &scatter_threads::Target,
+) -> Result<Option<u64>, String> {
+    let (kind, id) = crate::threads::target_columns(target);
+    Ok(client
         .query_opt(
             "SELECT page_id FROM view.talk_page
              WHERE tenant = $1 AND target_kind = $2 AND target_id = $3",
-            &[&tenant, &TARGET_PAGE, &target.to_string()],
+            &[&tenant, &kind, &id],
+        )
+        .await
+        .map_err(|e| sql(&e))?
+        .and_then(|r| u64::try_from(r.get::<_, i64>(0)).ok()))
+}
+
+/// The page at a title, or the reservation that holds it.
+async fn page_at<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    ns: i32,
+    title: &str,
+) -> Result<(Option<u64>, Option<u64>), String> {
+    let page = client
+        .query_opt(
+            "SELECT page_id FROM view.page
+             WHERE tenant = $1 AND ns = $2 AND title = $3 AND NOT reserved",
+            &[&tenant, &ns, &title],
         )
         .await
         .map_err(|e| sql(&e))?
         .and_then(|r| u64::try_from(r.get::<_, i64>(0)).ok());
-    match talk {
-        Some(t) => page_chain(client, tenant, t).await,
-        None => {
-            current(
-                client,
-                tenant,
-                &[
-                    AclTarget::Graph("pages".into()),
-                    AclTarget::Tenant(tenant.to_string()),
-                ],
-            )
-            .await
+    let reserved = match page {
+        Some(_) => None,
+        None => reservation(client, tenant, ns, title).await?,
+    };
+    Ok((page, reserved))
+}
+
+/// The chain of the page a target lists threads on (0019 §12, A32; 09 §4.4): the target's talk page,
+/// which for a board is the board and for an actor their user talk page. While the target
+/// has no talk page, the chain of the title its talk page will take, so that the first
+/// thread answers to the talk namespace's ACL, a restricted ancestor and a reservation as
+/// every later one does. A page that is its own talk page answers with its own chain, and
+/// an actor without a name with the `pages` graph and the tenant.
+pub async fn listing_chain<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    target: &scatter_threads::Target,
+) -> Result<Vec<Acl>, String> {
+    if let Some(talk) = talk_page_of(client, tenant, target).await? {
+        return page_chain(client, tenant, talk).await;
+    }
+    let Some((ns, title)) = crate::threads::talk_title(client, tenant, target).await? else {
+        return match target {
+            scatter_threads::Target::Page(page) => page_chain(client, tenant, *page).await,
+            scatter_threads::Target::Actor(_) => {
+                current(
+                    client,
+                    tenant,
+                    &[
+                        AclTarget::Graph("pages".into()),
+                        AclTarget::Tenant(tenant.to_string()),
+                    ],
+                )
+                .await
+            }
+        };
+    };
+    match page_at(client, tenant, ns, &title).await? {
+        (Some(page), _) => page_chain(client, tenant, page).await,
+        (None, reserved) => title_chain(client, tenant, ns, &title, reserved).await,
+    }
+}
+
+/// What encloses the page a target lists threads on, as a scoped group's `within` is tested
+/// (09 §3.2): the target page's own scope, and its talk page's, by ID or by the title it
+/// will take.
+pub async fn listing_scope<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    target: &scatter_threads::Target,
+) -> Result<Vec<AclTarget>, String> {
+    let mut out = match target {
+        scatter_threads::Target::Page(page) => page_scope(client, tenant, *page).await?,
+        scatter_threads::Target::Actor(_) => Vec::new(),
+    };
+    let talk = match talk_page_of(client, tenant, target).await? {
+        Some(talk) => page_scope(client, tenant, talk).await?,
+        None => match crate::threads::talk_title(client, tenant, target).await? {
+            Some((ns, title)) => {
+                let (page, _) = page_at(client, tenant, ns, &title).await?;
+                title_scope(client, tenant, ns, &title, page).await?
+            }
+            None => Vec::new(),
+        },
+    };
+    for t in talk {
+        if !out.contains(&t) {
+            out.push(t);
         }
     }
+    Ok(out)
 }
 
 /// The chain of a thread: the thread, the `Thread` namespace, then its home talk page or

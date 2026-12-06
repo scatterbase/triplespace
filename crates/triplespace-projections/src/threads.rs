@@ -431,6 +431,66 @@ async fn post(
     .map_err(|e| sql(&e))
 }
 
+/// The namespace and title of a target's talk page, where it can be named: the subject's
+/// title in the paired talk namespace, an entity's ID in its namespace's talk namespace, or
+/// the actor's name in `User talk`. `None` for a page that is its own talk page, and for an
+/// unknown target.
+pub async fn talk_title<C: scatter_log_postgres::PgClient>(
+    client: &C,
+    tenant: &str,
+    target: &Target,
+) -> Result<Option<(i32, String)>, String> {
+    Ok(match target {
+        Target::Page(page) => {
+            let page = i64_of(*page)?;
+            let document = client
+                .query_opt(
+                    "SELECT ns, title FROM view.page WHERE tenant = $1 AND page_id = $2",
+                    &[&tenant, &page],
+                )
+                .await
+                .map_err(|e| sql(&e))?
+                .and_then(|r| {
+                    let ns: i32 = r.get(0);
+                    scatter_titles::talk_number(ns)
+                        .filter(|t| *t != ns)
+                        .map(|t| (t, r.get::<_, String>(1)))
+                });
+            match document {
+                Some(d) => Some(d),
+                // An entity's talk page is its namespace's talk namespace and its ID
+                // (`Item talk:Q42`; 14 §1.3): the namespace whose pages have the entity
+                // type's model.
+                None => client
+                    .query_opt(
+                        "SELECT type, id FROM view.entity
+                         WHERE tenant IN ($1, '') AND page_id = $2
+                         ORDER BY (tenant = $1) DESC LIMIT 1",
+                        &[&tenant, &page],
+                    )
+                    .await
+                    .map_err(|e| sql(&e))?
+                    .and_then(|r| {
+                        let model = format!("wikibase-{}", r.get::<_, String>(0));
+                        Namespaces::embedded()
+                            .iter()
+                            .find(|n| n.default_model.as_deref() == Some(model.as_str()))
+                            .and_then(|n| n.talk.filter(|t| *t != n.id))
+                            .map(|t| (t, r.get::<_, String>(1)))
+                    }),
+            }
+        }
+        Target::Actor(key) => client
+            .query_opt(
+                "SELECT name FROM view.actor WHERE tenant = $1 AND actor_key = $2 AND name IS NOT NULL",
+                &[&tenant, key],
+            )
+            .await
+            .map_err(|e| sql(&e))?
+            .map(|r| (3, r.get::<_, String>(0))),
+    })
+}
+
 /// Records a talk page for a target, and its `view.page` row where its title can be named:
 /// the subject's title in the paired talk namespace, or the actor's name in `User talk`.
 async fn talk_page(
@@ -452,55 +512,7 @@ async fn talk_page(
     if n == 0 || matches!(target, Target::Page(p) if i64::try_from(*p).ok() == Some(talk)) {
         return Ok(n);
     }
-    let named: Option<(i32, String)> = match target {
-        Target::Page(page) => {
-            let page = i64_of(*page)?;
-            let document = cx
-                .query_opt(
-                    "SELECT ns, title FROM view.page WHERE tenant = $1 AND page_id = $2",
-                    &[&tenant, &page],
-                )
-                .await
-                .map_err(|e| sql(&e))?
-                .and_then(|r| {
-                    let ns: i32 = r.get(0);
-                    scatter_titles::talk_number(ns)
-                        .filter(|t| *t != ns)
-                        .map(|t| (t, r.get::<_, String>(1)))
-                });
-            match document {
-                Some(d) => Some(d),
-                // An entity's talk page is its namespace's talk namespace and its ID
-                // (`Item talk:Q42`; 14 §1.3): the namespace whose pages have the entity
-                // type's model.
-                None => cx
-                    .query_opt(
-                        "SELECT type, id FROM view.entity
-                         WHERE tenant IN ($1, '') AND page_id = $2
-                         ORDER BY (tenant = $1) DESC LIMIT 1",
-                        &[&tenant, &page],
-                    )
-                    .await
-                    .map_err(|e| sql(&e))?
-                    .and_then(|r| {
-                        let model = format!("wikibase-{}", r.get::<_, String>(0));
-                        Namespaces::embedded()
-                            .iter()
-                            .find(|n| n.default_model.as_deref() == Some(model.as_str()))
-                            .and_then(|n| n.talk.filter(|t| *t != n.id))
-                            .map(|t| (t, r.get::<_, String>(1)))
-                    }),
-            }
-        }
-        Target::Actor(key) => cx
-            .query_opt(
-                "SELECT name FROM view.actor WHERE tenant = $1 AND actor_key = $2 AND name IS NOT NULL",
-                &[&tenant, key],
-            )
-            .await
-            .map_err(|e| sql(&e))?
-            .map(|r| (3, r.get::<_, String>(0))),
-    };
+    let named = talk_title(cx, tenant, target).await?;
     let Some((ns, title)) = named else {
         return Ok(n);
     };

@@ -3604,6 +3604,98 @@ async fn moderation_completeness() {
     assert!(!a.to_string().contains("Mallory"), "{a}");
 }
 
+/// A thread is listed on a talk page only by those who may edit that page (0019 §12, A32; 09 §4.4):
+/// the first thread on a page answers to the talk namespace before the talk page exists,
+/// and a thread for an actor to their user talk page.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn thread_listings_answer_to_the_talk_page() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("threadlistings").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let mut mallory = account(&alice.router, "Mallory", "mallory-secret-1234").await;
+    grant(&app, "Bob", "sysop").await;
+    let at = alice.csrf().await;
+    let bt = bob.csrf().await;
+    let mt = mallory.csrf().await;
+    let mut pages = Vec::new();
+    for title in ["Project:Hall", "Project:Quiet"] {
+        let r = alice
+            .api_post(&format!(
+                "action=edit&title={title}&text=Here.&token={}",
+                enc(&at)
+            ))
+            .await;
+        pages.push(r["edit"]["pageid"].as_u64().unwrap());
+    }
+    let (hall, quiet) = (pages[0], pages[1]);
+    for ns in [3, 5] {
+        let r = alice
+            .rest(
+                "PUT",
+                &format!("/acl/namespace/{ns}"),
+                Some(json!({"restrictions": {"edit": {"group": "sysop"}}, "reason": "Sysops only", "token": at})),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    }
+    let on_page = |id: u64| json!({"kind": "page", "id": id});
+    let on_alice = || json!({"kind": "actor", "name": "Alice"});
+    let body = |target: Value, token: &str| json!({"subject": "Hello", "target": target, "text": "Hi", "token": token});
+
+    // No talk page exists yet for either target: the namespace still decides.
+    for target in [on_page(hall), on_alice()] {
+        let r = mallory
+            .rest("POST", "/thread", Some(body(target.clone(), &mt)))
+            .await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+        assert_eq!(r.body["code"], "protectednamespace", "{}", r.body);
+        let r = bob.rest("POST", "/thread", Some(body(target, &bt))).await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    }
+    // And once the talk pages exist.
+    for target in [on_page(hall), on_alice()] {
+        let r = mallory
+            .rest("POST", "/thread", Some(body(target, &mt)))
+            .await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+        assert_eq!(r.body["code"], "protectednamespace", "{}", r.body);
+    }
+    // Without the namespace restrictions anyone may start a thread in either place.
+    for ns in [3, 5] {
+        let r = alice
+            .rest(
+                "DELETE",
+                &format!("/acl/namespace/{ns}"),
+                Some(json!({"token": at})),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    }
+    for target in [on_page(quiet), on_alice()] {
+        let r = mallory
+            .rest("POST", "/thread", Some(body(target, &mt)))
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    }
+    // A user talk page protected by itself stops threads for its actor.
+    let r = alice
+        .api_post(&format!(
+            "action=protect&title=User_talk:Alice&protections=edit%3Dsysop&token={}",
+            enc(&at)
+        ))
+        .await;
+    assert!(r["protect"].is_object(), "{r}");
+    let r = mallory
+        .rest("POST", "/thread", Some(body(on_alice(), &mt)))
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    assert_eq!(r.body["code"], "protectedpage", "{}", r.body);
+}
+
 /// `action=move` (10 §2.5): one `move` record and a redirect at the old title; the
 /// `move/move` event; moving over a one-revision redirect; subpages; `noredirect`; and
 /// the ACL checks at both ends.
@@ -3862,6 +3954,14 @@ async fn moves() {
     let r = mallory
         .api_post(&format!(
             "action=move&from=User:Mallory/Draft3&to=Project:Secret&token={mt}"
+        ))
+        .await;
+    // A destination held by a page the caller cannot read answers as a reserved title
+    // does (09 §4.8, §5.3); its group is told a page is there.
+    assert_eq!(r["error"]["code"], "ts-restricted-title", "{r}");
+    let r = alice
+        .api_post(&format!(
+            "action=move&from=Project:New&to=Project:Secret&token={t}"
         ))
         .await;
     assert_eq!(r["error"]["code"], "articleexists", "{r}");

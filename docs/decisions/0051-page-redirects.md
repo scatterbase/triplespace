@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-01
-- **Updated:** 2026-10-30 (A8)
+- **Updated:** 2026-12-06 (A9)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0011](0011-logs.md), [0023](0023-moderation.md), [0041](0041-content-models.md), [0042](0042-template-expansion-and-parsoid.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -161,3 +161,10 @@ Replaced text: 10 §3.2.
   - `movetalk` answers `talkmove-error-code: ts-talk-follows` rather than silently.
   - `GET /activity?kind=log` includes the records that are also log events, as `list=logevents` already did.
   - `Special:MovePage/{title}` is the form; the redirect checkbox appears only to `suppressredirect` holders, the subpages box only to `move-subpages` holders.
+
+### A9. A destination the mover may not read answers as a reserved title
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, choosing the first of the options set out for SCA-673
+- **Change:** extends §3
+- **Summary:** `action=move` answered `articleexists` for any occupied destination, which told a mover that a page confidential to others exists at that title. Where the occupant is a page the mover may not read, the refusal is `ts-restricted-title`, as `action=edit` gives at such a title and as a reservation gives (09 §4.8, §5.3); those who may read the occupant are still told `articleexists`. Chapter text: 10 §2.5.
