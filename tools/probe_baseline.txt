@@ -79,7 +79,6 @@ module action=import
 module action=linkaccount
 module action=oauthconsumer
 module action=patrol
-module action=purge
 module action=removeauthenticationdata
 module action=renameuser
 module action=tag
