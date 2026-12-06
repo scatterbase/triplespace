@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-20
-- **Updated:** 2026-12-05 (A7)
+- **Updated:** 2026-12-06 (A8)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0007](0007-actor-identity.md), [0015](0015-record-format-and-partition-registry.md), [0035](0035-adopting-a-wikibase.md), [0049](0049-boards.md), [0053](0053-mirrored-pages.md), [0085](0085-settings-and-preferences.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -217,3 +217,10 @@ Replaced text: 13 §5.15.
 - **Source:** Direct: James, confirmed 2026-12-05; Claude's call while building the fallback counts
 - **Change:** extends §4
 - **Summary:** The job report's talk counts gain `fallbacks`, a map from reason to the number of sections and pages kept as one post, absent when empty; the reasons are those `imported_from.fallback` records. `triplespace import` and `triplespace adopt` print them. Chapter text: 13 §5.15.
+
+### A8. The timezone: `jiff` in the import layer, from siteinfo or the operator
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, on SCA-657; the crate after Claude's check of `jiff` and `chrono-tz`
+- **Change:** extends §5
+- **Summary:** The wiki's timezone is a zone name, and its default offset and the abbreviations its signatures print come from the tz database: `jiff` with its bundled database, in the import layer, which hands `scatter-talk` the offsets as data so the splitter stays pure. `jiff` lists a zone's transitions with each abbreviation and offset (`CET` +60, `CEST` +120 for `Europe/Berlin`) and brings two small crates of its own; `chrono-tz` answers an abbreviation for an instant but does not list a zone's transitions. An adoption from a live wiki reads `meta=siteinfo` for the zone and the aliases; a conversion from a dump takes them from the operator and stays UTC and English's without. The dependency enters the crate map when it is built. Chapter text: 13 §5.16.

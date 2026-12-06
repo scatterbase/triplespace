@@ -441,7 +441,9 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
                 &mut cx,
                 &tenant,
                 &actor,
-                &ctx.caller.effective,
+                // `occupant` has found it the page's own one-revision redirect and the
+                // caller a holder of `delete-redirect`, which is the right this needs.
+                &triplespace_api_ingest::acl::displacing(&ctx.caller.effective),
                 AclWrite {
                     target: Target::Page(id),
                     acl: Some(acl),

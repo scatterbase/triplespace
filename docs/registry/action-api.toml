@@ -615,3 +615,9 @@ modules = ["wbcreateclaim", "wbsetclaim", "wbremoveclaims", "wbsetqualifier", "w
 display = "The statement modules"
 changes = "On lexeme and part IDs, and on `M` IDs. On a mirror-owned statement: §2.5 (`ts-foreign-statement` for a value change)"
 sources = "[0084](../decisions/0084-wikibase-writes-against-the-resolved-view.md) §2, §3; [0066](../decisions/0066-lexemes.md) §8; [0041](../decisions/0041-content-models.md) §8"
+
+[[module]]
+modules = ["action=edit"]
+display = "`action=edit`: `undo`, `undoafter`"
+changes = "As in MediaWiki: `undo` names the revision to take back and `undoafter` the revision before a run of them; `undofailure` where the text cannot be merged. The title may be a local entity's, whose operations are inverted, since Wikibase has no API for undo. Tagged `mw-undo`. Not built"
+sources = "[0117](../decisions/0117-rollback.md) §4, A3"

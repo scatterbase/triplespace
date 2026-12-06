@@ -246,6 +246,19 @@ async fn check_confidential(
     Ok(())
 }
 
+/// The person as an ACL write sees them when it displaces a redirect: the deletion of a
+/// one-revision redirect that points at the page moving onto its title is a write
+/// `delete-redirect` allows (10 §2.5), so for that write a holder of it passes the test of
+/// `delete`. The caller has established that the redirect is such a one.
+#[must_use]
+pub fn displacing(who: &Effective) -> Effective {
+    let mut who = who.clone();
+    if who.holds("delete-redirect") {
+        who.permissions.insert("delete".into());
+    }
+    who
+}
+
 /// Whether a deletion (a moderation `read` restriction) is in force on the ACL at `now`.
 #[must_use]
 pub fn deletes(acl: &Acl, now: u64) -> bool {

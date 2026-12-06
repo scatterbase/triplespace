@@ -238,7 +238,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0027 Q5](0027-preferences-and-portability.md) | Retention of an unreclaimed account's extract | : the grace period of 0018 §10 is not yet a number. |
 | [0027 Q6](0027-preferences-and-portability.md) | Third-party import | : whether to read a MediaWiki `list=watchlistraw` dump or an Echo preference export directly, for people arriving from a Wikibase. |
 | [0028 Q3](0028-tenancy-policy.md) | Home tenant selection | and whether the aggregated bell should be the default view or a switch. |
-| [0028 Q4](0028-tenancy-policy.md) | Name registry at scale | : a unique index over every account name on a farm of thousands of tenants is one large index; whether it should be per farm issuer only, with tenant names checked against it on creation. |
 | [0028 Q5](0028-tenancy-policy.md) | Templates for non-config state | , such as a default set of project pages for a new tenant, which are page records rather than configuration. |
 | [0028 Q6](0028-tenancy-policy.md) | Reader lists on discussion | , if a provider tenant wants to share data but not threads (today `discussion.share` is all or nothing). |
 | [0028 Q8](0028-tenancy-policy.md) |  | (Rest of Q7.) Whether a deleted tenant's former referrers should be told before it is erased (§5). |
@@ -535,7 +534,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0116 Q4](0116-inverse-properties.md) | Declaring a property transitive | §10 reads it from the property's class, through a role that names an item. |
 | [0116 Q5](0116-inverse-properties.md) | The depth | §9 and §10 use `entities.closure_depth`, the shallow mirror's setting (0070 §2.3), as `class` badges do. |
 | [0116 Q6](0116-inverse-properties.md) | Property chains | Whether a statement implied by two different properties in sequence (a work's author's employer) is ever projected, or always a query. |
-| [0117 Q5](0117-rollback.md) | Undo | Undo of one change set (19 §3.8) shares the inverse with rollback and is still unspecified beyond that sentence and unbuilt. |
 
 ## Pending registry allocations
 

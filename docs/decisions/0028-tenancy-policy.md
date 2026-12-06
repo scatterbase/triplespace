@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-05 (A27)
+- **Updated:** 2026-12-06 (A28)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0024](0024-subsidiary-accounts.md), [0026](0026-sitelinks.md), [0027](0027-preferences-and-portability.md)
 
@@ -93,7 +93,7 @@ MediaWiki's answer to the second is CentralAuth: one global account, local accou
 - **Q1. Farm-level abuse filters.** *Settled by [0030](0030-edit-filters.md) §8.*
 - **Q2. Global groups and ACLs.** *Settled by [0056](0056-security-model.md) §11.*
 - **Q3. Home tenant selection** and whether the aggregated bell should be the default view or a switch.
-- **Q4. Name registry at scale**: a unique index over every account name on a farm of thousands of tenants is one large index; whether it should be per farm issuer only, with tenant names checked against it on creation.
+- **Q4. Name registry at scale.** *Settled by A28.*
 - **Q5. Templates for non-config state**, such as a default set of project pages for a new tenant, which are page records rather than configuration.
 - **Q6. Reader lists on discussion**, if a provider tenant wants to share data but not threads (today `discussion.share` is all or nothing).
 - **Q7. The grace period.** *Settled by A26 in part.*
@@ -331,3 +331,11 @@ Replaced text: 08 §6.6.
 - **Change:** extends §4, §11
 - **Summary:** §4 said farm-wide blocks on addresses are kept in `private` and apply to every tenant's anonymous requests and account creations, and left how they are set. The calls made: `action=globalblock` and `list=globalblocks` take GlobalBlocking's shape and are served at the farm base, with `Special:GlobalBlock`, `Special:RemoveGlobalBlock` and `Special:GlobalBlockList`; setting one needs `block` there, which is the primary tenant's; it removes `edit`, `createpage` and `createaccount` and nothing else; `anononly` is the blocker's option as for a tenant's block (0016 A51), and `ipblock-exempt` on the tenant exempts an account; the address is listed for holders of `block` only; a tenant has no whitelist of its own. Not built: a farm account as the target, and the autoblock that would follow it, which wait on farm accounts (§2). Chapter text: 09 §3.5; 19 §6.3.
 
+### A28. The name registry holds farm accounts' names only
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, settling Q4
+- **Change:** amends §2
+- **Summary:** With shared names, the farm's unique index is over its farm accounts' names, per farm issuer, and a tenant account's name is checked against it when the account is created. §2 had every tenant account's name reserved farm-wide, which on a farm of thousands of tenants is one large index. Chapter text: 08 §3.6.
+
+Replaced text: 08 §3.6, the sentence on the name registry.
