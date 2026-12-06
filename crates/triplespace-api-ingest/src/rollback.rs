@@ -11,7 +11,7 @@
 //! and `pages` partitions are read. A thread has no rollback and is refused (0117 §2): a
 //! post has no inverse, and hiding one is its own action.
 //!
-//! The first record names the run it undoes ([`UNDOES`]), from which the activity view
+//! The first record names the run it reverts ([`REVERTS`]), from which the activity view
 //! marks those rows `mw-reverted`, and bot edits where the rollback is one (`markbot`).
 //!
 //! implements 0117 §1 (A1)
@@ -34,9 +34,20 @@ use crate::PgIngest;
 /// The change tag every record of a rollback carries (0117 §3), MediaWiki's own.
 pub const TAG: &str = "mw-rollback";
 
-/// The attestation key under which a rollback's first record names the run it undoes:
-/// the first and last offsets of that run under the record's key (0117 §1).
-pub const UNDOES: &str = "undoes";
+/// The attestation key under which a record names what it takes back: the first and
+/// last offsets, under the record's own key, of the run of records it reverts
+/// (payloads.md §2.3). A rollback's first record carries it (0117 §1), and so does the
+/// first record of each inverse a job revert writes (0104 §3).
+pub const REVERTS: &str = "reverts";
+
+/// The [`REVERTS`] value for a run of records under a key.
+#[must_use]
+pub fn reverts(first: u64, last: u64) -> (String, scatter_ingest::write::MintedValue) {
+    (
+        REVERTS.into(),
+        scatter_ingest::write::MintedValue::Ids(vec![first, last]),
+    )
+}
 
 /// What is rolled back.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -286,10 +297,7 @@ async fn run<C: GenericClient + PgClient>(
     // The first record names the run it undoes, by its first and last offsets under the
     // key, so that the activity view can mark those rows reverted (0117 §1).
     if let (Some(first), Some(last)) = (run.first(), run.last()) {
-        write.attestation.minted.push((
-            UNDOES.into(),
-            scatter_ingest::write::MintedValue::Ids(vec![*first, *last]),
-        ));
+        write.attestation.minted.push(reverts(*first, *last));
     }
     let conflict = |e: IngestError| match e {
         IngestError::Conflict { .. } => RollbackError::Conflict,
@@ -310,7 +318,7 @@ async fn run<C: GenericClient + PgClient>(
                     .await
                     .map_err(conflict)?;
                 write.base_offset = Some(w.offset());
-                write.attestation.minted.retain(|(k, _)| k != UNDOES);
+                write.attestation.minted.retain(|(k, _)| k != REVERTS);
                 revid = w.record.header().revid.or(revid);
                 records += 1;
             }

@@ -461,6 +461,14 @@ pub async fn run_revert<C: GenericClient + PgClient>(
         };
         let mut request = Request::new(tenant, job.record_attestation(), now());
         request.comment = Some(comment.clone());
+        // The first record of an inverse names the record it takes back, so that the
+        // activity view marks that row reverted (0104 §3; 09 §6.7).
+        if matches!(inverse, Inverse::Operations(..) | Inverse::PageText(..)) {
+            request
+                .attestation
+                .minted
+                .push(crate::rollback::reverts(r.offset, r.offset));
+        }
         let outcome: Result<u64, IngestError> = match inverse {
             Inverse::Skip(reason) => {
                 let _ = store.rollback(cx).await;
@@ -475,6 +483,10 @@ pub async fn run_revert<C: GenericClient + PgClient>(
                     match write_operation(store, pipeline, &mut cx, &request, op, registry).await {
                         Ok(w) => {
                             request.base_offset = Some(w.offset());
+                            request
+                                .attestation
+                                .minted
+                                .retain(|(k, _)| k != crate::rollback::REVERTS);
                             n += 1;
                         }
                         Err(e) => {

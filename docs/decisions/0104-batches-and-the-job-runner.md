@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-08
-- **Updated:** 2026-12-04 (A16)
+- **Updated:** 2026-12-05 (A17)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0007](0007-actor-identity.md), [0024](0024-subsidiary-accounts.md), [0030](0030-edit-filters.md), [0047](0047-special-pages.md)
 
@@ -222,3 +222,11 @@ Replaced text: 05 §3.3.
 - **Summary:** A14 left the idle period's setting to be named with its build. It is `batches.idle_close`, a tenant setting of type duration, `PT24H` by default, and `PT0S` waives the close, as `PT0S` turns off `follow.tail`. A running server looks once a minute for keyed batches whose newest record, the one that opened the batch where it has no other, is older than the period, and closes each in its own transaction, checking under a row lock that the batch is still running, so that two processes looking at once close it once. The `job/close` record is attributed to the batch's own actor, since the batch is closed as its submitter would close it, and carries `idle: true` so that a reader can tell it from a close the submitter made. A write that names the value before the server has looked joins the old batch, which is then no longer idle; the period is not enforced at the write. Nothing closes idle batches while no server runs. Chapter text: 16 §2.2.
 
 Replaced text: 16 §2.2.
+
+### A17. A revert's inverses name what they take back
+
+- **Date:** 2026-12-05
+- **Source:** Direct: Claude, while building the reverted mark, 2026-12-05; unconfirmed
+- **Change:** extends §3
+- **Summary:** The first record of each inverse a job revert writes for an entity record or a page revision carries `reverts` in its attestation, naming that record by its offset under the key, as a rollback's first record names its run (0117 A2). The activity view tags the named row `mw-reverted`. A record the revert skips is not tagged, and neither is one it answers with a deletion or by hiding a post, which write ACL records elsewhere. James asked for the key to be generic across rollback and jobs (2026-12-05). Chapter text: 05 §3.3; 09 §6.7.
+

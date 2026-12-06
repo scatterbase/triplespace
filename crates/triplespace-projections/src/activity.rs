@@ -1207,10 +1207,11 @@ async fn apply_record(cx: &PgCx, record: &Record) -> Result<Applied, String> {
 /// The change tag the view gives a row a rollback undid: MediaWiki's own (0117 §1).
 pub const REVERTED: &str = "mw-reverted";
 
-/// Marks the rows a rollback undid (0117 §1; 09 §6.7). A rollback's first record names
-/// the run under its key by its first and last offsets (`undoes` in the attestation);
-/// each edit row of that run under the same target gains the tag [`REVERTED`], and
-/// where the rollback is a bot edit (`markbot`) becomes one too. The mark is this
+/// Marks the rows a record takes back (0117 §1; 0104 §3; 09 §6.7). A rollback's first
+/// record, and the first record of each inverse a job revert writes, names a run under
+/// its key by its first and last offsets (`reverts` in the attestation); each edit row
+/// of that run under the same target gains the tag [`REVERTED`], and where the record
+/// is a bot edit (a rollback with `markbot`) becomes one too. The mark is this
 /// view's: the records are not rewritten, and a rebuild puts it back when it reaches
 /// the rollback.
 async fn mark_reverted(
@@ -1221,7 +1222,7 @@ async fn mark_reverted(
     tags: &[String],
 ) -> Result<(), String> {
     let Some(Value::Array(range)) =
-        crate::common::attestation(record).and_then(|a| a.get("undoes").cloned())
+        crate::common::attestation(record).and_then(|a| a.get("reverts").cloned())
     else {
         return Ok(());
     };
