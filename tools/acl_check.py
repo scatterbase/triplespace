@@ -45,6 +45,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 import requests
 
@@ -138,11 +139,35 @@ def cli_result(r):
     return {} if r.returncode == 0 else {"error": (r.stderr or r.stdout)[:300]}
 
 
+WAITS = [0]
+
+
+class Patient(requests.Session):
+    """A session that waits out the `read` rate limit (07 §6.3). The battery reads faster
+    than one address may, above all through the web tier, where each page is several API
+    requests counted against its reader; a refusal for that is not an answer about
+    permissions, and a leak probe that read it would pass for nothing."""
+
+    def request(self, method, url, **kw):
+        for _ in range(8):
+            r = super().request(method, url, **kw)
+            limited = r.status_code == 429 or r.headers.get("mediawiki-api-error") == "ratelimited"
+            # A page of the web tier whose own request to the API was refused says so in
+            # its body, under whatever status it gives the page.
+            if not limited and "html" in r.headers.get("content-type", ""):
+                limited = "ratelimited" in r.text or "exceeded your rate limit" in r.text
+            if not limited:
+                return r
+            WAITS[0] += 1
+            time.sleep(min(float(r.headers.get("retry-after") or 5), 30) + 0.5)
+        return r
+
+
 class C:
     """A client: one session, optionally logged in."""
 
     def __init__(self, name=None):
-        self.s = requests.Session()
+        self.s = Patient()
         if ARGS.host:
             self.s.headers["Host"] = ARGS.host
         self.name = name or "anon"
@@ -164,11 +189,21 @@ class C:
         except ValueError:
             return r.status_code, r.text
 
+    def export(self, fmt, pages, history=True):
+        """`POST /export`: the status and the body as text, whatever its format."""
+        r = self.s.post(f"{ARGS.api}/w/rest.php/triplespace/v0/export",
+                        json={"format": fmt, "pages": pages, "history": history})
+        return r.status_code, r.content.decode("latin-1")
+
     def raw(self, path, **kw):
         return self.s.get(f"{ARGS.api}{path}", **kw).text
 
     def token(self, kind="csrf"):
-        return self.api(action="query", meta="tokens", type=kind)["query"]["tokens"][f"{kind}token"]
+        r = self.api(action="query", meta="tokens", type=kind)
+        try:
+            return r["query"]["tokens"][f"{kind}token"]
+        except KeyError:
+            raise RuntimeError(f"no {kind} token for {self.name}: {json.dumps(r)[:300]}") from None
 
     def login(self, name, pw):
         t = self.token("login")
@@ -1138,7 +1173,7 @@ def hidden_text(x):
         except (KeyError, IndexError):
             raise RuntimeError(f"no record for r{rev}: {json.dumps(r)[:300]}") from None
 
-    rec1, rec2 = record(first), record(second)
+    rec1, rec2, prec, nrec = record(first), record(second), record(old), record(now)
     must("the change route answers for a record with nothing hidden",
          x.anon.rest("GET", f"/entity/{x.plain}/changes/{record(plain_rev)['partition']}/{record(plain_rev)['offset']}"), "diff")
     readers = (x.anon, m)
@@ -1198,6 +1233,23 @@ def hidden_text(x):
         ("site item history", lambda c: c.raw(f"/w/index.php?title=Item:{item}&action=history"), D),
         ("site item undo form", lambda c: c.raw(f"/w/index.php?title=Item:{item}&action=edit&undo={second}"), D),
         ("site recentchanges", lambda c: c.raw("/wiki/Special:RecentChanges?limit=500"), P + F + D),
+        # Exports, and the records themselves.
+        ("export xml, old page revision", lambda c: c.export("xml", ["Project:Hiddenold"]), P),
+        ("export xml, latest page revision", lambda c: c.export("xml", ["Project:Hiddennow"]), F),
+        ("export xml, latest only", lambda c: c.export("xml", ["Project:Hiddennow"], history=False), F),
+        ("export xml, entity", lambda c: c.export("xml", [f"Item:{item}"]), D),
+        # The `records` format keeps each record as bytes, so a needle finds nothing in it
+        # either way; what it withholds is decided as the record route's is, proven below.
+        ("export records, old page revision", lambda c: c.export("records", ["Project:Hiddenold"]), P),
+        ("export records, latest page revision", lambda c: c.export("records", ["Project:Hiddennow"]), F),
+        ("export records, entity", lambda c: c.export("records", [f"Item:{item}"]), D),
+        ("record, old page revision", lambda c: c.rest("GET", f"/record/{prec['partition']}/{prec['offset']}"), P),
+        ("record, entity", lambda c: c.rest("GET", f"/record/{rec1['partition']}/{rec1['offset']}"), D),
+        ("record, old page revision, cbor", lambda c: c.s.get(f"{ARGS.api}/w/rest.php/triplespace/v0/record/{prec['partition']}/{prec['offset']}",
+                                                               headers={"Accept": "application/cbor"}).content.decode("latin-1"), P),
+        ("record, latest page revision", lambda c: c.rest("GET", f"/record/{nrec['partition']}/{nrec['offset']}"), F),
+        ("record, entity, cbor", lambda c: c.s.get(f"{ARGS.api}/w/rest.php/triplespace/v0/record/{rec1['partition']}/{rec1['offset']}",
+                                                    headers={"Accept": "application/cbor"}).content.decode("latin-1"), D),
     ]
     # While nothing is hidden, which routes carry the text at all: a probe of a route that
     # never did proves nothing, so the ones the section is for must.
@@ -1205,7 +1257,9 @@ def hidden_text(x):
     for name in ("parse by oldid", "compare", "site old revision", "site diff", "parse a transclusion of it",
                  "search", "site page", "site search", "entity revisions by revid", "entity compare",
                  "REST compare", "REST change, the hidden record", "REST change, the record after it",
-                 "site item at revision", "site item diff", "site edit form"):
+                 "site item at revision", "site item diff", "site edit form",
+                 "export xml, old page revision", "export xml, latest page revision", "export xml, entity",
+                 "record, old page revision", "record, entity"):
         if name in live:
             ok(f"{name} carries the text while it is visible")
         else:
@@ -1599,6 +1653,8 @@ def main():
                 line = line.tb_next
             finding(f"CRASH: {name}", f"{type(e).__name__}: {e} (line {line.tb_lineno})")
 
+    if WAITS[0]:
+        print(f"\n-- waited out the read rate limit {WAITS[0]} times")
     print(f"\n== {CHECKS[0]} checks, {len(FINDINGS)} findings")
     for title, _ in FINDINGS:
         print(f"- {title}")

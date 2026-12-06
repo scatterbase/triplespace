@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-06 (A22)
+- **Updated:** 2026-12-06 (A23)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0006](0006-log-integrity-and-erasure.md), [0009](0009-keyed-entity-types-and-domain.md), [0017](0017-entity-id-grammar.md), [0018](0018-tenants.md), [0021](0021-notifications.md), [0022](0022-federation.md), [0028](0028-tenancy-policy.md), [0030](0030-edit-filters.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -306,5 +306,14 @@ Replaced text: in 19 §6.3, "it does not read what is hidden now, and what the A
 - **Source:** Direct: James, 2026-12-06, asked for an audit of every route that reads a text by revision, after the attack battery found `action=parse` showing a hidden one (0056 A33); the four calls below are Claude's, while building it; confirmed by James, 2026-12-06
 - **Change:** extends §5
 - **Summary:** §5 withholds "the diff, the change set and the page or post text", and `prop=revisions` and `action=compare` did; the text stays stored, and other readers did not ask. A new section of the battery (`hidden-text`) hides an old revision of a page, the latest revision of another and an old revision of an entity, and reads fifty routes as a reader without credentials and as a registered one. It found three more: `list=search` and the site's search found a page by the words of its hidden latest text and showed them as the snippet; `GET /entity/{id}/compare` and `GET /entity/{id}/changes/{partition}/{offset}` checked nothing, so the site's entity diff showed a hidden label; and the same two routes carried a hidden summary and actor. The page text is now read through one function that returns nothing for a hidden revision, which also closes a transclusion of such a page, `appendtext` carrying the text into a new revision, and `nochange` telling a resubmission of the hidden text from any other. Claude's calls: (1) a change's diff is withheld when the revision before it is hidden too, since the diff shows that state as what was removed; (2) search still finds the page by its title, decided when the search is run rather than by rewriting the page's row, so that showing the text again needs no reindex; (3) the two REST routes answer 404 `content-hidden`, which the site already reads as a diff that is not there; (4) nobody reads a hidden text through these routes, members of the group included, as `prop=revisions` shows it to nobody. Chapter text: 09 §6.3.
+
+Replaced text: none.
+
+### A23. Hiding a record's content hides its text part
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, asked for the XML export of a hidden revision to be audited; the rule is Claude's, while building it; unconfirmed
+- **Change:** extends §5
+- **Summary:** The XML export withheld a hidden text already. The audit added the exports and the record route to the battery's `hidden-text` section, and found that `GET /record/{partition}/{offset}` published a page record whose content was hidden with its text: an export scope withheld the core content part alone, and a page record keeps its text in a part after the core three. The `records` export format decides what to withhold the same way. Claude's call: the content of a record, for hiding, is the core content part and every part after the core three, whatever the payload type, rather than a list per payload type, so a payload that gains a part later cannot leave it out. The `records` format holds each record as bytes, so the battery cannot find a text in it either way; it is covered through the record route and a server test of the parts' states. Chapter text: 09 §6.3.
 
 Replaced text: none.

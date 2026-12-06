@@ -823,6 +823,36 @@ async fn protect_delete_undelete_and_hide() {
             assert!(!p.to_string().contains("Libel"), "{ask}: {p}");
         }
     }
+    // The record itself is published without its text part, which a page record keeps
+    // beside the core three (01 §8; 0023 A23).
+    let rec = c
+        .api(&format!(
+            "action=query&prop=revisions&revids={libel}&rvprop=ids%7Crecord"
+        ))
+        .await;
+    let rec = &rec["query"]["pages"][0]["revisions"][0]["record"];
+    let published = anon
+        .rest(
+            "GET",
+            &format!("/record/{}/{}", rec["partition"], rec["offset"]),
+            None,
+        )
+        .await;
+    assert_eq!(published.status, StatusCode::OK, "{}", published.body);
+    assert!(
+        !published.body.to_string().contains("Libel"),
+        "{}",
+        published.body
+    );
+    let states: Vec<&str> = published.body["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["state"].as_str().unwrap())
+        .collect();
+    assert_eq!(states[0], "withheld", "{states:?}");
+    assert_eq!(states[3], "withheld", "{states:?}");
+
     // It is not transcluded, not found by its words, and not the base of an addition.
     let p = anon
         .api("action=parse&text=%7B%7BProject:Scope%7D%7D&title=X&contentmodel=wikitext&prop=text")

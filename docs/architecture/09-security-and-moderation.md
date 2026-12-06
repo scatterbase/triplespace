@@ -561,7 +561,7 @@ Only local entities can be deleted: the ID must be in the local form of [04](04-
 
 ### 6.3 What hiding does
 
-*Sources: [0023](../decisions/0023-moderation.md) §5, A16, A22; [0056](../decisions/0056-security-model.md) A25.*
+*Sources: [0023](../decisions/0023-moderation.md) §5, A16, A22, A23; [0056](../decisions/0056-security-model.md) A25.*
 
 **Hiding one revision's parts.** A `record` ACL with `parts` sets the visibility bits that the API and `view.activity.visibility` carry:
 
@@ -575,6 +575,7 @@ Only local entities can be deleted: the ID must be in the local form of [04](04-
 
 - A page's text is read through one function, which returns nothing for a revision whose text is hidden. So `action=parse` (by `oldid`, or of a page whose latest revision is the hidden one) answers `permissiondenied`, a transclusion of that page expands as a missing page does, and an edit that adds to it (`appendtext`, `prependtext`) is refused as `missingcontent-pageid` rather than saved without the text or with it.
 - Search finds a page whose latest text is hidden by the words of its title only, and shows no snippet of it.
+- A record is published without it. The content of a record is its core content part and every part after the core three, so a page record's text part is withheld with it from `GET /record/{partition}/{offset}` and from both export formats ([01](01-log-and-records.md) §8; 0023 A23).
 - A diff with a hidden content on either side is shown to nobody: `action=compare` answers `missingcontent`, and `GET /entity/{id}/compare` and `GET /entity/{id}/changes/{partition}/{offset}` answer 404 `content-hidden`, the second also when the hidden revision is the one before the record, since the diff shows that state as what was removed. Where only the summary or the actor is hidden, both routes answer with `comment` or `actor` null and `commenthidden` or `userhidden` set.
 
 A suppressed part adds MediaWiki's `suppressed` flag for those who may see that much. This is the projection-level flag of the record format ([01](01-log-and-records.md) §2.3); the erasure of a part is its irreversible form and uses the same bits.
