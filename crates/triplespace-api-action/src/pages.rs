@@ -367,7 +367,9 @@ pub async fn by_revid(
 }
 
 /// The text of a page after a revision; `None` when the revision's text is not stored
-/// (withheld or erased) or the revision is not the page's.
+/// (withheld or erased), is hidden (0023 §5), or the revision is not the page's. Every
+/// read of a page's text by this crate comes through here, so a hidden text reaches no
+/// view, transclusion or edit base.
 pub async fn text_at(
     db: &Client,
     tenant: &str,
@@ -380,18 +382,6 @@ pub async fn text_at(
     Ok(found
         .filter(|(key, _)| *key == page_id.to_string())
         .map(|(_, text)| text))
-}
-
-/// Whether a revision's text is hidden from every reader by its visibility (0023 §5): the
-/// text itself stays stored, so what reads it by revision ID asks this first.
-pub async fn text_hidden(db: &Client, tenant: &str, revid: u64) -> Result<bool, ApiError> {
-    let row = db
-        .query_opt(
-            "SELECT visibility FROM view.activity WHERE tenant = $1 AND revid = $2",
-            &[&tenant, &i64::try_from(revid).unwrap_or(i64::MAX)],
-        )
-        .await?;
-    Ok(row.is_some_and(|r| r.get::<_, i16>(0) & crate::activity::visibility::CONTENT != 0))
 }
 
 /// A page's latest text.

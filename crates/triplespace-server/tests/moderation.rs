@@ -823,6 +823,95 @@ async fn protect_delete_undelete_and_hide() {
             assert!(!p.to_string().contains("Libel"), "{ask}: {p}");
         }
     }
+    // It is not transcluded, not found by its words, and not the base of an addition.
+    let p = anon
+        .api("action=parse&text=%7B%7BProject:Scope%7D%7D&title=X&contentmodel=wikitext&prop=text")
+        .await;
+    assert!(!p.to_string().contains("Libel"), "{p}");
+    let found = anon
+        .api("action=query&list=search&srsearch=Libel&srnamespace=*")
+        .await;
+    assert_eq!(found["query"]["searchinfo"]["totalhits"], 0, "{found}");
+    let by_title = anon
+        .api("action=query&list=search&srsearch=Scope&srnamespace=*")
+        .await;
+    assert!(by_title.to_string().contains("Scope"), "{by_title}");
+    assert!(!by_title.to_string().contains("Libel"), "{by_title}");
+    let add = c
+        .api_post(&format!(
+            "action=edit&title=Project:Scope&appendtext=more&token={t}"
+        ))
+        .await;
+    assert_eq!(add["error"]["code"], "missingcontent-pageid", "{add}");
+
+    // An entity's revision with its content hidden: neither diff route shows a diff with
+    // it on either side (09 §6.3), and a hidden summary is not carried by the other.
+    let made = c
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={}&token={t}",
+            enc(r#"{"labels":{"en":{"language":"en","value":"Slander"}}}"#)
+        ))
+        .await;
+    let q = made["entity"]["id"].as_str().unwrap().to_string();
+    let r1 = made["entity"]["lastrevid"].as_u64().unwrap();
+    let relabel = c
+        .api_post(&format!(
+            "action=wbsetlabel&id={q}&language=en&value=Fair&summary=tidy&token={t}"
+        ))
+        .await;
+    let r2 = relabel["entity"]["lastrevid"].as_u64().unwrap();
+    let recs = c
+        .api(&format!(
+            "action=query&prop=revisions&revids={r1}%7C{r2}&rvprop=ids%7Crecord"
+        ))
+        .await;
+    let record = |revid: u64| {
+        let r = recs["query"]["pages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|p| p["revisions"].as_array().unwrap())
+            .find(|r| r["revid"] == revid)
+            .unwrap_or_else(|| panic!("r{revid} in {recs}"));
+        format!(
+            "/entity/{q}/changes/{}/{}",
+            r["record"]["partition"], r["record"]["offset"]
+        )
+    };
+    let compare = format!("/entity/{q}/compare?source=local&from={r1}&to={r2}");
+    let shown = anon.rest("GET", &compare, None).await;
+    assert_eq!(shown.status, StatusCode::OK, "{}", shown.body);
+    assert!(shown.body.to_string().contains("Slander"));
+    let h = c
+        .api_post(&format!(
+            "action=revisiondelete&type=revision&ids={r1}&hide=content&token={t}"
+        ))
+        .await;
+    assert_eq!(h["revisiondelete"]["status"], "Success", "{h}");
+    let h = c
+        .api_post(&format!(
+            "action=revisiondelete&type=revision&ids={r2}&hide=comment&token={t}"
+        ))
+        .await;
+    assert_eq!(h["revisiondelete"]["status"], "Success", "{h}");
+    for path in [compare.clone(), record(r1), record(r2)] {
+        let r = anon.rest("GET", &path, None).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{path}: {}", r.body);
+        assert_eq!(r.body["code"], "content-hidden", "{path}: {}", r.body);
+        assert!(!r.body.to_string().contains("Slander"), "{path}");
+    }
+    let h = c
+        .api_post(&format!(
+            "action=revisiondelete&type=revision&ids={r1}&show=content&token={t}"
+        ))
+        .await;
+    assert_eq!(h["revisiondelete"]["status"], "Success", "{h}");
+    let r = anon.rest("GET", &compare, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["to"]["commenthidden"], true, "{}", r.body);
+    assert!(r.body["to"]["comment"].is_null(), "{}", r.body);
+    assert!(!r.body.to_string().contains("tidy"), "{}", r.body);
+
     // Showing the comment again leaves the text hidden.
     let h = c
         .api_post(&format!(

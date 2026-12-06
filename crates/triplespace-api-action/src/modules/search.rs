@@ -860,15 +860,24 @@ pub async fn search(
         let rows = ctx
             .db()
             .query(
+                // A page whose latest text is hidden (0023 §5) is found by the words of
+                // its title alone (weight A of its row), and no text is read for it.
                 "SELECT p.page_id, p.ns, p.title, p.len, p.latest_at, count(*) OVER (),
-                        (SELECT r.state FROM view.entity_revision r
-                         WHERE r.tenant = p.tenant AND r.revid = p.latest_revid)
+                        CASE WHEN h.text_hidden THEN NULL ELSE
+                          (SELECT r.state FROM view.entity_revision r
+                           WHERE r.tenant = p.tenant AND r.revid = p.latest_revid) END
                  FROM view.page p
                  LEFT JOIN view.page_text x ON x.tenant = p.tenant AND x.page_id = p.page_id
                  CROSS JOIN websearch_to_tsquery('simple', $3) q
+                 CROSS JOIN LATERAL (SELECT EXISTS (
+                     SELECT 1 FROM view.activity a
+                     WHERE a.tenant = p.tenant AND a.revid = p.latest_revid
+                       AND a.visibility & 1 <> 0) AS text_hidden) h
                  WHERE p.tenant = $1 AND p.ns = ANY($2) AND NOT p.deleted AND NOT p.is_redirect
                    AND p.latest_offset IS NOT NULL AND NOT (p.page_id = ANY($4))
-                   AND (($8 AND x.tsv @@ q) OR ($9 AND lower(p.title) LIKE $5))
+                   AND (($8 AND x.tsv @@ q
+                         AND (NOT h.text_hidden OR ts_filter(x.tsv, '{a}') @@ q))
+                        OR ($9 AND lower(p.title) LIKE $5))
                  ORDER BY (lower(p.title) = $6) DESC, (lower(p.title) LIKE $5) DESC,
                           ts_rank('{0.1, 0.1, 0.1, 1.0}', x.tsv, q) DESC NULLS LAST,
                           p.ns, p.title COLLATE \"C\"
