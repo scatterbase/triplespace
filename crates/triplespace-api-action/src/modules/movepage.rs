@@ -1,7 +1,7 @@
 //! `action=move` (18 §2.3; 10 §2.5): renames a document page. A move is one `move`
 //! record on the page and, where the old title may hold `wikitext`, a `create` record for
 //! a new redirect page at the old title, both in one transaction with one base check
-//! against the page's latest record. The log event is the `move/move` the `move` record
+//! against the page's latest record. The log event is the `move/move` (`move/move_redir` over a redirect) the `move` record
 //! projects to, titled by the old title with the new one in its parameters.
 //!
 //! - `from` or `fromid`, `to`, `reason`, `tags`.
@@ -304,6 +304,7 @@ async fn check(
         ns,
         title: title.clone(),
         redirect: None,
+        displaced: None,
     };
     validate(&op, None).map_err(|e| ApiError::new("invalidtitle", e.to_string()))?;
     Ok(Step {
@@ -506,6 +507,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             ns: step.ns,
             title: step.title.clone(),
             redirect: redirect_id,
+            displaced: step.displace,
         };
         let raw = RawRecord {
             graph: "pages".into(),

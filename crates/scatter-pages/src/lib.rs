@@ -109,6 +109,12 @@ pub enum PageOp {
         /// record written before the field existed.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         redirect: Option<u64>,
+        /// The page ID of the redirect at the new title that the move displaced, when it
+        /// displaced one (10 §2.5; 0051 §5, A10): what makes the move's log event
+        /// `move/move_redir`. Absent otherwise, and on every record written before the
+        /// field existed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        displaced: Option<u64>,
     },
 }
 
@@ -292,6 +298,7 @@ mod tests {
             ns: 4,
             title: "New".into(),
             redirect: None,
+            displaced: None,
         };
         assert_eq!(validate(&mv, None), Ok(()));
         assert_eq!(validate(&mv, Some("x")), Err(Invalid::Text));

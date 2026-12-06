@@ -168,7 +168,7 @@ Page views, API `titles=` parameters, redirects and wiki links (§5.2) all go th
 
 ### 2.5 Moves leave a redirect
 
-*Sources: [0051](../decisions/0051-page-redirects.md) §3, A9; [0008](../decisions/0008-namespaces-and-document-pages.md) §4.*
+*Sources: [0051](../decisions/0051-page-redirects.md) §3, A9, A10; [0008](../decisions/0008-namespaces-and-document-pages.md) §4.*
 
 **A move is one record on the moved page.** Moving a page appends a `move` record with its new title and, where a redirect is left, the page ID of that redirect; nothing else about that page changes. **A move leaves a redirect at the old title by default, where the old title may hold one,** as MediaWiki's does. `action=move` and the Move form append, in one transaction with one base check:
 
@@ -187,7 +187,7 @@ The redirect is a second page, with its own ID and its own history, as it is in 
 
 **Subpages.** `movesubpages` moves every subpage under the old title in the same batch, each leaving its own redirect, in namespaces that allow subpages. It needs `move-subpages`.
 
-**Moving over a redirect.** A move onto a title that is occupied is refused with `articleexists`, with one exception that MediaWiki makes and clients expect: when the occupying page is a redirect with **one revision** whose target is the page being moved, the move proceeds. The occupying redirect is deleted first, which here is a `read` ACL on its page ID ([0023](../decisions/0023-moderation.md) §4) written in the same transaction and logged as `delete/delete` with the move as its reason, so the title index frees the title before the `move` record takes it. This needs `delete-redirect`. A redirect with more history, or pointing elsewhere, is not displaced: the mover edits or deletes it first. An occupant the mover may not read is not disclosed: the refusal is then `ts-restricted-title`, the answer for a reserved title ([09](09-security-and-moderation.md) §4.8, §5.3), whatever the occupant is.
+**Moving over a redirect.** A move onto a title that is occupied is refused with `articleexists`, with one exception that MediaWiki makes and clients expect: when the occupying page is a redirect with **one revision** whose target is the page being moved, the move proceeds. The occupying redirect is deleted first, which here is a `read` ACL on its page ID ([0023](../decisions/0023-moderation.md) §4) written in the same transaction and logged as `delete/delete` with the move as its reason, so the title index frees the title before the `move` record takes it. The `move` record names the redirect it displaced, as it names the one it left, and its log event is then `move/move_redir`, MediaWiki's action for a move over a redirect, with the displaced page's ID in its parameters (`ts-displaced`). This needs `delete-redirect`. A redirect with more history, or pointing elsewhere, is not displaced: the mover edits or deletes it first. An occupant the mover may not read is not disclosed: the refusal is then `ts-restricted-title`, the answer for a reserved title ([09](09-security-and-moderation.md) §4.8, §5.3), whatever the occupant is.
 
 ### 2.6 Category, File and entity redirects
 

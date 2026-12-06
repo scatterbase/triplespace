@@ -3814,6 +3814,21 @@ async fn moves() {
             .contains("Moved over redirect"),
         "{l}"
     );
+    // The move itself is logged under MediaWiki's action for a move over a redirect,
+    // and names what it displaced (0051 §5, A10); `leaction` finds it.
+    let l = anon.api("action=query&list=logevents&letype=move").await;
+    let e = &l["query"]["logevents"][0];
+    assert_eq!(e["action"], "move_redir", "{l}");
+    assert_eq!(e["params"]["ts-displaced"], redirect_id, "{l}");
+    assert_eq!(e["params"]["target_title"], "Project:Old", "{l}");
+    let l = anon
+        .api("action=query&list=logevents&leaction=move/move_redir")
+        .await;
+    assert_eq!(
+        l["query"]["logevents"].as_array().map(Vec::len),
+        Some(1),
+        "{l}"
+    );
     // Project:New is now a redirect to Project:Old, with one revision: a further move
     // onto it is allowed; onto a page with history it is not.
     alice

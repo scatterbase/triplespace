@@ -558,6 +558,7 @@ pub async fn run_revert<C: GenericClient + PgClient>(
                     ns,
                     title,
                     redirect: None,
+                    displaced: None,
                 };
                 let raw = RawRecord {
                     graph: "pages".into(),

@@ -75,7 +75,7 @@ sources = "0011 §6.1; 0019 §7; 0049 §9; 0051 §5"
 [[event]]
 events = ["move/move_redir"]
 from = "A page `move` onto an existing redirect, with MediaWiki's meaning"
-parameters = "As `move/move`"
+parameters = "As `move/move`, and `ts-displaced`, the page ID of the redirect displaced"
 visible_to = "Everyone"
 sources = "0051 §5"
 
