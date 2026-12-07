@@ -1511,6 +1511,83 @@ def account(x):
         b.rest("POST", f"/account/subsidiaries/{bot}/retire", {"token": b.token()})
 
 
+def exportjob(x):
+    """A queued export (21 §4.2; 0104 A9): a selection over `export.sync_revisions` runs as
+    a job, with what its submitter may read, and its file is the submitter's alone: no
+    other account learns the job exists, one that may read every page in it included."""
+    a, b, m, c, anon = x.alice, x.bob, x.mallory, x.carol, x.anon
+    stamp = int(time.time()) % 100000
+    # A public page with history enough to pass the limit for a caller who reads only it.
+    public = f"Project:ExportPub{stamp}"
+    for n in range(3):
+        a.edit(public, f"Persimmon61 public text, edit {n}.")
+    selection = {"format": "xml", "pages": ["Project:Secret", public], "history": True}
+
+    def limit(n):
+        base = a.rest("GET", "/settings")[1].get("base")
+        return a.rest("PATCH", "/settings", {"set": {"export.sync_revisions": n}, "base": base, "token": a.token()})
+
+    def fetch(who, job):
+        r = who.s.get(f"{ARGS.api}/w/rest.php/triplespace/v0/export/{job}")
+        return r.status_code, r.content.decode("latin-1")
+
+    def finished(who, job):
+        for _ in range(60):
+            st, body = fetch(who, job)
+            if st != 202:
+                return st, body
+            time.sleep(0.5)
+        return st, body
+
+    def shape(r):
+        st, body = r
+        try:
+            return st, json.loads(body).get("code")
+        except ValueError:
+            return st, None
+
+    must("owner lowers the export limit, so a small export is a job", limit(1))
+    try:
+        deny("a reader's export over the limit is not queued", anon.rest("POST", "/export", selection))
+        deny("queuing without the token", a.rest("POST", "/export", selection))
+        st, queued = a.rest("POST", "/export", {**selection, "token": a.token()})
+        must("a board member's export is queued", (st, queued), "job")
+        job = queued["job"]
+        must("and finishes with the confidential page in it", finished(a, job), "swordfish")
+        bot = f"AliceExportBot{stamp}"
+        a.rest("POST", "/account/subsidiaries", {"name": bot, "token": a.token()})
+        grants = [g["name"] for g in a.rest("GET", "/account/subsidiaries")[1].get("grants", [])]
+        issued = a.rest("POST", f"/account/subsidiaries/{bot}/keys",
+                        {"label": "export", "grants": grants, "token": a.token()})[1]["issued"]
+        k = C(bot)
+        k.s.headers["Authorization"] = f"Bearer {issued['bearer']}"
+        same = k.api(action="query", meta="userinfo")["query"]["userinfo"].get("name") == bot
+        must("the submitter's own bot has a working key", {} if same else {"error": "not the bot"})
+        # Carol is on the board and may read the page; the file is still not hers.
+        for who in (m, b, c, anon, k):
+            got, ghost, junk = fetch(who, job), fetch(who, job + 100000), fetch(who, "nothing")
+            deny(f"{who.name} fetches the export", got)
+            absent(f"the export's content as {who.name}", got, CONTENT)
+            if shape(got) == shape(ghost) == shape(junk):
+                ok(f"{who.name} is answered as for a job that never was")
+            else:
+                finding(f"LEAK: {who.name} can tell the export job exists", f"{shape(got)} vs {shape(ghost)}, {shape(junk)}")
+            absent(f"the export through the site as {who.name}",
+                   who.raw(f"/wiki/Special:Export?job={job}"), CONTENT)
+        must("the submitter still fetches it", fetch(a, job), "swordfish")
+        # The job reads as its submitter may: an outsider's own export of the same pages
+        # holds the public one and nothing of the other.
+        st, queued = m.rest("POST", "/export", {**selection, "token": m.token()})
+        must("Mallory's export of the same pages is queued", (st, queued), "job")
+        mine = finished(m, queued["job"])
+        must("and finishes with the public page", mine, "Persimmon61")
+        absent("the confidential page in Mallory's export", mine, ["swordfish", "Hush", "Subpage hush"])
+        deny("the owner does not fetch Mallory's export either", fetch(a, queued["job"]))
+        a.rest("POST", f"/account/subsidiaries/{bot}/retire", {"token": a.token()})
+    finally:
+        must("owner restores the export limit", limit(5000))
+
+
 def deletion(x):
     a, b, anon = x.alice, x.bob, x.anon
     a.edit("Project:Open/Sub", "opensub")
@@ -2165,6 +2242,7 @@ SECTIONS = [
     ("email", email),
     ("keys", keys),
     ("account", account),
+    ("exportjob", exportjob),
     ("bearer", bearer),
     ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("hidden-text", hidden_text),
     ("cache", cache),

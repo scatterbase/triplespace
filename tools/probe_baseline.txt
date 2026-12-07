@@ -244,7 +244,6 @@ route GET /entity/{}/referrers
 route GET /entity/{}/schemas
 route GET /entity/{}/sitelinks/{}
 route GET /entity/{}/upstream
-route GET /export/{}
 route GET /extraction/{}
 route GET /extraction/{}/orphans
 route GET /extraction/{}/unmapped
@@ -417,7 +416,6 @@ setting entities.closure_depth
 setting entities.label_ttl
 setting entities.mirror
 setting entities.term_languages
-setting export.keep_days
 setting export.max_bytes
 setting federation.accept_fep8b32
 setting federation.accept_rfc9421
