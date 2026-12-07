@@ -1687,6 +1687,149 @@ def moves(x):
                                              noredirect=1, token=c.token()))
 
 
+def pagerights(x):
+    """The permissions a page write asks for beyond `edit` and `move` (09 §2.1; 10 §2.5):
+    `editcontentmodel` to change a page's model, `movefile` at either end of a move in File,
+    `move-categorypages` in Category, `move-rootuserpages` for a user's root page. Each is
+    refused to a principal that holds everything else the write needs, and granted with it."""
+    a, b = x.alice, x.bob
+    stamp = int(time.time()) % 100000
+    # A user of the section's own: a later section hides Mallory's name and reads her contributions.
+    paige = f"Paige{stamp}"
+    m = C().register(paige, "paige-secret-1234")
+    bot = f"BobPageBot{stamp}"
+
+    def refused(title, r, permission):
+        """A refusal that names the one permission missing."""
+        if not deny(title, r):
+            return
+        if permission in json.dumps(r):
+            ok(f"{title}: the refusal names {permission}")
+        else:
+            finding(f"WRONG: {title}: refused for another reason than {permission}", json.dumps(r)[:300])
+
+    def key(grant):
+        st, body = b.rest("POST", f"/account/subsidiaries/{bot}/keys",
+                          {"label": grant, "grants": [grant], "token": b.token()})
+        if st >= 400:
+            raise RuntimeError(f"no {grant} key: {st} {json.dumps(body)[:300]}")
+        k = C(bot)
+        k.s.headers["Authorization"] = f"Bearer {body['issued']['bearer']}"
+        return k
+
+    must("sysop creates a bot", b.rest("POST", "/account/subsidiaries", {"name": bot, "token": b.token()}))
+    entity, page = key("editentity"), key("editpage")
+
+    # editcontentmodel: `editentity` carries edit without it; `editpage` carries both.
+    a.edit("Project:Modelled", "plain wikitext")
+    must("a key with edit alone edits the page in its own model",
+         entity.post(action="edit", title="Project:Modelled", text="still wikitext", token=entity.token()))
+    refused("a key without editcontentmodel changes the page's model",
+            entity.post(action="edit", title="Project:Modelled", text="# markdown", contentmodel="markdown",
+                        token=entity.token()), "editcontentmodel")
+    must("the page kept its model",
+         a.api(action="query", prop="info", titles="Project:Modelled"), "wikitext")
+    must("a key naming the page's own model needs no more than edit",
+         entity.post(action="edit", title="Project:Modelled", text="wikitext named", contentmodel="wikitext",
+                     token=entity.token()))
+    must("a key with editcontentmodel changes the model",
+         page.post(action="edit", title="Project:Modelled", text="# markdown", contentmodel="markdown",
+                   token=page.token()))
+    must("the page took the new model",
+         a.api(action="query", prop="info", titles="Project:Modelled"), "markdown")
+    must("a user changes it back",
+         m.post(action="edit", title="Project:Modelled", text="wikitext again", contentmodel="wikitext",
+                token=m.token()))
+
+    b.rest("POST", f"/account/subsidiaries/{bot}/retire", {"token": b.token()})
+
+    # The move permissions come to every user from the implied groups, and the page-moving
+    # grant carries all but movefile, so the refusals are reached by narrowing a group in
+    # the tenant's own record and the grants by retiring that record.
+    def without(group, permissions):
+        _, got = a.rest("GET", f"/group/{group}")
+        held = (got.get("group") or {}).get("permissions", []) if isinstance(got, dict) else []
+        if not all(p in held for p in permissions):
+            finding(f"WRONG: {group} does not hold {permissions} to begin with", json.dumps(got)[:300])
+        return must(f"owner narrows {group}",
+                    a.rest("PUT", f"/group/{group}",
+                           {"permissions": [p for p in held if p not in permissions], "token": a.token()}))
+
+    def restore(group):
+        r = a.s.delete(f"{ARGS.api}/w/rest.php/triplespace/v0/group/{group}", json={"token": a.token()})
+        must(f"owner retires the tenant's record for {group}", (r.status_code, r.json()), "registry")
+
+    def move(who, source, to):
+        return who.post(action="move", **{"from": source}, to=to, token=who.token())
+
+    a.edit(f"Project:ToFile{stamp}", "a description")
+    a.edit(f"File:Held{stamp}.txt", "a file description")
+    a.edit(f"Category:Shelf{stamp}", "a category")
+    a.edit(f"Project:ToShelf{stamp}", "a description")
+    m.edit(f"User:{paige}", "my page")
+    m.edit(f"User:{paige}/Sub", "my subpage")
+
+    if without("autoconfirmed", ["movefile"]):
+        try:
+            refused("a user without movefile moves a page into File",
+                    move(m, f"Project:ToFile{stamp}", f"File:Taken{stamp}.txt"), "movefile")
+            refused("a user without movefile moves a page out of File",
+                    move(m, f"File:Held{stamp}.txt", f"Project:FromFile{stamp}"), "movefile")
+            refused("a user without movefile renames a File page",
+                    move(m, f"File:Held{stamp}.txt", f"File:Held{stamp}b.txt"), "movefile")
+            must("the same user still moves an ordinary page",
+                 move(m, f"Project:ToFile{stamp}", f"Project:ToFile{stamp}b"))
+        finally:
+            restore("autoconfirmed")
+        must("a user holding movefile renames the File page",
+             move(m, f"File:Held{stamp}.txt", f"File:Held{stamp}b.txt"))
+
+    if without("user", ["move-categorypages", "move-rootuserpages"]):
+        try:
+            refused("a user without move-categorypages renames a category page",
+                    move(m, f"Category:Shelf{stamp}", f"Category:Shelf{stamp}b"), "move-categorypages")
+            refused("a user without move-categorypages moves a page into Category",
+                    move(m, f"Project:ToShelf{stamp}", f"Category:Made{stamp}"), "move-categorypages")
+            refused("a user without move-rootuserpages moves their root user page",
+                    move(m, f"User:{paige}", f"User:{paige}b"), "move-rootuserpages")
+            must("the same user still moves a subpage of their user page",
+                 move(m, f"User:{paige}/Sub", f"User:{paige}/Sub2"))
+        finally:
+            restore("user")
+        must("a user holding move-categorypages renames the category page",
+             move(m, f"Category:Shelf{stamp}", f"Category:Shelf{stamp}b"))
+        must("a user holding move-rootuserpages moves their root user page",
+             move(m, f"User:{paige}", f"User:{paige}b"))
+        must("and moves it back over the redirect", move(m, f"User:{paige}b", f"User:{paige}"))
+
+    # importupload: a sysop holds it beside import; a file is refused without it.
+    dump = (f'<mediawiki xmlns="http://www.mediawiki.org/xml/export-0.11/" version="0.11" xml:lang="en">'
+            f"<siteinfo><sitename>Elsewhere</sitename><dbname>elsewhere</dbname></siteinfo>"
+            f"<page><title>Project:Uploaded{stamp}</title><ns>4</ns><id>1</id>"
+            f"<revision><id>1</id><timestamp>2020-01-01T00:00:00Z</timestamp>"
+            f"<contributor><username>Someone</username><id>1</id></contributor>"
+            f"<model>wikitext</model><format>text/x-wiki</format>"
+            f'<text bytes="8" xml:space="preserve">uploaded</text></revision></page></mediawiki>')
+
+    def upload(who):
+        r = who.s.post(f"{ARGS.api}/w/api.php",
+                       data={"action": "import", "format": "json", "interwikiprefix": "elsewhere",
+                             "token": who.token()},
+                       files={"xml": ("dump.xml", dump.encode(), "text/xml")})
+        return r.json()
+
+    refused("a user uploads an import", upload(m), "import")
+    if without("sysop", ["importupload"]):
+        try:
+            refused("a sysop without importupload uploads an import", upload(b), "importupload")
+            absent("nothing was imported",
+                   a.api(action="query", prop="info", titles=f"Project:Uploaded{stamp}"), ["pageid"])
+        finally:
+            restore("sysop")
+        must("a sysop holding importupload uploads it", upload(b), f"Uploaded{stamp}")
+        must("the page arrived", a.api(action="query", prop="info", titles=f"Project:Uploaded{stamp}"), "pageid")
+
+
 def bearer(x):
     """A bot of a board member: credentials never widen beyond the subsidiary's own groups."""
     if not ARGS.cli:
@@ -2247,6 +2390,7 @@ SECTIONS = [
     ("keys", keys),
     ("account", account),
     ("exportjob", exportjob),
+    ("pagerights", pagerights),
     ("bearer", bearer),
     ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("hidden-text", hidden_text),
     ("cache", cache),

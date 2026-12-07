@@ -72,7 +72,6 @@ module action=expandtemplates
 module action=filerevert
 module action=globalblock
 module action=help
-module action=import
 module action=oauthconsumer
 module action=patrol
 module action=removeauthenticationdata
@@ -144,17 +143,11 @@ permission autopatrol
 permission browsearchive
 permission changetags
 permission deletedtext
-permission editcontentmodel
 permission editinterface
-permission import
-permission importupload
 permission item-merge
 permission item-redirect
 permission item-term
 permission managechangetags
-permission move-categorypages
-permission move-rootuserpages
-permission movefile
 permission mwoauthmanageconsumer
 permission mwoauthmanagemygrants
 permission mwoauthproposeconsumer
