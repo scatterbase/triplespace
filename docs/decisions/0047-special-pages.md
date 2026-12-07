@@ -515,6 +515,6 @@ Replaced text: 03 §4.10, the table's columns and the sentence on `articles`.
 ### A44. Nuke is no way round a confidential restriction
 
 - **Date:** 2026-12-07
-- **Source:** Direct: Claude, while testing Nuke against restricted pages, 2026-12-07; unconfirmed
+- **Source:** Direct: Claude, while testing Nuke against restricted pages, 2026-12-07; confirmed by James, 2026-12-07
 - **Change:** extends §7
 - **Summary:** What a confidential restriction keeps from the administrator is no candidate: the preview does not list or count it, a pattern cannot find it, and the job, which reads as its actor, leaves it alone without a word. Where the administrator may read a restricted target, Nuke acts on it as on any other, and what it writes where everyone reads names none: an item of the finish record's `left` under a confidential restriction carries its ID and reason with an empty title. A deletion the job writes goes over the target's ACL as it stands, as `action=delete` writes it, so the target's other restrictions stay and a confidential one is kept beside the deletion group; before, the job wrote a fresh ACL, which made a deleted confidential page readable by the deletion group and named it in the public deletion log. Reverting a job deletes what it created the same way. Chapter text: 21 §4.1.
