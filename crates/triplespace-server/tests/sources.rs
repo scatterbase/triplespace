@@ -1029,4 +1029,47 @@ async fn standalone_worker(database: &str) {
     worker::run(worker::WorkerCommand::Status(at()))
         .await
         .expect("status");
+
+    // An item another process's worker holds (a server's: it has the tenant's lock, and
+    // the item stays queued until it commits) is not an empty queue: `--until-idle` waits
+    // for it rather than stopping on a pass that applied nothing, or whoever drains the
+    // queue before reading would read what was not yet composed.
+    let mut other = connect_to(database).await;
+    let held = other.transaction().await.unwrap();
+    held.execute(
+        "SELECT pg_advisory_xact_lock(hashtext('entity'), hashtext('held'))",
+        &[],
+    )
+    .await
+    .unwrap();
+    query(
+        database,
+        "INSERT INTO ops.projection_work (projection, tenant, partition, \"offset\", key)
+         VALUES ('entity', 'held', 0, 0, 'Q1')",
+    )
+    .await;
+    let run = tokio::spawn(worker::run(worker::WorkerCommand::Run(worker::Run {
+        at: at(),
+        workers: 2,
+        until_idle: true,
+        idle_ms: 10,
+    })));
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(
+        !run.is_finished(),
+        "the worker stopped while another process held an item"
+    );
+    // The other process applies it and commits.
+    held.execute(
+        "DELETE FROM ops.projection_work WHERE projection = 'entity' AND tenant = 'held'",
+        &[],
+    )
+    .await
+    .unwrap();
+    held.commit().await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(30), run)
+        .await
+        .expect("the worker stops once the other process has committed")
+        .unwrap()
+        .expect("the worker runs until idle");
 }
