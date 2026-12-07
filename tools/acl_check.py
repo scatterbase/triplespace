@@ -944,7 +944,7 @@ def projections(x):
          a.rest("PUT", f"/acl/entity/{later}", {"restrictions": {"read": {"group": "board"}}, "token": a.token()}))
     # At once, before any worker has composed anything: the rows go in the transaction
     # that applies the restriction (06 §7.2; 0116 A6).
-    for name, probe in reads[:3]:
+    for name, probe in reads:
         absent(f"projection withdrawn at once via {name}", probe(x.anon), [later, "Acl later part"])
     drain()
     for who in x.outsiders:
@@ -959,7 +959,7 @@ def projections(x):
     # A deletion is a read restriction too, and withdraws as one: at once.
     must("sysop deletes the projecting entity",
          x.bob.post(action="delete", title=f"Item:{later}", reason="acl_check", token=x.bob.token()))
-    for name, probe in reads[:3]:
+    for name, probe in reads:
         absent(f"projection withdrawn at once with a deleted source via {name}", probe(x.anon),
                [later, "Acl later part"])
     must("sysop restores it",
