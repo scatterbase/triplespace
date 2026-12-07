@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-05
-- **Updated:** 2026-11-16 (A4)
+- **Updated:** 2026-12-07 (A5)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0012](0012-api-requirements.md), [0085](0085-settings-and-preferences.md), [0088](0088-external-identity-providers.md)
 
@@ -141,6 +141,17 @@ Replaced text: 07 §2.9.
 - **Summary:** The security notice of §4, and the verification and held-elsewhere messages of §2, linked to `Special:Account` on the auth base whenever one was set. The auth host serves only `/healthz` until its pages are built (0089 §7), so on every instance with more than one tenant the link was a 404. Until the auth host serves `Special:Account`, every message about the login links to `Special:Account` on the tenant the message was sent from, where the addresses are managed today (A3); the link moves to the auth host with its pages.
 
 Replaced text: 07 §2.9.
+
+### A5. An address held elsewhere is stored with a code no entry matches
+
+- **Date:** 2026-12-07
+- **Source:** Direct: Claude, while testing the email routes against a running server, 2026-12-07; unconfirmed
+- **Change:** amends §2
+- **Summary:** §2 has adding an address another login holds verified answered exactly as adding a fresh one. It was not: no code is issued for such an address, so its row held no expiry, the answer and `GET /auth/email` lacked `code_expires`, and the first wrong code was answered with no entries left where a fresh address answers four. Any login could therefore learn whether an address belongs to another login on the instance. The row now holds an expiry an hour ahead, as a code's, and in the code's place random bytes that are the MAC of no code: the answer, the list and the five wrong entries are those of a fresh address, and no entry verifies it. The message sent to the address is unchanged and still holds no code.
+
+  Chapter text: 07 §2.9.
+
+Replaced text: none; 07 §2.9 gains the sentence on what is stored.
 
 ## References
 

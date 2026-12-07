@@ -355,10 +355,6 @@ route POST /account/subsidiaries/{}/retire
 route POST /account/vanish
 route POST /activity/{}/{}/patrol
 route POST /actor/{}/transfer
-route POST /auth/email
-route POST /auth/email/primary
-route POST /auth/email/remove
-route POST /auth/email/verify
 route POST /auth/invitation
 route POST /category-mappings/{}/make-real
 route POST /constraints/recheck

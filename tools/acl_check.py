@@ -43,6 +43,7 @@ allows seven registrations a day from one address (`account.creation_limit`). Ne
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -1037,6 +1038,145 @@ def updates(x):
         must("owner turns the stream off", setting(False))
 
 
+def email(x):
+    """A login's email addresses (07 §2.9; 0100 §2–§4, §7): holder only, and an address
+    another login holds tells the one who asks nothing."""
+    if not ARGS.mail_dir:
+        finding("WRONG: the email section needs --mail-dir", "the server's `log` transport directory")
+        return
+    b, m, c, anon = x.bob, x.mallory, x.carol, x.anon
+    domain = f"acl{int(time.time())}.example"
+
+    def write(who, action, body, token=True):
+        body = dict(body)
+        if token:
+            body["token"] = who.token()
+        return who.rest("POST", "/auth/email" + (f"/{action}" if action else ""), body)
+
+    def mails(address):
+        out = []
+        for name in sorted(os.listdir(ARGS.mail_dir)) if os.path.isdir(ARGS.mail_dir) else []:
+            with open(os.path.join(ARGS.mail_dir, name), encoding="utf-8", errors="replace") as f:
+                text = f.read()
+            if re.search(rf"^To: .*{re.escape(address)}", text, re.M | re.I):
+                out.append(text)
+        return out
+
+    def code(address, after=0):
+        """The newest code mailed to `address`, once more than `after` messages hold one."""
+        for _ in range(100):
+            got = [t for t in mails(address) if "Your code: " in t]
+            if len(got) > after:
+                return got[-1].split("Your code: ", 1)[1][:7]
+            time.sleep(0.1)
+        raise RuntimeError(f"no code mailed to {address}")
+
+    def refused(title, r, want):
+        st, body = r
+        got = body.get("code") if isinstance(body, dict) else None
+        if st >= 400 and got == want:
+            ok(title)
+        else:
+            finding(f"WRONG: {title}", f"wanted {want}: {st} {json.dumps(body)[:300]}")
+
+    def shape(r):
+        """What an answer tells: its status, its error code, and the keys it carries."""
+        st, body = r
+        return (st, body.get("code") if isinstance(body, dict) else None,
+                tuple(sorted(body)) if isinstance(body, dict) else None,
+                body.get("left") if isinstance(body, dict) else None)
+
+    bob1, bob2, free = f"bob@{domain}", f"bob.two@{domain}", f"nobody@{domain}"
+    # Holder only: no reader, no write without its token.
+    deny("anon lists addresses", anon.rest("GET", "/auth/email"))
+    for action in ("", "verify", "primary", "remove"):
+        deny(f"anon posts /auth/email/{action}", anon.rest("POST", "/auth/email" + (f"/{action}" if action else ""),
+                                                           {"address": bob1, "code": "000000"}))
+        deny(f"a write to /auth/email/{action} without its token",
+             write(b, action, {"address": bob1, "code": "000000"}, token=False))
+
+    # Bob takes two addresses; the routes do what they say for their holder.
+    must("Bob adds an address", write(b, "", {"address": bob1}), "code_expires")
+    refused("a wrong code is counted", write(b, "verify", {"address": bob1, "code": "000000"}), "ts-email-code")
+    must("Bob verifies it with the mailed code", write(b, "verify", {"address": bob1, "code": code(bob1)}))
+    must("Bob adds a second", write(b, "", {"address": bob2}))
+    refused("an unverified address cannot be the primary", write(b, "primary", {"address": bob2}), "ts-email-unverified")
+    must("Bob verifies the second", write(b, "verify", {"address": bob2, "code": code(bob2)}))
+    refused("the primary cannot be removed while another is verified", write(b, "remove", {"address": bob1}),
+            "ts-email-primary")
+    must("Bob makes the second primary", write(b, "primary", {"address": bob2}))
+    must("Bob removes the first", write(b, "remove", {"address": bob1}))
+    must("Bob's list holds the one", b.rest("GET", "/auth/email"), bob2)
+    absent("and not the removed one", b.rest("GET", "/auth/email"), [bob1])
+
+    # Another login's address: nothing of it is read, and it cannot be acted on.
+    for who in (m, c, anon):
+        probes = [
+            ("list=users", lambda w: w.api(action="query", list="users", ususers="Bob",
+                                           usprop="emailable|groups|editcount|registration|rights")),
+            ("list=allusers", lambda w: w.api(action="query", list="allusers", aufrom="Bob", aulimit=5,
+                                              auprop="groups|editcount|registration")),
+            ("the user page", lambda w: w.raw("/wiki/User:Bob")),
+            ("Special:Account", lambda w: w.raw("/wiki/Special:Account")),
+            ("GET /auth/email", lambda w: w.rest("GET", "/auth/email")),
+            ("GET /account", lambda w: w.rest("GET", "/account")),
+        ]
+        for name, probe in probes:
+            absent(f"Bob's address via {name} as {who.name}", probe(who), [bob2, domain])
+    for action, body in (("verify", {"code": "000000"}), ("primary", {}), ("remove", {})):
+        held = write(m, action, {"address": bob2, **body})
+        fresh = write(m, action, {"address": free, **body})
+        deny(f"Mallory posts /auth/email/{action} for Bob's address", held)
+        if shape(held) == shape(fresh):
+            ok(f"/auth/email/{action} answers for Bob's address as for one nobody holds")
+        else:
+            finding(f"LEAK: /auth/email/{action} tells an address another login holds from a free one",
+                    f"{held} vs {fresh}")
+    must("Bob still holds it, primary", b.rest("GET", "/auth/email"), bob2)
+
+    # Adding an address another login holds verified is answered as adding a fresh one
+    # (07 §2.9), and so is every wrong code after it.
+    held = write(m, "", {"address": bob2})
+    fresh = write(m, "", {"address": free})
+    if shape(held) == shape(fresh):
+        ok("adding an address Bob holds answers as adding a free one")
+    else:
+        finding("LEAK: adding an address tells whether another login holds it", f"{held} vs {fresh}")
+    listed = {a["address"]: tuple(sorted(a)) for a in m.rest("GET", "/auth/email")[1].get("addresses", [])}
+    if listed.get(bob2) == listed.get(free):
+        ok("Mallory's list shows the two alike")
+    else:
+        finding("LEAK: the list tells an address another login holds from a free one", json.dumps(listed))
+    held = write(m, "verify", {"address": bob2, "code": "000000"})
+    fresh = write(m, "verify", {"address": free, "code": "000000"})
+    if shape(held) == shape(fresh):
+        ok("a wrong code for an address Bob holds answers as one for a free address")
+    else:
+        finding("LEAK: a wrong code tells whether another login holds the address", f"{held} vs {fresh}")
+    if sum("Your code: " in t for t in mails(bob2)) > 1:
+        finding("LEAK: a code for Bob's address was mailed for Mallory", "a second code to the address")
+    else:
+        ok("no code is mailed for an address another login holds")
+    must("Bob still holds it after all that", b.rest("GET", "/auth/email"), bob2)
+
+    # A code is the login's own: Carol's code for the same address does nothing for Mallory.
+    shared = f"shared@{domain}"
+    must("Mallory adds a shared address", write(m, "", {"address": shared}))
+    first = code(shared)
+    must("Carol adds the same address", write(c, "", {"address": shared}))
+    second = code(shared, after=1)
+    refused("Mallory's code does not verify it for Carol", write(c, "verify", {"address": shared, "code": first}),
+            "ts-email-code")
+    must("Carol verifies it with her own", write(c, "verify", {"address": shared, "code": second}))
+    refused("Mallory's right code now finds it taken", write(m, "verify", {"address": shared, "code": first}),
+            "ts-email-taken")
+    absent("Mallory's list shows none verified", [a for a in m.rest("GET", "/auth/email")[1].get("addresses", [])
+                                                   if a.get("verified")], [domain])
+    # Tidy: the addresses go, so a second run on the same server starts clean.
+    for who, address in ((m, bob2), (m, free), (m, shared), (c, shared), (b, bob2)):
+        write(who, "remove", {"address": address})
+
+
 def deletion(x):
     a, b, anon = x.alice, x.bob, x.anon
     a.edit("Project:Open/Sub", "opensub")
@@ -1688,6 +1828,7 @@ SECTIONS = [
     ("moves", moves),
     ("projections", projections),
     ("updates", updates),
+    ("email", email),
     ("bearer", bearer),
     ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("hidden-text", hidden_text),
     ("cache", cache),
@@ -1706,6 +1847,7 @@ def main():
     p.add_argument("--owner-password-file")
     p.add_argument("--cli", help="the triplespace binary, for registration challenges, bots and the CLI checks")
     p.add_argument("--db", help="TRIPLESPACE_DATABASE_URL for the CLI")
+    p.add_argument("--mail-dir", help="where the server's `log` mail transport writes; the email section reads codes there")
     p.add_argument("--replicas", type=int, default=1,
                    help="how many web replicas take turns behind --api; the cache section repeats each read for all of them")
     p.add_argument("--sections", help="comma-separated subset; `--list` names them")

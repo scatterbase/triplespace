@@ -84,7 +84,9 @@ if [ -n "${WEB:-}" ]; then
 fi
 step "server on http://127.0.0.1:$listen (--ui $ui)"
 "$bin/triplespace-server" --listen "127.0.0.1:$listen" --key-file "$work/k.key" --mode development \
-	--dev-tenant $tenant --trusted-proxy 127.0.0.1 --ui "$ui" >"$work/api.log" 2>&1 &
+	--dev-tenant $tenant --trusted-proxy 127.0.0.1 --ui "$ui" \
+	--mail-transport log --mail-from noreply@acl.example --mail-log-dir "$work/mail" \
+	>"$work/api.log" 2>&1 &
 pids+=($!)
 if [ -n "${WEB:-}" ]; then
 	step "two web replicas and an edge on $api"
@@ -122,4 +124,4 @@ if [ -n "${BENCH:-}" ]; then
 fi
 step "attack battery"
 "$python" "$here/acl_check.py" --api "$api" --tenant $tenant --owner-password-file "$work/owner.pw" \
-	--cli "$bin/triplespace" --db "$url" ${WEB:+--replicas 2} ${SECTIONS:+--sections "$SECTIONS"}
+	--cli "$bin/triplespace" --db "$url" --mail-dir "$work/mail" ${WEB:+--replicas 2} ${SECTIONS:+--sections "$SECTIONS"}
