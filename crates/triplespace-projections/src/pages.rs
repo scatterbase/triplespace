@@ -1004,7 +1004,9 @@ pub async fn mentioned(cx: &PgCx, tenant: &str, record: &Record) -> Result<Vec<S
         .collect())
 }
 
-/// The text of a page after a revision.
+/// The text of a page after a revision, as anyone may read it: nothing where the
+/// revision's text is hidden (the content bit of `view.activity.visibility`; 0023 §5),
+/// though the text stays stored.
 pub async fn text_at<C: PgClient>(
     client: &C,
     tenant: &str,
@@ -1012,7 +1014,11 @@ pub async fn text_at<C: PgClient>(
 ) -> Result<Option<(String, String)>, String> {
     let row = client
         .query_opt(
-            "SELECT entity_id, state FROM view.entity_revision WHERE tenant = $1 AND revid = $2",
+            "SELECT e.entity_id, e.state FROM view.entity_revision e
+             WHERE e.tenant = $1 AND e.revid = $2
+               AND NOT EXISTS (SELECT 1 FROM view.activity a
+                               WHERE a.tenant = e.tenant AND a.revid = e.revid
+                                 AND a.visibility & 1 <> 0)",
             &[&tenant, &i64::try_from(revid).unwrap_or(i64::MAX)],
         )
         .await

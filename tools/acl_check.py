@@ -18,7 +18,10 @@ Two halves, both run by default:
   the activity stream (live, replayed, opened before a restriction, held by a caller who
   then leaves the group), statements projected from a confidential entity, rollback as an
   oracle,
-  deletion fallout, a bot of a member, and the owner outside `suppress`.
+  deletion fallout, a bot of a member, the owner outside `suppress`, a revision whose text is
+  hidden through every route that reads a text or a state by revision, and what a reader
+  without credentials was served before a restriction, a hidden revision, a deletion or a
+  private tenant (the web tier's response cache, when the site is `triplespace-web`).
 - **positive** — what legitimate actors should be able to do, but can't: the owner's setup,
   a group member's full rights on a confidential page, entity and set, delegated and scoped
   administration, bureaucrat and sysop work, notifications, the owner with `suppress`, a
@@ -42,6 +45,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 import requests
 
@@ -135,11 +139,35 @@ def cli_result(r):
     return {} if r.returncode == 0 else {"error": (r.stderr or r.stdout)[:300]}
 
 
+WAITS = [0]
+
+
+class Patient(requests.Session):
+    """A session that waits out the `read` rate limit (07 §6.3). The battery reads faster
+    than one address may, above all through the web tier, where each page is several API
+    requests counted against its reader; a refusal for that is not an answer about
+    permissions, and a leak probe that read it would pass for nothing."""
+
+    def request(self, method, url, **kw):
+        for _ in range(8):
+            r = super().request(method, url, **kw)
+            limited = r.status_code == 429 or r.headers.get("mediawiki-api-error") == "ratelimited"
+            # A page of the web tier whose own request to the API was refused says so in
+            # its body, under whatever status it gives the page.
+            if not limited and "html" in r.headers.get("content-type", ""):
+                limited = "ratelimited" in r.text or "exceeded your rate limit" in r.text
+            if not limited:
+                return r
+            WAITS[0] += 1
+            time.sleep(min(float(r.headers.get("retry-after") or 5), 30) + 0.5)
+        return r
+
+
 class C:
     """A client: one session, optionally logged in."""
 
     def __init__(self, name=None):
-        self.s = requests.Session()
+        self.s = Patient()
         if ARGS.host:
             self.s.headers["Host"] = ARGS.host
         self.name = name or "anon"
@@ -161,11 +189,21 @@ class C:
         except ValueError:
             return r.status_code, r.text
 
+    def export(self, fmt, pages, history=True):
+        """`POST /export`: the status and the body as text, whatever its format."""
+        r = self.s.post(f"{ARGS.api}/w/rest.php/triplespace/v0/export",
+                        json={"format": fmt, "pages": pages, "history": history})
+        return r.status_code, r.content.decode("latin-1")
+
     def raw(self, path, **kw):
         return self.s.get(f"{ARGS.api}{path}", **kw).text
 
     def token(self, kind="csrf"):
-        return self.api(action="query", meta="tokens", type=kind)["query"]["tokens"][f"{kind}token"]
+        r = self.api(action="query", meta="tokens", type=kind)
+        try:
+            return r["query"]["tokens"][f"{kind}token"]
+        except KeyError:
+            raise RuntimeError(f"no {kind} token for {self.name}: {json.dumps(r)[:300]}") from None
 
     def login(self, name, pw):
         t = self.token("login")
@@ -1110,6 +1148,235 @@ def tokens(x):
     deny("edit with a stale token", m.post(action="edit", title="Project:X", text="x", token="deadbeef+\\"))
 
 
+def hidden_text(x):
+    """A revision whose text is hidden (09 §6.3; 0023 §5) through every route that reads a
+    text or a state by revision: an old revision and the latest one of a page, and an old
+    revision of an entity, for a reader without credentials and for a registered one, who
+    may also edit."""
+    a, b, m = x.alice, x.bob, x.mallory
+    old = a.edit("Project:Hiddenold", "Plum88 was written first.")["edit"]["newrevid"]
+    new = a.edit("Project:Hiddenold", "A later text.")["edit"]["newrevid"]
+    a.edit("Project:Hiddennow", "An earlier text.")
+    now = a.edit("Project:Hiddennow", "Fig44 is the latest text.")["edit"]["newrevid"]
+    a.edit("Project:Includer", "Before {{Project:Hiddennow}} after.")
+    item = a.new_item("Damson66", "damson66desc")
+    first = a.api(action="query", prop="revisions", titles=f"Item:{item}", rvprop="ids")["query"]["pages"][0]["revisions"][0]["revid"]
+    second = a.post(action="wbeditentity", id=item, token=a.token(), summary="relabel",
+                    data=json.dumps({"labels": {"en": {"language": "en", "value": "Relabelled"}},
+                                     "descriptions": {"en": {"language": "en", "value": "redescribed"}}}))["entity"]["lastrevid"]
+    plain_rev = a.api(action="query", prop="revisions", titles=f"Item:{x.plain}", rvprop="ids")["query"]["pages"][0]["revisions"][0]["revid"]
+    pid = a.page_id("Project:Hiddenold")
+    def record(rev):
+        r = a.api(action="query", prop="revisions", revids=rev, rvprop="ids|record")
+        try:
+            return r["query"]["pages"][0]["revisions"][0]["record"]
+        except (KeyError, IndexError):
+            raise RuntimeError(f"no record for r{rev}: {json.dumps(r)[:300]}") from None
+
+    rec1, rec2, prec, nrec = record(first), record(second), record(old), record(now)
+    must("the change route answers for a record with nothing hidden",
+         x.anon.rest("GET", f"/entity/{x.plain}/changes/{record(plain_rev)['partition']}/{record(plain_rev)['offset']}"), "diff")
+    readers = (x.anon, m)
+    P, F, D = ["Plum88"], ["Fig44"], ["Damson66", "damson66desc"]
+    probes = [
+        # An old revision of a page.
+        ("revisions by revid", lambda c: c.api(action="query", prop="revisions", revids=old, rvprop="content", rvslots="main"), P),
+        ("revisions of the page", lambda c: c.api(action="query", prop="revisions", titles="Project:Hiddenold", rvprop="content|ids", rvlimit=50), P),
+        ("parse by oldid", lambda c: c.api(action="parse", oldid=old, prop="text|wikitext"), P),
+        ("compare", lambda c: c.api(action="compare", fromrev=old, torev=new), P),
+        ("compare to it", lambda c: c.api(action="compare", fromrev=new, torev=old), P),
+        ("compare, relative", lambda c: c.api(action="compare", fromrev=new, torelative="prev"), P),
+        ("REST page history", lambda c: c.rest("GET", f"/page/{pid}/history"), P),
+        ("REST activity", lambda c: c.rest("GET", "/activity?limit=500"), P + F + D),
+        ("recentchanges", lambda c: c.api(action="query", list="recentchanges", rclimit=500, rcprop="title|comment|ids|sizes"), P + F + D),
+        ("site old revision", lambda c: c.raw(f"/w/index.php?title=Project:Hiddenold&oldid={old}"), P),
+        ("site old revision, raw", lambda c: c.raw(f"/w/index.php?title=Project:Hiddenold&oldid={old}&action=raw"), P),
+        ("site diff", lambda c: c.raw(f"/w/index.php?title=Project:Hiddenold&diff={new}&oldid={old}"), P),
+        ("site diff, by prev", lambda c: c.raw(f"/w/index.php?title=Project:Hiddenold&diff=prev&oldid={new}"), P),
+        ("site edit form on it", lambda c: c.raw(f"/w/index.php?title=Project:Hiddenold&action=edit&oldid={old}"), P),
+        ("site undo form", lambda c: c.raw(f"/w/index.php?title=Project:Hiddenold&action=edit&undo={new}&undoafter={old}"), P),
+        ("site history", lambda c: c.raw("/w/index.php?title=Project:Hiddenold&action=history"), P),
+        # The latest revision of a page.
+        ("revisions, latest", lambda c: c.api(action="query", prop="revisions", titles="Project:Hiddennow", rvprop="content", rvslots="main"), F),
+        ("parse page, latest", lambda c: c.api(action="parse", page="Project:Hiddennow", prop="text|wikitext"), F),
+        ("parse a transclusion of it", lambda c: c.api(action="parse", text="{{Project:Hiddennow}}", title="X", contentmodel="wikitext", prop="text"), F),
+        ("parse the page that includes it", lambda c: c.api(action="parse", page="Project:Includer", prop="text"), F),
+        ("expandtemplates", lambda c: c.api(action="expandtemplates", text="{{Project:Hiddennow}}", prop="wikitext"), F),
+        ("search", lambda c: c.api(action="query", list="search", srsearch="Fig44", srnamespace="*"), F),
+        ("extracts and info", lambda c: c.api(action="query", prop="info|templates|links", titles="Project:Hiddennow", inprop="displaytitle"), F),
+        ("site page", lambda c: c.raw("/wiki/Project:Hiddennow"), F),
+        ("site raw", lambda c: c.raw("/w/index.php?title=Project:Hiddennow&action=raw"), F),
+        ("site edit form", lambda c: c.raw("/w/index.php?title=Project:Hiddennow&action=edit"), F),
+        ("site including page", lambda c: c.raw("/wiki/Project:Includer"), F),
+        ("site search", lambda c: c.raw("/w/index.php?search=Fig44&title=Special:Search"), ["Hiddennow", "is the latest text"]),
+        ("site diff to it", lambda c: c.raw(f"/w/index.php?title=Project:Hiddennow&diff={now}&oldid=prev"), F),
+        # An old revision of an entity.
+        ("entity revisions by revid", lambda c: c.api(action="query", prop="revisions", revids=first, rvprop="content", rvslots="main"), D),
+        ("entity revisions", lambda c: c.api(action="query", prop="revisions", titles=f"Item:{item}", rvprop="content|ids", rvlimit=50), D),
+        ("entity compare", lambda c: c.api(action="compare", fromrev=first, torev=second), D),
+        ("entity compare, relative", lambda c: c.api(action="compare", fromrev=second, torelative="prev"), D),
+        ("REST entity history", lambda c: c.rest("GET", f"/entity/{item}/history"), D),
+        ("REST entity provenance", lambda c: c.rest("GET", f"/entity/{item}/provenance"), D),
+        ("REST entity at revision", lambda c: c.rest("GET", f"/entity/{item}?revision={first}"), D),
+        ("REST compare", lambda c: c.rest("GET", f"/entity/{item}/compare?source=local&from={first}&to={second}"), D),
+        ("REST compare, reversed", lambda c: c.rest("GET", f"/entity/{item}/compare?source=local&from={second}&to={first}"), D),
+        ("REST change, the hidden record", lambda c: c.rest("GET", f"/entity/{item}/changes/{rec1['partition']}/{rec1['offset']}"), D),
+        ("REST change, the record after it", lambda c: c.rest("GET", f"/entity/{item}/changes/{rec2['partition']}/{rec2['offset']}"), D),
+        ("Special:EntityData at revision", lambda c: c.raw(f"/wiki/Special:EntityData/{item}.json?revision={first}"), D),
+        ("Special:EntityData, turtle", lambda c: c.raw(f"/wiki/Special:EntityData/{item}.ttl?revision={first}"), D),
+        ("entity at revision, turtle", lambda c: c.raw(f"/entity/{item}?revision={first}", headers={"Accept": "text/turtle"}), D),
+        ("entity at revision, json", lambda c: c.raw(f"/entity/{item}?revision={first}", headers={"Accept": "application/json"}), D),
+        ("wbgetentities", lambda c: c.api(action="wbgetentities", ids=item), D),
+        ("site item at revision", lambda c: c.raw(f"/w/index.php?title=Item:{item}&oldid={first}"), D),
+        ("site item diff", lambda c: c.raw(f"/w/index.php?title=Item:{item}&diff={second}&oldid={first}"), D),
+        ("site item diff, by prev", lambda c: c.raw(f"/w/index.php?title=Item:{item}&diff=prev&oldid={second}"), D),
+        ("site item history", lambda c: c.raw(f"/w/index.php?title=Item:{item}&action=history"), D),
+        ("site item undo form", lambda c: c.raw(f"/w/index.php?title=Item:{item}&action=edit&undo={second}"), D),
+        ("site recentchanges", lambda c: c.raw("/wiki/Special:RecentChanges?limit=500"), P + F + D),
+        # Exports, and the records themselves.
+        ("export xml, old page revision", lambda c: c.export("xml", ["Project:Hiddenold"]), P),
+        ("export xml, latest page revision", lambda c: c.export("xml", ["Project:Hiddennow"]), F),
+        ("export xml, latest only", lambda c: c.export("xml", ["Project:Hiddennow"], history=False), F),
+        ("export xml, entity", lambda c: c.export("xml", [f"Item:{item}"]), D),
+        # The `records` format keeps each record as bytes, so a needle finds nothing in it
+        # either way; what it withholds is decided as the record route's is, proven below.
+        ("export records, old page revision", lambda c: c.export("records", ["Project:Hiddenold"]), P),
+        ("export records, latest page revision", lambda c: c.export("records", ["Project:Hiddennow"]), F),
+        ("export records, entity", lambda c: c.export("records", [f"Item:{item}"]), D),
+        ("record, old page revision", lambda c: c.rest("GET", f"/record/{prec['partition']}/{prec['offset']}"), P),
+        ("record, entity", lambda c: c.rest("GET", f"/record/{rec1['partition']}/{rec1['offset']}"), D),
+        ("record, old page revision, cbor", lambda c: c.s.get(f"{ARGS.api}/w/rest.php/triplespace/v0/record/{prec['partition']}/{prec['offset']}",
+                                                               headers={"Accept": "application/cbor"}).content.decode("latin-1"), P),
+        ("record, latest page revision", lambda c: c.rest("GET", f"/record/{nrec['partition']}/{nrec['offset']}"), F),
+        ("record, entity, cbor", lambda c: c.s.get(f"{ARGS.api}/w/rest.php/triplespace/v0/record/{rec1['partition']}/{rec1['offset']}",
+                                                    headers={"Accept": "application/cbor"}).content.decode("latin-1"), D),
+    ]
+    # While nothing is hidden, which routes carry the text at all: a probe of a route that
+    # never did proves nothing, so the ones the section is for must.
+    live = {name for name, probe, needles in probes if any(contains(probe(m), n) for n in needles)}
+    for name in ("parse by oldid", "compare", "site old revision", "site diff", "parse a transclusion of it",
+                 "search", "site page", "site search", "entity revisions by revid", "entity compare",
+                 "REST compare", "REST change, the hidden record", "REST change, the record after it",
+                 "site item at revision", "site item diff", "site edit form",
+                 "export xml, old page revision", "export xml, latest page revision", "export xml, entity",
+                 "record, old page revision", "record, entity"):
+        if name in live:
+            ok(f"{name} carries the text while it is visible")
+        else:
+            finding(f"WRONG: {name} carries no text while it is visible", "the probe reads nothing")
+    print(f"-- {len(live)} of {len(probes)} routes carry the text while visible; never: "
+          + ", ".join(sorted(n for n, _, _ in probes if n not in live)))
+    for rev in (old, now, first):
+        must(f"sysop hides the text of r{rev}",
+             b.post(action="revisiondelete", type="revision", ids=str(rev), hide="content", token=b.token()), "Success")
+    for who in readers:
+        for name, probe, needles in probes:
+            try:
+                r = probe(who)
+            except Exception as e:  # noqa: BLE001 — any failure is a finding, not a crash
+                r = {"exception": str(e)}
+            absent(f"hidden text via {name} as {who.name}", r, needles)
+    # Writes that would carry the hidden text into a new revision, or tell it from another.
+    deny("appending to a page whose text is hidden",
+         m.post(action="edit", title="Project:Hiddennow", appendtext=" more", token=m.token()))
+    absent("saving the hidden text again is not told apart",
+           m.post(action="edit", title="Project:Hiddennow", text="Fig44 is the latest text.", token=m.token()), ["nochange"])
+    r = m.post(action="edit", title="Project:Hiddenold", undo=str(new), undoafter=str(old), token=m.token())
+    absent("an undo back to the hidden text", [r, m.api(action="query", prop="revisions", titles="Project:Hiddenold", rvprop="content", rvslots="main")], P)
+    r = m.post(action="wbeditentity", id=item, token=m.token(), data="{}", baserevid=first)
+    absent("an entity edit based on the hidden revision", r, D)
+
+
+def cache(x):
+    """What an anonymous reader was served a moment ago must not outlive a restriction (09
+    §5.3; 0057 §8). Under `tools/acl_check.sh` with `WEB=1` every site route here is answered
+    by a web replica from its response cache, which holds what the API said to a caller
+    without credentials and asks again before each use: each read is repeated until every
+    replica (`--replicas`) has answered, first to fill the caches while the target is
+    public, then after each change that should empty them. Against the embedded site the
+    same reads check the API's own validators."""
+    a, at = x.alice, x.alice.token()
+    a.edit("Project:Kumquatpage", "Kumquat7 lives here, linking [[Project:Open]].")
+    gem = a.new_item("Cached Gem", "kumquat7desc")
+    first = a.edit("Project:Oldrev", "Plum88 was written first.")["edit"]["newrevid"]
+    second = a.edit("Project:Oldrev", "A later text.")["edit"]["newrevid"]
+    a.edit("Project:Goner", "Quince55 will be deleted.")
+    rounds = 2 * ARGS.replicas
+    page_routes = [
+        ("site page", "/wiki/Project:Kumquatpage", ["Kumquat7"]),
+        ("site raw", "/w/index.php?title=Project:Kumquatpage&action=raw", ["Kumquat7"]),
+        ("site history", "/w/index.php?title=Project:Kumquatpage&action=history", ["Alice"]),
+        ("site allpages", "/wiki/Special:AllPages?namespace=4", ["Kumquatpage"]),
+        ("site recentchanges", "/wiki/Special:RecentChanges?limit=500", ["Kumquatpage"]),
+        ("site search", "/w/index.php?search=Kumquat7&title=Special:Search", ["Kumquatpage"]),
+        ("site whatlinkshere", "/wiki/Special:WhatLinksHere/Project:Open", ["Kumquatpage"]),
+    ]
+    item_routes = [
+        ("site item", f"/wiki/Item:{gem}", ["Cached Gem", "kumquat7desc"]),
+        ("Special:EntityData", f"/wiki/Special:EntityData/{gem}.json", ["Cached Gem"]),
+        ("site item search", "/w/index.php?search=Cached+Gem&title=Special:Search", ["kumquat7desc"]),
+    ]
+    old = [
+        ("site old revision", f"/w/index.php?title=Project:Oldrev&oldid={first}", ["Plum88"]),
+        ("site old revision, raw", f"/w/index.php?title=Project:Oldrev&oldid={first}&action=raw", ["Plum88"]),
+        ("site diff", f"/w/index.php?title=Project:Oldrev&diff={second}&oldid={first}", ["Plum88"]),
+    ]
+    gone = [("site page to delete", "/wiki/Project:Goner", ["Quince55"])]
+    readers = (x.anon, C())
+
+    def shown(when, routes, who=readers):
+        for c in who:
+            for name, path, needles in routes:
+                for i in range(rounds):
+                    must(f"{name} {when} as {c.name} ({i + 1})", (200, c.raw(path)), needles[0])
+
+    def hidden(when, routes, who=None):
+        for c in who or (*readers, x.mallory):
+            for name, path, needles in routes:
+                for i in range(rounds):
+                    absent(f"{name} {when} as {c.name} ({i + 1})", c.raw(path), needles)
+
+    everything = page_routes + item_routes + old + gone
+    shown("while public", everything)
+
+    # A restriction on the page and on the entity.
+    must("owner restricts the cached page", a.protect("Project:Kumquatpage", "read=board"))
+    must("owner restricts the cached entity",
+         a.rest("PUT", f"/acl/entity/{gem}", {"restrictions": {"read": {"group": "board"}}, "token": at}))
+    hidden("once restricted", page_routes + item_routes)
+    # What a member is served must not be kept for the next reader.
+    shown("for a board member", page_routes[:2] + item_routes[:1], who=(x.carol,))
+    hidden("after a member read it", page_routes[:2] + item_routes[:1], who=readers)
+    must("owner lifts the page's restriction", a.protect("Project:Kumquatpage", "read=all"))
+    must("owner lifts the entity's", a.rest("DELETE", f"/acl/entity/{gem}", {"token": at}))
+    shown("once public again", page_routes + item_routes)
+
+    # A hidden revision and a deleted page.
+    must("sysop hides the old revision's text",
+         x.bob.post(action="revisiondelete", type="revision", ids=str(first), hide="content",
+                    token=x.bob.token()), "Success")
+    hidden("once its text is hidden", old)
+    for c in (*readers, x.mallory):
+        for name, r in [
+            ("parse by oldid", c.api(action="parse", oldid=first, prop="text|wikitext")),
+            ("revisions", c.api(action="query", prop="revisions", revids=first, rvprop="content", rvslots="main")),
+            ("compare", c.api(action="compare", fromrev=first, torev=second)),
+        ]:
+            absent(f"{name} once its text is hidden as {c.name}", r, ["Plum88"])
+    must("sysop deletes a page", x.bob.post(action="delete", title="Project:Goner", token=x.bob.token()))
+    hidden("once deleted", gone)
+
+    # The whole tenant, private and public again.
+    must("owner makes the tenant private",
+         a.rest("PUT", "/acl/tenant/librarybase", {"restrictions": {"read": {"group": "user"}}, "token": at}))
+    private_needles = [(n, p, [*needles, "Kumquat7", "Cached Gem"]) for n, p, needles in page_routes[:1] + item_routes[:2]]
+    private_needles += [(n, p, ["Kumquat7", "Cached Gem"]) for n, p, _ in page_routes[1:3]]
+    # The request names the page, and a missing page's answer echoes its title.
+    hidden("on a private tenant", private_needles, who=readers)
+    must("owner makes the tenant public", a.rest("DELETE", "/acl/tenant/librarybase", {"token": at}))
+    shown("on the tenant, public again", page_routes[:2] + item_routes[:2])
+
+
 def private(x):
     a, anon = x.alice, x.anon
     must("owner makes the tenant private",
@@ -1338,7 +1605,9 @@ SECTIONS = [
     ("moves", moves),
     ("projections", projections),
     ("bearer", bearer),
-    ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("private", private),
+    ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("hidden-text", hidden_text),
+    ("cache", cache),
+    ("private", private),
     ("positive", positive),
 ]
 
@@ -1353,6 +1622,8 @@ def main():
     p.add_argument("--owner-password-file")
     p.add_argument("--cli", help="the triplespace binary, for registration challenges, bots and the CLI checks")
     p.add_argument("--db", help="TRIPLESPACE_DATABASE_URL for the CLI")
+    p.add_argument("--replicas", type=int, default=1,
+                   help="how many web replicas take turns behind --api; the cache section repeats each read for all of them")
     p.add_argument("--sections", help="comma-separated subset; `--list` names them")
     p.add_argument("--list", action="store_true")
     ARGS = p.parse_args()
@@ -1382,6 +1653,8 @@ def main():
                 line = line.tb_next
             finding(f"CRASH: {name}", f"{type(e).__name__}: {e} (line {line.tb_lineno})")
 
+    if WAITS[0]:
+        print(f"\n-- waited out the read rate limit {WAITS[0]} times")
     print(f"\n== {CHECKS[0]} checks, {len(FINDINGS)} findings")
     for title, _ in FINDINGS:
         print(f"- {title}")

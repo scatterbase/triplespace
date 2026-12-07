@@ -250,7 +250,6 @@ route GET /entity-sources
 route GET /entity/E1
 route GET /entity/L1
 route GET /entity/L1-F1
-route GET /entity/{}/compare
 route GET /entity/{}/constraints
 route GET /entity/{}/derivations
 route GET /entity/{}/proposals
@@ -307,7 +306,6 @@ route GET /purges
 route GET /query/{}/params
 route GET /query/{}/run
 route GET /record/proofs
-route GET /record/{}/{}
 route GET /record/{}/{}/checkpoint
 route GET /record/{}/{}/proof
 route GET /repo/{}
@@ -373,7 +371,6 @@ route POST /constraints/recheck
 route POST /entity/{}/convert
 route POST /entity/{}/retention
 route POST /entity/{}/undo/{}/{}
-route POST /export
 route POST /expunge
 route POST /extraction/{}/run
 route POST /file/{}/versions/{}/erase
@@ -448,9 +445,6 @@ setting entities.mirror
 setting entities.term_languages
 setting export.keep_days
 setting export.max_bytes
-setting export.max_entity_history
-setting export.max_history
-setting export.sync_revisions
 setting federation.accept_fep8b32
 setting federation.accept_rfc9421
 setting federation.clock_skew

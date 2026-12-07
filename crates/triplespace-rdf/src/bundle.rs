@@ -7,7 +7,7 @@ use scatter_actors::{Effective, ReadDecision, Timestamp, read_decision};
 use scatter_integrity::bundle::Withhold;
 use scatter_integrity::checkpoint::{instance_origin, tenant_origin};
 use scatter_integrity::keys::KeyChain;
-use scatter_log::body::{ATTESTATION, COMMENT, CONTENT};
+use scatter_log::body::{ATTESTATION, COMMENT, CONTENT, CORE_PARTS, MAX_PARTS};
 use scatter_log::header::CONFIG_PARTITION;
 use scatter_log::record::Record;
 use scatter_log::store::Slot;
@@ -347,7 +347,11 @@ impl Reader {
             let visibility: i16 = r.get(6);
             let mut parts = Vec::new();
             if visibility & bits::CONTENT != 0 {
+                // The content is the core part and every part after the core three: a
+                // page record keeps its text in one of those (`scatter_pages::TEXT_PART`),
+                // so the core part alone would leave the text in the record.
                 parts.push(CONTENT);
+                parts.extend(CORE_PARTS..MAX_PARTS);
             }
             if visibility & bits::COMMENT != 0 {
                 parts.push(COMMENT);

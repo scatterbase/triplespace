@@ -71,7 +71,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0021 A26](0021-notifications.md#a26-the-bell-opens-a-panel) | 2026-11-09 | The bell opens a panel |
 | [0021 A27](0021-notifications.md#a27-the-preference-matrix-is-honoured-on-the-web-and-the-inbox-filters-by-reason) | 2026-11-10 | The preference matrix is honoured on the web, and the inbox filters by reason |
 | [0021 A28](0021-notifications.md#a28-mentions-in-document-pages-the-rename-reason-and-bundling) | 2026-11-10 | Mentions in document pages, the `rename` reason, and bundling |
-| [0023 A20](0023-moderation.md#a20-specialrevisiondelete-as-a-form-and-the-link-to-it-from-a-post) | 2026-12-06 | Special:RevisionDelete as a form, and the link to it from a post |
+| [0023 A23](0023-moderation.md#a23-hiding-a-records-content-hides-its-text-part) | 2026-12-06 | Hiding a record's content hides its text part |
 | [0024 A23](0024-subsidiary-accounts.md#a23-the-account-pages-subsidiaries-section-and-its-routes) | 2026-11-19 | The account page's Subsidiaries section and its routes |
 | [0024 A24](0024-subsidiary-accounts.md#a24-a-subsidiarys-user-page-reads-its-operator-from-listusers) | 2026-11-19 | A subsidiary's user page reads its operator from `list=users` |
 | [0024 A25](0024-subsidiary-accounts.md#a25-the-contributions-headers-operator-relation) | 2026-11-19 | The Contributions header's operator relation |
@@ -119,8 +119,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0090 A9](0090-converting-talk-pages-comment-by-comment.md#a9-imported-posts-on-the-page-what-the-thread-read-sends-and-how-a-heading-post-is-drawn) | 2026-12-06 | Imported posts on the page: what the thread read sends, and how a heading post is drawn |
 | [0090 A10](0090-converting-talk-pages-comment-by-comment.md#a10-an-imported-posts-activity-row-shows-at-its-original-time) | 2026-12-06 | An imported post's activity row shows at its original time |
 | [0090 A11](0090-converting-talk-pages-comment-by-comment.md#a11-the-timezone-as-built-what-is-read-from-the-tz-database-and-the-operators-options) | 2026-12-06 | The timezone as built: what is read from the tz database, and the operator's options |
-| [0090 A13](0090-converting-talk-pages-comment-by-comment.md#a13-a-fuzz-target-for-the-splitter) | 2026-12-06 | A fuzz target for the splitter |
-| [0090 A14](0090-converting-talk-pages-comment-by-comment.md#a14-signed-as-is-left-out-for-an-uploaded-author-who-signed-their-own-name) | 2026-12-06 | "Signed as" is left out for an uploaded author who signed their own name |
 | [0091 A3](0091-one-wikibase-adapter.md#a3-concept-links-name-wikidata-items-deprecated-properties-are-skipped) | 2026-11-21 | Concept links name Wikidata items; deprecated properties are skipped |
 | [0092 A3](0092-following-recent-changes.md#a3-a-state-that-will-not-parse-is-rejected-and-the-follower-goes-on) | 2026-11-09 | A state that will not parse is rejected, and the follower goes on |
 | [0092 A10](0092-following-recent-changes.md#a10-the-position-and-the-jobs-commit-with-what-they-describe) | 2026-11-19 | The position and the jobs commit with what they describe |
@@ -155,7 +153,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0115 A8](0115-publishing-the-shared-crates.md#a8-the-first-breaking-release-scatter-providers-020) | 2026-11-23 | The first breaking release: `scatter-providers` 0.2.0 |
 | [0116 A4](0116-inverse-properties.md#a4-an-acl-change-queues-what-it-encloses) | 2026-12-03 | An ACL change queues what it encloses |
 | [0117 A4](0117-rollback.md#a4-rollback-from-the-diff-of-the-latest-revision) | 2026-12-06 | Rollback from the diff of the latest revision |
-| [0117 A5](0117-rollback.md#a5-an-unreadable-page-named-by-its-id-answers-nosuchpageid) | 2026-12-06 | An unreadable page named by its ID answers `nosuchpageid` |
 
 ## Open questions
 

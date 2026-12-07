@@ -31,6 +31,44 @@ pub struct Restriction {
     pub talk: bool,
 }
 
+/// Which parts of a revision are hidden (09 §6.3).
+// The API's four flags, one each.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RevisionVisibility {
+    /// The revision.
+    pub revid: u64,
+    /// Its text, or an entity's change.
+    pub text: bool,
+    /// Its summary.
+    pub comment: bool,
+    /// Its author's name.
+    pub user: bool,
+    /// Whether what is hidden is hidden under the suppression group.
+    pub suppressed: bool,
+}
+
+/// Reads [`RevisionVisibility`] from a `prop=revisions` answer.
+fn visibility_of(v: &Value) -> Vec<RevisionVisibility> {
+    let on = |rev: &Value, flag: &str| rev[flag].as_bool().unwrap_or(false);
+    v["query"]["pages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p["revisions"].as_array())
+        .flatten()
+        .filter_map(|rev| {
+            Some(RevisionVisibility {
+                revid: rev["revid"].as_u64()?,
+                text: on(rev, "texthidden"),
+                comment: on(rev, "commenthidden"),
+                user: on(rev, "userhidden"),
+                suppressed: on(rev, "suppressed"),
+            })
+        })
+        .collect()
+}
+
 impl Restriction {
     pub(crate) fn of(v: &Value) -> Self {
         Self {
@@ -883,6 +921,35 @@ impl Client {
             }
         }
         self.action(incoming, &fields).await
+    }
+
+    /// Which parts of the revisions `ids` names are hidden now (09 §6.3), from
+    /// `prop=revisions&revids=`; a revision the API does not find is left out. The flags
+    /// are the same for every viewer, so a member of the deletion group reads them too.
+    ///
+    /// # Errors
+    ///
+    /// The API away or unreadable.
+    pub async fn revision_visibility(
+        &self,
+        incoming: &Incoming,
+        ids: &[u64],
+    ) -> Result<Vec<RevisionVisibility>, ClientError> {
+        let list = ids
+            .iter()
+            .map(u64::to_string)
+            .collect::<Vec<_>>()
+            .join("%7C");
+        let r = self
+            .get(
+                incoming,
+                &format!(
+                    "/w/api.php?action=query&prop=revisions&revids={list}&rvprop=ids%7Cuser%7Ccomment&format=json&formatversion=2"
+                ),
+            )
+            .await?;
+        let v = check(&r)?;
+        Ok(visibility_of(&v))
     }
 
     /// `action=move` (10 §2.5).

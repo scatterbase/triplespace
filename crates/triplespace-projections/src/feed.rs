@@ -72,6 +72,17 @@ pub enum TargetSet {
     /// likewise, all but its `delete` events, which are public (09 §5.2; 0019 A40).
     /// For any other page, its own rows.
     Talk(u64),
+    /// What a title's log holds (`list=logevents&letitle=`; 16 §4.2): the rows of the
+    /// page that has the title, as [`Self::Talk`] gives them, and every move that took a
+    /// page away from the title, which is on the moved page and so under its new title
+    /// (10 §2.5). MediaWiki files a move under the title moved from, and its clients look
+    /// there (0051 A11).
+    Titled {
+        /// The page that has the title now, or the newest deleted one that had it.
+        page: Option<u64>,
+        /// The title, prefixed as a move's `ts-from-title` is.
+        from: String,
+    },
     /// A watch set, expanded by [`crate::watched::expand`] (16 §4.2–4.3): the rows of these
     /// entities and of these pages.
     Watched {
@@ -81,6 +92,21 @@ pub enum TargetSet {
         pages: Vec<String>,
     },
 }
+
+/// The rows of a page with the threads attached to it ([`TargetSet::Talk`]); `$n` is the
+/// page ID, as text.
+const TALK_ROWS: &str = "(a.target_id = $n OR a.target_id IN (
+                   SELECT ta.thread_id::text FROM view.thread_attachment ta
+                   JOIN view.page tp ON tp.tenant = ta.tenant AND tp.page_id = ta.thread_id
+                   WHERE ta.tenant = a.tenant AND ta.talk_page_id = $n::bigint AND NOT tp.deleted)
+                   OR (a.log_type = 'delete' AND a.target_id IN (
+                   SELECT ta.thread_id::text FROM view.thread_attachment ta
+                   WHERE ta.tenant = a.tenant AND ta.talk_page_id = $n::bigint))
+                   OR (a.log_type = 'thread' AND a.log_action = 'detach' AND a.params->>'talk' = $n)
+                   OR (a.log_type = 'move' AND a.params->>'from_talk' = $n))";
+
+/// The moves that took a page away from a title ([`TargetSet::Titled`]); `$n` is the title.
+const MOVED_FROM: &str = "(a.log_type = 'move' AND a.params->>'ts-from-title' = $n)";
 
 /// Which way the rows run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -727,19 +753,24 @@ fn build_in(tenant: &str, feed: &Feed, viewer: &Viewer, window: Option<&Window>)
         TargetSet::Actor(key) => push(&mut sql, "a.actor_key = $n", Box::new(key.clone())),
         TargetSet::Talk(id) => {
             push(&mut sql, "a.target_kind = $n", Box::new(target_kind::PAGE));
-            push(
-                &mut sql,
-                "(a.target_id = $n OR a.target_id IN (
-                   SELECT ta.thread_id::text FROM view.thread_attachment ta
-                   JOIN view.page tp ON tp.tenant = ta.tenant AND tp.page_id = ta.thread_id
-                   WHERE ta.tenant = a.tenant AND ta.talk_page_id = $n::bigint AND NOT tp.deleted)
-                   OR (a.log_type = 'delete' AND a.target_id IN (
-                   SELECT ta.thread_id::text FROM view.thread_attachment ta
-                   WHERE ta.tenant = a.tenant AND ta.talk_page_id = $n::bigint))
-                   OR (a.log_type = 'thread' AND a.log_action = 'detach' AND a.params->>'talk' = $n)
-                   OR (a.log_type = 'move' AND a.params->>'from_talk' = $n))",
-                Box::new(id.to_string()),
+            push(&mut sql, TALK_ROWS, Box::new(id.to_string()));
+        }
+        TargetSet::Titled { page: None, from } => {
+            push(&mut sql, MOVED_FROM, Box::new(from.clone()));
+        }
+        TargetSet::Titled {
+            page: Some(id),
+            from,
+        } => {
+            // Two values in one parameter, so the clause stays one `push`.
+            let both = vec![id.to_string(), from.clone()];
+            let clause = format!(
+                "((a.target_kind = {} AND {}) OR {})",
+                target_kind::PAGE,
+                TALK_ROWS.replace("$n", "($n::text[])[1]"),
+                MOVED_FROM.replace("$n", "($n::text[])[2]")
             );
+            push(&mut sql, &clause, Box::new(both));
         }
         TargetSet::Watched { entities, pages } => {
             // One parameter for both lists, so the clause stays one `push`: entities as
@@ -765,7 +796,10 @@ fn build_in(tenant: &str, feed: &Feed, viewer: &Viewer, window: Option<&Window>)
     // 0020 §1, A19).
     if !matches!(
         feed.set,
-        TargetSet::Target { .. } | TargetSet::Cluster { .. } | TargetSet::Talk(_)
+        TargetSet::Target { .. }
+            | TargetSet::Cluster { .. }
+            | TargetSet::Talk(_)
+            | TargetSet::Titled { .. }
     ) {
         sql.push_str(DELETED_TARGETS_LEFT_OUT);
     }

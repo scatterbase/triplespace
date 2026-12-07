@@ -464,15 +464,16 @@ def main():
         if source.getRedirectTarget().title() != target.title():
             raise RuntimeError(f"the redirect points to {source.getRedirectTarget().title()!r}")
         # The move is a record on the moved page (10 §2.5), so its log event is found under
-        # the title the page has now. MediaWiki files it under the old title, which here is
-        # the redirect's, a page of its own with a log of its own.
-        moves = list(site.logevents(logtype="move", page=target, total=5))
-        if len(moves) != 1 or moves[0].user() != user:
-            raise RuntimeError(f"{len(moves)} move events under {new!r}")
-        if moves[0].target_page != target:
-            raise RuntimeError(f"the move event's target is {moves[0].target_title!r}")
+        # the title the page has now; and under the old title, where MediaWiki files it and
+        # its clients look, though that title is now the redirect's (0051 A11).
+        for where, name in ((target, new), (source, old)):
+            moves = list(site.logevents(logtype="move", page=where, total=5))
+            if len(moves) != 1 or moves[0].user() != user:
+                raise RuntimeError(f"{len(moves)} move events under {name!r}")
+            if moves[0].target_page != target:
+                raise RuntimeError(f"the move event's target is {moves[0].target_title!r}")
         state["page"] = target.title()
-        return f"{old} -> {new}, redirect left, {len(moves)} move event"
+        return f"{old} -> {new}, redirect left, the move event under both titles"
     step("write: Page.move leaves a redirect and a log event", page_move, skip=skip_w or "page" not in state)
 
     failures = sum(1 for _, ok in results if ok is False)

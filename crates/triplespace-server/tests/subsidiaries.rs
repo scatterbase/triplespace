@@ -629,6 +629,34 @@ async fn subsidiaries_and_their_keys() {
     let r = reader.page("/wiki/User:Alice_Reports").await;
     assert!(!r.text.contains("Request bot approval"), "{}", r.text);
 
+    // 0024 A27: a subsidiary is not autoconfirmed, and so holds no `move` whatever its
+    // key grants, until it is approved with the bot flag.
+    let r = c
+        .write(
+            "POST",
+            "/account/subsidiaries/Alice_Reports/keys",
+            json!({"label": "mover", "grants": ["createeditmovepage"], "expires_days": 1}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let mut mover = Client {
+        router: site.clone(),
+        cookie: None,
+        bearer: Some(r.body["issued"]["bearer"].as_str().unwrap().to_string()),
+    };
+    let rights_of = async |c: &mut Client| -> Value {
+        c.api("action=query&meta=userinfo&uiprop=rights").await["query"]["userinfo"].clone()
+    };
+    let has = |u: &Value, field: &str, name: &str| {
+        u[field]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|x| x == name))
+    };
+    let before = rights_of(&mut mover).await;
+    assert_eq!(before["name"], "Alice Reports", "{before}");
+    assert!(has(&before, "rights", "edit"), "{before}");
+    assert!(!has(&before, "rights", "move"), "{before}");
+
     // A bureaucrat flags it: the Bot chip, and nothing left to request.
     let t = c
         .api("action=query&meta=tokens&type=userrights")
@@ -646,6 +674,8 @@ async fn subsidiaries_and_their_keys() {
     assert!(ur.get("error").is_none(), "{ur}");
     let r = c.page("/wiki/User:Alice_Reports").await;
     assert!(r.text.contains("ts-chip ts-chip--bot"), "{}", r.text);
+    let after = rights_of(&mut mover).await;
+    assert!(has(&after, "rights", "move"), "{after}");
     assert!(!r.text.contains("Request bot approval"), "{}", r.text);
     // Retired, it says so.
     let r = c

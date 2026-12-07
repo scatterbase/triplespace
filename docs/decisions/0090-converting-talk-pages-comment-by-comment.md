@@ -256,14 +256,14 @@ Replaced text: 13 §5.15.
 ### A13. A fuzz target for the splitter
 
 - **Date:** 2026-12-06
-- **Source:** Direct: James, 2026-12-06, asking for a fuzz target for `scatter-talk`. What it asserts, and the history cut from the text, Claude, while building it, 2026-12-06; unconfirmed
+- **Source:** Direct: James, 2026-12-06, asking for a fuzz target for `scatter-talk`. What it asserts, and the history cut from the text, Claude, while building it, 2026-12-06; confirmed by James, 2026-12-06
 - **Change:** extends §13
 - **Summary:** `fuzz/fuzz_targets/talk.rs` runs `convert` and `attribute` over any text, nightly with the other targets: no panic, and the result holds together (lines in the page, a parent that is another post of the thread, a collapsed range that exists, a fallback of one post, every post attributed, no DiscussionTools ID twice on a page). The history is three revisions, each a longer prefix of the page's lines, by the first user who signed in the lines it added. Chapter text: 22 §4.9.
 
 ### A14. "Signed as" is left out for an uploaded author who signed their own name
 
 - **Date:** 2026-12-06
-- **Source:** Direct: Claude, while adding imported talk pages to the end-to-end suite, 2026-12-06; unconfirmed
+- **Source:** Direct: Claude, while adding imported talk pages to the end-to-end suite, 2026-12-06; confirmed by James, 2026-12-06
 - **Change:** amends §6
 - **Summary:** The byline compared the signature's name with the author's whole name, so every post of a talk page imported from a file, whose authors are named `{source}>{Name}`, read "harbourwiki>Anna (signed as Anna)". The comparison is with the part after the prefix, and the note stays for an author who signed under another name. Chapter text: 13 §5.13.
 

@@ -815,6 +815,133 @@ async fn protect_delete_undelete_and_hide() {
         rev.get("content").is_none() && rev.get("slots").is_none(),
         "{rev}"
     );
+    // Nor is it parsed, by its ID or as the page's latest (0023 §5).
+    for ask in [format!("oldid={libel}"), "page=Project:Scope".to_string()] {
+        let url = format!("action=parse&{ask}&prop=text%7Cwikitext");
+        for p in [anon.api(&url).await, c.api(&url).await] {
+            assert_eq!(p["error"]["code"], "permissiondenied", "{ask}: {p}");
+            assert!(!p.to_string().contains("Libel"), "{ask}: {p}");
+        }
+    }
+    // The record itself is published without its text part, which a page record keeps
+    // beside the core three (01 §8; 0023 A23).
+    let rec = c
+        .api(&format!(
+            "action=query&prop=revisions&revids={libel}&rvprop=ids%7Crecord"
+        ))
+        .await;
+    let rec = &rec["query"]["pages"][0]["revisions"][0]["record"];
+    let published = anon
+        .rest(
+            "GET",
+            &format!("/record/{}/{}", rec["partition"], rec["offset"]),
+            None,
+        )
+        .await;
+    assert_eq!(published.status, StatusCode::OK, "{}", published.body);
+    assert!(
+        !published.body.to_string().contains("Libel"),
+        "{}",
+        published.body
+    );
+    let states: Vec<&str> = published.body["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["state"].as_str().unwrap())
+        .collect();
+    assert_eq!(states[0], "withheld", "{states:?}");
+    assert_eq!(states[3], "withheld", "{states:?}");
+
+    // It is not transcluded, not found by its words, and not the base of an addition.
+    let p = anon
+        .api("action=parse&text=%7B%7BProject:Scope%7D%7D&title=X&contentmodel=wikitext&prop=text")
+        .await;
+    assert!(!p.to_string().contains("Libel"), "{p}");
+    let found = anon
+        .api("action=query&list=search&srsearch=Libel&srnamespace=*")
+        .await;
+    assert_eq!(found["query"]["searchinfo"]["totalhits"], 0, "{found}");
+    let by_title = anon
+        .api("action=query&list=search&srsearch=Scope&srnamespace=*")
+        .await;
+    assert!(by_title.to_string().contains("Scope"), "{by_title}");
+    assert!(!by_title.to_string().contains("Libel"), "{by_title}");
+    let add = c
+        .api_post(&format!(
+            "action=edit&title=Project:Scope&appendtext=more&token={t}"
+        ))
+        .await;
+    assert_eq!(add["error"]["code"], "missingcontent-pageid", "{add}");
+
+    // An entity's revision with its content hidden: neither diff route shows a diff with
+    // it on either side (09 §6.3), and a hidden summary is not carried by the other.
+    let made = c
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={}&token={t}",
+            enc(r#"{"labels":{"en":{"language":"en","value":"Slander"}}}"#)
+        ))
+        .await;
+    let q = made["entity"]["id"].as_str().unwrap().to_string();
+    let r1 = made["entity"]["lastrevid"].as_u64().unwrap();
+    let relabel = c
+        .api_post(&format!(
+            "action=wbsetlabel&id={q}&language=en&value=Fair&summary=tidy&token={t}"
+        ))
+        .await;
+    let r2 = relabel["entity"]["lastrevid"].as_u64().unwrap();
+    let recs = c
+        .api(&format!(
+            "action=query&prop=revisions&revids={r1}%7C{r2}&rvprop=ids%7Crecord"
+        ))
+        .await;
+    let record = |revid: u64| {
+        let r = recs["query"]["pages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|p| p["revisions"].as_array().unwrap())
+            .find(|r| r["revid"] == revid)
+            .unwrap_or_else(|| panic!("r{revid} in {recs}"));
+        format!(
+            "/entity/{q}/changes/{}/{}",
+            r["record"]["partition"], r["record"]["offset"]
+        )
+    };
+    let compare = format!("/entity/{q}/compare?source=local&from={r1}&to={r2}");
+    let shown = anon.rest("GET", &compare, None).await;
+    assert_eq!(shown.status, StatusCode::OK, "{}", shown.body);
+    assert!(shown.body.to_string().contains("Slander"));
+    let h = c
+        .api_post(&format!(
+            "action=revisiondelete&type=revision&ids={r1}&hide=content&token={t}"
+        ))
+        .await;
+    assert_eq!(h["revisiondelete"]["status"], "Success", "{h}");
+    let h = c
+        .api_post(&format!(
+            "action=revisiondelete&type=revision&ids={r2}&hide=comment&token={t}"
+        ))
+        .await;
+    assert_eq!(h["revisiondelete"]["status"], "Success", "{h}");
+    for path in [compare.clone(), record(r1), record(r2)] {
+        let r = anon.rest("GET", &path, None).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{path}: {}", r.body);
+        assert_eq!(r.body["code"], "content-hidden", "{path}: {}", r.body);
+        assert!(!r.body.to_string().contains("Slander"), "{path}");
+    }
+    let h = c
+        .api_post(&format!(
+            "action=revisiondelete&type=revision&ids={r1}&show=content&token={t}"
+        ))
+        .await;
+    assert_eq!(h["revisiondelete"]["status"], "Success", "{h}");
+    let r = anon.rest("GET", &compare, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["to"]["commenthidden"], true, "{}", r.body);
+    assert!(r.body["to"]["comment"].is_null(), "{}", r.body);
+    assert!(!r.body.to_string().contains("tidy"), "{}", r.body);
+
     // Showing the comment again leaves the text hidden.
     let h = c
         .api_post(&format!(
@@ -3816,6 +3943,20 @@ async fn moves() {
         .api("action=query&list=logevents&letitle=Project:New")
         .await;
     assert_eq!(l["query"]["logevents"][0]["action"], "move", "{l}");
+    // 0051 A11: and under the title it left, where MediaWiki files it and its clients
+    // look, though the title is now the redirect's.
+    let l = anon
+        .api("action=query&list=logevents&letitle=Project:Old&letype=move")
+        .await;
+    let found = l["query"]["logevents"].as_array().unwrap();
+    assert_eq!(found.len(), 1, "{l}");
+    assert_eq!(found[0]["pageid"], page_id, "{l}");
+    assert_eq!(found[0]["params"]["target_title"], "Project:New", "{l}");
+    // A title nothing was moved from, and no page has, still finds nothing.
+    let l = anon
+        .api("action=query&list=logevents&letitle=Project:Never_was")
+        .await;
+    assert_eq!(l["query"]["logevents"], json!([]), "{l}");
 
     // Moving back over the one-revision redirect displaces it: the redirect is deleted
     // with the move as its reason, and the title is the page's again.

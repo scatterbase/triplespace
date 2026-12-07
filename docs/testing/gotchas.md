@@ -228,6 +228,11 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   under six and lower `challenge.bits` on its test tenant. `autoconfirmed` is implied, never
   granted. Needles in a leak probe must be specific: the fixture holds an item labelled "The
   Secret life of Adolf Hitler", and a page title that contains the hidden user's name echoes it.
+  Through the web tier (`WEB=1`) each page is several API requests counted against its reader, so
+  the battery passes the anonymous `read` limit of 1000 a minute near its end; its sessions wait a
+  refusal out and retry, since a leak probe that read a `ratelimited` answer would pass for nothing.
+  A probe of a route proves nothing unless the route carried the text before it was hidden: the
+  `hidden-text` section checks that first.
 - A test that writes `view.acl` directly (bypassing records) calls `write_acl` and `remove_acl`
   in `triplespace-server/tests/common/mod.rs` (`mod common;`), which move the ACL frontier; a
   bare `INSERT` can leave it where it was, and the hidden-set cache then answers "nothing

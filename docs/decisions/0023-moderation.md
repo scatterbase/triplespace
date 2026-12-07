@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-06 (A20)
+- **Updated:** 2026-12-06 (A23)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0006](0006-log-integrity-and-erasure.md), [0009](0009-keyed-entity-types-and-domain.md), [0017](0017-entity-id-grammar.md), [0018](0018-tenants.md), [0021](0021-notifications.md), [0022](0022-federation.md), [0028](0028-tenancy-policy.md), [0030](0030-edit-filters.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -287,6 +287,33 @@ Replaced text: 09 §6.5.
 ### A20. Special:RevisionDelete as a form, and the link to it from a post
 
 - **Date:** 2026-12-06
-- **Source:** Direct: James, 2026-12-06, that a post hidden with the job that wrote it is reachable for showing again, one post at a time; the page's form and the link from a post are Claude's calls while building it, unconfirmed
+- **Source:** Direct: James, 2026-12-06, that a post hidden with the job that wrote it is reachable for showing again, one post at a time; the page's form and the link from a post are Claude's calls while building it; confirmed by James, 2026-12-06, but for the current state, which A21 changes
 - **Change:** extends §9
 - **Summary:** `Special:RevisionDelete?type=revision|logging&ids=…&target=…` is built as a page that works without JavaScript: for each of the three parts a choice of *leave as it is*, *hide* or *show*, and a reason, for a holder of `deleterevision`; the API's answer is shown per revision over the form, which comes back for another change. The calls made: the form does not read the parts' current state, so each part offers all three choices; it offers no suppress option yet, and a part hidden under the suppression group keeps that group; the page is not listed on `Special:SpecialPages`, since it does nothing without IDs. A thread's own page gives a holder of `deleterevision` a **Change visibility** link under each post, and marks a post whose text is hidden from others, which such a viewer reads, with "This comment is hidden from readers." The talk page's list of threads carries neither. `Special:Undelete` leaves out a deletion that has no title, which is what a hidden post's log event is. The history rows' checkboxes and dialog of §9 stay unbuilt. Chapter text: 19 §6.3; 21 §6.1.
+
+### A21. Special:RevisionDelete says what is hidden now
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, on reading A20
+- **Change:** amends A20
+- **Summary:** Over its form the page says, of each revision named, which parts are hidden now, whether under the suppression group, or that there is no such revision; it reads this again after a change, which is then announced once. The flags are those `prop=revisions` gives every viewer. The three choices per part stay, since one form may name several revisions in different states. Log events (`type=logging`) are not read yet. Chapter text: 19 §6.3.
+
+Replaced text: in 19 §6.3, "it does not read what is hidden now, and what the API then reports of each revision is shown over the form."
+
+### A22. A hidden text reaches no route
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, asked for an audit of every route that reads a text by revision, after the attack battery found `action=parse` showing a hidden one (0056 A33); the four calls below are Claude's, while building it; confirmed by James, 2026-12-06
+- **Change:** extends §5
+- **Summary:** §5 withholds "the diff, the change set and the page or post text", and `prop=revisions` and `action=compare` did; the text stays stored, and other readers did not ask. A new section of the battery (`hidden-text`) hides an old revision of a page, the latest revision of another and an old revision of an entity, and reads fifty routes as a reader without credentials and as a registered one. It found three more: `list=search` and the site's search found a page by the words of its hidden latest text and showed them as the snippet; `GET /entity/{id}/compare` and `GET /entity/{id}/changes/{partition}/{offset}` checked nothing, so the site's entity diff showed a hidden label; and the same two routes carried a hidden summary and actor. The page text is now read through one function that returns nothing for a hidden revision, which also closes a transclusion of such a page, `appendtext` carrying the text into a new revision, and `nochange` telling a resubmission of the hidden text from any other. Claude's calls: (1) a change's diff is withheld when the revision before it is hidden too, since the diff shows that state as what was removed; (2) search still finds the page by its title, decided when the search is run rather than by rewriting the page's row, so that showing the text again needs no reindex; (3) the two REST routes answer 404 `content-hidden`, which the site already reads as a diff that is not there; (4) nobody reads a hidden text through these routes, members of the group included, as `prop=revisions` shows it to nobody. Chapter text: 09 §6.3.
+
+Replaced text: none.
+
+### A23. Hiding a record's content hides its text part
+
+- **Date:** 2026-12-06
+- **Source:** Direct: James, 2026-12-06, asked for the XML export of a hidden revision to be audited; the rule is Claude's, while building it; unconfirmed
+- **Change:** extends §5
+- **Summary:** The XML export withheld a hidden text already. The audit added the exports and the record route to the battery's `hidden-text` section, and found that `GET /record/{partition}/{offset}` published a page record whose content was hidden with its text: an export scope withheld the core content part alone, and a page record keeps its text in a part after the core three. The `records` export format decides what to withhold the same way. Claude's call: the content of a record, for hiding, is the core content part and every part after the core three, whatever the payload type, rather than a list per payload type, so a payload that gains a part later cannot leave it out. The `records` format holds each record as bytes, so the battery cannot find a text in it either way; it is covered through the record route and a server test of the parts' states. Chapter text: 09 §6.3.
+
+Replaced text: none.

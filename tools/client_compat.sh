@@ -65,14 +65,14 @@ step "adopt $(basename "$fixture")"
 	--version 20261001 >/dev/null
 
 step "bot account"
-# The Pywikibot check moves a page and rolls back another account's edits. No default group
-# gives a subsidiary either permission: `move` is `autoconfirmed`'s, which only a registered
-# account joins, and `rollback` is `sysop`'s. A group of the tenant's own holds the two, and
-# the key's grants (`createeditmovepage`, `rollback`) let them through.
-"$bin/triplespace" group set --tenant $tenant compatmover '{"permissions": ["move", "rollback"]}' \
+# The Pywikibot check moves a page and rolls back another account's edits. A subsidiary
+# with the bot flag is autoconfirmed and so may move (0024 A27); `rollback` is `sysop`'s,
+# so a group of the tenant's own holds it. The key's grants (`createeditmovepage`,
+# `rollback`) let both through.
+"$bin/triplespace" group set --tenant $tenant compatrollback '{"permissions": ["rollback"]}' \
 	--reason "tools/client_compat.sh" >/dev/null
 "$bin/triplespace" subsidiary create --tenant $tenant --name CompatBot --operator Alice \
-	--group bot --group compatmover >/dev/null
+	--group bot --group compatrollback >/dev/null
 "$bin/triplespace" subsidiary key --tenant $tenant --name CompatBot --label ci \
 	--grant editentity --grant createeditmovepage --grant highvolume --grant rollback --json >"$work/key.json"
 # A second account, whose edits the Pywikibot check rolls back.

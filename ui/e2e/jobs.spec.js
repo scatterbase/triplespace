@@ -107,6 +107,8 @@ test( 'the owner undeletes the thread and shows one of its posts again', async (
 	const post = posts.filter( { hasText: 'No, they differ.' } );
 	await post.getByRole( 'link', { name: 'Change visibility' } ).click();
 	await expect( page.getByRole( 'heading', { level: 1 } ) ).toHaveText( 'Change visibility' );
+	// The form says what is hidden of the post now.
+	await expect( page.locator( '.ts-revdel__state' ) ).toContainText( 'hidden now: Text' );
 	const form = new URL( page.url() );
 	expect( await violations( browser, form.pathname + form.search, true ) ).toEqual( [] );
 
@@ -116,7 +118,8 @@ test( 'the owner undeletes the thread and shows one of its posts again', async (
 	await page.getByLabel( 'Text' ).selectOption( 'show' );
 	await page.getByLabel( 'Reason' ).fill( 'e2e: this one stays' );
 	await page.getByRole( 'button', { name: 'Change visibility' } ).click();
-	await expect( page.locator( '.cdx-message--success' ) ).toContainText( 'nothing is hidden' );
+	await expect( page.locator( '.cdx-message--success' ) ).toContainText( 'The visibility was changed.' );
+	await expect( page.locator( '.ts-revdel__state' ) ).toContainText( 'nothing is hidden' );
 	await page.getByRole( 'link', { name: /^Back to Thread:/ } ).click();
 	expect( new URL( page.url() ).pathname ).toBe( thread );
 

@@ -51,9 +51,15 @@ use triplespace_projections::revisions::{self, LocalRevision};
 
 use crate::entity_route::{self, error, internal};
 
-/// A revision's own facts, as the response carries them.
-fn revision_json(r: &LocalRevision, partition: u64) -> Value {
-    json!({
+/// The visibility bits of 0023 §5 that these routes act on, as `view.activity` holds them.
+const CONTENT_HIDDEN: i16 = 1;
+const COMMENT_HIDDEN: i16 = 2;
+const USER_HIDDEN: i16 = 4;
+
+/// A revision's own facts, as the response carries them: without the summary or the actor
+/// where `visibility` hides that part (09 §6.3).
+fn revision_json(r: &LocalRevision, partition: u64, visibility: i16) -> Value {
+    let mut v = json!({
         "partition": partition,
         "offset": r.offset(),
         "revid": r.revid(),
@@ -62,7 +68,45 @@ fn revision_json(r: &LocalRevision, partition: u64) -> Value {
         "comment": r.comment,
         "tags": r.tags,
         "op": r.operation.name(),
-    })
+    });
+    if visibility & COMMENT_HIDDEN != 0 {
+        v["comment"] = Value::Null;
+        v["commenthidden"] = json!(true);
+    }
+    if visibility & USER_HIDDEN != 0 {
+        v["actor"] = Value::Null;
+        v["userhidden"] = json!(true);
+    }
+    v
+}
+
+/// The visibility bits of a local revision, by its ID; 0 for one with no row.
+async fn visibility_of(
+    client: &tokio_postgres::Client,
+    tenant: &str,
+    revid: Option<u64>,
+) -> Result<i16, tokio_postgres::Error> {
+    let Some(revid) = revid else {
+        return Ok(0);
+    };
+    let row = client
+        .query_opt(
+            "SELECT visibility FROM view.activity WHERE tenant = $1 AND revid = $2",
+            &[&tenant, &i64::try_from(revid).unwrap_or(i64::MAX)],
+        )
+        .await?;
+    Ok(row.map_or(0, |r| r.get(0)))
+}
+
+/// A diff one of whose sides is a revision with its content hidden is shown to nobody, as
+/// `action=compare` shows none (09 §6.3): the answer is the one for a record that is not
+/// there.
+fn content_hidden(id: &str) -> Response {
+    error(
+        StatusCode::NOT_FOUND,
+        "content-hidden",
+        format!("the content of a revision of {id} in this diff is hidden"),
+    )
 }
 
 /// The corrections and retention that differ between two local states.
@@ -271,10 +315,26 @@ pub async fn change(
             Ok(None) => return not_found(),
             Err(e) => return internal(&e),
         };
+        // The diff shows the state on both sides, so the previous revision's hidden
+        // content hides it as the record's own does.
+        let own = match visibility_of(&client, &r.tenant.slug, change.revision.revid()).await {
+            Ok(v) => v,
+            Err(e) => return internal(&e),
+        };
+        let before = match &change.previous {
+            Some(p) => match visibility_of(&client, &r.tenant.slug, p.revid()).await {
+                Ok(v) => v,
+                Err(e) => return internal(&e),
+            },
+            None => 0,
+        };
+        if (own | before) & CONTENT_HIDDEN != 0 {
+            return content_hidden(r.id.as_str());
+        }
         let diff = Diff::between(change.before.entity.as_ref(), change.after.entity.as_ref());
         body.insert(
             "revision".into(),
-            revision_json(&change.revision, partition),
+            revision_json(&change.revision, partition, own),
         );
         body.insert(
             "previous".into(),
@@ -426,13 +486,23 @@ pub async fn compare(
     ) else {
         return internal(&"a revision found by ID has no fold");
     };
+    let (from_bits, to_bits) = match (
+        visibility_of(&client, &r.tenant.slug, Some(from)).await,
+        visibility_of(&client, &r.tenant.slug, Some(to)).await,
+    ) {
+        (Ok(f), Ok(t)) => (f, t),
+        (Err(e), _) | (_, Err(e)) => return internal(&e),
+    };
+    if (from_bits | to_bits) & CONTENT_HIDDEN != 0 {
+        return content_hidden(r.id.as_str());
+    }
     let diff = Diff::between(before.entity.as_ref(), after.entity.as_ref());
     let partition = from_rev.header.partition;
     let body = json!({
         "entity": r.id.as_str(),
         "source": "local",
-        "from": revision_json(&from_rev, partition),
-        "to": revision_json(&to_rev, partition),
+        "from": revision_json(&from_rev, partition, from_bits),
+        "to": revision_json(&to_rev, partition, to_bits),
         "diff": diff,
         "state": state_json(&before, &after),
     });

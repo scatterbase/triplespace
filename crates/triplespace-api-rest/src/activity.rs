@@ -706,6 +706,9 @@ fn body(
             TargetSet::Cluster { id, .. } => json!({"kind": "entity", "id": id}),
             TargetSet::Actor(key) => json!({"actor": key}),
             TargetSet::Talk(id) => json!({"kind": "page", "id": id.to_string(), "threads": true}),
+            TargetSet::Titled { page, from } => {
+                json!({"kind": "page", "id": page.map(|p| p.to_string()), "title": from})
+            }
             TargetSet::Watched { .. } => json!("watchlist"),
         },
         "kinds": feed.filters.kinds,

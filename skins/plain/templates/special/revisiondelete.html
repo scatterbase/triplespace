@@ -1,6 +1,8 @@
 {#- Special:RevisionDelete (0023 §9; 21 §6.1): for the revisions named, a select per part
-    (leave, hide, show), the reason, and the way back. -#}
+    (leave, hide, show), the reason, and the way back; over the form, what is hidden of each
+    now. -#}
 {%- import "codex.html" as codex -%}
 {%- import "forms.html" as forms -%}
 <div class="ts-protect-page">{% for n in notices %}{{ codex.message(n) }}{% endfor -%}
+{%- if state %}<ul class="ts-revdel__state">{% for s in state %}<li>{{ s }}</li>{% endfor %}</ul>{% endif -%}
 <form class="ts-revdel" method="post" action="{{ action }}"><input type="hidden" name="token" value="{{ token }}">{% for h in hidden %}<input type="hidden" name="{{ h[0] }}" value="{{ h[1] }}">{% endfor %}{% for p in parts %}{{ forms.field(p) }}{% endfor %}{{ forms.field(reason) }}<div class="ts-protect__actions">{{ codex.button(submit) }}{% if cancel %}<a href="{{ cancel.href }}" class="ts-protect__cancel">{{ cancel.label }}</a>{% endif %}</div></form></div>
