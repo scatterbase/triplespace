@@ -74,7 +74,6 @@ module action=filerevert
 module action=globalblock
 module action=help
 module action=import
-module action=linkaccount
 module action=oauthconsumer
 module action=patrol
 module action=removeauthenticationdata
@@ -208,7 +207,6 @@ route /oauth/token
 route DELETE /account/authorizations/{}/{}
 route DELETE /account/links/{}
 route DELETE /account/preferences/{}
-route DELETE /account/subsidiaries/{}/keys
 route DELETE /acl/set/{}
 route DELETE /category-mappings/{}
 route DELETE /entity/{}/sitelinks/{}
@@ -221,7 +219,6 @@ route GET /account/authorizations
 route GET /account/export
 route GET /account/pending-subsidiaries
 route GET /account/requests
-route GET /account/subsidiaries/{}/keys
 route GET /acl/set/{}
 route GET /actor/{}
 route GET /actor/{}/contributions
@@ -347,11 +344,6 @@ route POST /account/links
 route POST /account/rename
 route POST /account/requests/{}/approve
 route POST /account/requests/{}/reject
-route POST /account/subsidiaries
-route POST /account/subsidiaries/{}/keys
-route POST /account/subsidiaries/{}/reactivate
-route POST /account/subsidiaries/{}/rename
-route POST /account/subsidiaries/{}/retire
 route POST /account/vanish
 route POST /activity/{}/{}/patrol
 route POST /actor/{}/transfer
@@ -525,7 +517,6 @@ setting storage.dedup_scope
 setting subsidiaries.name_pattern
 setting subsidiaries.oauth_requires_approval
 setting subsidiaries.pending_ttl
-setting subsidiaries.request_page
 setting talk.archive_window
 setting talk.new_thread_default
 setting talk.upstream_audit_days

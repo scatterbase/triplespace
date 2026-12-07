@@ -1177,6 +1177,140 @@ def email(x):
         write(who, "remove", {"address": address})
 
 
+def keys(x):
+    """Subsidiaries and their keys (07 §4, §5; 0024 §8): an account's bots and keys are its
+    own. No other login reads, changes or revokes them, whatever groups it holds; a key
+    acts as its bot and never as the operator."""
+    b, m, c, anon = x.bob, x.mallory, x.carol, x.anon
+    base = "/account/subsidiaries"
+    stamp = int(time.time()) % 100000
+    bot, other, ghost = f"BobKeyBot{stamp}", f"MalKeyBot{stamp}", f"NoSuchBot{stamp}"
+
+    def post(who, path, body=None, token=True):
+        body = dict(body or {})
+        if token:
+            body["token"] = who.token()
+        return who.rest("POST", base + path, body)
+
+    def revoke(who, name, key_id):
+        r = who.s.delete(f"{ARGS.api}/w/rest.php/triplespace/v0{base}/{name}/keys",
+                         params={"key_id": key_id, "token": who.token()})
+        try:
+            return r.status_code, r.json()
+        except ValueError:
+            return r.status_code, r.text
+
+    def shape(r):
+        st, body = r
+        return st, body.get("code") if isinstance(body, dict) else None
+
+    def bearer(secret):
+        k = C(bot)
+        k.s.headers["Authorization"] = f"Bearer {secret}"
+        return k
+
+    def acts_as(k):
+        return k.api(action="query", meta="userinfo")["query"]["userinfo"].get("name")
+
+    def mine(who):
+        return {s["name"]: s for s in who.rest("GET", base)[1].get("subsidiaries", [])}
+
+    # The holder's own flow, so the refusals below are not refusals of everything.
+    must("Bob creates a subsidiary", post(b, "", {"name": bot}), bot)
+    grants = [g["name"] for g in b.rest("GET", base)[1].get("grants", [])]
+    st, issued = post(b, f"/{bot}/keys", {"label": "one", "grants": grants})
+    must("Bob issues a key carrying every grant", (st, issued), "bearer")
+    key = issued["issued"]
+    k = bearer(key["bearer"])
+    must("the key acts as the bot", {} if acts_as(k) == bot else {"error": acts_as(k)})
+    absent("the secret is not in the list afterwards", b.rest("GET", base), [key["secret"]])
+    absent("nor in the key list", b.rest("GET", f"{base}/{bot}/keys"), [key["secret"]])
+
+    # No other login, sysop and bureaucrat among them, and no reader.
+    for who in (m, c, anon):
+        absent(f"Bob's subsidiary in {who.name}'s list", who.rest("GET", base), [bot, key["key_id"]])
+        for name, probe in (
+            ("list=users", lambda w: w.api(action="query", list="users", ususers=bot,
+                                           usprop="groups|rights|editcount|registration")),
+            ("the bot's user page", lambda w: w.raw(f"/wiki/User:{bot}")),
+            ("Special:Account", lambda w: w.raw("/wiki/Special:Account")),
+            ("the actor route", lambda w: w.rest("GET", f"/actor/{mine(b)[bot]['actor']}")),
+        ):
+            absent(f"the key via {name} as {who.name}", probe(who), [key["secret"], key["key_id"]])
+        attempts = [
+            ("lists its keys", lambda n, who=who: who.rest("GET", f"{base}/{n}/keys")),
+            ("issues a key", lambda n, who=who: post(who, f"/{n}/keys", {"label": "stolen", "grants": []})),
+            ("revokes its key", lambda n, who=who: revoke(who, n, key["key_id"])),
+            ("renames it", lambda n, who=who: post(who, f"/{n}/rename", {"to": f"Taken{stamp}"})),
+            ("retires it", lambda n, who=who: post(who, f"/{n}/retire")),
+            ("reactivates it", lambda n, who=who: post(who, f"/{n}/reactivate")),
+        ]
+        for what, attempt in attempts:
+            held, none = attempt(bot), attempt(ghost)
+            deny(f"{who.name} {what}: Bob's subsidiary", held)
+            if shape(held) == shape(none):
+                ok(f"{who.name} {what}: answered as for a name nobody holds")
+            else:
+                finding(f"LEAK: {who.name} {what}: Bob's subsidiary is told from a free name", f"{held} vs {none}")
+    for path, body in (("", {"name": f"NoToken{stamp}"}), (f"/{bot}/keys", {"label": "x", "grants": []}),
+                       (f"/{bot}/retire", {}), (f"/{bot}/rename", {"to": f"NoToken{stamp}"})):
+        deny(f"Bob posts {base}{path} without its token", post(b, path, body, token=False))
+    state = mine(b).get(bot, {})
+    live = [x_ for x_ in state.get("keys", []) if not x_.get("revoked")]
+    must("after all that the subsidiary is active, with its one key",
+         {} if state.get("status") == "active" and [x_["label"] for x_ in live] == ["one"]
+         else {"error": json.dumps(state)[:300]})
+    must("and the key still works", {} if acts_as(k) == bot else {"error": acts_as(k)})
+
+    # Another account's own subsidiary gives no hold on Bob's.
+    must("Mallory creates her own", post(m, "", {"name": other}), other)
+    deny("Mallory renames hers onto Bob's name", post(m, f"/{other}/rename", {"to": bot}))
+    deny("Mallory creates one under Bob's name", post(m, "", {"name": bot}))
+    deny("Mallory revokes Bob's key through her own subsidiary", revoke(m, other, key["key_id"]))
+    must("Bob's key still works", {} if acts_as(k) == bot else {"error": acts_as(k)})
+
+    # A key is its bot: it manages no keys, and reaches nothing of its operator's.
+    deny("the key lists the operator's subsidiaries", k.rest("GET", base))
+    deny("the key issues itself another key", k.rest("POST", f"{base}/{bot}/keys", {"label": "more", "grants": grants}))
+    deny("the key creates a subsidiary", k.rest("POST", base, {"name": f"Spawn{stamp}"}))
+    deny("the key reads the operator's email addresses", k.rest("GET", "/auth/email"))
+    st, acct = k.rest("GET", "/account")
+    must("the key's account is the bot's, with no sign-in method of the operator's",
+         {} if acct.get("name") == bot and not acct.get("bindings") and not acct.get("password")
+         else {"error": json.dumps(acct)[:300]})
+    # Sign-in methods are changed in a session of the login, never by key (0088 §7).
+    for action in ("linkaccount", "unlinkaccount"):
+        deny(f"the key calls {action}",
+             k.post(action=action, request="TriplespaceIssuerAuthenticationRequest:wikimedia",
+                    token=k.token(), **{"tsissuer-wikimedia": 1, "linkreturnurl": f"{ARGS.api}/"}))
+    must("Bob still logs in with his password", C().login("Bob", "bob-secret-1234").api(
+        action="query", meta="userinfo"), "Bob")
+    must("the key edits as the bot", k.edit(f"Project:KeyBotEdit{stamp}", "by the bot"))
+    b.edit(f"Project:KeyScratch{stamp}", "scratch")
+    # Bob is a sysop; his bot holds no group, whatever its key grants (07 §4.3).
+    deny("the key protects a page as its sysop operator could",
+         k.post(action="protect", title=f"Project:KeyScratch{stamp}", protections="edit=sysop", token=k.token()))
+    deny("the key deletes a page", k.post(action="delete", title=f"Project:KeyScratch{stamp}", token=k.token()))
+    deny("the key grants itself a group", k.post(action="userrights", user=bot, add="sysop",
+                                                 token=k.token("userrights")))
+
+    # Revoking and retiring end a key, and only the operator brings the bot back.
+    must("Bob revokes the key", revoke(b, bot, key["key_id"]))
+    must("a revoked key acts as no one", {} if acts_as(k) != bot else {"error": "still the bot"})
+    st, issued = post(b, f"/{bot}/keys", {"label": "two", "grants": []})
+    k2 = bearer(issued["issued"]["bearer"])
+    must("a second key works", {} if acts_as(k2) == bot else {"error": acts_as(k2)})
+    must("Bob retires the subsidiary", post(b, f"/{bot}/retire"))
+    must("a retired subsidiary's key acts as no one", {} if acts_as(k2) != bot else {"error": "still the bot"})
+    for who in (m, c):
+        deny(f"{who.name} reactivates Bob's retired subsidiary", post(who, f"/{bot}/reactivate"))
+    must("Bob reactivates it", post(b, f"/{bot}/reactivate"))
+    must("reactivation revives no key",
+         {} if acts_as(k) != bot and acts_as(k2) != bot else {"error": "an old key works again"})
+    post(b, f"/{bot}/retire")
+    post(m, f"/{other}/retire")
+
+
 def deletion(x):
     a, b, anon = x.alice, x.bob, x.anon
     a.edit("Project:Open/Sub", "opensub")
@@ -1829,6 +1963,7 @@ SECTIONS = [
     ("projections", projections),
     ("updates", updates),
     ("email", email),
+    ("keys", keys),
     ("bearer", bearer),
     ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("hidden-text", hidden_text),
     ("cache", cache),

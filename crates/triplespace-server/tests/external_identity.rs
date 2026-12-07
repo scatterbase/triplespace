@@ -707,6 +707,52 @@ async fn external_identity_providers() {
         .send("GET", &format!("{REST}/account"), None, None)
         .await;
     assert_eq!(a.body["ways"], 2, "{}", a.body);
+
+    // Alice's sign-in methods are hers. Another account's session and a reader see none of
+    // them and remove none of them: unlinking names an issuer, never an account, so it acts
+    // on the caller's own login or on nothing.
+    let theirs = tool
+        .send("GET", &format!("{REST}/account"), None, None)
+        .await;
+    assert_eq!(theirs.body["name"], "Bob", "{}", theirs.body);
+    assert_eq!(theirs.body["ways"], 1, "{}", theirs.body);
+    assert!(
+        !theirs.body.to_string().contains("6001"),
+        "Alice's identity in Bob's account: {}",
+        theirs.body
+    );
+    let mut reader = Browser::new(&router, [203, 0, 113, 77]);
+    let r = reader
+        .send("GET", &format!("{REST}/account"), None, None)
+        .await;
+    assert!(
+        r.status != 200 || !r.body.to_string().contains("6001"),
+        "a reader's account answer: {} {}",
+        r.status,
+        r.body
+    );
+    let unlink = "action=unlinkaccount&request=TriplespaceIssuerAuthenticationRequest";
+    let anon_token = reader.token("csrf").await;
+    let r = reader
+        .post(&format!("{unlink}:{ISSUER}&token={}", enc(&anon_token)))
+        .await;
+    assert_eq!(r["error"]["code"], "notloggedin", "{r}");
+    // Bob with Alice's token is refused; with his own, the request is about his identity.
+    let alice_token = alice.token("csrf").await;
+    let r = tool
+        .post(&format!("{unlink}:{ISSUER}&token={}", enc(&alice_token)))
+        .await;
+    assert_eq!(r["error"]["code"], "badtoken", "{r}");
+    let bob_token = tool.token("csrf").await;
+    let r = tool
+        .post(&format!("{unlink}:{ISSUER}&token={}", enc(&bob_token)))
+        .await;
+    assert_eq!(r["error"]["code"], "ts-last-binding", "{r}");
+    let a = alice
+        .send("GET", &format!("{REST}/account"), None, None)
+        .await;
+    assert_eq!(a.body["ways"], 2, "Alice's binding stands: {}", a.body);
+    assert_eq!(tool.whoami().await.as_deref(), Some("Bob"));
     let (partition, offset): (i64, i64) = db
         .query_one(
             "SELECT \"partition\", \"offset\" FROM private.binding WHERE subject = '6001'",
