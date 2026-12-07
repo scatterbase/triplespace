@@ -139,7 +139,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0103 A11](0103-export-transfer-and-backup.md#a11-a-backup-of-an-older-schema-is-migrated-forward) | 2026-11-12 | A backup of an older schema is migrated forward |
 | [0103 A12](0103-export-transfer-and-backup.md#a12-what-a-restore-refuses-before-it-starts) | 2026-11-12 | What a restore refuses before it starts |
 | [0103 A13](0103-export-transfer-and-backup.md#a13-a-bundle-says-what-it-holds-and-no-table-is-held-whole) | 2026-11-13 | A bundle says what it holds, and no table is held whole |
-| [0104 A20](0104-batches-and-the-job-runner.md#a20-a-jobs-record-and-its-revert-tell-and-touch-nothing-the-reader-may-not-read) | 2026-12-07 | A job's record and its revert tell and touch nothing the reader may not read |
 | [0106 A5](0106-create-entities-grid-and-drafts.md#a5-what-a-draft-needed-to-hold-the-tables-text-found-while-building) | 2026-11-10 | What a draft needed to hold the table's text, found while building |
 | [0106 A6](0106-create-entities-grid-and-drafts.md#a6-how-the-grid-and-the-mapping-step-are-built-found-while-building) | 2026-11-10 | How the grid and the mapping step are built, found while building |
 | [0106 A7](0106-create-entities-grid-and-drafts.md#a7-a-quantitys-unit-in-the-text-found-while-building) | 2026-11-10 | A quantity's unit in the text, found while building |

@@ -248,6 +248,6 @@ Replaced text: 16 §2.2.
 ### A20. A job's record and its revert tell and touch nothing the reader may not read
 
 - **Date:** 2026-12-07
-- **Source:** Direct: Claude, while testing the job routes against restricted pages, 2026-12-07; unconfirmed
+- **Source:** Direct: Claude, while testing the job routes against restricted pages, 2026-12-07; confirmed by James, 2026-12-07
 - **Change:** extends §3; extends §6
 - **Summary:** Two calls made while attacking the job routes. A revert reaches no further than its actor reads: a record whose target a confidential restriction keeps from the person reverting is listed and left as it is, whatever its inverse would be, as §3 already had it for an undeletion; before, a holder of `ts-revertjob` outside a page's group could put back text on that page, or take it away, by reverting a job. And a queued job's parameters are shown to its submitter alone: `GET /jobs` and `GET /jobs/{id}` answer `params: null` for a job that waits or runs under the runner to everyone else, since the parameters are the request as it was made and may name what only the submitter reads; before, a queued export listed its pages, restricted ones among them, to every reader. Chapter text: 05 §3.3; 18 §3.2.
