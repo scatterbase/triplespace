@@ -71,6 +71,7 @@ impl Client {
                 peer: incoming.peer,
             })
             .await
+            .and_then(crate::transport::admitted)
     }
 
     /// `GET /auth/email`: the viewer's addresses, or `None` when they are not logged in.

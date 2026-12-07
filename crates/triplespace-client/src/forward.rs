@@ -110,7 +110,7 @@ pub fn passed_in_process(name: &HeaderName) -> bool {
 
 /// The headers for a call to the API on behalf of `incoming`, as `transport` sends them.
 /// With the transports of [`crate::transport`] and the page scope of the API's `rate`
-/// module, this implements 0057 §4 (A21).
+/// module, this implements 0057 §4 (A23).
 #[must_use]
 pub fn headers(incoming: &Incoming, transport: &dyn Transport) -> HeaderMap {
     let mut out = HeaderMap::new();

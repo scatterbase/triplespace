@@ -105,6 +105,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0057 A20](0057-web-tier.md#a20-the-response-caches-valkey-over-tls) | 2026-12-05 | The response cache's Valkey over TLS |
 | [0057 A21](0057-web-tier.md#a21-closing-the-gaps-an-audit-of-1-2-4-and-8-found) | 2026-12-05 | Closing the gaps an audit of §1, §2, §4 and §8 found |
 | [0057 A22](0057-web-tier.md#a22-a-tables-row-as-a-region-and-purges-counted) | 2026-12-05 | A table's row as a region, and purges counted |
+| [0057 A23](0057-web-tier.md#a23-a-reader-over-the-rate-limit-is-answered-429-with-the-apis-wait) | 2026-12-07 | A reader over the rate limit is answered `429`, with the API's wait |
 | [0066 A3](0066-lexemes.md#a3-the-part-suffix-belongs-to-the-lexeme-entity-type-not-to-a-grammar) | 2026-11-04 | The part suffix belongs to the lexeme entity type, not to a grammar |
 | [0077 A6](0077-special-version.md#a6-licensing-loose-ends-from-building-specialversion) | 2026-10-30 | Licensing: loose ends from building Special:Version |
 | [0078 A8](0078-entity-sources.md#a8-retiring-keeps-the-record-a-later-record-is-checked-against-it) | 2026-11-20 | Retiring keeps the record; a later record is checked against it |

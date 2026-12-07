@@ -25,6 +25,8 @@ struct FakeApi {
     bad_providers: bool,
     /// Answers as the API does at the auth base (`triplespace.at_auth`; 0089 §7).
     at_auth: bool,
+    /// Refuses a request whose path holds this as the API's rate layer does (07 §6.3).
+    limited: Option<&'static str>,
     seen: Arc<Mutex<Vec<ApiRequest>>>,
 }
 
@@ -34,6 +36,19 @@ impl Transport for FakeApi {
             self.seen.lock().unwrap().push(request.clone());
             if self.down {
                 return Err(ClientError::Unreachable("connection refused".into()));
+            }
+            if self
+                .limited
+                .is_some_and(|part| request.path_and_query.contains(part))
+            {
+                let mut headers = HeaderMap::new();
+                headers.insert("mediawiki-api-error", "ratelimited".parse().unwrap());
+                headers.insert(header::RETRY_AFTER, "17".parse().unwrap());
+                return Ok(ApiResponse {
+                    status: StatusCode::TOO_MANY_REQUESTS,
+                    headers,
+                    body: br#"{"error":{"code":"ratelimited","info":"wait"}}"#.to_vec(),
+                });
             }
             let credentialed = request.headers.contains_key(header::COOKIE);
             let (body, etag) = if request.path_and_query.contains("meta=siteinfo") {
@@ -272,6 +287,29 @@ async fn a_siteinfo_section_that_does_not_decode_is_a_502_not_an_empty_list() {
     );
     assert_eq!(h[header::CACHE_CONTROL], "no-store");
     assert!(html.contains("could not read"), "{html}");
+}
+
+// 0057 §4 (A23): a reader over the `read` limit is told so, with the API's wait, whether
+// the refused call was the frame's own or one the page needed after it.
+#[tokio::test]
+async fn a_reader_over_the_rate_limit_is_a_429_with_the_apis_wait() {
+    for (part, path) in [
+        ("meta=siteinfo", "/wiki/Main_Page"),
+        ("list=search", "/wiki/Special:Search?search=kumquat"),
+    ] {
+        let fake = FakeApi {
+            limited: Some(part),
+            ..api()
+        };
+        let (status, h, html) = get(&fake, path, &[]).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{part}: {html}");
+        assert_eq!(h[header::RETRY_AFTER], "17", "{part}");
+        assert_eq!(h[header::CACHE_CONTROL], "no-store", "{part}");
+        assert!(h.get(header::ETAG).is_none(), "{part}");
+        assert!(html.contains("Too many requests"), "{part}: {html}");
+        assert!(html.contains("Wait 17 seconds"), "{part}: {html}");
+        assert!(!html.contains("The site is unavailable"), "{part}");
+    }
 }
 
 #[tokio::test]

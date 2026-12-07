@@ -82,6 +82,7 @@ impl Client {
                 peer: incoming.peer,
             })
             .await
+            .and_then(crate::transport::admitted)
     }
 
     /// `meta=tokens&type={kind}`: a `login` or `csrf` token for the viewer's session. The

@@ -102,7 +102,8 @@ impl Client {
                 body,
                 peer: incoming.peer,
             })
-            .await?;
+            .await
+            .and_then(crate::transport::admitted)?;
         if r.status != StatusCode::OK {
             return Err(ClientError::Unexpected(format!("HTTP {}", r.status)));
         }

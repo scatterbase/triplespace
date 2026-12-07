@@ -476,6 +476,9 @@ fn no_wiki_here(site: &Site, incoming: &Incoming) -> Response {
 /// with `Retry-After` when the API is away or too old, `502` when it answered something
 /// the site cannot read, which waiting will not mend.
 fn unavailable(site: &Site, incoming: &Incoming, error: &ClientError, key: &str) -> Response {
+    if let ClientError::Limited { wait } = error {
+        return limited(site, incoming, *wait);
+    }
     let unreadable = key == "ts-api-unexpected";
     if unreadable {
         eprintln!("triplespace-ui: the API's answer could not be read: {error}");
@@ -500,6 +503,28 @@ fn unavailable(site: &Site, incoming: &Incoming, error: &ClientError, key: &str)
         *r.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
         r.headers_mut()
             .insert(header::RETRY_AFTER, HeaderValue::from_static(RETRY_AFTER));
+    }
+    r
+}
+
+/// The page when the API refused one of the frame's own calls because the reader is over
+/// the `read` rate limit (07 §6.3; 0057 §4, A23): `429` with the API's `Retry-After`, in
+/// the plain frame, which asks the API nothing more.
+// 0057 §4 (A23)
+fn limited(site: &Site, incoming: &Incoming, wait: u64) -> Response {
+    let m = Messages::for_language("en");
+    let mut r = plain(
+        site,
+        incoming,
+        &m,
+        m.get("ts-ratelimited-title"),
+        MessageKind::Warning,
+        &m.with("ts-ratelimited", &[&wait.to_string()]),
+    );
+    if r.status() == StatusCode::OK {
+        *r.status_mut() = StatusCode::TOO_MANY_REQUESTS;
+        r.headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from(wait));
     }
     r
 }
@@ -559,9 +584,27 @@ fn plain(
 }
 
 /// A call a page needed failed after the frame's had succeeded: the API is away (`503`),
-/// refused the viewer (`403`), or answered something the site cannot read (`502`). The
-/// page says which, in the frame, and keeps nothing.
+/// refused the viewer (`403`) or their rate (`429`, with the API's `Retry-After`; 0057
+/// A23), or answered something the site cannot read (`502`). The page says which, in the
+/// frame, and keeps nothing.
 pub fn api_failed(cx: &Context, headers: &HeaderMap, error: &ClientError) -> Response {
+    if let ClientError::Limited { wait } = error {
+        let wait = *wait;
+        let mut r = respond(cx, headers, StatusCode::TOO_MANY_REQUESTS, |m| Page {
+            title: m.get("ts-ratelimited-title"),
+            body: cx.message(
+                MessageKind::Warning,
+                &m.with("ts-ratelimited", &[&wait.to_string()]),
+            ),
+            ..Page::default()
+        });
+        let h = r.headers_mut();
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        h.remove(header::ETAG);
+        h.remove("cache-tag");
+        h.insert(header::RETRY_AFTER, HeaderValue::from(wait));
+        return r;
+    }
     eprintln!("triplespace-ui: an API call failed: {error}");
     let (status, key) = match error {
         ClientError::Unreachable(_) => (StatusCode::SERVICE_UNAVAILABLE, "ts-api-unavailable"),
