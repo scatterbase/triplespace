@@ -542,17 +542,22 @@ pub async fn add<C: GenericClient>(
         )
         .await?
         .is_some();
-    let (mac, expires, added) = if elsewhere {
-        (None, None, Added::HeldElsewhere)
+    let expires = SystemTime::now() + Duration::from_secs(CODE_LIFETIME);
+    let (mac, added) = if elsewhere {
+        // No code is sent, and the row must not say so (0100 A5): it holds an expiry, and
+        // in the code's place random bytes that are the MAC of no code, so the list and
+        // every wrong entry answer as they do for a fresh address.
+        let mut decoy = [0u8; 32];
+        getrandom::fill(&mut decoy).map_err(|e| AccountsError::Random(e.to_string()))?;
+        (hex(&decoy), Added::HeldElsewhere)
     } else {
         let code = new_code()?;
-        let expires = SystemTime::now() + Duration::from_secs(CODE_LIFETIME);
         (
-            Some(code_mac(secret, login, &key, &code)),
-            Some(expires),
+            code_mac(secret, login, &key, &code),
             Added::Code { code, expires },
         )
     };
+    let (mac, expires) = (Some(mac), Some(expires));
     // A verified address that bounced keeps its verification and primary role while the
     // holder confirms it again (0100 A2): only the code changes.
     client

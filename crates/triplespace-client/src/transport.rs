@@ -75,6 +75,38 @@ pub enum ClientError {
         /// The message.
         info: String,
     },
+    /// The API refused the request because its caller is over the `read` rate limit
+    /// (07 §6.3): not a failure of the API, and the page says how long to wait
+    /// (0057 §4, A23).
+    #[error("the API refused the request: over the rate limit, wait {wait} s")]
+    Limited {
+        /// The seconds to wait, from the API's `Retry-After`.
+        wait: u64,
+    },
+}
+
+/// The wait a rate refusal that names none is given (0057 A23): the wait of the page for
+/// an API that is away.
+pub const LIMITED_WAIT: u64 = 30;
+
+/// The API's answer, or [`ClientError::Limited`] when it is the rate layer's refusal
+/// (07 §6.3): a `429` that is the Action API's `ratelimited` error or the plain text
+/// every other path gets. A route's own `429` (sending codes, exports) is a JSON answer
+/// with its own code and wait, which its caller reads, and passes.
+pub(crate) fn admitted(r: ApiResponse) -> Result<ApiResponse, ClientError> {
+    if r.status != StatusCode::TOO_MANY_REQUESTS {
+        return Ok(r);
+    }
+    let header = |name: &str| r.headers.get(name).and_then(|v| v.to_str().ok());
+    let layer = header("mediawiki-api-error") == Some("ratelimited")
+        || header("content-type").is_some_and(|t| t.starts_with("text/plain"));
+    if !layer {
+        return Ok(r);
+    }
+    let wait = header("retry-after")
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(LIMITED_WAIT);
+    Err(ClientError::Limited { wait })
 }
 
 /// A boxed future, as the transport trait returns it.
@@ -460,6 +492,37 @@ impl Transport for HttpTransport {
 
 #[cfg(test)]
 mod tests {
+    // 0057 §4 (A23): the rate layer's refusal is told from a route's own 429.
+    #[test]
+    fn the_rate_layers_refusal_is_limited_and_a_routes_own_429_passes() {
+        let answer = |headers: &[(&'static str, &'static str)]| {
+            let mut h = HeaderMap::new();
+            for (k, v) in headers {
+                h.insert(*k, v.parse().unwrap());
+            }
+            ApiResponse {
+                status: StatusCode::TOO_MANY_REQUESTS,
+                headers: h,
+                body: Vec::new(),
+            }
+        };
+        let action = answer(&[
+            ("mediawiki-api-error", "ratelimited"),
+            ("retry-after", "41"),
+        ]);
+        assert!(matches!(
+            admitted(action),
+            Err(ClientError::Limited { wait: 41 })
+        ));
+        let rest = answer(&[("content-type", "text/plain; charset=utf-8")]);
+        assert!(matches!(
+            admitted(rest),
+            Err(ClientError::Limited { wait: LIMITED_WAIT })
+        ));
+        let own = answer(&[("content-type", "application/json"), ("retry-after", "60")]);
+        assert_eq!(admitted(own).unwrap().status, StatusCode::TOO_MANY_REQUESTS);
+    }
+
     use super::*;
 
     fn ip(s: &str) -> IpAddr {

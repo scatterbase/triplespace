@@ -344,6 +344,7 @@ impl Client {
                 peer: incoming.peer,
             })
             .await
+            .and_then(crate::transport::admitted)
     }
 
     /// `GET /settings/schema`, a tenant's or with `instance` the instance's.

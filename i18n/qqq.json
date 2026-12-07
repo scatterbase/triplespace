@@ -144,6 +144,8 @@
 	"ts-specialpages-group-instance": "A heading on Special:SpecialPages, over the special pages the registry puts in the group `instance`. Triplespace's own group: the pages that act on the whole instance or farm (global users and blocks, tenants, takedowns, instance settings).",
 	"ts-specialpages-group-other": "A heading on Special:SpecialPages, over the special pages the registry puts in the group `other`. MediaWiki's message is specialpages-group-other.",
 	"ts-api-unexpected": "Shown when an API call a page needed returned something the site cannot read.",
+	"ts-ratelimited-title": "Title of the page shown when the API refused the reader's request because they are over the read rate limit (HTTP 429).",
+	"ts-ratelimited": "Body of the page shown when the reader is over the read rate limit. $1 is the number of seconds to wait.",
 	"ts-permission-denied": "Shown when the API refused the viewer the read right.",
 	"ts-entity-missing": "Body of the 404 page for an entity title.\n\nParameters:\n* $1 - the title as requested",
 	"ts-tab-statements": "Tab of an entity page (ADR 0010 §2): its statements.",

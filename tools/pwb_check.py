@@ -21,7 +21,8 @@ What is exercised, roughly in the order Pywikibot itself needs it:
   read      ItemPage.get(), labels, claims (with datatype), latest_revision_id
   property  PropertyPage.get() and its datatype
   search    site.search_entities by label
-  write     editLabels, addClaim, removeClaims, a new item above the counter floor,
+  write     editLabels, addClaim, addQualifier, removeQualifier, addSources, removeSources,
+            removeClaims, a new item above the counter floor,
             and an edit against a stale baserevid, which must be refused
   pages     Page.save, action=compare, a stale save refused, action=parse, Page.purge,
             Page.move with its redirect, and site.rollbackpage of an edit a second account
@@ -256,6 +257,53 @@ def main():
             raise RuntimeError("claim not read back")
         return claim.snak
     step(f"write: addClaim on {prop}", add_claim, skip=skip_w or not prop)
+
+    def read_claim():
+        # The same item object throughout, so the later steps hold its current revision.
+        item.get(force=True)
+        state["claim"] = next(c for c in item.claims.get(prop, []) if c.snak == state["claim"].snak)
+        return state["claim"]
+
+    def qualifiers():
+        claim = state["claim"]
+        q = pywikibot.Claim(repo, prop, is_qualifier=True)
+        q.setTarget(f"pwb qualifier {stamp}")
+        claim.addQualifier(q, summary="pwb_check: add qualifier")
+        got = read_claim().qualifiers.get(prop, [])
+        if [x.getTarget() for x in got] != [f"pwb qualifier {stamp}"]:
+            raise RuntimeError(f"qualifier not read back: {got}")
+        if not got[0].hash:
+            raise RuntimeError("the qualifier read back has no hash")
+        # By its hash: changed where it stands, then removed.
+        fresh = read_claim()
+        changed = fresh.qualifiers[prop][0]
+        changed.setTarget(f"pwb qualifier {stamp}, changed")
+        repo.editQualifier(fresh, changed, summary="pwb_check: change qualifier")
+        got = read_claim().qualifiers.get(prop, [])
+        if [x.getTarget() for x in got] != [f"pwb qualifier {stamp}, changed"]:
+            raise RuntimeError(f"qualifier not changed in place: {[x.getTarget() for x in got]}")
+        fresh = read_claim()
+        fresh.removeQualifier(fresh.qualifiers[prop][0], summary="pwb_check: remove qualifier")
+        if read_claim().qualifiers:
+            raise RuntimeError("qualifier still present")
+        return "added, changed by its hash, removed"
+    step("write: addQualifier, editQualifier by hash, removeQualifier", qualifiers,
+         skip=skip_w or "claim" not in state)
+
+    def sources():
+        claim = read_claim()
+        src = pywikibot.Claim(repo, prop, is_reference=True)
+        src.setTarget(f"pwb source {stamp}")
+        claim.addSources([src], summary="pwb_check: add source")
+        got = read_claim().sources
+        if len(got) != 1 or got[0][prop][0].getTarget() != f"pwb source {stamp}":
+            raise RuntimeError(f"source not read back: {got}")
+        fresh = read_claim()
+        fresh.removeSources(fresh.sources[0][prop], summary="pwb_check: remove source")
+        if read_claim().sources:
+            raise RuntimeError("source still present")
+        return "added, removed"
+    step("write: addSources, removeSources", sources, skip=skip_w or "claim" not in state)
 
     def remove_claim():
         item.removeClaims([state["claim"]], summary="pwb_check: remove claim")

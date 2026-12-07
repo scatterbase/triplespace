@@ -43,6 +43,7 @@ allows seven registrations a day from one address (`account.creation_limit`). Ne
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -1037,6 +1038,279 @@ def updates(x):
         must("owner turns the stream off", setting(False))
 
 
+def email(x):
+    """A login's email addresses (07 §2.9; 0100 §2–§4, §7): holder only, and an address
+    another login holds tells the one who asks nothing."""
+    if not ARGS.mail_dir:
+        finding("WRONG: the email section needs --mail-dir", "the server's `log` transport directory")
+        return
+    b, m, c, anon = x.bob, x.mallory, x.carol, x.anon
+    domain = f"acl{int(time.time())}.example"
+
+    def write(who, action, body, token=True):
+        body = dict(body)
+        if token:
+            body["token"] = who.token()
+        return who.rest("POST", "/auth/email" + (f"/{action}" if action else ""), body)
+
+    def mails(address):
+        out = []
+        for name in sorted(os.listdir(ARGS.mail_dir)) if os.path.isdir(ARGS.mail_dir) else []:
+            with open(os.path.join(ARGS.mail_dir, name), encoding="utf-8", errors="replace") as f:
+                text = f.read()
+            if re.search(rf"^To: .*{re.escape(address)}", text, re.M | re.I):
+                out.append(text)
+        return out
+
+    def code(address, after=0):
+        """The newest code mailed to `address`, once more than `after` messages hold one."""
+        for _ in range(100):
+            got = [t for t in mails(address) if "Your code: " in t]
+            if len(got) > after:
+                return got[-1].split("Your code: ", 1)[1][:7]
+            time.sleep(0.1)
+        raise RuntimeError(f"no code mailed to {address}")
+
+    def refused(title, r, want):
+        st, body = r
+        got = body.get("code") if isinstance(body, dict) else None
+        if st >= 400 and got == want:
+            ok(title)
+        else:
+            finding(f"WRONG: {title}", f"wanted {want}: {st} {json.dumps(body)[:300]}")
+
+    def shape(r):
+        """What an answer tells: its status, its error code, and the keys it carries."""
+        st, body = r
+        return (st, body.get("code") if isinstance(body, dict) else None,
+                tuple(sorted(body)) if isinstance(body, dict) else None,
+                body.get("left") if isinstance(body, dict) else None)
+
+    bob1, bob2, free = f"bob@{domain}", f"bob.two@{domain}", f"nobody@{domain}"
+    # Holder only: no reader, no write without its token.
+    deny("anon lists addresses", anon.rest("GET", "/auth/email"))
+    for action in ("", "verify", "primary", "remove"):
+        deny(f"anon posts /auth/email/{action}", anon.rest("POST", "/auth/email" + (f"/{action}" if action else ""),
+                                                           {"address": bob1, "code": "000000"}))
+        deny(f"a write to /auth/email/{action} without its token",
+             write(b, action, {"address": bob1, "code": "000000"}, token=False))
+
+    # Bob takes two addresses; the routes do what they say for their holder.
+    must("Bob adds an address", write(b, "", {"address": bob1}), "code_expires")
+    refused("a wrong code is counted", write(b, "verify", {"address": bob1, "code": "000000"}), "ts-email-code")
+    must("Bob verifies it with the mailed code", write(b, "verify", {"address": bob1, "code": code(bob1)}))
+    must("Bob adds a second", write(b, "", {"address": bob2}))
+    refused("an unverified address cannot be the primary", write(b, "primary", {"address": bob2}), "ts-email-unverified")
+    must("Bob verifies the second", write(b, "verify", {"address": bob2, "code": code(bob2)}))
+    refused("the primary cannot be removed while another is verified", write(b, "remove", {"address": bob1}),
+            "ts-email-primary")
+    must("Bob makes the second primary", write(b, "primary", {"address": bob2}))
+    must("Bob removes the first", write(b, "remove", {"address": bob1}))
+    must("Bob's list holds the one", b.rest("GET", "/auth/email"), bob2)
+    absent("and not the removed one", b.rest("GET", "/auth/email"), [bob1])
+
+    # Another login's address: nothing of it is read, and it cannot be acted on.
+    for who in (m, c, anon):
+        probes = [
+            ("list=users", lambda w: w.api(action="query", list="users", ususers="Bob",
+                                           usprop="emailable|groups|editcount|registration|rights")),
+            ("list=allusers", lambda w: w.api(action="query", list="allusers", aufrom="Bob", aulimit=5,
+                                              auprop="groups|editcount|registration")),
+            ("the user page", lambda w: w.raw("/wiki/User:Bob")),
+            ("Special:Account", lambda w: w.raw("/wiki/Special:Account")),
+            ("GET /auth/email", lambda w: w.rest("GET", "/auth/email")),
+            ("GET /account", lambda w: w.rest("GET", "/account")),
+        ]
+        for name, probe in probes:
+            absent(f"Bob's address via {name} as {who.name}", probe(who), [bob2, domain])
+    for action, body in (("verify", {"code": "000000"}), ("primary", {}), ("remove", {})):
+        held = write(m, action, {"address": bob2, **body})
+        fresh = write(m, action, {"address": free, **body})
+        deny(f"Mallory posts /auth/email/{action} for Bob's address", held)
+        if shape(held) == shape(fresh):
+            ok(f"/auth/email/{action} answers for Bob's address as for one nobody holds")
+        else:
+            finding(f"LEAK: /auth/email/{action} tells an address another login holds from a free one",
+                    f"{held} vs {fresh}")
+    must("Bob still holds it, primary", b.rest("GET", "/auth/email"), bob2)
+
+    # Adding an address another login holds verified is answered as adding a fresh one
+    # (07 §2.9), and so is every wrong code after it.
+    held = write(m, "", {"address": bob2})
+    fresh = write(m, "", {"address": free})
+    if shape(held) == shape(fresh):
+        ok("adding an address Bob holds answers as adding a free one")
+    else:
+        finding("LEAK: adding an address tells whether another login holds it", f"{held} vs {fresh}")
+    listed = {a["address"]: tuple(sorted(a)) for a in m.rest("GET", "/auth/email")[1].get("addresses", [])}
+    if listed.get(bob2) == listed.get(free):
+        ok("Mallory's list shows the two alike")
+    else:
+        finding("LEAK: the list tells an address another login holds from a free one", json.dumps(listed))
+    held = write(m, "verify", {"address": bob2, "code": "000000"})
+    fresh = write(m, "verify", {"address": free, "code": "000000"})
+    if shape(held) == shape(fresh):
+        ok("a wrong code for an address Bob holds answers as one for a free address")
+    else:
+        finding("LEAK: a wrong code tells whether another login holds the address", f"{held} vs {fresh}")
+    if sum("Your code: " in t for t in mails(bob2)) > 1:
+        finding("LEAK: a code for Bob's address was mailed for Mallory", "a second code to the address")
+    else:
+        ok("no code is mailed for an address another login holds")
+    must("Bob still holds it after all that", b.rest("GET", "/auth/email"), bob2)
+
+    # A code is the login's own: Carol's code for the same address does nothing for Mallory.
+    shared = f"shared@{domain}"
+    must("Mallory adds a shared address", write(m, "", {"address": shared}))
+    first = code(shared)
+    must("Carol adds the same address", write(c, "", {"address": shared}))
+    second = code(shared, after=1)
+    refused("Mallory's code does not verify it for Carol", write(c, "verify", {"address": shared, "code": first}),
+            "ts-email-code")
+    must("Carol verifies it with her own", write(c, "verify", {"address": shared, "code": second}))
+    refused("Mallory's right code now finds it taken", write(m, "verify", {"address": shared, "code": first}),
+            "ts-email-taken")
+    absent("Mallory's list shows none verified", [a for a in m.rest("GET", "/auth/email")[1].get("addresses", [])
+                                                   if a.get("verified")], [domain])
+    # Tidy: the addresses go, so a second run on the same server starts clean.
+    for who, address in ((m, bob2), (m, free), (m, shared), (c, shared), (b, bob2)):
+        write(who, "remove", {"address": address})
+
+
+def keys(x):
+    """Subsidiaries and their keys (07 §4, §5; 0024 §8): an account's bots and keys are its
+    own. No other login reads, changes or revokes them, whatever groups it holds; a key
+    acts as its bot and never as the operator."""
+    b, m, c, anon = x.bob, x.mallory, x.carol, x.anon
+    base = "/account/subsidiaries"
+    stamp = int(time.time()) % 100000
+    bot, other, ghost = f"BobKeyBot{stamp}", f"MalKeyBot{stamp}", f"NoSuchBot{stamp}"
+
+    def post(who, path, body=None, token=True):
+        body = dict(body or {})
+        if token:
+            body["token"] = who.token()
+        return who.rest("POST", base + path, body)
+
+    def revoke(who, name, key_id):
+        r = who.s.delete(f"{ARGS.api}/w/rest.php/triplespace/v0{base}/{name}/keys",
+                         params={"key_id": key_id, "token": who.token()})
+        try:
+            return r.status_code, r.json()
+        except ValueError:
+            return r.status_code, r.text
+
+    def shape(r):
+        st, body = r
+        return st, body.get("code") if isinstance(body, dict) else None
+
+    def bearer(secret):
+        k = C(bot)
+        k.s.headers["Authorization"] = f"Bearer {secret}"
+        return k
+
+    def acts_as(k):
+        return k.api(action="query", meta="userinfo")["query"]["userinfo"].get("name")
+
+    def mine(who):
+        return {s["name"]: s for s in who.rest("GET", base)[1].get("subsidiaries", [])}
+
+    # The holder's own flow, so the refusals below are not refusals of everything.
+    must("Bob creates a subsidiary", post(b, "", {"name": bot}), bot)
+    grants = [g["name"] for g in b.rest("GET", base)[1].get("grants", [])]
+    st, issued = post(b, f"/{bot}/keys", {"label": "one", "grants": grants})
+    must("Bob issues a key carrying every grant", (st, issued), "bearer")
+    key = issued["issued"]
+    k = bearer(key["bearer"])
+    must("the key acts as the bot", {} if acts_as(k) == bot else {"error": acts_as(k)})
+    absent("the secret is not in the list afterwards", b.rest("GET", base), [key["secret"]])
+    absent("nor in the key list", b.rest("GET", f"{base}/{bot}/keys"), [key["secret"]])
+
+    # No other login, sysop and bureaucrat among them, and no reader.
+    for who in (m, c, anon):
+        absent(f"Bob's subsidiary in {who.name}'s list", who.rest("GET", base), [bot, key["key_id"]])
+        for name, probe in (
+            ("list=users", lambda w: w.api(action="query", list="users", ususers=bot,
+                                           usprop="groups|rights|editcount|registration")),
+            ("the bot's user page", lambda w: w.raw(f"/wiki/User:{bot}")),
+            ("Special:Account", lambda w: w.raw("/wiki/Special:Account")),
+            ("the actor route", lambda w: w.rest("GET", f"/actor/{mine(b)[bot]['actor']}")),
+        ):
+            absent(f"the key via {name} as {who.name}", probe(who), [key["secret"], key["key_id"]])
+        attempts = [
+            ("lists its keys", lambda n, who=who: who.rest("GET", f"{base}/{n}/keys")),
+            ("issues a key", lambda n, who=who: post(who, f"/{n}/keys", {"label": "stolen", "grants": []})),
+            ("revokes its key", lambda n, who=who: revoke(who, n, key["key_id"])),
+            ("renames it", lambda n, who=who: post(who, f"/{n}/rename", {"to": f"Taken{stamp}"})),
+            ("retires it", lambda n, who=who: post(who, f"/{n}/retire")),
+            ("reactivates it", lambda n, who=who: post(who, f"/{n}/reactivate")),
+        ]
+        for what, attempt in attempts:
+            held, none = attempt(bot), attempt(ghost)
+            deny(f"{who.name} {what}: Bob's subsidiary", held)
+            if shape(held) == shape(none):
+                ok(f"{who.name} {what}: answered as for a name nobody holds")
+            else:
+                finding(f"LEAK: {who.name} {what}: Bob's subsidiary is told from a free name", f"{held} vs {none}")
+    for path, body in (("", {"name": f"NoToken{stamp}"}), (f"/{bot}/keys", {"label": "x", "grants": []}),
+                       (f"/{bot}/retire", {}), (f"/{bot}/rename", {"to": f"NoToken{stamp}"})):
+        deny(f"Bob posts {base}{path} without its token", post(b, path, body, token=False))
+    state = mine(b).get(bot, {})
+    live = [x_ for x_ in state.get("keys", []) if not x_.get("revoked")]
+    must("after all that the subsidiary is active, with its one key",
+         {} if state.get("status") == "active" and [x_["label"] for x_ in live] == ["one"]
+         else {"error": json.dumps(state)[:300]})
+    must("and the key still works", {} if acts_as(k) == bot else {"error": acts_as(k)})
+
+    # Another account's own subsidiary gives no hold on Bob's.
+    must("Mallory creates her own", post(m, "", {"name": other}), other)
+    deny("Mallory renames hers onto Bob's name", post(m, f"/{other}/rename", {"to": bot}))
+    deny("Mallory creates one under Bob's name", post(m, "", {"name": bot}))
+    deny("Mallory revokes Bob's key through her own subsidiary", revoke(m, other, key["key_id"]))
+    must("Bob's key still works", {} if acts_as(k) == bot else {"error": acts_as(k)})
+
+    # A key is its bot: it manages no keys, and reaches nothing of its operator's.
+    deny("the key lists the operator's subsidiaries", k.rest("GET", base))
+    deny("the key issues itself another key", k.rest("POST", f"{base}/{bot}/keys", {"label": "more", "grants": grants}))
+    deny("the key creates a subsidiary", k.rest("POST", base, {"name": f"Spawn{stamp}"}))
+    deny("the key reads the operator's email addresses", k.rest("GET", "/auth/email"))
+    st, acct = k.rest("GET", "/account")
+    must("the key's account is the bot's, with no sign-in method of the operator's",
+         {} if acct.get("name") == bot and not acct.get("bindings") and not acct.get("password")
+         else {"error": json.dumps(acct)[:300]})
+    # Sign-in methods are changed in a session of the login, never by key (0088 §7).
+    for action in ("linkaccount", "unlinkaccount"):
+        deny(f"the key calls {action}",
+             k.post(action=action, request="TriplespaceIssuerAuthenticationRequest:wikimedia",
+                    token=k.token(), **{"tsissuer-wikimedia": 1, "linkreturnurl": f"{ARGS.api}/"}))
+    must("Bob still logs in with his password", C().login("Bob", "bob-secret-1234").api(
+        action="query", meta="userinfo"), "Bob")
+    must("the key edits as the bot", k.edit(f"Project:KeyBotEdit{stamp}", "by the bot"))
+    b.edit(f"Project:KeyScratch{stamp}", "scratch")
+    # Bob is a sysop; his bot holds no group, whatever its key grants (07 §4.3).
+    deny("the key protects a page as its sysop operator could",
+         k.post(action="protect", title=f"Project:KeyScratch{stamp}", protections="edit=sysop", token=k.token()))
+    deny("the key deletes a page", k.post(action="delete", title=f"Project:KeyScratch{stamp}", token=k.token()))
+    deny("the key grants itself a group", k.post(action="userrights", user=bot, add="sysop",
+                                                 token=k.token("userrights")))
+
+    # Revoking and retiring end a key, and only the operator brings the bot back.
+    must("Bob revokes the key", revoke(b, bot, key["key_id"]))
+    must("a revoked key acts as no one", {} if acts_as(k) != bot else {"error": "still the bot"})
+    st, issued = post(b, f"/{bot}/keys", {"label": "two", "grants": []})
+    k2 = bearer(issued["issued"]["bearer"])
+    must("a second key works", {} if acts_as(k2) == bot else {"error": acts_as(k2)})
+    must("Bob retires the subsidiary", post(b, f"/{bot}/retire"))
+    must("a retired subsidiary's key acts as no one", {} if acts_as(k2) != bot else {"error": "still the bot"})
+    for who in (m, c):
+        deny(f"{who.name} reactivates Bob's retired subsidiary", post(who, f"/{bot}/reactivate"))
+    must("Bob reactivates it", post(b, f"/{bot}/reactivate"))
+    must("reactivation revives no key",
+         {} if acts_as(k) != bot and acts_as(k2) != bot else {"error": "an old key works again"})
+    post(b, f"/{bot}/retire")
+    post(m, f"/{other}/retire")
+
+
 def deletion(x):
     a, b, anon = x.alice, x.bob, x.anon
     a.edit("Project:Open/Sub", "opensub")
@@ -1688,6 +1962,8 @@ SECTIONS = [
     ("moves", moves),
     ("projections", projections),
     ("updates", updates),
+    ("email", email),
+    ("keys", keys),
     ("bearer", bearer),
     ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("hidden-text", hidden_text),
     ("cache", cache),
@@ -1706,6 +1982,7 @@ def main():
     p.add_argument("--owner-password-file")
     p.add_argument("--cli", help="the triplespace binary, for registration challenges, bots and the CLI checks")
     p.add_argument("--db", help="TRIPLESPACE_DATABASE_URL for the CLI")
+    p.add_argument("--mail-dir", help="where the server's `log` mail transport writes; the email section reads codes there")
     p.add_argument("--replicas", type=int, default=1,
                    help="how many web replicas take turns behind --api; the cache section repeats each read for all of them")
     p.add_argument("--sections", help="comma-separated subset; `--list` names them")

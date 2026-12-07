@@ -130,6 +130,14 @@ fn no_such_claim(guid: &str) -> ApiError {
     )
 }
 
+/// `no-such-qualifier` or `no-such-reference`: the statement has none with that hash.
+fn no_such(what: &str, hash: &str) -> ApiError {
+    ApiError::new(
+        format!("no-such-{what}"),
+        format!("The statement has no {what} with the hash \"{hash}\"."),
+    )
+}
+
 /// The hasher for an entity's own hashes.
 fn hasher(ctx: &Ctx, id: &EntityId) -> Hasher {
     entity_json::hasher_for(id, ctx.app.registry(), &ctx.tenant.base)
@@ -1162,26 +1170,61 @@ async fn wbsetaliases(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiErro
 async fn wbsetqualifier(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiError> {
     let (guid, id) = guid_entity(ctx.params.required("claim")?)?;
     let subject = existing(ctx, id).await?;
-    let snak = snak_from_params(
-        ctx,
-        ctx.params.get("snaktype").unwrap_or("value"),
-        ctx.params.required("property")?,
-        ctx.params.get("value"),
-    )
-    .await?;
     let h = hasher(ctx, &subject.id);
     let mut after = subject.base.clone();
     let s = statement_mut(&mut after, &guid).ok_or_else(|| no_such_claim(guid.as_str()))?;
-    if let Some(old) = ctx.params.get("snakhash") {
-        for group in s.qualifiers.values_mut() {
-            group.retain(|q| h.snak(q) != old);
+    // With `snakhash` the qualifier is changed where it stands, and `property` and
+    // `snaktype` are what it had unless given; without, a new one is added.
+    let old = match ctx.params.get("snakhash") {
+        Some(hash) => Some(
+            s.qualifiers
+                .values()
+                .flatten()
+                .find(|q| h.snak(q) == hash)
+                .cloned()
+                .ok_or_else(|| no_such("qualifier", hash))?,
+        ),
+        None => None,
+    };
+    let property = match (ctx.params.get("property"), &old) {
+        (Some(p), _) => p.to_string(),
+        (None, Some(q)) => q.property.to_string(),
+        (None, None) => return Err(ApiError::missing_param("property")),
+    };
+    let snaktype = ctx
+        .params
+        .get("snaktype")
+        .or(old.as_ref().map(|q| q.kind.snaktype()))
+        .unwrap_or("value");
+    let snak = snak_from_params(ctx, snaktype, &property, ctx.params.get("value")).await?;
+    let s = statement_mut(&mut after, &guid).ok_or_else(|| no_such_claim(guid.as_str()))?;
+    let place = old.as_ref().and_then(|q| {
+        let group = s.qualifiers.get_mut(&q.property)?;
+        let at = group.iter().position(|x| h.snak(x) == h.snak(q))?;
+        Some((q.property.clone(), at))
+    });
+    match place {
+        Some((was, at)) if was == snak.property => {
+            if let Some(group) = s.qualifiers.get_mut(&was) {
+                group[at] = snak;
+            }
         }
-        s.qualifiers.retain(|_, g| !g.is_empty());
+        Some((was, at)) => {
+            if let Some(group) = s.qualifiers.get_mut(&was) {
+                group.remove(at);
+            }
+            s.qualifiers.retain(|_, g| !g.is_empty());
+            s.qualifiers
+                .entry(snak.property.clone())
+                .or_default()
+                .push(snak);
+        }
+        None => s
+            .qualifiers
+            .entry(snak.property.clone())
+            .or_default()
+            .push(snak),
     }
-    s.qualifiers
-        .entry(snak.property.clone())
-        .or_default()
-        .push(snak);
     let (lastrevid, now) = save(ctx, &subject, &after, meta).await?;
     let mut extra = Map::new();
     extra.insert(
@@ -1237,6 +1280,11 @@ async fn wbremovequalifiers(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, A
     let h = hasher(ctx, &subject.id);
     let mut after = subject.base.clone();
     let s = statement_mut(&mut after, &guid).ok_or_else(|| no_such_claim(guid.as_str()))?;
+    for hash in &hashes {
+        if !s.qualifiers.values().flatten().any(|q| &h.snak(q) == hash) {
+            return Err(no_such("qualifier", hash));
+        }
+    }
     for group in s.qualifiers.values_mut() {
         group.retain(|q| !hashes.contains(&h.snak(q)));
     }
@@ -1305,10 +1353,7 @@ async fn wbsetreference(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, ApiEr
         match s.references.iter().position(|r| h.reference(r) == old) {
             Some(pos) => s.references[pos] = reference,
             None => {
-                return Err(ApiError::new(
-                    "no-such-reference",
-                    format!("No reference with hash \"{old}\"."),
-                ));
+                return Err(no_such("reference", old));
             }
         }
     } else if !s.references.iter().any(|r| h.reference(r) == new_hash) {
@@ -1350,6 +1395,11 @@ async fn wbremovereferences(ctx: &Ctx, meta: &EditMeta) -> Result<ApiResponse, A
     let h = hasher(ctx, &subject.id);
     let mut after = subject.base.clone();
     let s = statement_mut(&mut after, &guid).ok_or_else(|| no_such_claim(guid.as_str()))?;
+    for hash in &hashes {
+        if !s.references.iter().any(|r| &h.reference(r) == hash) {
+            return Err(no_such("reference", hash));
+        }
+    }
     s.references.retain(|r| !hashes.contains(&h.reference(r)));
     let (lastrevid, _) = save(ctx, &subject, &after, meta).await?;
     Ok(pageinfo_response(lastrevid, Map::new()))

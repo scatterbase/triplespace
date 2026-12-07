@@ -148,5 +148,6 @@ impl Client {
                 peer: incoming.peer,
             })
             .await
+            .and_then(crate::transport::admitted)
     }
 }

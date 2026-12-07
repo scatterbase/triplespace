@@ -144,6 +144,8 @@
 	"ts-specialpages-group-instance": "Instance administration",
 	"ts-specialpages-group-other": "Other special pages",
 	"ts-api-unexpected": "The server answered in a way the site could not read. Please try again; if it keeps happening, an administrator needs to look at it.",
+	"ts-ratelimited-title": "Too many requests",
+	"ts-ratelimited": "You have asked for more pages than the site allows in a short time. Wait $1 {{PLURAL:$1|second|seconds}} and try again.",
 	"ts-permission-denied": "You do not have permission to read this.",
 	"ts-entity-missing": "There is no entity at \"$1\". It may never have existed, or it may have been deleted.",
 	"ts-tab-statements": "Statements",

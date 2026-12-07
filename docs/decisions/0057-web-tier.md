@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-03
-- **Updated:** 2026-12-05 (A22)
+- **Updated:** 2026-12-07 (A23)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0003](0003-statement-ui.md), [0039](0039-files-and-media.md), [0045](0045-table-content-model.md), [0047](0047-special-pages.md), [0053](0053-mirrored-pages.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -303,3 +303,12 @@ Replaced text: 20 §2.2 (the transport; `X-Forwarded-Proto`); 20 §3.2 (errors; 
 - **Summary:** (1) **`region=row/{id}`** is built: one listed row of a `Table` page's grid, drawn by the template the grid draws each row with. The ID is matched as the table writes it, without regard to case. A row the table does not list, a row of a page that is no table, and a row with `oldid`, since an old revision is drawn as its text, are unknown regions, `400`; a table that is not there answers as its page does. A21 said a document page has no regions; it has this one. (2) **A row is read as the whole grid is,** every row's entity with it, and only the one row is drawn. That costs what the page does, and buys what §8 asks: the row carries the grid's `Cache-Tag` and validator and cannot drift from it. Reading the one row's entity alone would be cheaper and would give it tags of its own. (3) **A region's `ETag`** was said to be its page's. On an entity it is. On a document page the fragment's is that of the content alone, since the page also reads what is the viewer's, such as the watch control; the text now says so, and the code is unchanged. (4) **A purge is counted in the `parse` class,** one act for each target named, before any target is looked at, so the count tells a caller nothing of what it may read. Over the limit the answer is the Action API's `ratelimited` with `retry-after` in the error, at status `200` as module errors are, where the `read` class answers `429`. A purge of a foreign title still waits on mirrored pages.
 
 Replaced text: 20 §3.2 (errors; caching); 11 §4.6 (who may purge).
+
+### A23. A reader over the rate limit is answered `429`, with the API's wait
+
+- **Date:** 2026-12-07
+- **Source:** Direct: James, 2026-12-07 (a rate-limited reader is answered `429` with `Retry-After`); the wait where the API names none and how the refusal is told from a route's own are Claude's, while building it, 2026-12-07; confirmed by James, 2026-12-07
+- **Change:** extends §4
+- **Summary:** `triplespace-web`'s requests are counted against their reader's `read` limit like any client's (§4), and the API refuses one over it with `429` and `Retry-After` (07 §6.3). The site read that refusal as an answer it could not read: the page was "The site is unavailable" under `502`, the status of a fault waiting will not mend, with no `Retry-After`. Now a page any of whose requests the rate layer refused, the frame's own or one made after them, is `429` with the API's `Retry-After`, `no-store`, and a page that says to wait that many seconds; where the refused request was the frame's, in the plain frame. (1) Where the API names no wait the page gives 30 seconds, the wait of the page for an API that is away. (2) The rate layer's refusal is a `429` that is the Action API's `ratelimited` error (`MediaWiki-API-Error`) or, on any other path, plain text; a route's own `429` (sending codes, exports) is a JSON answer with its own code and wait and stays its caller's to read. Found by the permission battery through the web tier, whose `cache` section read 18 such pages as wrong answers. Chapter text: 20 §2.2.
+
+Replaced text: none; 20 §2.2 gains a paragraph.

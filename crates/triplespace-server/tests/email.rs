@@ -673,6 +673,50 @@ async fn email_addresses_and_codes() {
         r.text
     );
 
+    // 07 §2.9; 0100 §2 (A5): another login that adds an address this one holds verified
+    // is answered exactly as for a fresh address, in the row it reads back and at every
+    // wrong code, and is sent the message that holds no code.
+    {
+        use triplespace_accounts::email::{self, Added, EmailError};
+        let (db, connection) = database
+            .parse::<Config>()
+            .unwrap()
+            .connect(NoTls)
+            .await
+            .unwrap();
+        tokio::spawn(async move {
+            let _ = connection.await;
+        });
+        let other = "424242";
+        let (held, how) = email::add(&db, app.secret(), other, "bob@example.org", 3)
+            .await
+            .unwrap();
+        assert!(matches!(how, Added::HeldElsewhere), "{how:?}");
+        let (fresh, how) = email::add(&db, app.secret(), other, "fresh@example.org", 3)
+            .await
+            .unwrap();
+        assert!(matches!(how, Added::Code { .. }), "{how:?}");
+        assert!(held.code_expires.is_some() && fresh.code_expires.is_some());
+        assert_eq!(held.is_verified(), fresh.is_verified());
+        for entry in 1..=6 {
+            let left = |r: Result<_, EmailError>| match r {
+                Err(EmailError::Code { left }) => left,
+                other => panic!(
+                    "entry {entry}: {:?}",
+                    other.map(|_: (email::Address, bool)| ())
+                ),
+            };
+            let for_held =
+                left(email::verify(&db, app.secret(), other, "bob@example.org", "000000").await);
+            let for_fresh =
+                left(email::verify(&db, app.secret(), other, "fresh@example.org", "000001").await);
+            assert_eq!(for_held, for_fresh, "entry {entry}");
+        }
+        db.execute("DELETE FROM private.email WHERE login = $1", &[&other])
+            .await
+            .unwrap();
+    }
+
     // Removing the last verified address: Alice has a password and no external method,
     // so both can go, and the page then warns that the login cannot be recovered.
     let r = c
