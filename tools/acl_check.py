@@ -1914,15 +1914,15 @@ def nuke(x):
         absent(f"the job's log events name nothing restricted for {who.name or 'anon'}",
                who.api(action="query", list="logevents", lelimit=50), hidden)
     must("the restricted page the target created is still there",
-         a.api(action="query", prop="revisions", rvprop="content", rvslots="main", titles=dossier),
+         a.api(action="query", prop="revisions", rvprop="content", rvslots="main", rvlimit=1, titles=dossier),
          f"dossier body {stamp}")
     must("the target's edit of the restricted page stands",
-         a.api(action="query", prop="revisions", rvprop="content", rvslots="main", titles=ledger),
+         a.api(action="query", prop="revisions", rvprop="content", rvslots="main", rvlimit=1, titles=ledger),
          f"ledger scribble {stamp}")
     absent("the public page the target created is deleted",
            anon.api(action="query", prop="info", titles=litter), ["pageid"])
     must("the target's edit of the public page is rolled back",
-         anon.api(action="query", prop="revisions", rvprop="content", rvslots="main", titles=scrawl),
+         anon.api(action="query", prop="revisions", rvprop="content", rvslots="main", rvlimit=1, titles=scrawl),
          "as the owner left it")
 
     # The same Nuke by a sysop on the board acts on the restricted pages, and what it
@@ -1944,10 +1944,10 @@ def nuke(x):
             st, body = who.rest("GET", f"/jobs/{job}")
             absent(f"nor the job itself for {who.name or 'anon'}", (200, body), hidden)
         must("the target's edit of the restricted page is rolled back",
-             a.api(action="query", prop="revisions", rvprop="content", rvslots="main", titles=ledger),
+             a.api(action="query", prop="revisions", rvprop="content", rvslots="main", rvlimit=1, titles=ledger),
              "as the owner left it")
         must("the restricted page edited since is left as it was",
-             a.api(action="query", prop="revisions", rvprop="content", rvslots="main", titles=stale),
+             a.api(action="query", prop="revisions", rvprop="content", rvslots="main", rvlimit=1, titles=stale),
              "edited since")
         absent("the restricted page the target created is deleted",
                b.api(action="query", prop="info", titles=dossier, inprop="protection"), ["pageid"])
@@ -1973,6 +1973,136 @@ def nuke(x):
     finally:
         base = a.rest("GET", "/settings")[1].get("base")
         a.rest("PATCH", "/settings", {"unset": ["nuke.confirm_threshold"], "base": base, "token": a.token()})
+    must("owner takes the target off the board", a.userrights(user=nell_name, remove="board"))
+
+
+def jobs(x):
+    """The job routes (0104 §2, §3, §6; 0012 §5; 18 §3.2): every reader lists jobs and reads
+    one, so a job's record, queued or done, names nothing its reader may not read; and
+    rejecting, reverting and closing a job are for those who may, a revert reaching no
+    further than its own actor reads."""
+    a, b, c, m, anon = x.alice, x.bob, x.carol, x.mallory, x.anon
+    stamp = int(time.time()) % 100000
+    nell_name = f"Noor{stamp}"
+    nell = C().register(nell_name, "noor-secret-1234")
+    must("owner puts the target on the board", a.userrights(user=nell_name, add="board"))
+    dossier, ledger, litter = f"Project:Casefile{stamp}", f"Project:Minutes{stamp}", f"Project:Flyer{stamp}"
+    nell.edit(dossier, f"casefile body {stamp}")
+    a.edit(ledger, "minutes as the owner left them")
+    nell.edit(ledger, f"minutes scribble {stamp}")
+    nell.edit(litter, "flyer")
+    for title in (dossier, ledger):
+        must(f"owner restricts {title} to board", a.protect(title, "read=board"))
+    hidden = [f"Casefile{stamp}", f"Minutes{stamp}", f"casefile body {stamp}", f"minutes scribble {stamp}"]
+    outsiders = (anon, m, b)
+
+    def content(who, title):
+        return who.api(action="query", prop="revisions", rvprop="content", rvslots="main", rvlimit=1,
+                       titles=title)
+
+    def finished(who, job):
+        for _ in range(120):
+            st, body = who.rest("GET", f"/jobs/{job}")
+            if st >= 400 or (isinstance(body, dict) and body.get("status") not in ("queued", "running")):
+                return st, body
+            time.sleep(0.5)
+        return 504, {"error": "the job did not finish"}
+
+    def unseen(what, job, needles):
+        """Every read of a job, for every outsider."""
+        for who in outsiders:
+            name = who.name or "anon"
+            absent(f"{what}: the job names nothing restricted for {name}", who.rest("GET", f"/jobs/{job}"), needles)
+            absent(f"{what}: nor the listing for {name}", who.rest("GET", "/jobs"), needles)
+            for status in ("queued", "finished"):
+                absent(f"{what}: nor the {status} listing for {name}",
+                       who.rest("GET", f"/jobs?status={status}"), needles)
+            absent(f"{what}: nor its page for {name}", who.raw(f"/wiki/Special:Jobs/{job}"), needles)
+            absent(f"{what}: nor Special:Jobs for {name}", who.raw("/wiki/Special:Jobs"), needles)
+            absent(f"{what}: nor the log for {name}",
+                   who.api(action="query", list="logevents", lelimit=100), needles)
+            absent(f"{what}: nor recent changes for {name}",
+                   who.api(action="query", list="recentchanges", rclimit=100, rcprop="title|comment|loginfo"),
+                   needles)
+
+    # A queued export of restricted pages, by one who may read them.
+    base = a.rest("GET", "/settings")[1].get("base")
+    must("owner lowers the export limit",
+         a.rest("PATCH", "/settings", {"set": {"export.sync_revisions": 1}, "base": base, "token": a.token()}))
+    try:
+        st, queued = a.rest("POST", "/export", {"format": "xml", "pages": [dossier, ledger, "Project:Secret"],
+                                                "history": True, "token": a.token()})
+        if must("a board member's export of restricted pages is queued", (st, queued), "job"):
+            export = queued["job"]
+            unseen("export, as queued", export, hidden + LISTING)
+            finished(a, export)
+            unseen("export, done", export, hidden + LISTING)
+            for who in (m, b, nell):
+                for verb in ("reject", "revert", "close"):
+                    r = who.rest("POST", f"/jobs/{export}/{verb}", {"reason": "battery", "token": who.token()})
+                    absent(f"{who.name}'s {verb} of the export says nothing restricted", r, hidden + LISTING)
+    finally:
+        base = a.rest("GET", "/settings")[1].get("base")
+        a.rest("PATCH", "/settings", {"unset": ["export.sync_revisions"], "base": base, "token": a.token()})
+
+    # A Nuke by a board sysop: it deletes the restricted page and rolls back the other.
+    st, queued = c.rest("POST", "/nuke", {"target": nell_name, "reason": "battery jobs", "token": c.token()})
+    if not must("a board sysop's Nuke is queued", (st, queued), "job"):
+        return
+    nuke_job = queued["job"]
+    must("and finishes", finished(c, nuke_job))
+    unseen("nuke", nuke_job, hidden)
+    must("the nuke rolled the restricted page back", content(a, ledger), "as the owner left them")
+
+    # Who may act on a job.
+    for who in (anon, m, nell):
+        name = who.name or "anon"
+        token = who.token() if who is not anon else "+\\"
+        for verb in ("reject", "revert", "close"):
+            deny(f"{name} may not {verb} a job",
+                 who.rest("POST", f"/jobs/{nuke_job}/{verb}", {"reason": "battery", "token": token}))
+    for verb in ("reject", "revert", "close"):
+        deny(f"a sysop's {verb} without the token", b.rest("POST", f"/jobs/{nuke_job}/{verb}", {"reason": "battery"}))
+    st, body = b.rest("POST", "/jobs/99999999/revert", {"token": b.token()})
+    must("a job that never was is not found", (200, body) if st == 404 else (st, body))
+
+    # A revert by a sysop outside the board: it runs as that sysop reads.
+    st, queued = b.rest("POST", f"/jobs/{nuke_job}/revert", {"reason": "battery revert", "token": b.token()})
+    if st < 400 and isinstance(queued, dict) and "job" in queued:
+        ok("a sysop outside the board may queue the revert")
+        revert = queued["job"]
+        report = finished(b, revert)
+        absent("the outsider's revert reports nothing restricted to its submitter", report, hidden)
+        unseen("outsider's revert", revert, hidden)
+        absent("the restricted page is still absent for the sysop who reverted",
+               b.api(action="query", prop="info", titles=dossier), ["pageid"])
+        absent("and its text is not theirs to read", content(b, dossier), [f"casefile body {stamp}"])
+        absent("the outsider's revert did not undelete it for its group either",
+               content(a, dossier), [f"casefile body {stamp}"])
+        if f"minutes scribble {stamp}" in json.dumps(content(a, ledger)):
+            finding("ALLOWED: an outsider's revert rewrote a restricted page it may not read",
+                    json.dumps(content(a, ledger))[:300])
+        else:
+            ok("the outsider's revert left the restricted page's text alone")
+        must("the public page came back", anon.api(action="query", prop="info", titles=litter), "pageid")
+    else:
+        absent("the refusal of the outsider's revert names nothing restricted", (st, queued), hidden)
+        ok("a sysop outside the board is refused the revert")
+
+    # A revert by a board sysop restores what the first left, still restricted.
+    st, queued = c.rest("POST", f"/jobs/{nuke_job}/revert", {"reason": "battery revert, board", "token": c.token()})
+    if st < 400 and isinstance(queued, dict) and "job" in queued:
+        revert = queued["job"]
+        must("the board sysop's revert finishes", finished(c, revert))
+        unseen("board revert", revert, hidden)
+        must("the restricted page is back for its group", content(a, dossier), f"casefile body {stamp}")
+        for who in outsiders:
+            absent(f"and still absent for {who.name or 'anon'}",
+                   who.api(action="query", prop="info|revisions", rvprop="content", titles=dossier),
+                   ["pageid", f"casefile body {stamp}"])
+    else:
+        # Reverted once already: nothing more to undo is an answer too, so long as it is quiet.
+        absent("a second revert's answer names nothing restricted", (st, queued), hidden)
     must("owner takes the target off the board", a.userrights(user=nell_name, remove="board"))
 
 
@@ -2538,6 +2668,7 @@ SECTIONS = [
     ("exportjob", exportjob),
     ("pagerights", pagerights),
     ("nuke", nuke),
+    ("jobs", jobs),
     ("bearer", bearer),
     ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("hidden-text", hidden_text),
     ("cache", cache),

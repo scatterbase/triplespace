@@ -415,8 +415,8 @@ sources = "[0056](../decisions/0056-security-model.md) §13"
 
 [[route]]
 routes = ["GET /jobs"]
-purpose = "Filters: status, graph and actor; `status=queued` lists what waits for the runner, in order. Mirror syncs are instance jobs, listed at the farm base; bulk jobs and batches are the tenant's"
-sources = "[0012](../decisions/0012-api-requirements.md) §5; [0104](../decisions/0104-batches-and-the-job-runner.md) §6"
+purpose = "Filters: status, graph and actor; `status=queued` lists what waits for the runner, in order. Mirror syncs are instance jobs, listed at the farm base; bulk jobs and batches are the tenant's. A job that waits or runs under the runner shows its `params` to its submitter alone"
+sources = "[0012](../decisions/0012-api-requirements.md) §5; [0104](../decisions/0104-batches-and-the-job-runner.md) §6, A20"
 
 [[route]]
 routes = ["GET /jobs/{id}"]

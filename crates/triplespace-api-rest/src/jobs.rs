@@ -128,8 +128,11 @@ fn job_json(r: &tokio_postgres::Row) -> Value {
     v
 }
 
-/// A queue row as the API shows it: a job that waits, or the running side of one.
-fn queued_json(q: &QueuedJob, actor_name: Option<&str>) -> Value {
+/// A queue row as the API shows it: a job that waits, or the running side of one. Its
+/// parameters are the request as its submitter made it, which may name what only they
+/// read (an export's pages), so they are shown to the submitter alone (0104 §6, A20).
+fn queued_json(q: &QueuedJob, actor_name: Option<&str>, reader: Option<&str>) -> Value {
+    let own = reader == Some(q.actor.as_str());
     let mut v = json!({
         "id": q.job_id,
         "status": if q.running { "running" } else { "queued" },
@@ -138,7 +141,7 @@ fn queued_json(q: &QueuedJob, actor_name: Option<&str>) -> Value {
         "source": q.params.get("source").cloned().unwrap_or(Value::Null),
         "version": q.params.get("version").cloned().unwrap_or(Value::Null),
         "graph": "pages",
-        "params": q.params,
+        "params": if own { q.params.clone() } else { Value::Null },
         "actor": {"key": q.actor, "name": actor_name},
         "submitted": iso8601(q.submitted),
         "attempts": q.attempts,
@@ -222,7 +225,11 @@ pub async fn list(
         };
         for r in &rows {
             if status.is_none_or(|s| (s == "running") == r.running) {
-                jobs.push(queued_json(r, names.get(&r.actor).map(String::as_str)));
+                jobs.push(queued_json(
+                    r,
+                    names.get(&r.actor).map(String::as_str),
+                    caller.identity.actor_key.as_deref(),
+                ));
             }
         }
     }
@@ -314,7 +321,11 @@ pub async fn get(
                     Ok(n) => n,
                     Err(e) => return internal(&e),
                 };
-            let mut v = queued_json(q, names.get(&q.actor).map(String::as_str));
+            let mut v = queued_json(
+                q,
+                names.get(&q.actor).map(String::as_str),
+                caller.identity.actor_key.as_deref(),
+            );
             if let Some(r) = record {
                 let j = job_json(r);
                 v["started"] = j["started"].clone();

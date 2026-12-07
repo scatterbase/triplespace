@@ -340,7 +340,6 @@ route POST /filters/test
 route POST /filters[/{}]
 route POST /inbox/read
 route POST /inbox/seen
-route POST /jobs/{}/reject
 route POST /jobs/{}/rerun
 route POST /mail/postmark
 route POST /oauth/consumers

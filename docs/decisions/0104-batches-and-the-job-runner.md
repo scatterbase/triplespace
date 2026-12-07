@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-08
-- **Updated:** 2026-12-06 (A19)
+- **Updated:** 2026-12-07 (A20)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0007](0007-actor-identity.md), [0024](0024-subsidiary-accounts.md), [0030](0030-edit-filters.md), [0047](0047-special-pages.md)
 
@@ -244,3 +244,10 @@ Replaced text: 16 §2.2.
 - **Source:** Direct: James, 2026-12-06, settling Q4
 - **Change:** extends §3
 - **Summary:** The redirect a move of the reverted job left is deleted by the revert for a holder of `delete-redirect`, the right a move back over such a redirect needs (10 §2.5), and not only for a holder of `delete`: where the redirect has its one revision, still points at the page that moved, and nobody has moved that page again, so that the move is one the revert takes back. The permission model is unchanged: every registered user holds `delete-redirect` by default, and a wiki that takes it away takes it away from reverts and moves alike. Any other page the job created still needs `delete`. Chapter text: 05 §3.3.
+
+### A20. A job's record and its revert tell and touch nothing the reader may not read
+
+- **Date:** 2026-12-07
+- **Source:** Direct: Claude, while testing the job routes against restricted pages, 2026-12-07; confirmed by James, 2026-12-07
+- **Change:** extends §3; extends §6
+- **Summary:** Two calls made while attacking the job routes. A revert reaches no further than its actor reads: a record whose target a confidential restriction keeps from the person reverting is listed and left as it is, whatever its inverse would be, as §3 already had it for an undeletion; before, a holder of `ts-revertjob` outside a page's group could put back text on that page, or take it away, by reverting a job. And a queued job's parameters are shown to its submitter alone: `GET /jobs` and `GET /jobs/{id}` answer `params: null` for a job that waits or runs under the runner to everyone else, since the parameters are the request as it was made and may name what only the submitter reads; before, a queued export listed its pages, restricted ones among them, to every reader. Chapter text: 05 §3.3; 18 §3.2.
