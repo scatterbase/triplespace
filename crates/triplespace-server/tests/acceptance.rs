@@ -702,6 +702,270 @@ async fn a_bot_logs_in_reads_and_edits() {
         no_claim["error"]["code"].is_string(),
         "no such claim: {no_claim}"
     );
+    // `wbsetqualifier`, `wbremovequalifiers`, `wbsetreference` and `wbremovereferences`
+    // (wikibase-compat.md): each names a statement by GUID and a snak or reference by
+    // hash, as Pywikibot's addQualifier, removeQualifier, addSources and removeSources do.
+    let guid = enc("Q6$11111111-1111-1111-1111-111111111111");
+    let mut act = async |module: &str, form: String| -> Value {
+        c.call(
+            "POST",
+            &format!("action={module}&format=json"),
+            Some(&format!("{form}&token={}", enc(&csrf))),
+        )
+        .await
+        .1
+    };
+    let texts_of = |claim: &Value| -> Vec<String> {
+        claim["qualifiers"]["P12"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|q| {
+                        q["datavalue"]["value"]
+                            .as_str()
+                            .unwrap_or(q["snaktype"].as_str().unwrap())
+                            .to_string()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let one = act(
+        "wbsetqualifier",
+        format!(
+            "claim={guid}&property=P12&snaktype=value&value={}",
+            enc("\"q one\"")
+        ),
+    )
+    .await;
+    assert_eq!(one["success"], 1, "{one}");
+    assert!(one["pageinfo"]["lastrevid"].as_u64().is_some(), "{one}");
+    assert_eq!(texts_of(&one["claim"]), ["q one"], "{one}");
+    assert_eq!(one["claim"]["qualifiers-order"], serde_json::json!(["P12"]));
+    assert_eq!(one["claim"]["mainsnak"]["datavalue"]["value"], "seven");
+    let hash_one = one["claim"]["qualifiers"]["P12"][0]["hash"]
+        .as_str()
+        .expect("a qualifier's hash")
+        .to_string();
+    let two = act(
+        "wbsetqualifier",
+        format!(
+            "claim={guid}&property=P12&snaktype=value&value={}",
+            enc("\"q two\"")
+        ),
+    )
+    .await;
+    assert_eq!(texts_of(&two["claim"]), ["q one", "q two"], "{two}");
+    // With `snakhash` the qualifier is changed where it stands, not added.
+    let changed = act(
+        "wbsetqualifier",
+        format!(
+            "claim={guid}&property=P12&snaktype=value&value={}&snakhash={hash_one}",
+            enc("\"q one, changed\"")
+        ),
+    )
+    .await;
+    assert_eq!(
+        texts_of(&changed["claim"]),
+        ["q one, changed", "q two"],
+        "{changed}"
+    );
+    let stale = act(
+        "wbsetqualifier",
+        format!(
+            "claim={guid}&property=P12&snaktype=value&value={}&snakhash={hash_one}",
+            enc("\"again\"")
+        ),
+    )
+    .await;
+    assert_eq!(stale["error"]["code"], "no-such-qualifier", "{stale}");
+    let unknown = act(
+        "wbsetqualifier",
+        format!("claim={guid}&property=P12&snaktype=somevalue"),
+    )
+    .await;
+    assert_eq!(
+        texts_of(&unknown["claim"]),
+        ["q one, changed", "q two", "somevalue"],
+        "{unknown}"
+    );
+    let nowhere = act(
+        "wbsetqualifier",
+        format!(
+            "claim={}&property=P12&snaktype=somevalue",
+            enc("Q6$22222222-2222-2222-2222-222222222222")
+        ),
+    )
+    .await;
+    assert!(nowhere["error"]["code"].is_string(), "{nowhere}");
+    let hashes: Vec<String> = unknown["claim"]["qualifiers"]["P12"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|q| q["hash"].as_str().unwrap().to_string())
+        .collect();
+    let gone = act(
+        "wbremovequalifiers",
+        format!(
+            "claim={guid}&qualifiers={}",
+            enc(&format!("{}|{}", hashes[1], hashes[2]))
+        ),
+    )
+    .await;
+    assert_eq!(gone["success"], 1, "{gone}");
+    assert!(gone["pageinfo"]["lastrevid"].as_u64().is_some(), "{gone}");
+    let again = act(
+        "wbremovequalifiers",
+        format!("claim={guid}&qualifiers={}", hashes[1]),
+    )
+    .await;
+    assert_eq!(again["error"]["code"], "no-such-qualifier", "{again}");
+    let no_hashes = act("wbremovequalifiers", format!("claim={guid}")).await;
+    assert!(no_hashes["error"]["code"].is_string(), "{no_hashes}");
+    let r = c.get("action=wbgetentities&ids=Q6&format=json").await;
+    let kept = &r["entities"]["Q6"]["claims"]["P12"][0];
+    assert_eq!(texts_of(kept), ["q one, changed"], "{kept}");
+    assert_eq!(kept["rank"], "preferred", "{kept}");
+
+    let snak = |v: &str| serde_json::json!({"snaktype": "value", "property": "P12", "datavalue": {"value": v, "type": "string"}});
+    let mut act = async |module: &str, form: String| -> Value {
+        c.call(
+            "POST",
+            &format!("action={module}&format=json"),
+            Some(&format!("{form}&token={}", enc(&csrf))),
+        )
+        .await
+        .1
+    };
+    let first = act(
+        "wbsetreference",
+        format!(
+            "statement={guid}&snaks={}",
+            enc(&serde_json::json!({"P12": [snak("source one")]}).to_string())
+        ),
+    )
+    .await;
+    assert_eq!(first["success"], 1, "{first}");
+    assert_eq!(
+        first["reference"]["snaks"]["P12"][0]["datavalue"]["value"], "source one",
+        "{first}"
+    );
+    assert_eq!(
+        first["reference"]["snaks-order"],
+        serde_json::json!(["P12"])
+    );
+    let ref_one = first["reference"]["hash"]
+        .as_str()
+        .expect("a hash")
+        .to_string();
+    // The array form, and the same reference again: a statement holds a reference once.
+    let second = act(
+        "wbsetreference",
+        format!(
+            "statement={guid}&snaks={}",
+            enc(&serde_json::json!([snak("source two"), snak("and its page")]).to_string())
+        ),
+    )
+    .await;
+    assert_eq!(
+        second["reference"]["snaks"]["P12"].as_array().map(Vec::len),
+        Some(2),
+        "{second}"
+    );
+    let ref_two = second["reference"]["hash"].as_str().unwrap().to_string();
+    let same = act(
+        "wbsetreference",
+        format!(
+            "statement={guid}&snaks={}",
+            enc(&serde_json::json!({"P12": [snak("source one")]}).to_string())
+        ),
+    )
+    .await;
+    assert_eq!(same["reference"]["hash"], ref_one.as_str(), "{same}");
+    // `index` places a new one; `reference` changes one where it stands.
+    let front = act(
+        "wbsetreference",
+        format!(
+            "statement={guid}&index=0&snaks={}",
+            enc(&serde_json::json!({"P12": [snak("source zero")]}).to_string())
+        ),
+    )
+    .await;
+    let ref_zero = front["reference"]["hash"].as_str().unwrap().to_string();
+    let replaced = act(
+        "wbsetreference",
+        format!(
+            "statement={guid}&reference={ref_one}&snaks={}",
+            enc(&serde_json::json!({"P12": [snak("source one, corrected")]}).to_string())
+        ),
+    )
+    .await;
+    let ref_new = replaced["reference"]["hash"]
+        .as_str()
+        .expect("a hash")
+        .to_string();
+    assert_ne!(ref_new, ref_one);
+    let stale = act(
+        "wbsetreference",
+        format!(
+            "statement={guid}&reference={ref_one}&snaks={}",
+            enc(&serde_json::json!({"P12": [snak("x")]}).to_string())
+        ),
+    )
+    .await;
+    assert_eq!(stale["error"]["code"], "no-such-reference", "{stale}");
+    let bad = act("wbsetreference", format!("statement={guid}&snaks=%7B")).await;
+    assert_eq!(bad["error"]["code"], "invalid-snak", "{bad}");
+    let r = c.get("action=wbgetentities&ids=Q6&format=json").await;
+    let ref_hashes: Vec<String> = r["entities"]["Q6"]["claims"]["P12"][0]["references"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["hash"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        ref_hashes,
+        [ref_zero.clone(), ref_new.clone(), ref_two.clone()],
+        "{r}"
+    );
+    let mut act = async |module: &str, form: String| -> Value {
+        c.call(
+            "POST",
+            &format!("action={module}&format=json"),
+            Some(&format!("{form}&token={}", enc(&csrf))),
+        )
+        .await
+        .1
+    };
+    let dropped = act(
+        "wbremovereferences",
+        format!(
+            "statement={guid}&references={}",
+            enc(&format!("{ref_zero}|{ref_two}"))
+        ),
+    )
+    .await;
+    assert_eq!(dropped["success"], 1, "{dropped}");
+    let again = act(
+        "wbremovereferences",
+        format!("statement={guid}&references={ref_zero}"),
+    )
+    .await;
+    assert_eq!(again["error"]["code"], "no-such-reference", "{again}");
+    let r = c.get("action=wbgetentities&ids=Q6&format=json").await;
+    let left = &r["entities"]["Q6"]["claims"]["P12"][0];
+    assert_eq!(
+        left["references"].as_array().map(Vec::len),
+        Some(1),
+        "{left}"
+    );
+    assert_eq!(left["references"][0]["hash"], ref_new.as_str());
+    assert_eq!(
+        texts_of(left),
+        ["q one, changed"],
+        "the qualifier is untouched: {left}"
+    );
+
     let removed = c
         .post(
             "action=wbremoveclaims&format=json",
