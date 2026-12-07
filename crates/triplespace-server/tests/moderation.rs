@@ -5378,6 +5378,228 @@ async fn nuke_takes_talk_pages_and_hides_summaries() {
     );
 }
 
+/// 0047 §7 (A44; 21 §4.1) and 0104 §3, §6 (A20; 05 §3.3): Nuke and the job routes are no
+/// way round a confidential restriction. The preview and the job leave out what the
+/// administrator may not read; a deletion the job writes keeps the restriction; the
+/// finish record names no restricted page; a queued job's parameters are its submitter's
+/// alone; and a revert leaves alone what its actor may not read.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn nuke_and_jobs_keep_confidential_pages() {
+    use triplespace_api_ingest::jobs;
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("nukeconfidential").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    let mut nell = account(&alice.router, "Nell", "nell-secret-1234").await;
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    grant(&app, "Bob", "sysop").await;
+    grant(&app, "Carol", "sysop").await;
+    for name in ["Alice", "Carol", "Nell"] {
+        grant(&app, name, "board").await;
+    }
+    let t = enc(&alice.csrf().await);
+    let nt = enc(&nell.csrf().await);
+    let (btoken, ctoken) = (bob.csrf().await, carol.csrf().await);
+
+    // What Nell did: a page then restricted, an edit to a restricted page, an edit to a
+    // restricted page that was edited since, and a public page.
+    for (who, token, title, text) in [
+        ("nell", &nt, "Dossier", "Dossier+body."),
+        ("alice", &t, "Ledger", "As+left."),
+        ("nell", &nt, "Ledger", "Scribble."),
+        ("alice", &t, "Stale", "First."),
+        ("nell", &nt, "Stale", "Second."),
+        ("alice", &t, "Stale", "Third."),
+        ("nell", &nt, "Litter", "Litter."),
+    ] {
+        let c = if who == "nell" { &mut nell } else { &mut alice };
+        let r = c
+            .api_post(&format!(
+                "action=edit&title=Project:{title}&text={text}&token={token}"
+            ))
+            .await;
+        assert!(r.get("error").is_none(), "{r}");
+    }
+    for title in ["Dossier", "Ledger", "Stale"] {
+        let p = alice
+            .api_post(&format!(
+                "action=protect&title=Project:{title}&protections=read%3Dboard&token={t}"
+            ))
+            .await;
+        assert!(p.get("error").is_none(), "{p}");
+    }
+    let run = || async {
+        jobs::run_once(
+            app.store(),
+            app.pipeline(),
+            &jobs::Runner::new("runner test"),
+            triplespace_cli::common::now,
+        )
+        .await
+        .expect("the pass")
+        .expect("a job waited")
+    };
+    let latest = |v: &Value| v["query"]["pages"][0]["revisions"][0]["content"].clone();
+    let content = "action=query&prop=revisions&rvprop=content&rvlimit=1&titles=Project:";
+    let restricted = |text: &str| {
+        ["Dossier", "Ledger", "Stale"]
+            .iter()
+            .any(|n| text.contains(n))
+    };
+
+    // The preview: a sysop outside the board sees the public page alone, whatever the
+    // pattern; one on the board sees all four.
+    let r = bob.rest("GET", "/nuke/preview?target=Nell", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.body["candidates"].as_array().unwrap().len(),
+        1,
+        "{}",
+        r.body
+    );
+    assert!(!restricted(&r.body.to_string()), "{}", r.body);
+    let r = bob
+        .rest("GET", "/nuke/preview?target=Nell&pattern=Dossier%25", None)
+        .await;
+    assert_eq!(r.body["actionable"], 0, "{}", r.body);
+    assert!(
+        r.body["candidates"].as_array().unwrap().is_empty(),
+        "{}",
+        r.body
+    );
+    let r = carol.rest("GET", "/nuke/preview?target=Nell", None).await;
+    assert_eq!(
+        r.body["candidates"].as_array().unwrap().len(),
+        4,
+        "{}",
+        r.body
+    );
+
+    // The outsider's job deletes the public page and touches nothing else.
+    let r = bob
+        .rest(
+            "POST",
+            "/nuke",
+            Some(json!({"target": "Nell", "token": btoken})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["candidates"], 1, "{}", r.body);
+    let job = r.body["job"].as_u64().expect("a job");
+    assert_eq!(run().await.error, None);
+    let r = anon.rest("GET", &format!("/jobs/{job}"), None).await;
+    assert_eq!(r.body["counts"]["nuke"]["deleted"], 1, "{}", r.body);
+    assert!(!restricted(&r.body.to_string()), "{}", r.body);
+    let v = alice.api(&format!("{content}Dossier")).await;
+    assert_eq!(latest(&v), "Dossier body.", "{v}");
+    let v = alice.api(&format!("{content}Ledger")).await;
+    assert_eq!(latest(&v), "Scribble.", "{v}");
+
+    // The board sysop's job. While it waits, its parameters are hers alone.
+    let r = carol
+        .rest(
+            "POST",
+            "/nuke",
+            Some(json!({"target": "Nell", "token": ctoken})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let job = r.body["job"].as_u64().expect("a job");
+    let r = carol.rest("GET", &format!("/jobs/{job}"), None).await;
+    assert_eq!(r.body["status"], "queued", "{}", r.body);
+    assert!(r.body["params"]["target"].is_string(), "{}", r.body);
+    for c in [&mut anon, &mut bob] {
+        let r = c.rest("GET", &format!("/jobs/{job}"), None).await;
+        assert_eq!(r.body["status"], "queued", "{}", r.body);
+        assert!(r.body["params"].is_null(), "{}", r.body);
+        let r = c.rest("GET", "/jobs?status=queued", None).await;
+        assert!(r.body["jobs"][0]["params"].is_null(), "{}", r.body);
+    }
+    assert_eq!(run().await.error, None);
+
+    // It deleted the page and rolled the edit back; what it left is listed without a
+    // title, and nothing everyone reads names a restricted page.
+    let r = anon.rest("GET", &format!("/jobs/{job}"), None).await;
+    let did = &r.body["counts"]["nuke"];
+    assert_eq!(did["deleted"], 1, "{}", r.body);
+    assert_eq!(did["rolled_back"], 1, "{}", r.body);
+    let stale = did["left"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["reason"] == "edited since by someone else")
+        .expect("the page edited since");
+    assert_eq!(stale["title"], "", "{}", r.body);
+    assert!(!restricted(&r.body.to_string()), "{}", r.body);
+    for c in [&mut anon, &mut bob] {
+        let v = c.api("action=query&list=logevents&lelimit=50").await;
+        assert!(!restricted(&v.to_string()), "{v}");
+        let v = c
+            .api("action=query&list=recentchanges&rclimit=50&rcprop=title%7Ccomment%7Cloginfo")
+            .await;
+        assert!(!restricted(&v.to_string()), "{v}");
+    }
+    // The deletion kept the restriction: the deleted page is no sysop's to see.
+    let v = bob
+        .api("action=query&prop=info&titles=Project:Dossier")
+        .await;
+    assert_eq!(v["query"]["pages"][0]["missing"], true, "{v}");
+    let v = bob
+        .api("action=query&list=logevents&letype=delete&lelimit=50")
+        .await;
+    assert!(!v.to_string().contains("Dossier"), "{v}");
+    let v = alice
+        .api("action=query&list=logevents&letype=delete&lelimit=50")
+        .await;
+    assert!(v.to_string().contains("Dossier"), "{v}");
+    let v = alice.api(&format!("{content}Ledger")).await;
+    assert_eq!(latest(&v), "As left.", "{v}");
+
+    // A revert by the sysop outside the board leaves both as they are.
+    let r = bob
+        .rest(
+            "POST",
+            &format!("/jobs/{job}/revert"),
+            Some(json!({"token": btoken})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let revert = r.body["job"].as_u64().expect("a job");
+    assert_eq!(run().await.error, None);
+    let v = alice.api(&format!("{content}Ledger")).await;
+    assert_eq!(latest(&v), "As left.", "{v}");
+    let v = alice.api(&format!("{content}Dossier")).await;
+    assert!(!v.to_string().contains("Dossier body."), "{v}");
+    let r = anon.rest("GET", &format!("/jobs/{revert}"), None).await;
+    assert!(!restricted(&r.body.to_string()), "{}", r.body);
+
+    // One by the board sysop takes both back, the page still restricted.
+    let r = carol
+        .rest(
+            "POST",
+            &format!("/jobs/{job}/revert"),
+            Some(json!({"token": ctoken})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(run().await.error, None);
+    let v = alice.api(&format!("{content}Ledger")).await;
+    assert_eq!(latest(&v), "Scribble.", "{v}");
+    let v = alice.api(&format!("{content}Dossier")).await;
+    assert_eq!(latest(&v), "Dossier body.", "{v}");
+    let v = bob
+        .api("action=query&prop=info&titles=Project:Dossier")
+        .await;
+    assert_eq!(v["query"]["pages"][0]["missing"], true, "{v}");
+}
+
 /// 0117 §1, §4, §5 (09 §6.7): the rows a rollback undid are tagged `mw-reverted` in the
 /// views, `markbot` makes them bot edits with the rollback, and only the latest revision
 /// of a page is `top`.
