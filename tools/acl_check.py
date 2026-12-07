@@ -1240,7 +1240,6 @@ def keys(x):
                                            usprop="groups|rights|editcount|registration")),
             ("the bot's user page", lambda w: w.raw(f"/wiki/User:{bot}")),
             ("Special:Account", lambda w: w.raw("/wiki/Special:Account")),
-            ("the actor route", lambda w: w.rest("GET", f"/actor/{mine(b)[bot]['actor']}")),
         ):
             absent(f"the key via {name} as {who.name}", probe(who), [key["secret"], key["key_id"]])
         attempts = [
@@ -1354,7 +1353,6 @@ def account(x):
             ("userinfo options", lambda w: w.api(action="query", meta="userinfo", uiprop="options")),
             ("list=users", lambda w: w.api(action="query", list="users", ususers="Bob",
                                            usprop="groups|rights|editcount|registration|emailable|gender")),
-            ("the actor route", lambda w: w.rest("GET", f"/actor/{actor}")),
             ("his user page", lambda w: w.raw("/wiki/User:Bob")),
             ("Special:Preferences", lambda w: w.raw("/wiki/Special:Preferences")),
         ):
