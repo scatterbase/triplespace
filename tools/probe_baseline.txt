@@ -339,8 +339,6 @@ route GET /tenancy/acceptance
 route GET /tenancy/requests
 route GET /tenancy/requests/{}
 route GET /typesets
-route GET /updates
-route GET /updates/cursor
 route GET /updates/stream
 route GET /upstream-post/{}
 route GET /version/licenses/{}
