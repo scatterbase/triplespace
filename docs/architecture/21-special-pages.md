@@ -299,7 +299,7 @@ All four are in the `identity` group of `Special:SpecialPages`.
 
 ### 4.1 Special:Nuke
 
-*Sources: [0047](../decisions/0047-special-pages.md) §7, A42.*
+*Sources: [0047](../decisions/0047-special-pages.md) §7, A42, A44.*
 
 **MediaWiki's Nuke** lists pages that one user created, taken from recent changes, and deletes the selected pages one deletion at a time. It takes `target`, `pattern`, `namespace` and `limit`, and needs the `nuke` right, held by `sysop` ([09](09-security-and-moderation.md) §8.6). Triplespace serves `Special:Nuke` at that address with that right and those parameters. It extends Nuke in three ways that the log makes cheap.
 
@@ -352,6 +352,12 @@ It needs `ts-revertjob` and, because it retires deletions, `undelete`.
 The REST routes `GET /nuke/preview` and `POST /nuke`, and the revert `POST /jobs/{id}/revert`, are in [18](18-api.md).
 
 **As the routes take it.** `target` is a user name or an actor key, `from` and `until` are timestamps, `pattern` is a `LIKE` pattern (`%`, `_`) matched against a page's title without its namespace, a thread's subject and an entity's ID, and `namespace` keeps only that namespace's pages and threads, so entities are left out when one is given. Each candidate has an ID (`page:{id}`, `thread:{id}`, `entity:{id}`, `post:{partition}:{offset}`), a group (`created-page`, `created-thread`, `created-entity`, `edited-page`, `edited-entity`, `post`), the count of the target's records it stands for, and `left` with the reason where it will be left alone. `POST /nuke` takes the same fields with `select` (the IDs to act on, all where absent), `reason`, and `confirm`, the target's name again, above `nuke.confirm_threshold`; it refuses a selection with nothing to act on. Two flags are off unless sent: `deletetalk`, with which the talk page of each page the job deletes goes under the same ACL (a thread's or an entity's deletion takes none), and `hide_summaries`, which is refused with `permissiondenied` for a caller without `deleterevision`. The job computes the candidates again when it runs and acts on those of the selection that still are, so what changed in between is left alone and listed. Its finish record carries `nuke`: the counts `deleted`, `rolled_back`, `hidden` and `summaries`, and `left`, each item with its reason. Summaries are hidden after the groups are acted on, one record at a time: the `comment` part of each of the target's edits in the window under a selected page, thread or entity, whether the job deleted it, rolled it back or left it alone. A candidate outside the selection keeps its summaries.
+
+**Restricted targets.** Nuke is no way round a confidential restriction ([09](09-security-and-moderation.md) §5.3).
+
+- What a confidential restriction keeps from the administrator is no candidate. The preview does not list or count it, a pattern cannot find it, and the job, which reads as its actor does, leaves it alone and says nothing of it.
+- Where the administrator may read a restricted target, Nuke acts on it as on any other. What the job writes where everyone reads names no such target: an item of the finish record's `left` that is under a confidential restriction carries its ID and reason and an empty title.
+- A deletion the job writes goes over the target's ACL as it stands, as `action=delete` writes it ([09](09-security-and-moderation.md) §5.2). The target's other restrictions stay, and a confidential one is kept beside the deletion group, so the deleted target stays absent outside its group and its deletion event with it. Reverting a job ([0010](../decisions/0010-site-ui.md) §9) deletes what the job created in the same way.
 
 **Edits to others' entities are rolled back as text edits are:** where the target's records are the latest under the entity, the operations that take it back to the state the previous other actor left; otherwise the entity is listed and left alone. With subsidiaries, the run of latest records by the account and its subsidiaries together is one run. For a change-tag target, edits are listed and left alone, since a rollback undoes an actor's run; what the tag's records created is deleted and their posts are hidden.
 

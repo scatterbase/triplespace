@@ -323,14 +323,29 @@ pub(crate) async fn delete_target(
     job: u64,
     now: u64,
 ) -> Result<Moderated, IngestError> {
-    if let Some(a) = crate::acl::current(cx, tenant, &target)
+    let current = crate::acl::current(cx, tenant, &target)
         .await
-        .map_err(store_err)?
-        && crate::acl::deletes(&a, now)
+        .map_err(store_err)?;
+    if current
+        .as_ref()
+        .is_some_and(|a| crate::acl::deletes(a, now))
     {
         return Ok(Moderated::Already);
     }
-    let mut acl = Acl::read(target.clone(), ReadKind::Moderation, &groups.0, None);
+    // The deletion is written over the target's ACL as it stands, as `action=delete`
+    // writes it: its other restrictions stay, and a confidential one is kept beside the
+    // deletion group, so the deleted target stays absent outside its group (09 §5.2; 0047 §7, A44).
+    let mut acl =
+        current.unwrap_or_else(|| Acl::read(target.clone(), ReadKind::Moderation, &groups.0, None));
+    if acl.read_kind == Some(ReadKind::Confidential) {
+        acl.confidential = acl.restrictions.remove(scatter_actors::acl::READ);
+        acl.confidential_talk = acl.talk;
+    }
+    acl.restrictions.insert(
+        scatter_actors::acl::READ.into(),
+        scatter_actors::acl::Restriction::to_group(&groups.0, None),
+    );
+    acl.read_kind = Some(ReadKind::Moderation);
     acl.talk = talk && matches!(target, Target::Page(_));
     let wrote = write_acl(
         store,

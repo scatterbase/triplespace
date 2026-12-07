@@ -153,7 +153,6 @@ permission mwoauthmanagemygrants
 permission mwoauthproposeconsumer
 permission mwoauthupdateownconsumer
 permission mwoauthviewprivate
-permission nuke
 permission patrol
 permission property-term
 permission reupload
@@ -256,7 +255,6 @@ route GET /jsonld/by-url
 route GET /kits
 route GET /notifications/preferences
 route GET /notifications/verify/{}
-route GET /nuke/preview
 route GET /oauth/consumers
 route GET /oauth/consumers/{}
 route GET /oauth/requests/{}
@@ -345,7 +343,6 @@ route POST /inbox/seen
 route POST /jobs/{}/reject
 route POST /jobs/{}/rerun
 route POST /mail/postmark
-route POST /nuke
 route POST /oauth/consumers
 route POST /oauth/consumers/{}/status
 route POST /oauth/requests
@@ -448,7 +445,6 @@ setting mcp.scopes
 setting mediainfo.mirror
 setting notifications.fediverse_domains
 setting notifications.retention
-setting nuke.confirm_threshold
 setting oauth.access_ttl
 setting oauth.refresh_ttl
 setting pages.share
@@ -466,7 +462,6 @@ setting query.max_concurrent
 setting query.max_lag
 setting query.max_results
 setting query.timeout
-setting rc.max_age
 setting repo.debounce
 setting repo.mirror_grace
 setting reports.term_languages

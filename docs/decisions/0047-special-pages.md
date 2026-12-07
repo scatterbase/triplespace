@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-05 (A43)
+- **Updated:** 2026-12-07 (A44)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0019](0019-discussions.md), [0021](0021-notifications.md), [0028](0028-tenancy-policy.md), [0034](0034-frontend-stack.md), [0038](0038-page-metadata-and-categories.md), [0039](0039-files-and-media.md), [0040](0040-instance-prerogatives.md)
 
@@ -511,3 +511,10 @@ Replaced text: 21 §4.1, the row for edit summaries and the paragraph on blockin
 - **Summary:** `view.site_stats` is built as a row counted from `view` and kept for five minutes: a read counts again when the row is older, where §13 had the write path's deltas keeping it current. The row gains `admins` and `computed_at`. The calls made: the counts are the anonymous reader's, so a deleted or restricted page and its edits are left out, where MediaWiki counts every edit; `articles` adds every local entity to the main-namespace pages with a link; `users` leaves pending accounts out; an active user has an edit or a log entry in 30 days; `admins` counts `owner` with `sysop`, both layers; `jobs` is the queue's length, read live; the answer carries `ts-entities`. Not built: the deltas, `files`, and the row's other readers (`Special:Statistics`, `NUMBEROF*`, `mw.site.stats`). Chapter text: 03 §4.10.
 
 Replaced text: 03 §4.10, the table's columns and the sentence on `articles`.
+
+### A44. Nuke is no way round a confidential restriction
+
+- **Date:** 2026-12-07
+- **Source:** Direct: Claude, while testing Nuke against restricted pages, 2026-12-07; unconfirmed
+- **Change:** extends §7
+- **Summary:** What a confidential restriction keeps from the administrator is no candidate: the preview does not list or count it, a pattern cannot find it, and the job, which reads as its actor, leaves it alone without a word. Where the administrator may read a restricted target, Nuke acts on it as on any other, and what it writes where everyone reads names none: an item of the finish record's `left` under a confidential restriction carries its ID and reason with an empty title. A deletion the job writes goes over the target's ACL as it stands, as `action=delete` writes it, so the target's other restrictions stay and a confidential one is kept beside the deletion group; before, the job wrote a fresh ACL, which made a deleted confidential page readable by the deletion group and named it in the public deletion log. Reverting a job deletes what it created the same way. Chapter text: 21 §4.1.

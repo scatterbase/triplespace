@@ -1830,6 +1830,152 @@ def pagerights(x):
         must("the page arrived", a.api(action="query", prop="info", titles=f"Project:Uploaded{stamp}"), "pageid")
 
 
+def nuke(x):
+    """Nuke (0047 §7, A44; 18 §3.2): what one account did, listed and undone in bulk. It needs
+    `nuke`, and it is no way round a restriction: a holder who may not read a page learns
+    nothing of it from the preview or the job, and the job leaves it alone."""
+    a, b, m, anon = x.alice, x.bob, x.mallory, x.anon
+    stamp = int(time.time()) % 100000
+    nell_name = f"Nell{stamp}"
+    nell = C().register(nell_name, "nell-secret-1234")
+    must("owner puts the target on the board", a.userrights(user=nell_name, add="board"))
+    dossier, ledger, litter = f"Project:Dossier{stamp}", f"Project:Ledger{stamp}", f"Project:Litter{stamp}"
+    scrawl = f"Project:Scrawl{stamp}"
+    # What the target did: created a page that is then restricted, edited a restricted
+    # page of the owner's, created a public page, edited a public page of the owner's.
+    nell.edit(dossier, f"dossier body {stamp}")
+    a.edit(ledger, "ledger as the owner left it")
+    nell.edit(ledger, f"ledger scribble {stamp}")
+    nell.edit(litter, "litter")
+    a.edit(scrawl, "scrawl as the owner left it")
+    nell.edit(scrawl, "scrawled over")
+    # And a restricted page edited since, which any Nuke lists and leaves.
+    stale = f"Project:Stale{stamp}"
+    a.edit(stale, "stale as the owner left it")
+    nell.edit(stale, "stale scribble")
+    a.edit(stale, "stale, edited since")
+    for title in (dossier, ledger, stale):
+        must(f"owner restricts {title} to board", a.protect(title, "read=board"))
+    hidden = [f"Dossier{stamp}", f"Ledger{stamp}", f"Stale{stamp}", f"dossier body {stamp}",
+              f"ledger scribble {stamp}"]
+
+    def preview(who, **q):
+        r = who.s.get(f"{ARGS.api}/w/rest.php/triplespace/v0/nuke/preview", params={"target": nell_name, **q})
+        try:
+            return r.status_code, r.json()
+        except ValueError:
+            return r.status_code, r.text
+
+    def start(who, **body):
+        return who.rest("POST", "/nuke", {"target": nell_name, "token": who.token(), **body})
+
+    def finished(who, job):
+        for _ in range(120):
+            st, body = who.rest("GET", f"/jobs/{job}")
+            if st >= 400 or (isinstance(body, dict) and body.get("status") not in ("queued", "running")):
+                return st, body
+            time.sleep(0.5)
+        return 504, {"error": "the job did not finish"}
+
+    # Who may.
+    for who in (m, anon, nell):
+        deny(f"{who.name or 'anon'} previews a Nuke", preview(who))
+        deny(f"{who.name or 'anon'} starts a Nuke", start(who) if who is not anon else
+             who.rest("POST", "/nuke", {"target": nell_name, "token": "+\\"}))
+    deny("a sysop starts a Nuke without the token", b.rest("POST", "/nuke", {"target": nell_name}))
+    deny("a sysop without deleterevision hides summaries", start(b, hide_summaries=True, select=[]))
+
+    # The preview: a sysop outside the board sees the public half and nothing of the rest.
+    seen = preview(b)
+    must("a sysop previews the target's public work", seen, f"Litter{stamp}")
+    must("the edited public page is a candidate", seen, f"Scrawl{stamp}")
+    absent("the preview names no page its reader may not read", seen, hidden)
+    full = preview(x.carol)
+    must("a sysop on the board sees the restricted pages in the preview", full, f"Dossier{stamp}")
+    for q, what in (({"pattern": f"Dossier{stamp}%"}, "pattern"), ({"namespace": "4"}, "namespace")):
+        absent(f"nor through {what}", preview(b, **q), hidden)
+    narrow = preview(b, pattern=f"Dossier{stamp}%")
+    if isinstance(narrow[1], dict) and (narrow[1].get("candidates") or narrow[1].get("actionable")):
+        finding("ORACLE: a pattern counts a restricted page for a sysop who may not read it", json.dumps(narrow[1])[:300])
+    else:
+        ok("a pattern matching only a restricted page counts nothing")
+
+    # The job, run by the sysop outside the board.
+    st, queued = start(b, reason="battery nuke")
+    if not must("the sysop's Nuke is queued", (st, queued), "job"):
+        return
+    job = queued["job"]
+    report = finished(b, job)
+    must("and finishes", report)
+    absent("the job's report names nothing restricted to its submitter", report, hidden)
+    for who in (anon, m, b):
+        absent(f"the job's page names nothing restricted for {who.name or 'anon'}",
+               who.raw(f"/wiki/Special:Jobs/{job}"), hidden)
+        absent(f"the job's log events name nothing restricted for {who.name or 'anon'}",
+               who.api(action="query", list="logevents", lelimit=50), hidden)
+    must("the restricted page the target created is still there",
+         a.api(action="query", prop="revisions", rvprop="content", rvslots="main", titles=dossier),
+         f"dossier body {stamp}")
+    must("the target's edit of the restricted page stands",
+         a.api(action="query", prop="revisions", rvprop="content", rvslots="main", titles=ledger),
+         f"ledger scribble {stamp}")
+    absent("the public page the target created is deleted",
+           anon.api(action="query", prop="info", titles=litter), ["pageid"])
+    must("the target's edit of the public page is rolled back",
+         anon.api(action="query", prop="revisions", rvprop="content", rvslots="main", titles=scrawl),
+         "as the owner left it")
+
+    # The same Nuke by a sysop on the board acts on the restricted pages, and what it
+    # writes where everyone reads still names none of them.
+    c = x.carol
+    st, queued = start(c, reason="battery nuke, board")
+    if must("a board sysop's Nuke is queued", (st, queued), "job"):
+        job = queued["job"]
+        report = finished(c, job)
+        must("and finishes, listing what it left", report, "edited since by someone else")
+        for who in (anon, m, b):
+            absent(f"the board's job page names nothing restricted for {who.name or 'anon'}",
+                   who.raw(f"/wiki/Special:Jobs/{job}"), hidden)
+            absent(f"the board's job events name nothing restricted for {who.name or 'anon'}",
+                   who.api(action="query", list="logevents", lelimit=50), hidden)
+            absent(f"nor do recent changes for {who.name or 'anon'}",
+                   who.api(action="query", list="recentchanges", rclimit=50, rcprop="title|comment|loginfo"),
+                   hidden)
+            st, body = who.rest("GET", f"/jobs/{job}")
+            absent(f"nor the job itself for {who.name or 'anon'}", (200, body), hidden)
+        must("the target's edit of the restricted page is rolled back",
+             a.api(action="query", prop="revisions", rvprop="content", rvslots="main", titles=ledger),
+             "as the owner left it")
+        must("the restricted page edited since is left as it was",
+             a.api(action="query", prop="revisions", rvprop="content", rvslots="main", titles=stale),
+             "edited since")
+        absent("the restricted page the target created is deleted",
+               b.api(action="query", prop="info", titles=dossier, inprop="protection"), ["pageid"])
+
+    # Above the threshold the target's name is asked for again.
+    for i in range(3):
+        nell.edit(f"Project:Heap{stamp}x{i}", "heap")
+    base = a.rest("GET", "/settings")[1].get("base")
+    must("owner lowers nuke.confirm_threshold",
+         a.rest("PATCH", "/settings", {"set": {"nuke.confirm_threshold": 2}, "base": base, "token": a.token()}))
+    try:
+        st, body = start(b)
+        if st == 409 and "nuke-confirm" in json.dumps(body):
+            ok("a Nuke above the threshold asks for the target's name")
+        else:
+            finding("WRONG: a Nuke above the threshold is not held for confirmation", f"{st} {json.dumps(body)[:300]}")
+        deny("another name does not confirm it", start(b, confirm="Alice"))
+        st, queued = start(b, confirm=nell_name)
+        if must("the target's name confirms it", (st, queued), "job"):
+            must("and it finishes", finished(b, queued["job"]))
+            absent("the heap is deleted",
+                   anon.api(action="query", prop="info", titles=f"Project:Heap{stamp}x0"), ["pageid"])
+    finally:
+        base = a.rest("GET", "/settings")[1].get("base")
+        a.rest("PATCH", "/settings", {"unset": ["nuke.confirm_threshold"], "base": base, "token": a.token()})
+    must("owner takes the target off the board", a.userrights(user=nell_name, remove="board"))
+
+
 def bearer(x):
     """A bot of a board member: credentials never widen beyond the subsidiary's own groups."""
     if not ARGS.cli:
@@ -2391,6 +2537,7 @@ SECTIONS = [
     ("account", account),
     ("exportjob", exportjob),
     ("pagerights", pagerights),
+    ("nuke", nuke),
     ("bearer", bearer),
     ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("hidden-text", hidden_text),
     ("cache", cache),
