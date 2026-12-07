@@ -942,6 +942,10 @@ def projections(x):
     # Restricted afterwards: what it projected is withdrawn.
     must("owner restricts the projecting entity",
          a.rest("PUT", f"/acl/entity/{later}", {"restrictions": {"read": {"group": "board"}}, "token": a.token()}))
+    # At once, before any worker has composed anything: the rows go in the transaction
+    # that applies the restriction (06 §7.2; 0116 A6).
+    for name, probe in reads[:3]:
+        absent(f"projection withdrawn at once via {name}", probe(x.anon), [later, "Acl later part"])
     drain()
     for who in x.outsiders:
         for name, probe in reads:

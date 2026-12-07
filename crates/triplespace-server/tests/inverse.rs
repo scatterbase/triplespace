@@ -914,7 +914,7 @@ async fn values(who: &mut Browser, entity: &str, property: &str) -> Vec<String> 
         .unwrap_or_default()
 }
 
-// 0116 §2 rule 6 (A4): a `read` restriction put on a source after it is composed
+// 0116 §2 rule 6 (A6): a `read` restriction put on a source after it is composed
 // withdraws what it projects, and lifting it brings that back, whichever ACL encloses
 // the source: its own, a set's it is a member of, or its namespace's.
 #[tokio::test]
@@ -993,6 +993,19 @@ async fn a_read_restriction_on_the_source_withdraws_what_it_projects_until_it_is
             "{what}: the source is as it was for those who may read it"
         );
     };
+    // The rows go in the transaction that applies a restriction, before any worker has
+    // composed anything, so no read falls between the two (0116 A6).
+    let at_once = async |reader: &mut Browser, what: &str| {
+        assert_eq!(
+            count(&database, rows).await,
+            0,
+            "{what}: the row, before the worker runs"
+        );
+        assert!(
+            values(reader, &whole, &has_part).await.is_empty(),
+            "{what}: before the worker runs"
+        );
+    };
     shown(&mut owner, &mut reader, "before any restriction").await;
 
     // The entity's own ACL.
@@ -1008,6 +1021,7 @@ async fn a_read_restriction_on_the_source_withdraws_what_it_projects_until_it_is
         count(&database, queue).await > 0,
         "the ACL queued the entity's composition"
     );
+    at_once(&mut reader, "the entity restricted").await;
     drain(&database).await;
     withdrawn(&mut owner, &mut reader, "the entity restricted").await;
     let (status, body) = owner
@@ -1038,6 +1052,7 @@ async fn a_read_restriction_on_the_source_withdraws_what_it_projects_until_it_is
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let set = body["id"].as_u64().expect("a set ID");
+    at_once(&mut reader, "a member of a restricted set").await;
     drain(&database).await;
     withdrawn(&mut owner, &mut reader, "a member of a restricted set").await;
     let (status, body) = owner
@@ -1058,6 +1073,7 @@ async fn a_read_restriction_on_the_source_withdraws_what_it_projects_until_it_is
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    at_once(&mut reader, "added to the set").await;
     drain(&database).await;
     withdrawn(&mut owner, &mut reader, "added to the set").await;
     let (status, body) = owner
@@ -1080,6 +1096,7 @@ async fn a_read_restriction_on_the_source_withdraws_what_it_projects_until_it_is
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    at_once(&mut reader, "the namespace restricted").await;
     drain(&database).await;
     withdrawn(&mut owner, &mut reader, "the namespace restricted").await;
     let (status, body) = owner
