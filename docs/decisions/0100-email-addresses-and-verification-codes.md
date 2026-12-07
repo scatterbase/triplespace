@@ -145,7 +145,7 @@ Replaced text: 07 §2.9.
 ### A5. An address held elsewhere is stored with a code no entry matches
 
 - **Date:** 2026-12-07
-- **Source:** Direct: Claude, while testing the email routes against a running server, 2026-12-07; unconfirmed
+- **Source:** Direct: Claude, while testing the email routes against a running server, 2026-12-07; confirmed by James, 2026-12-07
 - **Change:** amends §2
 - **Summary:** §2 has adding an address another login holds verified answered exactly as adding a fresh one. It was not: no code is issued for such an address, so its row held no expiry, the answer and `GET /auth/email` lacked `code_expires`, and the first wrong code was answered with no entries left where a fresh address answers four. Any login could therefore learn whether an address belongs to another login on the instance. The row now holds an expiry an hour ahead, as a code's, and in the code's place random bytes that are the MAC of no code: the answer, the list and the five wrong entries are those of a fresh address, and no entry verifies it. The message sent to the address is unchanged and still holds no code.
 
