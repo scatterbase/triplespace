@@ -268,7 +268,7 @@ Replaced text: in 02 §6.3, "An `erase` record or a read ACL produces a delta wh
 ### A21. Calls made building A20: which nodes a pattern names, and what is rewritten
 
 - **Date:** 2026-12-07
-- **Source:** Direct: Claude, while building A20, 2026-12-07; unconfirmed
+- **Source:** Direct: Claude, while building A20, 2026-12-07; confirmed by James, 2026-12-07
 - **Change:** extends §5
 - **Summary:** Six calls:
   - A pattern names a subject by its IRI, `<s> ?p ?o`, for the entity, its statements and whatever else of its own the entity showed. These IRIs hold the entity's ID, a statement's UUID or a hash, and no content.
