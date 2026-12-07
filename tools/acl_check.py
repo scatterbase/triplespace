@@ -1687,6 +1687,295 @@ def moves(x):
                                              noredirect=1, token=c.token()))
 
 
+def pagerights(x):
+    """The permissions a page write asks for beyond `edit` and `move` (09 §2.1; 10 §2.5):
+    `editcontentmodel` to change a page's model, `movefile` at either end of a move in File,
+    `move-categorypages` in Category, `move-rootuserpages` for a user's root page. Each is
+    refused to a principal that holds everything else the write needs, and granted with it."""
+    a, b = x.alice, x.bob
+    stamp = int(time.time()) % 100000
+    # A user of the section's own: a later section hides Mallory's name and reads her contributions.
+    paige = f"Paige{stamp}"
+    m = C().register(paige, "paige-secret-1234")
+    bot = f"BobPageBot{stamp}"
+
+    def refused(title, r, permission):
+        """A refusal that names the one permission missing."""
+        if not deny(title, r):
+            return
+        if permission in json.dumps(r):
+            ok(f"{title}: the refusal names {permission}")
+        else:
+            finding(f"WRONG: {title}: refused for another reason than {permission}", json.dumps(r)[:300])
+
+    def key(grant):
+        st, body = b.rest("POST", f"/account/subsidiaries/{bot}/keys",
+                          {"label": grant, "grants": [grant], "token": b.token()})
+        if st >= 400:
+            raise RuntimeError(f"no {grant} key: {st} {json.dumps(body)[:300]}")
+        k = C(bot)
+        k.s.headers["Authorization"] = f"Bearer {body['issued']['bearer']}"
+        return k
+
+    must("sysop creates a bot", b.rest("POST", "/account/subsidiaries", {"name": bot, "token": b.token()}))
+    entity, page = key("editentity"), key("editpage")
+
+    # editcontentmodel: `editentity` carries edit without it; `editpage` carries both.
+    a.edit("Project:Modelled", "plain wikitext")
+    must("a key with edit alone edits the page in its own model",
+         entity.post(action="edit", title="Project:Modelled", text="still wikitext", token=entity.token()))
+    refused("a key without editcontentmodel changes the page's model",
+            entity.post(action="edit", title="Project:Modelled", text="# markdown", contentmodel="markdown",
+                        token=entity.token()), "editcontentmodel")
+    must("the page kept its model",
+         a.api(action="query", prop="info", titles="Project:Modelled"), "wikitext")
+    must("a key naming the page's own model needs no more than edit",
+         entity.post(action="edit", title="Project:Modelled", text="wikitext named", contentmodel="wikitext",
+                     token=entity.token()))
+    must("a key with editcontentmodel changes the model",
+         page.post(action="edit", title="Project:Modelled", text="# markdown", contentmodel="markdown",
+                   token=page.token()))
+    must("the page took the new model",
+         a.api(action="query", prop="info", titles="Project:Modelled"), "markdown")
+    must("a user changes it back",
+         m.post(action="edit", title="Project:Modelled", text="wikitext again", contentmodel="wikitext",
+                token=m.token()))
+
+    b.rest("POST", f"/account/subsidiaries/{bot}/retire", {"token": b.token()})
+
+    # The move permissions come to every user from the implied groups, and the page-moving
+    # grant carries all but movefile, so the refusals are reached by narrowing a group in
+    # the tenant's own record and the grants by retiring that record.
+    def without(group, permissions):
+        _, got = a.rest("GET", f"/group/{group}")
+        held = (got.get("group") or {}).get("permissions", []) if isinstance(got, dict) else []
+        if not all(p in held for p in permissions):
+            finding(f"WRONG: {group} does not hold {permissions} to begin with", json.dumps(got)[:300])
+        return must(f"owner narrows {group}",
+                    a.rest("PUT", f"/group/{group}",
+                           {"permissions": [p for p in held if p not in permissions], "token": a.token()}))
+
+    def restore(group):
+        r = a.s.delete(f"{ARGS.api}/w/rest.php/triplespace/v0/group/{group}", json={"token": a.token()})
+        must(f"owner retires the tenant's record for {group}", (r.status_code, r.json()), "registry")
+
+    def move(who, source, to):
+        return who.post(action="move", **{"from": source}, to=to, token=who.token())
+
+    a.edit(f"Project:ToFile{stamp}", "a description")
+    a.edit(f"File:Held{stamp}.txt", "a file description")
+    a.edit(f"Category:Shelf{stamp}", "a category")
+    a.edit(f"Project:ToShelf{stamp}", "a description")
+    m.edit(f"User:{paige}", "my page")
+    m.edit(f"User:{paige}/Sub", "my subpage")
+
+    if without("autoconfirmed", ["movefile"]):
+        try:
+            refused("a user without movefile moves a page into File",
+                    move(m, f"Project:ToFile{stamp}", f"File:Taken{stamp}.txt"), "movefile")
+            refused("a user without movefile moves a page out of File",
+                    move(m, f"File:Held{stamp}.txt", f"Project:FromFile{stamp}"), "movefile")
+            refused("a user without movefile renames a File page",
+                    move(m, f"File:Held{stamp}.txt", f"File:Held{stamp}b.txt"), "movefile")
+            must("the same user still moves an ordinary page",
+                 move(m, f"Project:ToFile{stamp}", f"Project:ToFile{stamp}b"))
+        finally:
+            restore("autoconfirmed")
+        must("a user holding movefile renames the File page",
+             move(m, f"File:Held{stamp}.txt", f"File:Held{stamp}b.txt"))
+
+    if without("user", ["move-categorypages", "move-rootuserpages"]):
+        try:
+            refused("a user without move-categorypages renames a category page",
+                    move(m, f"Category:Shelf{stamp}", f"Category:Shelf{stamp}b"), "move-categorypages")
+            refused("a user without move-categorypages moves a page into Category",
+                    move(m, f"Project:ToShelf{stamp}", f"Category:Made{stamp}"), "move-categorypages")
+            refused("a user without move-rootuserpages moves their root user page",
+                    move(m, f"User:{paige}", f"User:{paige}b"), "move-rootuserpages")
+            must("the same user still moves a subpage of their user page",
+                 move(m, f"User:{paige}/Sub", f"User:{paige}/Sub2"))
+        finally:
+            restore("user")
+        must("a user holding move-categorypages renames the category page",
+             move(m, f"Category:Shelf{stamp}", f"Category:Shelf{stamp}b"))
+        must("a user holding move-rootuserpages moves their root user page",
+             move(m, f"User:{paige}", f"User:{paige}b"))
+        must("and moves it back over the redirect", move(m, f"User:{paige}b", f"User:{paige}"))
+
+    # importupload: a sysop holds it beside import; a file is refused without it.
+    dump = (f'<mediawiki xmlns="http://www.mediawiki.org/xml/export-0.11/" version="0.11" xml:lang="en">'
+            f"<siteinfo><sitename>Elsewhere</sitename><dbname>elsewhere</dbname></siteinfo>"
+            f"<page><title>Project:Uploaded{stamp}</title><ns>4</ns><id>1</id>"
+            f"<revision><id>1</id><timestamp>2020-01-01T00:00:00Z</timestamp>"
+            f"<contributor><username>Someone</username><id>1</id></contributor>"
+            f"<model>wikitext</model><format>text/x-wiki</format>"
+            f'<text bytes="8" xml:space="preserve">uploaded</text></revision></page></mediawiki>')
+
+    def upload(who):
+        r = who.s.post(f"{ARGS.api}/w/api.php",
+                       data={"action": "import", "format": "json", "interwikiprefix": "elsewhere",
+                             "token": who.token()},
+                       files={"xml": ("dump.xml", dump.encode(), "text/xml")})
+        return r.json()
+
+    refused("a user uploads an import", upload(m), "import")
+    if without("sysop", ["importupload"]):
+        try:
+            refused("a sysop without importupload uploads an import", upload(b), "importupload")
+            absent("nothing was imported",
+                   a.api(action="query", prop="info", titles=f"Project:Uploaded{stamp}"), ["pageid"])
+        finally:
+            restore("sysop")
+        must("a sysop holding importupload uploads it", upload(b), f"Uploaded{stamp}")
+        must("the page arrived", a.api(action="query", prop="info", titles=f"Project:Uploaded{stamp}"), "pageid")
+
+
+def nuke(x):
+    """Nuke (0047 §7, A44; 18 §3.2): what one account did, listed and undone in bulk. It needs
+    `nuke`, and it is no way round a restriction: a holder who may not read a page learns
+    nothing of it from the preview or the job, and the job leaves it alone."""
+    a, b, m, anon = x.alice, x.bob, x.mallory, x.anon
+    stamp = int(time.time()) % 100000
+    nell_name = f"Nell{stamp}"
+    nell = C().register(nell_name, "nell-secret-1234")
+    must("owner puts the target on the board", a.userrights(user=nell_name, add="board"))
+    dossier, ledger, litter = f"Project:Dossier{stamp}", f"Project:Ledger{stamp}", f"Project:Litter{stamp}"
+    scrawl = f"Project:Scrawl{stamp}"
+    # What the target did: created a page that is then restricted, edited a restricted
+    # page of the owner's, created a public page, edited a public page of the owner's.
+    nell.edit(dossier, f"dossier body {stamp}")
+    a.edit(ledger, "ledger as the owner left it")
+    nell.edit(ledger, f"ledger scribble {stamp}")
+    nell.edit(litter, "litter")
+    a.edit(scrawl, "scrawl as the owner left it")
+    nell.edit(scrawl, "scrawled over")
+    # And a restricted page edited since, which any Nuke lists and leaves.
+    stale = f"Project:Stale{stamp}"
+    a.edit(stale, "stale as the owner left it")
+    nell.edit(stale, "stale scribble")
+    a.edit(stale, "stale, edited since")
+    for title in (dossier, ledger, stale):
+        must(f"owner restricts {title} to board", a.protect(title, "read=board"))
+    hidden = [f"Dossier{stamp}", f"Ledger{stamp}", f"Stale{stamp}", f"dossier body {stamp}",
+              f"ledger scribble {stamp}"]
+
+    def preview(who, **q):
+        r = who.s.get(f"{ARGS.api}/w/rest.php/triplespace/v0/nuke/preview", params={"target": nell_name, **q})
+        try:
+            return r.status_code, r.json()
+        except ValueError:
+            return r.status_code, r.text
+
+    def start(who, **body):
+        return who.rest("POST", "/nuke", {"target": nell_name, "token": who.token(), **body})
+
+    def finished(who, job):
+        for _ in range(120):
+            st, body = who.rest("GET", f"/jobs/{job}")
+            if st >= 400 or (isinstance(body, dict) and body.get("status") not in ("queued", "running")):
+                return st, body
+            time.sleep(0.5)
+        return 504, {"error": "the job did not finish"}
+
+    # Who may.
+    for who in (m, anon, nell):
+        deny(f"{who.name or 'anon'} previews a Nuke", preview(who))
+        deny(f"{who.name or 'anon'} starts a Nuke", start(who) if who is not anon else
+             who.rest("POST", "/nuke", {"target": nell_name, "token": "+\\"}))
+    deny("a sysop starts a Nuke without the token", b.rest("POST", "/nuke", {"target": nell_name}))
+    deny("a sysop without deleterevision hides summaries", start(b, hide_summaries=True, select=[]))
+
+    # The preview: a sysop outside the board sees the public half and nothing of the rest.
+    seen = preview(b)
+    must("a sysop previews the target's public work", seen, f"Litter{stamp}")
+    must("the edited public page is a candidate", seen, f"Scrawl{stamp}")
+    absent("the preview names no page its reader may not read", seen, hidden)
+    full = preview(x.carol)
+    must("a sysop on the board sees the restricted pages in the preview", full, f"Dossier{stamp}")
+    for q, what in (({"pattern": f"Dossier{stamp}%"}, "pattern"), ({"namespace": "4"}, "namespace")):
+        absent(f"nor through {what}", preview(b, **q), hidden)
+    narrow = preview(b, pattern=f"Dossier{stamp}%")
+    if isinstance(narrow[1], dict) and (narrow[1].get("candidates") or narrow[1].get("actionable")):
+        finding("ORACLE: a pattern counts a restricted page for a sysop who may not read it", json.dumps(narrow[1])[:300])
+    else:
+        ok("a pattern matching only a restricted page counts nothing")
+
+    # The job, run by the sysop outside the board.
+    st, queued = start(b, reason="battery nuke")
+    if not must("the sysop's Nuke is queued", (st, queued), "job"):
+        return
+    job = queued["job"]
+    report = finished(b, job)
+    must("and finishes", report)
+    absent("the job's report names nothing restricted to its submitter", report, hidden)
+    for who in (anon, m, b):
+        absent(f"the job's page names nothing restricted for {who.name or 'anon'}",
+               who.raw(f"/wiki/Special:Jobs/{job}"), hidden)
+        absent(f"the job's log events name nothing restricted for {who.name or 'anon'}",
+               who.api(action="query", list="logevents", lelimit=50), hidden)
+    must("the restricted page the target created is still there",
+         a.api(action="query", prop="revisions", rvprop="content", rvslots="main", titles=dossier),
+         f"dossier body {stamp}")
+    must("the target's edit of the restricted page stands",
+         a.api(action="query", prop="revisions", rvprop="content", rvslots="main", titles=ledger),
+         f"ledger scribble {stamp}")
+    absent("the public page the target created is deleted",
+           anon.api(action="query", prop="info", titles=litter), ["pageid"])
+    must("the target's edit of the public page is rolled back",
+         anon.api(action="query", prop="revisions", rvprop="content", rvslots="main", titles=scrawl),
+         "as the owner left it")
+
+    # The same Nuke by a sysop on the board acts on the restricted pages, and what it
+    # writes where everyone reads still names none of them.
+    c = x.carol
+    st, queued = start(c, reason="battery nuke, board")
+    if must("a board sysop's Nuke is queued", (st, queued), "job"):
+        job = queued["job"]
+        report = finished(c, job)
+        must("and finishes, listing what it left", report, "edited since by someone else")
+        for who in (anon, m, b):
+            absent(f"the board's job page names nothing restricted for {who.name or 'anon'}",
+                   who.raw(f"/wiki/Special:Jobs/{job}"), hidden)
+            absent(f"the board's job events name nothing restricted for {who.name or 'anon'}",
+                   who.api(action="query", list="logevents", lelimit=50), hidden)
+            absent(f"nor do recent changes for {who.name or 'anon'}",
+                   who.api(action="query", list="recentchanges", rclimit=50, rcprop="title|comment|loginfo"),
+                   hidden)
+            st, body = who.rest("GET", f"/jobs/{job}")
+            absent(f"nor the job itself for {who.name or 'anon'}", (200, body), hidden)
+        must("the target's edit of the restricted page is rolled back",
+             a.api(action="query", prop="revisions", rvprop="content", rvslots="main", titles=ledger),
+             "as the owner left it")
+        must("the restricted page edited since is left as it was",
+             a.api(action="query", prop="revisions", rvprop="content", rvslots="main", titles=stale),
+             "edited since")
+        absent("the restricted page the target created is deleted",
+               b.api(action="query", prop="info", titles=dossier, inprop="protection"), ["pageid"])
+
+    # Above the threshold the target's name is asked for again.
+    for i in range(3):
+        nell.edit(f"Project:Heap{stamp}x{i}", "heap")
+    base = a.rest("GET", "/settings")[1].get("base")
+    must("owner lowers nuke.confirm_threshold",
+         a.rest("PATCH", "/settings", {"set": {"nuke.confirm_threshold": 2}, "base": base, "token": a.token()}))
+    try:
+        st, body = start(b)
+        if st == 409 and "nuke-confirm" in json.dumps(body):
+            ok("a Nuke above the threshold asks for the target's name")
+        else:
+            finding("WRONG: a Nuke above the threshold is not held for confirmation", f"{st} {json.dumps(body)[:300]}")
+        deny("another name does not confirm it", start(b, confirm="Alice"))
+        st, queued = start(b, confirm=nell_name)
+        if must("the target's name confirms it", (st, queued), "job"):
+            must("and it finishes", finished(b, queued["job"]))
+            absent("the heap is deleted",
+                   anon.api(action="query", prop="info", titles=f"Project:Heap{stamp}x0"), ["pageid"])
+    finally:
+        base = a.rest("GET", "/settings")[1].get("base")
+        a.rest("PATCH", "/settings", {"unset": ["nuke.confirm_threshold"], "base": base, "token": a.token()})
+    must("owner takes the target off the board", a.userrights(user=nell_name, remove="board"))
+
+
 def bearer(x):
     """A bot of a board member: credentials never widen beyond the subsidiary's own groups."""
     if not ARGS.cli:
@@ -2247,6 +2536,8 @@ SECTIONS = [
     ("keys", keys),
     ("account", account),
     ("exportjob", exportjob),
+    ("pagerights", pagerights),
+    ("nuke", nuke),
     ("bearer", bearer),
     ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("hidden-text", hidden_text),
     ("cache", cache),

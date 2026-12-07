@@ -155,9 +155,15 @@ async fn preview_of(ctx: &Ctx, q: &BTreeMap<String, String>) -> Result<Value, Bo
     need_nuke(ctx)?;
     let (request, named) = request_of(ctx, |name| q.get(name).cloned()).await?;
     let now = now_micros();
-    let (found, actors) = candidates(ctx.db(), &ctx.tenant.slug, &request, now)
-        .await
-        .map_err(|e| Box::new(internal(&e)))?;
+    let (found, actors) = candidates(
+        ctx.db(),
+        &ctx.tenant.slug,
+        &request,
+        &ctx.caller.effective,
+        now,
+    )
+    .await
+    .map_err(|e| Box::new(internal(&e)))?;
     let site = Site::load(ctx)
         .await
         .map_err(|e| Box::new(crate::acl::refused(&e)))?;
@@ -257,9 +263,15 @@ async fn start(app: &App, ctx: &Ctx, object: &Map<String, Value>) -> Result<Valu
     }
     // How much the job would act on, as things stand: nothing is queued for nothing, and
     // a large job asks for the target's name again (0047 §7 step 2).
-    let (found, _) = candidates(ctx.db(), &ctx.tenant.slug, &request, now_micros())
-        .await
-        .map_err(|e| Box::new(internal(&e)))?;
+    let (found, _) = candidates(
+        ctx.db(),
+        &ctx.tenant.slug,
+        &request,
+        &ctx.caller.effective,
+        now_micros(),
+    )
+    .await
+    .map_err(|e| Box::new(internal(&e)))?;
     let chosen = found
         .iter()
         .filter(|c| c.left.is_none())

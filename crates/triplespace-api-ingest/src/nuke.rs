@@ -29,7 +29,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use scatter_actors::acl::Target;
+use scatter_actors::acl::{ReadKind, Target};
+use scatter_actors::evaluate::Effective;
+use scatter_actors::{ReadDecision, Timestamp, read_decision};
 use scatter_ingest::IngestError;
 use scatter_ingest::job::{Counts, Job};
 use scatter_ingest::write::Attestation;
@@ -40,6 +42,7 @@ use scatter_providers::Registry;
 use scatter_wikibase_changeset::{JobHeader, Mode};
 use serde::{Deserialize, Serialize};
 use tokio_postgres::GenericClient;
+use triplespace_projections::acl_read;
 
 use crate::PgIngest;
 use crate::revert::{Moderated, delete_target, groups, hide_post};
@@ -132,6 +135,10 @@ pub struct Candidate {
     /// Why it will be left alone, where it will.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left: Option<String>,
+    /// Whether a confidential restriction covers it, so that what is written of it where
+    /// everyone reads leaves its title out (09 §5.3). Never sent.
+    #[serde(skip)]
+    pub confidential: bool,
 }
 
 /// Something the job left as it was, and why.
@@ -139,7 +146,8 @@ pub struct Candidate {
 pub struct Left {
     /// The candidate's ID.
     pub id: String,
-    /// Its title.
+    /// Its title; empty for a target under a confidential restriction, since the finish
+    /// record is read by everyone (09 §5.3).
     pub title: String,
     /// Why.
     pub reason: String,
@@ -294,18 +302,34 @@ async fn ends<C: GenericClient>(
 }
 
 /// What the target did inside the window, by kind (0047 §7), with what would be left
-/// alone marked; and the actor keys an account target stands for.
+/// alone marked; and the actor keys an account target stands for. What a confidential
+/// restriction keeps from `reader` is no candidate (0047 §7, A44): it is not listed,
+/// counted or acted on, as it is absent from every other read (09 §5.3).
 ///
 /// # Errors
 ///
 /// The store's; a request naming neither a target nor a tag, or both.
+pub async fn candidates<C: GenericClient + PgClient>(
+    client: &C,
+    tenant: &str,
+    request: &NukeRequest,
+    reader: &Effective,
+    now: u64,
+) -> Result<(Vec<Candidate>, Vec<String>), IngestError> {
+    let (found, actors, post_threads) = touched_by(client, tenant, request, now).await?;
+    let found = visible(client, tenant, reader, found, &post_threads, now).await?;
+    Ok((found, actors))
+}
+
+/// Every candidate of the request, whoever asks, with the actor keys and each post's
+/// thread.
 #[allow(clippy::too_many_lines)]
-pub async fn candidates<C: GenericClient>(
+async fn touched_by<C: GenericClient>(
     client: &C,
     tenant: &str,
     request: &NukeRequest,
     now: u64,
-) -> Result<(Vec<Candidate>, Vec<String>), IngestError> {
+) -> Result<(Vec<Candidate>, Vec<String>, BTreeMap<String, i64>), IngestError> {
     if request.target.is_some() == request.tag.is_some() {
         return Err(store_err(
             "a Nuke names an account or a change tag, one of them",
@@ -339,7 +363,7 @@ pub async fn candidates<C: GenericClient>(
         })
         .collect();
     if touched.is_empty() {
-        return Ok((Vec::new(), actors));
+        return Ok((Vec::new(), actors, BTreeMap::new()));
     }
     let partitions: Vec<i64> = touched
         .iter()
@@ -381,6 +405,7 @@ pub async fn candidates<C: GenericClient>(
 
     let mut out = Vec::new();
     let mut others_threads: Vec<i64> = Vec::new();
+    let mut post_threads: BTreeMap<String, i64> = BTreeMap::new();
     for t in &touched {
         let at = (t.partition, t.key.clone());
         let created = firsts.get(&at).is_some_and(|(o, _)| *o == t.first_theirs);
@@ -408,6 +433,7 @@ pub async fn candidates<C: GenericClient>(
                 ns: None,
                 records: t.records,
                 left,
+                confidential: false,
             });
             continue;
         }
@@ -425,6 +451,7 @@ pub async fn candidates<C: GenericClient>(
                     ns: page.map(|p| p.0),
                     records: t.records,
                     left: deleted.then(|| "already deleted".to_string()),
+                    confidential: false,
                 });
             } else {
                 others_threads.push(id);
@@ -451,6 +478,7 @@ pub async fn candidates<C: GenericClient>(
             ns: Some(*ns),
             records: t.records,
             left,
+            confidential: false,
         });
     }
 
@@ -481,17 +509,20 @@ pub async fn candidates<C: GenericClient>(
         for r in &rows {
             let thread: i64 = r.get(2);
             let hidden: bool = r.get(3);
+            let id = format!(
+                "post:{}:{}",
+                partition_from_db(r.get(0)),
+                r.get::<_, i64>(1)
+            );
+            post_threads.insert(id.clone(), thread);
             out.push(Candidate {
-                id: format!(
-                    "post:{}:{}",
-                    partition_from_db(r.get(0)),
-                    r.get::<_, i64>(1)
-                ),
+                id,
                 group: Group::Post,
                 title: threads.get(&thread).cloned().unwrap_or_default(),
                 ns: pages.get(&thread).map(|p| p.0),
                 records: 1,
                 left: hidden.then(|| "already hidden".to_string()),
+                confidential: false,
             });
         }
     }
@@ -505,7 +536,47 @@ pub async fn candidates<C: GenericClient>(
                 .is_none_or(|p| like(p, &c.title))
     });
     out.sort_by(|a, b| (a.group, &a.title, &a.id).cmp(&(b.group, &b.title, &b.id)));
-    Ok((out, actors))
+    Ok((out, actors, post_threads))
+}
+
+/// The candidates `reader` may know of, each marked where a confidential restriction
+/// covers it: one whose chain reads as absent to them is dropped (0047 §7, A44).
+async fn visible<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    reader: &Effective,
+    found: Vec<Candidate>,
+    post_threads: &BTreeMap<String, i64>,
+    now: u64,
+) -> Result<Vec<Candidate>, IngestError> {
+    let at = Timestamp(now);
+    let mut out = Vec::with_capacity(found.len());
+    for mut c in found {
+        let (kind, rest) = c.id.split_once(':').unwrap_or((c.id.as_str(), ""));
+        let page = match kind {
+            "post" => post_threads.get(&c.id).copied(),
+            _ => rest.parse::<i64>().ok(),
+        }
+        .and_then(|id| u64::try_from(id).ok());
+        let chain = match (kind, page) {
+            ("entity", _) => acl_read::entity_chain(client, tenant, rest, Some("local")).await,
+            ("thread" | "post", Some(id)) => acl_read::thread_chain(client, tenant, id)
+                .await
+                .map(Option::unwrap_or_default),
+            (_, Some(id)) => acl_read::page_chain(client, tenant, id).await,
+            _ => Ok(Vec::new()),
+        }
+        .map_err(store_err)?;
+        if read_decision(reader, &chain, at) == ReadDecision::Absent {
+            continue;
+        }
+        c.confidential = chain.iter().any(|a| {
+            a.read_restrictions_at(at)
+                .any(|(k, _)| k == ReadKind::Confidential)
+        });
+        out.push(c);
+    }
+    Ok(out)
 }
 
 /// Runs a Nuke as `actor`, under `job_id` where the runner minted one: the candidates of
@@ -533,7 +604,7 @@ pub async fn run<C: GenericClient + PgClient>(
     if !who.holds("nuke") {
         return Err(store_err(format!("`{actor}` may not nuke on `{tenant}`")));
     }
-    let (all, actors) = candidates(client, tenant, request, now()).await?;
+    let (all, actors) = candidates(client, tenant, request, &who, now()).await?;
     let groups = groups(client, tenant).await?;
     let selected: Option<BTreeSet<&str>> = request
         .select
@@ -597,7 +668,11 @@ pub async fn run<C: GenericClient + PgClient>(
     for c in &chosen {
         let leave = |reason: String| Left {
             id: c.id.clone(),
-            title: c.title.clone(),
+            title: if c.confidential {
+                String::new()
+            } else {
+                c.title.clone()
+            },
             reason,
         };
         if let Some(why) = &c.left {
