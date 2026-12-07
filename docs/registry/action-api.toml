@@ -431,7 +431,7 @@ sources = "[0016](../decisions/0016-permissions-and-access-control.md) §7"
 [[module]]
 kind = "query"
 modules = ["list=categorymembers", "generator=categorymembers"]
-changes = "`cmtype` and `cmsort`. Built so far: `cmtitle` and `cmlimit`, the members by sort key, for `Special:Export`'s `addcat` ([0047](../decisions/0047-special-pages.md) A35)"
+changes = "`cmtype` and `cmsort`. Built so far ([0038](../decisions/0038-page-metadata-and-categories.md) A19): `cmtitle`, a title in the Category namespace or `invalidcategory`; the members by sort key and then page ID, `cmlimit` at a time, with `cmcontinue` resuming after the last one listed (`badcontinue` for a value the module did not write); `cmnamespace` and `cmtype`; `cmprop=ids|title|type`. Not yet: `cmpageid`, `cmsort=timestamp`, `cmdir`, the `cmstart…` and `cmend…` bounds, and `cmprop=sortkey|sortkeyprefix|timestamp`. A page the caller may not read is not a member"
 sources = "[0038](../decisions/0038-page-metadata-and-categories.md) §13"
 
 [[module]]

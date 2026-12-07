@@ -742,6 +742,130 @@ async fn api(database: &str, key_file: &std::path::Path) {
     );
     assert!(!wikitext.contains("~~~~"));
 
+    // 0038 §13 (A19): `list=categorymembers` pages through a category by sort key, and
+    // `cmcontinue` resumes after the last member listed, so a client that follows it ends.
+    for (title, text) in [
+        ("Project:CatA", "[[Category:Kumquats|b]]"),
+        ("Project:CatB", "[[Category:Kumquats|a]]"),
+        ("Project:CatC", "[[Category:Kumquats|c]]"),
+        ("Category:Subkumquats", "[[Category:Kumquats|d]]"),
+    ] {
+        let made = c
+            .post(
+                "action=edit",
+                &format!("title={title}&text={}&token={}", enc(text), enc(&csrf)),
+            )
+            .await;
+        assert_eq!(made["edit"]["result"], "Success", "{made}");
+    }
+    let members = "action=query&list=categorymembers&cmtitle=Category:Kumquats";
+    let titles_of = |v: &Value| -> Vec<String> {
+        v["query"]["categorymembers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["title"].as_str().unwrap_or_default().to_string())
+            .collect()
+    };
+    let one = c.get(&format!("{members}&cmlimit=2")).await;
+    assert_eq!(
+        titles_of(&one),
+        [format!("{project}:CatB"), format!("{project}:CatA")],
+        "{one}"
+    );
+    assert!(
+        one["query"]["categorymembers"][0]["pageid"].is_u64(),
+        "{one}"
+    );
+    let mut token = one["continue"]["cmcontinue"].as_str().unwrap().to_string();
+    assert!(!token.is_empty(), "{one}");
+    let mut all = titles_of(&one);
+    for _ in 0..4 {
+        let next = c
+            .get(&format!("{members}&cmlimit=2&cmcontinue={}", enc(&token)))
+            .await;
+        all.extend(titles_of(&next));
+        let Some(t) = next["continue"]["cmcontinue"].as_str() else {
+            token.clear();
+            break;
+        };
+        token = t.to_string();
+    }
+    assert!(token.is_empty(), "the continuation ends");
+    assert_eq!(
+        all,
+        [
+            format!("{project}:CatB"),
+            format!("{project}:CatA"),
+            format!("{project}:CatC"),
+            "Category:Subkumquats".to_string(),
+        ],
+        "every member once, by sort key"
+    );
+    let whole = c.get(&format!("{members}&cmlimit=4")).await;
+    assert!(whole.get("continue").is_none(), "nothing follows: {whole}");
+    let bad = c.get(&format!("{members}&cmcontinue=nonsense")).await;
+    assert_eq!(bad["error"]["code"], "badcontinue", "{bad}");
+    // The category is a title in the Category namespace, by MediaWiki's rule.
+    for not_a_category in ["Kumquats", "Project:CatA"] {
+        let refused = c
+            .get(&format!(
+                "action=query&list=categorymembers&cmtitle={not_a_category}"
+            ))
+            .await;
+        assert_eq!(refused["error"]["code"], "invalidcategory", "{refused}");
+    }
+    let spelled = c
+        .get("action=query&list=categorymembers&cmtitle=category:kumquats&cmlimit=max")
+        .await;
+    assert_eq!(titles_of(&spelled).len(), 4, "{spelled}");
+    let none = c
+        .get("action=query&list=categorymembers&cmtitle=Category:No_such_kumquats")
+        .await;
+    assert_eq!(
+        none["query"]["categorymembers"],
+        serde_json::json!([]),
+        "{none}"
+    );
+    // `cmtype` and `cmnamespace` narrow the members; `cmprop` chooses what a row says.
+    let subcats = c
+        .get(&format!("{members}&cmtype=subcat&cmprop=title|type"))
+        .await;
+    assert_eq!(
+        subcats["query"]["categorymembers"],
+        serde_json::json!([{"ns": 14, "title": "Category:Subkumquats", "type": "subcat"}]),
+        "{subcats}"
+    );
+    let pages = c.get(&format!("{members}&cmtype=page|file")).await;
+    assert_eq!(titles_of(&pages).len(), 3, "{pages}");
+    let in_ns = c.get(&format!("{members}&cmnamespace=14|0")).await;
+    assert_eq!(titles_of(&in_ns), ["Category:Subkumquats"], "{in_ns}");
+    let ids = c.get(&format!("{members}&cmprop=ids&cmlimit=1")).await;
+    let row = &ids["query"]["categorymembers"][0];
+    assert!(
+        row["pageid"].is_u64() && row.get("title").is_none(),
+        "{ids}"
+    );
+    let wrong = c.get(&format!("{members}&cmtype=article")).await;
+    assert_eq!(wrong["error"]["code"], "badvalue", "{wrong}");
+    // The generator pages the same way, whatever `gcmprop` says.
+    let generated = "action=query&generator=categorymembers&gcmtitle=Category:Kumquats&gcmlimit=3&gcmprop=ids&prop=info";
+    let first_three = c.get(generated).await;
+    assert_eq!(
+        first_three["query"]["pages"].as_array().map(Vec::len),
+        Some(3),
+        "{first_three}"
+    );
+    let token = first_three["continue"]["gcmcontinue"].as_str().unwrap();
+    let rest = c
+        .get(&format!("{generated}&gcmcontinue={}", enc(token)))
+        .await;
+    assert_eq!(
+        rest["query"]["pages"][0]["title"], "Category:Subkumquats",
+        "{rest}"
+    );
+    assert!(rest.get("continue").is_none(), "{rest}");
+
     // A second edit without a base edits the latest; one from the first revision conflicts.
     let second = c
         .post(

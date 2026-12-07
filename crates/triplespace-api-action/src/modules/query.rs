@@ -140,7 +140,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             "globalblocks" => super::block::global_list(ctx, &mut query).await?,
             "querypage" => super::querypage::querypage(ctx, &mut query, &mut body).await?,
             "categorymembers" => {
-                super::export::categorymembers(ctx, &mut query, &mut body).await?;
+                super::export::categorymembers(ctx, &mut query, &mut body, false).await?;
             }
             other => response.warn(
                 "query",
@@ -219,7 +219,7 @@ async fn run_generator(
     let run = match name {
         "allpages" => super::info::allpages(ctx, &mut listed, &mut listed_body, response).await,
         "categorymembers" => {
-            super::export::categorymembers(ctx, &mut listed, &mut listed_body).await
+            super::export::categorymembers(ctx, &mut listed, &mut listed_body, true).await
         }
         _ => super::querypage::querypage(ctx, &mut listed, &mut listed_body).await,
     };
@@ -1868,6 +1868,25 @@ fn module_parameters(name: &str) -> Vec<Value> {
                 json!("ascending"),
             )),
         ],
+        // 0038 §13 (A19): what `categorymembers` reads, so that a client which asks
+        // `paraminfo` for the module's prefix and limit, as Pywikibot does, can page it.
+        "categorymembers" => vec![
+            Value::Object(parameter(0, "title", json!("string"))),
+            Value::Object(with_default(
+                multi(parameter(1, "prop", json!(["ids", "title", "type"])), 50),
+                json!("ids|title"),
+            )),
+            Value::Object(multi(parameter(2, "namespace", json!("namespace")), 50)),
+            Value::Object(with_default(
+                multi(parameter(3, "type", json!(["page", "subcat", "file"])), 50),
+                json!("page|subcat|file"),
+            )),
+            Value::Object(parameter(4, "continue", json!("string"))),
+            Value::Object(with_default(
+                limit_parameter(parameter(5, "limit", json!("limit")), 500, 500),
+                json!(10),
+            )),
+        ],
         "allpages" => vec![
             Value::Object(parameter(0, "from", json!("string"))),
             Value::Object(parameter(1, "continue", json!("string"))),
@@ -2283,6 +2302,7 @@ pub fn paraminfo_modules(requested: &[String]) -> Vec<Value> {
                             "blocks" => "bk",
                             "globalblocks" => "bg",
                             "querypage" => "qp",
+                            "categorymembers" => "cm",
                             _ => "",
                         },
                     ),

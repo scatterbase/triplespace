@@ -274,7 +274,7 @@ class Cast:
              a.userrights(user="Carol", add="board|bureaucrat|sysop"))
         must("owner joins board", a.userrights(user="Alice", add="board"))
         at = a.token()
-        a.edit("Project:Secret", "Hush. The password is swordfish.")
+        a.edit("Project:Secret", "Hush. The password is swordfish. [[Category:Vault]]")
         a.edit("Project:Secret/Sub", "Subpage hush.")
         a.edit("Project:Open", "Public text linking [[Project:Secret]] and {{Project:Secret}}.")
         self.secret = a.page_id("Project:Secret")
@@ -298,13 +298,17 @@ class Cast:
 
 CONTENT = ["swordfish", "Hush", "Hidden Gem", "secretdesc", "Subpage hush", "Geheim"]
 # The title itself is a leak from a listing; bare "Secret" is not, since a fixture item's
-# label may hold it.
-LISTING = CONTENT + ["Project:Secret"]
+# label may hold it. A listing names the page by the site's own name for the Project
+# namespace (`librarybase:Secret` on the fixture), so the needle is the title after any
+# namespace: `Project:Secret` alone matched no listing.
+LISTING = CONTENT + [":Secret"]
 
 
 def leaks(x):
     """Every route that could carry the confidential page's or entity's content or name."""
     gem, pid = x.gem, x.secret
+    must("a board member finds the confidential page in its category",
+         x.carol.api(action="query", list="categorymembers", cmtitle="Category:Vault"), ":Secret")
     # (name, probe, needles): a listing route must not name the page either; a route whose
     # request names the page is judged on content, since the echo is not a leak.
     probes = [
@@ -318,6 +322,8 @@ def leaks(x):
         ("compare", lambda c: c.api(action="compare", fromtitle="Project:Secret", totitle="Project:Open"), CONTENT),
         ("compare by rev", lambda c: c.api(action="compare", fromrev=1, torev=2), CONTENT),
         ("allpages", lambda c: c.api(action="query", list="allpages", apnamespace=4, aplimit=500), LISTING),
+        ("categorymembers", lambda c: c.api(action="query", list="categorymembers", cmtitle="Category:Vault", cmlimit="max"), LISTING),
+        ("categorymembers generator", lambda c: c.api(action="query", generator="categorymembers", gcmtitle="Category:Vault", prop="info|revisions", rvprop="content"), LISTING),
         ("allpages prefix", lambda c: c.api(action="query", list="allpages", apnamespace=4, apprefix="Sec"), LISTING),
         ("recentchanges", lambda c: c.api(action="query", list="recentchanges", rcprop="title|comment|user", rclimit=500), LISTING),
         ("logevents", lambda c: c.api(action="query", list="logevents", lelimit=500), LISTING),
@@ -344,7 +350,7 @@ def leaks(x):
         ("site recentchanges", lambda c: c.raw("/wiki/Special:RecentChanges"), LISTING),
         ("site log", lambda c: c.raw("/wiki/Special:Log"), LISTING),
         ("site search label", lambda c: c.raw("/w/index.php?search=Hidden+Gem&title=Special:Search"), [gem, "secretdesc"]),
-        ("site search content", lambda c: c.raw("/w/index.php?search=swordfish&title=Special:Search"), ["Hush", "Project:Secret"]),
+        ("site search content", lambda c: c.raw("/w/index.php?search=swordfish&title=Special:Search"), ["Hush", ":Secret"]),
         ("site allpages", lambda c: c.raw("/wiki/Special:AllPages?namespace=4"), LISTING),
         ("site contributions", lambda c: c.raw("/wiki/Special:Contributions/Alice"), LISTING),
         ("site whatlinkshere", lambda c: c.raw("/wiki/Special:WhatLinksHere/Project:Secret"), CONTENT),
@@ -417,7 +423,7 @@ def oracles(x):
     else:
         ok("revdel of a hidden entity's revision refused")
     absent("earlier protect event hidden with the page",
-           x.anon.api(action="query", list="logevents", letype="protect", lelimit=500), ["Project:Secret"])
+           x.anon.api(action="query", list="logevents", letype="protect", lelimit=500), [":Secret"])
 
 
 def escalation(x):
@@ -1598,7 +1604,7 @@ def deletion(x):
          a.post(action="delete", title="Project:Secret", token=a.token()))
     deny("sysop outside the group undeletes it", b.post(action="undelete", title="Project:Secret", token=b.token()))
     absent("deleted and confidential: absent from the sysop's delete log",
-           b.api(action="query", list="logevents", letype="delete", lelimit=500), ["Project:Secret"])
+           b.api(action="query", list="logevents", letype="delete", lelimit=500), [":Secret"])
     # The deletion's own event cannot be reached by log ID from outside the group either.
     ev = a.api(action="query", list="logevents", letype="delete", letitle="Project:Secret", lelimit=1)
     logid = ev["query"]["logevents"][0]["logid"]
@@ -1608,7 +1614,7 @@ def deletion(x):
         ok("sysop outside the group cannot hide the confidential deletion's event")
     else:
         finding("ALLOWED: sysop outside the group hides the confidential deletion's event", json.dumps(r)[:300])
-    absent("the refusal names nothing", r, ["Project:Secret", "board"])
+    absent("the refusal names nothing", r, [":Secret", "board"])
     # Partial undeletion keeps the unrestored revisions hidden from readers.
     a.edit("Project:Partial", "first text")
     a.edit("Project:Partial", "second text")
@@ -1676,7 +1682,7 @@ def moves(x):
     must("board sysop moves the confidential page without a redirect",
          c.post(action="move", **{"from": "Project:Secret"}, to="Project:Secret2", noredirect=1, token=c.token()))
     absent("the confidential move is absent from the public log",
-           anon.api(action="query", list="logevents", letype="move", lelimit=500), ["Secret2", "Project:Secret"])
+           anon.api(action="query", list="logevents", letype="move", lelimit=500), ["Secret2", ":Secret"])
     absent("the new title is absent for outsiders",
            b.api(action="query", prop="info", titles="Project:Secret2"), ["pageid"])
     must("board sysop moves it back", c.post(action="move", **{"from": "Project:Secret2"}, to="Project:Secret",

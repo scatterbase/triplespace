@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-29
-- **Updated:** 2026-12-02 (A18)
+- **Updated:** 2026-12-07 (A19)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0009](0009-keyed-entity-types-and-domain.md), [0016](0016-permissions-and-access-control.md), [0017](0017-entity-id-grammar.md), [0018](0018-tenants.md), [0023](0023-moderation.md), [0030](0030-edit-filters.md), [0031](0031-property-constraints.md), [0032](0032-sparql-update-stream.md), [0035](0035-adopting-a-wikibase.md), [0039](0039-files-and-media.md), [0041](0041-content-models.md), [0042](0042-template-expansion-and-parsoid.md), [0049](0049-boards.md)
 
@@ -256,3 +256,12 @@ Replaced text: 10 §5.3.
 - **Source:** 0116 §3
 - **Change:** extends §2
 - **Summary:** Projected statements, which §2 defines for pages, are also carried by entities: a statement whose property has a declared inverse, is a subproperty or is transitive projects statements onto the entity it names or its own, with the same rules (a derived fact, never a record, fused with an identical asserted statement, a `derived` entry in provenance). Chapter text: 06 §5.3, §7.3, §7.7, §7.8.
+
+### A19. `list=categorymembers` pages to an end, and takes MediaWiki's title and filters
+
+- **Date:** 2026-12-07
+- **Source:** Direct: Claude, while testing `list=categorymembers` and `generator=categorymembers` against Pywikibot, 2026-12-07; unconfirmed
+- **Change:** extends §13
+- **Summary:** The module was built for `Special:Export`'s `addcat` (0047 A35) with `cmtitle` and `cmlimit` alone, and three things were wrong for any other client. (1) **Continuation did not advance.** A listing with more members answered `cmcontinue` empty and read none, so a client that followed it got the first page again, for ever. `cmcontinue` now names the last member listed, by its sort key in hex and its page ID, and the next page starts after it; members come by sort key and then page ID, each page once, under its least sort key where it holds two rows (A15). A value the module did not write is `badcontinue`. (2) **Any text was a category.** `cmtitle=Kumquats` and `cmtitle=Project:Kumquats` were read as the category of that name. MediaWiki requires a title in the Category namespace and answers `invalidcategory` otherwise; so does the module now, by any of the site's names for the namespace. `Special:Export` still takes a name typed with the prefix or without: the site asks again under `Category:` when the API refuses the bare name, and follows the continuation up to the 5,000 pages of 0047 A35 where it took the first 500. (3) **`cmnamespace` and `cmtype` were ignored,** so a client asking for subcategories alone was given every member. Both narrow the listing now, `cmtype` by MediaWiki's three values from the member's namespace; `cmprop` takes `ids`, `title` and `type`, and the generator lists titles whatever it says. `action=paraminfo` describes the module, with its prefix and limit, which Pywikibot reads before it will page a list. Not built: `cmpageid`, `cmsort=timestamp`, `cmdir`, the `cmstart…` and `cmend…` bounds, `cmprop=sortkey|sortkeyprefix|timestamp`; of these `cmdir` and `cmsort` are accepted and ignored, so the order is always ascending by sort key. Chapter text: 18 §2.3.
+
+Replaced text: 18 §2.3 (the `list=categorymembers` row).

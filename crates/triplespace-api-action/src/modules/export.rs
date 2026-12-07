@@ -120,14 +120,54 @@ pub async fn export(
     Ok(())
 }
 
-/// `list=categorymembers`.
-pub async fn categorymembers(
-    ctx: &Ctx,
-    query: &mut Map<String, Value>,
-    body: &mut Map<String, Value>,
-) -> Result<(), ApiError> {
-    ctx.caller.require("read")?;
-    let title = ctx.params.required("cmtitle")?;
+/// The Category namespace.
+const NS_CATEGORY: i32 = 14;
+/// The File namespace.
+const NS_FILE: i32 = 6;
+
+/// MediaWiki's `cmtype` of a member, from its namespace.
+fn member_type(ns: i32) -> &'static str {
+    match ns {
+        NS_CATEGORY => "subcat",
+        NS_FILE => "file",
+        _ => "page",
+    }
+}
+
+/// `cmcontinue` for the page after a member: its sort key in hex, and its page ID.
+fn continue_after(sortkey: &str, page_id: u64) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(sortkey.len() * 2 + 21);
+    for b in sortkey.bytes() {
+        let _ = write!(out, "{b:02x}");
+    }
+    let _ = write!(out, "|{page_id}");
+    out
+}
+
+/// The member a `cmcontinue` names, or `None` for one this module did not write.
+fn continued(token: &str) -> Option<(String, u64)> {
+    let (hex, id) = token.split_once('|')?;
+    if hex.len() % 2 != 0 || !hex.is_ascii() {
+        return None;
+    }
+    let bytes = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok())
+        .collect::<Option<Vec<u8>>>()?;
+    Some((String::from_utf8(bytes).ok()?, id.parse().ok()?))
+}
+
+/// What a `list=categorymembers` request asks for besides its category.
+struct Asked {
+    limit: usize,
+    namespaces: Option<Vec<i32>>,
+    types: Vec<String>,
+    after: Option<(String, u64)>,
+}
+
+/// Reads `cmlimit`, `cmnamespace`, `cmtype` and `cmcontinue`.
+fn asked(ctx: &Ctx) -> Result<Asked, ApiError> {
     let limit = match ctx.params.get("cmlimit") {
         None => 10,
         Some("max") => 500,
@@ -136,31 +176,137 @@ pub async fn categorymembers(
             .map_err(|_| ApiError::bad_value("cmlimit", v))?
             .clamp(1, 500),
     };
+    let namespaces = match ctx.params.get("cmnamespace") {
+        None | Some("*") => None,
+        Some(_) => Some(
+            ctx.params
+                .list("cmnamespace")
+                .iter()
+                .map(|n| {
+                    n.parse::<i32>()
+                        .map_err(|_| ApiError::bad_value("cmnamespace", n))
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
+    };
+    let types = ctx.params.list("cmtype");
+    if let Some(bad) = types
+        .iter()
+        .find(|t| !["page", "subcat", "file"].contains(&t.as_str()))
+    {
+        return Err(ApiError::bad_value("cmtype", bad));
+    }
+    let after = match ctx.params.get("cmcontinue").filter(|t| !t.is_empty()) {
+        None => None,
+        Some(token) => Some(continued(token).ok_or_else(|| {
+            ApiError::new(
+                "badcontinue",
+                "Invalid continue param. You should pass the original value returned by the previous query.",
+            )
+        })?),
+    };
+    Ok(Asked {
+        limit,
+        namespaces,
+        types,
+        after,
+    })
+}
+
+/// `list=categorymembers`, and `generator=categorymembers` with `generator`, which lists
+/// titles whatever `cmprop` says (0038 §13, A19).
+///
+/// `cmtitle` names the category, in the Category namespace by any of the site's names
+/// for it; anything else is MediaWiki's `invalidcategory`. Members come by sort key and
+/// then page ID, `cmlimit` at a time, and `cmcontinue` resumes after the last one listed.
+/// `cmnamespace` and `cmtype` (`page`, `subcat`, `file`) narrow the members; `cmprop`
+/// takes `ids`, `title` and `type`. A page the caller may not read is not a member.
+// not built yet (0038 §13): `cmpageid`, `cmsort=timestamp`, `cmdir`, the `cmstart…` and
+// `cmend…` bounds, and `cmprop=sortkey|sortkeyprefix|timestamp`.
+pub async fn categorymembers(
+    ctx: &Ctx,
+    query: &mut Map<String, Value>,
+    body: &mut Map<String, Value>,
+    generator: bool,
+) -> Result<(), ApiError> {
+    ctx.caller.require("read")?;
+    let title = ctx.params.required("cmtitle")?;
+    let Asked {
+        limit,
+        namespaces,
+        types,
+        mut after,
+    } = asked(ctx)?;
     let site = crate::pages::Site::load(ctx).await?;
+    let Some(category) =
+        crate::pages::resolve_title(&site, title).filter(|t| t.namespace == NS_CATEGORY)
+    else {
+        return Err(ApiError::new(
+            "invalidcategory",
+            "The category name you entered is not valid.",
+        ));
+    };
+    let name = xml::category_name(&category.text);
+    let props = ctx.params.list("cmprop");
+    let shows = |p: &str| {
+        if generator || props.is_empty() {
+            p != "type"
+        } else {
+            props.iter().any(|x| x == p)
+        }
+    };
     let hidden = crate::pages::hidden(ctx).await?;
-    let members = xml::pages_in_category(ctx.db(), &ctx.tenant.slug, title)
+    let batch = i64::try_from(limit).unwrap_or(500) + 1;
+    let mut rows: Vec<Value> = Vec::new();
+    // What resumes after the last member listed, and whether one more would follow it.
+    let mut last = None;
+    let mut more = false;
+    'pages: loop {
+        let members = xml::category_members_after(
+            ctx.db(),
+            &ctx.tenant.slug,
+            &name,
+            after.as_ref().map(|(key, id)| (key.as_str(), *id)),
+            batch,
+        )
         .await
         .map_err(ApiError::internal)?;
-    let mut rows: Vec<Value> = Vec::new();
-    let mut more = false;
-    for (page_id, ns, title) in members {
-        if hidden.page(ns, page_id) {
-            continue;
+        let full = i64::try_from(members.len()).unwrap_or(i64::MAX) == batch;
+        for m in members {
+            after = Some((m.sortkey.clone(), m.page_id));
+            let kind = member_type(m.ns);
+            if hidden.page(m.ns, m.page_id)
+                || namespaces.as_ref().is_some_and(|n| !n.contains(&m.ns))
+                || (!types.is_empty() && !types.iter().any(|t| t == kind))
+            {
+                continue;
+            }
+            if rows.len() == limit {
+                more = true;
+                break 'pages;
+            }
+            let mut row = Map::new();
+            if shows("ids") {
+                row.insert("pageid".into(), json!(m.page_id));
+            }
+            if shows("title") {
+                row.insert("ns".into(), json!(m.ns));
+                row.insert("title".into(), json!(site.prefixed(m.ns, &m.title)));
+            }
+            if shows("type") {
+                row.insert("type".into(), json!(kind));
+            }
+            rows.push(Value::Object(row));
+            last = Some(continue_after(&m.sortkey, m.page_id));
         }
-        if rows.len() == limit {
-            more = true;
+        if !full {
             break;
         }
-        rows.push(json!({
-            "pageid": page_id,
-            "ns": ns,
-            "title": site.prefixed(ns, &title),
-        }));
     }
-    if more {
+    if let (true, Some(token)) = (more, last) {
         body.insert(
             "continue".into(),
-            json!({"cmcontinue": "", "continue": "-||"}),
+            json!({"cmcontinue": token, "continue": "-||"}),
         );
     }
     query.insert("categorymembers".into(), Value::Array(rows));
