@@ -16,17 +16,13 @@ pub struct Delta {
     pub deleted: Vec<String>,
     /// The lines that entered it.
     pub inserted: Vec<String>,
-    /// What left the graph without its triples being named (0032 A20): each entry is the
-    /// triple patterns of one `DELETE WHERE`, as [`retract_subject`] and
-    /// [`retract_about`] write them. Every triple that matches leaves the graph.
-    pub retracted: Vec<String>,
 }
 
 impl Delta {
     /// Whether the event changed nothing.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.deleted.is_empty() && self.inserted.is_empty() && self.retracted.is_empty()
+        self.deleted.is_empty() && self.inserted.is_empty()
     }
 }
 
@@ -42,6 +38,32 @@ pub fn retract_subject(iri: &str) -> String {
 #[must_use]
 pub fn retract_about(predicate: &str, object: &str) -> String {
     format!("?s <{predicate}> <{object}> . ?s ?p ?o .")
+}
+
+/// What leaves a graph without its triples being named (0032 A20), as SPARQL 1.1 Update:
+/// one `DELETE WHERE { … }` for each of `patterns`, which are triple patterns as
+/// [`retract_subject`] and [`retract_about`] write them, separated by `;`. `graph` is as
+/// in [`GraphDelta`]. No patterns is the empty string.
+#[must_use]
+pub fn retract_request(graph: Option<&str>, patterns: &[String]) -> String {
+    let mut out = String::new();
+    for pattern in patterns {
+        if !out.is_empty() {
+            out.push_str(" ;\n");
+        }
+        if let Some(graph) = graph {
+            out.push_str("DELETE WHERE {\nGRAPH <");
+            out.push_str(graph);
+            out.push_str("> {\n");
+            out.push_str(pattern);
+            out.push_str("\n}\n}");
+        } else {
+            out.push_str("DELETE WHERE {\n");
+            out.push_str(pattern);
+            out.push_str("\n}");
+        }
+    }
+    out
 }
 
 /// A rendering in canonical form: one N-Triples line per triple, sorted by bytes, each
@@ -94,8 +116,7 @@ pub struct GraphDelta<'a> {
     pub delta: &'a Delta,
 }
 
-/// One event as a SPARQL 1.1 Update request, a `DELETE WHERE { … } ;` for each pattern
-/// retracted, then `DELETE DATA { … } ;` and
+/// One event as a SPARQL 1.1 Update request, `DELETE DATA { … } ;` then
 /// `INSERT DATA { … }`, over every delta given; a side with nothing in it is left out, and
 /// an event that changed nothing is the empty string. N-Triples lines are SPARQL triples
 /// as they stand. A line that names a blank node is left out of both sides: `DELETE DATA`
@@ -136,28 +157,7 @@ pub fn update_request(parts: &[GraphDelta<'_>]) -> String {
     let deleted = side(|d| &d.deleted);
     let inserted = side(|d| &d.inserted);
     let mut out = String::new();
-    for part in parts {
-        for pattern in &part.delta.retracted {
-            if !out.is_empty() {
-                out.push_str(" ;\n");
-            }
-            if let Some(graph) = part.graph {
-                out.push_str("DELETE WHERE {\nGRAPH <");
-                out.push_str(graph);
-                out.push_str("> {\n");
-                out.push_str(pattern);
-                out.push_str("\n}\n}");
-            } else {
-                out.push_str("DELETE WHERE {\n");
-                out.push_str(pattern);
-                out.push_str("\n}");
-            }
-        }
-    }
     if !deleted.is_empty() {
-        if !out.is_empty() {
-            out.push_str(" ;\n");
-        }
         out.push_str("DELETE DATA {\n");
         out.push_str(&deleted);
         out.push('}');
@@ -269,7 +269,6 @@ mod tests {
         let delta = Delta {
             deleted: vec!["<http://e/Q1> <http://p/b> \"old\" .".into()],
             inserted: vec!["<http://e/Q1> <http://p/b> \"new\" .".into()],
-            retracted: Vec::new(),
         };
         assert_eq!(
             update_request(&[GraphDelta {
@@ -293,44 +292,23 @@ mod tests {
         assert_eq!(update_request(&[]), "");
     }
 
-    // 0032 A20; 02 §6.3: what is retracted is written as patterns, before the data.
+    // 0032 A20; 02 §6.3: what is retracted is written as patterns.
     #[test]
-    fn update_request_writes_a_retraction_as_delete_where() {
-        let delta = Delta {
-            deleted: Vec::new(),
-            inserted: vec!["<http://e/Q2> <http://p/b> \"new\" .".into()],
-            retracted: vec![
-                retract_about("http://schema.org/about", "http://e/Q1"),
-                retract_subject("http://e/Q1"),
-            ],
-        };
-        assert!(!delta.is_empty());
+    fn retract_request_writes_delete_where() {
+        let patterns = [
+            retract_about("http://schema.org/about", "http://e/Q1"),
+            retract_subject("http://e/Q1"),
+        ];
         assert_eq!(
-            update_request(&[GraphDelta {
-                graph: None,
-                delta: &delta
-            }]),
+            retract_request(None, &patterns),
             "DELETE WHERE {\n?s <http://schema.org/about> <http://e/Q1> . ?s ?p ?o .\n} ;\n\
-             DELETE WHERE {\n<http://e/Q1> ?p ?o .\n} ;\n\
-             INSERT DATA {\n<http://e/Q2> <http://p/b> \"new\" .\n}"
+             DELETE WHERE {\n<http://e/Q1> ?p ?o .\n}"
         );
         assert_eq!(
-            update_request(&[GraphDelta {
-                graph: Some("http://x/graph/local"),
-                delta: &Delta {
-                    inserted: Vec::new(),
-                    ..delta.clone()
-                },
-            }])
-            .lines()
-            .take(3)
-            .collect::<Vec<_>>(),
-            [
-                "DELETE WHERE {",
-                "GRAPH <http://x/graph/local> {",
-                "?s <http://schema.org/about> <http://e/Q1> . ?s ?p ?o ."
-            ]
+            retract_request(Some("http://x/graph/local"), &patterns[1..]),
+            "DELETE WHERE {\nGRAPH <http://x/graph/local> {\n<http://e/Q1> ?p ?o .\n}\n}"
         );
+        assert_eq!(retract_request(None, &[]), "");
     }
 
     // 02 §4.3: `DELETE DATA` cannot name a blank node, so none reaches a request; text
@@ -351,7 +329,6 @@ mod tests {
         let delta = Delta {
             deleted: Vec::new(),
             inserted: canonical_lines([&blank, &subject, &literal]),
-            retracted: Vec::new(),
         };
         assert_eq!(
             update_request(&[GraphDelta {

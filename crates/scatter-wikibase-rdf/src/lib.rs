@@ -45,7 +45,8 @@ mod time;
 mod write;
 
 pub use delta::{
-    Delta, GraphDelta, canonical_lines, diff, retract_about, retract_subject, update_request,
+    Delta, GraphDelta, canonical_lines, diff, retract_about, retract_request, retract_subject,
+    update_request,
 };
 pub use iri::{
     EntityIris, Family, IriScheme, Namespaces, OwnBase, PropertyIris, UpstreamNodes, escape_iri,

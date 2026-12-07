@@ -20,7 +20,7 @@
 //!
 //! **An entity that is hidden** (deleted, or behind a read restriction) leaves the stream
 //! without its content (0032 A20): its delta holds patterns, not triples, and the deltas
-//! the stream already stored for it are rewritten the same way ([`retract`]).
+//! the stream already stored for it are rewritten the same way.
 //!
 //! **Not yet:** the `metadata` graph and so `graphs=full`; mirror source graphs; the batch
 //! files under `/dumps/updates/`; the erasure purge of stored rows (02 §6.3), which until
@@ -45,7 +45,7 @@ use scatter_wikibase_ids::rdf::upstream_nodes;
 use scatter_wikibase_model::{EntityId, Hasher, PageInfo};
 use scatter_wikibase_rdf::{
     Delta, GraphDelta, IriScheme, Namespaces, Produce, Renderer, canonical_lines, diff,
-    retract_about, retract_subject, update_request,
+    retract_about, retract_request, retract_subject, update_request,
 };
 use triplespace_projections::acl_read;
 use triplespace_projections::backend::PgCx;
@@ -180,7 +180,8 @@ impl Retraction {
     }
 }
 
-/// Turns the delta that hides an entity into one without content, and rewrites the
+/// Turns the delta that hides an entity (`hidden`, and it showed something) into one
+/// without content, and rewrites the
 /// deltas the stream stored for the entity before it the same way (0032 A20): each
 /// keeps its `seq` and holds patterns for the subjects it touched, so a consumer that
 /// reads the range afterwards is sent no triple of the entity, and one that had read it
@@ -191,9 +192,13 @@ async fn retract(
     tenant: &str,
     graph: &str,
     id: &str,
+    hidden: bool,
     shown: &[String],
     delta: &mut Delta,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
+    if !hidden || shown.is_empty() {
+        return Ok(Vec::new());
+    }
     let rows = cx
         .query(
             "SELECT seq, deleted, inserted, retracted FROM view.rdf_delta
@@ -224,9 +229,9 @@ async fn retract(
         .await
         .map_err(e)?;
     }
-    delta.retracted = retraction.patterns(&delta.deleted, &[]);
+    let patterns = retraction.patterns(&delta.deleted, &[]);
     delta.deleted.clear();
-    Ok(())
+    Ok(patterns)
 }
 
 /// What a tenant's graphs are rendered with.
@@ -577,6 +582,7 @@ async fn store_delta(
     id: &str,
     version: Option<i64>,
     delta: &Delta,
+    retracted: &[String],
     txn: i64,
     seq: i64,
 ) -> Result<(), String> {
@@ -595,7 +601,7 @@ async fn store_delta(
             &pack(&delta.deleted),
             &pack(&delta.inserted),
             &txn,
-            &pack(&delta.retracted),
+            &pack(retracted),
         ],
     )
     .await
@@ -666,9 +672,7 @@ async fn apply_entity(cx: &PgCx, ctx: &Context, change: &Change) -> Result<usize
         let counted_new = new.as_deref().unwrap_or(&[]);
         count_nodes(cx, tenant, graph, counted_old, counted_new, &mut delta).await?;
         // A hidden entity leaves without its content, here and in what was stored.
-        if hidden && !old.is_empty() {
-            retract(cx, tenant, graph, id.as_str(), &old, &mut delta).await?;
-        }
+        let retracted = retract(cx, tenant, graph, id.as_str(), hidden, &old, &mut delta).await?;
 
         let seq = next_seq(cx).await?;
         if !tenant.is_empty() && shared && graph == "resolved" {
@@ -690,7 +694,7 @@ async fn apply_entity(cx: &PgCx, ctx: &Context, change: &Change) -> Result<usize
             keep,
         )
         .await?;
-        if delta.is_empty() {
+        if delta.is_empty() && retracted.is_empty() {
             continue;
         }
         let provider = if tenant.is_empty() {
@@ -708,6 +712,7 @@ async fn apply_entity(cx: &PgCx, ctx: &Context, change: &Change) -> Result<usize
             id.as_str(),
             version,
             &delta,
+            &retracted,
             change.txn,
             seq,
         )
@@ -1235,6 +1240,9 @@ pub struct Event {
     pub entities: Vec<String>,
     /// Its deltas, `(graph, delta)`, in `seq` order.
     pub parts: Vec<(String, Delta)>,
+    /// What it takes out without naming the triples, `(graph, patterns)`, in `seq`
+    /// order: each pattern is one `DELETE WHERE`, applied before the deltas (0032 A20).
+    pub retracted: Vec<(String, Vec<String>)>,
 }
 
 impl Event {
@@ -1261,7 +1269,17 @@ impl Event {
                 delta,
             })
             .collect();
-        update_request(&parts)
+        let mut requests: Vec<String> = self
+            .retracted
+            .iter()
+            .map(|(g, patterns)| {
+                let iri = format!("{base}graph/{g}");
+                retract_request((graphs.len() > 1).then_some(iri.as_str()), patterns)
+            })
+            .collect();
+        requests.push(update_request(&parts));
+        requests.retain(|r| !r.is_empty());
+        requests.join(" ;\n")
     }
 }
 
@@ -1332,8 +1350,8 @@ pub async fn events<C: PgClient>(
         let delta = Delta {
             deleted: side(6),
             inserted: side(7),
-            retracted: side(8),
         };
+        let retracted = side(8);
         if out.last().is_none_or(|ev| ev.txn != txn) {
             out.push(Event {
                 seq: 0,
@@ -1341,6 +1359,7 @@ pub async fn events<C: PgClient>(
                 time: String::new(),
                 entities: Vec::new(),
                 parts: Vec::new(),
+                retracted: Vec::new(),
             });
         }
         let Some(ev) = out.last_mut() else { continue };
@@ -1350,6 +1369,9 @@ pub async fn events<C: PgClient>(
             && !ev.entities.contains(&id)
         {
             ev.entities.push(id);
+        }
+        if !retracted.is_empty() {
+            ev.retracted.push((r.get(2), retracted));
         }
         ev.parts.push((r.get(2), delta));
     }

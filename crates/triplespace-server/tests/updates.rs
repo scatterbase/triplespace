@@ -186,11 +186,11 @@ async fn dump(database: &str, dumps: &Path) {
 }
 
 /// Applies events to a store held as a set of N-Triples lines: the patterns of each
-/// delta, then its deleted and inserted lines.
+/// event, then its deleted and inserted lines.
 fn apply(store: &mut BTreeSet<String>, events: &[updates::Event]) {
     for event in events {
-        for (_, delta) in &event.parts {
-            for pattern in &delta.retracted {
+        for (_, patterns) in &event.retracted {
+            for pattern in patterns {
                 let subjects: Vec<String> = match pattern.strip_prefix("?s ") {
                     // `?s <p> <o> . ?s ?p ?o .`
                     Some(rest) => {
@@ -209,6 +209,8 @@ fn apply(store: &mut BTreeSet<String>, events: &[updates::Event]) {
                     store.retain(|l| !l.starts_with(&prefix));
                 }
             }
+        }
+        for (_, delta) in &event.parts {
             for l in &delta.deleted {
                 store.remove(l);
             }
