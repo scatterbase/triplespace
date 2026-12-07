@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-02
-- **Updated:** 2026-12-03 (A5)
+- **Updated:** 2026-12-07 (A6)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0031](0031-property-constraints.md), [0070](0070-shallow-entity-mirroring.md), [0071](0071-derived-statements-from-mirrored-pages.md), [0082](0082-source-form-and-the-shared-view.md), [0114](0114-badges.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -155,3 +155,12 @@ Replaced text: 06 §7.4; 05 §1.4.
 - **Summary:** §5 had a bulk load compose its targets set-based with the rest of its block, and the first slice composed every block of a projecting tenant record by record. Measured on 20,000 items, that cost seven times the load with the role unbound where no statement projected, and twenty-two times where every item did. Two changes, which James chose from three proposed: the block path is kept for the entities that neither project a statement, carry one nor are properties, with the rules read once for the block; and the worker that claims a queued item claims every other waiting item for the same key, so a target queued by each of its sources is composed once (a new index, `projection_work_key`, on the queue, which serves every consumer). Not taken: writing the projected rows of the entities that do project set-based with the block. Measurements: `docs/testing/performance.md` §13. Chapter text: 06 §7.5; 03 §4.4.
 
 Replaced text: 06 §7.5.
+
+### A6. A read restriction withdraws what its targets project in its own transaction
+
+- **Date:** 2026-12-07
+- **Source:** Direct: James, 2026-12-07, chose withdrawal when the restriction is applied over a filter when the target is read ("Yes, build the write-time withdrawal"), after the attack battery once read a projection of an entity restricted a moment before
+- **Change:** extends §2
+- **Summary:** A4 queued the composition of what an ACL encloses, so a statement projected from a restricted entity was served on its target until the worker composed the source: 0.5 to 0.9 seconds on an idle server, by measurement, the queue's lag on a busy one and without end with no worker. An entity is resolved from `view.projected_statement` when it is read, so the transaction that applies an ACL restricting `read` now deletes the rows whose source the ACL hides and queues each entity they were projected onto, and no read falls in between. An entity's own ACL is tested as composition tests it; a set's takes its members' rows; a namespace's or a graph's takes every row of the tenant, and composition writes back those that still project. A filter on read was the alternative: a permission test per source on every read of a target, the reader's permissions carried through the resolver that composition also uses, and nothing for the target's derived rows. Those rows (the target's statements in search, RDF and the reports) still follow by the queue's lag. Chapter text: 06 §7.2.
+
+Replaced text: in 06 §7.2, nothing removed; the rule gains the sentence on withdrawal.

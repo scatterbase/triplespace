@@ -26,6 +26,46 @@ impl Delta {
     }
 }
 
+/// The pattern for every triple whose subject is `iri` (given without angle brackets).
+#[must_use]
+pub fn retract_subject(iri: &str) -> String {
+    format!("<{iri}> ?p ?o .")
+}
+
+/// The pattern for every triple of each subject that has `predicate` with the object
+/// `object` (both without angle brackets): the nodes that are about an entity, without
+/// naming them.
+#[must_use]
+pub fn retract_about(predicate: &str, object: &str) -> String {
+    format!("?s <{predicate}> <{object}> . ?s ?p ?o .")
+}
+
+/// What leaves a graph without its triples being named (0032 A20), as SPARQL 1.1 Update:
+/// one `DELETE WHERE { … }` for each of `patterns`, which are triple patterns as
+/// [`retract_subject`] and [`retract_about`] write them, separated by `;`. `graph` is as
+/// in [`GraphDelta`]. No patterns is the empty string.
+#[must_use]
+pub fn retract_request(graph: Option<&str>, patterns: &[String]) -> String {
+    let mut out = String::new();
+    for pattern in patterns {
+        if !out.is_empty() {
+            out.push_str(" ;\n");
+        }
+        if let Some(graph) = graph {
+            out.push_str("DELETE WHERE {\nGRAPH <");
+            out.push_str(graph);
+            out.push_str("> {\n");
+            out.push_str(pattern);
+            out.push_str("\n}\n}");
+        } else {
+            out.push_str("DELETE WHERE {\n");
+            out.push_str(pattern);
+            out.push_str("\n}");
+        }
+    }
+    out
+}
+
 /// A rendering in canonical form: one N-Triples line per triple, sorted by bytes, each
 /// once. A rendering names a shared value or reference node wherever a statement uses it;
 /// a graph holds it once.
@@ -250,6 +290,25 @@ mod tests {
              <http://e/Q1> <http://p/b> \"new\" .\n}\n}"
         );
         assert_eq!(update_request(&[]), "");
+    }
+
+    // 0032 A20; 02 §6.3: what is retracted is written as patterns.
+    #[test]
+    fn retract_request_writes_delete_where() {
+        let patterns = [
+            retract_about("http://schema.org/about", "http://e/Q1"),
+            retract_subject("http://e/Q1"),
+        ];
+        assert_eq!(
+            retract_request(None, &patterns),
+            "DELETE WHERE {\n?s <http://schema.org/about> <http://e/Q1> . ?s ?p ?o .\n} ;\n\
+             DELETE WHERE {\n<http://e/Q1> ?p ?o .\n}"
+        );
+        assert_eq!(
+            retract_request(Some("http://x/graph/local"), &patterns[1..]),
+            "DELETE WHERE {\nGRAPH <http://x/graph/local> {\n<http://e/Q1> ?p ?o .\n}\n}"
+        );
+        assert_eq!(retract_request(None, &[]), "");
     }
 
     // 02 §4.3: `DELETE DATA` cannot name a blank node, so none reaches a request; text

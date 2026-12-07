@@ -647,7 +647,7 @@ pub async fn role_changed(cx: &PgCx, tenant: &str, role: &str) -> Result<u64, St
 /// statement or uses a property with a rule. The tenant's own ACL queues nothing: a
 /// private tenant's entities are as private as their targets ([`compose`]).
 ///
-/// implements 0116 §2 rule 6 (A4)
+/// implements 0116 §2 rule 6 (A6)
 ///
 /// # Errors
 ///
@@ -656,10 +656,45 @@ pub async fn acl_changed(
     cx: &PgCx,
     tenant: &str,
     target: &scatter_actors::acl::Target,
+    restricts_read: bool,
 ) -> Result<u64, String> {
     use scatter_actors::acl::Target;
     if tenant.is_empty() || !in_use(cx, tenant).await? {
         return Ok(0);
+    }
+    // What the ACL now hides is withdrawn here, in the transaction that applies it, so
+    // that no read finds a row between the restriction and the composition queued below
+    // (0116 A6). An entity's own ACL is tested as composition tests it; a wider one that
+    // restricts `read` takes the rows of everything it could enclose, and composition
+    // writes back those that still project.
+    if restricts_read {
+        let withdrawn = match target {
+            Target::Entity(id) => {
+                let hidden = match EntityId::parse(id) {
+                    Ok(id) => !public(cx, tenant, &id).await?,
+                    Err(_) => true,
+                };
+                if hidden {
+                    withdraw(cx, tenant, "p.source_id = $2", &id).await?
+                } else {
+                    0
+                }
+            }
+            Target::Set(set) => {
+                let set = i64::try_from(*set).map_err(|e| e.to_string())?;
+                withdraw(
+                    cx,
+                    tenant,
+                    "p.source_id IN (SELECT m.id FROM view.set_member m
+                                      WHERE m.tenant = $1 AND m.set_id = $2 AND m.kind = 'entity')",
+                    &set,
+                )
+                .await?
+            }
+            Target::Namespace(_) | Target::Graph(_) => withdraw(cx, tenant, "$2", &true).await?,
+            _ => 0,
+        };
+        let _ = withdrawn;
     }
     match target {
         Target::Entity(id) => queue(cx, tenant, std::slice::from_ref(id)).await,
@@ -691,6 +726,31 @@ pub async fn acl_changed(
             .map_err(|e| sql(&e)),
         _ => Ok(0),
     }
+}
+
+/// Deletes the rows of `view.projected_statement` on `tenant` whose source matches
+/// `filter` (over `p`, with `$2` bound to `param`), and queues the composition of each
+/// entity they were projected onto, whose derived rows still hold them.
+async fn withdraw(
+    cx: &PgCx,
+    tenant: &str,
+    filter: &str,
+    param: &(dyn tokio_postgres::types::ToSql + Sync),
+) -> Result<u64, String> {
+    let rows = cx
+        .query(
+            &format!(
+                "WITH gone AS (DELETE FROM view.projected_statement p
+                                WHERE p.tenant = $1 AND {filter} RETURNING p.target_id)
+                 SELECT DISTINCT target_id FROM gone"
+            ),
+            &[&tenant, param],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    let targets: Vec<String> = rows.iter().map(|r| r.get(0)).collect();
+    queue(cx, tenant, &targets).await?;
+    Ok(u64::try_from(targets.len()).unwrap_or(u64::MAX))
 }
 
 /// Whether composing `id` on `tenant` may have changed the rules: the tenant projects

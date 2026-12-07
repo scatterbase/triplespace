@@ -942,6 +942,10 @@ def projections(x):
     # Restricted afterwards: what it projected is withdrawn.
     must("owner restricts the projecting entity",
          a.rest("PUT", f"/acl/entity/{later}", {"restrictions": {"read": {"group": "board"}}, "token": a.token()}))
+    # At once, before any worker has composed anything: the rows go in the transaction
+    # that applies the restriction (06 §7.2; 0116 A6).
+    for name, probe in reads:
+        absent(f"projection withdrawn at once via {name}", probe(x.anon), [later, "Acl later part"])
     drain()
     for who in x.outsiders:
         for name, probe in reads:
@@ -952,6 +956,85 @@ def projections(x):
     drain()
     must("the projection returns when the restriction is lifted",
          x.anon.api(action="wbgetentities", ids=whole), later)
+    # A deletion is a read restriction too, and withdraws as one: at once.
+    must("sysop deletes the projecting entity",
+         x.bob.post(action="delete", title=f"Item:{later}", reason="acl_check", token=x.bob.token()))
+    for name, probe in reads:
+        absent(f"projection withdrawn at once with a deleted source via {name}", probe(x.anon),
+               [later, "Acl later part"])
+    must("sysop restores it",
+         x.bob.post(action="undelete", title=f"Item:{later}", reason="acl_check", token=x.bob.token()))
+    drain()
+    must("the projection returns when the entity is restored",
+         x.anon.api(action="wbgetentities", ids=whole), later)
+
+
+def updates(x):
+    """The SPARQL Update stream (02 §6.3; 0032 A20): an entity that is restricted or
+    deleted leaves the stream without its content, in the delta that takes it out and in
+    the deltas stored for it while it was public."""
+    a, anon = x.alice, x.anon
+
+    def drain():
+        cli("worker", "run", "--until-idle", "--idle-ms", "50", check=True)
+
+    def setting(on):
+        base = a.rest("GET", "/settings")[1].get("base")
+        return a.rest("PATCH", "/settings", {"set": {"updates.enabled": on}, "base": base, "token": a.token()})
+
+    def head():
+        st, body = anon.rest("GET", "/updates/cursor")
+        return body.get("cursor") if st == 200 and isinstance(body, dict) else None
+
+    def since(cursor):
+        return anon.raw(f"/w/rest.php/triplespace/v0/updates?from={cursor}&limit=1000")
+
+    must("owner turns the stream on", setting(True))
+    try:
+        # The server follows the setting within a minute, then the fill has to run.
+        start = None
+        for _ in range(90):
+            drain()
+            start = head()
+            if start:
+                break
+            time.sleep(1)
+        if not start:
+            finding("WRONG: the stream did not come on", "no cursor after 90 seconds")
+            return
+        label, value = "Streamed kumquat label", "Streamed kumquat description"
+        r = a.post(action="wbeditentity", new="item", token=a.token(), data=json.dumps({
+            "labels": {"en": {"language": "en", "value": label}},
+            "descriptions": {"en": {"language": "en", "value": value}}}))
+        item = r["entity"]["id"]
+        drain()
+        r = a.post(action="wbsetlabel", id=item, language="en", value=label + ", renamed", token=a.token())
+        drain()
+        # Without this the checks below would pass with nothing streamed at all.
+        must("a public entity's content is in the stream", {} if label + ", renamed" in since(start)
+             else {"error": since(start)[:300]})
+
+        def gone(when):
+            body = since(start)
+            absent(f"the stream names nothing of an entity {when}", body, ["kumquat"])
+            must(f"the stream retracts an entity {when} by pattern",
+                 {} if f"/entity/{item}> ?p ?o ." in body and "DELETE WHERE {" in body else {"error": body[:300]})
+
+        must("owner restricts the streamed entity",
+             a.rest("PUT", f"/acl/entity/{item}", {"restrictions": {"read": {"group": "board"}}, "token": a.token()}))
+        drain()
+        gone("restricted")
+        must("lifting the restriction",
+             a.rest("DELETE", f"/acl/entity/{item}", {"token": a.token()}))
+        drain()
+        must("the entity returns to the stream when the restriction is lifted",
+             {} if label + ", renamed" in since(start) else {"error": since(start)[:300]})
+        must("sysop deletes the streamed entity",
+             x.bob.post(action="delete", title=f"Item:{item}", reason="acl_check", token=x.bob.token()))
+        drain()
+        gone("deleted")
+    finally:
+        must("owner turns the stream off", setting(False))
 
 
 def deletion(x):
@@ -1604,6 +1687,7 @@ SECTIONS = [
     ("deletion", deletion),
     ("moves", moves),
     ("projections", projections),
+    ("updates", updates),
     ("bearer", bearer),
     ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("hidden-text", hidden_text),
     ("cache", cache),

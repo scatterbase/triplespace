@@ -75,6 +75,15 @@ pub struct ActorProjection {
     farm: Farm,
 }
 
+/// Whether an `acl` record restricts `read`: such an ACL also withdraws, in the
+/// transaction that applies it, what its targets project (0116 A6).
+fn restricts_read(record: &Record) -> Result<bool, String> {
+    Ok(content(record)?.map(|v| to_jsonb(&v)).is_some_and(|j| {
+        j.get("restrictions")
+            .is_some_and(|r| r.get("read").is_some())
+    }))
+}
+
 impl ActorProjection {
     /// With the issuer registry IRIs are minted from and the farm.
     #[must_use]
@@ -608,7 +617,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for AclProjection {
             // set's members as they were, here, and every target as it now is, below.
             let parsed = scatter_actors::acl::Target::parse(target).ok();
             if let Some(t @ scatter_actors::acl::Target::Set(_)) = &parsed {
-                crate::inverse::acl_changed(cx, &tenant, t).await?;
+                crate::inverse::acl_changed(cx, &tenant, t, false).await?;
             }
             // A set's members, one row each, for the sets-of-a-target lookup (03 §4.14).
             if let Some(scatter_actors::acl::Target::Set(set)) = parsed.clone() {
@@ -637,7 +646,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for AclProjection {
                 }
             }
             if let Some(t) = &parsed {
-                crate::inverse::acl_changed(cx, &tenant, t).await?;
+                crate::inverse::acl_changed(cx, &tenant, t, restricts_read(record)?).await?;
             }
             let report_key = report_key_of(target);
             if let Some(k) = report_key {
