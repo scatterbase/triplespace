@@ -21,7 +21,7 @@
 //! Reverting a job again writes nothing: every key's newest record is then the revert's
 //! own, so each record is skipped as changed since.
 //!
-//! implements 0104 §3 (A19)
+//! implements 0104 §3 (A20)
 
 use scatter_actors::acl::{Acl, READ, ReadKind, Target};
 use scatter_ingest::IngestError;
@@ -752,6 +752,27 @@ async fn inverse_of<C: GenericClient + PgClient>(
     let Some(key) = r.target_id.clone() else {
         return Ok(Inverse::Skip("the record names no target".into()));
     };
+    // A revert reaches no further than its actor reads (0104 §3, A20): what a
+    // confidential restriction keeps from them is left as it is, as an undeletion is.
+    let chain = match (r.graph.as_str(), key.parse::<u64>()) {
+        ("pages", Ok(id)) => {
+            match triplespace_projections::acl_read::thread_chain(client, tenant, id).await {
+                Ok(Some(chain)) => Ok(chain),
+                Ok(None) => triplespace_projections::acl_read::page_chain(client, tenant, id).await,
+                Err(e) => Err(e),
+            }
+        }
+        ("pages", Err(_)) => Ok(Vec::new()),
+        _ => triplespace_projections::acl_read::entity_chain(client, tenant, &key, None).await,
+    }
+    .map_err(store_err)?;
+    if scatter_actors::acl::read_decision(who, &chain, scatter_actors::time::Timestamp(now))
+        == scatter_actors::acl::ReadDecision::Absent
+    {
+        return Ok(Inverse::Skip(
+            "taking it back is for those who can read it".into(),
+        ));
+    }
     // A thread's records share its key, and a post stands apart from the posts after
     // it: it is hidden whatever came since.
     let mut thread_begun = false;
