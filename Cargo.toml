@@ -202,7 +202,7 @@ tokio = { version = "1", default-features = false }
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
 # Streaming a file as a response body: dumps (0013 A33); already in the lockfile through tokio-postgres
 tokio-util = "0.7"
-deadpool-postgres = "0.14"
+deadpool-postgres = "0.15"
 # Postgres over TLS when the database URL says `sslmode=require` (0033 A25): rustls on
 # aws-lc-rs, the one crypto provider (0033 §6), with the platform's roots as the web tier uses
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "aws_lc_rs"] }
