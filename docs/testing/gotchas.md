@@ -231,6 +231,11 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   Through the web tier (`WEB=1`) each page is several API requests counted against its reader, so
   the battery passes the anonymous `read` limit of 1000 a minute near its end; its sessions wait a
   refusal out and retry, since a leak probe that read a `ratelimited` answer would pass for nothing.
+  When the refused request is one of the frame's own (who is reading, what the site is), the web
+  tier's page is "The site is unavailable" under `502`, with no word of the limit and no
+  `Retry-After`; the sessions wait that out too. A new section's anonymous reads land in the
+  same minute as the `cache` section's and can tip it over: 18 findings in CI on 2026-12-07,
+  none of them about permissions.
   A probe of a route proves nothing unless the route carried the text before it was hidden: the
   `hidden-text` section checks that first.
 - A test that writes `view.acl` directly (bypassing records) calls `write_acl` and `remove_acl`

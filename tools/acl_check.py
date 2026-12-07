@@ -155,12 +155,18 @@ class Patient(requests.Session):
             limited = r.status_code == 429 or r.headers.get("mediawiki-api-error") == "ratelimited"
             # A page of the web tier whose own request to the API was refused says so in
             # its body, under whatever status it gives the page.
+            # When it is one of the frame's own requests that was refused (who is reading,
+            # what the site is), the web tier gives its "unavailable" page under 502 with
+            # no word of the limit and no `Retry-After`: never an answer about permissions
+            # either, so it is waited out too, for longer, the window being a minute.
+            away = False
             if not limited and "html" in r.headers.get("content-type", ""):
                 limited = "ratelimited" in r.text or "exceeded your rate limit" in r.text
-            if not limited:
+                away = r.status_code in (502, 503) and "The site is unavailable" in r.text
+            if not limited and not away:
                 return r
             WAITS[0] += 1
-            time.sleep(min(float(r.headers.get("retry-after") or 5), 30) + 0.5)
+            time.sleep(min(float(r.headers.get("retry-after") or (10 if away else 5)), 30) + 0.5)
         return r
 
 
