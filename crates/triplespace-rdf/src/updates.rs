@@ -18,6 +18,10 @@
 //! reserved one ([`for_tenant`]), except over the spans of `seq` in which the tenant
 //! overlays the entity (`view.rdf_overlay`), where its own deltas stand instead.
 //!
+//! **An entity that is hidden** (deleted, or behind a read restriction) leaves the stream
+//! without its content (0032 A20): its delta holds patterns, not triples, and the deltas
+//! the stream already stored for it are rewritten the same way ([`retract`]).
+//!
 //! **Not yet:** the `metadata` graph and so `graphs=full`; mirror source graphs; the batch
 //! files under `/dumps/updates/`; the erasure purge of stored rows (02 §6.3), which until
 //! then is bounded by the retention sweep alone; a tenant's own provider list, every
@@ -41,7 +45,7 @@ use scatter_wikibase_ids::rdf::upstream_nodes;
 use scatter_wikibase_model::{EntityId, Hasher, PageInfo};
 use scatter_wikibase_rdf::{
     Delta, GraphDelta, IriScheme, Namespaces, Produce, Renderer, canonical_lines, diff,
-    update_request,
+    retract_about, retract_subject, update_request,
 };
 use triplespace_projections::acl_read;
 use triplespace_projections::backend::PgCx;
@@ -109,6 +113,120 @@ fn shared_node(line: &str) -> Option<&str> {
     let (rest, hash) = subject.rsplit_once('/')?;
     let hex = !hash.is_empty() && hash.bytes().all(|b| b.is_ascii_hexdigit());
     (hex && (rest.ends_with("/reference") || rest.ends_with("/value"))).then_some(subject)
+}
+
+const ABOUT: &str = "http://schema.org/about";
+const PART_OF: &str = "http://schema.org/isPartOf";
+
+/// The subject, predicate and object of an N-Triples line with an IRI subject; the object
+/// only where it is an IRI.
+fn terms(line: &str) -> Option<(&str, &str, Option<&str>)> {
+    let (subject, rest) = line.strip_prefix('<')?.split_once("> <")?;
+    let (predicate, rest) = rest.split_once("> ")?;
+    let object = rest
+        .strip_suffix(" .")
+        .and_then(|o| o.strip_prefix('<'))
+        .and_then(|o| o.strip_suffix('>'));
+    Some((subject, predicate, object))
+}
+
+/// What a hidden entity's deltas are rewritten with (0032 A20). A sitelink's node is
+/// named by the title it links to and a site's is shared by every entity linked there, so
+/// neither is ever named: the first goes by what it is about, the second stays.
+#[derive(Default)]
+struct Retraction {
+    /// Patterns for the nodes that are about the entity.
+    abouts: BTreeSet<String>,
+    /// Subjects that are never named.
+    unnamed: BTreeSet<String>,
+}
+
+impl Retraction {
+    fn learn(&mut self, lines: &[String]) {
+        for (subject, predicate, object) in lines.iter().filter_map(|l| terms(l)) {
+            if predicate == ABOUT {
+                self.unnamed.insert(subject.to_string());
+                if let Some(o) = object {
+                    self.abouts.insert(retract_about(ABOUT, o));
+                }
+            } else if predicate == PART_OF {
+                self.unnamed.insert(subject.to_string());
+                if let Some(o) = object {
+                    self.unnamed.insert(o.to_string());
+                }
+            }
+        }
+    }
+
+    /// The patterns that take out every subject of `gone` and, of `came`, every subject
+    /// but the reference and value nodes, which another entity may show.
+    fn patterns(&self, gone: &[String], came: &[String]) -> Vec<String> {
+        let mut subjects: BTreeSet<&str> =
+            gone.iter().filter_map(|l| terms(l)).map(|t| t.0).collect();
+        subjects.extend(
+            came.iter()
+                .filter(|l| shared_node(l).is_none())
+                .filter_map(|l| terms(l))
+                .map(|t| t.0),
+        );
+        let mut out: Vec<String> = self.abouts.iter().cloned().collect();
+        out.extend(
+            subjects
+                .into_iter()
+                .filter(|s| !self.unnamed.contains(*s))
+                .map(retract_subject),
+        );
+        out
+    }
+}
+
+/// Turns the delta that hides an entity into one without content, and rewrites the
+/// deltas the stream stored for the entity before it the same way (0032 A20): each
+/// keeps its `seq` and holds patterns for the subjects it touched, so a consumer that
+/// reads the range afterwards is sent no triple of the entity, and one that had read it
+/// is sent the patterns next.
+// 0032 §5 (A20, A21); 02 §6.3.
+async fn retract(
+    cx: &PgCx,
+    tenant: &str,
+    graph: &str,
+    id: &str,
+    shown: &[String],
+    delta: &mut Delta,
+) -> Result<(), String> {
+    let rows = cx
+        .query(
+            "SELECT seq, deleted, inserted, retracted FROM view.rdf_delta
+              WHERE tenant = $1 AND graph = $2 AND entity_id = $3
+                AND (length(deleted) > 0 OR length(inserted) > 0)
+              ORDER BY seq",
+            &[&tenant, &graph, &id],
+        )
+        .await
+        .map_err(e)?;
+    let side = |r: &tokio_postgres::Row, i: usize| unpack(&r.get::<_, Vec<u8>>(i));
+    let mut retraction = Retraction::default();
+    retraction.learn(shown);
+    for r in &rows {
+        retraction.learn(&side(r, 1));
+        retraction.learn(&side(r, 2));
+    }
+    for r in &rows {
+        let seq: i64 = r.get(0);
+        let mut patterns: BTreeSet<String> = side(r, 3).into_iter().collect();
+        patterns.extend(retraction.patterns(&side(r, 1), &side(r, 2)));
+        let patterns: Vec<String> = patterns.into_iter().collect();
+        cx.execute(
+            "UPDATE view.rdf_delta SET deleted = ''::bytea, inserted = ''::bytea, retracted = $2
+              WHERE seq = $1",
+            &[&seq, &pack(&patterns)],
+        )
+        .await
+        .map_err(e)?;
+    }
+    delta.retracted = retraction.patterns(&delta.deleted, &[]);
+    delta.deleted.clear();
+    Ok(())
 }
 
 /// What a tenant's graphs are rendered with.
@@ -464,8 +582,9 @@ async fn store_delta(
 ) -> Result<(), String> {
     cx.execute(
         "INSERT INTO view.rdf_delta
-           (seq, tenant, graph, provider, entity_id, resolved_version, deleted, inserted, txn)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+           (seq, tenant, graph, provider, entity_id, resolved_version, deleted, inserted, txn,
+            retracted)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         &[
             &seq,
             &tenant,
@@ -476,6 +595,7 @@ async fn store_delta(
             &pack(&delta.deleted),
             &pack(&delta.inserted),
             &txn,
+            &pack(&delta.retracted),
         ],
     )
     .await
@@ -545,6 +665,10 @@ async fn apply_entity(cx: &PgCx, ctx: &Context, change: &Change) -> Result<usize
         let counted_old = if was.is_some() { old.as_slice() } else { &[] };
         let counted_new = new.as_deref().unwrap_or(&[]);
         count_nodes(cx, tenant, graph, counted_old, counted_new, &mut delta).await?;
+        // A hidden entity leaves without its content, here and in what was stored.
+        if hidden && !old.is_empty() {
+            retract(cx, tenant, graph, id.as_str(), &old, &mut delta).await?;
+        }
 
         let seq = next_seq(cx).await?;
         if !tenant.is_empty() && shared && graph == "resolved" {
@@ -1157,7 +1281,7 @@ pub async fn events<C: PgClient>(
     limit: i64,
 ) -> Result<Vec<Event>, String> {
     const SELECT: &str = "SELECT d.seq, d.tenant, d.graph, d.entity_id, d.txn, d.time::text,
-                                 d.deleted, d.inserted
+                                 d.deleted, d.inserted, d.retracted
                             FROM view.rdf_delta d
                            WHERE d.graph = ANY($2)
                              AND (d.tenant = $1 OR (d.tenant = '' AND NOT EXISTS (
@@ -1208,6 +1332,7 @@ pub async fn events<C: PgClient>(
         let delta = Delta {
             deleted: side(6),
             inserted: side(7),
+            retracted: side(8),
         };
         if out.last().is_none_or(|ev| ev.txn != txn) {
             out.push(Event {
@@ -1268,6 +1393,85 @@ mod tests {
         assert_eq!(
             shared_node("<https://x.org/entity/statement/Q1-abc> <p> <o> ."),
             None
+        );
+    }
+
+    // 0032 A20; 02 §6.3: a hidden entity's deltas name its own nodes and never a
+    // sitelink's, which goes by what it is about; a site's node stays; a reference node an
+    // earlier delta brought in is left for whoever else shows it.
+    #[test]
+    fn a_retraction_names_no_content() {
+        let line = |s: &str, p: &str, o: &str| format!("<{s}> <{p}> {o} .");
+        let shown = vec![
+            line(
+                "https://en.wikipedia.org/",
+                "http://wikiba.se/ontology#wikiGroup",
+                "\"wikipedia\"",
+            ),
+            line(
+                "https://en.wikipedia.org/wiki/Secret_title",
+                ABOUT,
+                "<https://x.org/entity/Q1>",
+            ),
+            line(
+                "https://en.wikipedia.org/wiki/Secret_title",
+                PART_OF,
+                "<https://en.wikipedia.org/>",
+            ),
+            line(
+                "https://x.org/entity/Q1",
+                "http://www.w3.org/2000/01/rdf-schema#label",
+                "\"Secret\"@en",
+            ),
+            line(
+                "https://x.org/entity/statement/Q1-ab",
+                "https://x.org/prop/statement/P1",
+                "\"hidden\"",
+            ),
+            line(
+                "https://x.org/wiki/Special:EntityData/Q1",
+                ABOUT,
+                "<https://x.org/entity/Q1>",
+            ),
+        ];
+        let mut r = Retraction::default();
+        r.learn(&shown);
+        let came = vec![
+            line(
+                "https://x.org/entity/Q1",
+                "http://schema.org/description",
+                "\"x\"@en",
+            ),
+            line(
+                "https://x.org/reference/0a1b",
+                "https://x.org/prop/reference/P2",
+                "\"src\"",
+            ),
+            line(
+                "https://en.wikipedia.org/wiki/Secret_title",
+                "http://schema.org/name",
+                "\"Secret title\"@en",
+            ),
+        ];
+        assert_eq!(
+            r.patterns(&shown, &[]),
+            [
+                "?s <http://schema.org/about> <https://x.org/entity/Q1> . ?s ?p ?o .",
+                "<https://x.org/entity/Q1> ?p ?o .",
+                "<https://x.org/entity/statement/Q1-ab> ?p ?o .",
+            ]
+        );
+        assert_eq!(
+            r.patterns(&[], &came),
+            [
+                "?s <http://schema.org/about> <https://x.org/entity/Q1> . ?s ?p ?o .",
+                "<https://x.org/entity/Q1> ?p ?o .",
+            ]
+        );
+        // A reference node the entity was the last to show goes, by its hash.
+        assert!(
+            r.patterns(&came, &[])
+                .contains(&"<https://x.org/reference/0a1b> ?p ?o .".to_string())
         );
     }
 

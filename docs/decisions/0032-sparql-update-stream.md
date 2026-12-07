@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-04 (A19)
+- **Updated:** 2026-12-07 (A21)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0018](0018-tenants.md), [0022](0022-federation.md), [0024](0024-subsidiary-accounts.md), [Wikibase contract](../api/wikibase-compat.md)
 
@@ -253,3 +253,32 @@ Replaced text: none; 02 §6.2 gains the refill and the new epoch.
   Chapter text: 02 §6.2; 03 §4.11.
 
 Replaced text: 02 §6.2; 03 §4.11.
+
+### A20. A hidden entity leaves the stream without its content
+
+- **Date:** 2026-12-07
+- **Source:** Direct: James, 2026-12-07, chose this ("Retract without content") over leaving the stream as it was, after a probe read a restricted entity's label and statements in the stream's `DELETE DATA`
+- **Change:** amends §2, §5; extends §3, §6
+- **Summary:** §5 had a read ACL produce a delta whose deleted side named every triple that left the public form, so the stream published to any reader, in the act of hiding an entity, what the entity had said; and the deltas stored while it was public went on serving its content for the retention window. Now the delta that takes a deleted or read-restricted entity out of a graph holds **patterns** and no triples, served as `DELETE WHERE`, and the same transaction rewrites every delta the stream stored for the entity in that graph to patterns too. `view.rdf_delta` gains the column `retracted`. A consumer that had applied the earlier deltas holds what it was sent, as with erasure; the patterns reach it next.
+
+  Chapter text: 02 §6.2, §6.3, §6.4; 03 §4.11.
+
+Replaced text: in 02 §6.3, "An `erase` record or a read ACL produces a delta whose deleted side names every triple that left the public form" now speaks of erasure alone; in 02 §6.2, "A **read ACL** or an **erasure** produces a delta whose deleted side is what left the public form and whose inserted side is empty, or the tombstone form where one exists."
+
+### A21. Calls made building A20: which nodes a pattern names, and what is rewritten
+
+- **Date:** 2026-12-07
+- **Source:** Direct: Claude, while building A20, 2026-12-07; unconfirmed
+- **Change:** extends §5
+- **Summary:** Six calls:
+  - A pattern names a subject by its IRI, `<s> ?p ?o`, for the entity, its statements and whatever else of its own the entity showed. These IRIs hold the entity's ID, a statement's UUID or a hash, and no content.
+  - A **sitelink's node** is named by the title it links to, so it is never named: it goes by `?s schema:about <entity> . ?s ?p ?o`, which takes the entity's data node with it. A **site's node** (`wikibase:wikiGroup`) is shared by every entity linked to that site and is left in place.
+  - A **reference or value node** the entity was the last to show is named by its IRI, which is the hash of its content. Someone who guesses the content can confirm the guess from the hash; the content is not sent. One that another entity still shows stays, as under A17.
+  - An **earlier delta** is rewritten in place and keeps its `seq`, `txn` and time: its two sides are emptied and it holds the patterns for the subjects it touched, except reference and value nodes it brought in, which another entity may show. A consumer that reads the range afterwards therefore drops the entity at its first delta in the range and is sent nothing of it after; the cursors do not move.
+  - This applies wherever the consumer finds an entity present and showing nothing: a deletion, a read restriction on the entity or on anything that encloses it, and a mirrored entity's tombstone. An entity that leaves a graph any other way is a delta of triples, as before.
+  - A tenant that hides a **shared** entity gets the pattern delta in its own rows; the shared rows stored earlier are not rewritten, since they are every tenant's and hold a mirror's public data.
+  - Not done here: the erasure purge of §5, which is still not built; batch files under `/dumps/updates/`, which are not written yet and would need rewriting the same way.
+
+  Chapter text: 02 §6.3.
+
+Replaced text: none; 02 §6.3 gains the paragraph.

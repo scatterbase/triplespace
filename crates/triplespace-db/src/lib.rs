@@ -289,6 +289,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0063_site_stats",
         sql: include_str!("../migrations/0063_site_stats.sql"),
     },
+    Migration {
+        name: "0064_rdf_retraction",
+        sql: include_str!("../migrations/0064_rdf_retraction.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

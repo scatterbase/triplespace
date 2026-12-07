@@ -993,7 +993,7 @@ The `tenant` column of `report_entry`, `report_state` and `site_stats` is `text 
 
 ### 4.11 RDF deltas
 
-*Sources: [0032](../decisions/0032-sparql-update-stream.md) §3; [0083](../decisions/0083-write-path-in-three-tiers.md) §3, §7.*
+*Sources: [0032](../decisions/0032-sparql-update-stream.md) §3, A20; [0083](../decisions/0083-write-path-in-three-tiers.md) §3, §7.*
 
 ```sql
 CREATE TABLE view.rdf_delta (
@@ -1006,6 +1006,7 @@ CREATE TABLE view.rdf_delta (
   resolved_version bigint,                -- 0013 §5.1, for resolved deltas
   deleted      bytea NOT NULL,            -- N-Triples (N-Quads under full), canonical order, lz4
   inserted     bytea NOT NULL,
+  retracted    bytea NOT NULL DEFAULT '',  -- `DELETE WHERE` patterns, one to a line: what leaves without being named (0032 A20)
   txn          bigint NOT NULL,            -- the appending transaction; one event per txn (0032 §6)
   time         timestamptz NOT NULL
 );
@@ -1045,6 +1046,7 @@ CREATE TABLE ops.tenant_epoch (            -- the stream epoch per tenant
 - **A transaction is one event.** Every row carries the `txn` of the appending transaction whose records caused it (`txn bigint NOT NULL`, indexed with `seq`); the consumer delivers the deltas of one transaction, an edit or one block of a bulk job, as one event whose cursor is the transaction's last `seq`, so a consumer applies an edit atomically and never sees half of it.
 - **Retention is a window.** Rows older than `updates.retention` (`site` configuration, default 30 days) are deleted by a daily sweep. A consumer whose cursor has fallen out of the window is told to reload ([0032](../decisions/0032-sparql-update-stream.md) §6). This is how a Kafka-fed updater behaves, with the window as the topic's retention.
 - **The table is stored, not recomputed.** A rebuild of `view` **truncates** `rdf_delta` rather than replaying it, since replaying a `latest` mirror would emit all of Wikidata's RDF into a thirty-day window to no purpose; delta production restarts at the rebuild's head, and consumers reload from the post-rebuild dump as they do after bootstrap ([02](02-graphs-rdf-and-query.md)). Every cursor carries an **epoch**: `ops.tenant_epoch` holds one per tenant, and one for the shared stream, bumped by a rebuild, by a change to the tenant's provider list or isolation, and by a base alias, so a tenant that opts in to a provider tells only its own consumers to reload. The epoch carries a **rendering version** that a change to `scatter-wikibase-rdf`, `triplespace-rdf` or a normalizer increments, because `DELETE DATA` matches only byte-identical triples; the lexical forms are pinned as a fixture in `wikibase-compat.md`. A cursor from an earlier epoch is refused with the reload response, as an expired one is.
+- **A hidden entity's rows hold patterns.** The delta that takes a deleted or read-restricted entity out of a graph has empty `deleted` and `inserted` and its patterns in `retracted`, and the consumer rewrites the entity's earlier rows in that graph the same way, found by `entity_id` (02 §6.3; 0032 A20).
 - **Erasure purge** finds rows by `entity_id` and, for metadata-only rows, by `(partition, "offset")` (§9.6).
 - **`txn` is stamped when the work is queued.** Composition queues the delta consumer's work in its own transaction, and the work key carries `pg_current_xact_id()`; no record and no other table holds a transaction ID (0032 A15). Both sides of a delta are sorted N-Triples lines, compressed by TOAST's lz4, and `seq` comes from a sequence the consumer draws on while it holds one advisory lock for the instance (0032 A17).
 - **A backup carries `ops.tenant_epoch`** and none of the `view` tables here. A restore begins a new epoch for every stream that was on and has it record its graphs again, since the rebuild left no deltas and a cursor from before the restore must not pass as current (0032 A17).

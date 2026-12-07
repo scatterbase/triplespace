@@ -185,6 +185,38 @@ async fn dump(database: &str, dumps: &Path) {
     .unwrap();
 }
 
+/// Applies events to a store held as a set of N-Triples lines: the patterns of each
+/// delta, then its deleted and inserted lines.
+fn apply(store: &mut BTreeSet<String>, events: &[updates::Event]) {
+    for event in events {
+        for (_, delta) in &event.parts {
+            for pattern in &delta.retracted {
+                let subjects: Vec<String> = match pattern.strip_prefix("?s ") {
+                    // `?s <p> <o> . ?s ?p ?o .`
+                    Some(rest) => {
+                        let tail = format!(" {}", rest.strip_suffix(" ?s ?p ?o .").unwrap());
+                        store
+                            .iter()
+                            .filter_map(|l| l.strip_suffix(&tail))
+                            .map(str::to_string)
+                            .collect()
+                    }
+                    // `<s> ?p ?o .`
+                    None => vec![pattern.strip_suffix(" ?p ?o .").unwrap().to_string()],
+                };
+                for s in subjects {
+                    let prefix = format!("{s} ");
+                    store.retain(|l| !l.starts_with(&prefix));
+                }
+            }
+            for l in &delta.deleted {
+                store.remove(l);
+            }
+            store.extend(delta.inserted.iter().cloned());
+        }
+    }
+}
+
 // 0032 §1, §2, §3, §6, §7; 02 §6.1: the stream is the dump, kept current.
 #[tokio::test]
 #[allow(clippy::too_many_lines)]
@@ -746,6 +778,156 @@ async fn a_dump_with_the_stream_applied_is_the_later_dump() {
             reloaded.extend(delta.inserted.iter().cloned());
         }
     }
+    dump(&database, &dumps).await;
+    assert_eq!(reloaded, dump_lines(&dumps, "wikibase-skolem.nt.gz").1);
+
+    // 0032 §5 (A20); 02 §6.3: an entity put behind a read restriction leaves the stream
+    // without its content. The delta that hides it is patterns, and so, afterwards, are
+    // the deltas that carried its label and its statement while it was public.
+    let start = updates::head(&client, TENANT)
+        .await
+        .unwrap()
+        .unwrap()
+        .cursor;
+    let hidden = write(
+        "new=item",
+        serde_json::json!({
+            "labels": {"en": {"language": "en", "value": "Withheld label"}},
+            "claims": [{"mainsnak": snak(&p, "withheld value"), "type": "statement",
+                        "rank": "normal", "references": reference(&p)}],
+        }),
+    )
+    .await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    app.work_until_idle(100_000).await.unwrap();
+    let _ = write(
+        &format!("id={hidden}"),
+        serde_json::json!({"labels": {"en": {"language": "en", "value": "Withheld label, renamed"}}}),
+    )
+    .await;
+    app.work_until_idle(100_000).await.unwrap();
+    let stream = async |from: i64| {
+        updates::events(&client, TENANT, &base, &resolved_only, from, 1000)
+            .await
+            .unwrap()
+    };
+    let public = stream(start.seq).await;
+    assert_eq!(public.len(), 2, "{public:#?}");
+    assert!(
+        public[1]
+            .request(&base, &resolved_only)
+            .contains("Withheld label, renamed")
+    );
+    let read_so_far = public[0].seq;
+
+    // The owner joins the group the restriction names: an ACL's writer may not lock
+    // itself out (09).
+    let rights = api.get("action=query&meta=tokens&type=userrights").await["query"]["tokens"]
+        ["userrightstoken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let granted = api
+        .post(
+            "action=userrights",
+            &format!("user=Librarybase&add=sysop&token={}", enc(&rights)),
+        )
+        .await;
+    assert!(granted["error"].is_null(), "{granted}");
+    let acl = async |method: &str, body: Value| {
+        let req = Request::builder()
+            .method(method)
+            .uri(format!("{REST}/acl/entity/{hidden}"))
+            .header(header::HOST, HOST)
+            .header(header::COOKIE, format!("triplespace_session={session}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let r = router_with(app.clone(), triplespace_api_rest::routes())
+            .oneshot(req)
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK, "{method} acl");
+    };
+    acl(
+        "PUT",
+        serde_json::json!({"restrictions": {"read": {"group": "sysop"}}, "reason": "test", "token": csrf}),
+    )
+    .await;
+    app.work_until_idle(100_000).await.unwrap();
+
+    let stored: i64 = client
+        .query_one(
+            "SELECT count(*) FROM view.rdf_delta
+              WHERE entity_id = $1 AND (length(deleted) > 0 OR length(inserted) > 0)",
+            &[&hidden],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(stored, 0, "no stored delta holds a triple of the entity");
+    // Whoever reads the range now, from its start or from part of the way, is sent
+    // patterns and nothing the entity said.
+    let entity = format!("<{base}entity/{hidden}> ?p ?o .");
+    for from in [start.seq, read_so_far] {
+        let rewritten = stream(from).await;
+        assert!(!rewritten.is_empty());
+        let mut requests = String::new();
+        for event in &rewritten {
+            requests.push_str(&event.request(&base, &resolved_only));
+            requests.push('\n');
+        }
+        assert!(!requests.contains("ithheld"), "{requests}");
+        assert!(!requests.contains("DATA {"), "{requests}");
+        assert!(
+            requests.contains(&format!("DELETE WHERE {{\n{entity}\n}}")),
+            "{requests}"
+        );
+        assert!(
+            requests.contains("?s <http://schema.org/about> <"),
+            "{requests}"
+        );
+    }
+    // The route says the same to an anonymous reader.
+    let r = fetch(format!("{REST}/updates?from={start}"), None).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let body = text(r).await;
+    assert!(
+        body.contains("DELETE WHERE {") && !body.contains("ithheld"),
+        "{body}"
+    );
+    // A store that held the entity's first form, and applies the rest, holds what a
+    // dump holds now: nothing of the entity, and the reference the other items cite.
+    for l in &public[0].parts[0].1.inserted {
+        reloaded.insert(l.clone());
+    }
+    assert!(reloaded.iter().any(|l| l.contains("Withheld label")));
+    let rewritten = stream(read_so_far).await;
+    apply(&mut reloaded, &rewritten);
+    dump(&database, &dumps).await;
+    let now = dump_lines(&dumps, "wikibase-skolem.nt.gz").1;
+    assert!(!now.iter().any(|l| l.contains("ithheld")));
+    assert!(now.iter().any(|l| l.contains("a shared source")));
+    assert_eq!(reloaded, now);
+
+    // Lifted: the entity comes back whole, as data.
+    let at = rewritten.last().unwrap().seq;
+    acl(
+        "DELETE",
+        serde_json::json!({"reason": "test", "token": csrf}),
+    )
+    .await;
+    app.work_until_idle(100_000).await.unwrap();
+    let back = stream(at).await;
+    assert!(
+        back.iter().any(|e| e
+            .request(&base, &resolved_only)
+            .contains("Withheld label, renamed")),
+        "{back:#?}"
+    );
+    apply(&mut reloaded, &back);
     dump(&database, &dumps).await;
     assert_eq!(reloaded, dump_lines(&dumps, "wikibase-skolem.nt.gz").1);
 
