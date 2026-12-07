@@ -13,7 +13,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
-use scatter_projection::Backend as _;
+use scatter_projection::{Backend as _, Worker};
+use triplespace_api_ingest::PgIngest;
 use triplespace_api_ingest::worker::{Which, discard, parked, retry, worker};
 
 use crate::common::{connect, farm_of, store_sized};
@@ -201,8 +202,24 @@ async fn client_and_limit(at: &At) -> Result<(tokio_postgres::Client, u32)> {
     Ok((client, worker(&pipeline)?.max_attempts))
 }
 
-/// The worker tasks, until every one stops: at once with `--until-idle` when the queues
-/// are empty, otherwise never, short of a signal.
+/// Whether any of the worker's queues still holds an item it would apply: one leased by
+/// another process counts until that process commits. Parked items do not, nor do the
+/// queues of consumers this worker does not run. An error reads as nothing waiting, so
+/// that `--until-idle` stops rather than spins; the pass that met it reported it.
+async fn waiting(store: &PgIngest, worker: &Worker<PgIngest>) -> bool {
+    let Ok(mut cx) = store.begin().await else {
+        return false;
+    };
+    let lag = store.queue_lag(&mut cx, worker.max_attempts).await;
+    let _ = store.rollback(cx).await;
+    lag.is_ok_and(|lag| {
+        lag.iter()
+            .any(|l| l.waiting > 0 && worker.consumers().iter().any(|c| c.name() == l.consumer))
+    })
+}
+
+/// The worker tasks, until every one stops: with `--until-idle` once no queue holds an
+/// item to apply, whichever process holds it, otherwise never, short of a signal.
 async fn run_worker(args: &Run) -> Result<()> {
     let client = connect(&args.at.database).await?;
     let farm = farm_of(&client).await?;
@@ -234,7 +251,10 @@ async fn run_worker(args: &Run) -> Result<()> {
                         }
                         applied += ran.applied;
                         if ran.idle() || (until_idle && ran.applied == 0) {
-                            if until_idle {
+                            // A pass that applied nothing is not an empty queue: another
+                            // process's workers (a server's) may hold a tenant's lock or
+                            // have leased its items, which stay queued until they commit.
+                            if until_idle && !waiting(&store, &worker).await {
                                 return applied;
                             }
                             tokio::time::sleep(idle).await;
