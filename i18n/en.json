@@ -1188,7 +1188,7 @@
 	"ts-oauth-bound-elsewhere": "That account already logs in to another account on this wiki.",
 	"ts-last-binding": "This is your only way to log in, so it cannot be removed.",
 	"ts-external-required": "This wiki keeps your sign-in with another account you hold: it cannot be removed, and no account is made from a password.",
-	"ts-name-reserved": "Names beginning with a provider's label and a hyphen are kept for accounts signed in through that provider.",
+	"ts-name-reserved": "That name is reserved: an account held it once, or it begins with a provider's label and a hyphen.",
 	"ts-strict-identity": "On this wiki a login holds one external sign-in method, the one its name follows, so another cannot be added.",
 	"ts-strict-name": "On this wiki an account is named after the account held with the provider; the name is not chosen.",
 	"ts-reclaimed": "Welcome back: the wiki this one was moved from confirmed that this account is yours.",

@@ -41,7 +41,6 @@ log-event proposal/propose
 log-event proposal/submit
 log-event proposal/withdraw
 log-event reclaim/reclaim
-log-event renameuser/renameuser
 log-event renameuser/vanish
 log-event retention/apply
 log-event retention/set
@@ -77,7 +76,6 @@ module action=import
 module action=oauthconsumer
 module action=patrol
 module action=removeauthenticationdata
-module action=renameuser
 module action=tag
 module action=templatedata
 module action=upload
@@ -167,7 +165,6 @@ permission mwoauthviewprivate
 permission nuke
 permission patrol
 permission property-term
-permission renameuser
 permission reupload
 permission reupload-own
 permission reupload-shared
@@ -186,7 +183,6 @@ permission ts-takedown
 permission ts-transferaccount
 permission ts-unlink
 permission ts-viewerasures
-permission ts-viewip
 permission ts-viewoperator
 permission ts-viewrejects
 permission ts-viewtakedown
@@ -206,7 +202,6 @@ route /oauth/revoke
 route /oauth/token
 route DELETE /account/authorizations/{}/{}
 route DELETE /account/links/{}
-route DELETE /account/preferences/{}
 route DELETE /acl/set/{}
 route DELETE /category-mappings/{}
 route DELETE /entity/{}/sitelinks/{}
@@ -218,7 +213,6 @@ route DELETE /watchlist/{}/{}
 route GET /account/authorizations
 route GET /account/export
 route GET /account/pending-subsidiaries
-route GET /account/requests
 route GET /acl/set/{}
 route GET /actor/{}
 route GET /actor/{}/contributions
@@ -342,8 +336,6 @@ route PATCH /page/{}/statements/{}
 route POST /account/import
 route POST /account/links
 route POST /account/rename
-route POST /account/requests/{}/approve
-route POST /account/requests/{}/reject
 route POST /account/vanish
 route POST /activity/{}/{}/patrol
 route POST /actor/{}/transfer
