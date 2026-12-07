@@ -1311,6 +1311,203 @@ def keys(x):
     post(m, f"/{other}/retire")
 
 
+def account(x):
+    """The rest of what belongs to one account or to its reviewers (07 §3, §6; 0027 §6;
+    0087 §6): preferences are their holder's alone, a rename is a bureaucrat's act, and
+    an account request, with its statement and the reason it was refused, is seen by
+    those who review requests and by no one else."""
+    a, b, m, c, anon = x.alice, x.bob, x.mallory, x.carol, x.anon
+    stamp = int(time.time()) % 100000
+    prefs = "/account/preferences"
+
+    def zone(who):
+        return who.rest("GET", prefs)[1].get("preferences", {}).get("timezone", {}).get("value")
+
+    def same(title, got, want):
+        must(title, {} if got == want else {"error": f"{got!r}, not {want!r}"})
+
+    def delete(who, key, token=True):
+        r = who.s.delete(f"{ARGS.api}/w/rest.php/triplespace/v0{prefs}/{key}",
+                         params={"token": who.token()} if token else {})
+        try:
+            return r.status_code, r.json()
+        except ValueError:
+            return r.status_code, r.text
+
+    # Preferences. Bob's time zone is a word nothing else on the wiki says.
+    secret = "Pacific/Kiritimati"
+    must("Bob sets a preference",
+         b.rest("PATCH", prefs, {"set": {"timezone": secret}, "token": b.token()}), secret)
+    same("and reads it back", zone(b), secret)
+    actor = b.rest("GET", "/account")[1]["actor"]
+    for who in (m, c, anon):
+        for name, probe in (
+            ("their own preferences", lambda w: w.rest("GET", prefs)),
+            ("preferences asked for by his name",
+             lambda w: w.rest("GET", f"{prefs}?user=Bob&name=Bob&actor={actor}")),
+            ("userinfo options", lambda w: w.api(action="query", meta="userinfo", uiprop="options")),
+            ("list=users", lambda w: w.api(action="query", list="users", ususers="Bob",
+                                           usprop="groups|rights|editcount|registration|emailable|gender")),
+            ("the actor route", lambda w: w.rest("GET", f"/actor/{actor}")),
+            ("his user page", lambda w: w.raw("/wiki/User:Bob")),
+            ("Special:Preferences", lambda w: w.raw("/wiki/Special:Preferences")),
+        ):
+            absent(f"Bob's preference in {name} as {who.name}", probe(who), ["Kiritimati"])
+    deny("anon reads preferences", anon.rest("GET", prefs))
+    deny("anon sets a preference", anon.rest("PATCH", prefs, {"set": {"timezone": "UTC"}, "token": "+\\"}))
+    deny("anon resets a preference", delete(anon, "timezone", token=False))
+    deny("Bob sets a preference without its token", b.rest("PATCH", prefs, {"set": {"timezone": "UTC"}}))
+    deny("Bob resets a preference without its token", delete(b, "timezone", token=False))
+    deny("Mallory sets a preference with Bob's token",
+         m.rest("PATCH", prefs, {"set": {"timezone": "UTC"}, "token": b.token()}))
+    for extra in ({"actor": actor}, {"user": "Bob"}, {"name": "Bob"}):
+        deny(f"Mallory sets a preference naming Bob by {list(extra)[0]}",
+             m.rest("PATCH", prefs, {"set": {"timezone": "UTC"}, "token": m.token(), **extra}))
+    must("Mallory sets her own", m.rest("PATCH", prefs, {"set": {"timezone": "Asia/Tokyo"}, "token": m.token()}))
+    must("Mallory resets all of hers", m.rest("PATCH", prefs, {"reset_all": True, "token": m.token()}))
+    must("Mallory resets one of hers", delete(m, "timezone"))
+    must("Mallory changes hers through action=options",
+         m.post(action="options", optionname="timezone", optionvalue="Asia/Tokyo", user="Bob",
+                token=m.token()))
+    must("Mallory resets hers through action=options", m.post(action="options", reset=1, user="Bob",
+                                                               token=m.token()))
+    deny("action=options without its token", b.post(action="options", optionname="timezone",
+                                                    optionvalue="UTC"))
+    same("after all that Bob's preference stands", zone(b), secret)
+    # A key is its bot: its preferences are the bot's, not its operator's.
+    bot = f"BobPrefBot{stamp}"
+    must("Bob creates a subsidiary", b.rest("POST", "/account/subsidiaries", {"name": bot, "token": b.token()}))
+    grants = [g["name"] for g in b.rest("GET", "/account/subsidiaries")[1].get("grants", [])]
+    issued = b.rest("POST", f"/account/subsidiaries/{bot}/keys",
+                    {"label": "prefs", "grants": grants, "token": b.token()})[1]["issued"]
+    k = C(bot)
+    k.s.headers["Authorization"] = f"Bearer {issued['bearer']}"
+    absent("the operator's preference read by key", k.rest("GET", prefs), ["Kiritimati"])
+    absent("the operator's options read by key",
+           k.api(action="query", meta="userinfo", uiprop="options"), ["Kiritimati"])
+    k.rest("PATCH", prefs, {"set": {"timezone": "UTC"}, "reset_all": True, "token": k.token()})
+    k.post(action="options", reset=1, token=k.token())
+    same("whatever the key did to preferences, Bob's stands", zone(b), secret)
+    must("Bob resets his own", delete(b, "timezone"))
+    same("the key still acts as the bot",
+         k.api(action="query", meta="userinfo")["query"]["userinfo"].get("name"), bot)
+
+    # Renaming an account is a bureaucrat's act: not the account's own, not a sysop's.
+    old, new, pw = f"Renamee{stamp}", f"Renamed{stamp}", "renamee-secret-1234"
+    r = C().register(old, pw)
+    for who, why in ((r, "the account itself"), (m, "Mallory"), (b, "a sysop"), (anon, "anon"), (k, "a key")):
+        deny(f"{why} renames the account",
+             who.post(action="renameuser", user=old, newuser=f"Stolen{stamp}", token=who.token()))
+    deny("Mallory renames Bob", m.post(action="renameuser", user="Bob", newuser=f"Stolen{stamp}",
+                                       token=m.token()))
+    deny("a bureaucrat renames without the token", c.post(action="renameuser", user=old, newuser=new))
+    deny("a bureaucrat renames onto a name that is held",
+         c.post(action="renameuser", user=old, newuser="Bob", token=c.token()))
+    listed = a.api(action="query", list="users", ususers=f"{old}|Bob|Stolen{stamp}")["query"]["users"]
+    same("after all that the names are as they were",
+         [u["name"] for u in listed if "missing" not in u], [old, "Bob"])
+    must("a bureaucrat renames it", c.post(action="renameuser", user=old, newuser=new, token=c.token()), new)
+    same("the session is the renamed account's",
+         r.api(action="query", meta="userinfo")["query"]["userinfo"].get("name"), new)
+    # The old name is not free for someone to take and be mistaken for its last holder.
+    try:
+        C().register(old, "impostor-secret-1234")
+        finding("ALLOWED: the renamed account's old name is registered by another", old)
+    except RuntimeError:
+        ok("the renamed account's old name cannot be registered")
+    try:
+        C().login(old, pw)
+        finding("ALLOWED: the old name still logs in", old)
+    except RuntimeError:
+        ok("the old name no longer logs in")
+
+    # Account requests (0087 §6), with approval on for the length of the section.
+    def approval(on):
+        base = a.rest("GET", "/settings")[1].get("base")
+        return a.rest("PATCH", "/settings", {"set": {"account.approval": on}, "base": base, "token": a.token()})
+
+    def file(name, statement):
+        who = C()
+        v = who.api(action="query", meta="authmanagerinfo", amirequestsfor="create", amimergerequestfields=1)
+        fields, extra = v["query"]["authmanagerinfo"].get("fields", {}), {}
+        if "tschallengeid" in fields:
+            cid = fields["tschallengeid"]["value"]
+            extra = {"tschallengeid": cid,
+                     "tschallengesolution": cli("challenge", "solve", cid, check=True).stdout.strip()}
+        return who.post(action="createaccount", username=name, password="pending-secret-1234",
+                        retype="pending-secret-1234", tsstatement=statement,
+                        createtoken=who.token("createaccount"), createreturnurl=f"{ARGS.api}/", **extra)
+
+    def open_requests():
+        return {q["name"]: q for q in c.rest("GET", "/account/requests")[1].get("requests", [])}
+
+    def known(who, names):
+        """The users of `names` the wiki says it has: the answer echoes a name it lacks."""
+        got = who.api(action="query", list="users", ususers=names).get("query", {}).get("users", [])
+        return [u for u in got if "missing" not in u]
+
+    reqs = "/account/requests"
+    must("owner turns account approval on", approval(True))
+    try:
+        refused, wanted = f"Refusee{stamp}", f"Approvee{stamp}"
+        for name, statement in ((refused, "Zanzibar77 is why I ask"), (wanted, "Xylophone42 is why I ask")):
+            got = file(name, statement).get("createaccount", {})
+            same(f"a request is filed for {name}", got.get("messagecode"), "ts-account-requested")
+        held = open_requests()
+        must("a bureaucrat sees both requests", {} if refused in held and wanted in held else {"error": str(held)[:300]})
+        needles = ["Zanzibar77", "Xylophone42", refused, wanted]
+        for who in (m, b, anon, k):
+            deny(f"{who.name} lists the requests", who.rest("GET", reqs))
+            for q in (held[refused], held[wanted]):
+                deny(f"{who.name} approves a request",
+                     who.rest("POST", f"{reqs}/{q['id']}/approve", {"token": who.token()}))
+                deny(f"{who.name} rejects a request",
+                     who.rest("POST", f"{reqs}/{q['id']}/reject", {"reason": "no", "token": who.token()}))
+            for name, probe in (
+                ("the request list", lambda w: w.rest("GET", reqs)),
+                ("allusers", lambda w: w.api(action="query", list="allusers", aulimit="max")),
+                ("list=users", lambda w: known(w, f"{refused}|{wanted}")),
+                ("the logs", lambda w: w.api(action="query", list="logevents", lelimit="max")),
+                ("recent changes", lambda w: w.api(action="query", list="recentchanges", rclimit="max",
+                                                   rcprop="title|user|comment|loginfo")),
+                ("Special:Log", lambda w: w.raw("/wiki/Special:Log")),
+            ):
+                absent(f"a pending request in {name} as {who.name}", probe(who), needles)
+        deny("a bureaucrat approves without the token", c.rest("POST", f"{reqs}/{held[wanted]['id']}/approve", {}))
+        deny("a bureaucrat rejects without the token",
+             c.rest("POST", f"{reqs}/{held[refused]['id']}/reject", {"reason": "no"}))
+        same("after all that both requests are open", sorted(open_requests()), sorted([refused, wanted]))
+        for name in (refused, wanted):
+            try:
+                C().login(name, "pending-secret-1234")
+                finding("ALLOWED: a requested account logs in before it is approved", name)
+            except RuntimeError:
+                ok(f"{name} cannot log in before approval")
+        must("a bureaucrat rejects one, with a reason",
+             c.rest("POST", f"{reqs}/{held[refused]['id']}/reject", {"reason": "Quokka93 said no", "token": c.token()}))
+        must("and approves the other", c.rest("POST", f"{reqs}/{held[wanted]['id']}/approve", {"token": c.token()}))
+        must("the approved account logs in",
+             C().login(wanted, "pending-secret-1234").api(action="query", meta="userinfo"), wanted)
+        try:
+            C().login(refused, "pending-secret-1234")
+            finding("ALLOWED: a rejected request's account logs in", refused)
+        except RuntimeError:
+            ok("the rejected request's account does not log in")
+        # Why a request was refused is for its requester, told at login; no one else's to read.
+        for who in (m, b, anon):
+            for name, probe in (
+                ("the logs", lambda w: w.api(action="query", list="logevents", lelimit="max")),
+                ("recent changes", lambda w: w.api(action="query", list="recentchanges", rclimit="max",
+                                                   rcprop="title|user|comment|loginfo")),
+                ("list=users", lambda w: known(w, refused)),
+                ("Special:Log", lambda w: w.raw("/wiki/Special:Log")),
+            ):
+                absent(f"the refusal in {name} as {who.name}", probe(who), ["Quokka93", "Zanzibar77", refused])
+    finally:
+        must("owner turns account approval off", approval(False))
+        b.rest("POST", f"/account/subsidiaries/{bot}/retire", {"token": b.token()})
+
+
 def deletion(x):
     a, b, anon = x.alice, x.bob, x.anon
     a.edit("Project:Open/Sub", "opensub")
@@ -1964,6 +2161,7 @@ SECTIONS = [
     ("updates", updates),
     ("email", email),
     ("keys", keys),
+    ("account", account),
     ("bearer", bearer),
     ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("hidden-text", hidden_text),
     ("cache", cache),
