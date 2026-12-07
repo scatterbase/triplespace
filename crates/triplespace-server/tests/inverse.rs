@@ -794,6 +794,17 @@ async fn a_statement_projects_its_inverse_onto_the_entity_it_names() {
         )
         .await;
     assert!(deleted["error"].is_null(), "{deleted}");
+    // At once, in the deletion's own transaction, before any worker runs (0116 A6).
+    assert_eq!(
+        count(&database, rows).await,
+        0,
+        "withdrawn before the worker runs"
+    );
+    let on_whole = read(&mut owner, &whole).await;
+    assert!(
+        on_whole["claims"][&has_part].is_null(),
+        "before the worker runs: {on_whole}"
+    );
     drain(&database).await;
     assert_eq!(count(&database, rows).await, 0, "withdrawn with its source");
     let on_whole = read(&mut owner, &whole).await;

@@ -956,6 +956,17 @@ def projections(x):
     drain()
     must("the projection returns when the restriction is lifted",
          x.anon.api(action="wbgetentities", ids=whole), later)
+    # A deletion is a read restriction too, and withdraws as one: at once.
+    must("sysop deletes the projecting entity",
+         x.bob.post(action="delete", title=f"Item:{later}", reason="acl_check", token=x.bob.token()))
+    for name, probe in reads[:3]:
+        absent(f"projection withdrawn at once with a deleted source via {name}", probe(x.anon),
+               [later, "Acl later part"])
+    must("sysop restores it",
+         x.bob.post(action="undelete", title=f"Item:{later}", reason="acl_check", token=x.bob.token()))
+    drain()
+    must("the projection returns when the entity is restored",
+         x.anon.api(action="wbgetentities", ids=whole), later)
 
 
 def deletion(x):
