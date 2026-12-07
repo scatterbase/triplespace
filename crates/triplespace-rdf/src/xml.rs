@@ -850,6 +850,61 @@ pub async fn pages_in_category<C: GenericClient>(
         .collect())
 }
 
+/// A member of a category as `list=categorymembers` lists it: its page, and the sort key
+/// it is listed under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Member {
+    /// The page ID.
+    pub page_id: u64,
+    /// The namespace.
+    pub ns: i32,
+    /// The title within the namespace.
+    pub title: String,
+    /// The sort key the page is listed under: its least, where it holds two.
+    pub sortkey: String,
+}
+
+/// Up to `limit` members of a category by sort key and then page ID, each page once,
+/// starting after `after` (a member's sort key and page ID) where one is given: one page
+/// of `list=categorymembers` (0038 §13, A19). `category` is as [`category_name`] gives it.
+///
+/// # Errors
+///
+/// A database failure.
+pub async fn category_members_after<C: GenericClient>(
+    client: &C,
+    tenant: &str,
+    category: &str,
+    after: Option<(&str, u64)>,
+    limit: i64,
+) -> Result<Vec<Member>, BuildError> {
+    let (key, id) = match after {
+        Some((key, id)) => (Some(key), i64::try_from(id).unwrap_or(i64::MAX)),
+        None => (None, 0),
+    };
+    let rows = client
+        .query(
+            "SELECT p.page_id, p.ns, p.title, min(c.sortkey) AS sortkey FROM view.page_category c
+             JOIN view.page p ON p.tenant = c.tenant AND p.page_id = c.page_id
+             WHERE c.tenant = $1 AND c.category = $2 AND NOT p.deleted AND p.latest_offset IS NOT NULL
+             GROUP BY p.page_id, p.ns, p.title
+             HAVING $3::text IS NULL OR (min(c.sortkey), p.page_id) > ($3::text, $4::bigint)
+             ORDER BY min(c.sortkey), p.page_id LIMIT $5",
+            &[&tenant, &category, &key, &id, &limit],
+        )
+        .await
+        .map_err(db)?;
+    Ok(rows
+        .iter()
+        .map(|r| Member {
+            page_id: u64::try_from(r.get::<_, i64>(0)).unwrap_or_default(),
+            ns: r.get(1),
+            title: r.get(2),
+            sortkey: r.get(3),
+        })
+        .collect())
+}
+
 /// A category name as the rows keep it.
 #[must_use]
 pub fn category_name(category: &str) -> String {

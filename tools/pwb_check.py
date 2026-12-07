@@ -422,6 +422,34 @@ def main():
         if "diff-addedline" not in html or "Edited." not in html:
             raise RuntimeError(f"unexpected diff: {html[:200]!r}")
         return f"{older.revid} -> {newest.revid}: {html.count('<tr>')} rows"
+    def category_members():
+        # Three members read two at a time: Pywikibot follows `gcmcontinue`, so a
+        # continuation that did not advance would list for ever.
+        name = f"Category:Pwb check {stamp}"
+        made = []
+        for n, key in enumerate("cab"):
+            page = pywikibot.Page(site, f"Project:Pwb member {stamp} {n}")
+            page.text = f"A member. [[{name}|{key}]]"
+            page.save(summary="pwb_check: category member")
+            made.append((key, page.title()))
+        cat = pywikibot.Category(site, name)
+        step_was, pywikibot.config.step = pywikibot.config.step, 2
+        try:
+            got = []
+            for member in site.categorymembers(cat):
+                got.append(member.title())
+                if len(got) > 10:
+                    raise AssertionError(f"the listing does not end: {got}")
+        finally:
+            pywikibot.config.step = step_was
+        want = [title for _, title in sorted(made)]
+        assert got == want, f"{got}, not {want}"
+        only = [m.title() for m in cat.members(namespaces=[14])]
+        assert only == [], f"no subcategory was made, yet: {only}"
+        return f"{len(got)} members by sort key, two at a time"
+    step("read: Category members, with continuation and a namespace filter", category_members,
+         skip=skip_w)
+
     step("read: action=compare and parentid", page_compare, skip=skip_w or "page" not in state)
 
     def page_conflict():

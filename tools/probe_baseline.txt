@@ -91,7 +91,6 @@ module action=wbsetclaimvalue
 module action=wbsetsitelink
 module generator=allpages
 module generator=allredirects
-module generator=categorymembers
 module generator=querypage
 module generator=redirects
 module list=abusefilters
@@ -101,7 +100,6 @@ module list=alldeletedrevisions
 module list=allimages
 module list=allredirects
 module list=alltransclusions
-module list=categorymembers
 module list=deletedrevs
 module list=embeddedin
 module list=filearchive
@@ -244,7 +242,6 @@ route GET /entity/{}/referrers
 route GET /entity/{}/schemas
 route GET /entity/{}/sitelinks/{}
 route GET /entity/{}/upstream
-route GET /export/{}
 route GET /extraction/{}
 route GET /extraction/{}/orphans
 route GET /extraction/{}/unmapped
@@ -417,7 +414,6 @@ setting entities.closure_depth
 setting entities.label_ttl
 setting entities.mirror
 setting entities.term_languages
-setting export.keep_days
 setting export.max_bytes
 setting federation.accept_fep8b32
 setting federation.accept_rfc9421

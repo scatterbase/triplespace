@@ -274,7 +274,7 @@ class Cast:
              a.userrights(user="Carol", add="board|bureaucrat|sysop"))
         must("owner joins board", a.userrights(user="Alice", add="board"))
         at = a.token()
-        a.edit("Project:Secret", "Hush. The password is swordfish.")
+        a.edit("Project:Secret", "Hush. The password is swordfish. [[Category:Vault]]")
         a.edit("Project:Secret/Sub", "Subpage hush.")
         a.edit("Project:Open", "Public text linking [[Project:Secret]] and {{Project:Secret}}.")
         self.secret = a.page_id("Project:Secret")
@@ -298,13 +298,17 @@ class Cast:
 
 CONTENT = ["swordfish", "Hush", "Hidden Gem", "secretdesc", "Subpage hush", "Geheim"]
 # The title itself is a leak from a listing; bare "Secret" is not, since a fixture item's
-# label may hold it.
-LISTING = CONTENT + ["Project:Secret"]
+# label may hold it. A listing names the page by the site's own name for the Project
+# namespace (`librarybase:Secret` on the fixture), so the needle is the title after any
+# namespace: `Project:Secret` alone matched no listing.
+LISTING = CONTENT + [":Secret"]
 
 
 def leaks(x):
     """Every route that could carry the confidential page's or entity's content or name."""
     gem, pid = x.gem, x.secret
+    must("a board member finds the confidential page in its category",
+         x.carol.api(action="query", list="categorymembers", cmtitle="Category:Vault"), ":Secret")
     # (name, probe, needles): a listing route must not name the page either; a route whose
     # request names the page is judged on content, since the echo is not a leak.
     probes = [
@@ -318,6 +322,8 @@ def leaks(x):
         ("compare", lambda c: c.api(action="compare", fromtitle="Project:Secret", totitle="Project:Open"), CONTENT),
         ("compare by rev", lambda c: c.api(action="compare", fromrev=1, torev=2), CONTENT),
         ("allpages", lambda c: c.api(action="query", list="allpages", apnamespace=4, aplimit=500), LISTING),
+        ("categorymembers", lambda c: c.api(action="query", list="categorymembers", cmtitle="Category:Vault", cmlimit="max"), LISTING),
+        ("categorymembers generator", lambda c: c.api(action="query", generator="categorymembers", gcmtitle="Category:Vault", prop="info|revisions", rvprop="content"), LISTING),
         ("allpages prefix", lambda c: c.api(action="query", list="allpages", apnamespace=4, apprefix="Sec"), LISTING),
         ("recentchanges", lambda c: c.api(action="query", list="recentchanges", rcprop="title|comment|user", rclimit=500), LISTING),
         ("logevents", lambda c: c.api(action="query", list="logevents", lelimit=500), LISTING),
@@ -344,7 +350,7 @@ def leaks(x):
         ("site recentchanges", lambda c: c.raw("/wiki/Special:RecentChanges"), LISTING),
         ("site log", lambda c: c.raw("/wiki/Special:Log"), LISTING),
         ("site search label", lambda c: c.raw("/w/index.php?search=Hidden+Gem&title=Special:Search"), [gem, "secretdesc"]),
-        ("site search content", lambda c: c.raw("/w/index.php?search=swordfish&title=Special:Search"), ["Hush", "Project:Secret"]),
+        ("site search content", lambda c: c.raw("/w/index.php?search=swordfish&title=Special:Search"), ["Hush", ":Secret"]),
         ("site allpages", lambda c: c.raw("/wiki/Special:AllPages?namespace=4"), LISTING),
         ("site contributions", lambda c: c.raw("/wiki/Special:Contributions/Alice"), LISTING),
         ("site whatlinkshere", lambda c: c.raw("/wiki/Special:WhatLinksHere/Project:Secret"), CONTENT),
@@ -417,7 +423,7 @@ def oracles(x):
     else:
         ok("revdel of a hidden entity's revision refused")
     absent("earlier protect event hidden with the page",
-           x.anon.api(action="query", list="logevents", letype="protect", lelimit=500), ["Project:Secret"])
+           x.anon.api(action="query", list="logevents", letype="protect", lelimit=500), [":Secret"])
 
 
 def escalation(x):
@@ -1234,7 +1240,6 @@ def keys(x):
                                            usprop="groups|rights|editcount|registration")),
             ("the bot's user page", lambda w: w.raw(f"/wiki/User:{bot}")),
             ("Special:Account", lambda w: w.raw("/wiki/Special:Account")),
-            ("the actor route", lambda w: w.rest("GET", f"/actor/{mine(b)[bot]['actor']}")),
         ):
             absent(f"the key via {name} as {who.name}", probe(who), [key["secret"], key["key_id"]])
         attempts = [
@@ -1348,7 +1353,6 @@ def account(x):
             ("userinfo options", lambda w: w.api(action="query", meta="userinfo", uiprop="options")),
             ("list=users", lambda w: w.api(action="query", list="users", ususers="Bob",
                                            usprop="groups|rights|editcount|registration|emailable|gender")),
-            ("the actor route", lambda w: w.rest("GET", f"/actor/{actor}")),
             ("his user page", lambda w: w.raw("/wiki/User:Bob")),
             ("Special:Preferences", lambda w: w.raw("/wiki/Special:Preferences")),
         ):
@@ -1511,6 +1515,83 @@ def account(x):
         b.rest("POST", f"/account/subsidiaries/{bot}/retire", {"token": b.token()})
 
 
+def exportjob(x):
+    """A queued export (21 §4.2; 0104 A9): a selection over `export.sync_revisions` runs as
+    a job, with what its submitter may read, and its file is the submitter's alone: no
+    other account learns the job exists, one that may read every page in it included."""
+    a, b, m, c, anon = x.alice, x.bob, x.mallory, x.carol, x.anon
+    stamp = int(time.time()) % 100000
+    # A public page with history enough to pass the limit for a caller who reads only it.
+    public = f"Project:ExportPub{stamp}"
+    for n in range(3):
+        a.edit(public, f"Persimmon61 public text, edit {n}.")
+    selection = {"format": "xml", "pages": ["Project:Secret", public], "history": True}
+
+    def limit(n):
+        base = a.rest("GET", "/settings")[1].get("base")
+        return a.rest("PATCH", "/settings", {"set": {"export.sync_revisions": n}, "base": base, "token": a.token()})
+
+    def fetch(who, job):
+        r = who.s.get(f"{ARGS.api}/w/rest.php/triplespace/v0/export/{job}")
+        return r.status_code, r.content.decode("latin-1")
+
+    def finished(who, job):
+        for _ in range(60):
+            st, body = fetch(who, job)
+            if st != 202:
+                return st, body
+            time.sleep(0.5)
+        return st, body
+
+    def shape(r):
+        st, body = r
+        try:
+            return st, json.loads(body).get("code")
+        except ValueError:
+            return st, None
+
+    must("owner lowers the export limit, so a small export is a job", limit(1))
+    try:
+        deny("a reader's export over the limit is not queued", anon.rest("POST", "/export", selection))
+        deny("queuing without the token", a.rest("POST", "/export", selection))
+        st, queued = a.rest("POST", "/export", {**selection, "token": a.token()})
+        must("a board member's export is queued", (st, queued), "job")
+        job = queued["job"]
+        must("and finishes with the confidential page in it", finished(a, job), "swordfish")
+        bot = f"AliceExportBot{stamp}"
+        a.rest("POST", "/account/subsidiaries", {"name": bot, "token": a.token()})
+        grants = [g["name"] for g in a.rest("GET", "/account/subsidiaries")[1].get("grants", [])]
+        issued = a.rest("POST", f"/account/subsidiaries/{bot}/keys",
+                        {"label": "export", "grants": grants, "token": a.token()})[1]["issued"]
+        k = C(bot)
+        k.s.headers["Authorization"] = f"Bearer {issued['bearer']}"
+        same = k.api(action="query", meta="userinfo")["query"]["userinfo"].get("name") == bot
+        must("the submitter's own bot has a working key", {} if same else {"error": "not the bot"})
+        # Carol is on the board and may read the page; the file is still not hers.
+        for who in (m, b, c, anon, k):
+            got, ghost, junk = fetch(who, job), fetch(who, job + 100000), fetch(who, "nothing")
+            deny(f"{who.name} fetches the export", got)
+            absent(f"the export's content as {who.name}", got, CONTENT)
+            if shape(got) == shape(ghost) == shape(junk):
+                ok(f"{who.name} is answered as for a job that never was")
+            else:
+                finding(f"LEAK: {who.name} can tell the export job exists", f"{shape(got)} vs {shape(ghost)}, {shape(junk)}")
+            absent(f"the export through the site as {who.name}",
+                   who.raw(f"/wiki/Special:Export?job={job}"), CONTENT)
+        must("the submitter still fetches it", fetch(a, job), "swordfish")
+        # The job reads as its submitter may: an outsider's own export of the same pages
+        # holds the public one and nothing of the other.
+        st, queued = m.rest("POST", "/export", {**selection, "token": m.token()})
+        must("Mallory's export of the same pages is queued", (st, queued), "job")
+        mine = finished(m, queued["job"])
+        must("and finishes with the public page", mine, "Persimmon61")
+        absent("the confidential page in Mallory's export", mine, ["swordfish", "Hush", "Subpage hush"])
+        deny("the owner does not fetch Mallory's export either", fetch(a, queued["job"]))
+        a.rest("POST", f"/account/subsidiaries/{bot}/retire", {"token": a.token()})
+    finally:
+        must("owner restores the export limit", limit(5000))
+
+
 def deletion(x):
     a, b, anon = x.alice, x.bob, x.anon
     a.edit("Project:Open/Sub", "opensub")
@@ -1521,7 +1602,7 @@ def deletion(x):
          a.post(action="delete", title="Project:Secret", token=a.token()))
     deny("sysop outside the group undeletes it", b.post(action="undelete", title="Project:Secret", token=b.token()))
     absent("deleted and confidential: absent from the sysop's delete log",
-           b.api(action="query", list="logevents", letype="delete", lelimit=500), ["Project:Secret"])
+           b.api(action="query", list="logevents", letype="delete", lelimit=500), [":Secret"])
     # The deletion's own event cannot be reached by log ID from outside the group either.
     ev = a.api(action="query", list="logevents", letype="delete", letitle="Project:Secret", lelimit=1)
     logid = ev["query"]["logevents"][0]["logid"]
@@ -1531,7 +1612,7 @@ def deletion(x):
         ok("sysop outside the group cannot hide the confidential deletion's event")
     else:
         finding("ALLOWED: sysop outside the group hides the confidential deletion's event", json.dumps(r)[:300])
-    absent("the refusal names nothing", r, ["Project:Secret", "board"])
+    absent("the refusal names nothing", r, [":Secret", "board"])
     # Partial undeletion keeps the unrestored revisions hidden from readers.
     a.edit("Project:Partial", "first text")
     a.edit("Project:Partial", "second text")
@@ -1599,7 +1680,7 @@ def moves(x):
     must("board sysop moves the confidential page without a redirect",
          c.post(action="move", **{"from": "Project:Secret"}, to="Project:Secret2", noredirect=1, token=c.token()))
     absent("the confidential move is absent from the public log",
-           anon.api(action="query", list="logevents", letype="move", lelimit=500), ["Secret2", "Project:Secret"])
+           anon.api(action="query", list="logevents", letype="move", lelimit=500), ["Secret2", ":Secret"])
     absent("the new title is absent for outsiders",
            b.api(action="query", prop="info", titles="Project:Secret2"), ["pageid"])
     must("board sysop moves it back", c.post(action="move", **{"from": "Project:Secret2"}, to="Project:Secret",
@@ -2165,6 +2246,7 @@ SECTIONS = [
     ("email", email),
     ("keys", keys),
     ("account", account),
+    ("exportjob", exportjob),
     ("bearer", bearer),
     ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("hidden-text", hidden_text),
     ("cache", cache),

@@ -206,7 +206,10 @@ impl Client {
         Err(refusal(status, &body))
     }
 
-    /// `list=categorymembers`: the titles in a category, as the API writes them.
+    /// `list=categorymembers`: the titles in a category, as the API writes them, up to
+    /// [`CATEGORY_LIMIT`], following the API's continuation. The category is named as a
+    /// person types it into `Special:Export`, with its namespace or without: a name the
+    /// API refuses as no category title is asked for again under `Category:`.
     ///
     /// # Errors
     ///
@@ -216,27 +219,56 @@ impl Client {
         incoming: &Incoming,
         category: &str,
     ) -> Result<crate::api::Fetched<Vec<String>>, ClientError> {
-        let q: String = url::form_urlencoded::byte_serialize(category.as_bytes()).collect();
-        let r = self
-            .get(
-                incoming,
-                &format!(
-                    "/w/api.php?action=query&list=categorymembers&cmtitle={q}&cmlimit=max&format=json&formatversion=2"
-                ),
-            )
-            .await?;
-        let v = crate::api::check(&r)?;
-        let titles = v["query"]["categorymembers"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|p| p["title"].as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default();
-        Ok(crate::api::Fetched {
-            value: titles,
-            cache: crate::api::CacheInfo::of(&r),
-        })
+        match self.members_of(incoming, category).await {
+            Err(ClientError::Api { code, .. }) if code == "invalidcategory" => {
+                self.members_of(incoming, &format!("Category:{category}"))
+                    .await
+            }
+            other => other,
+        }
+    }
+
+    async fn members_of(
+        &self,
+        incoming: &Incoming,
+        title: &str,
+    ) -> Result<crate::api::Fetched<Vec<String>>, ClientError> {
+        let enc =
+            |s: &str| -> String { url::form_urlencoded::byte_serialize(s.as_bytes()).collect() };
+        let mut titles: Vec<String> = Vec::new();
+        let mut from = String::new();
+        loop {
+            let r = self
+                .get(
+                    incoming,
+                    &format!(
+                        "/w/api.php?action=query&list=categorymembers&cmtitle={}&cmlimit=max&cmcontinue={}&format=json&formatversion=2",
+                        enc(title),
+                        enc(&from)
+                    ),
+                )
+                .await?;
+            let v = crate::api::check(&r)?;
+            titles.extend(
+                v["query"]["categorymembers"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|p| p["title"].as_str().map(str::to_string)),
+            );
+            let next = v["continue"]["cmcontinue"].as_str().unwrap_or_default();
+            if next.is_empty() || next == from || titles.len() >= CATEGORY_LIMIT {
+                titles.truncate(CATEGORY_LIMIT);
+                return Ok(crate::api::Fetched {
+                    value: titles,
+                    cache: crate::api::CacheInfo::of(&r),
+                });
+            }
+            from = next.to_string();
+        }
     }
 }
+
+/// The most pages `Special:Export` adds from one category: MediaWiki's
+/// `$wgExportPagelistLimit` (0047 A35).
+pub const CATEGORY_LIMIT: usize = 5000;
