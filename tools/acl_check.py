@@ -1413,8 +1413,11 @@ def account(x):
     try:
         C().register(old, "impostor-secret-1234")
         finding("ALLOWED: the renamed account's old name is registered by another", old)
-    except RuntimeError:
+    except RuntimeError as e:
         ok("the renamed account's old name cannot be registered")
+        # The refusal says why, and what it says is true of this name.
+        must("and the refusal says an account held it",
+             {} if "held it once" in str(e) else {"error": str(e)[:300]})
     try:
         C().login(old, pw)
         finding("ALLOWED: the old name still logs in", old)

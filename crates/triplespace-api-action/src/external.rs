@@ -165,7 +165,7 @@ pub fn message(code: &str) -> &'static str {
             "On this wiki a login holds one external sign-in method, the one its name follows, so another cannot be added."
         }
         "ts-name-reserved" => {
-            "Names beginning with a provider's label and a hyphen are kept for accounts signed in through that provider."
+            "That name is reserved: an account held it once, or it begins with a provider's label and a hyphen."
         }
         _ => "The sign-in did not complete.",
     }

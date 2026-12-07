@@ -9929,8 +9929,8 @@
             "normalizedname": "ts-mylanguage-title"
           },
           {
-            "content": "Names beginning with a provider's label and a hyphen are kept for accounts signed in through that provider.",
-            "default": "Names beginning with a provider's label and a hyphen are kept for accounts signed in through that provider.",
+            "content": "That name is reserved: an account held it once, or it begins with a provider's label and a hyphen.",
+            "default": "That name is reserved: an account held it once, or it begins with a provider's label and a hyphen.",
             "name": "ts-name-reserved",
             "normalizedname": "ts-name-reserved"
           },
