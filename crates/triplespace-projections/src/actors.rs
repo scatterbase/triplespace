@@ -58,6 +58,52 @@ fn sql(e: &tokio_postgres::Error) -> String {
     crate::common::describe(e)
 }
 
+/// Rewrites a set's rows of `view.set_member` from its ACL record (03 §4.14), and bumps the
+/// generation of each member added or removed (03 §9.4, §9.6).
+async fn set_members(cx: &PgCx, tenant: &str, set: u64, record: &Record) -> Result<(), String> {
+    let set = i64::try_from(set).map_err(|e| e.to_string())?;
+    let before: std::collections::BTreeSet<(String, String)> = cx
+        .query(
+            "DELETE FROM view.set_member WHERE tenant = $1 AND set_id = $2
+                 RETURNING kind, id",
+            &[&tenant, &set],
+        )
+        .await
+        .map_err(|e| sql(&e))?
+        .into_iter()
+        .map(|r| (r.get(0), r.get(1)))
+        .collect();
+    let mut after = std::collections::BTreeSet::new();
+    if let Some(v) = content(record)? {
+        let acl: Acl = cbor::from_value(v).map_err(|e| e.to_string())?;
+        for m in &acl.members {
+            let (kind, id) = match m {
+                scatter_actors::acl::SetMember::Page(p) => ("page", p.to_string()),
+                scatter_actors::acl::SetMember::Entity(e) => ("entity", e.clone()),
+            };
+            cx.execute(
+                "INSERT INTO view.set_member (tenant, set_id, kind, id)
+                     VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+                &[&tenant, &set, &kind, &id],
+            )
+            .await
+            .map_err(|e| sql(&e))?;
+            after.insert((kind.to_string(), id));
+        }
+    }
+    // A member added or removed is shown or hidden by the set's ACL: its
+    // generation goes up, and no other member's does (03 §9.4, §9.6).
+    let (mut entities, mut pages) = (Vec::new(), Vec::new());
+    for (kind, id) in before.symmetric_difference(&after) {
+        match kind.as_str() {
+            "entity" => entities.push(id.clone()),
+            _ => pages.extend(id.parse::<i64>().ok()),
+        }
+    }
+    crate::generation::bump(cx, tenant, &entities, &pages).await?;
+    Ok(())
+}
+
 /// A tenant's registry entry: its base and issuer code.
 async fn tenant_entry(cx: &PgCx, slug: &str) -> Result<crate::tenants::TenantEntry, String> {
     crate::tenants::tenant(cx.conn(), slug)
@@ -621,29 +667,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for AclProjection {
             }
             // A set's members, one row each, for the sets-of-a-target lookup (03 §4.14).
             if let Some(scatter_actors::acl::Target::Set(set)) = parsed.clone() {
-                let set = i64::try_from(set).map_err(|e| e.to_string())?;
-                cx.execute(
-                    "DELETE FROM view.set_member WHERE tenant = $1 AND set_id = $2",
-                    &[&tenant, &set],
-                )
-                .await
-                .map_err(|e| sql(&e))?;
-                if let Some(v) = content(record)? {
-                    let acl: Acl = cbor::from_value(v).map_err(|e| e.to_string())?;
-                    for m in &acl.members {
-                        let (kind, id) = match m {
-                            scatter_actors::acl::SetMember::Page(p) => ("page", p.to_string()),
-                            scatter_actors::acl::SetMember::Entity(e) => ("entity", e.clone()),
-                        };
-                        cx.execute(
-                            "INSERT INTO view.set_member (tenant, set_id, kind, id)
-                             VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
-                            &[&tenant, &set, &kind, &id],
-                        )
-                        .await
-                        .map_err(|e| sql(&e))?;
-                    }
-                }
+                set_members(cx, &tenant, set, record).await?;
             }
             if let Some(t) = &parsed {
                 crate::inverse::acl_changed(cx, &tenant, t, restricts_read(record)?).await?;

@@ -24,6 +24,7 @@ pub mod entities;
 pub mod entity_sources;
 pub mod feed;
 pub mod fetch_queue;
+pub mod generation;
 pub mod identity;
 pub mod inference;
 pub mod inverse;
