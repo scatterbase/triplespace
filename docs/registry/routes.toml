@@ -300,8 +300,8 @@ sources = "[0012](../decisions/0012-api-requirements.md) §5; [0031](../decision
 
 [[route]]
 routes = ["GET /entity/{id}/referrers"]
-purpose = "Entities referring to this one, from `view.entity_ref` ([17](17-federation-and-publication.md))"
-sources = "[0012](../decisions/0012-api-requirements.md) §5"
+purpose = "Entities referring to this one, with their roles, paged, from `view.entity_ref` ([17](17-federation-and-publication.md) §5.3)"
+sources = "[0012](../decisions/0012-api-requirements.md) §5, A100"
 
 [[route]]
 routes = ["GET /entity/{id}/schemas"]

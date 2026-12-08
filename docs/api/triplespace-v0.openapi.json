@@ -1597,6 +1597,117 @@
         }
       }
     },
+    "/entity/{id}/referrers": {
+      "get": {
+        "operationId": "getEntityReferrers",
+        "summary": "The entities that refer to an entity",
+        "description": "The entities whose resolved statements refer to the entity or to another member of its identity cluster (chapter 03 §4.3; chapter 04 §4.4), each with where it refers: as a main snak's property or value, unit, globe or calendar model (`mainsnak`), in a qualifier, in a reference (ADR 0012 A100; chapter 17 §5.3). The tenant's rows and the shared rows are read together, less a shared row whose source the tenant overlays; a referrer that is deleted or that the caller may not read is left out, and the cluster's members are not listed. Paged in ID order: `continue` is given while there are more. Labels are not included; `GET /labels` gives a page of them in one call. The per-property forms of chapter 17 are not served. An entity that does not exist, or that the viewer may not see, answers 404 alike (ADR 0056 §5).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "An entity ID in any form the Action API accepts: `Q6`, `XDQ12`, `domain:wikipedia.org`, `Item:Q6`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Referrers per page: 50 by default, 100 at most.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "continue",
+            "in": "query",
+            "required": false,
+            "description": "The `continue` of the page before: the referrers after it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the entity's referrers.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Tag": {
+                "description": "Public responses only: `entity:{id}` for the entity and for each referrer listed.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Referrers"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "400": {
+            "description": "The ID does not parse (`invalid-entity-id`), or `limit` is not 1 to 100 (`bad-parameter`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read (`permissiondenied`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such entity, or none the viewer may see (`entity-not-found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "The host is not a tenant of this instance (`misdirected`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/settings/schema": {
       "get": {
         "operationId": "getSettingsSchema",
@@ -13836,6 +13947,64 @@
                 }
               }
             }
+          }
+        }
+      },
+      "Referrers": {
+        "type": "object",
+        "required": [
+          "id",
+          "referrers"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The entity, as resolved from the ID asked."
+          },
+          "referrers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Referrer"
+            }
+          },
+          "continue": {
+            "type": "string",
+            "description": "Present while there are more: pass it as `continue` for the next page."
+          }
+        }
+      },
+      "Referrer": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "type",
+          "roles"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The referring entity's ID, in source form."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its page title: `Item:Q42`."
+          },
+          "type": {
+            "type": "string",
+            "description": "Its entity type: `item`, `property`, …"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "mainsnak",
+                "qualifier",
+                "reference"
+              ]
+            },
+            "description": "Where it refers, in this order, each at most once."
           }
         }
       }

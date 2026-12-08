@@ -166,7 +166,8 @@ fn prefix_pattern(search: &str) -> String {
 /// else the first mirror's, read from `view.entity_source` by its primary key; an entity
 /// no graph holds is under no graph's restriction. Nothing is read when no graph is
 /// hidden.
-fn graph_filter(id: &str, graphs: &str) -> String {
+#[must_use]
+pub fn graph_filter(id: &str, graphs: &str) -> String {
     format!(
         "(cardinality({graphs}::text[]) = 0 OR NOT coalesce(
            (SELECT s.graph FROM view.entity_source s

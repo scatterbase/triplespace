@@ -296,6 +296,32 @@ pub struct StatementSources {
     pub graphs: Vec<String>,
 }
 
+/// One entity that refers to another (`GET /entity/{id}/referrers`; 0012 A100).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Referrer {
+    /// Its ID, in source form.
+    pub id: String,
+    /// Its page title: `Item:Q42`.
+    pub title: String,
+    /// Its entity type.
+    #[serde(rename = "type")]
+    pub entity_type: String,
+    /// Where it refers: `mainsnak`, `qualifier`, `reference`.
+    #[serde(default)]
+    pub roles: Vec<String>,
+}
+
+/// A page of an entity's referrers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Referrers {
+    /// The referrers, in ID order.
+    #[serde(default)]
+    pub referrers: Vec<Referrer>,
+    /// `continue`, where there are more.
+    #[serde(default, rename = "continue")]
+    pub next: Option<String>,
+}
+
 /// The error a REST response other than `200` and `404` stands for.
 pub(crate) fn rest_error(r: &crate::ApiResponse) -> ClientError {
     let v: Map<String, Value> = serde_json::from_slice(&r.body).unwrap_or_default();
@@ -313,6 +339,39 @@ pub(crate) fn rest_error(r: &crate::ApiResponse) -> ClientError {
 }
 
 impl Client {
+    /// `GET /entity/{id}/referrers` (0012 A100): a page of the entities that refer to
+    /// `id`, at most `limit`, after `from`; `None` when the entity does not exist or is
+    /// not the viewer's to see.
+    pub async fn referrers(
+        &self,
+        incoming: &Incoming,
+        id: &str,
+        limit: u32,
+        from: Option<&str>,
+    ) -> Result<Fetched<Option<Referrers>>, ClientError> {
+        let mut path = format!(
+            "/w/rest.php/triplespace/v0/entity/{}/referrers?limit={limit}",
+            utf8_percent_encode(id, QUERY)
+        );
+        if let Some(f) = from.filter(|f| !f.is_empty()) {
+            path.push_str("&continue=");
+            path.push_str(&utf8_percent_encode(f, QUERY).to_string());
+        }
+        let r = self.get(incoming, &path).await?;
+        let value = match r.status {
+            StatusCode::OK => Some(
+                serde_json::from_slice(&r.body)
+                    .map_err(|e| ClientError::Unexpected(format!("referrers: {e}")))?,
+            ),
+            StatusCode::NOT_FOUND => None,
+            _ => return Err(rest_error(&r)),
+        };
+        Ok(Fetched {
+            value,
+            cache: CacheInfo::of(&r),
+        })
+    }
+
     /// `GET /entity/{id}/page`, the page bundle (0012 A70), for an ID or a title
     /// (`Item:Q6`); `None` when the entity does not exist (or is not the viewer's to
     /// see, which the API answers alike).
