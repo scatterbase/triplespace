@@ -599,7 +599,8 @@ them cleanly:
 What would most likely shorten the next run, in order (each unmeasured): applying a block's
 writes on a second connection while the next block's projections run (the coordinator is idle
 while it waits); building `view.term`'s and `view.identifier`'s secondary indexes after the
-load, as 0013 §9's deferred indexes intend; and sorting each block's term and identifier rows
+load, as 0013 §9's deferred indexes intend (§14: no gain on the 2M benchmark, whose database fits
+in memory; `identifier_entity` is needed by the load itself); and sorting each block's term and identifier rows
 by their index keys before inserting, to make the index writes less random.
 
 Keep `ts_full` (712 GB) until the follower has been run against it from the dump's date
@@ -1017,3 +1018,33 @@ every item projecting one statement, ten onto each target.
 - **Measured on** a cloud sandbox with a local Postgres, one run each, so the numbers are good to
   tens of percent and no better; the two runs of the unbound case differ by 1.7 s.
 
+
+## 14. Deferring the view indexes on a bootstrap load (2026-12-08)
+
+Whether building `view.term`'s and `view.identifier`'s secondary indexes after a bootstrap load
+(0013 §9), instead of maintaining them during it, shortens the load (SCA-286). The 2M benchmark of
+§8 (`wd-bench-2m.json.gz`), loaded into a fresh database by `triplespace sync` on `main`
+`266d4371`, two runs of each variant, alternating. 16 cores, 125 GB, Postgres 17 tuned per §4.
+
+| | Run 1 | Run 2 | Mean |
+|---|---|---|---|
+| A: indexes in place | 1,142 s | 1,124 s | 1,133 s |
+| B: `term_prefix` dropped, built after (10 s of each total) | 1,129 s | 1,123 s | 1,126 s |
+
+- **Deferring `term_prefix` saves nothing that shows**: 7 s, 0.6%, less than the 18 s between
+  A's two runs. It covers `view.term`'s 5.06M rows; the index build takes 10 s with
+  `maintenance_work_mem` 8 GB and 8 parallel workers.
+- **`identifier_entity` cannot be deferred as the load is written.** Each block deletes the
+  identifiers of its entities before inserting them
+  (`DELETE FROM view.identifier WHERE tenant = $1 AND entity_id = ANY($2)`, in the block write of
+  `triplespace-projections/src/entities.rs`), and without the index every delete scans the table:
+  a first attempt that dropped both indexes had written 12.8M of the 17.0M identifier rows after
+  69 minutes, against 19 minutes for the whole load with them, and was stopped.
+  `view.term`'s delete is served by its primary key, which leads with `(tenant, entity_id)`.
+  Deferring `identifier_entity` would need the bootstrap path to skip the deletes, which find
+  nothing while the mirror starts empty; not measured.
+- **The database fits in memory here** (34 GB on a 125 GB host), so the index writes are cheap.
+  §8's whole-dump run slowed once its database passed RAM, with the term and identifier inserts
+  60% of the time. Whether deferring pays at that size is not answered by this run; measure it on
+  a load several times larger than RAM before building it.
+- Scripts: `~/ts-bench/defidx-v2.sh` on the test host; results in `~/ts-bench/defidx/`.
