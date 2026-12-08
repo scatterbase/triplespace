@@ -374,10 +374,11 @@ pub async fn layer(State(app): State<App>, req: Request, next: Next) -> Response
         && scope.page
     {
         let reads = matches!(*req.method(), Method::GET | Method::HEAD);
-        let r = next.run(req).await;
+        let mut r = next.run(req).await;
         if !reads {
             scope.stale.store(true, Ordering::Relaxed);
         }
+        tag_tenant(&mut r);
         return r;
     }
     if req.uri().path() == "/healthz" {
@@ -392,11 +393,46 @@ pub async fn layer(State(app): State<App>, req: Request, next: Next) -> Response
     REQUEST
         .scope(Scope::new(&app, false), async move {
             match admit(&app, &origin, req.headers(), writes).await {
-                Ok(()) => next.run(req).await,
+                Ok(()) => {
+                    let mut r = next.run(req).await;
+                    tag_tenant(&mut r);
+                    r
+                }
                 Err(wait) => refused(req.uri().path(), wait),
             }
         })
         .await
+}
+
+/// Adds the tenant's tag to a public answer (03 §9.6; 0014 A36), once, whichever route
+/// built it: the tenant is the one the request resolved, and an answer for no tenant, or
+/// one that is not public, is left as it is.
+fn tag_tenant(r: &mut Response) {
+    let public = r
+        .headers()
+        .get(header::CACHE_CONTROL)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("public"));
+    if !public {
+        return;
+    }
+    let Some(slug) = Scope::current().and_then(|s| {
+        s.tenant
+            .lock()
+            .ok()
+            .and_then(|t| t.as_ref().map(|(_, t)| t.slug.clone()))
+    }) else {
+        return;
+    };
+    let tag = crate::http_cache::tenant_tag(&slug);
+    let value = match r.headers().get("cache-tag").and_then(|v| v.to_str().ok()) {
+        Some(v) if v.split(',').any(|t| t.trim() == tag) => return,
+        Some(v) if !v.trim().is_empty() => format!("{v}, {tag}"),
+        _ => tag,
+    };
+    if let Ok(v) = HeaderValue::from_str(&value) {
+        r.headers_mut().insert("cache-tag", v);
+    }
 }
 
 /// The embedded site's layer (`server.ui = embedded`), around the site's router: a page

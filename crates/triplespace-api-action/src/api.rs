@@ -272,10 +272,14 @@ pub async fn handle(
     );
     let (content_type, body) = match response.raw.take() {
         Some((ct, body)) if response.error.is_none() => (ct, body),
-        _ => (
-            "application/json; charset=utf-8",
-            response.to_value().to_string(),
-        ),
+        _ => {
+            let value = response.to_value();
+            // A public answer is about the pages it lists (03 §9.6, §12.4; 0014 A36).
+            if class != Class::Private {
+                ctx.cache_tags.extend(http_cache::listed_page_tags(&value));
+            }
+            ("application/json; charset=utf-8", value.to_string())
+        }
     };
     let mut r = http_cache::respond(
         &headers,
