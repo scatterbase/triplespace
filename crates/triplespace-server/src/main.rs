@@ -590,6 +590,12 @@ async fn run() -> Result<()> {
             hook,
         ));
     }
+    // L0 serves what can go stale only while it hears the projections' changes (03 §9.2;
+    // 0014 A38).
+    tokio::spawn(triplespace_api_action::l0::listen(
+        app.l0().clone(),
+        args.database.clone(),
+    ));
     // The queued kinds, import and revert, write public partitions only: the runners
     // connect as the public API (0013 §4, A101). An adoption, which appends to accounts
     // partitions, is run by `triplespace adopt` as the owner until it joins the queue.

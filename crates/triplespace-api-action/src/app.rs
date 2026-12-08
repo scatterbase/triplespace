@@ -101,6 +101,7 @@ struct Inner {
     trust: TrustList,
     forwarder_keys: KeyCache,
     nothing_hidden: crate::pages::NothingHidden,
+    l0: crate::l0::L0,
     build: crate::version::BuildInfo,
     probes: crate::version::Probes,
     upstream: Arc<dyn Upstream>,
@@ -190,6 +191,7 @@ impl App {
                 trust,
                 forwarder_keys: KeyCache::default(),
                 nothing_hidden: crate::pages::NothingHidden::default(),
+                l0: crate::l0::L0::default(),
                 build,
                 probes: crate::version::Probes::default(),
                 upstream,
@@ -506,13 +508,28 @@ impl App {
     }
 
     /// A tenant's table of names (0078 §3): the registry with the tenant's entity
-    /// sources. The registry itself for a tenant that declares none. One indexed query
-    /// per call tells whether the cached table is current.
+    /// sources. The registry itself for a tenant that declares none. Answered from L0
+    /// while its listener is connected ([`crate::l0`]); otherwise one indexed query per
+    /// call tells whether the cached table is current.
     ///
     /// # Errors
     ///
     /// If the store fails, or a declared source clashes with the registry.
     pub async fn registry_for<C: scatter_log_postgres::PgClient>(
+        &self,
+        client: &C,
+        tenant: &str,
+    ) -> Result<&'static Registry, String> {
+        if let Some(r) = self.inner.l0.registry(tenant).await {
+            return Ok(r);
+        }
+        let mark = self.inner.l0.registry_mark();
+        let r = self.registry_by_frontier(client, tenant).await?;
+        self.inner.l0.keep_registry(mark, tenant, r).await;
+        Ok(r)
+    }
+
+    async fn registry_by_frontier<C: scatter_log_postgres::PgClient>(
         &self,
         client: &C,
         tenant: &str,
@@ -552,6 +569,12 @@ impl App {
     #[must_use]
     pub fn forwarder_keys(&self) -> &KeyCache {
         &self.inner.forwarder_keys
+    }
+
+    /// The process's in-process cache ([`crate::l0`]).
+    #[must_use]
+    pub fn l0(&self) -> &crate::l0::L0 {
+        &self.inner.l0
     }
 
     /// The hidden-set L0 cache ([`crate::pages::hidden`]).

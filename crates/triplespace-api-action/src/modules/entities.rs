@@ -114,7 +114,7 @@ pub async fn entity_json_tagged(
     // An entity under a restriction the caller does not satisfy is absent, and a deleted
     // one is missing to those outside its group (09 §5.3, §6.2); a private tenant's
     // entities are absent for everyone outside it (09 §4.7).
-    match edit::current(ctx, id).await? {
+    match edit::current_read(ctx, id).await? {
         Some(current) => {
             if !crate::pages::entity_readable(ctx, id.as_str(), serving_graph(&current)).await? {
                 return Ok((missing(), Vec::new()));
@@ -139,11 +139,11 @@ pub async fn entity_json_tagged(
             Ok((entity_json::empty_keyed_with(id, projected), Vec::new()))
         }
         None => {
-            let alias = read::mapped_alias(&ctx.client, registry, &ctx.tenant.slug, id)
+            let alias = read::mapped_alias(&ctx.reader(), registry, &ctx.tenant.slug, id)
                 .await
                 .map_err(ApiError::internal)?;
             if let Some(target) = alias
-                && let Some(current) = edit::current(ctx, &target).await?
+                && let Some(current) = edit::current_read(ctx, &target).await?
             {
                 if !crate::pages::entity_readable(ctx, target.as_str(), serving_graph(&current))
                     .await?
@@ -173,7 +173,7 @@ async fn preferred(
 ) -> Result<(std::collections::BTreeMap<String, String>, Vec<String>), ApiError> {
     let prefer = ctx.params.list("prefer");
     let (map, tags) = entity_json::preferred_map(
-        &ctx.client,
+        &ctx.reader(),
         &ctx.tenant.slug,
         id,
         &current.resolved.entity,

@@ -417,7 +417,7 @@ pub async fn handle(
             if held.contains(id.as_str()) || id.form() != IdForm::Foreign {
                 continue;
             }
-            match read::mapped_alias(client, registry, &tenant.slug, id).await {
+            match read::mapped_alias(&app.l0().reader(client), registry, &tenant.slug, id).await {
                 Ok(Some(target)) => {
                     aliases.insert(id.as_str().to_string(), target.as_str().to_string());
                 }
@@ -458,7 +458,8 @@ pub async fn handle(
             };
             let unread = first_unheld.filter(|u| label.as_ref().is_none_or(|l| l.at > *u));
             if row.shared && unread.is_some() {
-                match read::current(client, app.order(), &tenant.slug, &id).await {
+                match read::current(&app.l0().reader(client), app.order(), &tenant.slug, &id).await
+                {
                     Ok(Some(current)) => {
                         label = better(
                             label,
@@ -555,11 +556,12 @@ pub async fn handle(
         let Ok(id) = parse_id(given).map(|id| entity_json::canonical_in(id, registry)) else {
             continue;
         };
-        let current = match read::current(client, app.order(), &tenant.slug, &id).await {
-            Ok(Some(c)) => c,
-            Ok(None) => continue,
-            Err(e) => return internal(&e),
-        };
+        let current =
+            match read::current(&app.l0().reader(client), app.order(), &tenant.slug, &id).await {
+                Ok(Some(c)) => c,
+                Ok(None) => continue,
+                Err(e) => return internal(&e),
+            };
         let graph = current.contributions.first().map(|c| c.graph.as_str());
         if hidden.every_entity() || hidden.entity(id.as_str(), graph) {
             continue;

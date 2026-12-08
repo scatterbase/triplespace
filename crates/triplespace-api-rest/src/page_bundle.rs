@@ -173,11 +173,12 @@ pub async fn handle(
     // The data type of each property a snak names without saying it, from the
     // property's current state.
     let mut datatypes = BTreeMap::new();
+    let reader = app.l0().reader(&client);
     for p in untyped_properties(&entity) {
         let Ok(property) = EntityId::parse(&p) else {
             continue;
         };
-        match read::current(&client, app.order(), &r.tenant.slug, &property).await {
+        match read::current(&reader, app.order(), &r.tenant.slug, &property).await {
             Ok(Some(c)) => {
                 if let Some(d) = &c.resolved.entity.datatype {
                     datatypes.insert(p, d.id().to_string());
@@ -315,7 +316,7 @@ async fn class_badges(
     let own = walk.badges(client, app.order(), tenant, entity).await?;
     put(&entity.id, own);
     for id in badged_ids(entity).into_iter().take(MAX_BADGED) {
-        if let Some(c) = read::current(client, app.order(), tenant, &id).await? {
+        if let Some(c) = read::current(&app.l0().reader(client), app.order(), tenant, &id).await? {
             let found = walk
                 .badges(client, app.order(), tenant, &c.resolved.entity)
                 .await?;

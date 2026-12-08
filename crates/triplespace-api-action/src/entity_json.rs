@@ -215,7 +215,7 @@ pub const VALUE_TAG_LIMIT: usize = 200;
 /// # Errors
 ///
 /// The database's.
-pub async fn preferred_map<C: scatter_log_postgres::PgClient>(
+pub async fn preferred_map<C: triplespace_projections::common::Partitions>(
     client: &C,
     tenant: &str,
     id: &EntityId,
@@ -231,7 +231,7 @@ pub async fn preferred_map<C: scatter_log_postgres::PgClient>(
     if ids.is_empty() {
         return Ok((BTreeMap::new(), tags));
     }
-    let matches = triplespace_projections::identity::exact_matches(client, tenant, &ids).await?;
+    let matches = client.exact_matches(tenant, &ids).await?;
     if matches.is_empty() {
         return Ok((BTreeMap::new(), tags));
     }

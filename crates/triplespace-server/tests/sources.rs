@@ -432,6 +432,20 @@ async fn a_source_is_declared_loaded_and_read_on_its_tenant() {
         },
     )
     .unwrap();
+    // L0 serves clusters while it hears their changes (03 §9.2; 0014 A38): the reads below
+    // go through it, and `clusters` changes one under it.
+    let l0 = app.l0().clone();
+    tokio::spawn(triplespace_api_action::l0::listen(
+        l0.clone(),
+        database.clone(),
+    ));
+    for _ in 0..100 {
+        if l0.live() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(l0.live(), "the L0 listener connects");
     let c = Client {
         router: router_with(app, triplespace_api_rest::routes()),
     };
@@ -654,7 +668,7 @@ async fn a_source_is_declared_loaded_and_read_on_its_tenant() {
         assert_eq!(body["code"], "provider-not-found", "{body}");
     }
 
-    clusters(&c).await;
+    clusters(&c, &l0).await;
     policy_records(&database, &dir).await;
     standalone_worker(&database).await;
 
@@ -793,11 +807,19 @@ fn enc(text: &str) -> String {
 
 /// A local item minted as the same as a source's entity (04 §4.4, §4.9, §4.12; 0004
 /// A25–A27): each reads as the cluster's fused body under its own ID, the source's with
-/// `canonical` naming the local item, and a search finds the cluster once.
-async fn clusters(c: &Client) {
+/// `canonical` naming the local item, and a search finds the cluster once. L0 held the
+/// source's entity as in no cluster, and drops that when the cluster is written (0014
+/// §2, A38).
+async fn clusters(c: &Client, l0: &triplespace_api_action::l0::L0) {
     let source = c
         .get("action=wbgetentities&ids=lb:Q1&props=labels|claims")
         .await;
+    l0.settle().await;
+    let held = l0.counts();
+    assert!(
+        held["membership"] > 0 && held["canonical"] > 0,
+        "L0 holds what the read asked of clusters: {held:?}"
+    );
     let label = source["entities"]["lb:Q1"]["labels"]["en"]["value"]
         .as_str()
         .expect("lb:Q1 has an English label")
@@ -821,8 +843,16 @@ async fn clusters(c: &Client) {
         .await;
     let local = made["entity"]["id"].as_str().expect("minted").to_string();
 
-    // The source's entity: the local label first, `canonical` naming the local item.
-    let v = c.get("action=wbgetentities&ids=lb:Q1").await;
+    // The source's entity: the local label first, `canonical` naming the local item. The
+    // cluster's notification reaches L0 a moment after the commit.
+    let mut v = serde_json::Value::Null;
+    for _ in 0..100 {
+        v = c.get("action=wbgetentities&ids=lb:Q1").await;
+        if v["entities"]["lb:Q1"]["canonical"] == local.as_str() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
     let e = &v["entities"]["lb:Q1"];
     assert_eq!(e["canonical"], local.as_str(), "{e}");
     assert_eq!(e["labels"]["en"]["value"], "Clustered");
