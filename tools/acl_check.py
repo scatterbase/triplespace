@@ -173,7 +173,9 @@ def absent(title, r, needles):
         AUDITED[key] = AUDITED.get(key, False) or bool(hits)
         if not hits and os.environ.get("AUDIT_DETAIL"):
             with open(os.environ["AUDIT_DETAIL"], "a") as f:
-                f.write(f"{key[0]}\t{key[1]}\t{needles}\t{len(t)}\t{t[:300]!r}\n")
+                # Not the needles: some are a key's secret, which no file should hold. The
+                # line number finds them in the source.
+                f.write(f"{key[0]}\t{key[1]}\t{len(needles)} needles\t{len(t)}\t{t[:300]!r}\n")
         return True
     if hits:
         i = max(t.find(hits[0]) - 150, 0)
