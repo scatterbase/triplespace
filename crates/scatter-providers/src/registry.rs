@@ -316,6 +316,9 @@ pub enum RegistryError {
     /// Provider number 0 is the instance and is never assigned (0015 §2).
     #[error("provider `{0}` has number 0, which is the instance itself")]
     NumberZero(String),
+    /// The number of the instance's page range is never assigned (0015 A70).
+    #[error("provider `{0}` has number {INSTANCE_PAGE_RANGE}, the range of the page IDs the instance mints", INSTANCE_PAGE_RANGE = crate::INSTANCE_PAGE_RANGE)]
+    NumberReserved(String),
     /// Two entries share a code, slug or number.
     #[error("providers `{a}` and `{b}` share the {what} `{value}`")]
     Duplicate {
@@ -536,6 +539,9 @@ impl RawProvider {
         let number = p.number.ok_or_else(|| missing("number"))?;
         if number == 0 {
             return Err(RegistryError::NumberZero(slug));
+        }
+        if number == crate::INSTANCE_PAGE_RANGE {
+            return Err(RegistryError::NumberReserved(slug));
         }
         let issuer = p.issuer.unwrap_or_else(|| slug.clone());
         let grammar_err = |source| RegistryError::Grammar {
@@ -1009,6 +1015,10 @@ mod tests {
         assert!(matches!(
             Registry::parse(&one("").replace("number = 99", "number = 0")),
             Err(RegistryError::NumberZero(_))
+        ));
+        assert!(matches!(
+            Registry::parse(&one("").replace("number = 99", "number = 8191")),
+            Err(RegistryError::NumberReserved(_))
         ));
         assert!(matches!(
             Registry::parse(&one("").replace("{upstream_id}", "{id}")),

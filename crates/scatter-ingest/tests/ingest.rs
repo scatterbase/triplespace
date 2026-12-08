@@ -2238,10 +2238,11 @@ fn a_mirrored_entity_takes_its_page_id_from_its_content() {
             ],
             "ranged from the content; without it, the key's"
         );
-        assert!(fresh < 1 << 40, "a page ID from the sequence: {fresh}");
+        // The instance's page range, 8191 << 40 | n, above every tenant's (0015 A70).
+        assert_eq!(fresh >> 40, 8191, "a page ID from the sequence: {fresh}");
         assert_eq!(
             next_one,
-            fresh + 1,
+            (fresh & ((1 << 40) - 1)) + 1,
             "only the entity without one took from it"
         );
         assert_eq!(many, one, "a block derives the same page IDs");

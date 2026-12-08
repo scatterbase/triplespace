@@ -512,3 +512,48 @@ pub trait IngestStore: Backend {
         to: u64,
     ) -> impl Future<Output = Result<u64, IngestError>> + Send;
 }
+
+/// Fresh page IDs, the first time a key is written (0015 §2): `owner`'s own sequence for a
+/// tenant, below 2^40; for the instance, `log."instance.page_id"` in the instance's page range,
+/// `INSTANCE_PAGE_RANGE << 40 | n` (0015 A70), since the range below 2^40 is every tenant's
+/// own and a key the instance holds is read on every tenant (04 §5.3).
+///
+/// # Errors
+///
+/// The store's, or a counter past the range.
+pub async fn fresh_page_ids<S: IngestStore>(
+    store: &S,
+    cx: &mut S::Cx,
+    owner: &str,
+    n: usize,
+) -> Result<Vec<u64>, IngestError> {
+    let ids = store.next_ids(cx, owner, &Sequence::Page, n).await?;
+    if !owner.is_empty() {
+        return Ok(ids);
+    }
+    ids.into_iter().map(instance_page_id).collect()
+}
+
+/// [`fresh_page_ids`] for one key.
+///
+/// # Errors
+///
+/// As [`fresh_page_ids`].
+pub async fn fresh_page_id<S: IngestStore>(
+    store: &S,
+    cx: &mut S::Cx,
+    owner: &str,
+) -> Result<u64, IngestError> {
+    let id = store.next_id(cx, owner, &Sequence::Page).await?;
+    if owner.is_empty() {
+        instance_page_id(id)
+    } else {
+        Ok(id)
+    }
+}
+
+/// `n` from the instance's page sequence, in the instance's page range (0015 A70).
+fn instance_page_id(n: u64) -> Result<u64, IngestError> {
+    scatter_log::record::global_id(u64::from(scatter_providers::INSTANCE_PAGE_RANGE), n)
+        .ok_or_else(|| IngestError::Store(format!("instance page ID {n} is past its range")))
+}

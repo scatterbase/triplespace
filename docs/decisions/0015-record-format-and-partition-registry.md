@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-11-21 (A69)
+- **Updated:** 2026-12-08 (A70)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0009](0009-keyed-entity-types-and-domain.md), [0016](0016-permissions-and-access-control.md)
 
@@ -615,3 +615,12 @@ Replaced text: A66 ("(2) is not yet built, and until it is such a provider still
 - **Summary:** A key of a provider without page IDs has a page ID computed from its upstream number where its type's IDs are numbers, the same on every instance whatever order it loaded in, where A68 took the offset of the key's first record, which differs between instances. A type declares `page_id_slot`, 0 to 7 and unique to the provider, and its key's page number is `2^39 | slot << 36 | upstream number`; offsets stay below 2^39, so one provider's range holds both without collision. Slots: OpenAlex W, A, S, I, T, P, F, G (0 to 7), OpenStreetMap N, W, R (0 to 2), GDELT E (0). OpenAlex keywords (key-mapped), GDELT's GKG records, CAMEO codes (which have leading zeros) and tokens, and MusicBrainz (UUIDs, which no 40 bits hold without collisions) keep A68's offsets. A number of 2^36 or more, about 6.9 × 10^10, five times OpenStreetMap's node count in November 2026, or one written with a leading zero, is refused for the record rather than given an offset, which would make the ID depend on the instance again. Revision IDs stay offsets: these providers publish none, and nothing in the data tells one version from the next. Chapter text: 01 §2.5; providers.toml.
 
 Replaced text: none in the chapters; A68's own (1) and (3), that every key of such a provider has its first record's offset as its page ID, now hold only for a type without a slot.
+
+### A70. The instance's page range
+
+- **Date:** 2026-12-08
+- **Source:** Direct: James, 2026-12-08 (SCA-684), choosing a reserved range for the page IDs the instance mints over the upper half of a provider's range and over giving an overlay row a page ID of its own; the number (2^13 − 1), that the range covers every page ID taken from `log."instance.page_id"` rather than a key's alone, and the registry's refusal of it as a provider number, Claude, while building it, 2026-12-08; unconfirmed
+- **Change:** amends A65
+- **Summary:** A65 kept, for a keyed subject and for a mirror record with no upstream page ID, a page ID from `log."instance.page_id"`, below 2^40. That range is every tenant's own (04 §5.3), and a tenant's overlay row of the entity takes its page ID, so on a tenant with a page of the same number the overlay could not be written: `view.entity` is unique on `(tenant, page_id)`. SCA-286 found it on a Librarybase adoption beside an internetdomains sync, where `domain:kernbusinessonline.com` and the adopted Q177289 both had page 177345; the tenant's edit of the Domain committed and its composition failed, and a rebuild stopped at the edit. Every page ID taken from `log."instance.page_id"` is now `8191 << 40 | n`: 8191 is the highest number whose range stays below 2^53, the registry refuses it as a provider number, and its range meets neither a tenant's pages nor a provider's. A key already written keeps the page ID its records carry, so a database that holds keyed mirror entities from before this keeps their old numbers until it is synced again. Chapter text: 01 §2.5; 03 §2.3; 04 §5.3; providers.toml.
+
+Replaced text: 01 §2.5 ("`log."instance.page_id"` is not used for entities, and a local assertion about a mirrored entity repeats the ranged ID in its own field 9"); 03 §2.3 ("`log."instance.page_id"` is never used for entities: a mirrored entity's page ID is ranged, as above."); 04 §5.3 ("The instance sequence `log."instance.page_id"` is not used for entities;").
