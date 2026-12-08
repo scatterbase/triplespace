@@ -484,14 +484,11 @@ async fn writable<C: PgClient + tokio_postgres::GenericClient>(
     pages: Vec<Page>,
     now: u64,
 ) -> Result<(Vec<Page>, Vec<(usize, String)>), IngestError> {
-    // An actor with no account on the tenant is the operator's own, queued from the
-    // server and never through the API, whose caller always has one: nothing is refused.
-    let Some(who) = triplespace_accounts::identity::effective_of(db, tenant, actor)
+    // As a Nuke does: an actor with no account on the tenant runs nothing.
+    let who = triplespace_accounts::identity::effective_of(db, tenant, actor)
         .await
         .map_err(|e| IngestError::Store(e.to_string()))?
-    else {
-        return Ok((pages, Vec::new()));
-    };
+        .ok_or_else(|| IngestError::Store(format!("`{actor}` has no account on `{tenant}`")))?;
     let stand = standings(db, tenant, &who, &pages, now)
         .await
         .map_err(IngestError::Store)?;
