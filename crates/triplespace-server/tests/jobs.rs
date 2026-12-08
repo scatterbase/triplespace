@@ -101,6 +101,16 @@ async fn setup(name: &str) -> Option<(String, PathBuf)> {
     Some((database, key_file))
 }
 
+/// The owner's actor key: an import job runs as an account of the tenant (0008 A56).
+async fn owner_key(database: &str) -> String {
+    query(
+        database,
+        "SELECT actor_key FROM view.membership WHERE \"group\" = 'owner' ORDER BY actor_key LIMIT 1",
+    )
+    .await[0]
+        .get(0)
+}
+
 async fn query(database: &str, sql: &str) -> Vec<tokio_postgres::Row> {
     let client = triplespace_cli::common::connect(database).await.unwrap();
     client.query(sql, &[]).await.unwrap()
@@ -491,7 +501,7 @@ async fn a_large_import_runs_through_the_queue() {
             })
             .unwrap(),
             payload: Some(xml.clone()),
-            actor: "local:1".into(),
+            actor: owner_key(&database).await,
         },
     )
     .await
@@ -1095,7 +1105,7 @@ async fn a_job_that_loses_its_claim_is_stopped() {
             })
             .unwrap(),
             payload: Some(dump_xml()),
-            actor: "local:1".into(),
+            actor: owner_key(&database).await,
         },
     )
     .await

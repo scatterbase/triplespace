@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-06 (A55)
+- **Updated:** 2026-12-07 (A56)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [0001](0001-revision-metadata-rdf.md), [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -618,3 +618,12 @@ Replaced text: 10 §6.1.
 - **Source:** Direct: Claude, while building talk titles in other languages (SCA-672), 2026-12-06; unconfirmed
 - **Change:** extends §7
 - **Summary:** `siprop=triplespace` reports `namespace_names`: each registered namespace whose local name on the tenant differs from its canonical name, or that has aliases, with its number, `name` and `aliases`. The site recognised a talk title by an English ` talk` ending, so a talk namespace a `namespace` record renames (A37) was read as a document. It now reads a title's namespace from these names, `own_namespaces` (A54) and the registry, and takes a talk page's subject from the namespace number, not from the name. The alternatives were a second request per page view for `siprop=namespaces|namespacealiases`, or dropping the check that spares most titles a lookup; siteinfo is already read for every page. A prefix the site was told nothing of is still read by its ` talk` ending. Chapter text: 10 §1.3.
+
+### A56. An import writes only what its importer may edit or create
+
+- **Date:** 2026-12-07
+- **Source:** Direct: Claude, while testing imports against restricted and protected pages, 2026-12-07; unconfirmed
+- **Change:** amends §9.4
+- **Summary:** `action=import`, on the request path and under the runner, writes a page as an edit by the importer does: it needs `edit` on an existing page's chain, `edit` and `createpage` on the title's while no page holds it, and a page a confidential restriction keeps from the importer is not theirs to write, nor is its talk page. Such a page is left out of the job and listed among its rejects, with one reason whatever the cause, as MediaWiki's importer skips a page its user may not edit or create. The census names an existing title only to those who may read the page. Before, §9.4 had it that nothing is refused: a holder of `import` could replace the text of a confidential page, or of a page protected above their level, by importing a newer revision onto its title, and the census told them a confidential title exists. `triplespace import`, the operator's command, is not under this. A queued import whose actor has no account on the tenant fails and writes nothing. Chapter text: 10 §6.4.
+
+Replaced text: 10 §6.4, "Nothing is refused and nothing is renamed."

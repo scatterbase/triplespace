@@ -17,6 +17,9 @@
 use std::collections::BTreeMap;
 
 use mwdump::{Page, Revision, sha1_base36};
+use scatter_actors::acl::{ReadDecision, check_on, read_decision};
+use scatter_actors::evaluate::Effective;
+use scatter_actors::time::Timestamp;
 use scatter_ingest::adopt::Author;
 use scatter_ingest::import::census::{Census, PageClass, Status, TextUses};
 use scatter_ingest::import::{
@@ -31,6 +34,7 @@ use scatter_projection::Pipeline;
 use scatter_titles::Namespaces;
 use scatter_wikitext_expand::census as scanner;
 use triplespace_projections::PgCx;
+use triplespace_projections::acl_read;
 use triplespace_projections::pages::{PageRecord, shown_time};
 
 use crate::PgIngest;
@@ -365,6 +369,191 @@ pub async fn census<'a, C: PgClient>(
             })
             .collect();
     }
+    Ok(c)
+}
+
+/// How a title stands for someone importing onto it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    /// They may write there.
+    Open,
+    /// They may not edit the page, or create one at the title.
+    Refused,
+    /// A page is there that a confidential restriction keeps from them.
+    Absent,
+}
+
+/// What the importer may not import onto (0008 §9.4, A56), said the same way whatever the
+/// cause, so that a refusal does not tell a confidential page from a protected one.
+pub const REFUSED: &str = "you may not edit or create it";
+
+/// How the title stands for `who` (10 §6): an import writes a page as an edit does, so it
+/// needs `edit` on the page's chain, or `edit` and `createpage` on the title's while no
+/// page holds it, and a page they may not read is not theirs to write (09 §5.3).
+async fn standing<C: PgClient>(
+    db: &C,
+    tenant: &str,
+    who: &Effective,
+    ns: i32,
+    title: &str,
+    at: Timestamp,
+) -> Result<Standing, String> {
+    let page = db
+        .query_opt(
+            "SELECT page_id FROM view.page
+             WHERE tenant = $1 AND ns = $2 AND title = $3 AND NOT reserved",
+            &[&tenant, &ns, &title],
+        )
+        .await
+        .map_err(|e| e.to_string())?
+        .and_then(|r| u64::try_from(r.get::<_, i64>(0)).ok());
+    let (chain, scope, needs): (_, _, &[&str]) = if let Some(id) = page {
+        let chain = acl_read::page_chain(db, tenant, id).await?;
+        if read_decision(who, &chain, at) == ReadDecision::Absent {
+            return Ok(Standing::Absent);
+        }
+        let scope = if who.scoped.is_empty() {
+            Vec::new()
+        } else {
+            acl_read::page_scope(db, tenant, id).await?
+        };
+        (chain, scope, &["edit"])
+    } else {
+        let reserved = acl_read::reservation(db, tenant, ns, title).await?;
+        let chain = acl_read::title_chain(db, tenant, ns, title, reserved).await?;
+        let scope = if who.scoped.is_empty() {
+            Vec::new()
+        } else {
+            acl_read::title_scope(db, tenant, ns, title, reserved).await?
+        };
+        (chain, scope, &["edit", "createpage"])
+    };
+    Ok(
+        if needs
+            .iter()
+            .all(|p| check_on(p, who, &scope, &chain, at).is_ok())
+        {
+            Standing::Open
+        } else {
+            Standing::Refused
+        },
+    )
+}
+
+/// How each page of a file stands for `who`, by its place in the file: a document page by
+/// its own title, a talk page by its own and, where its subject is kept from them, by
+/// its subject's, since a confidential page's talk page goes with it (09 §5.2).
+async fn standings<C: PgClient>(
+    db: &C,
+    tenant: &str,
+    who: &Effective,
+    pages: &[Page],
+    now: u64,
+) -> Result<Vec<Standing>, String> {
+    let at = Timestamp(now);
+    let mut out = Vec::with_capacity(pages.len());
+    for page in pages {
+        let talk = crate::talk_import::is_talk_page(page);
+        let Ok(ns) = i32::try_from(page.header.ns) else {
+            out.push(Standing::Open);
+            continue;
+        };
+        if !talk && !matches!(classify(page), PageClass::Page) {
+            out.push(Standing::Open);
+            continue;
+        }
+        let title = local_title(page);
+        let mut s = standing(db, tenant, who, ns, &title, at).await?;
+        if talk
+            && s == Standing::Open
+            && standing(db, tenant, who, ns - 1, &title, at).await? == Standing::Absent
+        {
+            s = Standing::Absent;
+        }
+        out.push(s);
+    }
+    Ok(out)
+}
+
+/// A file's pages without those `actor` may not write, and those, by their place in the
+/// file with the reason, for the rejects (0008 §9.4, A56).
+async fn writable<C: PgClient + tokio_postgres::GenericClient>(
+    db: &C,
+    tenant: &str,
+    actor: &str,
+    pages: Vec<Page>,
+    now: u64,
+) -> Result<(Vec<Page>, Vec<(usize, String)>), IngestError> {
+    // As a Nuke does: an actor with no account on the tenant runs nothing.
+    let who = triplespace_accounts::identity::effective_of(db, tenant, actor)
+        .await
+        .map_err(|e| IngestError::Store(e.to_string()))?
+        .ok_or_else(|| IngestError::Store(format!("`{actor}` has no account on `{tenant}`")))?;
+    let stand = standings(db, tenant, &who, &pages, now)
+        .await
+        .map_err(IngestError::Store)?;
+    let mut refused: Vec<(usize, String)> = Vec::new();
+    let pages: Vec<Page> = pages
+        .into_iter()
+        .zip(stand)
+        .enumerate()
+        .filter_map(|(i, (page, s))| {
+            if s == Standing::Open {
+                Some(page)
+            } else {
+                refused.push((i + 1, format!("`{}`: {REFUSED}", page.header.title)));
+                None
+            }
+        })
+        .collect();
+    Ok((pages, refused))
+}
+
+/// The outcome with the pages left out for their importer among its rejects.
+fn with_refused(mut outcome: ImportOutcome, refused: Vec<(usize, String)>) -> ImportOutcome {
+    for (line, reason) in refused {
+        outcome.counts.rejected += 1;
+        outcome.rejects.push(scatter_ingest::Reject {
+            line,
+            match_key: None,
+            reason,
+        });
+    }
+    outcome
+}
+
+/// [`census`] as `who` may see it (0008 §9.4, A56): a title that exists only for those a
+/// confidential restriction admits is not among `existing` for anyone else.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn census_for<C: PgClient>(
+    db: &C,
+    tenant: &str,
+    who: &Effective,
+    pages: &[Page],
+    now: u64,
+) -> Result<Census, String> {
+    let mut c = census(db, tenant, pages.iter())
+        .await
+        .map_err(|e| e.to_string())?;
+    let names = Namespaces::embedded();
+    let stand = standings(db, tenant, who, pages, now).await?;
+    let absent: std::collections::BTreeSet<String> = pages
+        .iter()
+        .zip(&stand)
+        .filter(|(_, s)| **s == Standing::Absent)
+        .filter_map(|(p, _)| {
+            let ns = i32::try_from(p.header.ns).ok()?;
+            let title = local_title(p);
+            Some(match names.get(ns) {
+                Some(n) if ns != 0 => format!("{}:{title}", n.canonical),
+                _ => title,
+            })
+        })
+        .collect();
+    c.existing.retain(|t| !absent.contains(t));
     Ok(c)
 }
 
@@ -760,7 +949,7 @@ impl Stage {
 ///
 /// The store's; a `Store` error when the file holds nothing to import.
 #[allow(clippy::too_many_arguments)]
-pub async fn run_request<C: PgClient>(
+pub async fn run_request<C: PgClient + tokio_postgres::GenericClient>(
     store: &PgIngest,
     pipeline: &Pipeline<PgIngest>,
     db: &C,
@@ -773,6 +962,8 @@ pub async fn run_request<C: PgClient>(
     now: u64,
     progress: &mut (dyn FnMut(Stage) + Send),
 ) -> Result<ImportReport, IngestError> {
+    // What the importer may not write is left out and listed (0008 §9.4, A56).
+    let (pages, refused) = writable(db, tenant, actor, pages, now).await?;
     // The source wiki as the file describes it, with what the operator added (0090 A8).
     // Read first: a zone the tz database does not have stops the job before it writes
     // anything, the issuer's accounts included (13 §5.16).
@@ -868,6 +1059,7 @@ pub async fn run_request<C: PgClient>(
         },
     ))
     .await?;
+    let outcome = with_refused(outcome, refused);
     Ok(ImportReport {
         census: c,
         outcome,
