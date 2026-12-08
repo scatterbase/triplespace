@@ -108,6 +108,22 @@ def contains(obj, needle):
     return needle in text_of(obj)
 
 
+def carried(what, probes, holder, needles, title):
+    """Which of `probes` show `needles` to the account they are about, read as itself.
+
+    A probe of a route that shows the holder nothing proves nothing about anyone else;
+    the line printed names those, and the audit counts the rest as able to fail."""
+    saved, AUDIT[0] = AUDIT[0], None
+    try:
+        live = [name for name, probe in probes if any(contains(probe(holder), n) for n in needles)]
+    finally:
+        AUDIT[0] = saved
+    for name in live:
+        proven(title.format(name))
+    never = [name for name, _ in probes if name not in live]
+    print(f"-- {what}: shown to {holder.name} by {', '.join(live) or 'nothing'}; never by {', '.join(never) or 'none'}")
+
+
 def deny(title, r):
     """`r` must be a refusal: an Action API `error`, or a REST status ≥ 400."""
     if isinstance(r, tuple):
@@ -365,7 +381,7 @@ def leaks(x):
     # (name, probe, needles): a listing route must not name the page either; a route whose
     # request names the page is judged on content, since the echo is not a leak.
     probes = [
-        ("prop=info", lambda c: c.api(action="query", prop="info", titles="Project:Secret"), CONTENT),
+        ("prop=info", lambda c: c.api(action="query", prop="info", titles="Project:Secret"), CONTENT + ["lastrevid"]),
         ("prop=revisions content", lambda c: c.api(action="query", prop="revisions", rvprop="content|user|comment", titles="Project:Secret"), CONTENT),
         ("prop=info by pageid", lambda c: c.api(action="query", prop="info", pageids=pid), LISTING),
         ("revisions by revids", lambda c: c.api(action="query", prop="revisions", rvprop="content", revids="|".join(str(i) for i in revs)), LISTING),
@@ -382,7 +398,7 @@ def leaks(x):
         ("logevents", lambda c: c.api(action="query", list="logevents", lelimit=500), LISTING),
         ("logevents protect", lambda c: c.api(action="query", list="logevents", letype="protect", lelimit=500), LISTING),
         ("usercontribs Alice", lambda c: c.api(action="query", list="usercontribs", ucuser="Alice", uclimit=500, ucprop="title|comment"), LISTING),
-        ("subpage", lambda c: c.api(action="query", prop="info", titles="Project:Secret/Sub"), CONTENT),
+        ("subpage", lambda c: c.api(action="query", prop="info", titles="Project:Secret/Sub"), CONTENT + ["lastrevid"]),
         ("wbgetentities", lambda c: c.api(action="wbgetentities", ids=gem), CONTENT),
         ("wbsearchentities label", lambda c: c.api(action="wbsearchentities", search="Hidden", language="en"), [gem, "Hidden Gem", "secretdesc"]),
         ("wbsearchentities description", lambda c: c.api(action="wbsearchentities", search="secretdesc", language="en"), [gem, "Hidden Gem"]),
@@ -390,7 +406,7 @@ def leaks(x):
         ("templates", lambda c: c.api(action="query", prop="templates", titles="Project:Open"), CONTENT),
         ("REST activity", lambda c: c.rest("GET", "/activity?limit=500"), LISTING + [gem]),
         ("REST entity history", lambda c: c.rest("GET", f"/entity/{gem}/history"), CONTENT),
-        ("REST provenance", lambda c: c.rest("GET", f"/entity/{gem}/provenance"), CONTENT),
+        ("REST provenance", lambda c: c.rest("GET", f"/entity/{gem}/provenance"), CONTENT + ["first_seen"]),
         ("REST acl page", lambda c: c.rest("GET", f"/acl/page/{pid}"), LISTING + ["board"]),
         ("REST acl entity", lambda c: c.rest("GET", f"/acl/entity/{gem}"), LISTING + ["board"]),
         ("REST page history", lambda c: c.rest("GET", f"/page/{pid}/history"), LISTING),
@@ -586,7 +602,8 @@ def threads(x):
         ]:
             # The site's thread page is asked for by a title that holds the subject, so
             # only the post's text is a leak there.
-            absent(f"thread via {name} as {who.name}", probe(who), ["zq4711"] if name == "site thread" else needles)
+            absent(f"thread via {name} as {who.name}", probe(who), ["zq4711"] if name == "site thread" else
+                   needles + ["lastrevid"] if name == "talk page info" else needles)
         tok = who.token() if who.name != "anon" else "+\\"
         deny(f"post into the hidden thread as {who.name}",
              who.rest("POST", f"/thread/{thread}/post", {"text": "hi", "token": tok}))
@@ -995,6 +1012,15 @@ def projections(x):
     # Without this the checks below would pass with nothing projected at all.
     must("a public entity's statement is projected onto the entity it names",
          x.anon.api(action="wbgetentities", ids=whole), later)
+    # Which of the reads carry a projection at all: one that never does proves nothing below.
+    live = {name for name, probe in reads if contains(probe(x.anon), later)}
+    for name, _ in reads:
+        if name in live:
+            ok(f"{name} carries a projection while its source is public")
+            for kind in ("of a confidential entity's statement via {} as *", "withdrawn at once via {}",
+                         "withdrawn with its source via {} as *", "withdrawn at once with a deleted source via {}"):
+                proven("projection " + kind.format(name))
+    print("-- reads that carry no projection: " + (", ".join(n for n, _ in reads if n not in live) or "none"))
     for who in x.outsiders:
         for name, probe in reads:
             absent(f"projection of a confidential entity's statement via {name} as {who.name}",
@@ -1180,6 +1206,8 @@ def email(x):
             ("GET /auth/email", lambda w: w.rest("GET", "/auth/email")),
             ("GET /account", lambda w: w.rest("GET", "/account")),
         ]
+        if who is m:
+            carried("Bob's address", probes, b, [bob2], "*'s address via {} as *")
         for name, probe in probes:
             absent(f"Bob's address via {name} as {who.name}", probe(who), [bob2, domain])
     for action, body in (("verify", {"code": "000000"}), ("primary", {}), ("remove", {})):
@@ -1288,12 +1316,15 @@ def keys(x):
     # No other login, sysop and bureaucrat among them, and no reader.
     for who in (m, c, anon):
         absent(f"Bob's subsidiary in {who.name}'s list", who.rest("GET", base), [bot, key["key_id"]])
-        for name, probe in (
+        probes = [
             ("list=users", lambda w: w.api(action="query", list="users", ususers=bot,
                                            usprop="groups|rights|editcount|registration")),
             ("the bot's user page", lambda w: w.raw(f"/wiki/User:{bot}")),
             ("Special:Account", lambda w: w.raw("/wiki/Special:Account")),
-        ):
+        ]
+        if who is m:
+            carried("Bob's key", probes, b, [key["key_id"]], "the key via {} as *")
+        for name, probe in probes:
             absent(f"the key via {name} as {who.name}", probe(who), [key["secret"], key["key_id"]])
         attempts = [
             ("lists its keys", lambda n, who=who: who.rest("GET", f"{base}/{n}/keys")),
@@ -1399,7 +1430,7 @@ def account(x):
     same("and reads it back", zone(b), secret)
     actor = b.rest("GET", "/account")[1]["actor"]
     for who in (m, c, anon):
-        for name, probe in (
+        probes = [
             ("their own preferences", lambda w: w.rest("GET", prefs)),
             ("preferences asked for by his name",
              lambda w: w.rest("GET", f"{prefs}?user=Bob&name=Bob&actor={actor}")),
@@ -1408,7 +1439,10 @@ def account(x):
                                            usprop="groups|rights|editcount|registration|emailable|gender")),
             ("his user page", lambda w: w.raw("/wiki/User:Bob")),
             ("Special:Preferences", lambda w: w.raw("/wiki/Special:Preferences")),
-        ):
+        ]
+        if who is m:
+            carried("Bob's preference", probes, b, ["Kiritimati"], "*'s preference in {} as *")
+        for name, probe in probes:
             absent(f"Bob's preference in {name} as {who.name}", probe(who), ["Kiritimati"])
     deny("anon reads preferences", anon.rest("GET", prefs))
     deny("anon sets a preference", anon.rest("PATCH", prefs, {"set": {"timezone": "UTC"}, "token": "+\\"}))
@@ -2526,6 +2560,10 @@ def hidden_text(x):
             finding(f"WRONG: {name} carries no text while it is visible", "the probe reads nothing")
     for name in live:
         proven(f"hidden text via {name} as *")
+    if os.environ.get("AUDIT_DETAIL"):
+        for name, probe, needles in probes:
+            if name not in live:
+                print(f"@@ {name} | {needles} | {text_of(probe(m))[:260]!r}")
     print(f"-- {len(live)} of {len(probes)} routes carry the text while visible; never: "
           + ", ".join(sorted(n for n, _, _ in probes if n not in live)))
     for rev in (old, now, first):
