@@ -64,7 +64,7 @@ use scatter_wikibase_model::id::EntityId;
 
 use crate::IngestError;
 use crate::job::{Counts, Job, Reject};
-use crate::store::{IngestStore, Sequence};
+use crate::store::IngestStore;
 use crate::sync::{SyncItem, SyncOutcome};
 use crate::write::{Attestation, PAYLOAD_CHANGESET};
 use scatter_wikibase_ids::TriplespaceId as _;
@@ -490,7 +490,7 @@ async fn write_block<S: IngestStore>(
     let mut pages = if wanted == 0 {
         Vec::new()
     } else {
-        store.next_ids(cx, "", &Sequence::Page, wanted).await?
+        crate::store::fresh_page_ids(store, cx, "", wanted).await?
     }
     .into_iter();
     let block = block
@@ -671,7 +671,7 @@ where
         let pages = self
             .alongside(async move {
                 let mut c = store.begin().await?;
-                let pages = store.next_ids(&mut c, "", &Sequence::Page, n).await?;
+                let pages = crate::store::fresh_page_ids(store, &mut c, "", n).await?;
                 store.commit(c).await?;
                 Ok(pages)
             })

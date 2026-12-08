@@ -387,7 +387,7 @@ pub async fn write_to<S: IngestStore>(
                 (Operation::Adopt { source_pageid, .. }, _, _) => *source_pageid,
                 (_, Some(_), _) if computed.is_some() => computed.unwrap_or_default(),
                 (_, Some(ids), Some(at)) if ids.pages => at_offset(ids.number, at)?,
-                _ => store.next_id(cx, owner, &Sequence::Page).await?,
+                _ => crate::store::fresh_page_id(store, cx, owner).await?,
             },
         },
     };
@@ -948,7 +948,7 @@ async fn write_entries<S: IngestStore>(
     let mut fresh = if fresh == 0 {
         Vec::new()
     } else {
-        store.next_ids(cx, owner, &Sequence::Page, fresh).await?
+        crate::store::fresh_page_ids(store, cx, owner, fresh).await?
     }
     .into_iter();
     // Revision IDs (0013 §6; 0015 §2): a tenant record's own, or the tenant's next.
@@ -1170,14 +1170,14 @@ pub async fn write_raw<S: IngestStore>(
             Some(p) => p,
             None => match raw.page_id {
                 Some(p) => p,
-                None => store.next_id(cx, owner, &Sequence::Page).await?,
+                None => crate::store::fresh_page_id(store, cx, owner).await?,
             },
         };
         (key, page_id)
     } else {
         let page_id = match raw.page_id {
             Some(p) => p,
-            None => store.next_id(cx, owner, &Sequence::Page).await?,
+            None => crate::store::fresh_page_id(store, cx, owner).await?,
         };
         (page_id.to_string(), page_id)
     };

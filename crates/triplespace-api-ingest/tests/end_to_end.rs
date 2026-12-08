@@ -255,7 +255,9 @@ async fn adoption_batch_sync_and_edit_end_to_end() {
         .unwrap();
     let client = log_store.into_inner();
 
-    // 1. Adoption: two items and a property, with an account and the floors.
+    // 1. Adoption: two items and a property, with an account and the floors. Q8 keeps its
+    //    source page ID, 1, the first number of the instance's page sequence: a key the
+    //    mirror mints a page ID for below must not take it (0015 A70).
     let adoption = Adoption {
         issuer: TENANT.into(),
         source: "https://librarybase.org/".into(),
@@ -290,7 +292,7 @@ async fn adoption_batch_sync_and_edit_end_to_end() {
             entity(item("Q8", "Eight", &json!({}))),
             42_000,
             "2026-09-21T00:00:00Z",
-            13,
+            1,
         ),
         Adopted::current(
             entity(
@@ -319,7 +321,7 @@ async fn adoption_batch_sync_and_edit_end_to_end() {
     assert_eq!(out.accounts, 1);
     assert_eq!(
         rows(&client, "SELECT id || '|' || type || '|' || page_id::text || '|' || resolved_kind || '|' || local_revid::text FROM view.entity WHERE tenant = 'librarybase'").await,
-        vec!["P356|property|40|source|50003", "Q6|item|12|source|50001", "Q8|item|13|source|50002"]
+        vec!["P356|property|40|source|50003", "Q6|item|12|source|50001", "Q8|item|1|source|50002"]
     );
     assert_eq!(
         rows(&client, "SELECT status || '|' || mode || '|' || source || '|' || (params->'floors'->>'page') || '|' || (counts->>'adopted') FROM view.job WHERE tenant = 'librarybase'").await,
@@ -365,7 +367,7 @@ async fn adoption_batch_sync_and_edit_end_to_end() {
             entity(item("Q8", "Eight", &json!({}))),
             42_000,
             "2026-09-21T00:00:00Z",
-            13,
+            1,
         )],
         registry,
         NOW + 1,
@@ -547,8 +549,11 @@ async fn adoption_batch_sync_and_edit_end_to_end() {
     );
     assert_eq!(
         rows(&client, "SELECT id || '|' || resolved_kind || '|' || coalesce(surrogate::text, '-') || '|' || page_id::text FROM view.entity WHERE tenant = ''").await,
-        vec!["XDQ10|source|-|2", "domain:example.org|source|1|1"],
-        "mirror page IDs come from the instance sequence (0013 A29)"
+        vec![
+            "XDQ10|source|-|9006099743113218",
+            "domain:example.org|source|1|9006099743113217"
+        ],
+        "mirror page IDs no upstream gives come from the instance sequence (0013 A29), in its range, 8191 << 40 | n (0015 A70)"
     );
     assert_eq!(
         rows(&client, "SELECT key FROM log.record WHERE partition = 12306 AND payload_type = 'scatter:v0/changeset'").await,
@@ -647,8 +652,8 @@ async fn adoption_batch_sync_and_edit_end_to_end() {
     );
     assert_eq!(
         w.record.header().page_id,
-        Some(1),
-        "the key's page ID, across partitions"
+        Some((8191 << 40) | 1),
+        "the key's page ID, across partitions: minted by the instance, in its range (0015 A70)"
     );
     assert!(w.inline.rows > 0);
     assert_eq!(

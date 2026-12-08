@@ -44,6 +44,13 @@ pub const DEFAULT_TOML: &str = include_str!("../registry/providers.toml");
 /// The number of bits in the `n` part of a provider-ranged revision ID (0015 §2).
 pub const REVID_N_BITS: u32 = 40;
 
+/// The number whose range holds the page IDs the instance mints, for a key and for any other
+/// record whose page ID no upstream gives (0015 A70): `8191 << 40 | n`, with `n` from
+/// `log."instance.page_id"`. The range below 2^40 is each tenant's own sequence, so a page ID
+/// minted here never collides with a tenant's page; 8191 is the highest number whose range
+/// stays below 2^53. It is never assigned to a provider.
+pub const INSTANCE_PAGE_RANGE: u32 = 8191;
+
 #[cfg(test)]
 mod registry_tests {
     /// The embedded registry is the repository's: this fails a checkout that did not make the
