@@ -398,6 +398,6 @@ Replaced text: 19 §2.1.
 ### A37. What a hiding bumps, where the generation is not the target's own
 
 - **Date:** 2026-12-08
-- **Source:** Direct: Claude, while building the generation bump (SCA-466), 2026-12-08; unconfirmed
+- **Source:** Direct: James, confirmed 2026-12-08; Claude's call while building the generation bump (SCA-466)
 - **Change:** amends §5
 - **Summary:** Step 1 of §5 is built: a `read` ACL written, changed or retired bumps `generation` on `view.entity` and `view.page`, which nothing bumped before. Only entities and pages carry a generation, so a statement's ACL bumps its entity, a record's the page or entity it was written to, and each queues that subject's tag beside its own; a page's bumps the talk page whose deletion changed with it and queues its tag; an actor's bumps nothing. A property's bumps every entity that uses it, found through `view.entity_ref` (the property of a snak, or a value) rather than `view.statement_assertion`, and queues the tenant's tag instead of one tag per entity. A set's members joining or leaving bump only those members; a change to the set's restriction bumps every member. The bump is on the tenant's own rows, never on a shared row for one tenant's restriction, which would show every other tenant that something about the row was hidden. Chapter text: 03 §9.6. Replaced text: 03 §9.6.

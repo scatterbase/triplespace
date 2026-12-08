@@ -57,7 +57,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0013 A109](0013-postgres-storage.md#a109-the-page-id-lookup-opens-only-the-tenants-record-tables) | 2026-11-23 | The page ID lookup opens only the tenant's record tables |
 | [0013 A111](0013-postgres-storage.md#a111-viewentity-is-indexed-by-cluster) | 2026-12-03 | `view.entity` is indexed by cluster |
 | [0014 A36](0014-caches-and-search.md#a36-every-public-answer-carries-its-tenants-tag-and-the-pages-it-lists) | 2026-12-08 | Every public answer carries its tenant's tag, and the pages it lists |
-| [0014 A37](0014-caches-and-search.md#a37-what-a-hiding-bumps-where-the-generation-is-not-the-targets-own) | 2026-12-08 | What a hiding bumps, where the generation is not the target's own |
 | [0015 A70](0015-record-format-and-partition-registry.md#a70-the-instances-page-range) | 2026-12-08 | The instance's page range |
 | [0018 A33](0018-tenants.md#a33-multi-tenant-round-1-the-assumptions-the-implementation-made) | 2026-10-30 | Multi-tenant round 1: the assumptions the implementation made |
 | [0018 A36](0018-tenants.md#a36-instances-and-tenants-created-by-question-and-answer) | 2026-11-12 | Instances and tenants created by question and answer |
