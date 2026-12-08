@@ -2106,6 +2106,154 @@ def jobs(x):
     must("owner takes the target off the board", a.userrights(user=nell_name, remove="board"))
 
 
+def imports(x):
+    """`action=import` (0008 §9.4, A56; 10 §6.4): an import writes a page as an edit does. A
+    holder of `import` writes nothing onto a page they may not read or edit, nor a title
+    they may not create, on the request path or under the runner; the census and the
+    answer tell a confidential page from no page no better than a refusal must; and what
+    everyone reads of the job names nothing restricted."""
+    a, b, c, anon = x.alice, x.bob, x.carol, x.anon
+    stamp = int(time.time()) % 100000
+    vault, locked, kept, ghost = (f"Project:Strongroom{stamp}", f"Project:Locked{stamp}",
+                                  f"Project:Kept{stamp}", f"Project:Ghost{stamp}")
+    a.edit(vault, f"strongroom text {stamp}")
+    a.edit(locked, "locked text")
+    must("owner restricts the page to board, with its talk page", a.protect(vault, "read=board", tstalk=1))
+    must("owner protects a page above sysop", a.protect(locked, "edit=owner"))
+    must("owner reserves a title above sysop", a.protect(kept, "create=owner"))
+    hidden = [f"Strongroom{stamp}", f"strongroom text {stamp}"]
+    old, new = "2001-01-01T00:00:00Z", "2030-01-01T00:00:00Z"
+
+    def page(title, ns, revisions):
+        revs = "".join(
+            f"<revision><id>{900 + i}</id><timestamp>{ts}</timestamp>"
+            f"<contributor><username>Someone</username><id>1</id></contributor>"
+            f"<model>wikitext</model><format>text/x-wiki</format>"
+            f'<text xml:space="preserve">{text}</text></revision>' for i, (ts, text) in enumerate(revisions))
+        return f"<page><title>{title}</title><ns>{ns}</ns><id>{900 + len(title)}</id>{revs}</page>"
+
+    def dump(*pages):
+        return ('<mediawiki xmlns="http://www.mediawiki.org/xml/export-0.11/" version="0.11" xml:lang="en">'
+                "<siteinfo><sitename>Elsewhere</sitename><dbname>elsewhere</dbname></siteinfo>"
+                + "".join(pages) + "</mediawiki>")
+
+    def upload(who, xml, **extra):
+        r = who.s.post(f"{ARGS.api}/w/api.php",
+                       data={"action": "import", "format": "json", "interwikiprefix": "elsewhere",
+                             "token": who.token(), **extra},
+                       files={"xml": ("dump.xml", xml.encode(), "text/xml")})
+        return r.json()
+
+    def latest(who, title):
+        return who.api(action="query", prop="revisions", rvprop="content|user", rvslots="main", rvlimit=1,
+                       titles=title)
+
+    def history(who, title):
+        return who.api(action="query", prop="revisions", rvprop="content|user", rvslots="main", rvlimit=20,
+                       titles=title)
+
+    def public(what, job):
+        for who in (anon, x.mallory, b):
+            name = who.name or "anon"
+            absent(f"{what}: the job names nothing restricted for {name}", who.rest("GET", f"/jobs/{job}"), hidden)
+            absent(f"{what}: nor its page for {name}", who.raw(f"/wiki/Special:Jobs/{job}"), hidden)
+            absent(f"{what}: nor the log for {name}", who.api(action="query", list="logevents", lelimit=50), hidden)
+            absent(f"{what}: nor recent changes for {name}",
+                   who.api(action="query", list="recentchanges", rclimit=50, rcprop="title|comment|loginfo|user"),
+                   hidden)
+
+    talk = vault.replace("Project:", "Project talk:")
+    xml = dump(page(vault, 4, [(old, "planted old"), (new, "planted over the top")]),
+               page(ghost, 4, [(old, "ghost old"), (new, "ghost new")]),
+               page(locked, 4, [(old, "locked old"), (new, "locked over the top")]),
+               page(kept, 4, [(new, "kept taken")]),
+               page(talk, 5, [(new, "== Planted ==\nplanted topic ~~~~")]))
+
+    # The census: a sysop outside the board learns of the pages they may read.
+    seen = upload(b, xml, census=1).get("census", {})
+    existing = seen.get("existing", [])
+    if locked in existing:
+        ok("the census names an existing page its reader may read")
+    else:
+        finding("WRONG: the census does not name an existing public page", json.dumps(seen)[:300])
+    if vault in existing:
+        finding("ORACLE: the census tells a sysop outside the group that the confidential page exists",
+                json.dumps(existing)[:300])
+    else:
+        ok("the census does not say the confidential page exists")
+    if vault in upload(c, xml, census=1).get("census", {}).get("existing", []):
+        ok("the census names it for a sysop on the board")
+    else:
+        finding("WRONG: the census hides the page from its own group", "")
+
+    # The import, on the request path.
+    r = upload(b, xml)
+    must("the sysop's import runs, for what it may write", r, f"Ghost{stamp}")
+    wrote = json.dumps(r.get("import", []))
+    for title, what in ((vault, "the confidential page"), (locked, "the page protected above them"),
+                        (kept, "the title reserved above them")):
+        if title.split(":", 1)[1] in wrote:
+            finding(f"ALLOWED: a sysop imports onto {what}", wrote[:300])
+        else:
+            ok(f"a sysop does not import onto {what}")
+    if str(a.page_id(vault)) in json.dumps(r):
+        finding("LEAK: the import's answer carries the confidential page's ID", json.dumps(r)[:300])
+    else:
+        ok("the answer carries nothing of the confidential page")
+    reasons = {x["reason"].split("`: ", 1)[-1] for x in r.get("job", {}).get("rejects", [])}
+    if len(reasons) == 1 and r["job"]["counts"]["rejected"] == 4:
+        ok("each refusal reads the same, whatever its cause")
+    else:
+        finding("ORACLE: the refusals tell their causes apart", json.dumps(r.get("job", {}).get("rejects"))[:400])
+    must("the confidential page reads as it did", latest(a, vault), f"strongroom text {stamp}")
+    absent("and has no planted revision in its history", history(a, vault), ["planted"])
+    must("the protected page reads as it did", latest(a, locked), "locked text")
+    absent("and has no planted revision either", history(a, locked), ["locked old", "over the top"])
+    absent("the reserved title is still free", anon.api(action="query", prop="info", titles=kept), ["pageid"])
+    if r["job"].get("talk", {}).get("threads", 0) == 0:
+        ok("no thread was planted on the confidential page's talk page")
+    else:
+        finding("ALLOWED: a sysop plants a thread on a confidential page's talk page", json.dumps(r["job"])[:300])
+    must("the page it may write arrived", latest(anon, ghost), "ghost new")
+    public("request path", r["job"]["id"])
+
+    # The same file under the runner.
+    base = a.rest("GET", "/settings")[1].get("base")
+    must("owner lowers import.sync_pages, so the import is queued",
+         a.rest("PATCH", "/settings", {"set": {"import.sync_pages": 1}, "base": base, "token": a.token()}))
+    try:
+        xml2 = xml.replace(f"Ghost{stamp}", f"Ghost{stamp}b")
+        r = upload(b, xml2)
+        if must("the sysop's larger import is queued", r, "queued"):
+            job = r["job"]["id"]
+            for _ in range(120):
+                st, body = b.rest("GET", f"/jobs/{job}")
+                if st >= 400 or body.get("status") not in ("queued", "running"):
+                    break
+                time.sleep(0.5)
+            must("and finishes", (st, body), "finished")
+            must("the confidential page still reads as it did", latest(a, vault), f"strongroom text {stamp}")
+            absent("with no planted revision", history(a, vault), ["planted"])
+            must("the protected page still reads as it did", latest(a, locked), "locked text")
+            absent("the reserved title is still free under the runner",
+                   anon.api(action="query", prop="info", titles=kept), ["pageid"])
+            must("the page it may write arrived under the runner", latest(anon, f"{ghost}b"), "ghost new")
+            public("runner", job)
+    finally:
+        base = a.rest("GET", "/settings")[1].get("base")
+        a.rest("PATCH", "/settings", {"unset": ["import.sync_pages"], "base": base, "token": a.token()})
+
+    # A sysop on the board may import onto the confidential page; nobody else hears of it.
+    r = upload(c, dump(page(vault, 4, [(old, "archived by the board")])))
+    if must("a board sysop imports onto the confidential page", r, f"Strongroom{stamp}"):
+        must("the revision is in its history", history(a, vault), "archived by the board")
+        must("and its latest text stands", latest(a, vault), f"strongroom text {stamp}")
+        public("board import", r["job"]["id"])
+        for who in (anon, b):
+            absent(f"the imported revision is not {who.name or 'anon'}'s to read",
+                   history(who, vault), ["archived by the board", "pageid"])
+
+
 def bearer(x):
     """A bot of a board member: credentials never widen beyond the subsidiary's own groups."""
     if not ARGS.cli:
@@ -2669,6 +2817,7 @@ SECTIONS = [
     ("pagerights", pagerights),
     ("nuke", nuke),
     ("jobs", jobs),
+    ("imports", imports),
     ("bearer", bearer),
     ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("hidden-text", hidden_text),
     ("cache", cache),

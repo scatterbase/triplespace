@@ -25,7 +25,7 @@
 use mwdump::Page;
 use scatter_wikibase_model::sites::SiteRegistry;
 use serde_json::{Value, json};
-use triplespace_api_ingest::import::{ImportRequest, census, issuer_for, run_request};
+use triplespace_api_ingest::import::{ImportRequest, census_for, issuer_for, run_request};
 use triplespace_api_ingest::jobs;
 
 use crate::api::Ctx;
@@ -206,9 +206,15 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
 
     // The census (10 §6).
     let site = Site::load(ctx).await?;
-    let c = census(ctx.db(), &ctx.tenant.slug, pages.iter())
-        .await
-        .map_err(ApiError::internal)?;
+    let c = census_for(
+        ctx.db(),
+        &ctx.tenant.slug,
+        &ctx.caller.effective,
+        &pages,
+        now_micros(),
+    )
+    .await
+    .map_err(ApiError::internal)?;
     ctx.cache_class = crate::http_cache::Class::Private;
     if census_only {
         response.body.insert("import".into(), json!([]));

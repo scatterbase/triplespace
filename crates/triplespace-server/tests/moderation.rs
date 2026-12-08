@@ -5600,6 +5600,171 @@ async fn nuke_and_jobs_keep_confidential_pages() {
     assert_eq!(v["query"]["pages"][0]["missing"], true, "{v}");
 }
 
+/// `action=import` with `xml` as the file, in a multipart body.
+async fn import_file(c: &mut Client, token: &str, census: bool, xml: &str) -> Value {
+    const B: &str = "----triplespace-test-boundary";
+    let mut body = String::new();
+    let mut fields = vec![("token", token)];
+    if census {
+        fields.push(("census", "1"));
+    }
+    for (k, v) in fields {
+        body += &[
+            "--",
+            B,
+            "\r\nContent-Disposition: form-data; name=\"",
+            k,
+            "\"\r\n\r\n",
+            v,
+            "\r\n",
+        ]
+        .concat();
+    }
+    body += &[
+        "--",
+        B,
+        "\r\nContent-Disposition: form-data; name=\"xml\"; filename=\"export.xml\"\r\nContent-Type: application/xml\r\n\r\n",
+        xml,
+        "\r\n--",
+        B,
+        "--\r\n",
+    ]
+    .concat();
+    c.send(
+        "POST",
+        "/w/api.php?action=import&format=json&formatversion=2",
+        Some(&format!("multipart/form-data; boundary={B}")),
+        Some(body),
+        &[],
+    )
+    .await
+    .body
+}
+
+/// 0008 §9.4 (A56; 10 §6.4): an import writes only what its importer may edit or create.
+/// A sysop outside `board` imports nothing onto a board page, a page protected above
+/// them or a title reserved above them, each refused with the same reason, while the
+/// rest of the file is imported; the census does not tell them the board page exists;
+/// and a sysop on the board imports onto it.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn an_import_writes_only_what_its_importer_may() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("importrights").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    grant(&app, "Bob", "sysop").await;
+    grant(&app, "Carol", "sysop").await;
+    grant(&app, "Alice", "board").await;
+    grant(&app, "Carol", "board").await;
+    let t = enc(&alice.csrf().await);
+    for (title, text) in [("Vault", "Vault+text."), ("Locked", "Locked+text.")] {
+        let r = alice
+            .api_post(&format!(
+                "action=edit&title=Project:{title}&text={text}&token={t}"
+            ))
+            .await;
+        assert!(r.get("error").is_none(), "{r}");
+    }
+    for (title, protections) in [
+        ("Vault", "read%3Dboard"),
+        ("Locked", "edit%3Downer"),
+        ("Kept", "create%3Downer"),
+    ] {
+        let p = alice
+            .api_post(&format!(
+                "action=protect&title=Project:{title}&protections={protections}&token={t}"
+            ))
+            .await;
+        assert!(p.get("error").is_none(), "{p}");
+    }
+    let page = |title: &str, at: &str, text: &str| {
+        format!(
+            "<page><title>Project:{title}</title><ns>4</ns><id>1</id><revision><id>1</id>\
+             <timestamp>{at}</timestamp><contributor><username>Someone</username><id>1</id>\
+             </contributor><model>wikitext</model><format>text/x-wiki</format>\
+             <text xml:space=\"preserve\">{text}</text></revision></page>"
+        )
+    };
+    let file = |pages: &[String]| {
+        format!(
+            "<mediawiki xmlns=\"http://www.mediawiki.org/xml/export-0.11/\" version=\"0.11\" \
+             xml:lang=\"en\"><siteinfo><sitename>Elsewhere</sitename><dbname>elsewhere</dbname>\
+             </siteinfo>{}</mediawiki>",
+            pages.concat()
+        )
+    };
+    let later = "2030-01-01T00:00:00Z";
+    let xml = file(&[
+        page("Vault", later, "Planted."),
+        page("Locked", later, "Planted."),
+        page("Kept", later, "Planted."),
+        page("Ghost", later, "Ghost text."),
+    ]);
+    let latest = "action=query&prop=revisions&rvprop=content&rvlimit=1&titles=Project:";
+    let content = |v: &Value| v["query"]["pages"][0]["revisions"][0]["content"].clone();
+
+    // The census names the page Bob may read, and not the one he may not.
+    let bt = bob.csrf().await;
+    let c = import_file(&mut bob, &bt, true, &xml).await;
+    assert_eq!(c["census"]["existing"], json!(["Project:Locked"]), "{c}");
+    let ct = carol.csrf().await;
+    let c = import_file(&mut carol, &ct, true, &xml).await;
+    assert_eq!(
+        c["census"]["existing"],
+        json!(["Project:Locked", "Project:Vault"]),
+        "{c}"
+    );
+
+    // Bob's import writes the free title alone; the three refusals read alike.
+    let r = import_file(&mut bob, &bt, false, &xml).await;
+    let wrote = r["import"].as_array().expect("an import");
+    assert_eq!(wrote.len(), 1, "{r}");
+    assert!(
+        wrote[0]["title"].as_str().unwrap().ends_with(":Ghost"),
+        "{r}"
+    );
+    let rejects = r["job"]["rejects"].as_array().unwrap();
+    assert_eq!(rejects.len(), 3, "{r}");
+    for (reject, title) in rejects.iter().zip(["Vault", "Locked", "Kept"]) {
+        assert_eq!(
+            reject["reason"],
+            format!("`Project:{title}`: you may not edit or create it"),
+            "{r}"
+        );
+    }
+    let v = alice.api(&format!("{latest}Vault")).await;
+    assert_eq!(content(&v), "Vault text.", "{v}");
+    let v = alice.api(&format!("{latest}Locked")).await;
+    assert_eq!(content(&v), "Locked text.", "{v}");
+    let v = alice
+        .api("action=query&prop=info&titles=Project:Kept")
+        .await;
+    assert_eq!(v["query"]["pages"][0]["missing"], true, "{v}");
+    let v = alice.api(&format!("{latest}Ghost")).await;
+    assert_eq!(content(&v), "Ghost text.", "{v}");
+
+    // Carol, on the board, imports onto the board page; Locked is above her too.
+    let r = import_file(&mut carol, &ct, false, &xml).await;
+    assert!(
+        r["import"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["title"].as_str().unwrap().ends_with(":Vault")),
+        "{r}"
+    );
+    let v = alice.api(&format!("{latest}Vault")).await;
+    assert_eq!(content(&v), "Planted.", "{v}");
+    let v = alice.api(&format!("{latest}Locked")).await;
+    assert_eq!(content(&v), "Locked text.", "{v}");
+    let v = bob.api("action=query&prop=info&titles=Project:Vault").await;
+    assert_eq!(v["query"]["pages"][0]["missing"], true, "{v}");
+}
+
 /// 0117 §1, §4, §5 (09 §6.7): the rows a rollback undid are tagged `mw-reverted` in the
 /// views, `markbot` makes them bot edits with the rollback, and only the latest revision
 /// of a page is `top`.
