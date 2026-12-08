@@ -622,7 +622,7 @@ Replaced text: 10 §6.1.
 ### A56. An import writes only what its importer may edit or create
 
 - **Date:** 2026-12-07
-- **Source:** Direct: Claude, while testing imports against restricted and protected pages, 2026-12-07; unconfirmed
+- **Source:** Direct: Claude, while testing imports against restricted and protected pages, 2026-12-07; confirmed by James, 2026-12-08
 - **Change:** amends §9.4
 - **Summary:** `action=import`, on the request path and under the runner, writes a page as an edit by the importer does: it needs `edit` on an existing page's chain, `edit` and `createpage` on the title's while no page holds it, and a page a confidential restriction keeps from the importer is not theirs to write, nor is its talk page. Such a page is left out of the job and listed among its rejects, with one reason whatever the cause, as MediaWiki's importer skips a page its user may not edit or create. The census names an existing title only to those who may read the page. Before, §9.4 had it that nothing is refused: a holder of `import` could replace the text of a confidential page, or of a page protected above their level, by importing a newer revision onto its title, and the census told them a confidential title exists. `triplespace import`, the operator's command, is not under this. A queued import whose actor has no account on the tenant fails and writes nothing. Chapter text: 10 §6.4.
 

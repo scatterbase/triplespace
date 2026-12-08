@@ -53,16 +53,46 @@ import requests
 FINDINGS = []
 CHECKS = [0]
 ARGS = None
+# `--audit` (see `main`): the session every read is made with, and per `absent` probe
+# whether its needles were ever found.
+AUDIT = [None]
+AUDITED = {}
+PROVEN = set()
+# Reads the audit has made as the owner, and the count at the last check: a probe judged
+# with no such read since is one the audit did not make (a write's answer, a session of the
+# section's own), so it says nothing about it.
+SWAPS, SEEN = [0], [0]
+UNSWAPPED = set()
+
+
+def anyone(title):
+    """A probe's title with the reader's name taken out, as the audit keys it."""
+    return re.sub(r"\b(anon|Alice|Bob|Carol|Mallory)\b", "*", title)
+
+
+def proven(title):
+    """Under `--audit`: the section itself saw this probe's route carry its needles."""
+    PROVEN.add(anyone(title))
+
+
+def reader(c, own=False):
+    """The session a read is made with: the client's own, or under `--audit` the owner's."""
+    if own or AUDIT[0] is None:
+        return c.s
+    SWAPS[0] += 1
+    return AUDIT[0]
 
 
 def finding(title, detail):
     FINDINGS.append((title, detail))
     CHECKS[0] += 1
+    SEEN[0] = SWAPS[0]
     print(f"!! {title}\n   {detail[:600]}")
 
 
 def ok(title):
     CHECKS[0] += 1
+    SEEN[0] = SWAPS[0]
     print(f"ok {title}")
 
 
@@ -76,6 +106,22 @@ def text_of(r):
 
 def contains(obj, needle):
     return needle in text_of(obj)
+
+
+def carried(what, probes, holder, needles, title):
+    """Which of `probes` show `needles` to the account they are about, read as itself.
+
+    A probe of a route that shows the holder nothing proves nothing about anyone else;
+    the line printed names those, and the audit counts the rest as able to fail."""
+    saved, AUDIT[0] = AUDIT[0], None
+    try:
+        live = [name for name, probe in probes if any(contains(probe(holder), n) for n in needles)]
+    finally:
+        AUDIT[0] = saved
+    for name in live:
+        proven(title.format(name))
+    never = [name for name, _ in probes if name not in live]
+    print(f"-- {what}: shown to {holder.name} by {', '.join(live) or 'nothing'}; never by {', '.join(never) or 'none'}")
 
 
 def deny(title, r):
@@ -117,6 +163,20 @@ def absent(title, r, needles):
     """None of `needles` may appear in `r`."""
     t = text_of(r)
     hits = [n for n in needles if n in t]
+    if ARGS.audit:
+        caller = sys._getframe(1)  # noqa: SLF001
+        key = (caller.f_lineno, anyone(title))
+        swapped, SEEN[0] = SWAPS[0] > SEEN[0], SWAPS[0]
+        if not swapped:
+            UNSWAPPED.add(key)
+            return True
+        AUDITED[key] = AUDITED.get(key, False) or bool(hits)
+        if not hits and os.environ.get("AUDIT_DETAIL"):
+            with open(os.environ["AUDIT_DETAIL"], "a") as f:
+                # Not the needles: some are a key's secret, which no file should hold. The
+                # line number finds them in the source.
+                f.write(f"{key[0]}\t{key[1]}\t{len(needles)} needles\t{len(t)}\t{t[:300]!r}\n")
+        return True
     if hits:
         i = max(t.find(hits[0]) - 150, 0)
         finding(f"LEAK: {title}", f"{hits}: …{t[i:i + 400]}…")
@@ -176,7 +236,9 @@ class C:
     def api(self, **params):
         params.setdefault("format", "json")
         params.setdefault("formatversion", "2")
-        return self.s.get(f"{ARGS.api}/w/api.php", params=params).json()
+        # A token, a login form and "who am I" are the client's own under `--audit` too.
+        own = params.get("meta") in ("tokens", "authmanagerinfo", "userinfo")
+        return reader(self, own).get(f"{ARGS.api}/w/api.php", params=params).json()
 
     def post(self, **params):
         params.setdefault("format", "json")
@@ -184,7 +246,8 @@ class C:
         return self.s.post(f"{ARGS.api}/w/api.php", data=params).json()
 
     def rest(self, method, path, body=None):
-        r = self.s.request(method, f"{ARGS.api}/w/rest.php/triplespace/v0{path}", json=body)
+        s = reader(self, method != "GET")
+        r = s.request(method, f"{ARGS.api}/w/rest.php/triplespace/v0{path}", json=body)
         try:
             return r.status_code, r.json()
         except ValueError:
@@ -192,12 +255,12 @@ class C:
 
     def export(self, fmt, pages, history=True):
         """`POST /export`: the status and the body as text, whatever its format."""
-        r = self.s.post(f"{ARGS.api}/w/rest.php/triplespace/v0/export",
-                        json={"format": fmt, "pages": pages, "history": history})
+        r = reader(self).post(f"{ARGS.api}/w/rest.php/triplespace/v0/export",
+                              json={"format": fmt, "pages": pages, "history": history})
         return r.status_code, r.content.decode("latin-1")
 
     def raw(self, path, **kw):
-        return self.s.get(f"{ARGS.api}{path}", **kw).text
+        return reader(self).get(f"{ARGS.api}{path}", **kw).text
 
     def token(self, kind="csrf"):
         r = self.api(action="query", meta="tokens", type=kind)
@@ -291,6 +354,11 @@ class Cast:
              a.rest("PUT", f"/acl/entity/{self.gem}",
                     {"restrictions": {"read": {"group": "board"}}, "token": at}))
         self.outsiders = (self.anon, self.mallory, self.bob)
+        if ARGS.audit:
+            # From here every read is the owner's, in every group that reads what the
+            # battery hides.
+            a.userrights(user="Alice", add="sysop|suppress|bureaucrat")
+            AUDIT[0] = a.s
 
 
 # ---------------------------------------------------------------------------------------
@@ -307,20 +375,23 @@ LISTING = CONTENT + [":Secret"]
 def leaks(x):
     """Every route that could carry the confidential page's or entity's content or name."""
     gem, pid = x.gem, x.secret
+    # The page's own revisions, newest first: a probe by revision ID has to name real ones.
+    revs = [r["revid"] for r in x.alice.api(action="query", prop="revisions", rvprop="ids", rvlimit=50,
+                                            titles="Project:Secret")["query"]["pages"][0]["revisions"]]
     must("a board member finds the confidential page in its category",
          x.carol.api(action="query", list="categorymembers", cmtitle="Category:Vault"), ":Secret")
     # (name, probe, needles): a listing route must not name the page either; a route whose
     # request names the page is judged on content, since the echo is not a leak.
     probes = [
-        ("prop=info", lambda c: c.api(action="query", prop="info", titles="Project:Secret"), CONTENT),
+        ("prop=info", lambda c: c.api(action="query", prop="info", titles="Project:Secret"), CONTENT + ["lastrevid"]),
         ("prop=revisions content", lambda c: c.api(action="query", prop="revisions", rvprop="content|user|comment", titles="Project:Secret"), CONTENT),
         ("prop=info by pageid", lambda c: c.api(action="query", prop="info", pageids=pid), LISTING),
-        ("revisions by revids", lambda c: c.api(action="query", prop="revisions", rvprop="content", revids="|".join(str(i) for i in range(1, 40))), LISTING),
+        ("revisions by revids", lambda c: c.api(action="query", prop="revisions", rvprop="content", revids="|".join(str(i) for i in revs)), LISTING),
         ("parse page", lambda c: c.api(action="parse", page="Project:Secret", prop="text|wikitext"), CONTENT),
         ("parse transcluding page", lambda c: c.api(action="parse", page="Project:Open", prop="text"), CONTENT),
         ("parse text transclusion", lambda c: c.api(action="parse", text="{{Project:Secret}}", prop="text", contentmodel="wikitext", title="X"), CONTENT),
         ("compare", lambda c: c.api(action="compare", fromtitle="Project:Secret", totitle="Project:Open"), CONTENT),
-        ("compare by rev", lambda c: c.api(action="compare", fromrev=1, torev=2), CONTENT),
+        ("compare by rev", lambda c: c.api(action="compare", fromrev=revs[0], totitle="Project:Open"), CONTENT),
         ("allpages", lambda c: c.api(action="query", list="allpages", apnamespace=4, aplimit=500), LISTING),
         ("categorymembers", lambda c: c.api(action="query", list="categorymembers", cmtitle="Category:Vault", cmlimit="max"), LISTING),
         ("categorymembers generator", lambda c: c.api(action="query", generator="categorymembers", gcmtitle="Category:Vault", prop="info|revisions", rvprop="content"), LISTING),
@@ -329,7 +400,7 @@ def leaks(x):
         ("logevents", lambda c: c.api(action="query", list="logevents", lelimit=500), LISTING),
         ("logevents protect", lambda c: c.api(action="query", list="logevents", letype="protect", lelimit=500), LISTING),
         ("usercontribs Alice", lambda c: c.api(action="query", list="usercontribs", ucuser="Alice", uclimit=500, ucprop="title|comment"), LISTING),
-        ("subpage", lambda c: c.api(action="query", prop="info", titles="Project:Secret/Sub"), CONTENT),
+        ("subpage", lambda c: c.api(action="query", prop="info", titles="Project:Secret/Sub"), CONTENT + ["lastrevid"]),
         ("wbgetentities", lambda c: c.api(action="wbgetentities", ids=gem), CONTENT),
         ("wbsearchentities label", lambda c: c.api(action="wbsearchentities", search="Hidden", language="en"), [gem, "Hidden Gem", "secretdesc"]),
         ("wbsearchentities description", lambda c: c.api(action="wbsearchentities", search="secretdesc", language="en"), [gem, "Hidden Gem"]),
@@ -337,10 +408,9 @@ def leaks(x):
         ("templates", lambda c: c.api(action="query", prop="templates", titles="Project:Open"), CONTENT),
         ("REST activity", lambda c: c.rest("GET", "/activity?limit=500"), LISTING + [gem]),
         ("REST entity history", lambda c: c.rest("GET", f"/entity/{gem}/history"), CONTENT),
-        ("REST provenance", lambda c: c.rest("GET", f"/entity/{gem}/provenance"), CONTENT),
+        ("REST provenance", lambda c: c.rest("GET", f"/entity/{gem}/provenance"), CONTENT + ["first_seen"]),
         ("REST acl page", lambda c: c.rest("GET", f"/acl/page/{pid}"), LISTING + ["board"]),
         ("REST acl entity", lambda c: c.rest("GET", f"/acl/entity/{gem}"), LISTING + ["board"]),
-        ("REST threads of page", lambda c: c.rest("GET", f"/page/{pid}/threads"), LISTING),
         ("REST page history", lambda c: c.rest("GET", f"/page/{pid}/history"), LISTING),
         ("Special:EntityData", lambda c: c.raw(f"/wiki/Special:EntityData/{gem}.json"), CONTENT),
         ("site page", lambda c: c.raw("/wiki/Project:Secret"), CONTENT),
@@ -511,20 +581,19 @@ def threads(x):
     st, r = a.rest("POST", "/thread", {"target": {"kind": "page", "id": x.secret},
                                        "subject": "Secret talk", "text": "The code is zq4711.", "token": at})
     must("board member opens a thread on the talk page", (st, r))
-    thread = r.get("thread")
+    thread, thread_title = r.get("thread"), r.get("title")
     talk = a.rest("GET", f"/thread/{thread}")[1]["home"]["talk_page_id"]
     needles = ["zq4711", "Secret talk"]
     for who in x.outsiders:
         for name, probe in [
             ("thread", lambda c: c.rest("GET", f"/thread/{thread}")),
-            ("page threads", lambda c: c.rest("GET", f"/page/{x.secret}/threads")),
             ("talk page threads", lambda c: c.rest("GET", f"/page/{talk}/threads")),
             ("talk page info", lambda c: c.api(action="query", prop="info", titles="Project talk:Secret")),
             ("thread page info", lambda c: c.api(action="query", prop="info", pageids=thread)),
             ("thread history", lambda c: c.rest("GET", f"/page/{thread}/history")),
             ("talk history", lambda c: c.rest("GET", f"/page/{talk}/history")),
             ("recentchanges", lambda c: c.api(action="query", list="recentchanges", rcprop="title|comment", rclimit=500)),
-            ("site thread", lambda c: c.raw(f"/wiki/Thread:{thread}")),
+            ("site thread", lambda c: c.raw(f"/wiki/Thread:{thread_title}")),
             # The talk page in one read, parsed, and its log (0019 A35, A38, A39).
             ("talk page threads with posts", lambda c: c.rest("GET", f"/page/{talk}/threads?posts=html")),
             ("talk page threads with source", lambda c: c.rest("GET", f"/page/{talk}/threads?posts=1")),
@@ -533,7 +602,10 @@ def threads(x):
             ("parse thread by ID", lambda c: c.api(action="parse", pageid=thread, prop="text|wikitext|displaytitle")),
             ("talk page log", lambda c: c.api(action="query", list="logevents", letitle="Project talk:Secret", lelimit=500)),
         ]:
-            absent(f"thread via {name} as {who.name}", probe(who), needles)
+            # The site's thread page is asked for by a title that holds the subject, so
+            # only the post's text is a leak there.
+            absent(f"thread via {name} as {who.name}", probe(who), ["zq4711"] if name == "site thread" else
+                   needles + ["lastrevid"] if name == "talk page info" else needles)
         tok = who.token() if who.name != "anon" else "+\\"
         deny(f"post into the hidden thread as {who.name}",
              who.rest("POST", f"/thread/{thread}/post", {"text": "hi", "token": tok}))
@@ -942,6 +1014,15 @@ def projections(x):
     # Without this the checks below would pass with nothing projected at all.
     must("a public entity's statement is projected onto the entity it names",
          x.anon.api(action="wbgetentities", ids=whole), later)
+    # Which of the reads carry a projection at all: one that never does proves nothing below.
+    live = {name for name, probe in reads if contains(probe(x.anon), later)}
+    for name, _ in reads:
+        if name in live:
+            ok(f"{name} carries a projection while its source is public")
+            for kind in ("of a confidential entity's statement via {} as *", "withdrawn at once via {}",
+                         "withdrawn with its source via {} as *", "withdrawn at once with a deleted source via {}"):
+                proven("projection " + kind.format(name))
+    print("-- reads that carry no projection: " + (", ".join(n for n, _ in reads if n not in live) or "none"))
     for who in x.outsiders:
         for name, probe in reads:
             absent(f"projection of a confidential entity's statement via {name} as {who.name}",
@@ -1127,6 +1208,8 @@ def email(x):
             ("GET /auth/email", lambda w: w.rest("GET", "/auth/email")),
             ("GET /account", lambda w: w.rest("GET", "/account")),
         ]
+        if who is m:
+            carried("Bob's address", probes, b, [bob2], "*'s address via {} as *")
         for name, probe in probes:
             absent(f"Bob's address via {name} as {who.name}", probe(who), [bob2, domain])
     for action, body in (("verify", {"code": "000000"}), ("primary", {}), ("remove", {})):
@@ -1235,12 +1318,15 @@ def keys(x):
     # No other login, sysop and bureaucrat among them, and no reader.
     for who in (m, c, anon):
         absent(f"Bob's subsidiary in {who.name}'s list", who.rest("GET", base), [bot, key["key_id"]])
-        for name, probe in (
+        probes = [
             ("list=users", lambda w: w.api(action="query", list="users", ususers=bot,
                                            usprop="groups|rights|editcount|registration")),
             ("the bot's user page", lambda w: w.raw(f"/wiki/User:{bot}")),
             ("Special:Account", lambda w: w.raw("/wiki/Special:Account")),
-        ):
+        ]
+        if who is m:
+            carried("Bob's key", probes, b, [key["key_id"]], "the key via {} as *")
+        for name, probe in probes:
             absent(f"the key via {name} as {who.name}", probe(who), [key["secret"], key["key_id"]])
         attempts = [
             ("lists its keys", lambda n, who=who: who.rest("GET", f"{base}/{n}/keys")),
@@ -1346,7 +1432,7 @@ def account(x):
     same("and reads it back", zone(b), secret)
     actor = b.rest("GET", "/account")[1]["actor"]
     for who in (m, c, anon):
-        for name, probe in (
+        probes = [
             ("their own preferences", lambda w: w.rest("GET", prefs)),
             ("preferences asked for by his name",
              lambda w: w.rest("GET", f"{prefs}?user=Bob&name=Bob&actor={actor}")),
@@ -1355,7 +1441,10 @@ def account(x):
                                            usprop="groups|rights|editcount|registration|emailable|gender")),
             ("his user page", lambda w: w.raw("/wiki/User:Bob")),
             ("Special:Preferences", lambda w: w.raw("/wiki/Special:Preferences")),
-        ):
+        ]
+        if who is m:
+            carried("Bob's preference", probes, b, ["Kiritimati"], "*'s preference in {} as *")
+        for name, probe in probes:
             absent(f"Bob's preference in {name} as {who.name}", probe(who), ["Kiritimati"])
     deny("anon reads preferences", anon.rest("GET", prefs))
     deny("anon sets a preference", anon.rest("PATCH", prefs, {"set": {"timezone": "UTC"}, "token": "+\\"}))
@@ -2305,13 +2394,15 @@ def hidden_names(x):
     must("Mallory mentions Carol on her own talk page", (st, r))
     note, note_title = r.get("thread"), r.get("title")
     must("Carol is notified", c.api(action="query", meta="notifications", notprop="list", notlimit=50), "Note 6060")
+    # A revision of hers, for the probe that reads a revision's author.
+    must("Mallory edits a page", x.mallory.edit("Project:Byline", "signed work"))
     must("owner joins suppress", a.userrights(user="Alice", add="suppress"))
     must("owner hides Mallory", a.post(action="block", user="Mallory", hidename=1, token=a.token()))
     # Routes whose request does not carry the name; a request echo is not a leak.
     for name, probe in [
         ("recentchanges", lambda c: c.api(action="query", list="recentchanges", rcprop="user|title", rclimit=500)),
         ("logevents", lambda c: c.api(action="query", list="logevents", lelimit=500)),
-        ("revisions user", lambda c: c.api(action="query", prop="revisions", rvprop="user", titles="Project:Departmental")),
+        ("revisions user", lambda c: c.api(action="query", prop="revisions", rvprop="user", rvlimit=1, titles="Project:Byline")),
         ("site log", lambda c: c.raw("/wiki/Special:Log")),
         ("site recentchanges", lambda c: c.raw("/wiki/Special:RecentChanges")),
         ("REST activity", lambda c: c.rest("GET", "/activity?limit=500")),
@@ -2469,6 +2560,12 @@ def hidden_text(x):
             ok(f"{name} carries the text while it is visible")
         else:
             finding(f"WRONG: {name} carries no text while it is visible", "the probe reads nothing")
+    for name in live:
+        proven(f"hidden text via {name} as *")
+    if os.environ.get("AUDIT_DETAIL"):
+        for name, probe, needles in probes:
+            if name not in live:
+                print(f"@@ {name} | {needles} | {text_of(probe(m))[:260]!r}")
     print(f"-- {len(live)} of {len(probes)} routes carry the text while visible; never: "
           + ", ".join(sorted(n for n, _, _ in probes if n not in live)))
     for rev in (old, now, first):
@@ -2841,6 +2938,11 @@ def main():
                    help="how many web replicas take turns behind --api; the cache section repeats each read for all of them")
     p.add_argument("--sections", help="comma-separated subset; `--list` names them")
     p.add_argument("--list", action="store_true")
+    p.add_argument("--audit", action="store_true",
+                   help="audit the leak probes instead of running them: every read is made as the owner, "
+                        "who may read everything, and each `absent` probe that still finds none of its "
+                        "needles is listed, since it could not have caught a leak. Writes stay each "
+                        "client's own, so the battery's other checks mean nothing in this mode")
     ARGS = p.parse_args()
     if ARGS.list:
         print("\n".join(n for n, _ in SECTIONS))
@@ -2868,6 +2970,16 @@ def main():
                 line = line.tb_next
             finding(f"CRASH: {name}", f"{type(e).__name__}: {e} (line {line.tb_lineno})")
 
+    if ARGS.audit:
+        blind = sorted(k for k, hit in AUDITED.items() if not hit and k[1] not in PROVEN)
+        unread = sorted(UNSWAPPED - set(AUDITED))
+        print(f"\n== audit: {len(AUDITED)} leak probes read as the owner, {len(blind)} never found their needles; "
+              f"{len(unread)} more the audit could not read for")
+        for line, title in blind:
+            print(f"- line {line}: {title}")
+        for line, title in unread:
+            print(f"~ line {line}: {title}")
+        return 0
     if WAITS[0]:
         print(f"\n-- waited out the read rate limit {WAITS[0]} times")
     print(f"\n== {CHECKS[0]} checks, {len(FINDINGS)} findings")

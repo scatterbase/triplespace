@@ -125,4 +125,4 @@ if [ -n "${BENCH:-}" ]; then
 fi
 step "attack battery"
 "$python" "$here/acl_check.py" --api "$api" --tenant $tenant --owner-password-file "$work/owner.pw" \
-	--cli "$bin/triplespace" --db "$url" --mail-dir "$work/mail" ${WEB:+--replicas 2} ${SECTIONS:+--sections "$SECTIONS"}
+	--cli "$bin/triplespace" --db "$url" --mail-dir "$work/mail" ${WEB:+--replicas 2} ${SECTIONS:+--sections "$SECTIONS"} ${AUDIT:+--audit}
