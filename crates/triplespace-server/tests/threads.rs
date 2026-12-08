@@ -91,6 +91,7 @@ struct Client {
 
 struct Reply {
     status: StatusCode,
+    headers: axum::http::HeaderMap,
     body: Value,
 }
 
@@ -135,7 +136,11 @@ impl Client {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         let body = serde_json::from_slice(&bytes)
             .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()));
-        Reply { status, body }
+        Reply {
+            status,
+            headers,
+            body,
+        }
     }
 
     async fn api(&mut self, query: &str) -> Value {
@@ -772,7 +777,13 @@ async fn threads_over_rest() {
             .cloned()
             .unwrap()
     };
-    let seen = anon.rest("GET", &path, None).await.body;
+    let read = anon.rest("GET", &path, None).await;
+    // A thread is a page: its public answer carries the page's tag, which restricting or
+    // deleting it queues, and its tenant's (03 §9.6; 0014 A36).
+    let tags = read.headers["cache-tag"].to_str().unwrap();
+    assert!(tags.contains(&format!("page:{thread}")), "{tags}");
+    assert!(tags.contains("tenant:"), "{tags}");
+    let seen = read.body;
     assert_eq!(note(&seen, reply)["texthidden"], true, "{seen}");
     assert_eq!(note(&seen, reply)["content"], Value::Null);
     assert_eq!(note(&seen, answer)["userhidden"], true);

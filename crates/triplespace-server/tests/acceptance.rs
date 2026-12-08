@@ -1855,8 +1855,16 @@ async fn a_bot_logs_in_reads_and_edits() {
         let (_, _, same) = download(format!("/.well-known/tlog/local/checkpoint/{size}")).await;
         assert_eq!(same, note, "the checkpoint by its size");
         // One record, its proof, and the checkpoint that first covers it.
-        let (status, _, body) = download(format!("{api}/record/{p}/0")).await;
+        let (status, h, body) = download(format!("{api}/record/{p}/0")).await;
         assert_eq!(status, StatusCode::OK);
+        // Tagged with the record, which a read ACL on it purges (03 §9.6; 0014 A36).
+        assert!(
+            h["cache-tag"]
+                .to_str()
+                .unwrap()
+                .contains(&format!("record:{p}:0")),
+            "{h:?}"
+        );
         let rec = json_of(&body);
         let leaf0 = hash(&rec["leaf"]);
         let decoded = Record::decode(&b64(&rec["record"])).unwrap();
@@ -2054,7 +2062,7 @@ async fn a_bot_logs_in_reads_and_edits() {
     .await;
     assert_eq!(status, StatusCode::OK, "{feed}");
     assert!(h["cache-control"].to_str().unwrap().starts_with("public"));
-    assert_eq!(h["cache-tag"], "activity");
+    assert_eq!(h["cache-tag"], "activity, tenant:librarybase");
     let feed_rows = feed["rows"].as_array().unwrap();
     assert_eq!(feed_rows.len(), rows.len(), "{feed}");
     let r = feed_rows
@@ -2103,7 +2111,10 @@ async fn a_bot_logs_in_reads_and_edits() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{history}");
-    assert_eq!(h["cache-tag"], "entity:domain:wikipedia.org");
+    assert_eq!(
+        h["cache-tag"],
+        "entity:domain:wikipedia.org, tenant:librarybase"
+    );
     assert_eq!(
         history["set"],
         json!({"kind": "entity", "id": "domain:wikipedia.org"})
@@ -2252,7 +2263,7 @@ async fn a_bot_logs_in_reads_and_edits() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{change}");
-    assert_eq!(h["cache-tag"], "entity:Q6");
+    assert_eq!(h["cache-tag"], "entity:Q6, tenant:librarybase");
     assert_eq!(change["source"], "local");
     assert_eq!(change["revision"]["revid"], alias_rev["revid"]);
     assert_eq!(change["revision"]["actor"], format!("{lb}:10"));
@@ -2738,7 +2749,7 @@ async fn what_the_site_reads(router: &Router, database: &str) {
     // how they are served (04 §4.12; 0004 A27).
     assert_eq!(
         h["cache-tag"],
-        "entity:P12, entity:Q6, entity:XDP8, entity:domain:example.net, entity:domain:wikipedia.org"
+        "entity:P12, entity:Q6, entity:XDP8, entity:domain:example.net, entity:domain:wikipedia.org, tenant:librarybase"
     );
     let etag = h["etag"].to_str().unwrap().to_string();
     let (status, h2, _) = send(router, get, &[("if-none-match", etag.clone())]).await;
@@ -2781,7 +2792,7 @@ async fn what_the_site_reads(router: &Router, database: &str) {
     // The test removed Q6's one statement earlier, so no graph dominates.
     assert_eq!(p["graphs"][0]["statements"], 0);
     assert!(p.get("dominant").is_none());
-    assert_eq!(h["cache-tag"], "entity:Q6");
+    assert_eq!(h["cache-tag"], "entity:Q6, tenant:librarybase");
 
     // A Domain: the mirror's record and the tenant's assertion, side by side.
     let (status, _, p) = send(
@@ -2980,7 +2991,7 @@ async fn the_page_bundle_and_bulk_labels(router: &Router) {
         b.get("visibility").is_none() && b.get("redirects").is_none(),
         "{b}"
     );
-    assert_eq!(h["cache-tag"], "entity:Q6");
+    assert_eq!(h["cache-tag"], "entity:Q6, tenant:librarybase");
     assert!(
         h["cache-control"]
             .to_str()
@@ -3045,7 +3056,7 @@ async fn the_page_bundle_and_bulk_labels(router: &Router) {
     .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     assert!(h["cache-control"].to_str().unwrap().starts_with("public"));
-    assert_eq!(h["cache-tag"], "entity:Q999999");
+    assert_eq!(h["cache-tag"], "entity:Q999999, tenant:librarybase");
     let (s, h, _) = send(
         router,
         "/w/rest.php/triplespace/v0/entity/Q999999/page",
@@ -3094,14 +3105,14 @@ async fn the_page_bundle_and_bulk_labels(router: &Router) {
         "{l}"
     );
     assert!(l["labels"].get("Q999999").is_none(), "{l}");
-    // Public, by its URL alone, with no tag per entity.
+    // Public, by its URL alone, with no tag per entity: only the tenant's (0014 A36).
     assert!(
         h["cache-control"]
             .to_str()
             .unwrap()
             .starts_with("public, max-age=0, s-maxage=60")
     );
-    assert!(h.get("cache-tag").is_none());
+    assert_eq!(h["cache-tag"], "tenant:librarybase");
     let etag = h["etag"].to_str().unwrap().to_string();
     // The chain is the caller's: English first reads the mirror's label.
     let (_, _, l) = send(

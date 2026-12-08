@@ -113,14 +113,26 @@ async fn open(
     })
 }
 
-fn respond(method: &Method, headers: &HeaderMap, credentialed: bool, body: &Value) -> Response {
+/// The `Cache-Tag` of a record (03 §9.6): the tag a `read` ACL on the record queues, so
+/// that hiding it purges the answers that show it.
+fn record_tag(partition: u64, offset: u64) -> String {
+    format!("record:{partition}:{offset}")
+}
+
+fn respond(
+    method: &Method,
+    headers: &HeaderMap,
+    credentialed: bool,
+    body: &Value,
+    tags: &[String],
+) -> Response {
     http_cache::respond(
         headers,
         StatusCode::OK,
         "application/json; charset=utf-8",
         body.to_string(),
         Class::Public.permitted(method, credentialed, false, false),
-        &[],
+        tags,
     )
 }
 
@@ -255,7 +267,13 @@ pub async fn get(
                 "partition": partition.to_string(), "offset": offset, "leaf": B64.encode(leaf),
                 "header": null, "parts": null, "withheld": null, "record": null, "signature": null,
             });
-            respond(&method, &headers, o.credentialed, &body)
+            respond(
+                &method,
+                &headers,
+                o.credentialed,
+                &body,
+                &[record_tag(partition, offset)],
+            )
         }
         Shown::Record { record, withheld } => {
             if wants_cbor(&headers) {
@@ -271,6 +289,11 @@ pub async fn get(
                 }
                 r.headers_mut()
                     .insert(header::VARY, header::HeaderValue::from_static("Accept"));
+                if class != Class::Private
+                    && let Ok(v) = header::HeaderValue::from_str(&record_tag(partition, offset))
+                {
+                    r.headers_mut().insert("cache-tag", v);
+                }
                 return r;
             }
             respond(
@@ -278,6 +301,7 @@ pub async fn get(
                 &headers,
                 o.credentialed,
                 &record_json(partition, &record, &withheld),
+                &[record_tag(partition, offset)],
             )
         }
     }

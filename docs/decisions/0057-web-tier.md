@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-03
-- **Updated:** 2026-12-07 (A23)
+- **Updated:** 2026-12-08 (A24)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0003](0003-statement-ui.md), [0039](0039-files-and-media.md), [0045](0045-table-content-model.md), [0047](0047-special-pages.md), [0053](0053-mirrored-pages.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -312,3 +312,10 @@ Replaced text: 20 §3.2 (errors; caching); 11 §4.6 (who may purge).
 - **Summary:** `triplespace-web`'s requests are counted against their reader's `read` limit like any client's (§4), and the API refuses one over it with `429` and `Retry-After` (07 §6.3). The site read that refusal as an answer it could not read: the page was "The site is unavailable" under `502`, the status of a fault waiting will not mend, with no `Retry-After`. Now a page any of whose requests the rate layer refused, the frame's own or one made after them, is `429` with the API's `Retry-After`, `no-store`, and a page that says to wait that many seconds; where the refused request was the frame's, in the plain frame. (1) Where the API names no wait the page gives 30 seconds, the wait of the page for an API that is away. (2) The rate layer's refusal is a `429` that is the Action API's `ratelimited` error (`MediaWiki-API-Error`) or, on any other path, plain text; a route's own `429` (sending codes, exports) is a JSON answer with its own code and wait and stays its caller's to read. Found by the permission battery through the web tier, whose `cache` section read 18 such pages as wrong answers. Chapter text: 20 §2.2.
 
 Replaced text: none; 20 §2.2 gains a paragraph.
+
+### A24. A composed page carries its tenant's tag
+
+- **Date:** 2026-12-08
+- **Source:** 0014 A36
+- **Change:** amends §6
+- **Summary:** A page the web tier composes carries its tenant's `Cache-Tag`, `tenant:{slug}`, beside its subjects' and its render manifest's, because every API answer it used carries it and the page keeps every tag but the `entity:` tags of entities it is not about. A namespace's, a graph's or the tenant's `read` ACL queues that tag, so a composed page under the restriction leaves the CDN at once rather than at `s-maxage`. Chapter text: 03 §10.3, §12.4. Replaced text: 03 §10.3.

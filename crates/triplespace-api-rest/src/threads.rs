@@ -967,16 +967,25 @@ change_route!(detach, Change::Detach, "`POST /thread/{id}/detach`.");
 change_route!(pin, Change::Pin, "`POST /thread/{id}/pin`.");
 change_route!(unpin, Change::Unpin, "`POST /thread/{id}/unpin`.");
 
-fn respond(headers: &HeaderMap, method: &Method, caller: &Caller, body: &Value) -> Response {
+/// A read's answer, tagged with the pages it is about (03 §9.6, §12.4): a thread is a
+/// page, so a restriction or deletion of it, or of its talk page, purges the answer.
+fn respond(
+    headers: &HeaderMap,
+    method: &Method,
+    caller: &Caller,
+    body: &Value,
+    pages: &[u64],
+) -> Response {
     let credentialed = caller.has_session() || bearer(headers).is_some();
     let class = Class::Public.permitted(method, credentialed, false, false);
+    let tags: Vec<String> = pages.iter().map(|p| http_cache::page_tag(*p)).collect();
     http_cache::respond(
         headers,
         StatusCode::OK,
         "application/json; charset=utf-8",
         body.to_string(),
         class,
-        &[],
+        &tags,
     )
 }
 
@@ -1030,7 +1039,7 @@ pub async fn get(
     {
         return internal(&e);
     }
-    respond(&headers, &method, &caller, &body)
+    respond(&headers, &method, &caller, &body, &[id])
 }
 
 /// Whether the viewer may read a talk page or board: a deleted one answers 410, one they
@@ -1185,12 +1194,15 @@ pub async fn list(
         }
         threads.push(entry);
     }
+    let pages: Vec<u64> = std::iter::once(id)
+        .chain(threads.iter().filter_map(|t| t["id"].as_u64()))
+        .collect();
     let body = json!({
         "talk_page_id": id,
         "target": target.as_ref().map(target_json),
         "threads": threads,
     });
-    respond(&headers, &method, &caller, &body)
+    respond(&headers, &method, &caller, &body, &pages)
 }
 
 /// A thread with its posts, as `GET /thread/{id}` gives it, rendered and named for `html`;

@@ -202,8 +202,10 @@ async fn read_restricted_before(
 }
 
 /// Queues the purge a read ACL on `target` calls for (03 §9.6): the target's own tag, and
-/// for a namespace or the tenant a bump of the tenant's visibility epoch beside a tag for
-/// the whole space; for a set, its members' tags.
+/// for a namespace, a graph or the tenant a bump of the tenant's visibility epoch beside
+/// the tenant's tag, `tenant:{slug}`, which every public answer of the tenant carries, so
+/// that the proxy drops what the epoch makes unreachable in L1 (0014 A36); for a set, its
+/// members' tags.
 async fn purge(cx: &PgCx, tenant: &str, target: &Target, record: &Record) -> Result<(), String> {
     let h = record.header();
     let mut tags: Vec<String> = Vec::new();
@@ -214,14 +216,19 @@ async fn purge(cx: &PgCx, tenant: &str, target: &Target, record: &Record) -> Res
         Target::Record { partition, offset } => tags.push(format!("record:{partition}:{offset}")),
         Target::Namespace(n) => {
             tags.push(format!("ns:{n}"));
+            tags.push(format!("tenant:{tenant}"));
             bump_epoch(cx, tenant).await?;
         }
         Target::Tenant(t) => {
             tags.push(format!("tenant:{t}"));
+            if t.as_str() != tenant {
+                tags.push(format!("tenant:{tenant}"));
+            }
             bump_epoch(cx, tenant).await?;
         }
         Target::Graph(g) => {
             tags.push(format!("graph:{g}"));
+            tags.push(format!("tenant:{tenant}"));
             bump_epoch(cx, tenant).await?;
         }
         Target::Set(id) => {

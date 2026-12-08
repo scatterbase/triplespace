@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-04 (A35)
+- **Updated:** 2026-12-08 (A36)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0003](0003-statement-ui.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0011](0011-logs.md), [0013](0013-postgres-storage.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -387,3 +387,10 @@ Replaced text: none; 19 §2.1 gains what "Go to" shows.
 - **Summary:** A34 has the header box's "Go to" option show the typed text with the ID beside it where the two differ. As built: the option reads "Go to" and the text as it was typed, trimmed, and the ID follows in parentheses, as an entity suggestion's ID follows its label. A text that is the entity's ID or its title, however cased (`q42`, `item:q42`), does not differ: the option shows the ID alone, as before, since the typed text says nothing the ID does not. A "Go to" for a page shows the page's title, as before, and so does the "Go to" link on `Special:Search`, which A34 did not name. Chapter text: 19 §2.1.
 
 Replaced text: 19 §2.1.
+
+### A36. Every public answer carries its tenant's tag, and the pages it lists
+
+- **Date:** 2026-12-08
+- **Source:** Direct: Claude, while finishing HTTP caching (SCA-466), 2026-12-08; unconfirmed
+- **Change:** amends §5, §6; extends §10
+- **Summary:** Every public answer the API sends carries `tenant:{slug}` beside its own tags, added in the request's layer for every route, and a `read` ACL on a namespace, a graph or the tenant queues that tag beside its own (`ns:4`, `graph:{g}`) when it bumps the tenant's visibility epoch. The purge queue named `ns:`, `graph:` and `tenant:` tags that no answer carried, so a namespace restriction reached L1 through the epoch but nothing in a proxy or CDN, which kept the public form for `s-maxage`; the tenant's tag is the epoch's counterpart in L2, coarse as the epoch is, for the targets whose ACLs change rarely. An Action API answer is now tagged with the pages it lists in `query.pages` (`page:{id}`, and `entity:{id}` for an entity's page), as `prop=revisions` and `prop=info` were not; a thread's answer with the thread's page and a talk page's listing with the talk page and its threads; a record's with `record:{partition}:{offset}`, the tag a `read` ACL on it queues. Lists carry the tenant's tag alone. Composed pages carry the tenant's tag too, through their inputs (0057 A24). Chapter text: 03 §9.6, §10.3, §12.4. Replaced text: 03 §9.6, §10.3, §12.4.

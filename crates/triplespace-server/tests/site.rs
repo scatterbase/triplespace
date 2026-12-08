@@ -208,8 +208,8 @@ async fn the_web_tier_and_the_embedded_site_serve_the_same_pages() {
             api.clone(),
         ))));
 
-    // Each page kind with the `Cache-Tag`s it carries (0057 §6): its subjects, and never
-    // the entities whose labels it shows. Q6's statements name eleven properties and
+    // Each page kind with the `Cache-Tag`s it carries (0057 §6): its subjects and its
+    // tenant, and never the entities whose labels it shows. Q6's statements name eleven properties and
     // three items, and the search finds Q6 by a label.
     for (path, tags) in [
         ("/wiki/Project:Home", None),
@@ -260,11 +260,17 @@ async fn the_web_tier_and_the_embedded_site_serve_the_same_pages() {
         );
         assert_eq!(a.status, b.status, "{path}");
         assert_eq!(a.body, b.body, "{path}: the HTML differs");
+        // And with its tenant's, which a namespace's or the tenant's read ACL purges
+        // (0014 A36).
+        let tags = match tags {
+            Some(t) => format!("{t}, tenant:librarybase"),
+            None => "tenant:librarybase".to_string(),
+        };
         for got in [&a, &b] {
             assert_eq!(
                 got.headers.get("cache-tag").and_then(|v| v.to_str().ok()),
-                tags,
-                "{path}: a page is tagged with its subjects only"
+                Some(tags.as_str()),
+                "{path}: a page is tagged with its subjects and its tenant only"
             );
         }
         for h in [header::ETAG, header::CACHE_CONTROL, header::VARY] {

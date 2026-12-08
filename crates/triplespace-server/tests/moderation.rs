@@ -1800,7 +1800,8 @@ async fn acl_routes_set_read_and_retire() {
 /// A page's `Cache-Tag` is one name (03 §9.6, §10.1; 11 §4.6): the tag an anonymous
 /// response about a page carries is the tag that `action=purge` of the page, by title or by
 /// ID, and a read ACL on it queue in `ops.purge`, as `GET /purges` lists it, so a proxy
-/// purging from the queue evicts the response.
+/// purging from the queue evicts the response. Every public answer also carries its
+/// tenant's tag, which a namespace's read ACL queues (0014 A36).
 #[tokio::test]
 #[allow(clippy::too_many_lines)]
 async fn a_page_response_and_its_purge_share_a_tag() {
@@ -1835,8 +1836,42 @@ async fn a_page_response_and_its_purge_share_a_tag() {
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    let carried = r.headers["cache-tag"].to_str().unwrap().to_string();
-    assert_eq!(carried, expected);
+    let tenant_tag = format!("tenant:{TENANT}");
+    let tags = r.headers["cache-tag"].to_str().unwrap().to_string();
+    assert_eq!(tags, format!("{expected}, {tenant_tag}"));
+    let carried = expected.clone();
+
+    // 0014 §6 (A36): the pages `action=query` lists are its tags, in either format.
+    for fv in ["1", "2"] {
+        let r = anon
+            .send(
+                "GET",
+                &format!(
+                    "/w/api.php?action=query&prop=revisions&rvprop=content&titles=Project:Tagged&format=json&formatversion={fv}"
+                ),
+                None,
+                None,
+                &[],
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        assert_eq!(
+            r.headers["cache-tag"].to_str().unwrap(),
+            format!("{expected}, {tenant_tag}"),
+            "formatversion={fv}"
+        );
+    }
+    // A signed-in answer is private, and carries no tags.
+    let r = alice
+        .send(
+            "GET",
+            "/w/api.php?action=query&prop=info&titles=Project:Tagged&format=json",
+            None,
+            None,
+            &[],
+        )
+        .await;
+    assert!(r.headers.get("cache-tag").is_none(), "{:?}", r.headers);
 
     // The queue: `action=purge` of the page, by its title and by its ID.
     for target in [
@@ -1928,6 +1963,27 @@ async fn a_page_response_and_its_purge_share_a_tag() {
         ))
         .await;
     assert_eq!(r["error"]["code"], "toomanyvalues", "{r}");
+
+    // A read ACL on a namespace queues the tenant's tag, which every public answer of the
+    // tenant carries: the proxy's counterpart of the visibility epoch's bump (0014 A36).
+    let r = alice
+        .rest(
+            "PUT",
+            "/acl/namespace/4",
+            Some(json!({"restrictions": {"read": {"group": "board"}}, "reason": "Board only", "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let q = alice.rest("GET", "/purges", None).await;
+    let queued: Vec<&str> = q.body["purges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["reason"] == "acl")
+        .filter_map(|p| p["tag"].as_str())
+        .collect();
+    assert!(queued.contains(&"ns:4"), "{}", q.body);
+    assert!(queued.contains(&tenant_tag.as_str()), "{}", q.body);
 }
 
 /// The purge queue's consumer (03 §9.6; 0056 §7, A30, A32): a hook seen for the first

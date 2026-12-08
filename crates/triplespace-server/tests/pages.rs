@@ -386,7 +386,7 @@ async fn api(database: &str, key_file: &std::path::Path) {
         .unwrap();
     assert_eq!(
         tagged.headers()["cache-tag"],
-        "page:489",
+        "page:489, tenant:librarybase",
         "{:?}",
         tagged.headers()
     );

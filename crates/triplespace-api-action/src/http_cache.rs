@@ -10,8 +10,9 @@
 //!
 //! Every response carries a strong `ETag`, a hash of its body, and a request whose
 //! `If-None-Match` names it gets `304` with no body. Public responses also carry the
-//! `Cache-Tag` of every entity they drew on (`entity:Q42`), which erasure purges
-//! (0014 §5).
+//! `Cache-Tag` of every entity and page they are about (`entity:Q42`, `page:17`), which
+//! erasure and hiding purge (0014 §5), and their tenant's (`tenant:lb`), which a
+//! namespace's, a graph's or the tenant's `read` ACL purges (0014 A36).
 //!
 //! The `ETag` is computed from the body, so a `304` saves sending and parsing the body,
 //! not building it. An `ETag` from the versions a response read (0014 §3) is the later
@@ -83,6 +84,50 @@ impl Class {
 #[must_use]
 pub fn page_tag(page_id: u64) -> String {
     format!("page:{page_id}")
+}
+
+/// The `Cache-Tag` of a tenant (03 §9.6; 0014 A36): `tenant:{slug}`, on every public
+/// answer the tenant serves. A `read` ACL on a namespace, a graph or the tenant bumps the
+/// tenant's visibility epoch, which every L1 key carries, and queues this tag, which
+/// does the same for the proxy and the CDN: every public answer of the tenant lapses.
+#[must_use]
+pub fn tenant_tag(slug: &str) -> String {
+    format!("tenant:{slug}")
+}
+
+/// The namespaces whose pages are entities (`namespaces.toml`), as
+/// [`crate::entity_json::title_of`] names them.
+const ENTITY_NAMESPACES: [i64; 6] = [120, 122, 210, 212, 216, 314];
+
+/// The tags of the pages an Action API answer lists in `query.pages` (03 §9.6, §12.4;
+/// 0014 A36): `page:{page ID}` for each page found, and `entity:{id}` for an entity's
+/// page, since what restricts or erases an entity purges by its ID. A missing page has
+/// no page ID and no tag. Both `formatversion`s are read: an array of pages, or an
+/// object keyed by page ID.
+#[must_use]
+pub fn listed_page_tags(answer: &serde_json::Value) -> Vec<String> {
+    let pages = &answer["query"]["pages"];
+    let list: Vec<&serde_json::Value> = match pages {
+        serde_json::Value::Array(a) => a.iter().collect(),
+        serde_json::Value::Object(o) => o.values().collect(),
+        _ => return Vec::new(),
+    };
+    let mut tags = Vec::new();
+    for p in list {
+        let Some(id) = p["pageid"].as_u64().filter(|id| *id > 0) else {
+            continue;
+        };
+        tags.push(page_tag(id));
+        if p["ns"]
+            .as_i64()
+            .is_some_and(|ns| ENTITY_NAMESPACES.contains(&ns))
+            && let Some(title) = p["title"].as_str()
+            && let Ok(e) = crate::modules::entities::parse_id(title)
+        {
+            tags.push(format!("entity:{}", e.as_str()));
+        }
+    }
+    tags
 }
 
 /// A strong `ETag` for a body: the first 128 bits of its SHA-256, quoted.
@@ -164,6 +209,25 @@ mod tests {
     #[test]
     fn a_page_s_tag_is_the_purge_queue_s() {
         assert_eq!(page_tag(17), "page:17");
+    }
+
+    /// 03 §9.6, §12.4 (0014 A36): an answer is tagged with the pages it lists, and an
+    /// entity's page with the entity, in either `formatversion`.
+    #[test]
+    fn the_pages_an_answer_lists_are_its_tags() {
+        let v2 = serde_json::json!({"query": {"pages": [
+            {"pageid": 17, "ns": 0, "title": "Home"},
+            {"pageid": 40, "ns": 120, "title": "Item:Q6"},
+            {"ns": 0, "title": "Nowhere", "missing": true},
+        ]}});
+        assert_eq!(listed_page_tags(&v2), ["page:17", "page:40", "entity:Q6"]);
+        let v1 = serde_json::json!({"query": {"pages": {
+            "41": {"pageid": 41, "ns": 122, "title": "Property:P31"},
+            "-1": {"ns": 0, "title": "Nowhere", "missing": ""},
+        }}});
+        assert_eq!(listed_page_tags(&v1), ["page:41", "entity:P31"]);
+        assert!(listed_page_tags(&serde_json::json!({"query": {}})).is_empty());
+        assert_eq!(tenant_tag("lb"), "tenant:lb");
     }
 
     #[test]
