@@ -263,7 +263,7 @@ pub async fn wbgetentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             continue;
         }
         let chain = triplespace_projections::acl_read::entity_chain(
-            ctx.db(),
+            &ctx.reader(),
             &ctx.tenant.slug,
             id.as_str(),
             None,

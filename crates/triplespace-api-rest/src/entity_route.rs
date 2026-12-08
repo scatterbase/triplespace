@@ -128,7 +128,7 @@ pub(crate) async fn resolve(
         .as_ref()
         .and_then(|c| c.contributions.first().map(|g| g.graph.clone()));
     let chain = triplespace_projections::acl_read::entity_chain(
-        client,
+        &app.l0().reader(client),
         &tenant.slug,
         id.as_str(),
         graph.as_deref(),

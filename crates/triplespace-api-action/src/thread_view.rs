@@ -19,7 +19,7 @@ use scatter_log_postgres::{PgClient, log};
 use scatter_threads::{Category, ImportedFrom, Statuses, Target, Thread, ThreadOp};
 use serde_json::{Value, json};
 use triplespace_projections::acl_read::record_acls;
-use triplespace_projections::common::partition_of;
+use triplespace_projections::common::{Partitions, partition_of};
 use triplespace_projections::feed::iso8601;
 use triplespace_projections::threads::{read_record, text};
 
@@ -210,7 +210,7 @@ async fn attachments_json<C: PgClient>(
 
 /// What the viewer may see of each post, from the `record` ACLs of the thread's records.
 #[allow(clippy::too_many_arguments)]
-async fn redactions<C: PgClient>(
+async fn redactions<C: Partitions>(
     client: &C,
     tenant: &str,
     partition: u64,

@@ -134,6 +134,76 @@ pub trait Partitions: PgClient {
     {
         crate::identity::exact_matches(self, tenant, ids)
     }
+
+    /// The current ACL of each of these targets, by key, from `view.acl`; a target with
+    /// none is not in the map ([`crate::acl_read::acls_by_key`]).
+    fn acls(
+        &self,
+        tenant: &str,
+        keys: &[String],
+    ) -> impl Future<Output = Result<BTreeMap<String, scatter_actors::Acl>, String>> + Send
+    where
+        Self: Sized,
+    {
+        crate::acl_read::acls_by_key(self, tenant, keys)
+    }
+
+    /// The sets each of these `kind` members (`page`, by page ID, or `entity`) is in, from
+    /// `view.set_member`; one that is in none is not in the map
+    /// ([`crate::acl_read::sets_by_member`]).
+    fn sets_of(
+        &self,
+        tenant: &str,
+        kind: &'static str,
+        ids: &[String],
+    ) -> impl Future<Output = Result<BTreeMap<String, Vec<u64>>, String>> + Send
+    where
+        Self: Sized,
+    {
+        crate::acl_read::sets_by_member(self, tenant, kind, ids)
+    }
+}
+
+/// Moves the tenant's L0 epoch on (03 §12.2; 0014 A39), in the transaction that changes one
+/// of its ACLs or a set's members, so that every process's L0 stops serving what it holds
+/// of them under the old epoch from the moment that transaction commits.
+///
+/// The new epoch is the clock in microseconds, or one past the old where that is ahead:
+/// so a tenant dropped and made again under its slug never reaches an epoch the old one
+/// had, whose entries a process may still hold. With no row the epoch is 0, which only a
+/// tenant that never had an ACL or a set is at.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn bump_l0_epoch<C: PgClient>(client: &C, tenant: &str) -> Result<(), String> {
+    client
+        .execute(
+            "INSERT INTO ops.visibility_epoch (tenant, epoch, l0_epoch)
+             VALUES ($1, 0, (extract(epoch FROM clock_timestamp()) * 1000000)::bigint)
+             ON CONFLICT (tenant) DO UPDATE
+             SET l0_epoch = greatest(ops.visibility_epoch.l0_epoch + 1, EXCLUDED.l0_epoch)",
+            &[&tenant],
+        )
+        .await
+        .map_err(|e| describe(&e))?;
+    Ok(())
+}
+
+/// The tenant's L0 epoch as it stands (see [`bump_l0_epoch`]); 0 before its first ACL.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn l0_epoch<C: PgClient>(client: &C, tenant: &str) -> Result<i64, String> {
+    Ok(client
+        .query_opt(
+            "SELECT l0_epoch FROM ops.visibility_epoch WHERE tenant = $1",
+            &[&tenant],
+        )
+        .await
+        .map_err(|e| describe(&e))?
+        .map_or(0, |r| r.get(0)))
 }
 
 /// The channel on which the projections say, at commit, that what a server's L0 holds of a

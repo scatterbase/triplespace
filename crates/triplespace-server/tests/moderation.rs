@@ -6748,3 +6748,123 @@ async fn hiding_bumps_the_generation() {
     );
     assert_eq!(page_gen(joiner).await, 2, "a former member is untouched");
 }
+
+/// L0 holds ACLs and sets under the tenant's L0 epoch (03 §12.2; 0014 A39), which every
+/// ACL record moves on: a change made through one process is seen by another on its next
+/// read, with no wait. Two apps over one database stand for the two processes; the second
+/// has read the entities first, so its L0 holds their chains, sets and the anonymous
+/// "nothing hidden", and its listener is not running, so nothing but the epoch tells it.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
+async fn another_process_sees_an_acl_at_once() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("l0epoch").await;
+    grant(&app, "Alice", "board").await;
+    let t = enc(&alice.csrf().await);
+    let at = alice.csrf().await;
+    let mut ids = Vec::new();
+    for label in ["Ledger", "Minutes"] {
+        let data = enc(&format!(
+            r#"{{"labels":{{"en":{{"language":"en","value":"{label}"}}}}}}"#
+        ));
+        let r = alice
+            .api_post(&format!(
+                "action=wbeditentity&new=item&data={data}&token={t}"
+            ))
+            .await;
+        ids.push(r["entity"]["id"].as_str().expect("an item").to_string());
+    }
+    let (ledger, minutes) = (ids[0].clone(), ids[1].clone());
+
+    // The other process.
+    let other = App::new(
+        triplespace_db::scratch::pools(&database, 4),
+        Secret::derive(&[7u8; 32]),
+        ServerConfig {
+            mode: Mode::Production,
+            trusted_proxies: vec![],
+            dev_tenant: None,
+            farm: triplespace_cli::common::farm_at(&database).await.unwrap(),
+            auth_base: None,
+            generator: "Triplespace test".into(),
+            version: None,
+        },
+    )
+    .unwrap();
+    let mut anon = Client {
+        router: router_with(other.clone(), triplespace_api_rest::routes()),
+        cookie: None,
+    };
+    let get = |id: &str| format!("action=wbgetentities&ids={id}");
+    let search = |label: &str| format!("action=wbsearchentities&search={label}&language=en");
+    let readable = |reply: &Value, id: &str| reply["entities"][id].get("missing").is_none();
+    for _ in 0..2 {
+        for id in [&ledger, &minutes] {
+            let e = anon.api(&get(id)).await;
+            assert!(readable(&e, id), "{e}");
+            let b = anon.rest("GET", &format!("/entity/{id}/page"), None).await;
+            assert_eq!(b.status, StatusCode::OK, "{}", b.body);
+        }
+        let s = anon.api(&search("Ledger")).await;
+        assert_eq!(s["search"][0]["id"], ledger.as_str(), "{s}");
+    }
+    other.l0().settle().await;
+    let held = other.l0().counts();
+    assert!(held["acls"] > 0, "the chains are held: {held:?}");
+    assert!(held["sets"] > 0, "the sets are held: {held:?}");
+    assert!(held["nothing_hidden"] > 0, "{held:?}");
+
+    // Confidential, through this process: the other sees it at once.
+    let r = alice
+        .rest(
+            "PUT",
+            &format!("/acl/entity/{ledger}"),
+            Some(json!({"restrictions": {"read": {"group": "board"}}, "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let e = anon.api(&get(&ledger)).await;
+    assert!(!readable(&e, &ledger), "{e}");
+    let b = anon
+        .rest("GET", &format!("/entity/{ledger}/page"), None)
+        .await;
+    assert_eq!(b.status, StatusCode::NOT_FOUND, "{}", b.body);
+    let s = anon.api(&search("Ledger")).await;
+    assert_eq!(s["search"], json!([]), "{s}");
+
+    // A set's new member likewise.
+    let r = alice
+        .rest(
+            "POST",
+            "/acl/set",
+            Some(json!({
+                "name": "Board papers",
+                "restrictions": {"read": {"group": "board"}},
+                "members": [{"kind": "entity", "id": minutes}],
+                "token": at,
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let e = anon.api(&get(&minutes)).await;
+    assert!(!readable(&e, &minutes), "{e}");
+
+    // And retired: readable again at once.
+    let r = alice
+        .rest(
+            "DELETE",
+            &format!("/acl/entity/{ledger}"),
+            Some(json!({"token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let e = anon.api(&get(&ledger)).await;
+    assert!(readable(&e, &ledger), "{e}");
+    let b = anon
+        .rest("GET", &format!("/entity/{ledger}/page"), None)
+        .await;
+    assert_eq!(b.status, StatusCode::OK, "{}", b.body);
+}

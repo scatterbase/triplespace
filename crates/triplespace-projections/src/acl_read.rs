@@ -23,13 +23,14 @@
 //! - [`hidden_actors`]: which of some actors' names a principal may not see, because a
 //!   username-hiding `actor` ACL it does not satisfy is in force (09 §6.3).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use scatter_actors::evaluate::Effective;
 use scatter_actors::{Acl, ReadKind, Target as AclTarget, Timestamp};
 use scatter_log_postgres::PgClient;
 use serde_json::Value;
 
+use crate::common::Partitions;
 use crate::threads::TARGET_PAGE;
 
 const NS_THREAD_I64: i64 = scatter_threads::NS_THREAD as i64;
@@ -39,12 +40,30 @@ fn sql(e: &tokio_postgres::Error) -> String {
 }
 
 /// The current ACLs of these targets, in the order given; targets with none are skipped.
-pub async fn current<C: PgClient>(
+/// They come through [`Partitions::acls`], which a server's read path answers from L0.
+pub async fn current<C: Partitions>(
     client: &C,
     tenant: &str,
     targets: &[AclTarget],
 ) -> Result<Vec<Acl>, String> {
     let keys: Vec<String> = targets.iter().map(AclTarget::key).collect();
+    let mut by_key = client.acls(tenant, &keys).await?;
+    Ok(keys.iter().filter_map(|k| by_key.remove(k)).collect())
+}
+
+/// The current ACL of each of these targets, by key, asked of `view.acl`.
+///
+/// # Errors
+///
+/// The database's, or a row that is not an ACL.
+pub async fn acls_by_key<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    keys: &[String],
+) -> Result<BTreeMap<String, Acl>, String> {
+    if keys.is_empty() {
+        return Ok(BTreeMap::new());
+    }
     let rows = client
         .query(
             "SELECT target, restrictions, read_kind, extra FROM view.acl
@@ -53,12 +72,38 @@ pub async fn current<C: PgClient>(
         )
         .await
         .map_err(|e| sql(&e))?;
-    let mut by_key = HashMap::new();
-    for r in &rows {
-        let (key, acl) = acl_of(r)?;
-        by_key.insert(key, acl);
+    rows.iter().map(acl_of).collect()
+}
+
+/// The sets each of these `kind` members is in, asked of `view.set_member`.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn sets_by_member<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    kind: &str,
+    ids: &[String],
+) -> Result<BTreeMap<String, Vec<u64>>, String> {
+    let mut out: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+    if ids.is_empty() {
+        return Ok(out);
     }
-    Ok(keys.iter().filter_map(|k| by_key.remove(k)).collect())
+    let rows = client
+        .query(
+            "SELECT id, set_id FROM view.set_member
+             WHERE tenant = $1 AND kind = $2 AND id = ANY($3) ORDER BY id, set_id",
+            &[&tenant, &kind, &ids],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    for r in &rows {
+        if let Ok(set) = u64::try_from(r.get::<_, i64>(1)) {
+            out.entry(r.get(0)).or_default().push(set);
+        }
+    }
+    Ok(out)
 }
 
 /// A `view.acl` row, selected as `target, restrictions, read_kind, extra`, as its ACL.
@@ -449,7 +494,7 @@ async fn hide_talk_pages<C: PgClient>(
 /// `read` restriction it does not satisfy (09 §4.7). Everything of the tenant is then
 /// absent for it; this is the one lookup the entity routes need, where [`hidden`] serves
 /// page reads.
-pub async fn tenant_hidden<C: PgClient>(
+pub async fn tenant_hidden<C: Partitions>(
     client: &C,
     tenant: &str,
     effective: &Effective,
@@ -568,22 +613,19 @@ async fn ancestors<C: PgClient>(
 }
 
 /// The sets any of these pages is a member of (0056 §3; `view.set_member`).
-async fn sets_of<C: PgClient>(client: &C, tenant: &str, pages: &[u64]) -> Result<Vec<u64>, String> {
-    if pages.is_empty() {
-        return Ok(Vec::new());
-    }
+async fn sets_of<C: Partitions>(
+    client: &C,
+    tenant: &str,
+    pages: &[u64],
+) -> Result<Vec<u64>, String> {
     let ids: Vec<String> = pages.iter().map(u64::to_string).collect();
-    Ok(client
-        .query(
-            "SELECT DISTINCT set_id FROM view.set_member
-             WHERE tenant = $1 AND kind = 'page' AND id = ANY($2)",
-            &[&tenant, &ids],
-        )
-        .await
-        .map_err(|e| sql(&e))?
-        .iter()
-        .filter_map(|r| u64::try_from(r.get::<_, i64>(0)).ok())
-        .collect())
+    let sets: BTreeSet<u64> = client
+        .sets_of(tenant, "page", &ids)
+        .await?
+        .into_values()
+        .flatten()
+        .collect();
+    Ok(sets.into_iter().collect())
 }
 
 /// An ancestor page's ACL as it encloses a subpage: everything but a deletion, which is
@@ -605,7 +647,7 @@ fn as_enclosing(mut acl: Acl) -> Option<Acl> {
 
 /// What encloses a page or a title beyond its own ACL: its ancestors' ACLs as they
 /// enclose (see [`as_enclosing`]), and the ACLs of every set it or an ancestor is in.
-async fn enclosing<C: PgClient>(
+async fn enclosing<C: Partitions>(
     client: &C,
     tenant: &str,
     page: Option<u64>,
@@ -630,7 +672,7 @@ async fn enclosing<C: PgClient>(
 
 /// The chain of a page: the page, its namespace, the `pages` graph and the tenant; for a
 /// talk page, its subject's ACL too when that ACL took the talk page with it (`talk`).
-pub async fn page_chain<C: PgClient>(
+pub async fn page_chain<C: Partitions>(
     client: &C,
     tenant: &str,
     page_id: u64,
@@ -687,7 +729,7 @@ pub async fn page_chain<C: PgClient>(
 /// The namespaces and sets that enclose a title along the containment axis, as a scoped
 /// group's `within` is tested against them (09 §3.2, §3.4): the namespace, and the sets
 /// the page (if any) or one of its ancestors is in.
-pub async fn title_scope<C: PgClient>(
+pub async fn title_scope<C: Partitions>(
     client: &C,
     tenant: &str,
     ns: i32,
@@ -709,7 +751,7 @@ pub async fn title_scope<C: PgClient>(
 /// [`title_scope`] for a page by ID; for a thread, its home talk page's scope as well,
 /// and that talk page's subject page's, since a scope encloses the threads its pages are
 /// home to.
-pub async fn page_scope<C: PgClient>(
+pub async fn page_scope<C: Partitions>(
     client: &C,
     tenant: &str,
     page_id: u64,
@@ -763,27 +805,21 @@ pub async fn page_scope<C: PgClient>(
 }
 
 /// The sets an entity is a member of (`view.set_member`).
-async fn entity_sets_of<C: PgClient>(
+async fn entity_sets_of<C: Partitions>(
     client: &C,
     tenant: &str,
     id: &str,
 ) -> Result<Vec<u64>, String> {
     Ok(client
-        .query(
-            "SELECT DISTINCT set_id FROM view.set_member
-             WHERE tenant = $1 AND kind = 'entity' AND id = $2",
-            &[&tenant, &id],
-        )
-        .await
-        .map_err(|e| sql(&e))?
-        .iter()
-        .filter_map(|r| u64::try_from(r.get::<_, i64>(0)).ok())
-        .collect())
+        .sets_of(tenant, "entity", &[id.to_string()])
+        .await?
+        .remove(id)
+        .unwrap_or_default())
 }
 
 /// The chain of an entity (09 §4.4): the entity, its namespace, the graph serving it (when
 /// known), its sets and the tenant.
-pub async fn entity_chain<C: PgClient>(
+pub async fn entity_chain<C: Partitions>(
     client: &C,
     tenant: &str,
     id: &str,
@@ -808,7 +844,7 @@ pub async fn entity_chain<C: PgClient>(
 
 /// The namespaces and sets that enclose an entity, as a scoped group's `within` is tested
 /// against them (09 §3.4).
-pub async fn entity_scope<C: PgClient>(
+pub async fn entity_scope<C: Partitions>(
     client: &C,
     tenant: &str,
     id: &str,
@@ -847,7 +883,7 @@ pub async fn reservation<C: PgClient>(
 /// The chain of a title no page holds: the reservation's ACL when one holds the title,
 /// the namespace, the `pages` graph and the tenant, and the title's ancestors and their
 /// sets where the namespace has subpages.
-pub async fn title_chain<C: PgClient>(
+pub async fn title_chain<C: Partitions>(
     client: &C,
     tenant: &str,
     ns: i32,
@@ -911,7 +947,7 @@ async fn page_at<C: PgClient>(
 /// thread answers to the talk namespace's ACL, a restricted ancestor and a reservation as
 /// every later one does. A page that is its own talk page answers with its own chain, and
 /// an actor without a name with the `pages` graph and the tenant.
-pub async fn listing_chain<C: PgClient>(
+pub async fn listing_chain<C: Partitions>(
     client: &C,
     tenant: &str,
     target: &scatter_threads::Target,
@@ -944,7 +980,7 @@ pub async fn listing_chain<C: PgClient>(
 /// What encloses the page a target lists threads on, as a scoped group's `within` is tested
 /// (09 §3.2): the target page's own scope, and its talk page's, by ID or by the title it
 /// will take.
-pub async fn listing_scope<C: PgClient>(
+pub async fn listing_scope<C: Partitions>(
     client: &C,
     tenant: &str,
     target: &scatter_threads::Target,
@@ -973,7 +1009,7 @@ pub async fn listing_scope<C: PgClient>(
 
 /// The chain of a thread: the thread, the `Thread` namespace, then its home talk page or
 /// board and that page's chain. `None` when no thread has the page ID.
-pub async fn thread_chain<C: PgClient>(
+pub async fn thread_chain<C: Partitions>(
     client: &C,
     tenant: &str,
     thread: u64,
@@ -1032,7 +1068,7 @@ pub async fn thread_chain<C: PgClient>(
 /// # Errors
 ///
 /// A database failure.
-pub async fn thread_readable<C: PgClient>(
+pub async fn thread_readable<C: Partitions>(
     client: &C,
     tenant: &str,
     who: &Effective,
@@ -1057,7 +1093,7 @@ pub async fn thread_readable<C: PgClient>(
 /// # Errors
 ///
 /// A database failure.
-pub async fn page_readable<C: PgClient>(
+pub async fn page_readable<C: Partitions>(
     client: &C,
     tenant: &str,
     who: &Effective,
@@ -1088,7 +1124,7 @@ pub async fn page_readable<C: PgClient>(
 }
 
 /// The `record` ACLs of these records of one partition, by offset.
-pub async fn record_acls<C: PgClient>(
+pub async fn record_acls<C: Partitions>(
     client: &C,
     tenant: &str,
     partition: u64,

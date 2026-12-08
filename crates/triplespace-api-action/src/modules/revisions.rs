@@ -284,6 +284,7 @@ pub async fn deleted(
         accept_language: ctx.accept_language.clone(),
         batch: std::sync::atomic::AtomicU64::new(0),
         unchanged: std::sync::Mutex::new(None),
+        epochs: std::sync::Arc::default(),
     };
     revisions_of(&ctx, query, body, response, &pages, "deletedrevisions").await
 }

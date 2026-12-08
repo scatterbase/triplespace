@@ -166,81 +166,42 @@ fn page_of(r: &tokio_postgres::Row) -> Page {
 /// below on every read, so a page a confidential restriction hides from the caller is
 /// missing, and [`Hidden::NONE`] on a write, which decides with the target's own chain.
 pub async fn hidden(ctx: &Ctx) -> Result<Hidden, ApiError> {
-    // The L0 cache of 0056 §5 for the one answer that is safe to remember: "nothing is
-    // hidden for this principal", keyed by the tenant's ACL frontier. A non-empty set can
-    // change with a page or thread written under a hidden target, so it is not cached;
-    // an empty one becomes non-empty only through an ACL record, which moves the frontier.
-    // The frontier is the newest ACL's offset together with the row count, so that a
-    // retirement (a row gone) moves it as a write does.
-    let row = ctx
-        .db()
-        .query_one(
-            "SELECT coalesce(max(\"offset\"), 0), count(*) FROM view.acl WHERE tenant = $1",
-            &[&ctx.tenant.slug],
-        )
-        .await?;
-    let frontier = (row.get::<_, i64>(0) << 20) ^ row.get::<_, i64>(1);
-    let key = (
-        ctx.tenant.slug.clone(),
-        ctx.caller
-            .effective
-            .groups
-            .iter()
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(","),
-        ctx.caller
-            .effective
-            .reads_as
-            .iter()
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(","),
-        ctx.caller.effective.reads_every,
+    // L0 holds the one answer that is safe to remember (0056 §5; 03 §12.2): "nothing is
+    // hidden for this principal", under the tenant's L0 epoch (0014 A39). A non-empty set
+    // can change with a page or thread written under a hidden target, so it is not held;
+    // an empty one becomes non-empty only through an ACL record, which moves the epoch on.
+    // A restriction that lapses only empties a set.
+    let tenant = &ctx.tenant.slug;
+    let epoch = ctx
+        .reader()
+        .epoch(tenant)
+        .await
+        .map_err(ApiError::internal)?;
+    let e = &ctx.caller.effective;
+    let principal = format!(
+        "{}|{}|{}",
+        e.groups.iter().cloned().collect::<Vec<_>>().join(","),
+        e.reads_as.iter().cloned().collect::<Vec<_>>().join(","),
+        e.reads_every,
     );
-    if ctx.app.nothing_hidden().is_fresh(&key, frontier) {
+    if ctx.app.l0().nothing_hidden(tenant, epoch, &principal) {
         return Ok(Hidden::NONE);
     }
     let h = triplespace_projections::acl_read::hidden(
         ctx.db(),
-        &ctx.tenant.slug,
-        &ctx.caller.effective,
+        tenant,
+        e,
         scatter_actors::Timestamp(crate::edit::now_micros()),
     )
     .await
     .map_err(ApiError::internal)?;
     if h.is_empty() {
-        ctx.app.nothing_hidden().remember(key, frontier);
+        ctx.app
+            .l0()
+            .remember_nothing_hidden(tenant, epoch, &principal)
+            .await;
     }
     Ok(h)
-}
-
-/// The key of a principal's hidden-set answer: tenant, groups, inclusions.
-pub type HiddenKey = (String, String, String, bool);
-
-/// Principals for whom nothing is hidden, as of an ACL frontier (see [`hidden`]).
-#[derive(Debug, Default)]
-pub struct NothingHidden {
-    entries: std::sync::Mutex<std::collections::HashMap<HiddenKey, i64>>,
-}
-
-impl NothingHidden {
-    /// Whether the principal was found to have nothing hidden at this frontier.
-    pub fn is_fresh(&self, key: &HiddenKey, frontier: i64) -> bool {
-        self.entries
-            .lock()
-            .is_ok_and(|e| e.get(key) == Some(&frontier))
-    }
-
-    /// Remembers that nothing is hidden for the principal at this frontier.
-    pub fn remember(&self, key: HiddenKey, frontier: i64) {
-        if let Ok(mut e) = self.entries.lock() {
-            if e.len() > 4096 {
-                e.clear();
-            }
-            e.insert(key, frontier);
-        }
-    }
 }
 
 /// Whether the tenant is private and the caller outside it (09 §4.7): every entity, page
@@ -853,7 +814,7 @@ pub async fn entity_decision(
     graph: Option<&str>,
 ) -> Result<scatter_actors::ReadDecision, ApiError> {
     let chain =
-        triplespace_projections::acl_read::entity_chain(ctx.db(), &ctx.tenant.slug, id, graph)
+        triplespace_projections::acl_read::entity_chain(&ctx.reader(), &ctx.tenant.slug, id, graph)
             .await
             .map_err(ApiError::internal)?;
     Ok(scatter_actors::read_decision(

@@ -672,6 +672,9 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for AclProjection {
             if let Some(t) = &parsed {
                 crate::inverse::acl_changed(cx, &tenant, t, restricts_read(record)?).await?;
             }
+            // Every process's L0 stops serving this tenant's ACLs and sets as of the old
+            // epoch when this commits (03 §12.2; 0014 A39).
+            crate::common::bump_l0_epoch(&*cx, &tenant).await?;
             let report_key = report_key_of(target);
             if let Some(k) = report_key {
                 let h = record.header();
@@ -729,6 +732,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for AclProjection {
             )
             .await
             .map_err(|e| sql(&e))?;
+            crate::common::bump_l0_epoch(&*cx, &info.tenant).await?;
             Ok(())
         })
     }

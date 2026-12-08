@@ -35,6 +35,7 @@ use scatter_titles::Namespaces;
 use scatter_wikitext_expand::census as scanner;
 use triplespace_projections::PgCx;
 use triplespace_projections::acl_read;
+use triplespace_projections::common::Partitions;
 use triplespace_projections::pages::{PageRecord, shown_time};
 
 use crate::PgIngest;
@@ -321,7 +322,7 @@ pub fn scan(text: &str) -> TextUses {
 /// The census of a file's pages, before the job (10 §6): the pure census over the
 /// classified pages, then the titles that already exist here from the tenant's title
 /// index.
-pub async fn census<'a, C: PgClient>(
+pub async fn census<'a, C: Partitions>(
     db: &C,
     tenant: &str,
     pages: impl IntoIterator<Item = &'a Page>,
@@ -390,7 +391,7 @@ pub const REFUSED: &str = "you may not edit or create it";
 /// How the title stands for `who` (10 §6): an import writes a page as an edit does, so it
 /// needs `edit` on the page's chain, or `edit` and `createpage` on the title's while no
 /// page holds it, and a page they may not read is not theirs to write (09 §5.3).
-async fn standing<C: PgClient>(
+async fn standing<C: Partitions>(
     db: &C,
     tenant: &str,
     who: &Effective,
@@ -443,7 +444,7 @@ async fn standing<C: PgClient>(
 /// How each page of a file stands for `who`, by its place in the file: a document page by
 /// its own title, a talk page by its own and, where its subject is kept from them, by
 /// its subject's, since a confidential page's talk page goes with it (09 §5.2).
-async fn standings<C: PgClient>(
+async fn standings<C: Partitions>(
     db: &C,
     tenant: &str,
     who: &Effective,
@@ -477,7 +478,7 @@ async fn standings<C: PgClient>(
 
 /// A file's pages without those `actor` may not write, and those, by their place in the
 /// file with the reason, for the rejects (0008 §9.4, A56).
-async fn writable<C: PgClient + tokio_postgres::GenericClient>(
+async fn writable<C: Partitions + tokio_postgres::GenericClient>(
     db: &C,
     tenant: &str,
     actor: &str,
@@ -528,7 +529,7 @@ fn with_refused(mut outcome: ImportOutcome, refused: Vec<(usize, String)>) -> Im
 /// # Errors
 ///
 /// The database's.
-pub async fn census_for<C: PgClient>(
+pub async fn census_for<C: Partitions>(
     db: &C,
     tenant: &str,
     who: &Effective,
@@ -949,7 +950,7 @@ impl Stage {
 ///
 /// The store's; a `Store` error when the file holds nothing to import.
 #[allow(clippy::too_many_arguments)]
-pub async fn run_request<C: PgClient + tokio_postgres::GenericClient>(
+pub async fn run_request<C: Partitions + tokio_postgres::GenericClient>(
     store: &PgIngest,
     pipeline: &Pipeline<PgIngest>,
     db: &C,
