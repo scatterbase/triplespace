@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-09
-- **Updated:** 2026-12-02 (A10)
+- **Updated:** 2026-12-08 (A11)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0082](0082-source-form-and-the-shared-view.md), [0084](0084-wikibase-writes-against-the-resolved-view.md)
 
@@ -162,3 +162,12 @@ Replaced text: none; 03 §6.2 gains a paragraph.
 - **Source:** 0116 §5
 - **Change:** extends §2
 - **Summary:** Composing an entity writes the statements its own graphs project and queues, as coalesced tier-2 work, the targets of those projected onto other entities and the entities that reach it through a transitive property; the cases in which one entity's change recomposes another, bounded by declared properties in a tenant's own graphs and by `entities.closure_depth`. Chapter text: 03 §6.2; 06 §7.5, §7.8.
+
+### A11. A composition that fails stops its partition, and is reported
+
+- **Date:** 2026-12-08
+- **Source:** Direct: James, 2026-12-08, for SCA-685: a record a projection cannot apply holds up the rest of its partition, in log order, and is reported rather than skipped ("Hold, report it"); the write's answer does not report it in this change. How it is built, Claude, while building SCA-685, 2026-12-08; confirmed by James, 2026-12-08
+- **Change:** extends A9
+- **Summary:** A9 (5) left a failed composition to standard error and the sweep, which printed it every second and composed nothing past it, unseen: on SCA-286's real-dump run a tenant's local partition stood still for hours behind one record (SCA-684's page-ID collision) while every read of the edit looked right. The decision: **composition holds at the record** and is never skipped, so the views stay what a rebuild of the log makes of them, and the failure is reported; the cure is to fix the cause. The calls made: (1) **`ops.composition_failure`**, one row per partition: the projection, the record's offset, the latest error, the attempts that failed on the record, the first failure's time and the next attempt's. A failure is the same while its projection and offset are, not its error text, since a projection that pipelines its statements reports the refusal on one attempt and the aborted transaction on the next. Only a projection's failure on a record is noted; the store's other errors name no record and are printed as before. The table's backup class is *left*. (2) **Printed once**, when a failure is first met on its record, by the store, whichever path composed. (3) **The sweep backs off and goes on**: it skips a stopped partition until its next attempt, which is 1 s after the first failure and doubles to at most 300 s; a partition that fails again no longer stops the sweep's pass over the others (A9's sweep returned at the first error), which takes the partitions in order; and it deletes the rows of partitions whose composition has passed their record. A write to the stopped partition still tries it after its commit, and still succeeds; a write that composes inline (a job, a `triplespace` command) fails while the partition is stopped, as it did, and a rebuild stops at the same record and names it. (4) **Reported**: `GET /version` lists the stopped partitions as `stalled` (tenant, partition name, projection, offset, records behind, attempts, seconds since the first), for the tenants whose `queues` it lists, and adds the error for a holder of `ts-config` alone, since an error can quote what a tenant holds; `triplespace worker status` prints them with the error. Not built: a warning in the write's answer (a follow-up), a command to retry a stopped partition at once (fixing the cause and waiting at most the backoff does it), and a metric or alert beyond `GET /version`. Chapter text: 03 §6.2, §6.1, §5.
+
+Replaced text: 03 §6.2 ("A composition that fails is reported and left to the sweep; the record is committed either way."); 03 §6.1 ("An operator reads the queues with `triplespace worker status`,").

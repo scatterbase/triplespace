@@ -5,7 +5,7 @@
 //! applies every queue (each projection's fan-out, reports, reference counts, the update
 //! stream's deltas); the position-based addressing step and the update stream's
 //! housekeeping stay with the server. `worker status` prints what waits and what is
-//! parked; `worker parked` lists the parked items, those that failed as often as the
+//! parked, and the partitions whose composition has stopped at a record (0083 A11); `worker parked` lists the parked items, those that failed as often as the
 //! worker retries; `worker retry` puts them back in the queue and `worker discard`
 //! removes them.
 
@@ -24,7 +24,8 @@ use crate::common::{connect, farm_of, store_sized};
 pub enum WorkerCommand {
     /// Run the worker over the work queue until stopped.
     Run(Run),
-    /// Print each queue's lag: what waits, what is parked, how old the oldest is.
+    /// Print each queue's lag: what waits, what is parked, how old the oldest is; and
+    /// each partition whose composition has stopped at a record.
     Status(At),
     /// List the parked items.
     Parked(Parked),
@@ -135,6 +136,7 @@ pub async fn run(command: WorkerCommand) -> Result<()> {
             let lag = store.queue_lag(&mut cx, max).await;
             store.rollback(cx).await?;
             let lag = lag?;
+            let stalled = triplespace_api_ingest::composition::stalled(&client).await?;
             if lag.is_empty() {
                 println!("every queue is empty");
             }
@@ -150,6 +152,24 @@ pub async fn run(command: WorkerCommand) -> Result<()> {
                     l.waiting,
                     l.failed,
                     l.oldest_seconds
+                );
+            }
+            // Partitions whose composition has stopped at a record (0083 A11).
+            for f in stalled {
+                println!(
+                    "composition stopped\t{}\t{}\t{} at offset {}\tbehind {}\tattempts {}\tsince {}s\t{}",
+                    if f.tenant.is_empty() {
+                        "(instance)"
+                    } else {
+                        &f.tenant
+                    },
+                    f.name,
+                    f.projection,
+                    f.offset,
+                    f.behind,
+                    f.attempts,
+                    f.since_seconds,
+                    f.error
                 );
             }
             Ok(())

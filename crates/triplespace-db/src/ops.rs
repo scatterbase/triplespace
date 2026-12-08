@@ -68,6 +68,8 @@ pub const OPS_TABLES: &[(&str, Backup)] = &[
     // The rebuild writes positions and has no queued fan-out left over.
     ("projection_state", Backup::Left),
     ("projection_work", Backup::Left),
+    // A partition stopped at a record: composition runs again on the restored instance.
+    ("composition_failure", Backup::Left),
     // Purges for caches a restored instance does not have.
     ("purge", Backup::Left),
     // A position in that queue, for a cache the restored instance may not be behind.

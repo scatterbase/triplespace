@@ -144,7 +144,7 @@ async fn special_version_and_its_api() {
     )
     .unwrap();
     triplespace_api_action::version::refresh(&app).await;
-    let api = router_with(app, triplespace_api_rest::routes());
+    let api = router_with(app.clone(), triplespace_api_rest::routes());
     let site = api
         .clone()
         .fallback_service(triplespace_ui::router(Client::new(ServiceTransport::new(
@@ -195,6 +195,50 @@ async fn special_version_and_its_api() {
             .any(|a| a["name"] == "Claude Opus")
     );
     assert!(!body.contains("\"adr\""), "the page names no ADRs");
+
+    // Nothing has stopped composing.
+    assert_eq!(v["stalled"], json!([]), "{body}");
+
+    // A partition whose composition has stopped at a record (0083 A11) is listed, its
+    // error left out for a caller who does not hold `ts-config`; the sweep leaves it
+    // alone until its backoff has passed, and keeps the note while composition has not
+    // passed the record.
+    let (db, connection) = tokio_postgres::connect(&database, NoTls).await.unwrap();
+    tokio::spawn(connection);
+    db.execute(
+        "INSERT INTO ops.composition_failure (partition, projection, \"offset\", error, attempts, next_attempt)
+         SELECT partition, 'entity', next_offset, 'refused: Q2 holds a secret', 3, now() + interval '1 hour'
+           FROM log.partition WHERE tenant = $1 AND name = 'local'",
+        &[&TENANT],
+    )
+    .await
+    .unwrap();
+    app.compose_behind().await.unwrap();
+    let (_, _, body) = get(&api, "/w/rest.php/triplespace/v0/version").await;
+    let v: Value = serde_json::from_str(&body).unwrap();
+    let stalled = v["stalled"].as_array().unwrap();
+    assert_eq!(stalled.len(), 1, "{body}");
+    assert_eq!(
+        (
+            &stalled[0]["tenant"],
+            &stalled[0]["partition"],
+            &stalled[0]["projection"],
+            &stalled[0]["attempts"],
+            &stalled[0]["behind"]
+        ),
+        (
+            &json!(TENANT),
+            &json!("local"),
+            &json!("entity"),
+            &json!(3),
+            &json!(0)
+        )
+    );
+    assert!(stalled[0].get("error").is_none(), "{body}");
+    assert!(!body.contains("secret"), "{body}");
+    db.execute("DELETE FROM ops.composition_failure", &[])
+        .await
+        .unwrap();
 
     // A tenant setting shows, and turns its wikitext entries on.
     set(&database, "wikitext.lua", json!("on")).await;

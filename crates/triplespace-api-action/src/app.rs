@@ -356,44 +356,44 @@ impl App {
     }
 
     /// Composes every partition whose composed projections are behind its head (03 §6.2;
-    /// 0083 A9). A write composes what it wrote when it commits; this is for what a
+    /// 0083 A9, A11). A write composes what it wrote when it commits; this is for what a
     /// request that died between its two transactions left, and for a composition that
-    /// failed. Cheap when nothing is behind: one query. Returns the records composed.
+    /// failed. A partition stopped at a record is tried again once its backoff has passed
+    /// (`ops.composition_failure.next_attempt`), and one that fails again neither stops
+    /// the others nor is printed again: the store notes it. Rows of partitions that have
+    /// passed their record are deleted. Cheap when nothing is behind: two queries.
+    /// Returns the records composed.
     ///
     /// # Errors
     ///
-    /// The store's or a projection's error.
+    /// The store's, reading what is behind or clearing what has passed; a partition's
+    /// failure is noted, not returned.
     pub async fn compose_behind(&self) -> Result<usize, String> {
-        let behind: Vec<(i64, String)> = {
-            let client = self.pool().get().await.map_err(|e| e.to_string())?;
-            client
-                .query(
-                    "SELECT p.partition, p.name FROM log.partition p
-                     LEFT JOIN ops.projection_state s
-                       ON s.projection = 'entity' AND s.partition = p.partition
-                     WHERE p.next_offset > coalesce(s.applied_offset, 0)",
-                    &[],
-                )
-                .await
-                .map_err(|e| e.to_string())?
-                .iter()
-                .map(|r| (r.get(0), r.get(1)))
-                .collect()
-        };
-        let mut composed = 0;
-        for (partition, name) in behind {
-            // The accounts partition is composed by the role that writes it (0013 A99).
-            let store = if name == "accounts" {
+        let client = self.pool().get().await.map_err(|e| e.to_string())?;
+        // The accounts partition is composed by the role that writes it (0013 A99).
+        triplespace_api_ingest::composition::compose_behind(&client, |name| {
+            if name == "accounts" {
                 self.accounts_store()
             } else {
                 self.store()
-            };
-            composed += store
-                .compose(scatter_log_postgres::ids::partition_from_db(partition))
-                .await
-                .map_err(|e| e.to_string())?;
-        }
-        Ok(composed)
+            }
+        })
+        .await
+        .map_err(|e| e.to_string())
+    }
+
+    /// The partitions whose composition has stopped at a record (0083 A11).
+    ///
+    /// # Errors
+    ///
+    /// The store's.
+    pub async fn stalled(
+        &self,
+    ) -> Result<Vec<triplespace_api_ingest::composition::Stalled>, String> {
+        let client = self.pool().get().await.map_err(|e| e.to_string())?;
+        triplespace_api_ingest::composition::stalled(&client)
+            .await
+            .map_err(|e| e.to_string())
     }
 
     /// The worker over the work queue (03 §6.1): every projection's queued fan-out and

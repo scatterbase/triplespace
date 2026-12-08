@@ -2792,6 +2792,308 @@ async fn a_write_records_in_one_transaction_and_composes_in_the_next() {
     assert_eq!(store.compose(LOCAL).await.unwrap(), 0);
 }
 
+// 03 §6.2 (0083 A11): a projection that cannot apply a record stops its partition there.
+// The write that appended it still succeeds; the failure is noted once, with the record,
+// and counted on every later attempt; later records wait behind it, in log order; and once
+// the cause is gone the next composition applies them all and the note is cleared.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_composition_that_fails_stops_its_partition_and_is_noted() {
+    use triplespace_api_ingest::composition;
+    if skipped() {
+        return;
+    }
+    let (client, backend) = fresh().await;
+    let client = seed(client).await;
+    let store = PgIngest::new(backend.clone());
+    store.compose_after_commit(pipeline());
+    let p = pipeline();
+    let registry = Registry::default_registry();
+    let log_store = PgLog::new(client);
+    p.catch_up(&store, &log_store, CONFIG_PARTITION, 10)
+        .await
+        .unwrap();
+    let client = log_store.into_inner();
+    let request = Request::new(TENANT, Attestation::by("librarybase:1"), NOW);
+    let op = |v: serde_json::Value| -> Operation { serde_json::from_value(v).unwrap() };
+    let write = |v: serde_json::Value| {
+        let (store, p, request) = (&store, &p, &request);
+        let operation = op(v);
+        async move {
+            let mut cx = store.begin().await.unwrap();
+            write_operation(store, p, &mut cx, request, &operation, registry)
+                .await
+                .unwrap();
+            // The store's commit composes; a failure there does not fail the write.
+            store.commit(cx).await.unwrap();
+        }
+    };
+    let failures = || async {
+        client
+            .query(
+                "SELECT projection, \"offset\", attempts, next_attempt > now() FROM ops.composition_failure",
+                &[],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| {
+                (
+                    r.get::<_, String>(0),
+                    r.get::<_, i64>(1),
+                    r.get::<_, i32>(2),
+                    r.get::<_, bool>(3),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let entity = |id: &'static str| {
+        let client = &client;
+        async move {
+            count(
+                client,
+                &format!(
+                    "SELECT count(*) FROM view.entity WHERE tenant = 'librarybase' AND id = '{id}'"
+                ),
+            )
+            .await
+        }
+    };
+
+    write(json!({"op": "create", "id": "Q1", "entity": item("Q1", "One", &json!({}))})).await;
+    assert_eq!(entity("Q1").await, 1);
+    assert!(failures().await.is_empty());
+
+    // A cause the entity projection cannot get past: its row for Q2 is refused.
+    client
+        .batch_execute(
+            "CREATE FUNCTION pg_temp.refuse_q2() RETURNS trigger LANGUAGE plpgsql AS
+               $$ BEGIN IF NEW.id = 'Q2' THEN RAISE EXCEPTION 'Q2 refused'; END IF; RETURN NEW; END $$;
+             CREATE TRIGGER refuse_q2 BEFORE INSERT OR UPDATE ON view.entity
+               FOR EACH ROW EXECUTE FUNCTION pg_temp.refuse_q2();",
+        )
+        .await
+        .unwrap();
+
+    // The write succeeds; its composition stops at its record, offset 1, and is noted.
+    write(json!({"op": "create", "id": "Q2", "entity": item("Q2", "Two", &json!({}))})).await;
+    assert_eq!(entity("Q2").await, 0);
+    assert_eq!(
+        applied(&client, "entity").await,
+        1,
+        "the partition waits at Q2"
+    );
+    assert_eq!(failures().await, [("entity".to_string(), 1, 1, true)]);
+
+    // A later write to the partition succeeds too, and its record waits behind Q2's: the
+    // same failure, counted again, not noted anew.
+    write(json!({"op": "add", "id": "Q1", "labels": {"fr": "Un"}})).await;
+    let french = "SELECT count(*) FROM view.term WHERE tenant = 'librarybase' AND entity_id = 'Q1' AND lang = 'fr'";
+    assert_eq!(
+        count(&client, french).await,
+        0,
+        "held behind the failed record"
+    );
+    assert_eq!(failures().await, [("entity".to_string(), 1, 2, true)]);
+
+    let stalled = composition::stalled(&client).await.unwrap();
+    assert_eq!(stalled.len(), 1);
+    let s = &stalled[0];
+    assert_eq!(
+        (
+            s.partition,
+            s.tenant.as_str(),
+            s.name.as_str(),
+            s.projection.as_str()
+        ),
+        (LOCAL, "librarybase", "local", "entity")
+    );
+    assert_eq!((s.offset, s.behind, s.attempts), (1, 2, 2));
+    assert!(s.error.contains("Q2 refused"), "{}", s.error);
+    assert_eq!(composition::clear_passed(&client).await.unwrap(), 0);
+
+    // The cause fixed, the next composition applies both records, in order, and the
+    // note is cleared once composition has passed its record.
+    client
+        .batch_execute("DROP TRIGGER refuse_q2 ON view.entity")
+        .await
+        .unwrap();
+    assert_eq!(store.compose(LOCAL).await.unwrap(), 2);
+    assert_eq!(entity("Q2").await, 1);
+    assert_eq!(count(&client, french).await, 1);
+    assert_eq!(composition::clear_passed(&client).await.unwrap(), 1);
+    assert!(composition::stalled(&client).await.unwrap().is_empty());
+}
+
+// 03 §6.2 (0083 A11): the server's sweep goes on past a partition that fails again. Two
+// tenants' `local` partitions are behind: librarybase's stopped at a record its entity
+// projection refuses, whose backoff has passed, and another tenant's with a record a
+// request left uncomposed. One pass of the sweep tries librarybase's first (partitions in
+// order), notes its failure again, and still composes the other; the next pass leaves the
+// stopped partition alone until its backoff has passed.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn the_sweep_goes_on_past_a_partition_that_fails() {
+    use triplespace_api_ingest::composition;
+    const OTHER: &str = "othertenant";
+    const OTHER_LOCAL: u64 = 0x3021;
+    if skipped() {
+        return;
+    }
+    let (client, backend) = fresh().await;
+    let client = seed(client).await;
+    // A second tenant, with a `local` partition after librarybase's.
+    let mut log_store = PgLog::new(client);
+    log_store
+        .append(
+            0,
+            Draft {
+                appended_at: 3,
+                payload_type: PAYLOAD_CONFIG.into(),
+                key: Some(format!("tenant:{OTHER}")),
+                revid: None,
+                logid: None,
+                page_id: None,
+                body: Body::core(
+                    &Value::from_json(&json!({"kind": "tenant", "slug": OTHER, "base": "https://other.example", "issuer": OTHER})),
+                    &Value::Null,
+                    &Value::map(vec![(Value::text("actor"), Value::text("instance:scatter"))]),
+                )
+                .unwrap(),
+            },
+        )
+        .await
+        .unwrap();
+    let client = log_store.into_inner();
+    log::create_partition(
+        &client,
+        OTHER_LOCAL,
+        Segments::new(8).unwrap(),
+        &PartitionInfo {
+            tenant: Some(OTHER.into()),
+            name: "local".into(),
+            graph_iri: "https://scatter.example/graph/other/local".into(),
+            history: History::Full,
+            integrity: Integrity::Logged,
+            export: Export::Public,
+            hash: "sha-256".into(),
+            origin: None,
+        },
+    )
+    .await
+    .unwrap();
+    PgIngest::create_sequences(&client, OTHER, &["item", "property"], &["domain"])
+        .await
+        .unwrap();
+    let store = PgIngest::new(backend.clone());
+    store.compose_after_commit(pipeline());
+    let p = pipeline();
+    let registry = Registry::default_registry();
+    let log_store = PgLog::new(client);
+    p.catch_up(&store, &log_store, CONFIG_PARTITION, 10)
+        .await
+        .unwrap();
+    let client = log_store.into_inner();
+    let op = |v: serde_json::Value| -> Operation { serde_json::from_value(v).unwrap() };
+    let entity = |tenant: &'static str, id: &'static str| {
+        let client = &client;
+        async move {
+            count(
+                client,
+                &format!(
+                    "SELECT count(*) FROM view.entity WHERE tenant = '{tenant}' AND id = '{id}'"
+                ),
+            )
+            .await
+        }
+    };
+    let attempts = || async {
+        client
+            .query_opt(
+                "SELECT attempts FROM ops.composition_failure WHERE partition = $1",
+                &[&i64::try_from(LOCAL).unwrap()],
+            )
+            .await
+            .unwrap()
+            .map(|r| r.get::<_, i32>(0))
+    };
+    let backoff_passed = || async {
+        client
+            .execute(
+                "UPDATE ops.composition_failure SET next_attempt = now()",
+                &[],
+            )
+            .await
+            .unwrap();
+    };
+
+    // Librarybase's partition stops at Q2, which its entity projection refuses.
+    client
+        .batch_execute(
+            "CREATE FUNCTION pg_temp.refuse_q2() RETURNS trigger LANGUAGE plpgsql AS
+               $$ BEGIN IF NEW.id = 'Q2' THEN RAISE EXCEPTION 'Q2 refused'; END IF; RETURN NEW; END $$;
+             CREATE TRIGGER refuse_q2 BEFORE INSERT OR UPDATE ON view.entity
+               FOR EACH ROW EXECUTE FUNCTION pg_temp.refuse_q2();",
+        )
+        .await
+        .unwrap();
+    let request = Request::new(TENANT, Attestation::by("librarybase:1"), NOW);
+    let mut cx = store.begin().await.unwrap();
+    let create = op(json!({"op": "create", "id": "Q2", "entity": item("Q2", "Two", &json!({}))}));
+    write_operation(&store, &p, &mut cx, &request, &create, registry)
+        .await
+        .unwrap();
+    store.commit(cx).await.unwrap();
+    assert_eq!(attempts().await, Some(1));
+
+    // The other tenant's record, committed and left uncomposed, as by a request that died
+    // between its two transactions.
+    let request = Request::new(OTHER, Attestation::by("othertenant:1"), NOW);
+    let mut cx = store.begin().await.unwrap();
+    let create = op(json!({"op": "create", "id": "Q1", "entity": item("Q1", "One", &json!({}))}));
+    write_operation(&store, &p, &mut cx, &request, &create, registry)
+        .await
+        .unwrap();
+    backend.commit(cx).await.unwrap();
+    assert_eq!(entity(OTHER, "Q1").await, 0);
+
+    // One pass: librarybase's partition is tried first and fails again; the other tenant's
+    // is composed all the same.
+    backoff_passed().await;
+    let n = composition::compose_behind(&client, |_| &store)
+        .await
+        .unwrap();
+    assert_eq!(n, 1, "the other tenant's record");
+    assert_eq!(entity(OTHER, "Q1").await, 1);
+    assert_eq!(entity(TENANT, "Q2").await, 0);
+    assert_eq!(attempts().await, Some(2));
+
+    // The next pass leaves the stopped partition alone: its backoff has not passed.
+    assert_eq!(
+        composition::compose_behind(&client, |_| &store)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(attempts().await, Some(2));
+
+    // The cause fixed and the backoff passed, the sweep composes it and clears the note.
+    client
+        .batch_execute("DROP TRIGGER refuse_q2 ON view.entity")
+        .await
+        .unwrap();
+    backoff_passed().await;
+    assert_eq!(
+        composition::compose_behind(&client, |_| &store)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(entity(TENANT, "Q2").await, 1);
+    assert_eq!(attempts().await, None);
+    assert!(composition::stalled(&client).await.unwrap().is_empty());
+}
+
 // Not a test: the time an interactive edit holds its appending transaction open, composed
 // inline and composed after commit (0083 A9; docs/testing/performance.md). The item has
 // 300 statements, so composition is most of the work. Run

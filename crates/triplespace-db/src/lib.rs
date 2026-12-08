@@ -293,6 +293,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0064_rdf_retraction",
         sql: include_str!("../migrations/0064_rdf_retraction.sql"),
     },
+    Migration {
+        name: "0065_composition_failure",
+        sql: include_str!("../migrations/0065_composition_failure.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.
