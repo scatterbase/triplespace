@@ -284,11 +284,11 @@ Item values are written as `{"@id": canonical IRI, "name": label}`, with the lab
 
 ### 5.3 Walking from any entity
 
-*Sources: [0076](../decisions/0076-dataset-publication.md) §3.*
+*Sources: [0076](../decisions/0076-dataset-publication.md) §3; [0012](../decisions/0012-api-requirements.md) A100.*
 
 **An entity's description says how to find what points at it.** A crawler that reaches a period, a record type or a cultural group must be able to list the resources about it:
 
-- `GET /entity/{id}/referrers?property={P}&cursor=` returns, paged, the entities whose best-rank statements under `P` have `id` as their value, from `view.entity_ref` ([03](03-storage-caches-and-search.md) §4.3). Without `property`, it returns the counts per property.
+- `GET /entity/{id}/referrers?limit=&continue=` returns, paged in ID order, the entities that refer to `id` or another member of its cluster, each with its title, its type and where it refers (`mainsnak`, `qualifier`, `reference`), from `view.entity_ref` ([03](03-storage-caches-and-search.md) §4.3): the tenant's rows and the shared rows, less a shared row whose source the tenant overlays, and less any referrer the caller may not read ([0012](../decisions/0012-api-requirements.md) A100). It is what "Links here" lists for an entity ([19](19-site-ui.md) §1.3). The per-property forms, `property={P}` for the entities whose best-rank statements under `P` have `id` as their value and the counts per property, are not served: a row of `view.entity_ref` holds no property.
 - In the schema.org profile, every entity carries `"subjectOf"`-style links only where the data says so; in addition it carries, for each property with referrers, a `potentialAction` of type `SearchAction` whose `target` is the referrers URL, with the property's label and the count. A crawler that knows schema.org follows it; one that does not still sees the URL.
 
 Facet values thereby become entry points: a crawler entering at "Swedish Americans" lists the resources whose cultural-group statement names it, without ever visiting a place.

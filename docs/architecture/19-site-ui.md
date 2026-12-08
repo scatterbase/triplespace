@@ -46,7 +46,7 @@ The global header holds:
 
 ### 1.3 The page header: identity line, title and tabs
 
-*Sources: [0010](../decisions/0010-site-ui.md) §2; [0038](../decisions/0038-page-metadata-and-categories.md) §7; [0018](../decisions/0018-tenants.md) §11; [0022](../decisions/0022-federation.md) §11; [0024](../decisions/0024-subsidiary-accounts.md) §9; [0056](../decisions/0056-security-model.md) §13; [0028](../decisions/0028-tenancy-policy.md) §11; [0067](../decisions/0067-proposals.md) §7; [0097](../decisions/0097-versioning-and-skins.md) §11.*
+*Sources: [0010](../decisions/0010-site-ui.md) §2; [0038](../decisions/0038-page-metadata-and-categories.md) §7; [0018](../decisions/0018-tenants.md) §11; [0022](../decisions/0022-federation.md) §11; [0024](../decisions/0024-subsidiary-accounts.md) §9; [0056](../decisions/0056-security-model.md) §13; [0028](../decisions/0028-tenancy-policy.md) §11; [0067](../decisions/0067-proposals.md) §7; [0097](../decisions/0097-versioning-and-skins.md) §11; [0012](../decisions/0012-api-requirements.md) A100.*
 
 The page header has three parts:
 
@@ -69,7 +69,7 @@ This is the one tabs table; [0038](../decisions/0038-page-metadata-and-categorie
 - **Entities have no Edit tab.** They are edited in place (§4.7).
 - **Tools about the page** go in a **Tools** menu beside the tabs, the `tools` menu of §5.10: **Related changes** (`Special:RecentChangesLinked`) and **Page information** (`Special:PageInfo`), for a document page or an entity that exists ([0097](../decisions/0097-versioning-and-skins.md) A15).
 - **Less common actions** go in the page's overflow menu. For a document page these are Move, Change content model, **Protect…** and **Delete…**, with an option to delete the talk page too; a deleted page shows **Undelete…** to those who may (§6.3). An entity page's overflow menu also carries "Propose to {wiki}" (§6.10).
-- **Links here** is served by the links projection ([0008](../decisions/0008-namespaces-and-document-pages.md) §10; [10](10-pages-and-content-models.md)): it is `Special:WhatLinksHere/{title}`, from `list=backlinks`. A free title has the tab too, listing its wanted links ([0010](../decisions/0010-site-ui.md) A50).
+- **Links here** is served by the links projection ([0008](../decisions/0008-namespaces-and-document-pages.md) §10; [10](10-pages-and-content-models.md)): it is `Special:WhatLinksHere/{title}`, from `list=backlinks`. A free title has the tab too, listing its wanted links ([0010](../decisions/0010-site-ui.md) A50). An entity's lists, beside the pages that link to it, the entities that refer to it, each by its label with where it refers (in a statement, a qualifier, a reference), from `GET /entity/{id}/referrers` ([17](17-federation-and-publication.md) §5.3; [0012](../decisions/0012-api-requirements.md) A100); the two lists page separately.
 - **Talk** reads **Discussion**, as on MediaWiki, and leads to the talk page (§6.1); a page or entity that does not exist has none, since its talk page does not exist either ([14](14-discussions.md) §1.3; [0010](../decisions/0010-site-ui.md) A50).
 - **The Page data tab** shows a document page's or thread's own statements in the statement UI, with projected statements read-only (§1.4).
 - **The Sitelinks tab** groups links by host, each host a Domain chip linking to `Domain:{host}` (§6.4).

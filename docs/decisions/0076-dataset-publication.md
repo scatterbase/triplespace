@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-07
-- **Updated:** 2026-10-09 (A2)
+- **Updated:** 2026-12-08 (A3)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0006](0006-log-integrity-and-erasure.md), [0039](0039-files-and-media.md), [0053](0053-mirrored-pages.md), [0056](0056-security-model.md), [0060](0060-scopes.md), [0070](0070-shallow-entity-mirroring.md), [0071](0071-derived-statements-from-mirrored-pages.md), [0073](0073-lines-links-and-url-patterns.md), [0074](0074-publishing-a-scope-to-an-external-wiki.md), [0075](0075-mcp-server.md)
 
@@ -94,3 +94,10 @@ Replaced text: §4 of this ADR; §6 of this ADR; §7 of this ADR.
 - **Date:** 2026-10-09
 - **Source:** 0050 §14
 - **Change:** relocates §1–§7
+
+### A3. The referrers route without a property lists the referrers
+
+- **Date:** 2026-12-08
+- **Source:** 0012 A100
+- **Change:** amends §3
+- **Summary:** Without `property`, `GET /entity/{id}/referrers` returns the entities that refer to the entity, with their roles, and not the counts per property; the forms by property wait on whether a row of `view.entity_ref` gains the property, since none holds it now. Chapter text: 17 §5.3. Replaced text: 17 §5.3.

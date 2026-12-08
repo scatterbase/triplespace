@@ -34,6 +34,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0012 A92](0012-api-requirements.md#a92-the-page-bundle-and-bulk-labels-are-built-their-shapes-and-the-public-form) | 2026-11-15 | The page bundle and bulk labels are built: their shapes and the public form |
 | [0012 A93](0012-api-requirements.md#a93-the-viewers-session-facts-are-one-call) | 2026-11-15 | The viewer's session facts are one call |
 | [0012 A99](0012-api-requirements.md#a99-a-loads-record-has-a-change-view) | 2026-12-05 | A load's record has a change view |
+| [0012 A100](0012-api-requirements.md#a100-the-referrers-route-lists-referrers-with-their-roles) | 2026-12-08 | The referrers route lists referrers with their roles |
 | [0013 A70](0013-postgres-storage.md#a70-how-a-load-enters-bootstrap-mode) | 2026-11-05 | How a load enters bootstrap mode |
 | [0013 A71](0013-postgres-storage.md#a71-bootstrap-projections-run-per-block-during-the-load) | 2026-11-05 | Bootstrap projections run per block, during the load |
 | [0013 A73](0013-postgres-storage.md#a73-a-bootstrap-load-refreshes-the-planners-statistics-as-its-tables-double) | 2026-11-05 | A bootstrap load refreshes the planner's statistics as its tables double |

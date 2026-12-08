@@ -21,6 +21,8 @@
 //! - `GET /entity/{id}/changes/{partition}/{offset}` and `GET /entity/{id}/compare`
 //!   ([`diff`]): the structured diff of one change set, and of two local revisions
 //!   (0012 §7; 18 §5.1).
+//! - `GET /entity/{id}/referrers` ([`referrers`]): the entities that refer to an entity,
+//!   with where, paged (0012 §5, A109; 03 §4.3).
 //!
 //! - `GET /settings/schema`, `GET /settings` and `PATCH /settings` ([`settings`]): the
 //!   registered settings, their resolved values with origins, and saving them through the
@@ -92,6 +94,7 @@ pub mod page_bundle;
 pub mod provenance;
 pub mod purges;
 pub mod record;
+pub mod referrers;
 pub mod reports;
 pub mod resolve;
 pub mod settings;
@@ -152,6 +155,7 @@ rest_operations! {
     get "/entity/{id}/history" => history::handle;
     get "/entity/{id}/changes/{partition}/{offset}" => diff::change;
     get "/entity/{id}/compare" => diff::compare;
+    get "/entity/{id}/referrers" => referrers::handle;
     get "/settings/schema" => settings::schema;
     get "/settings" => settings::get;
     patch "/settings" => settings::patch;

@@ -230,7 +230,6 @@ route GET /entity/L1-F1
 route GET /entity/{}/constraints
 route GET /entity/{}/derivations
 route GET /entity/{}/proposals
-route GET /entity/{}/referrers
 route GET /entity/{}/schemas
 route GET /entity/{}/sitelinks/{}
 route GET /entity/{}/upstream

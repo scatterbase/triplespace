@@ -8,9 +8,17 @@
 //!   is marked. **Next 50** continues from where the list stopped (`from=`, the API's
 //!   `blcontinue`).
 //! - A free title lists its wanted links: the pages whose text links to it.
+//! - **An entity's title also lists the entities that refer to it** (19 §1.3; 03 §4.3),
+//!   from `GET /entity/{id}/referrers` (0012 A100), beside the pages that link to it:
+//!   each by its label in the reader's language chain, fetched for the page at once,
+//!   with where it refers (in a statement, a qualifier, a reference). The entities page
+//!   on their own, 50 at a time (`efrom=`), so **Next 50** of either list leaves the
+//!   other at its start.
 //!
 //! Not yet: the `namespace`, `hidelinks`, `hideredirs` and `hidetrans` filters, and the
 //! links to each redirect to the title, indented under it.
+
+use std::collections::BTreeMap;
 
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -26,8 +34,9 @@ use triplespace_ui_kit::features::Feature;
 use triplespace_ui_kit::frame::{Page, title_url};
 use triplespace_ui_kit::i18n::Messages;
 use triplespace_ui_kit::pages::{self, Params, Peer};
+use triplespace_ui_pages::entity::is_entity_title;
 
-/// Linking pages to a page of the list.
+/// Linking pages to a page of the list, and referring entities to a page of theirs.
 const LIMIT: u32 = 50;
 
 /// One linking page.
@@ -54,6 +63,30 @@ pub struct WhatLinksHerePage {
     pub empty: Option<String>,
     /// **Next 50**.
     pub next: Option<Choice>,
+    /// "The following entities refer to", before the title, where any do.
+    pub entities_intro: Option<String>,
+    /// The referring entities.
+    pub entities: Vec<Referring>,
+    /// **Next 50** of the referring entities.
+    pub entities_next: Option<Choice>,
+}
+
+/// One referring entity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Referring {
+    /// The entity, linked, by its label and ID.
+    pub entity: Choice,
+    /// Where it refers: "(in a statement, in a qualifier)".
+    pub roles: Option<String>,
+}
+
+/// The referring entities of a page of the list, and the labels to name them by.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Referred {
+    /// The page of referrers.
+    pub page: triplespace_client::Referrers,
+    /// Each referrer's label, by ID.
+    pub labels: BTreeMap<String, String>,
 }
 
 /// The title asked about: the subpage, or `target=`.
@@ -82,10 +115,21 @@ fn form(m: &Messages, target: &str) -> AskForm {
     }
 }
 
+/// Where a referrer refers, as the page says it: "(in a statement, in a reference)".
+fn roles_text(m: &Messages, roles: &[String]) -> Option<String> {
+    let named: Vec<String> = roles
+        .iter()
+        .filter(|r| matches!(r.as_str(), "mainsnak" | "qualifier" | "reference"))
+        .map(|r| m.get(&format!("ts-whatlinkshere-role-{r}")))
+        .collect();
+    (!named.is_empty()).then(|| m.with("ts-whatlinkshere-roles", &[&named.join(", ")]))
+}
+
 fn page_model(
     m: &Messages,
     target: Option<&str>,
     found: Option<&triplespace_client::Backlinks>,
+    referred: Option<&Referred>,
 ) -> WhatLinksHerePage {
     let mut page = WhatLinksHerePage {
         form: form(m, target.unwrap_or_default()),
@@ -94,6 +138,9 @@ fn page_model(
         pages: Vec::new(),
         empty: None,
         next: None,
+        entities_intro: None,
+        entities: Vec::new(),
+        entities_next: None,
     };
     let (Some(target), Some(found)) = (target, found) else {
         return page;
@@ -103,12 +150,44 @@ fn page_model(
         label: t.to_string(),
         current: false,
     };
-    if found.pages.is_empty() {
+    let referred = referred.filter(|r| !r.page.referrers.is_empty());
+    if found.pages.is_empty() && referred.is_none() {
         page.empty = Some(m.with("ts-whatlinkshere-none", &[target]));
         return page;
     }
-    page.intro = Some(m.get("ts-whatlinkshere-intro"));
     page.target = Some(link(target));
+    if let Some(r) = referred {
+        page.entities_intro = Some(m.get("ts-whatlinkshere-entities-intro"));
+        page.entities = r
+            .page
+            .referrers
+            .iter()
+            .map(|e| Referring {
+                entity: Choice {
+                    href: format!("/wiki/{}", title_url(&e.title)),
+                    label: r.labels.get(&e.id).map_or_else(
+                        || e.id.clone(),
+                        |l| m.with("ts-whatlinkshere-entity", &[l, &e.id]),
+                    ),
+                    current: false,
+                },
+                roles: roles_text(m, &e.roles),
+            })
+            .collect();
+        page.entities_next = r.page.next.as_ref().map(|n| Choice {
+            href: format!(
+                "/w/index.php?title=Special:WhatLinksHere/{}&efrom={}",
+                title_url(target),
+                url::form_urlencoded::byte_serialize(n.as_bytes()).collect::<String>()
+            ),
+            label: m.with("ts-whatlinkshere-next", &[&LIMIT.to_string()]),
+            current: false,
+        });
+    }
+    if found.pages.is_empty() {
+        return page;
+    }
+    page.intro = Some(m.get("ts-whatlinkshere-intro"));
     page.pages = found
         .pages
         .iter()
@@ -130,6 +209,47 @@ fn page_model(
         current: false,
     });
     page
+}
+
+/// The entities that refer to the entity `title` names, and their labels; `None` where
+/// the entity is not there for the reader or the API has no such route (a web tier in
+/// front of an API that is not an instance's).
+async fn referred(
+    site: &Site,
+    cx: &mut pages::Context,
+    incoming: &triplespace_client::Incoming,
+    title: &str,
+    params: &Params,
+) -> Result<Option<Referred>, ClientError> {
+    let found = match site
+        .client()
+        .referrers(
+            incoming,
+            title,
+            LIMIT,
+            params.map.get("efrom").map(String::as_str),
+        )
+        .await
+    {
+        Ok(f) => f,
+        Err(ClientError::Api { code, .. }) if code.starts_with("http-") => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    cx.inputs.push(found.cache);
+    let Some(page) = found.value else {
+        return Ok(None);
+    };
+    let ids: Vec<String> = page.referrers.iter().map(|r| r.id.clone()).collect();
+    let mut labels = BTreeMap::new();
+    if !ids.is_empty() {
+        let f = site
+            .client()
+            .labels(incoming, &ids, &cx.m.term_chain())
+            .await?;
+        cx.inputs.push(f.cache);
+        labels = f.value.into_iter().map(|(k, l)| (k, l.value)).collect();
+    }
+    Ok(Some(Referred { page, labels }))
 }
 
 /// `GET Special:WhatLinksHere[/{title}]`.
@@ -169,9 +289,16 @@ pub async fn serve(
         },
         None => None,
     };
+    let referred = match target.as_deref().filter(|t| is_entity_title(t)) {
+        Some(t) if found.is_some() => match referred(site, &mut cx, &incoming, t, params).await {
+            Ok(r) => r,
+            Err(e) => return pages::api_failed(&cx, headers, &e),
+        },
+        _ => None,
+    };
     let body = cx.draw(
         "special/whatlinkshere.html",
-        page_model(&cx.m, target.as_deref(), found.as_ref()),
+        page_model(&cx.m, target.as_deref(), found.as_ref(), referred.as_ref()),
     );
     pages::respond(&cx, headers, StatusCode::OK, |m| Page {
         title: target.as_deref().map_or_else(
@@ -213,7 +340,7 @@ mod tests {
             pages: vec![("Project:Index".into(), false), ("Home".into(), true)],
             next: Some("4:Home|12".into()),
         };
-        let p = page_model(&m, Some("Project:Home"), Some(&found));
+        let p = page_model(&m, Some("Project:Home"), Some(&found), None);
         assert_eq!(p.pages.len(), 2);
         assert!(p.pages[0].redirect.is_none() && p.pages[1].redirect.is_some());
         assert!(p.next.unwrap().href.ends_with("&from=4%3AHome%7C12"));
@@ -221,7 +348,54 @@ mod tests {
             &m,
             Some("Project:Home"),
             Some(&triplespace_client::Backlinks::default()),
+            None,
         );
         assert!(none.empty.is_some() && none.pages.is_empty());
+    }
+
+    // 19 §1.3; 0012 A100: an entity's title lists the entities that refer to it, by label,
+    // with their roles, and pages them on their own.
+    #[test]
+    fn an_entity_lists_its_referrers_beside_its_linking_pages() {
+        let m = Messages::for_language("en");
+        let one = |id: &str, title: &str, roles: &[&str]| triplespace_client::Referrer {
+            id: id.into(),
+            title: title.into(),
+            entity_type: "item".into(),
+            roles: roles.iter().map(|r| (*r).to_string()).collect(),
+        };
+        let referred = Referred {
+            page: triplespace_client::Referrers {
+                referrers: vec![
+                    one("Q42", "Item:Q42", &["mainsnak", "reference"]),
+                    one("Q7", "Item:Q7", &[]),
+                ],
+                next: Some("Q7".into()),
+            },
+            labels: BTreeMap::from([("Q42".to_string(), "Douglas Adams".to_string())]),
+        };
+        let none = triplespace_client::Backlinks::default();
+        let p = page_model(&m, Some("Item:Q5"), Some(&none), Some(&referred));
+        assert!(p.empty.is_none() && p.pages.is_empty() && p.intro.is_none());
+        assert_eq!(p.target.unwrap().href, "/wiki/Item:Q5");
+        assert!(p.entities_intro.is_some());
+        assert_eq!(p.entities[0].entity.href, "/wiki/Item:Q42");
+        assert_eq!(p.entities[0].entity.label, "Douglas Adams (Q42)");
+        assert_eq!(
+            p.entities[0].roles.as_deref(),
+            Some("(in a statement, in a reference)")
+        );
+        assert_eq!(p.entities[1].entity.label, "Q7");
+        assert!(p.entities[1].roles.is_none());
+        assert!(
+            p.entities_next
+                .unwrap()
+                .href
+                .ends_with("Special:WhatLinksHere/Item:Q5&efrom=Q7")
+        );
+        // Neither list has anything: the one message.
+        let empty = Referred::default();
+        let p = page_model(&m, Some("Item:Q5"), Some(&none), Some(&empty));
+        assert!(p.empty.is_some() && p.entities.is_empty());
     }
 }
