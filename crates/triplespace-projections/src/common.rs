@@ -2,6 +2,7 @@
 //! decoded, the operation a change-set record carries, and the header key a subject's
 //! records are filed under.
 
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -74,10 +75,13 @@ impl PartitionInfo {
     }
 }
 
-/// A connection that answers for `log.partition`: which tenant and graph a partition is,
-/// and which partition a tenant's graph is. Rows there are fixed at creation, so a unit
-/// of work ([`crate::PgCx`]) answers from its cache after the first lookup; a plain
-/// client asks the table each time.
+/// A connection that answers what changes rarely, from a cache where it keeps one:
+/// `log.partition` (which tenant and graph a partition is, and which partition a tenant's
+/// graph is), and the clusters entities are members of. Partition rows are fixed at
+/// creation, so a unit of work ([`crate::PgCx`]) answers them from its cache after the
+/// first lookup; a plain client asks the tables each time; a server's read path answers
+/// both from the process's L0 (03 §9.2, §12.2). The cluster methods' defaults ask the
+/// tables, which is what a unit of work must do: it reads the rows it has just written.
 pub trait Partitions: PgClient {
     /// The tenant and name of a partition.
     fn partition_info(
@@ -92,6 +96,68 @@ pub trait Partitions: PgClient {
         tenant: &str,
         name: &str,
     ) -> impl Future<Output = Result<Option<u64>, String>> + Send;
+
+    /// The cluster `id` is a member of on `tenant` ([`crate::identity::membership`]).
+    fn membership(
+        &self,
+        tenant: &str,
+        id: &str,
+    ) -> impl Future<Output = Result<Option<crate::identity::Membership>, String>> + Send
+    where
+        Self: Sized,
+    {
+        crate::identity::membership(self, tenant, id)
+    }
+
+    /// The canonical member of each of `ids` that is a non-canonical member of a cluster
+    /// ([`crate::identity::canonical_map`]).
+    fn canonical_map(
+        &self,
+        tenant: &str,
+        ids: &[String],
+    ) -> impl Future<Output = Result<BTreeMap<String, String>, String>> + Send
+    where
+        Self: Sized,
+    {
+        crate::identity::canonical_map(self, tenant, ids)
+    }
+
+    /// The other members of the cluster of each of `ids` an exact match may serve
+    /// ([`crate::identity::exact_matches`]).
+    fn exact_matches(
+        &self,
+        tenant: &str,
+        ids: &[String],
+    ) -> impl Future<Output = Result<BTreeMap<String, Vec<String>>, String>> + Send
+    where
+        Self: Sized,
+    {
+        crate::identity::exact_matches(self, tenant, ids)
+    }
+}
+
+/// The channel on which the projections say, at commit, that what a server's L0 holds of a
+/// tenant has changed (03 §9.2; 0014 A38): `cluster:{tenant}` when its clusters, links,
+/// blocks or retired IDs change, `registry:{tenant}` when its registry does. The empty
+/// tenant is the shared view, which every tenant reads.
+pub const L0_CHANNEL: &str = "ts_l0";
+
+/// Says on [`L0_CHANNEL`] that `kind` changed for `tenant`. Postgres delivers it when the
+/// transaction commits, and not at all if it rolls back, and sends one of each payload per
+/// transaction however often it is said.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn l0_changed<C: PgClient>(client: &C, kind: &str, tenant: &str) -> Result<(), String> {
+    client
+        .execute(
+            "SELECT pg_notify($1, $2)",
+            &[&L0_CHANNEL, &format!("{kind}:{tenant}")],
+        )
+        .await
+        .map_err(|e| describe(&e))?;
+    Ok(())
 }
 
 /// `log.partition`'s row for a partition, asked of the table.

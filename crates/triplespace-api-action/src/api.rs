@@ -63,6 +63,13 @@ impl Ctx {
         &self.client
     }
 
+    /// The pooled connection, answering what L0 holds from it ([`crate::l0::Reader`]):
+    /// for reads, never for a write's own unit of work.
+    #[must_use]
+    pub fn reader(&self) -> crate::l0::Reader<'_, Object> {
+        self.app.l0().reader(&self.client)
+    }
+
     /// A connection of the accounts service (0013 §4, A99), for what reads or writes
     /// `private` on an account's behalf: a session, a token, the watch set, preferences.
     /// Opened on first use and kept for the request.

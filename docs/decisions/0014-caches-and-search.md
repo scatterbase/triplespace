@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-08 (A37)
+- **Updated:** 2026-12-08 (A38)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0003](0003-statement-ui.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0011](0011-logs.md), [0013](0013-postgres-storage.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -401,3 +401,11 @@ Replaced text: 19 §2.1.
 - **Source:** Direct: James, confirmed 2026-12-08; Claude's call while building the generation bump (SCA-466)
 - **Change:** amends §5
 - **Summary:** Step 1 of §5 is built: a `read` ACL written, changed or retired bumps `generation` on `view.entity` and `view.page`, which nothing bumped before. Only entities and pages carry a generation, so a statement's ACL bumps its entity, a record's the page or entity it was written to, and each queues that subject's tag beside its own; a page's bumps the talk page whose deletion changed with it and queues its tag; an actor's bumps nothing. A property's bumps every entity that uses it, found through `view.entity_ref` (the property of a snak, or a value) rather than `view.statement_assertion`, and queues the tenant's tag instead of one tag per entity. A set's members joining or leaving bump only those members; a change to the set's restriction bumps every member. The bump is on the tenant's own rows, never on a shared row for one tenant's restriction, which would show every other tenant that something about the row was hidden. Chapter text: 03 §9.6. Replaced text: 03 §9.6.
+
+### A38. How L0 learns of a change
+
+- **Date:** 2026-12-08
+- **Source:** Direct: James, 2026-12-08, choosing how a change reaches every process (the hybrid below); Claude's calls while building L0 (SCA-466), 2026-12-08; unconfirmed
+- **Change:** amends §2; extends §10
+- **Summary:** L0 is per process and a change may be applied in another, so §2's "invalidated by the record that changes them" needed a way across processes. Three were weighed: a per-tenant counter read once per request, exact but one query per request, and cold for a tenant whose clusters churn during a load; Postgres `NOTIFY`, free per request but stale for the milliseconds before the notice arrives; and the hybrid, chosen by James: notices for clusters and registries, where a moment's staleness harms nothing, and the tenant's L0 epoch for ACLs and sets, where it would show what was just hidden. Built so far: the notices (`ts_l0`, sent by the identity projection's cluster recomputation and by the registry projection), a listener in each server process, and L0 entries for partitions, cluster membership, canonical members and exact matches, and each tenant's table of names, which no longer asks for its frontier on every call; the L0 epoch and the ACL and set entries are not built yet. Claude's calls: entries that can go stale are served only while the listener is connected, and everything is dropped when it reconnects; an answer read while a change was handled is not stored; a registry notice also drops the tenant's clusters, which its reconcile policy decides; the read path reaches L0 through a connection that answers the existing `Partitions` lookups from it, whose cluster methods default to asking Postgres, so the write path's unit of work is unchanged; a write's own read of the entity it diffs against stays uncached; each cache holds at most 100,000 entries, a constant until an instance needs another. Measured on a fresh instance, `wbgetentities` for five items went from 89 statements to 56, an item's page on the site from 84 to 57. Chapter text: 03 §12.2. Replaced text: none.
+

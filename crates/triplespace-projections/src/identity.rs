@@ -1479,6 +1479,9 @@ async fn recompute(cx: &PgCx, tenant: &str, seeds: Vec<String>) -> Result<Applie
     if nodes.is_empty() {
         return Ok(Applied::rows(0));
     }
+    // Every change to the tenant's clusters passes here: a server's L0 drops what it
+    // holds of them when this commits (03 §12.2; 0014 A38).
+    crate::common::l0_changed(cx, "cluster", tenant).await?;
     let list: Vec<String> = nodes.iter().cloned().collect();
     let (aliases, gone) = retired_among(cx, tenant, &list).await?;
     // A deleted member leaves its cluster, and so does one upstream deleted that the

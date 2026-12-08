@@ -203,7 +203,7 @@ async fn rdf(
     // upstream names it (0002 A43). An entity with no record of its own (a keyed entity
     // nothing has written to) is rendered from the document.
     let parsed = Entity::from_value(entity).map_err(|e| e.to_string())?;
-    let current = crate::edit::current(ctx, &parsed.entity.id)
+    let current = crate::edit::current_read(ctx, &parsed.entity.id)
         .await
         .map_err(|e| format!("{}: {}", e.code, e.info))?;
     let (entity, page, upstream) = match &current {

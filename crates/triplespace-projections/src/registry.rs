@@ -81,6 +81,9 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for RegistryProjection {
             if kind == crate::roles::KIND {
                 crate::inverse::role_changed(cx, &tenant, code).await?;
             }
+            // A server's L0 drops what it holds of the tenant's registry, and of its
+            // clusters, which its reconcile policy decides, when this commits (0014 A38).
+            crate::common::l0_changed(cx, "registry", &tenant).await?;
             Ok(Applied::rows(usize::try_from(rows).unwrap_or(0)))
         })
     }
@@ -91,6 +94,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for RegistryProjection {
             cx.execute("DELETE FROM view.registry WHERE tenant = $1", &[&tenant])
                 .await
                 .map_err(|e| e.to_string())?;
+            crate::common::l0_changed(cx, "registry", &tenant).await?;
             Ok(())
         })
     }

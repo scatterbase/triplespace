@@ -300,7 +300,7 @@ pub(crate) async fn assemble(
     tenant: &Tenant,
     id: &EntityId,
 ) -> Result<(Value, Option<Current>), String> {
-    let current = read::current(client, app.order(), &tenant.slug, id).await?;
+    let current = read::current(&app.l0().reader(client), app.order(), &tenant.slug, id).await?;
     let standing = read::standing(client, &tenant.slug, id).await?;
     let minted = minted_by(app, client, tenant, id)
         .await

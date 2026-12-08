@@ -109,14 +109,15 @@ pub(crate) async fn resolve(
         ));
     }
     // A key-mapped provider's own item ID resolves to the keyed entity (05 §4.1).
-    let (id, alias_of) = match read::mapped_alias(client, registry, &tenant.slug, &id)
-        .await
-        .map_err(|e| internal(&e))?
-    {
-        Some(target) => (target, Some(id)),
-        None => (id, None),
-    };
-    let current = read::current(client, app.order(), &tenant.slug, &id)
+    let (id, alias_of) =
+        match read::mapped_alias(&app.l0().reader(client), registry, &tenant.slug, &id)
+            .await
+            .map_err(|e| internal(&e))?
+        {
+            Some(target) => (target, Some(id)),
+            None => (id, None),
+        };
+    let current = read::current(&app.l0().reader(client), app.order(), &tenant.slug, &id)
         .await
         .map_err(|e| internal(&e))?;
     let held = current.is_some();

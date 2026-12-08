@@ -76,9 +76,18 @@ impl EditMeta {
     }
 }
 
-/// Reads the entity's current state.
+/// Reads the entity's current state, asking Postgres for all of it: what a write diffs
+/// against.
 pub async fn current(ctx: &Ctx, id: &EntityId) -> Result<Option<Current>, ApiError> {
     read::current(&ctx.client, ctx.app.order(), &ctx.tenant.slug, id)
+        .await
+        .map_err(ApiError::internal)
+}
+
+/// Reads the entity's current state for a read, with what L0 holds from it
+/// ([`Ctx::reader`]).
+pub async fn current_read(ctx: &Ctx, id: &EntityId) -> Result<Option<Current>, ApiError> {
+    read::current(&ctx.reader(), ctx.app.order(), &ctx.tenant.slug, id)
         .await
         .map_err(ApiError::internal)
 }

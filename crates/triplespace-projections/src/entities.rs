@@ -188,7 +188,7 @@ pub(crate) async fn canon_for<C: Partitions>(
         .collect();
     ids.sort();
     ids.dedup();
-    crate::identity::canonical_map(client, tenant, &ids).await
+    client.canonical_map(tenant, &ids).await
 }
 
 /// The local graph's corrections, as resolution takes them.
@@ -470,7 +470,7 @@ impl EntityProjection {
         let membership = if own.contributions.is_empty() {
             None
         } else {
-            crate::identity::membership(client, tenant, id.as_str()).await?
+            client.membership(tenant, id.as_str()).await?
         };
         let Some(m) = &membership else {
             let canon = canon_for(client, tenant, &own.contributions).await?;
