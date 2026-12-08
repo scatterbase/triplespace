@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-08 (A36)
+- **Updated:** 2026-12-08 (A37)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0003](0003-statement-ui.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0011](0011-logs.md), [0013](0013-postgres-storage.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -394,3 +394,10 @@ Replaced text: 19 §2.1.
 - **Source:** Direct: Claude, while finishing HTTP caching (SCA-466), 2026-12-08; unconfirmed
 - **Change:** amends §5, §6; extends §10
 - **Summary:** Every public answer the API sends carries `tenant:{slug}` beside its own tags, added in the request's layer for every route, and a `read` ACL on a namespace, a graph or the tenant queues that tag beside its own (`ns:4`, `graph:{g}`) when it bumps the tenant's visibility epoch. The purge queue named `ns:`, `graph:` and `tenant:` tags that no answer carried, so a namespace restriction reached L1 through the epoch but nothing in a proxy or CDN, which kept the public form for `s-maxage`; the tenant's tag is the epoch's counterpart in L2, coarse as the epoch is, for the targets whose ACLs change rarely. An Action API answer is now tagged with the pages it lists in `query.pages` (`page:{id}`, and `entity:{id}` for an entity's page), as `prop=revisions` and `prop=info` were not; a thread's answer with the thread's page and a talk page's listing with the talk page and its threads; a record's with `record:{partition}:{offset}`, the tag a `read` ACL on it queues. Lists carry the tenant's tag alone. Composed pages carry the tenant's tag too, through their inputs (0057 A24). Chapter text: 03 §9.6, §10.3, §12.4. Replaced text: 03 §9.6, §10.3, §12.4.
+
+### A37. What a hiding bumps, where the generation is not the target's own
+
+- **Date:** 2026-12-08
+- **Source:** Direct: Claude, while building the generation bump (SCA-466), 2026-12-08; unconfirmed
+- **Change:** amends §5
+- **Summary:** Step 1 of §5 is built: a `read` ACL written, changed or retired bumps `generation` on `view.entity` and `view.page`, which nothing bumped before. Only entities and pages carry a generation, so a statement's ACL bumps its entity, a record's the page or entity it was written to, and each queues that subject's tag beside its own; a page's bumps the talk page whose deletion changed with it and queues its tag; an actor's bumps nothing. A property's bumps every entity that uses it, found through `view.entity_ref` (the property of a snak, or a value) rather than `view.statement_assertion`, and queues the tenant's tag instead of one tag per entity. A set's members joining or leaving bump only those members; a change to the set's restriction bumps every member. The bump is on the tenant's own rows, never on a shared row for one tenant's restriction, which would show every other tenant that something about the row was hidden. Chapter text: 03 §9.6. Replaced text: 03 §9.6.

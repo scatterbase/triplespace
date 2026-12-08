@@ -21,8 +21,8 @@
 //! (`suppress: true` in the attestation map, [`marked_suppression`]).
 //!
 //! The log event each ACL record projects as is [`crate::activity`]'s. The cache purges of
-//! 09 §6.3 are queued here as each read ACL is applied; its search re-sends wait for that
-//! subsystem.
+//! 09 §6.3 are queued here as each read ACL is applied, with the generation bumps of
+//! 03 §9.6 step 1; its search re-sends wait for that subsystem.
 
 use scatter_actors::acl::{Acl, ReadKind, Target};
 use scatter_log::header::Header;
@@ -117,12 +117,18 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ModerationProjection {
                 .as_deref()
                 .ok_or("an acl record is keyed by its target")?;
             let target = Target::parse(key).map_err(|e| e.to_string())?;
-            let acl: Option<Acl> = match content(record)? {
-                Some(v) => Some(serde_json::from_value(to_jsonb(&v)).map_err(|e| e.to_string())?),
+            let json = content(record)?.map(|v| to_jsonb(&v));
+            let acl: Option<Acl> = match &json {
+                Some(j) => Some(serde_json::from_value(j.clone()).map_err(|e| e.to_string())?),
                 None => None,
             };
+            let mut talk = None;
             let rows = match &target {
-                Target::Page(id) => page(cx, &tenant, *id, acl.as_ref()).await?,
+                Target::Page(id) => {
+                    let (rows, t) = page(cx, &tenant, *id, acl.as_ref()).await?;
+                    talk = t;
+                    rows
+                }
                 Target::Entity(id) => {
                     let deleted = acl.as_ref().is_some_and(deletes);
                     let n = cx
@@ -157,12 +163,13 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ModerationProjection {
             // restriction written, changed or retired, or a protection, which purges
             // nothing. The hidden set is decided per request, so the purge is for the
             // layers that hold public forms: a proxy's tags, and the tenant epoch.
-            let reads = acl.as_ref().is_some_and(|a| {
-                a.restrictions.contains_key(scatter_actors::acl::READ) || a.confidential.is_some()
-            });
-            let read_before = read_restricted_before(cx, h.partition, key, h.offset).await?;
-            if reads || read_before {
-                purge(cx, &tenant, &target, record).await?;
+            let now = json.as_ref().and_then(read_part);
+            let before = read_before(cx, h.partition, key, h.offset).await?;
+            if now.is_some() || before.is_some() {
+                // A set whose restriction is as it was changed its members only, and those
+                // were bumped where the members are written (crate::actors).
+                let restriction_changed = now != before;
+                purge(cx, &tenant, &target, talk, restriction_changed, record).await?;
             }
             Ok(Applied::rows(usize::try_from(rows).unwrap_or(0)))
         })
@@ -173,14 +180,22 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ModerationProjection {
     }
 }
 
-/// Whether the previous ACL record under the key restricted `read`: a retirement or a
-/// change of one is a visibility change too.
-async fn read_restricted_before(
+/// What of an ACL's content restricts reading: its `read` restriction and its
+/// confidentiality, or `None` where it has neither.
+fn read_part(j: &serde_json::Value) -> Option<serde_json::Value> {
+    let read = j.get("restrictions").and_then(|r| r.get("read"));
+    let confidential = j.get("confidential");
+    (read.is_some() || confidential.is_some()).then(|| serde_json::json!([read, confidential]))
+}
+
+/// The read part ([`read_part`]) of the previous ACL record under the key: a retirement or
+/// a change of a read restriction is a visibility change too.
+async fn read_before(
     cx: &PgCx,
     partition: u64,
     key: &str,
     offset: u64,
-) -> Result<bool, String> {
+) -> Result<Option<serde_json::Value>, String> {
     let previous = scatter_log_postgres::log::read_by_key(cx, partition, key)
         .await
         .map_err(|e| e.to_string())?
@@ -189,31 +204,51 @@ async fn read_restricted_before(
         .find(|(o, _)| *o < offset)
         .map(|(_, r)| r);
     let Some(r) = previous else {
-        return Ok(false);
+        return Ok(None);
     };
-    Ok(match content(&r)? {
-        Some(v) => {
-            let j = to_jsonb(&v);
-            j.get("restrictions").and_then(|r| r.get("read")).is_some()
-                || j.get("confidential").is_some()
-        }
-        None => false,
-    })
+    Ok(content(&r)?.and_then(|v| read_part(&to_jsonb(&v))))
 }
 
-/// Queues the purge a read ACL on `target` calls for (03 §9.6): the target's own tag, and
-/// for a namespace, a graph or the tenant a bump of the tenant's visibility epoch beside
-/// the tenant's tag, `tenant:{slug}`, which every public answer of the tenant carries, so
-/// that the proxy drops what the epoch makes unreachable in L1 (0014 A36); for a set, its
-/// members' tags.
-async fn purge(cx: &PgCx, tenant: &str, target: &Target, record: &Record) -> Result<(), String> {
+/// Makes stale what a read ACL on `target` changes (03 §9.6): it bumps the generation of
+/// the entities and pages whose public form it changes ([`crate::generation`]), so no
+/// cache key for the old form is reachable, and queues their tags for the proxy. The
+/// target's own tag goes with them; a statement's entity, and a record's page or entity,
+/// are tagged too, since their answers carry those tags and not the statement's or the
+/// record's. A namespace, a graph or the tenant bumps the tenant's visibility epoch instead,
+/// beside the tenant's tag, `tenant:{slug}`, which every public answer of the tenant
+/// carries, so that the proxy drops what the epoch makes unreachable in L1 (0014 A36); a
+/// set tags its members, and bumps them when its restriction changed, not only its
+/// members; a property bumps every entity that uses it and queues
+/// the tenant's tag rather than one per entity (0014 A37). `talk` is the talk page whose
+/// deletion the ACL changed with its page, if any.
+async fn purge(
+    cx: &PgCx,
+    tenant: &str,
+    target: &Target,
+    talk: Option<i64>,
+    restriction_changed: bool,
+    record: &Record,
+) -> Result<(), String> {
     let h = record.header();
     let mut tags: Vec<String> = Vec::new();
     match target {
-        Target::Page(p) => tags.push(format!("page:{p}")),
-        Target::Entity(e) => tags.push(format!("entity:{e}")),
+        Target::Page(p) => {
+            let page = i64::try_from(*p).map_err(|e| e.to_string())?;
+            let pages: Vec<i64> = std::iter::once(page).chain(talk).collect();
+            crate::generation::bump(cx, tenant, &[], &pages).await?;
+            tags.extend(pages.iter().map(|p| format!("page:{p}")));
+        }
+        Target::Entity(e) => {
+            crate::generation::bump(cx, tenant, std::slice::from_ref(e), &[]).await?;
+            tags.push(format!("entity:{e}"));
+        }
         Target::Actor(a) => tags.push(format!("actor:{a}")),
-        Target::Record { partition, offset } => tags.push(format!("record:{partition}:{offset}")),
+        Target::Record { partition, offset } => {
+            tags.push(format!("record:{partition}:{offset}"));
+            if let Some(tag) = bump_record_subject(cx, tenant, *partition, *offset).await? {
+                tags.push(tag);
+            }
+        }
         Target::Namespace(n) => {
             tags.push(format!("ns:{n}"));
             tags.push(format!("tenant:{tenant}"));
@@ -240,12 +275,32 @@ async fn purge(cx: &PgCx, tenant: &str, target: &Target, record: &Record) -> Res
                 )
                 .await
                 .map_err(|e| sql(&e))?;
+            let (mut entities, mut pages) = (Vec::new(), Vec::new());
             for m in members {
                 let (kind, id): (String, String) = (m.get(0), m.get(1));
                 tags.push(format!("{kind}:{id}"));
+                match kind.as_str() {
+                    "entity" => entities.push(id),
+                    _ => pages.extend(id.parse::<i64>().ok()),
+                }
+            }
+            if restriction_changed {
+                crate::generation::bump(cx, tenant, &entities, &pages).await?;
             }
         }
-        Target::Statement(_) | Target::Property(_) | Target::Blob(_) => {
+        Target::Statement(guid) => {
+            tags.push(target.key().trim_start_matches("acl:").to_string());
+            if let Some(entity) = crate::generation::statement_entity(guid) {
+                crate::generation::bump(cx, tenant, std::slice::from_ref(&entity), &[]).await?;
+                tags.push(format!("entity:{entity}"));
+            }
+        }
+        Target::Property(property) => {
+            tags.push(target.key().trim_start_matches("acl:").to_string());
+            crate::generation::bump_users_of(cx, tenant, property).await?;
+            tags.push(format!("tenant:{tenant}"));
+        }
+        Target::Blob(_) => {
             tags.push(target.key().trim_start_matches("acl:").to_string());
         }
     }
@@ -266,6 +321,42 @@ async fn purge(cx: &PgCx, tenant: &str, target: &Target, record: &Record) -> Res
     Ok(())
 }
 
+/// Bumps the page or entity a record was written to, and returns its tag.
+async fn bump_record_subject(
+    cx: &PgCx,
+    tenant: &str,
+    partition: u64,
+    offset: u64,
+) -> Result<Option<String>, String> {
+    let subject = cx
+        .query_opt(
+            "SELECT target_kind, target_id FROM view.activity
+              WHERE tenant = $1 AND partition = $2 AND \"offset\" = $3",
+            &[
+                &tenant,
+                &scatter_log_postgres::ids::partition_to_db(partition),
+                &i64::try_from(offset).map_err(|e| e.to_string())?,
+            ],
+        )
+        .await
+        .map_err(|e| sql(&e))?
+        .map(|r| (r.get::<_, Option<i16>>(0), r.get::<_, Option<String>>(1)));
+    Ok(match subject {
+        Some((Some(crate::common::target_kind::ENTITY), Some(id))) => {
+            crate::generation::bump(cx, tenant, std::slice::from_ref(&id), &[]).await?;
+            Some(format!("entity:{id}"))
+        }
+        Some((Some(crate::common::target_kind::PAGE), Some(id))) => match id.parse::<i64>() {
+            Ok(page) => {
+                crate::generation::bump(cx, tenant, &[], &[page]).await?;
+                Some(format!("page:{page}"))
+            }
+            Err(_) => None,
+        },
+        _ => None,
+    })
+}
+
 async fn bump_epoch(cx: &PgCx, tenant: &str) -> Result<(), String> {
     cx.execute(
         "INSERT INTO ops.visibility_epoch (tenant, epoch) VALUES ($1, 1)
@@ -277,7 +368,14 @@ async fn bump_epoch(cx: &PgCx, tenant: &str) -> Result<(), String> {
     Ok(())
 }
 
-async fn page(cx: &PgCx, tenant: &str, id: u64, acl: Option<&Acl>) -> Result<u64, String> {
+/// Applies a page ACL; returns the rows changed, and the talk page whose deletion changed
+/// with it, if any.
+async fn page(
+    cx: &PgCx,
+    tenant: &str,
+    id: u64,
+    acl: Option<&Acl>,
+) -> Result<(u64, Option<i64>), String> {
     let page = i64::try_from(id).map_err(|e| e.to_string())?;
     let mut rows = reserve(cx, tenant, page, acl).await?;
     let deleted = acl.is_some_and(deletes);
@@ -311,17 +409,23 @@ async fn page(cx: &PgCx, tenant: &str, id: u64, acl: Option<&Acl>) -> Result<u64
             own.iter().any(deletes)
         };
         if deleted && !talk_deleted {
-            return Ok(rows);
+            return Ok((rows, None));
         }
-        rows += cx
-            .execute(
-                "UPDATE view.page SET deleted = $3 WHERE tenant = $1 AND page_id = $2",
+        let changed = cx
+            .query_opt(
+                "UPDATE view.page SET deleted = $3
+                  WHERE tenant = $1 AND page_id = $2 AND deleted IS DISTINCT FROM $3
+                 RETURNING page_id",
                 &[&tenant, &t, &talk_deleted],
             )
             .await
             .map_err(|e| sql(&e))?;
+        if changed.is_some() {
+            rows += 1;
+            return Ok((rows, Some(t)));
+        }
     }
-    Ok(rows)
+    Ok((rows, None))
 }
 
 /// Holds or frees a reserved title (09 §4.8). A row that already exists, the page itself

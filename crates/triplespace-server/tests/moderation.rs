@@ -6547,3 +6547,204 @@ async fn farm_wide_ip_blocks() {
         "createaccount"
     ));
 }
+
+/// Hiding bumps the `generation` of what it hides, so no cache key for the old public
+/// form stays reachable (0014 §5 step 1; 03 §9.4, §9.6): a page's read ACL, set and
+/// retired; an entity's; a record's hidden parts, which bump the record's page; a set's
+/// restriction, every member, and a set's members coming and going, only those touched.
+/// A protection hides nothing and bumps nothing.
+#[tokio::test]
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
+async fn hiding_bumps_the_generation() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("generation").await;
+    grant(&app, "Alice", "board").await;
+    let t = enc(&alice.csrf().await);
+    let at = alice.csrf().await;
+    let mut ids = std::collections::HashMap::new();
+    for title in ["Hidden", "Revised", "Member", "Joiner"] {
+        let e = alice
+            .api_post(&format!(
+                "action=edit&title=Project:{title}&text=Text.&token={t}"
+            ))
+            .await;
+        ids.insert(title, e["edit"]["pageid"].as_u64().unwrap());
+    }
+    let item = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={}&token={t}",
+            enc(r#"{"labels":{"en":{"language":"en","value":"Secret"}}}"#)
+        ))
+        .await;
+    let q = item["entity"]["id"].as_str().expect("an item").to_string();
+
+    let (db, conn) = database
+        .parse::<Config>()
+        .unwrap()
+        .connect(NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    let page_gen = |page: u64| {
+        let db = &db;
+        async move {
+            db.query_one(
+                "SELECT generation FROM view.page WHERE tenant = $1 AND page_id = $2",
+                &[&TENANT, &i64::try_from(page).unwrap()],
+            )
+            .await
+            .unwrap()
+            .get::<_, i32>(0)
+        }
+    };
+    let entity_gen = |id: String| {
+        let db = &db;
+        async move {
+            db.query_one(
+                "SELECT generation FROM view.entity WHERE tenant = $1 AND id = $2",
+                &[&TENANT, &id],
+            )
+            .await
+            .unwrap()
+            .get::<_, i32>(0)
+        }
+    };
+    let hidden = ids["Hidden"];
+    assert_eq!(page_gen(hidden).await, 0);
+    assert_eq!(entity_gen(q.clone()).await, 0);
+
+    // A protection hides nothing.
+    let r = alice
+        .rest(
+            "PUT",
+            &format!("/acl/page/{hidden}"),
+            Some(json!({"restrictions": {"edit": {"group": "sysop"}}, "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(page_gen(hidden).await, 0, "a protection bumps nothing");
+
+    // A page's read ACL, set and then retired: one bump each.
+    let r = alice
+        .rest(
+            "PUT",
+            &format!("/acl/page/{hidden}"),
+            Some(json!({"restrictions": {"read": {"group": "board"}}, "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(page_gen(hidden).await, 1);
+    let r = alice
+        .rest(
+            "DELETE",
+            &format!("/acl/page/{hidden}"),
+            Some(json!({"token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(page_gen(hidden).await, 2);
+    assert_eq!(
+        entity_gen(q.clone()).await,
+        0,
+        "another target is untouched"
+    );
+
+    // An entity's read ACL.
+    let r = alice
+        .rest(
+            "PUT",
+            &format!("/acl/entity/{q}"),
+            Some(json!({"restrictions": {"read": {"group": "board"}}, "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(entity_gen(q.clone()).await, 1);
+    assert_eq!(page_gen(hidden).await, 2);
+
+    // A record's hidden parts bump its page, and queue the page's tag beside the record's.
+    let revised = ids["Revised"];
+    let e = alice
+        .api_post(&format!(
+            "action=edit&title=Project:Revised&text=Libel.&token={t}"
+        ))
+        .await;
+    let libel = e["edit"]["newrevid"].as_u64().unwrap();
+    let h = alice
+        .api_post(&format!(
+            "action=revisiondelete&type=revision&ids={libel}&hide=content&reason=Libel&token={t}"
+        ))
+        .await;
+    assert_eq!(h["revisiondelete"]["items"][0]["texthidden"], true, "{h}");
+    assert_eq!(page_gen(revised).await, 1);
+    let queued = alice.rest("GET", "/purges", None).await;
+    let tags: Vec<&str> = queued.body["purges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["reason"] == "acl")
+        .filter_map(|p| p["tag"].as_str())
+        .collect();
+    assert!(
+        tags.contains(&format!("page:{revised}").as_str()),
+        "{tags:?}"
+    );
+    assert!(tags.iter().any(|t| t.starts_with("record:")), "{tags:?}");
+
+    // A set: its restriction bumps every member; a member joining or leaving bumps that
+    // member alone.
+    let (member, joiner) = (ids["Member"], ids["Joiner"]);
+    let r = alice
+        .rest(
+            "POST",
+            "/acl/set",
+            Some(json!({
+                "name": "Papers",
+                "restrictions": {"read": {"group": "board"}},
+                "members": [{"kind": "page", "id": member}],
+                "token": at,
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let set = r.body["id"].as_u64().expect("a set ID");
+    let m = page_gen(member).await;
+    assert!(m >= 1, "the set's restriction bumps its member");
+    let r = alice
+        .rest(
+            "POST",
+            &format!("/acl/set/{set}/members"),
+            Some(json!({"kind": "page", "id": joiner, "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(page_gen(joiner).await, 1, "the joiner is bumped");
+    assert_eq!(page_gen(member).await, m, "the member already there is not");
+    let r = alice
+        .rest(
+            "DELETE",
+            &format!("/acl/set/{set}/members/page/{joiner}"),
+            Some(json!({"token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(page_gen(joiner).await, 2, "leaving bumps it again");
+    assert_eq!(page_gen(member).await, m);
+    let r = alice
+        .rest(
+            "DELETE",
+            &format!("/acl/set/{set}"),
+            Some(json!({"token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(
+        page_gen(member).await > m,
+        "retiring the set bumps its member"
+    );
+    assert_eq!(page_gen(joiner).await, 2, "a former member is untouched");
+}
