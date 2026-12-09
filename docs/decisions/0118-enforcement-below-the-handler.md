@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Updated:** 2026-12-08 (A3)
+- **Updated:** 2026-12-08 (A4)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0023](0023-moderation.md), [0104](0104-batches-and-the-job-runner.md)
 
@@ -44,6 +44,11 @@ His question once the point fixes were made, 2026-12-08, and his answer to the f
 
 - **"In the future there will be future expansions. How do we future-proof this system so that future expansions inherit secure access controls?"**
 - **"Confirmed"**, to each of four: that a `view` table with no policy must fail a check unless a registry entry says it is public and why; that a target or record kind no rule names is refused or absent; that every output declares its audience, the public form or per-viewer; and that a generated test plants a marked secret and requests every registered route and module as an outsider. Then: **"Add 'what an expansion inherits' section and commit once finished."** They are §12. The registries' names and the details of the marker's fixtures are the draft's, and not yet confirmed.
+
+His answers once the marker test was built and its findings fixed, 2026-12-08:
+
+- **"Confirmed"**, to the three calls of that work: that an event about a hidden account stays listed and loses its comment (0023 A26); that an edit by the ID of a page its caller may not read answers `nosuchpageid` (0023 A25); and how the marker test is built (A3).
+- **"Confirm all five"**, to what was still open, each put to him with the call made, the alternative and a recommendation: 0030 A14, 0023 A24 and A1 as they stand; the names of the two registry files of §12, their fields left as drafts until the files are written; and the first half of Q11 as it proposed, the second left open until the queue of §8 exists.
 
 The reading itself, with each finding and where it stands, is [`../audits/access-control-2026-12-08.md`](../audits/access-control-2026-12-08.md).
 
@@ -130,7 +135,7 @@ The reading itself, with each finding and where it stands, is [`../audits/access
 - **Q8. A cluster that spans a restricted member.** Composition fuses every member of a cluster into each member's body and knows nothing of ACLs, and the canonical ID of a cluster may be a member the reader cannot read. Whether a restricted member is left out of a cluster's public form, as a hidden entity projects nothing onto others ([0116](0116-inverse-properties.md) §2).
 - **Q9. Who may list jobs.** `GET /jobs` shows every job's actor, parameters and rejects to anyone with `read`. Whether a job's row is its submitter's and `ts-viewrejects` holders' alone, as its rejects file is ([09](../architecture/09-security-and-moderation.md) §5.4).
 - **Q10. A restriction that expires.** An expiry has no record, so nothing queues the stored public forms of §8 when one passes (0116 A4 leaves the same open). Whether the ACL projection schedules the expiry as work.
-- **Q11. An output nobody registered.** §12 rule 3 has every output declare its audience, and nothing yet fails when one is added with no entry, as the check of rule 1 fails for a table. One way: an output reads with no principal, so it reads through a system entry point (§1), and the reason that entry point gives must name an entry of `outputs.toml` or a projection; the lint of §4 would then list every entry point that names neither. Whether that is the check, and whether a per-viewer output that is stored needs one of its own.
+- **Q11. An output nobody registered.** How one is caught is settled by A4: its system entry point's reason names an entry of `outputs.toml` or a projection, and a check fails on one that names neither. Still open: whether a per-viewer output that is stored (an inbox, a response cache) needs a check of its own. Left until the queue of §8 exists, which is where such an output is written.
 
 ## References
 
@@ -145,7 +150,7 @@ The reading itself, with each finding and where it stands, is [`../audits/access
 ### A1. Until the edge is built, four routes refuse an outsider with 403
 
 - **Date:** 2026-12-08
-- **Source:** Direct: Claude, while building the point fixes of the access-control audit, 2026-12-08; unconfirmed
+- **Source:** Direct: James, confirmed 2026-12-08; Claude's call while building the point fixes of the access-control audit
 - **Change:** extends §2
 - **Summary:** Ahead of §2's edge, `/jobs`, `/jobs/{id}`, `/entity-sources`, `/provider/{code}/mirror` and the `/updates` routes refuse an outsider of a private tenant with `403 permissiondenied`, through one helper beside the REST crate's shared opening steps. The audit of 2026-12-08 (R4) found them answering anyone who holds `read`, which an outsider does; a test reproduced it. The calls made: `403`, as `/reports` already answers an outsider, where §2 has the edge answer as a route the tenant does not have; and that `/settings` is left serving, since the site reads it to draw the login page. Chapter text: 09 §9.1.
 
@@ -163,8 +168,17 @@ Replaced text: none.
 ### A3. The marker test as built
 
 - **Date:** 2026-12-08
-- **Source:** Direct: Claude, while building the marker test, 2026-12-08; unconfirmed
+- **Source:** Direct: James, confirmed 2026-12-08; Claude's call while building the marker test
 - **Change:** amends §12
 - **Summary:** The marker test of §12 rule 4 is built (`crates/triplespace-server/tests/moderation/marker.rs`), and the rule's text now says how. The calls made: a token for each text of a fixture where the rule had one marker, since a token a request carries cannot be looked for in its answer and a title sent is echoed back; the operations read from the router's own table and from `action=paraminfo` where the rule named the two registry files, whose Built columns are derived from those tables; an insider sent every read as a control, with every read that is not live listed as quiet or unfilled and a read that is neither failing the test, which is how a route that cannot be filled fails where filling its path is not enough; writes sent by the outsiders with their own tokens; a second pass on the tenant made private; and lists of known leaks and known server errors, checked both ways. Not built: reading the stored outputs of rule 3, which have no registry yet. The rule now also says what the test does not see: an answer that differs for a hidden target without carrying its text. Its first runs found a handler that panics, a title given for a page ID, a block's reason shown under a hidden account, and a server error, all four since fixed; the audit of 2026-12-08 records them in its §10. Chapter text: 09 §9.8.
+
+Replaced text: 09 §9.8.
+
+### A4. An unregistered output is caught at its system entry point; the two registry files are named
+
+- **Date:** 2026-12-08
+- **Source:** Direct: James, design discussion of 2026-12-08
+- **Change:** amends §12
+- **Summary:** An output nobody registered is caught where it reads: an output reads with no principal, so it reads through a system entry point (§1), and the reason that entry point gives must name an entry of `outputs.toml` or a projection; the check of §4 lists every entry point that names neither, and fails on one. This is the check Q11 proposed, and it settles the first half of the question. The second half stays open, by the same decision: whether a per-viewer output that is stored needs a check of its own waits for the queue of §8, where such an output is written. The same discussion confirmed the names of the two registry files of §12, `view-tables.toml` and `outputs.toml`; their fields (`read = "policy" | "public"` with a reason, `audience = "public" | "viewer"` with where it is stored) stay drafts until the files are written, with the policy of §7 and the queue of §8, which are what read them. Nothing is built by this entry: the check is written with §4's. Chapter text: 09 §9.8.
 
 Replaced text: 09 §9.8.

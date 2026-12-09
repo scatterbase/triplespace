@@ -206,7 +206,7 @@ Replaced text: 05 §3.6.
 ### A14. A request's `tags` may not name a tag the server writes
 
 - **Date:** 2026-12-08
-- **Source:** Direct: Claude, while building the point fixes of the access-control audit, 2026-12-08; unconfirmed
+- **Source:** Direct: James, confirmed 2026-12-08; Claude's call while building the point fixes of the access-control audit
 - **Change:** extends §5
 - **Summary:** A `tags` parameter that names `bot` or a tag under a reserved prefix (`job:`, `oauth:`, `filter:`, `mw-`) is refused with `tags-apply-not-allowed-one`, in every write module of the Action API through one function. The audit of 2026-12-08 (W5) found `tags=bot` taken into the attestation as given, where the feeds read the tag as the bot flag, so any editor could mark an edit as a bot's; a test reproduced it. The calls made: that the request is refused, as MediaWiki refuses a software-defined tag, and not silently stripped of the tag; and that `bot` is reserved beside the prefixes §5 already reserves. Chapter text: 09 §7.6.
 

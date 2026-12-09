@@ -76,9 +76,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0021 A26](0021-notifications.md#a26-the-bell-opens-a-panel) | 2026-11-09 | The bell opens a panel |
 | [0021 A27](0021-notifications.md#a27-the-preference-matrix-is-honoured-on-the-web-and-the-inbox-filters-by-reason) | 2026-11-10 | The preference matrix is honoured on the web, and the inbox filters by reason |
 | [0021 A28](0021-notifications.md#a28-mentions-in-document-pages-the-rename-reason-and-bundling) | 2026-11-10 | Mentions in document pages, the `rename` reason, and bundling |
-| [0023 A24](0023-moderation.md#a24-deletetalk-answers-to-the-talk-pages-acls-a-hidden-blocker-is-not-named) | 2026-12-08 | `deletetalk` answers to the talk page's ACLs; a hidden blocker is not named |
-| [0023 A25](0023-moderation.md#a25-an-edit-by-the-id-of-a-page-its-caller-may-not-read-names-nothing) | 2026-12-08 | An edit by the ID of a page its caller may not read names nothing |
-| [0023 A26](0023-moderation.md#a26-an-event-about-a-hidden-account-carries-no-comment) | 2026-12-08 | An event about a hidden account carries no comment |
 | [0024 A23](0024-subsidiary-accounts.md#a23-the-account-pages-subsidiaries-section-and-its-routes) | 2026-11-19 | The account page's Subsidiaries section and its routes |
 | [0024 A24](0024-subsidiary-accounts.md#a24-a-subsidiarys-user-page-reads-its-operator-from-listusers) | 2026-11-19 | A subsidiary's user page reads its operator from `list=users` |
 | [0024 A25](0024-subsidiary-accounts.md#a25-the-contributions-headers-operator-relation) | 2026-11-19 | The Contributions header's operator relation |
@@ -86,7 +83,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0026 A8](0026-sitelinks.md#a8-a-stray-does-not-gain-an-escape-from-a-decoded-digit) | 2026-11-06 | A stray `%` does not gain an escape from a decoded digit |
 | [0029 A11](0029-resolver-namespaces.md#a11-a-doi-is-percent-decoded-only-when-written-as-a-uri) | 2026-11-06 | A DOI is percent-decoded only when written as a URI |
 | [0029 A12](0029-resolver-namespaces.md#a12-resolver-pages-and-get-resolve-as-built) | 2026-11-22 | Resolver pages and `GET /resolve`, as built |
-| [0030 A14](0030-edit-filters.md#a14-a-requests-tags-may-not-name-a-tag-the-server-writes) | 2026-12-08 | A request's `tags` may not name a tag the server writes |
 | [0033 A25](0033-backend-stack.md#a25-tls-to-postgres-when-the-url-says-sslmoderequire) | 2026-10-31 | TLS to Postgres when the URL says `sslmode=require` |
 | [0033 A28](0033-backend-stack.md#a28-dependabot-keeps-dependency-versions-current) | 2026-11-09 | Dependabot keeps dependency versions current |
 | [0033 A30](0033-backend-stack.md#a30-dependabot-ignores-a-major-release-that-cannot-be-taken-yet) | 2026-11-10 | Dependabot ignores a major release that cannot be taken yet |
@@ -161,8 +157,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0115 A8](0115-publishing-the-shared-crates.md#a8-the-first-breaking-release-scatter-providers-020) | 2026-11-23 | The first breaking release: `scatter-providers` 0.2.0 |
 | [0116 A4](0116-inverse-properties.md#a4-an-acl-change-queues-what-it-encloses) | 2026-12-03 | An ACL change queues what it encloses |
 | [0117 A4](0117-rollback.md#a4-rollback-from-the-diff-of-the-latest-revision) | 2026-12-06 | Rollback from the diff of the latest revision |
-| [0118 A1](0118-enforcement-below-the-handler.md#a1-until-the-edge-is-built-four-routes-refuse-an-outsider-with-403) | 2026-12-08 | Until the edge is built, four routes refuse an outsider with 403 |
-| [0118 A3](0118-enforcement-below-the-handler.md#a3-the-marker-test-as-built) | 2026-12-08 | The marker test as built |
 
 ## Open questions
 
@@ -565,7 +559,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0118 Q8](0118-enforcement-below-the-handler.md) | A cluster that spans a restricted member | Composition fuses every member of a cluster into each member's body and knows nothing of ACLs, and the canonical ID of a cluster may be a member the reader cannot read. |
 | [0118 Q9](0118-enforcement-below-the-handler.md) | Who may list jobs | `GET /jobs` shows every job's actor, parameters and rejects to anyone with `read`. |
 | [0118 Q10](0118-enforcement-below-the-handler.md) | A restriction that expires | An expiry has no record, so nothing queues the stored public forms of §8 when one passes (0116 A4 leaves the same open). |
-| [0118 Q11](0118-enforcement-below-the-handler.md) | An output nobody registered | §12 rule 3 has every output declare its audience, and nothing yet fails when one is added with no entry, as the check of rule 1 fails for a table. |
+| [0118 Q11](0118-enforcement-below-the-handler.md) | An output nobody registered | How one is caught is settled by A4: its system entry point's reason names an entry of `outputs.toml` or a projection, and a check fails on one that names neither. |
 
 ## Pending registry allocations
 
@@ -573,8 +567,8 @@ From [`../registry/README.md`](../registry/README.md): entries whose field the e
 
 - **Provider `agent_iri` values** in `providers.toml`: OpenAlex's (its Wikidata item) is still "to be set when confirmed", and OpenStreetMap and GDELT carry the same comment. **MusicBrainz's type codes** there were proposed when the adapter was drafted and never explicitly confirmed. (From the working notes, 0099 §5.)
 - **What a route answers an outsider of a private tenant, and whether it writes** ([0118](../decisions/0118-enforcement-below-the-handler.md) §2): a field on each entry of `routes.toml` and `action-api.toml`, `outsider = "served" | "limited" | "absent"` with `absent` the default, and the entry's statement that the route writes, which the request edge reads. Not written yet: the field is added, with each entry's value, in the change that builds the edge and teaches the parsers it, and the values are James's to confirm then.
-- **What each `view` table shows the reader role** ([0118](../decisions/0118-enforcement-below-the-handler.md) §12): a new file, `view-tables.toml`, with an entry for every table of `view`: its name, `read = "policy" | "public"`, and for `public` the reason. Not written yet: written with the policy of §7 and the check that compares it to a migrated database. The file's name and its fields are the draft's.
-- **Every output and its audience** ([0118](../decisions/0118-enforcement-below-the-handler.md) §12): a new file, `outputs.toml`, with an entry for the update stream, the dumps, the feeds, the search index, the reports and statistics, the inboxes and the response caches: its name, `audience = "public" | "viewer"`, and where it is stored. Not written yet: written with the queue of §8, which reads it. The file's name and its fields are the draft's.
+- **What each `view` table shows the reader role** ([0118](../decisions/0118-enforcement-below-the-handler.md) §12): a new file, `view-tables.toml`, with an entry for every table of `view`: its name, `read = "policy" | "public"`, and for `public` the reason. Not written yet: written with the policy of §7 and the check that compares it to a migrated database. The file's name is confirmed (0118 A4); its fields are the draft's until the file is written.
+- **Every output and its audience** ([0118](../decisions/0118-enforcement-below-the-handler.md) §12): a new file, `outputs.toml`, with an entry for the update stream, the dumps, the feeds, the search index, the reports and statistics, the inboxes and the response caches: its name, `audience = "public" | "viewer"`, and where it is stored. Not written yet: written with the queue of §8, which reads it. The file's name is confirmed (0118 A4); its fields are the draft's until the file is written.
 - **Which crates may hold SQL on a schema** ([0118](../decisions/0118-enforcement-below-the-handler.md) §4): a mark on a `crates.toml` row, `sql = ["view", "log"]`, read by `cargo xtask sql`. Not written yet: added with the check.
 - **Pages served at the auth base** ([0089](../decisions/0089-the-auth-host-and-instance-logins.md) §7): the field `auth = true` on `UserLogin`, `CreateAccount`, `Account` and `UserLogout` in `special-pages.toml`. Written as a comment beside each until `triplespace-titles` accepts it, since the parser rejects unknown fields.
 - **Commons as the source of Wikidata's `M` type** ([0065](../decisions/0065-mediainfo-captions-and-commons.md) §2, §5): the per-type fields `api`, `entity_data` and `dumps` on `[[provider.type]]`, pointing at `commons.wikimedia.org`. They are written as comments beside the `M` type in `providers.toml` until `scatter-providers` accepts them; the registry parser rejects unknown fields.
