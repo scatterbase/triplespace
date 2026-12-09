@@ -138,15 +138,55 @@ impl PgIngest {
         }));
     }
 
-    /// Composes whatever `partition` holds uncomposed, as the commit of a write does.
+    /// Composes whatever `partition` holds uncomposed, as the commit of a write does. A
+    /// projection that fails on a record stops the partition there (0083 A11): the
+    /// failure is noted in `ops.composition_failure` and printed the first time it is
+    /// met, and returned.
     ///
     /// # Errors
     ///
     /// The store's or a projection's; nothing is composed without a pipeline.
     pub async fn compose(&self, partition: u64) -> Result<usize, ProjectionError> {
-        match self.composer.get() {
-            Some(compose) => compose(self.clone(), partition).await,
-            None => Ok(0),
+        let Some(compose) = self.composer.get() else {
+            return Ok(0);
+        };
+        let out = compose(self.clone(), partition).await;
+        if let Err(e) = &out {
+            self.note_failure(partition, e).await;
+        }
+        out
+    }
+
+    /// Notes a failed composition and prints it, once per projection and record (0083 A11);
+    /// an error that names no record is the store's, and is printed every time.
+    async fn note_failure(&self, partition: u64, e: &ProjectionError) {
+        let noted = async {
+            let cx = self.backend.begin().await?;
+            let attempts = crate::composition::note(cx.conn(), partition, e)
+                .await
+                .map_err(|e| ProjectionError::Backend(e.to_string()));
+            match attempts {
+                Ok(a) => {
+                    self.backend.commit(cx).await?;
+                    Ok(a)
+                }
+                Err(err) => {
+                    self.backend.rollback(cx).await?;
+                    Err(err)
+                }
+            }
+        }
+        .await;
+        match noted {
+            Ok(Some(1)) => eprintln!(
+                "composition of partition {partition:#x} stopped: {e}; it is tried again with \
+                 backoff and reported by GET /version and `triplespace worker status` until it passes"
+            ),
+            Ok(Some(_)) => {}
+            Ok(None) => eprintln!("composition of partition {partition:#x}: {e}"),
+            Err(n) => eprintln!(
+                "composition of partition {partition:#x}: {e} (and noting it failed: {n})"
+            ),
         }
     }
 
@@ -337,12 +377,11 @@ impl Backend for PgIngest {
         // Tier 2, after commit and with no lock on the partition held: the written
         // records are composed before the writer is answered. The composition's own
         // units of work defer nothing, so this does not recur.
-        for partition in deferred {
-            let Some(compose) = self.composer.get() else {
-                break;
-            };
-            if let Err(e) = compose(self.clone(), partition).await {
-                eprintln!("composition of partition {partition:#x} after commit: {e}");
+        // A failure does not fail the write, which has committed: `compose` notes and
+        // reports it (0083 A11), and the server's sweep tries it again.
+        if self.composer.get().is_some() {
+            for partition in deferred {
+                let _ = self.compose(partition).await;
             }
         }
         Ok(())

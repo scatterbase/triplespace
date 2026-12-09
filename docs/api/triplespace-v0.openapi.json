@@ -10146,6 +10146,7 @@
           "build",
           "services",
           "queues",
+          "stalled",
           "components_listed",
           "workspace",
           "crates",
@@ -10314,6 +10315,13 @@
             "description": "What waits in the work queues (chapter 03 §6.1): per consumer and tenant, the items waiting, the items that failed too often to be retried, and how long the oldest has waited. A request at a tenant base lists that tenant's rows and the instance's; a holder of `ts-config` at the farm base sees every tenant's.",
             "items": {
               "$ref": "#/components/schemas/QueueLag"
+            }
+          },
+          "stalled": {
+            "type": "array",
+            "description": "The partitions whose composition has stopped at a record (chapter 03 §6.2; ADR 0083 A11): a projection could not apply the record, and the partition's later records wait behind it, in log order, until the cause is fixed. The server tries it again with backoff. Listed for the same tenants as `queues`; empty when nothing has stopped.",
+            "items": {
+              "$ref": "#/components/schemas/StalledComposition"
             }
           },
           "components_listed": {
@@ -12912,6 +12920,52 @@
           "oldest_seconds": {
             "type": "integer",
             "description": "How long the oldest waiting item has waited."
+          }
+        }
+      },
+      "StalledComposition": {
+        "type": "object",
+        "required": [
+          "tenant",
+          "partition",
+          "projection",
+          "offset",
+          "behind",
+          "attempts",
+          "since_seconds"
+        ],
+        "properties": {
+          "tenant": {
+            "type": "string",
+            "description": "The tenant; empty for the instance."
+          },
+          "partition": {
+            "type": "string",
+            "description": "The partition's name: `local`, `mirror/wikidata`, …"
+          },
+          "projection": {
+            "type": "string",
+            "description": "The projection that failed."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "The record it failed on."
+          },
+          "behind": {
+            "type": "integer",
+            "description": "Records of the partition not yet composed, the failed one included."
+          },
+          "attempts": {
+            "type": "integer",
+            "description": "Attempts that have failed on this record in this projection."
+          },
+          "since_seconds": {
+            "type": "integer",
+            "description": "Seconds since the first of them."
+          },
+          "error": {
+            "type": "string",
+            "description": "What the projection said at the latest attempt; only for a holder of `ts-config`, since an error can quote what a tenant holds."
           }
         }
       },

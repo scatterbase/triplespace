@@ -393,6 +393,33 @@ pub struct Request<'a> {
     /// What waits in the work queues (03 §6.1): the tenant's own rows and the
     /// instance's, or every tenant's for a holder of `ts-config` at the farm base.
     pub queues: Vec<scatter_projection::QueueLag>,
+    /// The partitions whose composition has stopped at a record (03 §6.2; 0083 A11), of
+    /// the same tenants as `queues`; `error` is empty unless the caller holds `ts-config`.
+    pub stalled: Vec<triplespace_api_ingest::composition::Stalled>,
+}
+
+/// The partitions whose composition has stopped (0083 A11), as `GET /version` lists
+/// them; `error` only where the caller may see it (the handler empties it otherwise).
+fn stalled(list: &[triplespace_api_ingest::composition::Stalled]) -> Value {
+    json!(
+        list.iter()
+            .map(|f| {
+                let mut row = json!({
+                    "tenant": f.tenant,
+                    "partition": f.name,
+                    "projection": f.projection,
+                    "offset": f.offset,
+                    "behind": f.behind,
+                    "attempts": f.attempts,
+                    "since_seconds": f.since_seconds,
+                });
+                if !f.error.is_empty() {
+                    row["error"] = json!(f.error);
+                }
+                row
+            })
+            .collect::<Vec<_>>()
+    )
 }
 
 /// The response body.
@@ -433,6 +460,7 @@ pub fn body(app: &App, req: &Request<'_>) -> Value {
                 .collect::<Vec<_>>()
         ),
     );
+    o.insert("stalled".into(), stalled(&req.stalled));
     let listed = build_info.listed();
     o.insert("components_listed".into(), json!(listed));
     let strip = |list: &str| -> Vec<Value> {
@@ -589,6 +617,22 @@ pub async fn handle(
             .collect(),
         Err(e) => return internal(&e),
     };
+    // What failed is shown to a holder of `ts-config` alone: a projection's error can
+    // quote what a tenant holds.
+    let errors_shown = caller.require("ts-config").is_ok();
+    let stalled = match app.stalled().await {
+        Ok(all) => all
+            .into_iter()
+            .filter(|f| every_tenant || f.tenant.is_empty() || f.tenant == tenant.slug)
+            .map(|mut f| {
+                if !errors_shown {
+                    f.error.clear();
+                }
+                f
+            })
+            .collect(),
+        Err(e) => return internal(&e),
+    };
     let req = Request {
         tenant: &tenant,
         at_farm,
@@ -597,6 +641,7 @@ pub async fn handle(
         disclosure,
         providers,
         queues,
+        stalled,
     };
     let body = body(&app, &req).to_string();
     let credentialed = caller.has_session() || bearer(&headers).is_some();
