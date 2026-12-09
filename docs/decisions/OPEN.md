@@ -553,13 +553,10 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0118 Q2](0118-enforcement-below-the-handler.md) | The `log` schema | A diff, a revision's state and a raw record are read from `log.record`, whose rows carry a partition and a key and no target. |
 | [0118 Q3](0118-enforcement-below-the-handler.md) | The policy's cost | Unmeasured. |
 | [0118 Q4](0118-enforcement-below-the-handler.md) | A lock between ACL writes and content writes | §5 leaves a write that began before a restriction committed free to land. |
-| [0118 Q5](0118-enforcement-below-the-handler.md) | Dumps already written | A dump is a file on disk, served as immutable. |
 | [0118 Q6](0118-enforcement-below-the-handler.md) | How the principal is set on a connection | For the session, reset when the connection returns to the pool, or for a transaction that every request's reads run inside. |
-| [0118 Q7](0118-enforcement-below-the-handler.md) | The permission a new entity needs | `wbeditentity` with `new=` passes with `edit` where the caller holds no `createpage`, so a `createpage` restriction on the Item namespace does not stop such a caller. |
-| [0118 Q8](0118-enforcement-below-the-handler.md) | A cluster that spans a restricted member | Composition fuses every member of a cluster into each member's body and knows nothing of ACLs, and the canonical ID of a cluster may be a member the reader cannot read. |
-| [0118 Q9](0118-enforcement-below-the-handler.md) | Who may list jobs | `GET /jobs` shows every job's actor, parameters and rejects to anyone with `read`. |
 | [0118 Q10](0118-enforcement-below-the-handler.md) | A restriction that expires | An expiry has no record, so nothing queues the stored public forms of §8 when one passes (0116 A4 leaves the same open). |
 | [0118 Q11](0118-enforcement-below-the-handler.md) | An output nobody registered | How one is caught is settled by A4: its system entry point's reason names an entry of `outputs.toml` or a projection, and a check fails on one that names neither. |
+| [0118 Q12](0118-enforcement-below-the-handler.md) | Dumps written before an erasure | A6 has a suppression withdraw the dumps written before it and leaves an ordinary restriction's alone. |
 
 ## Pending registry allocations
 

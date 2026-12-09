@@ -277,7 +277,7 @@ statement and property ACLs in any emitter.
 
 **Twenty-one findings were fixed where they were, on 2026-12-08, and each was reproduced first.** Every row marked *Fixed* has a case in `crates/triplespace-server/tests/moderation.rs` (`a_restriction_reaches_labels_lookups_counts_and_the_routes_with_no_target` for the reads, `a_write_meets_the_restriction_on_what_it_writes_to` for the writes; the namespace of a foreign ID has a unit test in `acl_read.rs`), and each case was run with its fix taken out and seen to fail, then with it and seen to pass. Those findings are therefore demonstrated, whatever their mark in §6 and §7; the rest are still as marked there. Three fixes were made in the layer below the handlers and so cover callers the audit did not list: the namespace of an entity ID, a thread's home in `page_chain`, and a thread under a deleted home in the page lookups.
 
-**What is not fixed** waits on 0118's layers or on a decision. On the read side: who may list jobs (R3), the update stream and the dumps (R5, R6), cluster members in `/labels` (R13), thread listings and `importedFrom` (R16), notifications (R17), the rest of R18 (hidden names in REST diffs, a hidden username confirmed by name), records with no activity row (R19), fused entities and composition (R20, R21), cache tags (R22), and the six disagreements of §4. On the write side: the check outside the transaction (W1), job inverses and job authority (W3, W4), the permission a new entity needs (W6), scoped rights through sets (W11) and the inconsistencies of W13. W11 has no owner yet: it is a rule to decide, not a missing call.
+**What is not fixed** waits on work, and no longer on a decision. Five decisions were made on 2026-12-08 and are not built: a job's row has a public form, with its parameters and errors for its actor and `ts-viewrejects` (R3; 0118 A5); a suppression withdraws the dumps written before it (R6; 0118 A6); a cluster's public form leaves out a restricted member (R13, R21; 0118 A7); a new entity needs `createpage` as well as `edit` (W6; 0016 A54); and adding a member to a set needs `protect` on the member (W11; 0016 A55). The rest waits on 0118's layers. On the read side: the update stream (R5), thread listings and `importedFrom` (R16), notifications (R17), the rest of R18 (hidden names in REST diffs, a hidden username confirmed by name), records with no activity row (R19), fused entities (R20), cache tags (R22), and the six disagreements of §4. On the write side: the check outside the transaction (W1), job inverses and job authority (W3, W4) and the inconsistencies of W13.
 
 | Finding | Closed by | Fixed |
 |---|---|---|
@@ -285,17 +285,17 @@ statement and property ACLs in any emitter.
 | §4, `entity_namespace` and a provider code | 0118 §3 | Fixed; unit test |
 | R1 labels of hidden entities in renders | 0118 §4 | Fixed |
 | R2 `meta=allmessages` | 0118 §2, §4 | Fixed |
-| R3 `/jobs` shows every job | 0118 Q9 | |
+| R3 `/jobs` shows every job | 0118 A5 (decided, not built) | |
 | R4 routes with no private-tenant check | 0118 §2 | Fixed for `/jobs`, `/entity-sources`, the mirror route and `/updates`; `/settings` left (0118 A1) |
 | R5 update stream | 0118 §8 | |
-| R6 dumps on disk | 0118 Q5 | |
+| R6 dumps on disk | 0118 A6 (decided, not built) | |
 | R7 threads under a deleted home | 0118 §3 | Fixed at lookups by title and page ID; lists of threads not |
 | R8 `revids=`/`pageids=` | 0118 §4 | Fixed |
 | R9 `action=compare` error codes | 0118 §4 | Fixed |
 | R10 redirect to a hidden page | 0118 §4 | Fixed |
 | R11 reserved titles' protection | 0118 §4 | Fixed |
 | R12 `/resolve`, `/suggest` and graphs | 0118 §4 | Fixed |
-| R13 `/labels` | 0118 §4, Q8 | |
+| R13 `/labels` | 0118 §4, A7 (decided, not built) | |
 | R14 statistics and reports | 0118 §4, §8 | Fixed for entity types and the `local` graph; stored rows awaiting the worker, and DoubleRedirects, not |
 | R15 `list=protectedsets` | 0118 §2 | Fixed |
 | R16 thread listings, `importedFrom` | 0118 §4 | |
@@ -303,19 +303,19 @@ statement and property ACLs in any emitter.
 | R18 `list=blocks`, REST diffs, `actor_by_name` | 0118 §4 | Fixed for the blocker's name and for a block's reason in the log (M3, §10); the rest not |
 | R19 `/record` and bundles fail open | 0118 §4, Q2 | |
 | R20 a fused entity checks one graph | 0118 §3 | |
-| R21 composition is ACL-unaware | 0118 Q8 | |
+| R21 composition is ACL-unaware | 0118 A7 (decided, not built) | |
 | R22 cache tags | none; bounded staleness | |
 | W1 no check inside the transaction | 0118 §5 | |
 | W2 thread creation on a restricted home | 0118 §5 | Fixed |
 | W3 job inverses | 0118 §5, §6 | |
 | W4 jobs drop credential narrowing | 0118 §6 | |
 | W5 change tags | none; a point fix | Fixed (0030 A14) |
-| W6 entity creation and `createpage` | 0118 Q7 | |
+| W6 entity creation and `createpage` | 0016 A54 (decided, not built) | |
 | W7 `action=edit` answers before the check | 0118 §5 | Fixed |
 | W8 `action=move` | 0118 §5 | Fixed |
 | W9 moderation on threads | 0118 §3, §5 | Fixed, in `page_chain` |
 | W10 `revisiondelete` discards a refusal | 0118 §5 | Fixed |
-| W11 scoped rights through sets | none; a rule to decide | |
+| W11 scoped rights through sets | 0016 A55 (decided, not built) | |
 | W12 `protect` on a free title, `deletetalk` | 0118 §5 | Fixed (0023 A24) |
 | W13 fail-closed inconsistencies | 0118 §5 | |
 | W14 REST post edit | 0118 §5 | Fixed |

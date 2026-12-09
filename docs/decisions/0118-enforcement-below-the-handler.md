@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Updated:** 2026-12-08 (A4)
+- **Updated:** 2026-12-08 (A7)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0023](0023-moderation.md), [0104](0104-batches-and-the-job-runner.md)
 
@@ -49,6 +49,10 @@ His answers once the marker test was built and its findings fixed, 2026-12-08:
 
 - **"Confirmed"**, to the three calls of that work: that an event about a hidden account stays listed and loses its comment (0023 A26); that an edit by the ID of a page its caller may not read answers `nosuchpageid` (0023 A25); and how the marker test is built (A3).
 - **"Confirm all five"**, to what was still open, each put to him with the call made, the alternative and a recommendation: 0030 A14, 0023 A24 and A1 as they stand; the names of the two registry files of §12, their fields left as drafts until the files are written; and the first half of Q11 as it proposed, the second left open until the queue of §8 exists.
+
+His answer to the five decisions the remaining findings waited on, each put to him with its options and a recommendation, 2026-12-08:
+
+- **"accept all recommendations"**: a job's row has a public form, with its parameters and errors for its actor and `ts-viewrejects` (A5, settling Q9); a suppression withdraws the dumps written before it and an ordinary restriction does not (A6, settling Q5); a cluster's public form leaves out a restricted member (A7, settling Q8); a new entity needs `createpage` as well as `edit` (0016 A54, settling Q7); and adding a member to a set needs `protect` on the member (0016 A55).
 
 The reading itself, with each finding and where it stands, is [`../audits/access-control-2026-12-08.md`](../audits/access-control-2026-12-08.md).
 
@@ -129,13 +133,14 @@ The reading itself, with each finding and where it stands, is [`../audits/access
 - **Q2. The `log` schema.** A diff, a revision's state and a raw record are read from `log.record`, whose rows carry a partition and a key and no target. Whether the reader role should read records only through functions that take the target, or whether the viewer alone is enough there.
 - **Q3. The policy's cost.** Unmeasured. What it costs on recent changes, a large category and a search over a tenant with none, a few and thousands of confidential restrictions, recorded in `docs/testing/performance.md`; and what is done if a list regresses.
 - **Q4. A lock between ACL writes and content writes.** §5 leaves a write that began before a restriction committed free to land. Whether a per-tenant advisory lock, shared by content writes and exclusive to ACL writes, is worth one more lock on every write.
-- **Q5. Dumps already written.** A dump is a file on disk, served as immutable. §8 has a restriction reach the stream and the stored forms; whether it also withdraws the dumps written before it, rewrites them, or leaves them as what was public on their date.
+- **Q5. Dumps already written.** *Settled by A6.*
 - **Q6. How the principal is set on a connection.** For the session, reset when the connection returns to the pool, or for a transaction that every request's reads run inside. The second cannot outlive the request; it puts every read of a request in one snapshot and one transaction, which a streamed response holds open.
-- **Q7. The permission a new entity needs.** `wbeditentity` with `new=` passes with `edit` where the caller holds no `createpage`, so a `createpage` restriction on the Item namespace does not stop such a caller. §5's step asks one permission per action; which one a create of an entity asks is [0016](0016-permissions-and-access-control.md)'s to say.
-- **Q8. A cluster that spans a restricted member.** Composition fuses every member of a cluster into each member's body and knows nothing of ACLs, and the canonical ID of a cluster may be a member the reader cannot read. Whether a restricted member is left out of a cluster's public form, as a hidden entity projects nothing onto others ([0116](0116-inverse-properties.md) §2).
-- **Q9. Who may list jobs.** `GET /jobs` shows every job's actor, parameters and rejects to anyone with `read`. Whether a job's row is its submitter's and `ts-viewrejects` holders' alone, as its rejects file is ([09](../architecture/09-security-and-moderation.md) §5.4).
+- **Q7. The permission a new entity needs.** *Settled by [0016](0016-permissions-and-access-control.md) A54.*
+- **Q8. A cluster that spans a restricted member.** *Settled by A7.*
+- **Q9. Who may list jobs.** *Settled by A5.*
 - **Q10. A restriction that expires.** An expiry has no record, so nothing queues the stored public forms of §8 when one passes (0116 A4 leaves the same open). Whether the ACL projection schedules the expiry as work.
 - **Q11. An output nobody registered.** How one is caught is settled by A4: its system entry point's reason names an entry of `outputs.toml` or a projection, and a check fails on one that names neither. Still open: whether a per-viewer output that is stored (an inbox, a response cache) needs a check of its own. Left until the queue of §8 exists, which is where such an output is written.
+- **Q12. Dumps written before an erasure.** A6 has a suppression withdraw the dumps written before it and leaves an ordinary restriction's alone. An erasure is a suppression's irreversible form (0023 §5), and nothing says what it does to a dump already written. Whether it withdraws them as a suppression does.
 
 ## References
 
@@ -182,3 +187,30 @@ Replaced text: 09 §9.8.
 - **Summary:** An output nobody registered is caught where it reads: an output reads with no principal, so it reads through a system entry point (§1), and the reason that entry point gives must name an entry of `outputs.toml` or a projection; the check of §4 lists every entry point that names neither, and fails on one. This is the check Q11 proposed, and it settles the first half of the question. The second half stays open, by the same decision: whether a per-viewer output that is stored needs a check of its own waits for the queue of §8, where such an output is written. The same discussion confirmed the names of the two registry files of §12, `view-tables.toml` and `outputs.toml`; their fields (`read = "policy" | "public"` with a reason, `audience = "public" | "viewer"` with where it is stored) stay drafts until the files are written, with the policy of §7 and the queue of §8, which are what read them. Nothing is built by this entry: the check is written with §4's. Chapter text: 09 §9.8.
 
 Replaced text: 09 §9.8.
+
+### A5. A job's row has a public form
+
+- **Date:** 2026-12-08
+- **Source:** Direct: James, design discussion of 2026-12-08
+- **Change:** extends §6
+- **Summary:** Anyone with `read` sees a job's kind, status, times, counts and actor; its parameters and errors go, with its rejects file, to the job's own actor and to holders of `ts-viewrejects` alone. This settles Q9, which the audit of 2026-12-08 raised as R3: `GET /jobs` and `GET /jobs/{id}` gave the whole row to anyone with `read`. The parameters and errors are the part that can name a confidential target; the rest is what a public list of jobs is for, and `Special:Jobs` keeps it. The other choice was to make the whole row the submitter's and `ts-viewrejects` holders', as the question proposed, which leaves most readers a job list of their own jobs only. The actor's name is hidden as anywhere else. Not built. Chapter text: 09 §9.5, §5.4.
+
+Replaced text: none.
+
+### A6. A suppression withdraws the dumps written before it
+
+- **Date:** 2026-12-08
+- **Source:** Direct: James, design discussion of 2026-12-08
+- **Change:** extends §8
+- **Summary:** A suppression deletes the dumps written before it that could hold its target; a `read` restriction that is not a suppression leaves them to age out under `dumps.keep`. This settles Q5, which the audit raised as R6. A dump is what was public on its date, and an ordinary restriction does not unpublish it; withdrawing on every restriction would have one protected page delete every kept dump of a large wiki. Suppression is the case where what was published must stop being served. Rewriting a dump was rejected: it is costly and changes a file published as immutable. No choice recalls a copy already downloaded. Whether an erasure withdraws dumps too was not decided and is Q12. Not built. Chapter text: 09 §9.7.
+
+Replaced text: none.
+
+### A7. A cluster's public form leaves out a restricted member
+
+- **Date:** 2026-12-08
+- **Source:** Direct: James, design discussion of 2026-12-08
+- **Change:** extends §8
+- **Summary:** A cluster is composed over the members anyone may read: a member under a `read` restriction gives nothing to another member's body and is not the canonical ID, and its group still reads it as itself. This settles Q8, which the audit raised as R13 and R21: composition fused every member with no regard to ACLs. It is the include rule of 0056 §6 applied to composition, and what 0116 §2 has for a hidden entity's projections. The other choices were to restrict the whole cluster when one member is restricted, which hides the fused entity from everyone outside the group, and to compose per viewer, which stores a form per visibility. The costs taken: composition reads ACLs, a restriction on a member queues a recompose, and a cluster's canonical ID changes while its canonical member is restricted. Not built. Chapter text: 09 §9.7.
+
+Replaced text: none.

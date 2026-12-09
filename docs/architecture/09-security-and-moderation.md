@@ -87,7 +87,7 @@ Every permission the ADRs name, with the group that holds it by default and what
 |---|---|---|---|
 | `read` | `universe` | Reading anything public. Every public feed, including the stream; the discovery endpoints of notifications; reading a foreign page, whose repository's content is public by definition; export from the report forms; exporting a proposal | [0016](../decisions/0016-permissions-and-access-control.md) §2; [0020](../decisions/0020-change-feeds.md) §7; [0021](../decisions/0021-notifications.md) §9; [0047](../decisions/0047-special-pages.md) §12; [0052](../decisions/0052-page-repositories-and-title-inheritance.md) §9; [0053](../decisions/0053-mirrored-pages.md) §11; [0067](../decisions/0067-proposals.md) §8 |
 | `edit` | `temp`, `user` | Local-graph `add`, `remove` and `override` on any subject; page `edit`. On threads: `create`, `post` (including a status), and `edit` of one's own posts; a board's definition; `create` with `also` needs `edit` on the home and on each listed target. Asserting, changing and removing a page's statements, including `page-alternates`. Editing a `sanitized-css` page and the site-styles page. Editing a scope. Opening a proposal on the subject's talk page; replying upstream from a synchronized talk page; `follow` on a fork. Forking, with `createpage` | [0016](../decisions/0016-permissions-and-access-control.md) §2; [0019](../decisions/0019-discussions.md) §12; [0049](../decisions/0049-boards.md) §13; [0038](../decisions/0038-page-metadata-and-categories.md) §14; [0052](../decisions/0052-page-repositories-and-title-inheritance.md) §9; [0055](../decisions/0055-templatestyles-templatedata-and-page-properties.md) §8; [0060](../decisions/0060-scopes.md) §9; [0067](../decisions/0067-proposals.md) §8; [0069](../decisions/0069-synchronized-talk-pages.md) §11; [0054](../decisions/0054-forking-a-mirrored-page.md) §8 |
-| `createpage` | `temp`, `user` | Page `create`; creating a board (namespace 310) or a scope (namespace 312); forking a mirrored page, with `edit` | [0016](../decisions/0016-permissions-and-access-control.md) §2; [0049](../decisions/0049-boards.md) §13; [0060](../decisions/0060-scopes.md) §9; [0054](../decisions/0054-forking-a-mirrored-page.md) §8 |
+| `createpage` | `temp`, `user` | Page `create`; creating an item or a property, with `edit`; creating a board (namespace 310) or a scope (namespace 312); forking a mirrored page, with `edit` | [0016](../decisions/0016-permissions-and-access-control.md) §2, A54; [0049](../decisions/0049-boards.md) §13; [0060](../decisions/0060-scopes.md) §9; [0054](../decisions/0054-forking-a-mirrored-page.md) §8 |
 | `item-term`, `property-term` | `user` | Labels, descriptions and aliases of items and properties | [0016](../decisions/0016-permissions-and-access-control.md) §2 |
 | `item-redirect`, `item-merge` | `user` | Local `redirect` between local items ([04](04-entities-and-identifiers.md)) | [0016](../decisions/0016-permissions-and-access-control.md) §2 |
 | `property-create` | `user`, `propertycreator`, `sysop` | Creating a local property. Held by every registered account by default, as in a stock Wikibase; a tenant that wants Wikidata's arrangement removes it from `user` in its configuration, leaving `propertycreator` and `sysop` | [0016](../decisions/0016-permissions-and-access-control.md) §2, A32 |
@@ -102,7 +102,7 @@ Every permission the ADRs name, with the group that holds it by default and what
 | `suppressrevision` | `suppress` | Suppression: any `read` ACL naming the suppression group; applied to file versions | [0016](../decisions/0016-permissions-and-access-control.md) §2; [0023](../decisions/0023-moderation.md) §11; [0039](../decisions/0039-files-and-media.md) §21 |
 | `viewsuppressed` | `suppress` | Seeing what the suppression group may see, and the `suppress/*` events | [0016](../decisions/0016-permissions-and-access-control.md) §2; [0023](../decisions/0023-moderation.md) §11 |
 | `hideuser` | `suppress` | `actor` ACLs: hiding a username; global actor ACLs when held through a global group | [0016](../decisions/0016-permissions-and-access-control.md) §2; [0023](../decisions/0023-moderation.md) §11; [0028](../decisions/0028-tenancy-policy.md) §13 |
-| `protect` | `sysop` | Setting ACLs on pages, entities, namespaces, threads, talk pages, boards and sets, including reserved titles: `edit` and `move` restrictions, and `read` as a confidential restriction (§4.5); changing a set's membership; enabling inbound federated replies on a talk namespace by ACL | [0016](../decisions/0016-permissions-and-access-control.md) §2; [0023](../decisions/0023-moderation.md) §11; [0056](../decisions/0056-security-model.md) §3, §4; [0022](../decisions/0022-federation.md) §12 |
+| `protect` | `sysop` | Setting ACLs on pages, entities, namespaces, threads, talk pages, boards and sets, including reserved titles: `edit` and `move` restrictions, and `read` as a confidential restriction (§4.5); changing a set's membership, where adding a member needs `protect` on the member too; enabling inbound federated replies on a talk namespace by ACL | [0016](../decisions/0016-permissions-and-access-control.md) §2, A55; [0023](../decisions/0023-moderation.md) §11; [0056](../decisions/0056-security-model.md) §3, §4; [0022](../decisions/0022-federation.md) §12 |
 | `block` | `sysop` | Blocking accounts (§3.3); global blocks when held through a global group | [0016](../decisions/0016-permissions-and-access-control.md) §2; [0028](../decisions/0028-tenancy-policy.md) §13 |
 | `userrights` | `bureaucrat` | Changing memberships in any group except `owner`; approving a pending subsidiary; global memberships when held through a global group | [0016](../decisions/0016-permissions-and-access-control.md) §2; [0024](../decisions/0024-subsidiary-accounts.md) §11; [0025](../decisions/0025-oauth-server.md) §10; [0028](../decisions/0028-tenancy-policy.md) §13 |
 | `renameuser` | `bureaucrat` | Renaming any account | [0016](../decisions/0016-permissions-and-access-control.md) §2 |
@@ -199,7 +199,7 @@ The instance ships with `universe`, `temp`, `user`, `autoconfirmed`, `bot`, `pro
 
 ### 3.2 Groups are configuration
 
-*Sources: [0016](../decisions/0016-permissions-and-access-control.md) §3.*
+*Sources: [0016](../decisions/0016-permissions-and-access-control.md) §3, A55.*
 
 A group is a `config` record of kind `group` ([01](01-log-and-records.md), [23](23-configuration-and-registry.md)) listing its permissions. The defaults above ship in `docs/registry/groups.toml` and are written to `config` when an instance is created. Changing a group's permissions needs `ts-config`.
 
@@ -207,7 +207,7 @@ A group is a `config` record of kind `group` ([01](01-log-and-records.md), [23](
 
 **A group may delegate membership.** Its record may carry `adds` and `removes`, lists of group names: its members may add any account but their own to each group in `adds`, and remove any account but their own from each group in `removes`, without holding `userrights`. `adds_self` and `removes_self` list the groups they may also join or leave themselves, and are empty unless set, as MediaWiki's `$wgGroupsAddToSelf` is. None of the four may name `owner` or a group that holds `userrights` or `ts-config`, so delegation never reaches the rights that reach everything. A department's administrators can so run its membership (`hr-admins` with `adds = ["hr"]`) while a holder of `userrights` stays the one who can enter any group (§4.5; [0016](../decisions/0016-permissions-and-access-control.md) A36).
 
-**A group may be scoped.** Its record may carry `within`, a list of namespace numbers and set IDs. Its permissions then hold only on targets those enclose along the containment axis (§4.4): a page and its subpages in a listed namespace, a member of a listed set, and the threads either is home to. Outside them the group grants nothing, so a scoped group fails closed: a new namespace or set is beyond its members until a `within` names it, where restricting an unscoped group space by space fails open. A scoped group may hold only permissions that act on a page, entity or thread; one with no such target (`userrights`, `ts-config`, `block`, `createaccount`, the instance rights of §2.3) is refused when the record is written. Membership in a scoped group counts everywhere in ACL tests, `read` included: the scope limits what its members may do, not which groups they are in. Changing `adds`, `removes`, `adds_self`, `removes_self` or `within` needs `userrights` as well as `ts-config`, as changing `includes` does ([0016](../decisions/0016-permissions-and-access-control.md) A36).
+**A group may be scoped.** Its record may carry `within`, a list of namespace numbers and set IDs. Its permissions then hold only on targets those enclose along the containment axis (§4.4): a page and its subpages in a listed namespace, a member of a listed set, and the threads either is home to. Outside them the group grants nothing, so a scoped group fails closed: a new namespace or set is beyond its members until a `within` names it, where restricting an unscoped group space by space fails open. A scoped group may hold only permissions that act on a page, entity or thread; one with no such target (`userrights`, `ts-config`, `block`, `createaccount`, the instance rights of §2.3) is refused when the record is written. Membership in a scoped group counts everywhere in ACL tests, `read` included: the scope limits what its members may do, not which groups they are in. Changing `adds`, `removes`, `adds_self`, `removes_self` or `within` needs `userrights` as well as `ts-config`, as changing `includes` does ([0016](../decisions/0016-permissions-and-access-control.md) A36). A set that a `within` names is widened only by someone who could act on what is added: adding a member to a set needs `protect` on the member as well as on the set, so a scoped group, which holds `protect` only inside its scope, cannot bring a page into its set and gain its permissions there ([0016](../decisions/0016-permissions-and-access-control.md) A55).
 
 ### 3.3 Memberships and blocks are actor records
 
@@ -283,7 +283,7 @@ An ACL attaches a restriction to a **target**, named by identifier so that the r
 
 ### 4.2 Target kinds
 
-*Sources: [0016](../decisions/0016-permissions-and-access-control.md) §4; [0023](../decisions/0023-moderation.md) §2; [0056](../decisions/0056-security-model.md) §3; [0083](../decisions/0083-write-path-in-three-tiers.md) §3.*
+*Sources: [0016](../decisions/0016-permissions-and-access-control.md) §4, A55; [0023](../decisions/0023-moderation.md) §2; [0056](../decisions/0056-security-model.md) §3; [0083](../decisions/0083-write-path-in-three-tiers.md) §3.*
 
 | Target kind | Key | Partition | Restricts |
 |---|---|---|---|
@@ -297,7 +297,7 @@ An ACL attaches a restriction to a **target**, named by identifier so that the r
 | `actor` | `acl:actor:{key}` | Tenant `log` | `read` of the actor's name and other attributes, everywhere they appear; the actor key and IRI, which never contain a name, stay visible. Username-hiding |
 | `blob` | `acl:blob:{takedown id}`, at instance scope | Instance | `read` and `upload`, to no group, on every file version in every tenant whose SHA-256 or SHA-1 equals the hash in the record. Takedowns ([12](12-files-and-media.md)) |
 | `tenant` | `acl:tenant:{slug}` | The tenant's `config` | `read`: the tenant's visibility; a tenant with a `read` restriction is private. Encloses every partition of the tenant, and so every page, entity, thread, file, record and log event in it |
-| `set` | `acl:set:{id}`, the ID from the page-ID sequence as a reserved title takes one | Tenant `log`, as every moderation-shaped ACL is | `read`, `edit`, `move` on its **members**: pages (each with its subpages, when the namespace has them), entities and threads, listed by ID in the record's content with the set's name; membership changes need `protect` |
+| `set` | `acl:set:{id}`, the ID from the page-ID sequence as a reserved title takes one | Tenant `log`, as every moderation-shaped ACL is | `read`, `edit`, `move` on its **members**: pages (each with its subpages, when the namespace has them), entities and threads, listed by ID in the record's content with the set's name; membership changes need `protect` on the set, and adding a member needs it on the member as well (§3.2) |
 
 A `read` ACL on a mirrored statement is not an `override`. The `override` of [05](05-providers-and-ingest.md) is an editorial act, a local record public in history, and the resolved view says the statement was suppressed. A `read` ACL is moderation: the statement is hidden for privacy or legal reasons, only the group sees that it exists, and the source graph is untouched. Both are available; they answer different questions. Setting either the `statement` or the `property` target kind needs `protect` for `edit` and `deleterevision` for `read`, as for a page; they project as `protect/*` and as a `delete/statement` event.
 
@@ -448,7 +448,7 @@ The payload is `scatter:v0/acl` either way (§4.3); the intent, the right that s
 
 ### 5.4 Flow: derived output inherits the visibility of its inputs
 
-*Sources: [0056](../decisions/0056-security-model.md) §6; [0103](../decisions/0103-export-transfer-and-backup.md) §2.*
+*Sources: [0056](../decisions/0056-security-model.md) §6; [0103](../decisions/0103-export-transfer-and-backup.md) §2; [0118](../decisions/0118-enforcement-below-the-handler.md) A5.*
 
 Anything computed from more than one target can carry data from one into another: transclusion, `#invoke` and `mw.title.getContent`, `#property` and `mw.wikibase`, table rows, a thread listed on a board, a followed redirect, TemplateData and TemplateStyles, a search document, a feed row, a diff, a notification. Two rules close every such path.
 
@@ -464,7 +464,7 @@ Anything computed from more than one target can carry data from one into another
 
 **Exports.** Public dumps, bundles under the default export policies and the update stream carry the ∅ form only; a confidential target is as absent from them as a suppressed one ([02](02-graphs-rdf-and-query.md) §4.4). A backup carries everything, and a transfer everything of its tenant's but its `private` partitions as records ([01](01-log-and-records.md) §8; [0103](../decisions/0103-export-transfer-and-backup.md) §2). Outbound federation publishes activities for targets with empty visibility only; an inbound reply to a restricted thread is evaluated on the thread's home with the `federated` surrogate's groups, which a tenant's ACL must name for it to pass.
 
-**Edit filters** see the whole change, as they must (§7.2); a hit's row in the filter log is shown to principals that may read the target, and a private filter's details stay with `abusefilter-view-private`. **Jobs** keep the rule for rejects files: the actor and `ts-viewrejects`.
+**Edit filters** see the whole change, as they must (§7.2); a hit's row in the filter log is shown to principals that may read the target, and a private filter's details stay with `abusefilter-view-private`. **Jobs** keep the rule for rejects files: the actor and `ts-viewrejects`. A job's parameters and errors go to the same readers, and the rest of its row is public (§9.5).
 
 ### 5.5 Writes
 
@@ -1014,13 +1014,15 @@ The API crates receive no database client. A request's context exposes the viewe
 
 ### 9.5 A job's authority
 
-*Sources: [0118](../decisions/0118-enforcement-below-the-handler.md) §6.*
+*Sources: [0118](../decisions/0118-enforcement-below-the-handler.md) §6, A5.*
 
 **A job acts as the principal that submitted it, and no wider.** A queued job keeps, beside its actor ([07](07-actors-and-accounts.md) §4.6), the grants of the credential it was submitted with. The runner evaluates the actor's groups and blocks as they are when the job runs, intersected with those grants (§3.4): a right the actor has lost since is lost to the job, and a key that could not have made an edit cannot have a job make it. The right the job was submitted under is checked again when it starts.
 
 The runner opens every unit of work of the job under that principal, so each record the job writes passes §9.4: the edits and moves a revert undoes and the rollbacks a nuke makes as much as its deletions.
 
 An instance job (a sync, a follow, an adoption; [05](05-providers-and-ingest.md) §5.5) runs under the system authority, with the job as its reason.
+
+**A job's row has a public form** ([0118](../decisions/0118-enforcement-below-the-handler.md) A5). `GET /jobs`, `GET /jobs/{id}` and `Special:Jobs` show anyone with `read` a job's kind, its status, its times, its counts and its actor, whose name is hidden as it is anywhere else (§6.3). A job's parameters and its errors can name a target their reader may not read, so they are shown, with its rejects file, to the job's own actor and to holders of `ts-viewrejects` (§5.4), and to nobody else.
 
 ### 9.6 The database's second line
 
@@ -1044,16 +1046,20 @@ For these the viewer is the only line.
 
 ### 9.7 Stored public forms follow a restriction
 
-*Sources: [0118](../decisions/0118-enforcement-below-the-handler.md) §8.*
+*Sources: [0118](../decisions/0118-enforcement-below-the-handler.md) §8, A6, A7.*
 
 When a `read` restriction is written, changed or retired on a target of any kind, or a set's membership changes, the ACL projection already works out what the change encloses, for the purge of [03](03-storage-caches-and-search.md) §9.6. It queues those targets once, for every consumer that keeps a public form:
 
 - **The update stream** removes what became restricted and restores what was released ([02](02-graphs-rdf-and-query.md)). A tenant that becomes private ends its stream, since a private tenant has none (§4.7).
 - **Reports and site statistics** are recomputed for the targets.
 - **Inboxes** lose a delivered notification whose target its holder may no longer read (§5.4).
-- **Composition** follows for what the targets project onto others ([06](06-statements-and-properties.md) §7.2).
+- **Composition** follows for what the targets project onto others ([06](06-statements-and-properties.md) §7.2), and for the clusters they are members of (below).
 
 It is one queueing, by enclosure, and no consumer keeps its own list of the kinds of target that matter to it: an entity's own ACL, its namespace's, its graph's, its tenant's and a set's reach every consumer alike.
+
+**A cluster's public form leaves out a restricted member** ([0118](../decisions/0118-enforcement-below-the-handler.md) A7). A cluster is composed over the members anyone may read. A member under a `read` restriction gives no statement, label or ID to the body of another member, and is not the cluster's canonical ID: it behaves as an include its reader may not read does, as if it did not exist (§5.4 rule 2). Its group still reads it as itself. A restriction written on a member, or retired from one, recomposes the cluster through the queue; a cluster whose canonical member is restricted takes one of its public members as canonical while the restriction holds.
+
+**A suppression withdraws the dumps written before it** ([0118](../decisions/0118-enforcement-below-the-handler.md) A6). A dump is a file, served as immutable, and it is what was public on its date. A `read` restriction that is not a suppression leaves the dumps written before it: they age out under `dumps.keep` ([23](23-configuration-and-registry.md)), and every dump written after it holds the public form alone (§5.5). A suppression (§6.3) deletes the dumps written before it that could hold its target, since there what was published is what must stop being served. Neither recalls a copy already downloaded or held by a cache. Whether an erasure withdraws them as a suppression does is open ([0118](../decisions/0118-enforcement-below-the-handler.md) Q12).
 
 ### 9.8 What an expansion inherits
 
