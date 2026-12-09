@@ -687,12 +687,17 @@ impl EntityProjection {
             &resolved
         };
         let targets = crate::refs::rows(&indexed.entity);
-        let (n, terms, identifiers, refs) = tokio::try_join!(
+        let (n, terms, identifiers, refs) = match tokio::join!(
             entity_row,
             Self::write_terms(cx, tenant, id, indexed),
             Self::write_identifiers(cx, tenant, id, indexed),
             crate::refs::write_one(cx, tenant, id, &targets),
-        )?;
+        ) {
+            (Ok(n), Ok(t), Ok(i), Ok(r)) => (n, t, i, r),
+            (n, t, i, r) => {
+                return Err(crate::common::cause([n.err(), t.err(), i.err(), r.err()]));
+            }
+        };
         crate::rdf_work::queue(cx, tenant, &[id.as_str()]).await?;
         // A property's statements declare what is projected (06 §7.1): a change to them
         // is reconciled once its own rows are written.
@@ -1397,7 +1402,12 @@ async fn write_local_rows(cx: &PgCx, tenant: &str, rows: &[LocalRows]) -> Result
         })
         .collect();
     let ref_rows = crate::refs::write(cx, tenant, &ids, &refs);
-    let (a, b, c, d) = tokio::try_join!(entity_rows, term_rows, identifier_rows, ref_rows)?;
+    let (a, b, c, d) = match tokio::join!(entity_rows, term_rows, identifier_rows, ref_rows) {
+        (Ok(a), Ok(b), Ok(c), Ok(d)) => (a, b, c, d),
+        (a, b, c, d) => {
+            return Err(crate::common::cause([a.err(), b.err(), c.err(), d.err()]));
+        }
+    };
     crate::rdf_work::queue(cx, tenant, &ids).await?;
     Ok(a + b + c + d)
 }

@@ -353,7 +353,15 @@ async fn apply_block(cx: &PgCx, records: &[Record]) -> Result<Option<Applied>, S
         )
         .await
     };
-    let (a, b) = tokio::try_join!(graph_rows, revision_rows).map_err(|e| sql(&e))?;
+    let (a, b) = match tokio::join!(graph_rows, revision_rows) {
+        (Ok(a), Ok(b)) => (a, b),
+        (a, b) => {
+            return Err(crate::common::cause([
+                a.err().map(|e| sql(&e)),
+                b.err().map(|e| sql(&e)),
+            ]));
+        }
+    };
     Ok(Some(Applied::rows(usize::try_from(a + b).unwrap_or(0))))
 }
 

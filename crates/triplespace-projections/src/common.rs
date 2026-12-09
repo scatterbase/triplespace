@@ -584,6 +584,23 @@ pub fn describe(e: &tokio_postgres::Error) -> String {
     scatter_log_postgres::describe(e)
 }
 
+/// The error to report from statements sent down the connection together, given each
+/// one's (`None` for those that succeeded): the first that is not the aborted
+/// transaction's. Once one statement fails, the transaction refuses the rest with
+/// `25P02`, and which of the answers a join sees first depends on timing; reporting that
+/// one would hide the cause (03 §6.2; 0083 A11). The first error given when every one is
+/// the aborted transaction's, and an empty string when there is none.
+#[must_use]
+pub fn cause<const N: usize>(errors: [Option<String>; N]) -> String {
+    let aborted = format!(
+        "[{}]",
+        tokio_postgres::error::SqlState::IN_FAILED_SQL_TRANSACTION.code()
+    );
+    let mut errors = errors.into_iter().flatten().peekable();
+    let first = errors.peek().cloned().unwrap_or_default();
+    errors.find(|e| !e.contains(&aborted)).unwrap_or(first)
+}
+
 /// The header key of a surrogate, `domain#17`.
 #[must_use]
 pub fn surrogate_key(keyed_type: &str, surrogate: i64) -> String {
@@ -792,6 +809,16 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cause_is_not_the_aborted_transaction() {
+        let aborted = || Some("db error: current transaction is aborted [25P02]".to_string());
+        let refused = || Some("db error: Q2 refused [P0001]".to_string());
+        assert_eq!(cause([aborted(), None, refused()]), refused().unwrap());
+        assert_eq!(cause([refused(), aborted()]), refused().unwrap());
+        assert_eq!(cause([None, aborted()]), aborted().unwrap());
+        assert_eq!(cause::<2>([None, None]), "");
+    }
 
     fn tombstone_record(id: &str) -> Record {
         let op = Operation::Tombstone {
