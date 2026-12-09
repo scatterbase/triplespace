@@ -260,8 +260,10 @@ fn projection_reports() -> impl Iterator<Item = &'static Report> {
 }
 
 /// What an anonymous reader cannot see, for the public form of entries (0047 §4.5): the
-/// hidden namespaces and pages. A tenant-wide or `pages`-graph restriction is not applied
-/// here; the report page is behind it instead.
+/// hidden namespaces, pages and entities, the entity types whose namespace is hidden, and
+/// whether the `local` graph is, which holds every entity these readers count or list. A
+/// tenant-wide or `pages`-graph restriction is not applied here; the report page is behind
+/// it instead.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Public {
     /// Hidden namespaces.
@@ -270,6 +272,10 @@ pub struct Public {
     pub pages: Vec<i64>,
     /// Hidden entities.
     pub entities: Vec<String>,
+    /// The entity types whose namespace is hidden (`view.entity.type`).
+    pub entity_types: Vec<String>,
+    /// Whether the `local` graph is restricted: no local entity is public then.
+    pub local_graph: bool,
 }
 
 impl Public {
@@ -290,6 +296,8 @@ impl Public {
             namespaces: h.namespaces.iter().copied().collect(),
             pages: h.page_ids(),
             entities: h.entities.iter().cloned().collect(),
+            entity_types: h.entity_types(),
+            local_graph: h.graphs.contains("local"),
         })
     }
 }
@@ -1072,8 +1080,17 @@ async fn read_index<C: PgClient>(
                      FROM view.entity e
                      WHERE e.tenant = $1 AND e.type = 'property' AND NOT e.deleted
                        AND e.id ~ '^P[0-9]+$' AND NOT (e.id = ANY($2))
+                       AND NOT (e.type = ANY($6)) AND NOT $7
                      ORDER BY substr(e.id, 2)::bigint OFFSET $3 LIMIT $4",
-                    &[&tenant, &public.entities, &offset, &limit, &lang],
+                    &[
+                        &tenant,
+                        &public.entities,
+                        &offset,
+                        &limit,
+                        &lang,
+                        &public.entity_types,
+                        &public.local_graph,
+                    ],
                 )
                 .await
                 .map_err(|e| sql(&e))?;

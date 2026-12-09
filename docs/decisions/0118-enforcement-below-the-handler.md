@@ -2,6 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
+- **Updated:** 2026-12-08 (A2)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0023](0023-moderation.md), [0104](0104-batches-and-the-job-runner.md)
 
@@ -38,6 +39,11 @@ His answers to the calls the draft made, reviewing it the same day:
 
 - **"Confirmed"**, to each of four: the names (`ts_reader`, `TRIPLESPACE_READER_DATABASE_URL`, `view.read_restriction`, `Viewer`, `authorize`, `cargo xtask sql`); what the database's policy covers and what it leaves to the viewer alone (§7, Q1, Q2); that a route whose registry entry says nothing is absent to an outsider of a private tenant (§2); and that each of the disagreements between the two read models is settled by the text [09](../architecture/09-security-and-moderation.md) §4 to §6 already had, with no new rule (§3).
 - **"Verify, then confirm"**, to the one sentence of §5 that rested on a part of the reading not checked twice: that the ACL projection runs inside the transaction that writes an ACL. It does. The projection's step is the registry step, which every backend applies inside the appending transaction, and the ACL writer appends through the call that applies those projections on the unit of work's own connection (`AclProjection` in `triplespace-projections`, `acl::write` in `triplespace-api-ingest`, `Pipeline::apply_inline` in `scatter-projection`).
+
+His question once the point fixes were made, 2026-12-08, and his answer to the four rules it was answered with:
+
+- **"In the future there will be future expansions. How do we future-proof this system so that future expansions inherit secure access controls?"**
+- **"Confirmed"**, to each of four: that a `view` table with no policy must fail a check unless a registry entry says it is public and why; that a target or record kind no rule names is refused or absent; that every output declares its audience, the public form or per-viewer; and that a generated test plants a marked secret and requests every registered route and module as an outsider. Then: **"Add 'what an expansion inherits' section and commit once finished."** They are §12. The registries' names and the details of the marker's fixtures are the draft's, and not yet confirmed.
 
 The reading itself, with each finding and where it stands, is [`../audits/access-control-2026-12-08.md`](../audits/access-control-2026-12-08.md).
 
@@ -87,6 +93,10 @@ The reading itself, with each finding and where it stands, is [`../audits/access
 
 *Current text: [22](../architecture/22-crates-and-stack.md) §2.1.*
 
+### 12. What an expansion inherits
+
+*Current text: [09](../architecture/09-security-and-moderation.md) §9.8.*
+
 ## Alternatives considered
 
 - **Fix each gap where it is.** Each is a few lines, and the attack battery (0056 A25, A33) would grow a case for each. It leaves the cause: the next route is again correct only if its author remembers, and the battery tests the routes someone thought to add. Rejected as the whole answer; the gaps are still fixed, and §9 keeps the battery.
@@ -105,6 +115,7 @@ The reading itself, with each finding and where it stands, is [`../audits/access
 - **Another role, pool and URL for a deployment to set.** A deployment that sets none keeps working and has no second line, which the server says when it starts and `instance check` reports (§7).
 - **The policy's cost is not measured.** Every row a reader connection returns from a table with a policy is tested against `view.read_restriction`. On a tenant with no confidential restriction the table has no row for it; what that costs on a long list is Q3, and it is measured before the reader role becomes what a deployment is told to use.
 - **System work becomes the place to look.** Every read or write that applies no rule names itself and gives a reason. Reviewing what bypasses the rules is reading that list.
+- **An expansion is reviewed by what it registers.** A table, a kind and an output added later each fail a check until someone says what they are, and the marker test probes a route from the day it is registered (§12). The cost is two more registry files to keep, and a build that fails on a new `view` table until its entry is written.
 - **0056 Q2 is settled** and its "duplication for the containment axis alone" is accepted: the policy names a row's own enclosures and probes one table; it holds no other rule.
 
 ## Open questions
@@ -119,6 +130,7 @@ The reading itself, with each finding and where it stands, is [`../audits/access
 - **Q8. A cluster that spans a restricted member.** Composition fuses every member of a cluster into each member's body and knows nothing of ACLs, and the canonical ID of a cluster may be a member the reader cannot read. Whether a restricted member is left out of a cluster's public form, as a hidden entity projects nothing onto others ([0116](0116-inverse-properties.md) §2).
 - **Q9. Who may list jobs.** `GET /jobs` shows every job's actor, parameters and rejects to anyone with `read`. Whether a job's row is its submitter's and `ts-viewrejects` holders' alone, as its rejects file is ([09](../architecture/09-security-and-moderation.md) §5.4).
 - **Q10. A restriction that expires.** An expiry has no record, so nothing queues the stored public forms of §8 when one passes (0116 A4 leaves the same open). Whether the ACL projection schedules the expiry as work.
+- **Q11. An output nobody registered.** §12 rule 3 has every output declare its audience, and nothing yet fails when one is added with no entry, as the check of rule 1 fails for a table. One way: an output reads with no principal, so it reads through a system entry point (§1), and the reason that entry point gives must name an entry of `outputs.toml` or a projection; the lint of §4 would then list every entry point that names neither. Whether that is the check, and whether a per-viewer output that is stored needs one of its own.
 
 ## References
 
@@ -127,3 +139,23 @@ The reading itself, with each finding and where it stands, is [`../audits/access
 - [`../audits/access-control-2026-12-08.md`](../audits/access-control-2026-12-08.md): the reading of 2026-12-08, finding by finding.
 - `tools/acl_check.py`: the attack battery of 0056 A25 and A33.
 - PostgreSQL documentation, *Row Security Policies*: https://www.postgresql.org/docs/current/ddl-rowsecurity.html
+
+## Amendment log
+
+### A1. Until the edge is built, four routes refuse an outsider with 403
+
+- **Date:** 2026-12-08
+- **Source:** Direct: Claude, while building the point fixes of the access-control audit, 2026-12-08; unconfirmed
+- **Change:** extends §2
+- **Summary:** Ahead of §2's edge, `/jobs`, `/jobs/{id}`, `/entity-sources`, `/provider/{code}/mirror` and the `/updates` routes refuse an outsider of a private tenant with `403 permissiondenied`, through one helper beside the REST crate's shared opening steps. The audit of 2026-12-08 (R4) found them answering anyone who holds `read`, which an outsider does; a test reproduced it. The calls made: `403`, as `/reports` already answers an outsider, where §2 has the edge answer as a route the tenant does not have; and that `/settings` is left serving, since the site reads it to draw the login page. Chapter text: 09 §9.1.
+
+Replaced text: none.
+
+### A2. What an expansion inherits
+
+- **Date:** 2026-12-08
+- **Source:** Direct: James, design discussion of 2026-12-08
+- **Change:** extends §3, §7, §8, §9
+- **Summary:** An expansion must do something to open access and nothing to keep it closed, and four rules hold that where the layers of §2 to §8 do not: a `view` table fails a check unless it has a policy or a registry entry that says it is public and why (§7 left a table with no policy readable); a branch on the kind of a target or record names every kind and has no catch-all arm, and an unknown kind arriving as data is refused (the hidden set of §3 passed over five kinds with one such arm, so a sixth would have joined them unseen); every output declares its audience, public or per-viewer, in a registry that §8's queue and its test read; and the battery of §9 plants a marker in its confidential fixtures and fails on it anywhere, so that it names no field and no route. James asked how later expansions inherit the access controls and confirmed the four. The text is the new §12, in 09 §9.8. The registries' names (`view-tables.toml`, `outputs.toml`) and the fixtures' details are the draft's, and how an unregistered output is caught is Q11.
+
+Replaced text: none.

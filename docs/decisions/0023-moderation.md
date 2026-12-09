@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-06 (A23)
+- **Updated:** 2026-12-08 (A24)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0006](0006-log-integrity-and-erasure.md), [0009](0009-keyed-entity-types-and-domain.md), [0017](0017-entity-id-grammar.md), [0018](0018-tenants.md), [0021](0021-notifications.md), [0022](0022-federation.md), [0028](0028-tenancy-policy.md), [0030](0030-edit-filters.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -315,5 +315,14 @@ Replaced text: none.
 - **Source:** Direct: James, 2026-12-06, asked for the XML export of a hidden revision to be audited; the rule is Claude's, while building it; confirmed by James, 2026-12-07
 - **Change:** extends §5
 - **Summary:** The XML export withheld a hidden text already. The audit added the exports and the record route to the battery's `hidden-text` section, and found that `GET /record/{partition}/{offset}` published a page record whose content was hidden with its text: an export scope withheld the core content part alone, and a page record keeps its text in a part after the core three. The `records` export format decides what to withhold the same way. Claude's call: the content of a record, for hiding, is the core content part and every part after the core three, whatever the payload type, rather than a list per payload type, so a payload that gains a part later cannot leave it out. The `records` format holds each record as bytes, so the battery cannot find a text in it either way; it is covered through the record route and a server test of the parts' states. Chapter text: 09 §6.3.
+
+Replaced text: none.
+
+### A24. `deletetalk` answers to the talk page's ACLs; a hidden blocker is not named
+
+- **Date:** 2026-12-08
+- **Source:** Direct: Claude, while building the point fixes of the access-control audit, 2026-12-08; unconfirmed
+- **Change:** extends §4, §5
+- **Summary:** A deletion with `deletetalk` checks `delete` on the talk page's chain and leaves a talk page the deleter may not read as it is; `list=blocks` gives `byhidden` in place of the name of a blocker whose name is hidden. The audit of 2026-12-08 (W12, R18) found the talk page taken with no check on its own chain, so that a sysop outside a confidential talk page's group deleted it with its subject, and the blocker's name unredacted; tests reproduced both. The calls made: that a talk page the deleter may not read is passed over without a word, as absence has it, where refusing the request would say that the page is there; and the field's name. Chapter text: 09 §6.2, §6.3.
 
 Replaced text: none.

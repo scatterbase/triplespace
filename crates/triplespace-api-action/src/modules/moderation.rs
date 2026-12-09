@@ -428,13 +428,44 @@ pub async fn delete(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     acl.restrictions
         .insert(READ.into(), Restriction::to_group(&delete_group, None));
     acl.read_kind = Some(ReadKind::Moderation);
-    acl.talk = ctx.params.flag("deletetalk");
+    acl.talk = match &target {
+        Target::Page(page) if ctx.params.flag("deletetalk") => takes_talk(ctx, *page).await?,
+        _ => ctx.params.flag("deletetalk"),
+    };
     let (logid, _) = save(ctx, target, Some(acl), &reason, &suppress_group, None).await?;
     Ok(ApiResponse::ok(json!({"delete": {
         "title": title,
         "reason": reason,
         "logid": logid,
     }})))
+}
+
+/// Whether a deletion with `deletetalk` takes the page's talk page: the talk page is a
+/// target of the deletion too, so `delete` is checked on its chain as on the page's
+/// (09 §4.4, §5.5). A talk page the caller may not read does not exist for it and is left
+/// as it is, as a page with no talk page is; one whose ACL keeps `delete` from the caller
+/// refuses the request.
+async fn takes_talk(ctx: &Ctx, page: u64) -> Result<bool, ApiError> {
+    use scatter_actors::acl::{ReadDecision, check_on, read_decision};
+    use triplespace_projections::acl_read::{listing_chain, listing_scope};
+    let listed = scatter_threads::Target::Page(page);
+    let chain = listing_chain(ctx.db(), &ctx.tenant.slug, &listed)
+        .await
+        .map_err(ApiError::internal)?;
+    let at = Timestamp(now_micros());
+    let who = &ctx.caller.effective;
+    if read_decision(who, &chain, at) == ReadDecision::Absent {
+        return Ok(false);
+    }
+    let scope = if who.scoped.is_empty() {
+        Vec::new()
+    } else {
+        listing_scope(ctx.db(), &ctx.tenant.slug, &listed)
+            .await
+            .map_err(ApiError::internal)?
+    };
+    check_on("delete", who, &scope, &chain, at).map_err(|e| denied(&e))?;
+    Ok(true)
 }
 
 /// `action=undelete`.
@@ -894,6 +925,41 @@ async fn protected_of(ctx: &Ctx, site: &Site) -> Result<Protected, ApiError> {
     {
         return Err(restricted_title(&site.prefixed(t.namespace, &t.text)));
     }
+    // A free title is inside its namespace, its ancestors and their sets (09 §4.4): a
+    // reservation is written there, so the chain a page created at the title would answer
+    // to is the one `protect` answers to, and a title under a page the caller may not
+    // read is a restricted title for it (09 §5.5).
+    if reserved.is_none() {
+        use scatter_actors::acl::{check_on, read_decision};
+        let chain = triplespace_projections::acl_read::title_chain(
+            ctx.db(),
+            &tenant,
+            t.namespace,
+            &t.text,
+            None,
+        )
+        .await
+        .map_err(ApiError::internal)?;
+        let at = Timestamp(now_micros());
+        let who = &ctx.caller.effective;
+        if read_decision(who, &chain, at) != scatter_actors::ReadDecision::Readable {
+            return Err(restricted_title(&site.prefixed(t.namespace, &t.text)));
+        }
+        let scope = if who.scoped.is_empty() {
+            Vec::new()
+        } else {
+            triplespace_projections::acl_read::title_scope(
+                ctx.db(),
+                &tenant,
+                t.namespace,
+                &t.text,
+                None,
+            )
+            .await
+            .map_err(ApiError::internal)?
+        };
+        check_on("protect", who, &scope, &chain, at).map_err(|e| denied(&e))?;
+    }
     Ok(Protected::Title {
         ns: t.namespace,
         title: t.text,
@@ -1086,20 +1152,22 @@ async fn record_of(ctx: &Ctx, revid: u64) -> Result<Option<(u64, u64, String)>, 
         return Ok(None);
     };
     // A revision of a page or entity the caller may not read does not exist for it
-    // (09 §5.3).
+    // (09 §5.3). A refusal of the action on its chain is the request's answer: it is not
+    // set aside, and nothing is written for a target whose ACL keeps the right from the
+    // caller (09 §4.4).
     let kind = row.get::<_, Option<i16>>(3);
     let target: Option<String> = row.get(4);
     if kind == Some(triplespace_projections::feed::target_kind::PAGE)
         && let Some(page) = target.as_deref().and_then(|id| id.parse::<u64>().ok())
-        && matches!(admit(ctx, page, "deleterevision").await, Ok(Admit::Absent))
+        && matches!(admit(ctx, page, "deleterevision").await?, Admit::Absent)
     {
         return Ok(None);
     }
     if kind == Some(triplespace_projections::feed::target_kind::ENTITY)
         && let Some(id) = target.as_deref()
         && matches!(
-            admit_entity(ctx, id, "deleterevision").await,
-            Ok(Admit::Absent)
+            admit_entity(ctx, id, "deleterevision").await?,
+            Admit::Absent
         )
     {
         return Ok(None);
@@ -1133,15 +1201,15 @@ async fn record_of_event(ctx: &Ctx, logid: u64) -> Result<Option<(u64, u64, Stri
     let target: Option<String> = row.get(4);
     if kind == Some(triplespace_projections::feed::target_kind::PAGE)
         && let Some(page) = target.as_deref().and_then(|id| id.parse::<u64>().ok())
-        && matches!(admit(ctx, page, "deletelogentry").await, Ok(Admit::Absent))
+        && matches!(admit(ctx, page, "deletelogentry").await?, Admit::Absent)
     {
         return Ok(None);
     }
     if kind == Some(triplespace_projections::feed::target_kind::ENTITY)
         && let Some(id) = target.as_deref()
         && matches!(
-            admit_entity(ctx, id, "deletelogentry").await,
-            Ok(Admit::Absent)
+            admit_entity(ctx, id, "deletelogentry").await?,
+            Admit::Absent
         )
     {
         return Ok(None);

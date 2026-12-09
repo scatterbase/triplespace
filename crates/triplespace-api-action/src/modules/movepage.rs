@@ -280,6 +280,17 @@ async fn check(
     held("move", &dest_scope)?;
     held("createpage", &dest_scope)?;
     held("edit", &dest_scope)?;
+    // A right the destination's namespace asks for is held where the destination is
+    // (09 §3.4), as the source's is held where the source is.
+    if ns == 6 {
+        held("movefile", &dest_scope)?;
+    }
+    if ns == 14 {
+        held("move-categorypages", &dest_scope)?;
+    }
+    if ns == scatter_titles::INTERFACE {
+        held("editinterface", &dest_scope)?;
+    }
     let dest_chain =
         triplespace_projections::acl_read::title_chain(ctx.db(), &tenant, ns, &title, reserved)
             .await
@@ -287,7 +298,9 @@ async fn check(
     // A reservation the caller does not satisfy, or a confidential title, is restricted;
     // one the caller satisfies is still a title taken, since the reservation holds its
     // own page ID (09 §4.8).
-    for permission in ["createpage", "edit"] {
+    // `move` too: a namespace or an ancestor that keeps moves to a group keeps moves into
+    // it to that group (09 §4.4).
+    for permission in ["createpage", "edit", "move"] {
         moderation::enforce(permission, who, &dest_scope, &dest_chain, at, &to).map_err(|e| {
             if e.code == "permissiondenied" {
                 e
@@ -357,6 +370,19 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         .await?
         .ok_or_else(|| ApiError::new("missingtitle", "The page you specified doesn't exist."))?
     };
+    // A source the caller may not read is missing before anything else is said of the
+    // request (09 §5.3): a missing or bad `to`, or a right the caller lacks, would
+    // otherwise be answered for a page that exists and not for one that does not.
+    {
+        use scatter_actors::acl::{ReadDecision, read_decision};
+        let chain = triplespace_projections::acl_read::page_chain(ctx.db(), &tenant, page.page_id)
+            .await
+            .map_err(ApiError::internal)?;
+        let at = scatter_actors::Timestamp(now_micros());
+        if read_decision(&ctx.caller.effective, &chain, at) == ReadDecision::Absent {
+            return Err(moderation_missing(ctx));
+        }
+    }
     let to_name = ctx.params.required("to")?;
     if pages::names_entity(&site, to_name) {
         return Err(immobile(to_name));
@@ -427,6 +453,8 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             displaced.push((id, acl, moderation::enclosing(ctx, &target, None).await?));
         }
     }
+    // Refused before the unit of work opens (09 §7.6).
+    let tags = crate::edit::tags(ctx)?;
     let store = ctx.app.store();
     let pipeline = ctx.app.pipeline();
     let mut cx = store.begin().await?;
@@ -489,7 +517,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             None
         };
         let mut attestation = Attestation::by(&actor);
-        attestation.tags = ctx.params.list("tags");
+        attestation.tags.clone_from(&tags);
         attestation.job = batch;
         let mut request = Request::new(&tenant, attestation, now);
         request.comment = Some(reason.clone()).filter(|r| !r.is_empty());

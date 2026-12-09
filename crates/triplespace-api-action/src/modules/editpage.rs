@@ -181,6 +181,27 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     if ns == scatter_titles::INTERFACE {
         held("editinterface")?;
     }
+    // The ACLs along the page's chain, or the title's while no page holds it. Before
+    // anything is read of the page or compared with it: a page the caller may not read is
+    // a restricted title whatever the request holds, so that neither `createonly`
+    // (`articleexists`) nor an unchanged text (`nochange`) tells an editor outside a
+    // confidential page's group that it exists or what it says (09 §5.3, §5.5).
+    let at = scatter_actors::Timestamp(now_micros());
+    let reserved = match &existing {
+        Some(_) => None,
+        None => triplespace_projections::acl_read::reservation(ctx.db(), &tenant, ns, &title)
+            .await
+            .map_err(ApiError::internal)?,
+    };
+    let chain = if let Some(p) = &existing {
+        triplespace_projections::acl_read::page_chain(ctx.db(), &tenant, p.page_id).await
+    } else {
+        triplespace_projections::acl_read::title_chain(ctx.db(), &tenant, ns, &title, reserved)
+            .await
+    }
+    .map_err(ApiError::internal)?;
+    let who = &ctx.caller.effective;
+    moderation::enforce("edit", who, &scope, &chain, at, &prefixed)?;
     let namespace = site
         .namespaces
         .get(ns)
@@ -328,23 +349,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     };
     validate(&op, Some(&text)).map_err(|e| ApiError::new("invalidtitle", e.to_string()))?;
 
-    // The ACLs along the page's chain, or the title's while no page holds it.
-    let at = scatter_actors::Timestamp(now_micros());
-    let reserved = match &existing {
-        Some(_) => None,
-        None => triplespace_projections::acl_read::reservation(ctx.db(), &tenant, ns, &title)
-            .await
-            .map_err(ApiError::internal)?,
-    };
-    let chain = if let Some(p) = &existing {
-        triplespace_projections::acl_read::page_chain(ctx.db(), &tenant, p.page_id).await
-    } else {
-        triplespace_projections::acl_read::title_chain(ctx.db(), &tenant, ns, &title, reserved)
-            .await
-    }
-    .map_err(ApiError::internal)?;
-    let who = &ctx.caller.effective;
-    moderation::enforce("edit", who, &scope, &chain, at, &prefixed)?;
+    // `createpage` on the chain read above, for a title no page holds.
     if existing.is_none() {
         moderation::enforce("createpage", who, &scope, &chain, at, &prefixed).map_err(|e| {
             if e.code == "permissiondenied" {
@@ -363,7 +368,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         .clone()
         .ok_or_else(|| ApiError::permission_denied("edit"))?;
     let mut attestation = Attestation::by(&actor);
-    attestation.tags = ctx.params.list("tags");
+    attestation.tags = crate::edit::tags(ctx)?;
     if ctx.params.flag("bot") && ctx.caller.effective.holds("bot") {
         attestation.tags.push("bot".into());
     }

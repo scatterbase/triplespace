@@ -42,7 +42,7 @@ use triplespace_api_action::auth::{Caller, bearer};
 use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::http_cache::{self, Class};
 use triplespace_api_action::modules::entities::parse_id;
-use triplespace_api_action::modules::search::{self, EntityHit};
+use triplespace_api_action::modules::search::{self, EntityHit, graph_filter};
 use triplespace_api_action::pages::Site;
 use triplespace_api_action::response::ApiError;
 use triplespace_api_action::{App, entity_json, tenant};
@@ -141,25 +141,31 @@ pub(crate) async fn first_held(
         if id.form() == IdForm::Foreign && registry.parse_foreign_id(id.as_str()).is_err() {
             continue;
         }
+        // The graph serving each is tested as the search tests it (0056 §8): an entity a
+        // restricted graph holds is not held, for this caller.
+        let (e_graph, x_graph) = (graph_filter("e.id", "$5"), graph_filter("x.id", "$5"));
         let row = db
             .query_opt(
-                "SELECT r.id, r.type
+                &format!(
+                    "SELECT r.id, r.type
                  FROM view.entity e
                  JOIN LATERAL (
                    SELECT x.id, x.type FROM view.entity x
                    WHERE x.tenant IN ($1, '') AND x.id IN (e.canonical_id, e.id) AND NOT x.deleted
-                     AND NOT (x.id = ANY($3)) AND NOT (x.type = ANY($4))
+                     AND NOT (x.id = ANY($3)) AND NOT (x.type = ANY($4)) AND {x_graph}
                    ORDER BY (x.id = e.canonical_id) DESC, (x.tenant = $1) DESC
                    LIMIT 1) r ON true
                  WHERE e.tenant IN ($1, '') AND e.id = $2 AND NOT e.deleted
-                   AND NOT (e.id = ANY($3)) AND NOT (e.type = ANY($4))
+                   AND NOT (e.id = ANY($3)) AND NOT (e.type = ANY($4)) AND {e_graph}
                  ORDER BY (e.tenant = $1) DESC
-                 LIMIT 1",
+                 LIMIT 1"
+                ),
                 &[
                     &tenant,
                     &id.as_str(),
                     &hidden.entity_ids(),
                     &hidden.entity_types(),
+                    &hidden.graph_list(),
                 ],
             )
             .await?;

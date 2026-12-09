@@ -151,9 +151,14 @@ async fn side(ctx: &Ctx, site: &Site, prefix: &str) -> Result<Option<Rev>, ApiEr
                 row.get::<_, Option<String>>(1),
             )
         }) {
+            // A revision of an entity the caller may not read is no revision, as one of
+            // a page is: `missingtitle` here would say that the ID names something
+            // (09 §5.3).
             Some((Some(1), Some(id))) => {
                 let id = EntityId::parse(&id).map_err(|_| no_such_revid(r))?;
-                entity(ctx, &id).await?
+                pageset::entity_ask(ctx, &id)
+                    .await?
+                    .ok_or_else(|| no_such_revid(r))?
             }
             Some((Some(2), Some(id))) => {
                 let page = pages::by_id(ctx.db(), tenant, &hidden, id.parse().unwrap_or(0))
@@ -176,7 +181,10 @@ async fn side(ctx: &Ctx, site: &Site, prefix: &str) -> Result<Option<Rev>, ApiEr
             )
             .await?;
         let ask = match row.and_then(|r| EntityId::parse(&r.get::<_, String>(0)).ok()) {
-            Some(id) => entity(ctx, &id).await?,
+            // Likewise a page ID that is an entity's.
+            Some(id) => pageset::entity_ask(ctx, &id).await?.ok_or_else(|| {
+                ApiError::new("nosuchpageid", format!("There is no page with ID {n}."))
+            })?,
             None => pageset::document_ask(
                 site,
                 pages::by_id(ctx.db(), tenant, &hidden, n)

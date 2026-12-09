@@ -6868,3 +6868,671 @@ async fn another_process_sees_an_acl_at_once() {
         .await;
     assert_eq!(b.status, StatusCode::OK, "{}", b.body);
 }
+
+/// A second connection to a test's database, for rows no record writes yet.
+async fn direct(database: &str) -> tokio_postgres::Client {
+    let (db, conn) = database
+        .parse::<Config>()
+        .unwrap()
+        .connect(NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    db
+}
+
+/// A new item with an English label, by its ID.
+async fn item(client: &mut Client, label: &str, token: &str) -> String {
+    let data = enc(&format!(
+        r#"{{"labels":{{"en":{{"language":"en","value":"{label}"}}}}}}"#
+    ));
+    let r = client
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={data}&token={token}"
+        ))
+        .await;
+    r["entity"]["id"].as_str().expect("an item").to_string()
+}
+
+/// What the reading of 2026-12-08 found on the read side and could be fixed where it was
+/// (`docs/audits/access-control-2026-12-08.md` R1, R2, R4, R12, R14, R15; 09 §4.4, §4.7,
+/// §5.3; 0056 §2, §8): a link's label, an ID looked up, the stored counts and the routes
+/// about no one target each follow an entity's own ACL, its namespace's, its graph's and
+/// the tenant's.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_restriction_reaches_labels_lookups_counts_and_the_routes_with_no_target() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("auditreads").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    grant(&app, "Alice", "board").await;
+    let db = direct(&database).await;
+    let at = alice.csrf().await;
+    let t = enc(&at);
+    let secret = item(&mut alice, "Secretive", &t).await;
+    let plain = item(&mut alice, "Plainspoken", &t).await;
+
+    // R1: the label of a linked entity, in a render of any text.
+    let link = |id: &str| {
+        format!(
+            "action=parse&contentmodel=wikitext&prop=text&text={}",
+            enc(&format!("[[Item:{id}]]"))
+        )
+    };
+    let html = |v: &Value| v["parse"]["text"].as_str().expect("text").to_string();
+    assert!(html(&bob.api(&link(&secret)).await).contains("Secretive"));
+    let r = alice
+        .rest(
+            "PUT",
+            &format!("/acl/entity/{secret}"),
+            Some(json!({"restrictions": {"read": {"group": "board"}}, "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(html(&alice.api(&link(&secret)).await).contains("Secretive"));
+    for who in [&mut anon, &mut bob] {
+        let h = html(&who.api(&link(&secret)).await);
+        assert!(!h.contains("Secretive"), "the label of a hidden item: {h}");
+        assert!(h.contains("redlink=1"), "a hidden item is a red link: {h}");
+        assert!(html(&who.api(&link(&plain)).await).contains("Plainspoken"));
+    }
+
+    // R8, R9: a revision ID or a page ID that is a hidden entity's is answered in the
+    // request's own words, as one that names nothing is, and never with the entity's ID.
+    let lastrev = alice
+        .api(&format!("action=wbgetentities&ids={secret}"))
+        .await["entities"][&secret]["lastrevid"]
+        .as_u64()
+        .expect("a revision");
+    let pageid = alice
+        .api(&format!("action=query&prop=info&titles=Item:{secret}"))
+        .await["query"]["pages"][0]["pageid"]
+        .as_u64()
+        .expect("a page ID");
+    for who in [&mut anon, &mut bob] {
+        for (param, n) in [("revids", lastrev), ("pageids", pageid)] {
+            let hidden = who
+                .api(&format!("action=query&prop=info&{param}={n}"))
+                .await;
+            let none = who
+                .api(&format!("action=query&prop=info&{param}=987654321"))
+                .await;
+            assert!(!hidden.to_string().contains(&secret), "{param}: {hidden}");
+            assert_eq!(
+                hidden.to_string().replace(&n.to_string(), "N"),
+                none.to_string().replace("987654321", "N"),
+                "{param}"
+            );
+        }
+        for (param, n) in [("fromrev", lastrev), ("fromid", pageid)] {
+            let code = |v: Value| v["error"]["code"].clone();
+            let hidden = code(
+                who.api(&format!("action=compare&{param}={n}&torelative=prev"))
+                    .await,
+            );
+            let none = code(
+                who.api(&format!("action=compare&{param}=987654321&torelative=prev"))
+                    .await,
+            );
+            assert_eq!(hidden, none, "{param}");
+        }
+    }
+
+    // The same through the item's namespace and through the graph that holds it; and an
+    // ID looked up is not held under a restricted graph (R12).
+    let found = |r: &Reply, id: &str| {
+        r.status == StatusCode::OK && r.body.to_string().contains(&format!("\"id\":\"{id}\""))
+    };
+    for target in ["acl:namespace:120", "acl:graph:local"] {
+        common::write_acl(&db, TENANT, target, "board", "confidential", None).await;
+        assert!(
+            html(&alice.api(&link(&plain)).await).contains("Plainspoken"),
+            "{target}"
+        );
+        for who in [&mut anon, &mut bob] {
+            let h = html(&who.api(&link(&plain)).await);
+            assert!(!h.contains("Plainspoken"), "{target}: {h}");
+            for route in ["resolve", "suggest"] {
+                let r = who
+                    .rest("GET", &format!("/{route}?q={plain}&language=en"), None)
+                    .await;
+                assert!(!found(&r, &plain), "{target} /{route}: {}", r.body);
+            }
+        }
+        let r = alice
+            .rest("GET", &format!("/suggest?q={plain}&language=en"), None)
+            .await;
+        assert!(found(&r, &plain), "{target}: {}", r.body);
+        // R14: the stored public forms count and list none of it.
+        let public = triplespace_projections::reports::Public::of(&db, TENANT)
+            .await
+            .unwrap();
+        assert!(
+            public.local_graph || public.entity_types.contains(&"item".to_string()),
+            "{target}: {public:?}"
+        );
+        let stats = triplespace_projections::site_stats::rebuild_in(&db, TENANT)
+            .await
+            .unwrap();
+        assert_eq!(stats.entities, 0, "{target}: {stats:?}");
+        common::remove_acl(&db, TENANT, target).await;
+    }
+    let stats = triplespace_projections::site_stats::rebuild_in(&db, TENANT)
+        .await
+        .unwrap();
+    assert_eq!(stats.entities, 1, "the item nothing restricts: {stats:?}");
+
+    // R2: an Interface page is no override under a restricted `pages` graph; and an
+    // outsider of a private tenant gets none of the wiki's own messages.
+    let made = alice
+        .api_post(&format!(
+            "action=edit&title=Interface:Ts-new&text=Overridden-4711&token={t}"
+        ))
+        .await;
+    assert_eq!(made["edit"]["result"], "Success", "{made}");
+    let messages = "action=query&meta=allmessages&ammessages=ts-new";
+    assert!(
+        bob.api(messages)
+            .await
+            .to_string()
+            .contains("Overridden-4711"),
+        "an override anyone may read"
+    );
+    common::write_acl(
+        &db,
+        TENANT,
+        "acl:graph:pages",
+        "board",
+        "confidential",
+        None,
+    )
+    .await;
+    let pages = triplespace_projections::pages::interface_pages(&db, TENANT)
+        .await
+        .unwrap();
+    assert!(pages.is_empty(), "{pages:?}");
+    common::remove_acl(&db, TENANT, "acl:graph:pages").await;
+
+    // A set nothing hides but its tenant (R15).
+    let r = alice
+        .rest(
+            "POST",
+            "/acl/set",
+            Some(json!({
+                "name": "Guarded papers",
+                "restrictions": {"edit": {"group": "sysop"}},
+                "members": [{"kind": "entity", "id": plain}],
+                "token": at,
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let sets = "action=query&list=protectedsets";
+    assert!(bob.api(sets).await.to_string().contains("Guarded papers"));
+
+    // A private tenant: Alice is inside, Bob and an anonymous reader are not.
+    let tenant = format!("acl:tenant:{TENANT}");
+    common::write_acl(&db, TENANT, &tenant, "board", "confidential", None).await;
+    assert!(
+        alice
+            .api(messages)
+            .await
+            .to_string()
+            .contains("Overridden-4711"),
+        "a member keeps the wiki's messages"
+    );
+    assert!(alice.api(sets).await.to_string().contains("Guarded papers"));
+    let r = alice.rest("GET", "/jobs", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    for who in [&mut anon, &mut bob] {
+        let m = who.api(messages).await;
+        assert!(!m.to_string().contains("Overridden-4711"), "{m}");
+        let s = who.api(sets).await;
+        assert!(!s.to_string().contains("Guarded papers"), "{s}");
+        // R4: the routes about no one target.
+        for path in [
+            "/jobs",
+            "/jobs/1",
+            "/entity-sources",
+            "/provider/wikidata/mirror",
+            "/updates/cursor",
+        ] {
+            let r = who.rest("GET", path, None).await;
+            assert_eq!(r.status, StatusCode::FORBIDDEN, "{path}: {}", r.body);
+            assert_eq!(r.body["code"], "permissiondenied", "{path}: {}", r.body);
+        }
+    }
+    common::remove_acl(&db, TENANT, &tenant).await;
+    let r = bob.rest("GET", "/jobs", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+}
+
+/// What the same reading found on the write side (W2, W5, W10; 09 §4.4, §5.5, §7.6): a
+/// thread is not started on a talk page its writer may not read; a tag the server writes
+/// is not applied by hand; and `action=revisiondelete` keeps the refusal of an ACL on the
+/// revision's page.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_write_meets_the_restriction_on_what_it_writes_to() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("auditwrites").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    grant(&app, "Alice", "board").await;
+    grant(&app, "Bob", "sysop").await;
+    let db = direct(&database).await;
+    let at = alice.csrf().await;
+    let t = enc(&at);
+    let bt_raw = bob.csrf().await;
+    let bt = enc(&bt_raw);
+
+    // W5: `bot` and the reserved prefixes are the server's to write.
+    for tag in ["bot", "mw-rollback", "job:7", "oauth:x", "filter:3"] {
+        let r = bob
+            .api_post(&format!(
+                "action=edit&title=Project:Tagged&text=x&tags={}&token={bt}",
+                enc(tag)
+            ))
+            .await;
+        assert_eq!(
+            r["error"]["code"], "tags-apply-not-allowed-one",
+            "{tag}: {r}"
+        );
+        let data = enc(r#"{"labels":{"en":{"language":"en","value":"Tagged"}}}"#);
+        let r = bob
+            .api_post(&format!(
+                "action=wbeditentity&new=item&data={data}&tags={}&token={bt}",
+                enc(tag)
+            ))
+            .await;
+        assert_eq!(
+            r["error"]["code"], "tags-apply-not-allowed-one",
+            "{tag}: {r}"
+        );
+    }
+    let r = bob
+        .api_post(&format!(
+            "action=edit&title=Project:Tagged&text=x&tags=mine&token={bt}"
+        ))
+        .await;
+    assert_eq!(r["edit"]["result"], "Success", "{r}");
+    let rc = bob
+        .api("action=query&list=recentchanges&rcprop=title%7Cflags%7Ctags&rclimit=50")
+        .await;
+    let row = rc["query"]["recentchanges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["title"] == "Project:Tagged")
+        .unwrap_or_else(|| panic!("{rc}"));
+    assert_eq!(row["tags"], json!(["mine"]), "{row}");
+    assert!(row.get("bot").is_none_or(|b| b == false), "{row}");
+
+    // W2: a talk page confidential to a group; its subject stays public.
+    alice
+        .api_post(&format!(
+            "action=edit&title=Project:Hush&text=Public.&token={t}"
+        ))
+        .await;
+    let page = alice
+        .api("action=query&prop=info&titles=Project:Hush")
+        .await["query"]["pages"][0]["pageid"]
+        .as_u64()
+        .unwrap();
+    let start = |token: &str| json!({"target": {"kind": "page", "id": page}, "subject": "Agenda", "text": "Hello", "token": token});
+    let r = alice.rest("POST", "/thread", Some(start(&at))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let thread = r.body["thread"].as_u64().unwrap();
+    let first_post = r.body["revid"].as_u64().unwrap();
+    let talk = alice
+        .rest("GET", &format!("/thread/{thread}"), None)
+        .await
+        .body["home"]["talk_page_id"]
+        .as_u64()
+        .unwrap();
+    let r = alice
+        .rest(
+            "PUT",
+            &format!("/acl/page/{talk}"),
+            Some(json!({"restrictions": {"read": {"group": "board"}}, "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = bob.rest("POST", "/thread", Some(start(&bt_raw))).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    assert_eq!(r.body["code"], "ts-no-target", "{}", r.body);
+    let n: i64 = db
+        .query_one(
+            "SELECT count(*) FROM view.thread WHERE tenant = $1 AND talk_page_id = $2",
+            &[&TENANT, &i64::try_from(talk).unwrap()],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        n, 1,
+        "no thread was homed on the talk page Bob may not read"
+    );
+    let r = alice.rest("POST", "/thread", Some(start(&at))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+
+    // W7: `action=edit` says nothing of a page its caller may not read: not that it
+    // exists, and not whether a text sent is the text it has.
+    let made = alice
+        .api_post(&format!(
+            "action=edit&title=Project:Sealed&text=Sealed-4711&token={t}"
+        ))
+        .await;
+    let sealed = made["edit"]["pageid"].as_u64().expect("a page");
+    let r = alice
+        .api_post(&format!(
+            "action=protect&title=Project:Sealed&protections=read%3Dboard&token={t}"
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    for form in [
+        "title=Project:Sealed&text=Sealed-4711".to_string(),
+        "title=Project:Sealed&text=A-wrong-guess".to_string(),
+        "title=Project:Sealed&text=x&createonly=1".to_string(),
+        "title=Project:Sealed&appendtext=x".to_string(),
+        format!("pageid={sealed}&text=Sealed-4711"),
+    ] {
+        let r = bob
+            .api_post(&format!("action=edit&{form}&token={bt}"))
+            .await;
+        assert_eq!(r["error"]["code"], "ts-restricted-title", "{form}: {r}");
+    }
+
+    // R10: a redirect to a page its reader may not read lists its target as missing, as
+    // one to a page that is not there does.
+    for (from, to) in [
+        ("Project:ToSealed", "Project:Sealed"),
+        ("Project:ToNothing", "Project:Nothing"),
+    ] {
+        let made = alice
+            .api_post(&format!(
+                "action=edit&title={from}&text={}&token={t}",
+                enc(&format!("#REDIRECT [[{to}]]"))
+            ))
+            .await;
+        assert_eq!(made["edit"]["result"], "Success", "{made}");
+    }
+    let follow = |from: &str| format!("action=query&prop=info&redirects=1&titles={from}");
+    let sealed_target = bob.api(&follow("Project:ToSealed")).await;
+    let no_target = bob.api(&follow("Project:ToNothing")).await;
+    let shape = |v: &Value| {
+        let pages = v["query"]["pages"].as_array().cloned().unwrap_or_default();
+        pages
+            .iter()
+            .map(|p| (p.get("missing").is_some(), p.get("pageid").is_some()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        shape(&sealed_target),
+        shape(&no_target),
+        "{sealed_target} / {no_target}"
+    );
+    assert_eq!(
+        shape(&sealed_target),
+        vec![(true, false)],
+        "{sealed_target}"
+    );
+
+    // R11: a reservation confidential to a group shows its restrictions to that group.
+    let r = alice
+        .api_post(&format!(
+            "action=protect&title=Project:Planned&protections=read%3Dboard&token={t}"
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    let info = "action=query&prop=info&inprop=protection&titles=Project:Planned";
+    let seen = alice.api(info).await;
+    assert!(seen.to_string().contains("board"), "{seen}");
+    let unseen = bob.api(info).await;
+    assert_eq!(
+        unseen["query"]["pages"][0]["protection"],
+        json!([]),
+        "{unseen}"
+    );
+
+    // W8: a move says nothing of a source its caller may not read, whatever else is
+    // wrong with the request; and a namespace that keeps moves to a group keeps moves
+    // into it.
+    for form in [
+        "from=Project:Sealed".to_string(),
+        "from=Project:Sealed&to=Bad%7Ctitle".to_string(),
+        "from=Project:Sealed&to=Project:Elsewhere&noredirect=1&movesubpages=1".to_string(),
+    ] {
+        let r = bob
+            .api_post(&format!("action=move&{form}&token={bt}"))
+            .await;
+        assert_eq!(r["error"]["code"], "missingtitle", "{form}: {r}");
+    }
+    let r = bob
+        .api_post(&format!("action=move&fromid={sealed}&token={bt}"))
+        .await;
+    assert_eq!(r["error"]["code"], "nosuchpageid", "{r}");
+    db.execute(
+        "INSERT INTO view.acl (tenant, target, restrictions, read_kind, extra, \"offset\")
+         VALUES ($1, 'acl:namespace:12', $2, NULL, NULL,
+                 (SELECT coalesce(max(\"offset\"), 0) FROM view.acl WHERE tenant = $1) + 2000)",
+        &[&TENANT, &json!({"move": {"group": "board"}})],
+    )
+    .await
+    .unwrap();
+    triplespace_projections::common::bump_l0_epoch(&db, TENANT)
+        .await
+        .unwrap();
+    let r = bob
+        .api_post(&format!(
+            "action=move&from=Project:Tagged&to=Help:Tagged&token={bt}"
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "ts-restricted-title", "{r}");
+    common::remove_acl(&db, TENANT, "acl:namespace:12").await;
+
+    // W12: a title under a page the caller may not read is not the caller's to reserve.
+    let r = bob
+        .api_post(&format!(
+            "action=protect&title=Project:Sealed/Annex&protections=create%3Dsysop&token={bt}"
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "ts-restricted-title", "{r}");
+    let r = bob
+        .api_post(&format!(
+            "action=protect&title=Project:Unsealed/Annex&protections=create%3Dsysop&token={bt}"
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "a free title elsewhere: {r}");
+
+    // W14: what is said of a post is said to those who may read its thread. Carol, who
+    // may not, is told the same of a post that exists and of one that does not.
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    let ct = carol.csrf().await;
+    let mut answers = Vec::new();
+    for revid in [first_post, 999_999] {
+        let r = carol
+            .rest(
+                "PUT",
+                &format!("/thread/{thread}/post/{revid}"),
+                Some(json!({"text": "Mine now", "base": 0, "token": ct})),
+            )
+            .await;
+        answers.push((r.status, r.body["code"].clone()));
+    }
+    assert_eq!(answers[0], answers[1], "{answers:?}");
+    assert_eq!(answers[0].0, StatusCode::NOT_FOUND, "{answers:?}");
+
+    // W9: a thread's page ID names a page whose chain holds its home. A sysop outside
+    // the talk page's group can neither delete nor protect the thread, which for it does
+    // not exist.
+    for form in [
+        format!("action=delete&pageid={thread}&token={bt}"),
+        format!("action=protect&pageid={thread}&protections=edit%3Dsysop&token={bt}"),
+    ] {
+        let r = bob.api_post(&form).await;
+        assert_eq!(r["error"]["code"], "nosuchpageid", "{form}: {r}");
+    }
+    let r = alice.rest("GET", &format!("/thread/{thread}"), None).await;
+    assert_eq!(r.status, StatusCode::OK, "the thread stands: {}", r.body);
+
+    // R7: a thread under a deleted talk page is removed with it, at its own address too.
+    alice
+        .api_post(&format!(
+            "action=edit&title=Project:Open&text=Public.&token={t}"
+        ))
+        .await;
+    let open = alice
+        .api("action=query&prop=info&titles=Project:Open")
+        .await["query"]["pages"][0]["pageid"]
+        .as_u64()
+        .unwrap();
+    let r = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(json!({"target": {"kind": "page", "id": open}, "subject": "Minutes", "text": "Minuted-4711", "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let minutes = r.body["thread"].as_u64().unwrap();
+    let open_talk = alice
+        .rest("GET", &format!("/thread/{minutes}"), None)
+        .await
+        .body["home"]["talk_page_id"]
+        .as_u64()
+        .unwrap();
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let reads = [
+        format!("action=parse&pageid={minutes}&prop=text%7Cwikitext"),
+        format!("action=query&prop=revisions&pageids={minutes}&rvprop=content&rvslots=main"),
+    ];
+    for q in &reads {
+        let r = anon.api(q).await;
+        assert!(r.to_string().contains("Minuted-4711"), "{q}: {r}");
+    }
+    let r = alice
+        .api_post(&format!(
+            "action=delete&pageid={open_talk}&reason=Gone&token={t}"
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    let r = anon.rest("GET", &format!("/thread/{minutes}"), None).await;
+    assert_eq!(r.status, StatusCode::GONE, "{}", r.body);
+    for q in &reads {
+        let r = anon.api(q).await;
+        assert!(!r.to_string().contains("Minuted-4711"), "{q}: {r}");
+    }
+
+    // W10: a page whose ACL keeps `deleterevision` to a group Bob, a sysop, is outside.
+    let made = alice
+        .api_post(&format!(
+            "action=edit&title=Project:Guarded&text=Kept.&summary=Kept-summary&token={t}"
+        ))
+        .await;
+    let revid = made["edit"]["newrevid"].as_u64().expect("a revision");
+    let guarded = made["edit"]["pageid"].as_u64().expect("a page");
+    let hide = format!("action=revisiondelete&type=revision&ids={revid}&hide=comment&token={bt}");
+    db.execute(
+        "INSERT INTO view.acl (tenant, target, restrictions, read_kind, extra, \"offset\")
+         VALUES ($1, $2, $3, NULL, NULL,
+                 (SELECT coalesce(max(\"offset\"), 0) FROM view.acl WHERE tenant = $1) + 1000)",
+        &[
+            &TENANT,
+            &format!("acl:page:{guarded}"),
+            &json!({"deleterevision": {"group": "board"}}),
+        ],
+    )
+    .await
+    .unwrap();
+    triplespace_projections::common::bump_l0_epoch(&db, TENANT)
+        .await
+        .unwrap();
+    let r = bob.api_post(&hide).await;
+    assert!(
+        r.get("error").is_some(),
+        "the ACL's refusal is the answer: {r}"
+    );
+    let comment = |v: &Value| v["query"]["pages"][0]["revisions"][0].clone();
+    let shown = alice
+        .api("action=query&prop=revisions&titles=Project:Guarded&rvprop=comment")
+        .await;
+    assert_eq!(comment(&shown)["comment"], "Kept-summary", "{shown}");
+    common::remove_acl(&db, TENANT, &format!("acl:page:{guarded}")).await;
+    let r = bob.api_post(&hide).await;
+    assert!(r.get("error").is_none(), "{r}");
+    assert_eq!(r["revisiondelete"]["items"][0]["status"], "Success", "{r}");
+
+    // W12: `deletetalk` does not take a talk page its caller may not read. Bob deletes
+    // the subject; its talk page, confidential to board, stands.
+    let r = bob
+        .api_post(&format!(
+            "action=delete&title=Project:Hush&deletetalk=1&reason=Gone&token={bt}"
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    let deleted = |id: u64| {
+        let db = &db;
+        async move {
+            db.query_one(
+                "SELECT deleted FROM view.page WHERE tenant = $1 AND page_id = $2",
+                &[&TENANT, &i64::try_from(id).unwrap()],
+            )
+            .await
+            .unwrap()
+            .get::<_, bool>(0)
+        }
+    };
+    assert!(deleted(page).await, "the subject is deleted");
+    assert!(
+        !deleted(talk).await,
+        "the talk page Bob may not read stands"
+    );
+    let r = alice.rest("GET", &format!("/thread/{thread}"), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    // R18: a block does not name the blocker whose name is hidden (09 §6.3).
+    let r = bob
+        .api_post(&format!(
+            "action=block&user=Carol&reason=Testing&token={bt}"
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    let blocks = "action=query&list=blocks";
+    let seen = anon.api(blocks).await;
+    assert_eq!(seen["query"]["blocks"][0]["by"], "Bob", "{seen}");
+    let bob_key: String = db
+        .query_one(
+            "SELECT actor_key FROM view.actor WHERE tenant = $1 AND name = 'Bob'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    common::write_acl(
+        &db,
+        TENANT,
+        &format!("acl:actor:{bob_key}"),
+        "suppress",
+        "moderation",
+        None,
+    )
+    .await;
+    let unseen = anon.api(blocks).await;
+    assert!(!unseen.to_string().contains("Bob"), "{unseen}");
+    assert_eq!(unseen["query"]["blocks"][0]["byhidden"], true, "{unseen}");
+}

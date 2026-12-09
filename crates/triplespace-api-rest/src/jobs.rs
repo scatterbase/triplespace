@@ -19,7 +19,7 @@ use triplespace_api_ingest::jobs::{QueuedJob, queued, queued_one};
 use triplespace_projections::read::iso8601;
 
 use crate::entity_route::{error, internal};
-use crate::settings::prelude;
+use crate::settings::prelude_inside;
 
 /// How many jobs a listing holds at most.
 const LIMIT: i64 = 200;
@@ -191,7 +191,7 @@ pub async fn list(
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
-    let (tenant, caller) = match prelude(&app, &client, &origin, &headers).await {
+    let (tenant, caller) = match prelude_inside(&app, &client, &origin, &headers).await {
         Ok(x) => x,
         Err(r) => return r,
     };
@@ -275,7 +275,7 @@ pub async fn get(
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
-    let (tenant, caller) = match prelude(&app, &client, &origin, &headers).await {
+    let (tenant, caller) = match prelude_inside(&app, &client, &origin, &headers).await {
         Ok(x) => x,
         Err(r) => return r,
     };

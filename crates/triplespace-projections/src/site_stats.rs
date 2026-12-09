@@ -85,7 +85,7 @@ pub async fn rebuild_in<C: PgClient>(c: &C, tenant: &str) -> Result<SiteStats, S
                            AND NOT (p.ns = ANY($2) OR p.page_id = ANY($3))),
                  ent AS (SELECT e.page_id, e.id FROM view.entity e
                          WHERE e.tenant = $1 AND NOT e.deleted AND e.local_offset IS NOT NULL
-                           AND NOT (e.id = ANY($4))),
+                           AND NOT (e.id = ANY($4)) AND NOT (e.type = ANY($6)) AND NOT $7),
                  counted AS (SELECT
                    (SELECT count(*) FROM vis)
                      + (SELECT count(*) FROM ent x
@@ -130,6 +130,8 @@ pub async fn rebuild_in<C: PgClient>(c: &C, tenant: &str) -> Result<SiteStats, S
                 &public.pages,
                 &public.entities,
                 &ACTIVE_DAYS,
+                &public.entity_types,
+                &public.local_graph,
             ],
         )
         .await

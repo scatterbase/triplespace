@@ -27,7 +27,7 @@ use triplespace_api_action::forwarded::Origin;
 use triplespace_rdf::updates::{self, Cursor, Event, Head};
 
 use crate::entity_route::{error, internal};
-use crate::settings::prelude;
+use crate::settings::prelude_inside;
 
 /// How often an idle stream looks for new events.
 const POLL: Duration = Duration::from_secs(1);
@@ -68,7 +68,7 @@ async fn subscription(
     q: &BTreeMap<String, String>,
 ) -> Result<Subscription, Response> {
     let client = app.pool().get().await.map_err(|e| internal(&e))?;
-    let (tenant, _caller) = prelude(app, &client, origin, headers).await?;
+    let (tenant, _caller) = prelude_inside(app, &client, origin, headers).await?;
     let graphs = graphs_of(q)?;
     let head = updates::head(&**client, &tenant.slug)
         .await

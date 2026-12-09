@@ -156,6 +156,36 @@ async fn page_gate(
     }
 }
 
+/// Whether the viewer may read the page a target lists its threads on: the target's talk
+/// page, which a thread created or moved there is homed on, or the title that talk page
+/// will take (09 §4.4). A target whose talk page is confidential to a group the writer is
+/// outside does not exist for the writer, as the page itself does not (09 §5.5): without
+/// this a holder of `edit` could start a thread on a talk page it may not read, since a
+/// `read` restriction is not one on `edit`.
+async fn listing_gate(
+    app: &App,
+    tenant: &str,
+    who: &Effective,
+    target: &Target,
+    at: Timestamp,
+) -> Result<(), Response> {
+    let client = app.pool().get().await.map_err(|e| internal(&e))?;
+    let chain = listing_chain(&*client, tenant, target)
+        .await
+        .map_err(|e| internal(&e))?;
+    match read_decision(who, &chain, at) {
+        ReadDecision::Absent => Err(error(
+            StatusCode::NOT_FOUND,
+            "ts-no-target",
+            match target {
+                Target::Page(page) => format!("page {page} does not exist"),
+                Target::Actor(_) => "the target does not exist".to_string(),
+            },
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// A write an ACL refuses: 403, with MediaWiki's code.
 fn protected(e: &Denied) -> Response {
     let code = match e {
@@ -507,6 +537,9 @@ async fn save(
         {
             return r;
         }
+        if let Err(r) = listing_gate(app, &tenant.slug, who, target, at).await {
+            return r;
+        }
     }
     if let Err(r) = write_rights(app, &tenant.slug, who, thread, &op, at).await {
         return r;
@@ -821,6 +854,12 @@ pub async fn edit(
         Ok(t) => t,
         Err(r) => return r,
     };
+    // The thread first: what is said of a post below (that there is none, or that it is
+    // another's) is said only to a caller who may read the thread it is in (09 §5.3).
+    let at = Timestamp(triplespace_api_action::edit::now_micros());
+    if let Err(r) = thread_gate(&app, &tenant.slug, &who, id, at).await {
+        return r;
+    }
     let author = async {
         let client = app.pool().get().await.ok()?;
         let (r, t) = (i64::try_from(revid).ok()?, i64::try_from(id).ok()?);

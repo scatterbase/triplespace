@@ -239,7 +239,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         prefix,
         issuer: issuer.clone(),
         summary,
-        tags: ctx.params.list("tags"),
+        tags: crate::edit::tags(ctx)?,
         skip_talk: false,
         wiki: triplespace_api_ingest::talk_import::WikiNames::default(),
     };

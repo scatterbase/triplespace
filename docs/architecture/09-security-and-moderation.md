@@ -549,7 +549,7 @@ Every administrative action here except patrolling is an ACL record (§4.1). Und
 
 ### 6.2 What deletion does
 
-*Sources: [0023](../decisions/0023-moderation.md) §4.*
+*Sources: [0023](../decisions/0023-moderation.md) §4, A24.*
 
 **A deleted page or thread** is a page with a `read` ACL naming the deletion group. There are no `delete` and `undelete` operations on page and thread records; the log events (`delete/delete`, `delete/restore`) come from the ACL, and the effect is:
 
@@ -573,9 +573,11 @@ Only local entities can be deleted: the ID must be in the local form of [04](04-
 
 **Deletion is not a stale-copy problem.** Nothing is copied to an archive; the records stay where they are, and the projections that already exist read the ACL. MediaWiki's `archive` table, and its history-merge machinery, have no counterpart.
 
+**A deletion that takes the talk page answers to the talk page's ACLs too** ([0023](../decisions/0023-moderation.md) A24): `delete` is checked on the talk page's chain as on the page's, and a talk page the deleter may not read is left as it is, as for a page that has none (§5.5). A thread whose home is deleted is missing at its own title and page ID as well, for every lookup that leaves a deleted page out.
+
 ### 6.3 What hiding does
 
-*Sources: [0023](../decisions/0023-moderation.md) §5, A16, A22, A23; [0056](../decisions/0056-security-model.md) A25.*
+*Sources: [0023](../decisions/0023-moderation.md) §5, A16, A22, A23, A24; [0056](../decisions/0056-security-model.md) A25.*
 
 **Hiding one revision's parts.** A `record` ACL with `parts` sets the visibility bits that the API and `view.activity.visibility` carry:
 
@@ -601,6 +603,8 @@ A suppressed part adds MediaWiki's `suppressed` flag for those who may see that 
 **Hiding a username.** An `actor` ACL restricted to `suppress` is what sets the `hidden` status of an actor ([07](07-actors-and-accounts.md)). While it holds, the name is omitted from every projection and response for everyone outside the group, `sioc:name` is not emitted, and every attribution to the actor reads as hidden. It is set by the `hideuser` right, and MediaWiki's practice of setting it on a block is kept as a checkbox on `Special:Block` that writes the ACL beside the `block` record (§3.3). It is lifted the same way: an unblock, or a reblock without the checkbox, by a holder of `hideuser` retires the ACL (§4.3), while an administrator without `hideuser` lifts the block alone and the name stays hidden ([0056](../decisions/0056-security-model.md) A25). Hiding a name is reversible; removing a past name from the actor's history is `erase`, as for vanishing. **The threads on a hidden user's talk page are hidden with it**: the user encloses a thread whose home is their talk page, so the `actor` ACL is in the thread's chain and the thread reads as removed outside the group, as the talk page is absent; and a post's author shows no name wherever the name is hidden ([0023](../decisions/0023-moderation.md) A16).
 
 **Redaction is per viewer** (§5.7), and hiding reaches every derived copy as erasure does: the projection that applies an ACL bumps the target's generation, purges its keys and tags, deletes or re-sends its search document, and removes delivered notifications whose content is now hidden ([03](03-storage-caches-and-search.md) §9.6). Shared caches hold only the public form, so a hidden field never has to be purged from a cache that a member of the group filled.
+
+**A block does not name a blocker whose name is hidden** ([0023](../decisions/0023-moderation.md) A24): `list=blocks` gives `byhidden` in place of `by` and `byid`, as a change gives `userhidden`.
 
 ### 6.4 Patrolling
 
@@ -795,11 +799,13 @@ values_added.exists(v, v.property == "doi" && !v.text.matches("^10\\.[0-9]{4,9}/
 
 ### 7.6 Change tags and the tag registry
 
-*Sources: [0030](../decisions/0030-edit-filters.md) §5.*
+*Sources: [0030](../decisions/0030-edit-filters.md) §5, A14.*
 
 **Change tags live in the attestation part** of a record, whose meaning widens from "who is responsible" to "who, and how": the actor, the job, and the tags ([01](01-log-and-records.md) §2.4). A tag is a short registered string; `tag` actions add the filter's tags, `job:{id}` and the OAuth consumer tag are tags of the same kind, MediaWiki's `mw-undo` and `mw-manual-revert` are written by the undo path, and `mw-rollback` by a rollback (§6.7). Tags are in the erasable body, since a tag can be an accusation.
 
 **The tag registry.** A user-defined tag is a tenant `config` record of kind `tag`: its name is the key, and the content holds a description, an `active` flag and the group whose members may apply it by hand with `action=tag`. The prefixes `job:`, `oauth:`, `filter:` and `mw-` are reserved for the paths that write them and cannot be registered. `managetags/*` events project from the records and `tag/update` from manual application; `list=tags` and `Special:Tags` read the registry; a filter's `tag` action names a registered, active tag. The right is `managechangetags` (`sysop`); applying a tag by hand needs `changetags`, held by `user`, subject to the tag's own group.
+
+**A request's `tags` parameter may not name a tag a path of the server writes** ([0030](../decisions/0030-edit-filters.md) A14): one with a reserved prefix, or `bot`, which the feeds read as the bot flag and which the `bot` and `markbot` parameters write for a caller who holds the right. Such a request is refused with MediaWiki's `tags-apply-not-allowed-one`, before anything is written, by every write module alike. Until the registry is built any other tag is taken as given.
 
 ### 7.7 Farm-wide filters
 
@@ -942,6 +948,8 @@ The layer that resolves the tenant and the caller for every request (§1.4; [18]
 
 The handlers' own copies of these steps go. A route added without a registry entry is not routed.
 
+**Until the edge is built**, the routes about no one target that were found serving an outsider of a private tenant (`/jobs`, `/entity-sources`, `/provider/{code}/mirror`, `/updates`) refuse one with `403 permissiondenied`, as `/reports` does, through one helper of the REST crate ([0118](../decisions/0118-enforcement-below-the-handler.md) A1). `/settings` still answers an outsider: the site reads it for every page, the login page included, and what it gives one is the registry's to say (item 2).
+
 ### 9.2 One viewer: the chain defines, the hidden set indexes
 
 *Sources: [0118](../decisions/0118-enforcement-below-the-handler.md) §3.*
@@ -1044,3 +1052,28 @@ When a `read` restriction is written, changed or retired on a target of any kind
 - **Composition** follows for what the targets project onto others ([06](06-statements-and-properties.md) §7.2).
 
 It is one queueing, by enclosure, and no consumer keeps its own list of the kinds of target that matter to it: an entity's own ACL, its namespace's, its graph's, its tenant's and a set's reach every consumer alike.
+
+### 9.8 What an expansion inherits
+
+*Sources: [0118](../decisions/0118-enforcement-below-the-handler.md) §12.*
+
+**An expansion has to do something to open access, and nothing to keep it closed.** A route, a query, a write, a job, a table, a kind of target or an output added later starts from the rules of §9.1 to §9.7 without its author applying them:
+
+| What is added | What it starts with | What its author still says |
+|---|---|---|
+| A route or an Action API module | The edge's checks before the handler runs, and a viewer in place of a database handle (§9.1, §9.2) | What it answers an outsider, in its registry entry; an entry that says nothing is `absent` |
+| A query | A place only in the query layer, behind a function that takes the viewer (§9.3) | Its filter, which the reader role's policy backs on the containment axis (§9.6) |
+| A write | No append without `authorize` in the same transaction (§9.4) | Its target and its permission |
+| A job | Its submitter's authority, narrowed (§9.5) | Nothing |
+| A `view` table | Nothing by itself | Its policy, or that it is public and why (rule 1) |
+| A kind of target or of record | Nothing by itself | What each line does with it (rule 2) |
+| An output: a dump, a feed, an index, a cache | Nothing by itself | Its audience (rule 3) |
+
+The last three rows are what the layers do not give by themselves. Three rules close them, and a fourth tests every row.
+
+1. **A `view` table is closed until it is declared.** Every table of `view` has an entry in `view-tables.toml`, which says either that the reader role's policy covers it (§9.6) or that it is public, with the reason: it holds nothing about a target, or only what an outsider is shown. A check against a migrated database fails for a table with no entry, for one declared as covered that has no policy for `ts_reader`, and for an entry with no table. A table added with no decision then fails the build, where before it was readable until someone noticed.
+2. **A kind no rule names is refused.** Wherever a line branches on the kind of a target or of a record (the viewer's chain and the hidden set, `authorize`, the policy's enclosures, the queue of §9.7), the branch names every kind, and a kind it passes over is named with the reason. None ends in a catch-all arm, so a new kind does not compile until each line says what it does with it. Where a kind arrives as data, an ACL whose target the code cannot read fails the request and is never taken as no restriction, and a record of a kind `authorize` does not know is refused.
+3. **An output declares its audience.** An output is anything that holds or sends content other than a response built for the viewer who asked: the update stream, a dump, a feed, the search index, a report, a count, an inbox, a response cache. Each has an entry in `outputs.toml` that names its audience. A **public** output holds only the public form: it is a consumer of §9.7's queue, and §5.8 case 13 reads the registry for what to check. A **per-viewer** output is built through the viewer (§9.2); where it is stored, it is stored under what that viewer may read (a response cache's key, §5.8 case 7), and it is a consumer of the queue too where what its viewer may read can change after it was written (an inbox). There is no third audience: a backup and an instance export are system work (§9), and no route serves them. How an output nobody registered is caught is open ([0118](../decisions/0118-enforcement-below-the-handler.md) Q11).
+4. **The battery plants a marker.** The fixtures of §5.8 case 10 put one marker string into every text a confidential target holds: its title, its text, its labels, its edit summaries, the name of a hidden account. Each registered route and module is then requested by the outsider and by the account outside the group, and each public output of rule 3 is read. The marker anywhere in a response, a header or a stored form fails the test. The test names no field and no route, so it covers a response nobody thought to assert on, and a route is probed from the day it is registered. A route whose parameters the fixtures cannot fill fails the test; it is not skipped. It needs none of §9.1 to §9.6, and is built before them.
+
+**Reviewing an expansion is then reading lists.** What a change opens on purpose shows as an entry it adds to a registry (a route's answer to an outsider, a public table, an output) or as a system entry point with its reason (§9). A change that adds none of these and still returns something new to an outsider fails rule 4.

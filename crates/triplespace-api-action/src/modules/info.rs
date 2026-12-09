@@ -253,6 +253,24 @@ pub async fn info(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiEr
                 .map_err(ApiError::internal)?,
                 _ => None,
             };
+            // A reservation the caller may not read is not told apart from a free title
+            // (09 §4.8, §5.3): its restrictions, which name its group, are its group's
+            // to see.
+            let reserved = match reserved {
+                Some(id)
+                    if triplespace_projections::acl_read::page_readable(
+                        &ctx.reader(),
+                        &ctx.tenant.slug,
+                        &ctx.caller.effective,
+                        id,
+                    )
+                    .await
+                    .map_err(ApiError::internal)? =>
+                {
+                    Some(id)
+                }
+                _ => None,
+            };
             let protection = match reserved {
                 Some(id) => {
                     let ask = PageAsk {
