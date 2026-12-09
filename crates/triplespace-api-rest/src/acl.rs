@@ -78,6 +78,7 @@ async fn context_on(
         accept_language: None,
         batch: std::sync::atomic::AtomicU64::new(0),
         unchanged: std::sync::Mutex::new(None),
+        epochs: std::sync::Arc::default(),
     })
 }
 

@@ -35,7 +35,6 @@ use scatter_actors::{ReadDecision, Timestamp, read_decision};
 use scatter_ingest::IngestError;
 use scatter_ingest::job::{Counts, Job};
 use scatter_ingest::write::Attestation;
-use scatter_log_postgres::PgClient;
 use scatter_log_postgres::ids::partition_from_db;
 use scatter_projection::{Backend as _, Pipeline};
 use scatter_providers::Registry;
@@ -43,6 +42,7 @@ use scatter_wikibase_changeset::{JobHeader, Mode};
 use serde::{Deserialize, Serialize};
 use tokio_postgres::GenericClient;
 use triplespace_projections::acl_read;
+use triplespace_projections::common::Partitions;
 
 use crate::PgIngest;
 use crate::revert::{Moderated, delete_target, groups, hide_post};
@@ -309,7 +309,7 @@ async fn ends<C: GenericClient>(
 /// # Errors
 ///
 /// The store's; a request naming neither a target nor a tag, or both.
-pub async fn candidates<C: GenericClient + PgClient>(
+pub async fn candidates<C: GenericClient + Partitions>(
     client: &C,
     tenant: &str,
     request: &NukeRequest,
@@ -541,7 +541,7 @@ async fn touched_by<C: GenericClient>(
 
 /// The candidates `reader` may know of, each marked where a confidential restriction
 /// covers it: one whose chain reads as absent to them is dropped (0047 §7, A44).
-async fn visible<C: PgClient>(
+async fn visible<C: Partitions>(
     client: &C,
     tenant: &str,
     reader: &Effective,
@@ -586,7 +586,7 @@ async fn visible<C: PgClient>(
 ///
 /// The store's; an actor without an account on the tenant, or without `nuke`.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-pub async fn run<C: GenericClient + PgClient>(
+pub async fn run<C: GenericClient + Partitions>(
     store: &PgIngest,
     pipeline: &Pipeline<PgIngest>,
     client: &C,

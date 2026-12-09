@@ -100,7 +100,6 @@ struct Inner {
     config: Config,
     trust: TrustList,
     forwarder_keys: KeyCache,
-    nothing_hidden: crate::pages::NothingHidden,
     l0: crate::l0::L0,
     build: crate::version::BuildInfo,
     probes: crate::version::Probes,
@@ -190,7 +189,6 @@ impl App {
                 config,
                 trust,
                 forwarder_keys: KeyCache::default(),
-                nothing_hidden: crate::pages::NothingHidden::default(),
                 l0: crate::l0::L0::default(),
                 build,
                 probes: crate::version::Probes::default(),
@@ -575,12 +573,6 @@ impl App {
     #[must_use]
     pub fn l0(&self) -> &crate::l0::L0 {
         &self.inner.l0
-    }
-
-    /// The hidden-set L0 cache ([`crate::pages::hidden`]).
-    #[must_use]
-    pub fn nothing_hidden(&self) -> &crate::pages::NothingHidden {
-        &self.inner.nothing_hidden
     }
 
     /// This binary's build and components (0077 §15).

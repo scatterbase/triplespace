@@ -297,6 +297,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0065_composition_failure",
         sql: include_str!("../migrations/0065_composition_failure.sql"),
     },
+    Migration {
+        name: "0066_l0_epoch",
+        sql: include_str!("../migrations/0066_l0_epoch.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

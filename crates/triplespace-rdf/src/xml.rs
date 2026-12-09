@@ -30,6 +30,7 @@ use scatter_log::body::{ATTESTATION, COMMENT, CONTENT};
 use scatter_log_postgres::{PgClient, ids, log};
 use scatter_wikibase_model::EntityId;
 use tokio_postgres::GenericClient;
+use triplespace_projections::common::Partitions;
 use triplespace_projections::common::target_kind;
 use triplespace_projections::pages::TenantNames;
 use triplespace_projections::read::iso8601;
@@ -298,7 +299,7 @@ pub(crate) fn cap_of(cap: usize) -> i64 {
 /// of all of them no more than one past `limit`. The cut is the database's, so a long
 /// history is never read whole; the count of what the caps keep comes with the rows.
 #[allow(clippy::too_many_arguments)]
-async fn revision_rows<C: PgClient + GenericClient>(
+async fn revision_rows<C: Partitions + GenericClient>(
     client: &C,
     tenant: &str,
     partitions: &[i64],
@@ -405,7 +406,7 @@ async fn revision_rows<C: PgClient + GenericClient>(
 ///
 /// A selection over `limit`, or a database failure.
 #[allow(clippy::too_many_lines)]
-pub async fn plan<C: PgClient + GenericClient>(
+pub async fn plan<C: Partitions + GenericClient>(
     client: &C,
     tenant: &str,
     reader: &Reader,
@@ -763,7 +764,7 @@ pub struct Export {
 /// # Errors
 ///
 /// A selection over `limit`, or a database failure.
-pub async fn build<C: PgClient + GenericClient>(
+pub async fn build<C: Partitions + GenericClient>(
     client: &C,
     tenant: &str,
     reader: &Reader,

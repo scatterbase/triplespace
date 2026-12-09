@@ -15,6 +15,7 @@ use scatter_log_postgres::{PgClient, checkpoints};
 use tokio_postgres::GenericClient;
 use tokio_postgres::types::ToSql;
 use triplespace_projections::acl_read;
+use triplespace_projections::common::Partitions;
 
 pub use scatter_integrity::checkpoint::host_of;
 use triplespace_projections::common::target_kind;
@@ -215,7 +216,7 @@ impl Reader {
     /// # Errors
     ///
     /// A tenant the reader may not read, or a database failure.
-    pub async fn new<C: PgClient>(
+    pub async fn new<C: Partitions>(
         tx: &C,
         tenant: &str,
         effective: Effective,
@@ -246,7 +247,7 @@ impl Reader {
     ///
     /// A database failure.
     #[allow(clippy::too_many_lines)]
-    pub async fn decide<C: PgClient>(
+    pub async fn decide<C: Partitions>(
         &self,
         tx: &C,
         tenant: &str,
@@ -368,7 +369,7 @@ impl Reader {
     }
 
     /// Whether the reader may read an entity or page now, by its chain (09 §5).
-    async fn target_readable<C: PgClient>(
+    async fn target_readable<C: Partitions>(
         &self,
         tx: &C,
         tenant: &str,

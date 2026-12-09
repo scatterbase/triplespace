@@ -172,12 +172,13 @@ async fn watch_fields(
 async fn protection_of(ctx: &Ctx, page: &PageAsk) -> Result<Value, ApiError> {
     use scatter_actors::acl::{READ, ReadKind, Target};
     let tenant = &ctx.tenant.slug;
+    let reader = ctx.reader();
     let chain = match &page.id {
         Some(id) => {
-            triplespace_projections::acl_read::entity_chain(ctx.db(), tenant, id.as_str(), None)
+            triplespace_projections::acl_read::entity_chain(&reader, tenant, id.as_str(), None)
                 .await
         }
-        None => triplespace_projections::acl_read::page_chain(ctx.db(), tenant, page.page_id).await,
+        None => triplespace_projections::acl_read::page_chain(&reader, tenant, page.page_id).await,
     }
     .map_err(ApiError::internal)?;
     let own = match &page.id {

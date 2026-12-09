@@ -54,6 +54,8 @@ pub struct Ctx {
     /// asked for was already so (18 §1.5): the response warns with it under the
     /// action's name ([`Ctx::unchanged`]).
     pub unchanged: std::sync::Mutex<Option<String>>,
+    /// The L0 epochs the request has read ([`Ctx::reader`]; 0014 A39).
+    pub epochs: std::sync::Arc<crate::l0::Epochs>,
 }
 
 impl Ctx {
@@ -67,7 +69,7 @@ impl Ctx {
     /// for reads, never for a write's own unit of work.
     #[must_use]
     pub fn reader(&self) -> crate::l0::Reader<'_, Object> {
-        self.app.l0().reader(&self.client)
+        self.app.l0().reader_in(&self.client, &self.epochs)
     }
 
     /// A connection of the accounts service (0013 §4, A99), for what reads or writes
@@ -188,6 +190,20 @@ async fn multipart_into(
 }
 
 /// The batch a write joined (0104 §6), reported beside the module's own answer.
+/// The error code and the cookie of a response, as headers of the HTTP response.
+fn with_error_and_cookie(response: &ApiResponse, r: &mut Response) {
+    if let Some(e) = &response.error
+        && let Ok(v) = header::HeaderValue::from_str(&e.code)
+    {
+        r.headers_mut().insert("MediaWiki-API-Error", v);
+    }
+    if let Some(c) = &response.set_cookie
+        && let Ok(v) = header::HeaderValue::from_str(c)
+    {
+        r.headers_mut().insert(header::SET_COOKIE, v);
+    }
+}
+
 fn with_batch(ctx: &Ctx, response: &mut ApiResponse) {
     let batch = ctx.batch.load(std::sync::atomic::Ordering::Relaxed);
     if batch != 0 && response.error.is_none() {
@@ -259,6 +275,7 @@ pub async fn handle(
         accept_language: accept_language(&headers),
         batch: std::sync::atomic::AtomicU64::new(0),
         unchanged: std::sync::Mutex::new(None),
+        epochs: std::sync::Arc::default(),
     };
     let mut response = match dispatch(&mut ctx).await {
         Ok(r) => r,
@@ -296,16 +313,7 @@ pub async fn handle(
         class,
         &ctx.cache_tags,
     );
-    if let Some(e) = &response.error
-        && let Ok(v) = header::HeaderValue::from_str(&e.code)
-    {
-        r.headers_mut().insert("MediaWiki-API-Error", v);
-    }
-    if let Some(c) = &response.set_cookie
-        && let Ok(v) = header::HeaderValue::from_str(c)
-    {
-        r.headers_mut().insert(header::SET_COOKIE, v);
-    }
+    with_error_and_cookie(&response, &mut r);
     r
 }
 

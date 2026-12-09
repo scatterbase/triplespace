@@ -194,7 +194,7 @@ pub async fn handle(
         None
     } else {
         match triplespace_projections::acl_read::entity_chain(
-            &client,
+            &reader,
             &r.tenant.slug,
             r.id.as_str(),
             None,

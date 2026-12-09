@@ -181,8 +181,8 @@ projections as the stage 3 work, measured against the 1M slice of [`real-dumps.m
 Every read on a tenant with confidential targets starts by computing what the caller may not see
 (09 §5.3; 0056 A19): one query over the tenant's confidential ACLs, then the subpages and threads
 they enclose. `tools/hidden_set_bench.py` measures it: an outsider (a non-empty set, recomputed
-every request) and a member of the group (an empty set, remembered by `pages::NothingHidden`
-until the ACL frontier moves), at 0, 200 and 1,000 confidential pages, p50/p90 of 20 requests
+every request) and a member of the group (an empty set, remembered in L0 under the tenant's
+L0 epoch, which every ACL record moves on; until 0014 A39, under a frontier read from `view.acl`), at 0, 200 and 1,000 confidential pages, p50/p90 of 20 requests
 after a warm-up, on a release build in the cloud sandbox (2026-10-24, `BENCH=1 BIN=target/release
 tools/acl_check.sh`).
 
@@ -217,8 +217,8 @@ outsider request, 90–170 ms per member `recentchanges`):
 
 The debug-build figures in the implementation backlog (12→34 ms, 20→58 ms at 200 pages) predate
 both fixes. **Still open:** a non-empty set is recomputed on every request; caching it needs a
-key that also moves with page and thread writes under hidden targets (the pages frontier beside
-the ACL frontier), which is the next step if a tenant with thousands of confidential pages
+key that also moves with page and thread writes under hidden targets (a pages epoch beside
+the L0 epoch), which is the next step if a tenant with thousands of confidential pages
 appears. The feed also computes its lateral joins before sorting and limiting when the planner
 scans `view.activity` sequentially (a small table); on a large one it walks the time index.
 

@@ -3,12 +3,24 @@
 //! [`Reader`], a connection that answers [`Partitions`] from the cache; the write path's
 //! unit of work never does, since it must read the rows it has just written.
 //!
-//! **What it holds**, so far: the rows of `log.partition`, which are fixed at creation and
-//! so never go stale; the clusters entities are members of, as [`Partitions::membership`],
-//! [`Partitions::canonical_map`] and [`Partitions::exact_matches`] answer them; and each
-//! tenant's table of names ([`crate::App::registry_for`]).
+//! **What it holds**: the rows of `log.partition`, which are fixed at creation and so
+//! never go stale; the clusters entities are members of, as [`Partitions::membership`],
+//! [`Partitions::canonical_map`] and [`Partitions::exact_matches`] answer them; each
+//! tenant's table of names ([`crate::App::registry_for`]); and its ACLs and set members,
+//! as [`Partitions::acls`] and [`Partitions::sets_of`] answer them, with the principals
+//! for whom nothing on it is hidden ([`crate::pages::hidden`]).
 //!
-//! **How it learns of a change** (0014 A38). The projections say on
+//! **How it learns of a change** (0014 A38, A39). Two ways. ACLs and sets are held under
+//! the tenant's **L0 epoch** (`ops.visibility_epoch.l0_epoch`), which the ACL projection
+//! moves on in the transaction that changes them: a [`Reader`] reads it once, on its first
+//! question about ACLs, and asks only for entries held under it, so a change is seen by
+//! every process from the moment it commits, and by the next request of the one that made
+//! it. Rows read after the epoch was are at least as new as it, so an entry stored under
+//! an epoch never holds a state older than that epoch's, and the epoch needs no counter
+//! against races. An entry under an older epoch is never asked for again, and goes as
+//! the least recently used do.
+//!
+//! The rest learn of a change by notice. The projections say on
 //! [`triplespace_projections::common::L0_CHANNEL`] what changed, `cluster:{tenant}` or
 //! `registry:{tenant}`, and Postgres delivers it when their transaction commits.
 //! [`listen`] holds a connection on the channel and drops the tenant's entries; the shared
@@ -17,19 +29,20 @@
 //! first connects, and from the moment it loses its connection until it has connected
 //! again and dropped everything, a read asks Postgres. A notification reaches a process a
 //! few milliseconds after the commit, which is the bound on staleness here; an ACL, whose
-//! staleness would show what was just hidden, is not held on these terms.
+//! staleness would show what was just hidden, is held under the epoch instead.
 //!
 //! **A read that races a change.** A read that asked Postgres before a change committed
 //! and stores its answer after the change's notification was handled would keep the old
 //! answer. Each change moves a counter, and an answer is stored only if the counter has
 //! not moved since its read began.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use moka::future::Cache;
+use scatter_actors::Acl;
 use scatter_log_postgres::PgClient;
 use tokio_postgres::{Error, Statement};
 use triplespace_projections::common::{L0_CHANNEL, PartitionInfo, Partitions};
@@ -40,6 +53,28 @@ pub const ENTRIES: u64 = 100_000;
 
 /// A key of an entry about one entity on one tenant.
 type Key = (String, String);
+
+/// A key of an entry held under a tenant's L0 epoch: the tenant, the epoch, and what the
+/// entry is about (an ACL's target key; `kind:id` for a set member; a principal).
+type EpochKey = (String, i64, String);
+
+/// The L0 epochs a request has read, by tenant: each is read once, on the first question
+/// that needs it, and holds for the rest of the request. Shared by the readers one
+/// request makes ([`L0::reader_in`]).
+#[derive(Debug, Default)]
+pub struct Epochs(Mutex<HashMap<String, i64>>);
+
+impl Epochs {
+    fn get(&self, tenant: &str) -> Option<i64> {
+        self.0.lock().ok()?.get(tenant).copied()
+    }
+
+    fn set(&self, tenant: &str, epoch: i64) {
+        if let Ok(mut m) = self.0.lock() {
+            m.entry(tenant.to_string()).or_insert(epoch);
+        }
+    }
+}
 
 /// The process's L0. One per [`crate::App`]; cheap to clone.
 #[derive(Clone)]
@@ -58,6 +93,9 @@ struct Inner {
     canonical: Cache<Key, Option<String>>,
     matches: Cache<Key, Vec<String>>,
     registries: Cache<String, &'static scatter_providers::Registry>,
+    acls: Cache<EpochKey, Option<Acl>>,
+    sets: Cache<EpochKey, Vec<u64>>,
+    nothing_hidden: Cache<EpochKey, ()>,
 }
 
 impl std::fmt::Debug for L0 {
@@ -99,6 +137,9 @@ impl L0 {
                 canonical: cache(capacity),
                 matches: cache(capacity),
                 registries: cache(capacity),
+                acls: cache(capacity),
+                sets: cache(capacity),
+                nothing_hidden: cache(capacity),
             }),
         }
     }
@@ -221,10 +262,44 @@ impl L0 {
         }
     }
 
-    /// A connection that answers [`Partitions`] from this cache.
+    /// A connection that answers [`Partitions`] from this cache, reading each tenant's
+    /// epoch afresh.
     #[must_use]
     pub fn reader<'a, C: Partitions>(&'a self, client: &'a C) -> Reader<'a, C> {
-        Reader { client, l0: self }
+        self.reader_in(client, &Arc::default())
+    }
+
+    /// A connection that answers [`Partitions`] from this cache under the epochs a
+    /// request has read, or reads them into it.
+    #[must_use]
+    pub fn reader_in<'a, C: Partitions>(
+        &'a self,
+        client: &'a C,
+        epochs: &Arc<Epochs>,
+    ) -> Reader<'a, C> {
+        Reader {
+            client,
+            l0: self,
+            epochs: Arc::clone(epochs),
+        }
+    }
+
+    /// Whether nothing on `tenant` was found hidden from `principal` under `epoch`
+    /// ([`crate::pages::hidden`]).
+    #[must_use]
+    pub fn nothing_hidden(&self, tenant: &str, epoch: i64, principal: &str) -> bool {
+        self.inner
+            .nothing_hidden
+            .contains_key(&(tenant.to_string(), epoch, principal.to_string()))
+    }
+
+    /// Remembers that nothing on `tenant` is hidden from `principal` under `epoch`: read,
+    /// like every entry under an epoch, after the epoch was.
+    pub async fn remember_nothing_hidden(&self, tenant: &str, epoch: i64, principal: &str) {
+        self.inner
+            .nothing_hidden
+            .insert((tenant.to_string(), epoch, principal.to_string()), ())
+            .await;
     }
 
     /// How many entries each cache holds, for tests and the admin listener.
@@ -238,6 +313,9 @@ impl L0 {
             ("canonical", i.canonical.entry_count()),
             ("matches", i.matches.entry_count()),
             ("registries", i.registries.entry_count()),
+            ("acls", i.acls.entry_count()),
+            ("sets", i.sets.entry_count()),
+            ("nothing_hidden", i.nothing_hidden.entry_count()),
         ]
         .into_iter()
         .collect()
@@ -252,6 +330,9 @@ impl L0 {
         i.canonical.run_pending_tasks().await;
         i.matches.run_pending_tasks().await;
         i.registries.run_pending_tasks().await;
+        i.acls.run_pending_tasks().await;
+        i.sets.run_pending_tasks().await;
+        i.nothing_hidden.run_pending_tasks().await;
     }
 }
 
@@ -260,6 +341,7 @@ impl L0 {
 pub struct Reader<'a, C> {
     client: &'a C,
     l0: &'a L0,
+    epochs: Arc<Epochs>,
 }
 
 impl<C: PgClient> PgClient for Reader<'_, C> {
@@ -273,6 +355,60 @@ impl<C: PgClient> PgClient for Reader<'_, C> {
 }
 
 impl<C: Partitions> Reader<'_, C> {
+    /// The tenant's L0 epoch, read on the first call for it and the same for the rest of
+    /// the request (0014 A39).
+    ///
+    /// # Errors
+    ///
+    /// The database's.
+    pub async fn epoch(&self, tenant: &str) -> Result<i64, String> {
+        if let Some(e) = self.epochs.get(tenant) {
+            return Ok(e);
+        }
+        let e = triplespace_projections::common::l0_epoch(self.client, tenant).await?;
+        self.epochs.set(tenant, e);
+        Ok(self.epochs.get(tenant).unwrap_or(e))
+    }
+
+    /// The answer for each of `ids` from `cache` under the tenant's epoch, asking `ask`
+    /// for those it does not hold and storing what it answers, `missing` for an ID it
+    /// does not name. Always stored: what is read after the epoch is at least as new.
+    async fn at_epoch<V: Clone + Send + Sync + 'static, F, Fut>(
+        &self,
+        cache: &Cache<EpochKey, V>,
+        tenant: &str,
+        ids: &[String],
+        missing: V,
+        ask: F,
+    ) -> Result<BTreeMap<String, V>, String>
+    where
+        F: FnOnce(Vec<String>) -> Fut,
+        Fut: Future<Output = Result<BTreeMap<String, V>, String>>,
+    {
+        let epoch = self.epoch(tenant).await?;
+        let key = |id: &str| (tenant.to_string(), epoch, id.to_string());
+        let mut out = BTreeMap::new();
+        let mut misses = Vec::new();
+        for id in ids {
+            match cache.get(&key(id)).await {
+                Some(v) => {
+                    out.insert(id.clone(), v);
+                }
+                None => misses.push(id.clone()),
+            }
+        }
+        if misses.is_empty() {
+            return Ok(out);
+        }
+        let mut asked = ask(misses.clone()).await?;
+        for id in misses {
+            let v = asked.remove(&id).unwrap_or_else(|| missing.clone());
+            cache.insert(key(&id), v.clone()).await;
+            out.insert(id, v);
+        }
+        Ok(out)
+    }
+
     /// The answer for each of `ids` from `cache`, asking `ask` for those it does not hold
     /// and storing what it answers, `missing` for an ID it does not name.
     async fn each<V: Clone + Send + Sync + 'static, F, Fut>(
@@ -407,6 +543,65 @@ impl<C: Partitions> Partitions for Reader<'_, C> {
             )
             .await?;
         Ok(answers.into_iter().filter(|(_, v)| !v.is_empty()).collect())
+    }
+
+    async fn acls(&self, tenant: &str, keys: &[String]) -> Result<BTreeMap<String, Acl>, String> {
+        let answers = self
+            .at_epoch(
+                &self.l0.inner.acls,
+                tenant,
+                keys,
+                None,
+                |misses| async move {
+                    Ok(self
+                        .client
+                        .acls(tenant, &misses)
+                        .await?
+                        .into_iter()
+                        .map(|(k, v)| (k, Some(v)))
+                        .collect())
+                },
+            )
+            .await?;
+        Ok(answers
+            .into_iter()
+            .filter_map(|(k, v)| v.map(|v| (k, v)))
+            .collect())
+    }
+
+    async fn sets_of(
+        &self,
+        tenant: &str,
+        kind: &'static str,
+        ids: &[String],
+    ) -> Result<BTreeMap<String, Vec<u64>>, String> {
+        let keyed: Vec<String> = ids.iter().map(|id| format!("{kind}:{id}")).collect();
+        let answers = self
+            .at_epoch(
+                &self.l0.inner.sets,
+                tenant,
+                &keyed,
+                Vec::new(),
+                |misses| async move {
+                    let plain: Vec<String> = misses
+                        .iter()
+                        .map(|k| k[kind.len() + 1..].to_string())
+                        .collect();
+                    Ok(self
+                        .client
+                        .sets_of(tenant, kind, &plain)
+                        .await?
+                        .into_iter()
+                        .map(|(id, sets)| (format!("{kind}:{id}"), sets))
+                        .collect())
+                },
+            )
+            .await?;
+        Ok(answers
+            .into_iter()
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(k, v)| (k[kind.len() + 1..].to_string(), v))
+            .collect())
     }
 }
 

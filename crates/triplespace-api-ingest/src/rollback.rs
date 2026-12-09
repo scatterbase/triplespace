@@ -21,11 +21,11 @@ use scatter_ingest::IngestError;
 use scatter_ingest::IngestStore as _;
 use scatter_ingest::write::{Attestation, RawRecord, Request, write_operation, write_raw};
 use scatter_log::cbor::Value;
-use scatter_log_postgres::PgClient;
 use scatter_pages::PageOp;
 use scatter_projection::{Backend as _, Pipeline};
 use scatter_providers::Registry;
 use tokio_postgres::GenericClient;
+use triplespace_projections::common::Partitions;
 use triplespace_projections::common::{content, target_kind, to_jsonb};
 use triplespace_projections::pages::PAYLOAD as PAYLOAD_PAGE;
 
@@ -161,7 +161,7 @@ fn row(r: &tokio_postgres::Row) -> Row {
 ///
 /// [`RollbackError`]: the refusals, and the store's own.
 #[allow(clippy::too_many_lines)]
-pub async fn rollback<C: GenericClient + PgClient>(
+pub async fn rollback<C: GenericClient + Partitions>(
     store: &PgIngest,
     pipeline: &Pipeline<PgIngest>,
     client: &C,
@@ -191,7 +191,7 @@ pub async fn rollback<C: GenericClient + PgClient>(
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-async fn run<C: GenericClient + PgClient>(
+async fn run<C: GenericClient + Partitions>(
     store: &PgIngest,
     pipeline: &Pipeline<PgIngest>,
     client: &C,

@@ -238,9 +238,9 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   A probe of a route proves nothing unless the route carried the text before it was hidden: the
   `hidden-text` section checks that first.
 - A test that writes `view.acl` directly (bypassing records) calls `write_acl` and `remove_acl`
-  in `triplespace-server/tests/common/mod.rs` (`mod common;`), which move the ACL frontier; a
-  bare `INSERT` can leave it where it was, and the hidden-set cache then answers "nothing
-  hidden" from before.
+  in `triplespace-server/tests/common/mod.rs` (`mod common;`), which move the tenant's L0
+  epoch on as the ACL projection does (0014 A39); after a bare `INSERT` the server's L0 goes
+  on answering the tenant's chains, sets and "nothing hidden" from before.
 - `tests/moderation.rs` has helpers for more accounts: `instance(name)` (a fresh database per
   test), `account(router, name, password)` (`action=createaccount`, solving the challenge) and
   `grant(app, name, group)` (a membership record written through the pipeline).

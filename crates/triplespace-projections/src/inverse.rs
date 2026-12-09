@@ -196,7 +196,7 @@ async fn datatype<C: Partitions>(
 /// Whether everyone may read the entity, leaving the tenant's own restriction aside
 /// (06 §7.2): a statement on an entity some readers may not see projects nothing, and a
 /// private tenant's entities are as private as their targets.
-async fn public<C: PgClient>(client: &C, tenant: &str, id: &EntityId) -> Result<bool, String> {
+async fn public<C: Partitions>(client: &C, tenant: &str, id: &EntityId) -> Result<bool, String> {
     let chain = crate::acl_read::entity_chain(client, tenant, id.as_str(), Some("local")).await?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

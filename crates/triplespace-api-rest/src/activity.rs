@@ -337,6 +337,7 @@ async fn asked(
         accept_language: None,
         batch: std::sync::atomic::AtomicU64::new(0),
         unchanged: std::sync::Mutex::new(None),
+        epochs: std::sync::Arc::default(),
     };
     // The caller's watch set (16 §4.3).
     let mut holding = None;

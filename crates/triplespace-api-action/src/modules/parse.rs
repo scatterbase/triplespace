@@ -279,9 +279,10 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     }
     // Triplespace's: what the site's Restricted pill shows (19 §1.3), for a page.
     if let Some(p) = &src.page {
-        let chain = triplespace_projections::acl_read::page_chain(ctx.db(), &tenant, p.page_id)
-            .await
-            .map_err(ApiError::internal)?;
+        let chain =
+            triplespace_projections::acl_read::page_chain(&ctx.reader(), &tenant, p.page_id)
+                .await
+                .map_err(ApiError::internal)?;
         if let Some(v) = pages::visibility_of(&chain) {
             out.insert("ts-visibility".into(), v);
         }

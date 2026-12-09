@@ -5,19 +5,12 @@ use serde_json::{Value, json};
 use std::sync::atomic::{AtomicI64, Ordering};
 use tokio_postgres::Client;
 
-/// Offsets this process has handed to [`write_acl`], so that a row written after another
-/// was removed never lands on a frontier an earlier state had.
+/// Offsets this process has handed to [`write_acl`], one per row it writes.
 static NEXT: AtomicI64 = AtomicI64::new(1);
 
 /// Writes a `read` restriction to `group` into `view.acl` directly, for an ACL no record
-/// can write yet, and moves the tenant's ACL frontier.
-///
-/// The hidden-set cache (`triplespace_api_action::pages::hidden`) remembers "nothing is
-/// hidden for this principal" by the frontier: the newest row's `offset` together with the
-/// row count. A row inserted at offset 0, or replaced in place, can leave both as they
-/// were, and the read under test is then answered from before the write. So the row takes
-/// an offset above every one in the table and every one this process has used, on an
-/// insert and on a replacement alike.
+/// can write yet, and moves the tenant's L0 epoch on as the ACL projection does (0014 A39),
+/// so that what a server holds of the tenant's ACLs is not served after it.
 pub async fn write_acl(
     db: &Client,
     tenant: &str,
@@ -44,10 +37,12 @@ pub async fn write_acl(
     )
     .await
     .unwrap();
+    triplespace_projections::common::bump_l0_epoch(db, tenant)
+        .await
+        .unwrap();
 }
 
-/// Removes a row [`write_acl`] wrote. The row count moves the frontier here, and the next
-/// [`write_acl`] takes a fresh offset.
+/// Removes a row [`write_acl`] wrote, and moves the tenant's L0 epoch on.
 pub async fn remove_acl(db: &Client, tenant: &str, target: &str) {
     let n = db
         .execute(
@@ -57,4 +52,7 @@ pub async fn remove_acl(db: &Client, tenant: &str, target: &str) {
         .await
         .unwrap();
     assert_eq!(n, 1, "no ACL row for {target}");
+    triplespace_projections::common::bump_l0_epoch(db, tenant)
+        .await
+        .unwrap();
 }

@@ -29,7 +29,6 @@ use scatter_ingest::job::{Counts, Job};
 use scatter_ingest::store::{IngestStore as _, Sequence};
 use scatter_ingest::write::{Attestation, RawRecord, Request, write_operation, write_raw};
 use scatter_log::cbor::Value;
-use scatter_log_postgres::PgClient;
 use scatter_pages::PageOp;
 use scatter_projection::{Backend as _, Pipeline};
 use scatter_providers::Registry;
@@ -38,6 +37,7 @@ use scatter_wikibase_changeset::{JobHeader, Mode};
 use scatter_wikibase_model::entity::Entity;
 use scatter_wikibase_model::id::EntityId;
 use tokio_postgres::GenericClient;
+use triplespace_projections::common::Partitions;
 use triplespace_projections::common::{attested, content, target_kind, to_jsonb};
 use triplespace_projections::pages::PAYLOAD as PAYLOAD_PAGE;
 use triplespace_projections::revision_state;
@@ -146,7 +146,7 @@ async fn state_before<C: GenericClient>(
 /// The operations that take an entity's local graph from its current state back to an
 /// earlier one, `before`, as `view.entity_revision` holds it; `None` where neither state
 /// names the entity. Shared with rollback ([`crate::rollback`]).
-pub(crate) async fn operations_back_to<C: GenericClient + PgClient>(
+pub(crate) async fn operations_back_to<C: GenericClient + Partitions>(
     client: &C,
     tenant: &str,
     key: &str,
@@ -399,7 +399,7 @@ enum Inverse {
 ///
 /// The store's; a job that does not exist on the tenant.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-pub async fn run_revert<C: GenericClient + PgClient>(
+pub async fn run_revert<C: GenericClient + Partitions>(
     store: &PgIngest,
     pipeline: &Pipeline<PgIngest>,
     client: &C,
@@ -735,7 +735,7 @@ pub async fn run_revert<C: GenericClient + PgClient>(
 
 /// The inverse of one record, or why there is none.
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
-async fn inverse_of<C: GenericClient + PgClient>(
+async fn inverse_of<C: GenericClient + Partitions>(
     store: &PgIngest,
     client: &C,
     cx: &mut triplespace_projections::PgCx,
@@ -1076,7 +1076,7 @@ async fn title_taken<C: GenericClient>(
 /// `action=undelete` refuses, where the person reverting lacks `undelete` or cannot read
 /// what was deleted.
 #[allow(clippy::too_many_arguments)]
-async fn undeletion_of<C: GenericClient + PgClient>(
+async fn undeletion_of<C: GenericClient + Partitions>(
     store: &PgIngest,
     client: &C,
     cx: &mut triplespace_projections::PgCx,

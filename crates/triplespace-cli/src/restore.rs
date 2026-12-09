@@ -19,7 +19,8 @@
 //!    since the backup, not the replay, is their record (an inbox's read marks, a queued
 //!    job), each checked first against the columns the backup holds;
 //! 7. the sequences of `ops` and `private` are set past the rows loaded, and every tenant's
-//!    `visibility_epoch` to the restore's time in microseconds (0103 A4);
+//!    `visibility_epoch`, and its L0 epoch with it, to the restore's time in microseconds
+//!    (0103 A4; 0014 A39);
 //! 8. the migrations run once more, giving every partition its grants.
 //!
 //! A backup that names a migration this binary lacks was written by a newer one, and is
@@ -777,14 +778,19 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
     // tenant's first bump, which the old instance may have reached after the backup.
     client
         .execute(
-            "INSERT INTO ops.visibility_epoch (tenant, epoch)
-             SELECT DISTINCT tenant, $1::bigint FROM log.partition WHERE tenant IS NOT NULL
-             ON CONFLICT (tenant) DO UPDATE SET epoch = EXCLUDED.epoch",
+            "INSERT INTO ops.visibility_epoch (tenant, epoch, l0_epoch)
+             SELECT DISTINCT tenant, $1::bigint, $1::bigint FROM log.partition
+             WHERE tenant IS NOT NULL
+             ON CONFLICT (tenant) DO UPDATE SET epoch = EXCLUDED.epoch,
+                                                 l0_epoch = EXCLUDED.l0_epoch",
             &[&epoch],
         )
         .await?;
     client
-        .execute("UPDATE ops.visibility_epoch SET epoch = $1", &[&epoch])
+        .execute(
+            "UPDATE ops.visibility_epoch SET epoch = $1, l0_epoch = $1",
+            &[&epoch],
+        )
         .await?;
     // The rebuild left no deltas and nothing shown (03 §4.11): every stream that was on
     // starts a new epoch and records its graphs again before it serves.

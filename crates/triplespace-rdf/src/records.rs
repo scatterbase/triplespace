@@ -12,6 +12,7 @@ use scatter_integrity::bundle::Withhold;
 use scatter_integrity::records::{Entry, RecordsExport, RecordsPartition};
 use scatter_log_postgres::{PgClient, checkpoints, ids, log, merkle};
 use tokio_postgres::GenericClient;
+use triplespace_projections::common::Partitions;
 use triplespace_projections::common::target_kind;
 
 pub use scatter_integrity::records::{MEDIA_TYPE, RecordsExport as Export};
@@ -67,7 +68,7 @@ fn db(e: impl std::fmt::Display) -> BuildError {
 ///
 /// A selection over `limit`, or a database failure.
 #[allow(clippy::too_many_lines)]
-pub async fn build<C: PgClient + GenericClient>(
+pub async fn build<C: Partitions + GenericClient>(
     client: &C,
     tenant: &str,
     reader: &Reader,
