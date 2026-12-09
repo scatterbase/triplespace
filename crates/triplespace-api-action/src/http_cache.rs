@@ -15,8 +15,9 @@
 //! namespace's, a graph's or the tenant's `read` ACL purges (0014 A36).
 //!
 //! The `ETag` is computed from the body, so a `304` saves sending and parsing the body,
-//! not building it. An `ETag` from the versions a response read (0014 §3) is the later
-//! refinement that saves the building too.
+//! not building it. A module that knows what its answer is drawn from sets a version
+//! `ETag` instead (0014 §3; [`crate::version_etag`]), which it checks before it builds,
+//! so a `304` saves the building too.
 
 use std::fmt::Write as _;
 
@@ -145,12 +146,26 @@ pub fn etag(body: &[u8]) -> String {
 /// compare by their opaque part, as RFC 9110 §13.1.2 has it for `If-None-Match`).
 #[must_use]
 pub fn not_modified(request: &HeaderMap, etag: &str) -> bool {
-    let want = etag.trim_start_matches("W/");
-    request
+    if_none_match(request).is_some_and(|v| names(&v, etag))
+}
+
+/// The request's `If-None-Match`, its values joined by commas; `None` without one.
+#[must_use]
+pub fn if_none_match(request: &HeaderMap) -> Option<String> {
+    let values: Vec<&str> = request
         .get_all(header::IF_NONE_MATCH)
         .iter()
         .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(','))
+        .collect();
+    (!values.is_empty()).then(|| values.join(", "))
+}
+
+/// Whether an `If-None-Match` value names the `ETag` (see [`not_modified`]).
+#[must_use]
+pub fn names(if_none_match: &str, etag: &str) -> bool {
+    let want = etag.trim_start_matches("W/");
+    if_none_match
+        .split(',')
         .map(str::trim)
         .any(|t| t == "*" || t.trim_start_matches("W/") == want)
 }
@@ -166,7 +181,23 @@ pub fn respond(
     class: Class,
     tags: &[String],
 ) -> Response {
-    let tag = etag(body.as_bytes());
+    respond_tagged(request, status, content_type, body, class, tags, None)
+}
+
+/// [`respond`], with `version` for the `ETag` in place of the body's hash where given:
+/// the version `ETag` of 03 §9.3, which a module checks before it builds the body
+/// ([`crate::version_etag`]).
+#[must_use]
+pub fn respond_tagged(
+    request: &HeaderMap,
+    status: StatusCode,
+    content_type: &'static str,
+    body: String,
+    class: Class,
+    tags: &[String],
+    version: Option<&str>,
+) -> Response {
+    let tag = version.map_or_else(|| etag(body.as_bytes()), str::to_string);
     let fresh = status == StatusCode::OK && not_modified(request, &tag);
     let mut r = if fresh {
         let mut r = Response::new(Body::empty());

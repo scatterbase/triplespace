@@ -518,6 +518,21 @@ impl App {
         client: &C,
         tenant: &str,
     ) -> Result<&'static Registry, String> {
+        Ok(self.registry_stamped(client, tenant).await?.1)
+    }
+
+    /// [`Self::registry_for`], with the frontier it was read at (the newest offset of the
+    /// tenant's `entity-source` rows; `None` for the default table), which a version
+    /// `ETag` carries (03 §9.3).
+    ///
+    /// # Errors
+    ///
+    /// The database's.
+    pub async fn registry_stamped<C: scatter_log_postgres::PgClient>(
+        &self,
+        client: &C,
+        tenant: &str,
+    ) -> Result<crate::l0::Stamped, String> {
         if let Some(r) = self.inner.l0.registry(tenant).await {
             return Ok(r);
         }
@@ -531,7 +546,7 @@ impl App {
         &self,
         client: &C,
         tenant: &str,
-    ) -> Result<&'static Registry, String> {
+    ) -> Result<crate::l0::Stamped, String> {
         let frontier: Option<i64> = client
             .query_one(
                 "SELECT max(\"offset\") FROM view.registry WHERE tenant = $1 AND kind = $2",
@@ -541,20 +556,20 @@ impl App {
             .map_err(|e| e.to_string())?
             .get(0);
         let Some(frontier) = frontier else {
-            return Ok(Registry::default_registry());
+            return Ok((None, Registry::default_registry()));
         };
         if let Ok(cache) = self.inner.registries.lock()
             && let Some((at, r)) = cache.get(tenant)
             && *at == frontier
         {
-            return Ok(r);
+            return Ok((Some(frontier), r));
         }
         let built = triplespace_projections::entity_sources::registry_for(client, tenant).await?;
         let leaked: &'static Registry = Box::leak(Box::new(built));
         if let Ok(mut cache) = self.inner.registries.lock() {
             cache.insert(tenant.to_string(), (frontier, leaked));
         }
-        Ok(leaked)
+        Ok((Some(frontier), leaked))
     }
 
     /// The proxies trusted by address (0057 §10).

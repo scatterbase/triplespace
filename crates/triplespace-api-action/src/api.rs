@@ -56,6 +56,14 @@ pub struct Ctx {
     pub unchanged: std::sync::Mutex<Option<String>>,
     /// The L0 epochs the request has read ([`Ctx::reader`]; 0014 A39).
     pub epochs: std::sync::Arc<crate::l0::Epochs>,
+    /// Whether the request is a `GET`: only then does a module answer with a version
+    /// `ETag` ([`crate::version_etag`]).
+    pub get: bool,
+    /// The request's `If-None-Match`, on a `GET`.
+    pub if_none_match: Option<String>,
+    /// The version `ETag` a module set for its answer (03 §9.3), in place of the hash of
+    /// its body; on a `GET` only.
+    pub version_etag: Option<String>,
 }
 
 impl Ctx {
@@ -190,6 +198,14 @@ async fn multipart_into(
 }
 
 /// The batch a write joined (0104 §6), reported beside the module's own answer.
+/// A module's version `ETag`, which stands for its answer on a `GET` that did not fail
+/// (03 §9.3); every other answer is tagged by its body.
+fn version_of<'a>(ctx: &'a Ctx, response: &ApiResponse) -> Option<&'a str> {
+    ctx.version_etag
+        .as_deref()
+        .filter(|_| ctx.get && response.error.is_none())
+}
+
 /// The error code and the cookie of a response, as headers of the HTTP response.
 fn with_error_and_cookie(response: &ApiResponse, r: &mut Response) {
     if let Some(e) = &response.error
@@ -276,6 +292,11 @@ pub async fn handle(
         batch: std::sync::atomic::AtomicU64::new(0),
         unchanged: std::sync::Mutex::new(None),
         epochs: std::sync::Arc::default(),
+        get: method == Method::GET,
+        if_none_match: (method == Method::GET)
+            .then(|| http_cache::if_none_match(&headers))
+            .flatten(),
+        version_etag: None,
     };
     let mut response = match dispatch(&mut ctx).await {
         Ok(r) => r,
@@ -305,13 +326,14 @@ pub async fn handle(
             ("application/json; charset=utf-8", value.to_string())
         }
     };
-    let mut r = http_cache::respond(
+    let mut r = http_cache::respond_tagged(
         &headers,
         StatusCode::OK,
         content_type,
         body,
         class,
         &ctx.cache_tags,
+        version_of(&ctx, &response),
     );
     with_error_and_cookie(&response, &mut r);
     r

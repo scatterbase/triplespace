@@ -367,10 +367,12 @@ pub async fn commit(
     }
     let mut lastrevid = None;
     let mut records = 0;
+    let mut written_keys = Vec::new();
     for op in ops {
         match write_operation(store, pipeline, &mut cx, &request, op, registry).await {
             Ok(written) => {
                 lastrevid = written.record.header().revid;
+                written_keys.extend(written.record.header().key.clone());
                 request.base_offset = Some(written.offset());
                 records += 1;
             }
@@ -405,5 +407,11 @@ pub async fn commit(
         }
     }
     store.commit(cx).await?;
+    // This process's L0 does not wait out the versions it holds of what it just wrote
+    // (03 §9.3; 0014 A40).
+    ctx.app
+        .l0()
+        .forget_versions(&ctx.tenant.slug, &written_keys)
+        .await;
     Ok(Saved { lastrevid, records })
 }

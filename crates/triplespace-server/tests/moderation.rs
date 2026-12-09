@@ -6868,3 +6868,183 @@ async fn another_process_sees_an_acl_at_once() {
         .await;
     assert_eq!(b.status, StatusCode::OK, "{}", b.body);
 }
+
+/// `wbgetentities` of one entity, with `If-None-Match` when `held`.
+async fn get_entity(c: &mut Client, id: &str, held: Option<&str>) -> Reply {
+    let uri = format!("/w/api.php?action=wbgetentities&ids={id}&format=json&formatversion=2");
+    let extra: Vec<(header::HeaderName, &str)> = held
+        .map(|h| vec![(header::IF_NONE_MATCH, h)])
+        .unwrap_or_default();
+    c.send("GET", &uri, None, None, &extra).await
+}
+
+fn etag_of(r: &Reply) -> String {
+    r.headers[header::ETAG].to_str().unwrap().to_string()
+}
+
+async fn set_label(c: &mut Client, token: &str, id: &str, label: &str) {
+    let w = c
+        .api_post(&format!(
+            "action=wbsetlabel&id={id}&language=en&value={}&token={}",
+            enc(label),
+            enc(token)
+        ))
+        .await;
+    assert!(w.get("error").is_none(), "{w}");
+}
+
+/// Version `ETag`s (03 §9.3; 0014 §3, A40): `wbgetentities` is tagged by the versions it
+/// is drawn from, and a request naming the tag is answered `304` without the answer
+/// being built. A request with credentials checks the versions in Postgres, so an edit
+/// made through another process is seen at once; one without checks L0's, held for a few
+/// seconds, and the process that wrote drops its own. An ACL changes the tag.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn version_etags_answer_without_building() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("versionetag").await;
+    grant(&app, "Alice", "board").await;
+    let token = alice.csrf().await;
+    let data = enc(r#"{"labels":{"en":{"language":"en","value":"Ledger"}}}"#);
+    let r = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={data}&token={}",
+            enc(&token)
+        ))
+        .await;
+    let q = r["entity"]["id"].as_str().expect("an item").to_string();
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+
+    // Tagged by its versions, and answered 304 for the tag.
+    let first = get_entity(&mut anon, &q, None).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    let e1 = etag_of(&first);
+    assert!(e1.starts_with("\"ev-"), "a version ETag: {e1}");
+    let again = get_entity(&mut anon, &q, Some(&e1)).await;
+    assert_eq!(again.status, StatusCode::NOT_MODIFIED);
+    assert_eq!(etag_of(&again), e1);
+
+    // Without building: what the answer is drawn from, taken away behind the versions'
+    // back, is not read for a 304; and is, for a request that names no tag.
+    let (db, conn) = database
+        .parse::<Config>()
+        .unwrap()
+        .connect(NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    db.batch_execute(&format!(
+        "CREATE TABLE public.kept AS SELECT * FROM view.entity_source
+           WHERE tenant = '{TENANT}' AND entity_id = '{q}';
+         DELETE FROM view.entity_source WHERE tenant = '{TENANT}' AND entity_id = '{q}';"
+    ))
+    .await
+    .unwrap();
+    let unbuilt = get_entity(&mut anon, &q, Some(&e1)).await;
+    assert_eq!(unbuilt.status, StatusCode::NOT_MODIFIED, "{}", unbuilt.body);
+    let built = get_entity(&mut anon, &q, None).await;
+    assert!(
+        built.body["entities"][&q].get("missing").is_some(),
+        "built without its state: {}",
+        built.body
+    );
+    db.batch_execute(
+        "INSERT INTO view.entity_source SELECT * FROM public.kept; DROP TABLE public.kept;",
+    )
+    .await
+    .unwrap();
+
+    // The process that wrote drops the versions it held: the old tag is stale at once.
+    set_label(&mut alice, &token, &q, "Ledger two").await;
+    let after = get_entity(&mut anon, &q, Some(&e1)).await;
+    assert_eq!(after.status, StatusCode::OK, "{}", after.body);
+    assert_eq!(
+        after.body["entities"][&q]["labels"]["en"]["value"],
+        "Ledger two"
+    );
+    let e2 = etag_of(&after);
+    assert_ne!(e1, e2);
+
+    // A write through another process: the editor's next read sees it at once, since a
+    // request with credentials checks the versions in Postgres.
+    let e3 = etag_of(&get_entity(&mut alice, &q, None).await);
+    assert_ne!(e3, e2, "the caller's groups are part of the tag");
+    assert_eq!(
+        get_entity(&mut alice, &q, Some(&e3)).await.status,
+        StatusCode::NOT_MODIFIED
+    );
+    let other = App::new(
+        triplespace_db::scratch::pools(&database, 4),
+        Secret::derive(&[7u8; 32]),
+        ServerConfig {
+            mode: Mode::Production,
+            trusted_proxies: vec![],
+            dev_tenant: None,
+            farm: triplespace_cli::common::farm_at(&database).await.unwrap(),
+            auth_base: None,
+            generator: "Triplespace test".into(),
+            version: None,
+        },
+    )
+    .unwrap();
+    let mut elsewhere = Client {
+        router: router_with(other, triplespace_api_rest::routes()),
+        cookie: alice.cookie.clone(),
+    };
+    set_label(&mut elsewhere, &token, &q, "Ledger three").await;
+    // A request without credentials is answered from L0's versions, as a proxy answers
+    // from its copy, for a few seconds.
+    let held = get_entity(&mut anon, &q, Some(&e2)).await;
+    assert_eq!(held.status, StatusCode::NOT_MODIFIED);
+    let fresh = get_entity(&mut alice, &q, Some(&e3)).await;
+    assert_eq!(fresh.status, StatusCode::OK, "{}", fresh.body);
+    assert_eq!(
+        fresh.body["entities"][&q]["labels"]["en"]["value"],
+        "Ledger three"
+    );
+    // What the editor's request read from Postgres, L0 holds from then on.
+    let refreshed = get_entity(&mut anon, &q, Some(&e2)).await;
+    assert_eq!(refreshed.status, StatusCode::OK, "{}", refreshed.body);
+    let e2 = etag_of(&refreshed);
+
+    // An ACL changes the tag, whoever holds it: the outsider's copy is not confirmed.
+    let r = alice
+        .rest(
+            "PUT",
+            &format!("/acl/entity/{q}"),
+            Some(json!({"restrictions": {"read": {"group": "board"}}, "token": token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let hidden = get_entity(&mut anon, &q, Some(&e2)).await;
+    assert_eq!(hidden.status, StatusCode::OK, "{}", hidden.body);
+    assert!(
+        hidden.body["entities"][&q].get("missing").is_some(),
+        "{}",
+        hidden.body
+    );
+
+    // A POST is tagged by its body: a version tag does not confirm it.
+    let e4 = etag_of(&get_entity(&mut alice, &q, None).await);
+    let p = alice
+        .send(
+            "POST",
+            "/w/api.php",
+            Some("application/x-www-form-urlencoded"),
+            Some(format!(
+                "action=wbgetentities&ids={q}&format=json&formatversion=2"
+            )),
+            &[(header::IF_NONE_MATCH, e4.as_str())],
+        )
+        .await;
+    assert_eq!(p.status, StatusCode::OK, "{}", p.body);
+    assert!(p.body["entities"][&q]["labels"].is_object(), "{}", p.body);
+}

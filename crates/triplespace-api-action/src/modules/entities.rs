@@ -106,6 +106,25 @@ pub async fn entity_json_tagged(
     id: &EntityId,
     as_given: &str,
 ) -> Result<(Value, Vec<String>), ApiError> {
+    let (v, tags, _) = entity_json_drawn(ctx, id, as_given).await?;
+    Ok((v, tags))
+}
+
+/// [`entity_json_tagged()`], with what the body was drawn from beyond the entity's version
+/// where it is served whole, by the ID it is served under, for its version `ETag`
+/// ([`crate::version_etag`]).
+pub async fn entity_json_drawn(
+    ctx: &Ctx,
+    id: &EntityId,
+    as_given: &str,
+) -> Result<
+    (
+        Value,
+        Vec<String>,
+        Option<(String, crate::version_etag::Drawn)>,
+    ),
+    ApiError,
+> {
     let registry = ctx.registry().await?;
     check_form(id, registry)?;
     // A source ID in the tenant's table of names, canonicalized (0078 §2).
@@ -117,17 +136,22 @@ pub async fn entity_json_tagged(
     match edit::current_read(ctx, id).await? {
         Some(current) => {
             if !crate::pages::entity_readable(ctx, id.as_str(), serving_graph(&current)).await? {
-                return Ok((missing(), Vec::new()));
+                return Ok((missing(), Vec::new(), None));
             }
             let (rewrite, tags) = preferred(ctx, id, &current).await?;
+            let drawn = crate::version_etag::Drawn {
+                values: entity_json::value_ids(&current.resolved.entity),
+                graph: serving_graph(&current).map(str::to_string),
+            };
             Ok((
                 entity_json::present_preferring(&current, registry, &ctx.tenant.base, &rewrite),
                 tags,
+                Some((id.as_str().to_string(), drawn)),
             ))
         }
         None if id.form() == IdForm::Keyed && !entity_json::is_source_id(id, registry) => {
             if !crate::pages::entity_readable(ctx, id.as_str(), None).await? {
-                return Ok((missing(), Vec::new()));
+                return Ok((missing(), Vec::new(), None));
             }
             let projected = triplespace_projections::inverse::onto_absent_keyed(
                 &ctx.client,
@@ -136,7 +160,11 @@ pub async fn entity_json_tagged(
             )
             .await
             .map_err(ApiError::internal)?;
-            Ok((entity_json::empty_keyed_with(id, projected), Vec::new()))
+            Ok((
+                entity_json::empty_keyed_with(id, projected),
+                Vec::new(),
+                None,
+            ))
         }
         None => {
             let alias = read::mapped_alias(&ctx.reader(), registry, &ctx.tenant.slug, id)
@@ -148,18 +176,18 @@ pub async fn entity_json_tagged(
                 if !crate::pages::entity_readable(ctx, target.as_str(), serving_graph(&current))
                     .await?
                 {
-                    return Ok((missing(), Vec::new()));
+                    return Ok((missing(), Vec::new(), None));
                 }
                 let mut v = entity_json::present(&current, registry, &ctx.tenant.base);
                 v["redirects"] = json!({"from": as_given, "to": target.as_str()});
-                return Ok((v, Vec::new()));
+                return Ok((v, Vec::new(), None));
             }
             // Read and not held: queued for its mirror, which the answer does not wait for
             // (0070 §2.1, A13).
             triplespace_api_ingest::shallow::queue_read(ctx.db(), registry, &ctx.tenant.slug, id)
                 .await
                 .map_err(|e| ApiError::internal(e.to_string()))?;
-            Ok((missing(), Vec::new()))
+            Ok((missing(), Vec::new(), None))
         }
     }
 }
@@ -184,8 +212,33 @@ async fn preferred(
     Ok((map, tags))
 }
 
-/// Runs `wbgetentities`.
-pub async fn wbgetentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
+/// The version `ETag`'s plan for `wbgetentities` (03 §9.3; 0014 A40): `None` where the
+/// client holds the answer, whose `ETag` is then set and which is not built; else the
+/// plan, `None` within where the answer is tagged by its body. Badges draw on entities
+/// beyond those asked, so an answer with `ts-badges` is.
+#[allow(clippy::option_option)]
+async fn version_plan(
+    ctx: &mut Ctx,
+    ids: &[String],
+    props: &[String],
+) -> Result<Option<Option<crate::version_etag::Plan>>, ApiError> {
+    if props.iter().any(|p| p == "ts-badges") {
+        return Ok(Some(None));
+    }
+    let plan = crate::version_etag::Plan::entities(ctx, ids).await?;
+    if let Some(plan) = &plan
+        && let Some(held) = ctx.if_none_match.clone()
+        && let Some(tag) = plan.before(ctx).await?
+        && crate::http_cache::names(&held, &tag)
+    {
+        ctx.version_etag = Some(tag);
+        return Ok(None);
+    }
+    Ok(Some(plan))
+}
+
+/// The `ids` of a `wbgetentities` request, at most 50.
+fn asked_ids(ctx: &Ctx) -> Result<Vec<String>, ApiError> {
     let ids = ctx.params.list("ids");
     if ids.is_empty() {
         if ctx.params.get("titles").is_some() {
@@ -207,9 +260,20 @@ pub async fn wbgetentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         .with("parameter", json!("ids"))
         .with("limit", json!(50)));
     }
+    Ok(ids)
+}
+
+/// Runs `wbgetentities`.
+pub async fn wbgetentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
+    let ids = asked_ids(ctx)?;
     let props = ctx.params.list("props");
     let languages = ctx.params.list("languages");
     ctx.caller.require("read")?;
+    let Some(plan) = version_plan(ctx, &ids, &props).await? else {
+        // Answered `304` by the same test (`http_cache::respond_tagged`): never sent.
+        return Ok(ApiResponse::ok(json!({"success": 1})));
+    };
+    let mut drawn = std::collections::BTreeMap::new();
     let mut entries = Vec::new();
     // Triplespace's: the `class` badges of each entity served, when `props` asks for
     // `ts-badges` (0114 §2, A1), read before `props` filters the claims away.
@@ -229,7 +293,10 @@ pub async fn wbgetentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     };
     for given in ids {
         let id = parse_id(&given)?;
-        let (mut v, tags) = entity_json_tagged(ctx, &id, &given).await?;
+        let (mut v, tags, from) = entity_json_drawn(ctx, &id, &given).await?;
+        if let Some((served, d)) = from {
+            drawn.insert(served, d);
+        }
         ctx.cache_tags.push(format!("entity:{}", id.as_str()));
         ctx.cache_tags.extend(tags);
         if v.get("missing").is_none() {
@@ -283,6 +350,9 @@ pub async fn wbgetentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     }
     if !badges.is_empty() {
         out["ts-badges"] = Value::Object(badges);
+    }
+    if let Some(plan) = &plan {
+        ctx.version_etag = Some(plan.after(ctx, drawn).await?);
     }
     Ok(ApiResponse::ok(out))
 }
