@@ -174,7 +174,6 @@ permission ts-transferaccount
 permission ts-unlink
 permission ts-viewerasures
 permission ts-viewoperator
-permission ts-viewrejects
 permission ts-viewtakedown
 permission upload
 permission upload_by_url

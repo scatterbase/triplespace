@@ -258,6 +258,13 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   Every harness that registers lowers `challenge.bits` on its tenant (`cheap_challenge` in the
   server tests, `settings set` in `ui/e2e/run.sh` and `tools/acl_check.sh`), and
   `[profile.dev.package."*"]` optimizes dependencies; a new harness must do the same.
+- A change that makes a client check, the battery or the end-to-end suite reach a permission,
+  route, module, setting or log event for the first time must delete its line from
+  `tools/probe_baseline.txt`, or CI's *Catalogues exercised* job fails (22 §4.9). No local check
+  says so: the job reads the probe files of the end-to-end and client jobs together. To rerun it,
+  `gh run download RUN --name probe-e2e` and `--name probe-clients`, then
+  `tools/probe_report.py --strict --ratchet tools/probe_baseline.txt` over both files; the script
+  needs Python 3.11, or `tomli`.
 - The attack battery is `tools/acl_check.sh`. Registration is throttled at six accounts a day per
   address and the challenge rises a bit per account: a live script that registers users must stay
   under six and lower `challenge.bits` on its test tenant. `autoconfirmed` is implied, never
