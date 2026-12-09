@@ -1,0 +1,317 @@
+# Access-control audit, 2026-12-08
+
+A reading of every crate for how it reads and modifies state and where each access check sits, made after James's testing of the ACLs found things getting through. His brief, 2026-12-08: "Go through each crate, figure out how they read state and modify state, and see if there are any duplicative access patterns or ACL checks that could be enforced lower in the stack. The idea is that access control and enforcement should be as centralized as possible so that it's harder for something to leak by accident."
+
+- **Made by** Claude Fable, on `main` at `69419253`, by reading. **Nothing was built, run or reproduced.** Seven independent passes read the crates in groups (the evaluator and the read models; the Action API's reads; its writes; the REST API; ingest and jobs; RDF, dumps and the stream; the database, notifications and the site), and the headline findings were then read again at the cited lines.
+- **Confidence** is marked on every finding: **[V]** the cited lines were re-read after the pass that found them; **[A]** a pass read the whole path and it was not re-read; **[P]** plausible: the path exists and a precondition is inferred. A finding marked A or P is a place to look, not a demonstrated leak, until a test shows it.
+- **What it led to.** [0118](../decisions/0118-enforcement-below-the-handler.md) moves the checks below the handlers, so that the class of fault found here, a route correct only if its author remembered, cannot recur. The findings that are one missing call are fixed where they are in the meantime; §9 says where each stands.
+- **Paths** are relative to the repository root, at the commit above. `AA` = `crates/triplespace-api-action/src`, `AR` = `crates/triplespace-api-rest/src`, `AI` = `crates/triplespace-api-ingest/src`, `PJ` = `crates/triplespace-projections/src`, `SI` = `crates/scatter-ingest/src`, `RDF` = `crates/triplespace-rdf/src`.
+
+## Summary
+
+1. **The evaluator is sound and single; what feeds it is not.** `scatter-actors` decides a read or a write correctly from an enclosure chain. Who builds the chain, and whether anyone does, is each handler's business (§3, §5).
+2. **There are two read models and they disagree** in six cases (§4): the per-target chain and the per-tenant hidden set.
+3. **The query layer is open.** About 140 SQL statements on `view` are written in the two API crates, each filtered by hand, and most content readers take no principal (§1). The one list whose filter is inside its query function, the activity feed, is the one list found sound.
+4. **The append takes no principal** (§2). Authorization is written per handler, on a pooled connection, before the write's transaction opens.
+5. **Twenty-two places where a restricted target can be read or confirmed** (§6) and **fourteen on the write side** (§7). Most are one missing call.
+6. **The attack battery covers a private tenant across 17 routes** and leaves the surfaces of §8 unexercised.
+
+## 1. How state is read
+
+| Layer | What it does | Visibility contract |
+|---|---|---|
+| `scatter-actors` (`acl.rs`, `evaluate.rs`, `enclosure.rs`) | Pure evaluation: `check_on`, `read_decision`, `visibility`, `may_include`, `Effective` | Correct and single; takes a chain the caller assembled |
+| `PJ/acl_read.rs` | Two models: per-target chains (`page_chain`, `entity_chain`, `thread_chain`, `title_chain`) and the per-tenant `Hidden` set (`hidden()`) | They disagree (section 4) |
+| `PJ/feed.rs` | `feed::query(Viewer)`: recent changes, contributions, logs, watchlist, histories | The only list read where the filter is inside the query function |
+| `PJ/read.rs`, `revisions.rs`, `pages.rs` (`text_at`, `latest_text`), `inverse.rs`, `identity.rs`, `watched.rs`, `threads.rs` | Content reads | Raw: no viewer argument; about 60 call sites rely on the caller having checked |
+| `PJ/reports.rs`, `site_stats.rs`, `pages.rs::interface_pages` | Stored public forms | Evaluated for a fixed anonymous viewer that keeps only namespaces, page ids and entity ids |
+| `AA`, `AR` handlers | `ctx.db()` raw client: about 105 and 34 statements on `view.*` written in handlers | Each handler filters by hand |
+| `RDF` | Dumps, XML, bundles, update stream | `Reader` for XML/records/bundles (inside); stream read has no predicate |
+| `triplespace-notify` | Addressing and inbox | Recipient checked at addressing for page/thread targets; inbox re-filtered by the one reader in `AA` |
+| `triplespace-db` | Roles and grants | `ts_server`, `ts_accounts`, `ts_notify`, `ts_federation` all hold SELECT/INSERT/UPDATE/DELETE on all of `log`, `view`, `ops` (`crates/triplespace-db/src/grants.rs:65-73`) [V]. The only row-level security hides the accounts partition of `log.record` |
+| Site crates (`triplespace-ui*`, `-client`, `-web`) | API only | Response cache skips any request carrying `Cookie` or `Authorization` [A] |
+
+## 2. How state is modified
+
+One append funnel: `PgIngest::{append, append_sealed, append_many, write_sealed}` (`AI/store.rs:534-629`).
+Everything server-side reaches the log through it; only the CLI and restore bypass it [A].
+
+What the funnel receives: a partition and a draft. `scatter_ingest::write::Request`
+(`SI/write.rs:131-150`) carries a tenant and an attestation whose actor is a string [V]. No
+`Effective`, no action, no target. The attested actor is not always the acting principal (imports
+attest to the original author).
+
+Writers that enforce their own right: `acl::write`, `blocks::write`, `groups::write`,
+`membership::change`, `settings::save`, and per-item checks in `import`, `nuke`, `revert`.
+Writers that trust the caller entirely: all of `scatter-ingest`, `AA/edit.rs::commit`,
+`AI/threads.rs::write` (its `ThreadWrite` has no principal [V]), `AI/rollback.rs::rollback`,
+`AI/accounts.rs`, `AI/jobs.rs::{submit, cancel}`.
+
+Every handler's chain check runs on a pooled connection before the write's `BEGIN`
+(`AA/modules/write.rs:81` vs `AA/edit.rs:362`; `editpage.rs:340` vs `:380`; `movepage.rs:207/284`
+vs `:432`; `AR/threads.rs:125-235` vs `:536`) [A]. ACL records and content records lock different
+partitions, so a protect or delete can race an edit.
+
+## 3. What is and is not central at the request edge
+
+Central: tenant resolution and `Caller::resolve` (blocks applied), the `read` rate class, the
+`tenant:{slug}` cache tag (`AA/rate.rs`, `AA/lib.rs:186-193`).
+
+Per handler: the `read` permission, the private-tenant check, POST-only, CSRF, cache class
+(default `Public`, `AA/api.rs:273`), ACL chains.
+
+- `pages::private_to` has two callers in the workspace: `AA/modules/write.rs:464` and
+  `AA/modules/query.rs:1278` [V].
+- The POST flag in `action_modules!` feeds `paraminfo` only; dispatch ignores it [A].
+- REST: 13 copies of "tenant + caller + `read`"; 11 copies of "parse body + `check_token`" [A].
+- No write rate class and no edit filter exist in code (`AA/lib.rs:18-20` says so) [A].
+
+## 4. The two read models disagree
+
+| Case | Chain + `read_decision` | `Hidden` |
+|---|---|---|
+| Principal without `read` | Absent | Nothing hidden |
+| Moderation restriction on an enclosure | Removed | Not represented |
+| User page of a hidden actor | Readable | Absent |
+| Thread on a hidden actor's talk page | Removed, naming `acl:actor:{key}` | Absent |
+| Subpage of a talk page taken by `talk: true` | Readable | Absent |
+| Set membership source | `view.set_member` via L0 | The ACL row's `members`, read direct |
+
+Source: `PJ/acl_read.rs:313-422, 675-727, 1012-1062`; `crates/scatter-actors/src/acl.rs:763-787` [A].
+
+Both models share these omissions:
+- `statement` and `property` targets (`PJ/acl_read.rs:149`). Latent: `/acl` refuses those kinds
+  (`AA/acl_api.rs:72`), so none can be written through the API today [A].
+- `confidential_talk` after a deletion (`PJ/acl_read.rs:354, 723`) [A].
+- `entity_namespace` (`PJ/acl_read.rs:284-298`) does not strip a provider code containing `Q`,
+  `P` or `L`: `LBQ5` (Librarybase, `docs/registry/providers.toml:151`) classes as a lexeme, so a
+  restricted Item namespace does not cover it in `Hidden::entity` or `entity_chain` [V].
+
+## 5. Duplicated sequences
+
+| Pattern | Copies | Where they differ |
+|---|---|---|
+| Load target, build chain, `read_decision`, then `check_on` (writes) | `AA/modules/write.rs:74-103`; `moderation.rs:168-183, 271-284, 290-320, 744-782`; `acl_api.rs:176-187, 276-287`; `movepage.rs:120-126, 181-189, 207-213`; `AI/import.rs:394-441` | Absence mapping: `no-such-entity`, `ts-restricted-title`, `permissiondenied read`, or pass |
+| Scope for scoped groups (`if who.scoped.is_empty()`) | `write.rs:94-100`; `moderation.rs:95-97, 311-317, 758-764`; `editpage.rs:159-171`; `rollback.rs:143-155`; `movepage.rs:273-279`; `AI/import.rs:416-430` | |
+| Chain + `read_decision` (reads) | `AA/pages.rs:265-286, 816-824`; `talk_text.rs:214-218`; `dumps.rs:68-80`; `AR/entity_route.rs:138`; `AR/threads.rs:129, 149, 1057, 1155, 1276` | `page_readable`/`thread_readable` exist and are not used by these |
+| Page-visible SQL predicate | `AA/modules/backlinks.rs:82-96`; `info.rs:487-516`; `search.rs:523-531, 851-878`; `PJ/reports.rs:364, 392, 530, 705, 962`; `PJ/site_stats.rs:85`; `PJ/feed.rs:539-560`; `PJ/pages.rs:932-936` | Tenant/all-pages honoured or not; namespace in SQL or Rust; caller or anonymous |
+| Entity-visible SQL predicate | `AA/modules/search.rs:220, 224, 329`; `AR/suggest.rs:151, 155`; `AR/referrers.rs:122`; `PJ/resolvers.rs:135, 142`; `PJ/site_stats.rs:88`; `PJ/reports.rs:1074` | Graph filter present or not; id only in the last two |
+| Serving graph of an entity | `view.entity_source` (`search.rs:170`); `log.partition.name` (`PJ/feed.rs:588`); `contributions.first()` (`pageset.rs:251`, `entities.rs:91`, `AR/entity_route.rs:127`); `None` (`pageset.rs:157`) | Four derivations; `None` skips graph restrictions |
+| Hidden-username redaction | `PJ/feed.rs:1092-1147`; `AA/activity.rs:47-88`; `thread_html.rs:135-166`; `modules/notifications.rs:317-337`; `watching.rs:171-190`; `modules/block.rs:612-620`; `modules/userrights.rs:227`; `crates/triplespace-notify/src/lib.rs:244-254` | Tenant scope (`= $1` vs `IN ($1, '')`); the notify copy ignores expiry and reader |
+| "Tenant readable by this reader" | `RDF/lib.rs:337-346`; `RDF/bundle.rs:225-235`; `RDF/updates.rs:308-319`; `AA/modules/dumps.rs:65-82` | `acl_read::tenant_hidden` exists |
+| Revision ID to target | `AA/pages.rs:317-322`; `pageset.rs:171-178`; `compare.rs:139-147` | Miss shapes differ (gaps R8, R9) |
+| Redirect following | `AA/modules/parse.rs:111-127`; `pageset.rs:194-228` | Hidden target handled differently |
+| Attestation, begin, batch join, rollback on error | `AA/edit.rs:322-367`; `editpage.rs:359-384`; `movepage.rs:430-494`; `moderation.rs:207-222, 599-608`; `block.rs`; `group_api.rs:143-176`; `userrights.rs:134-156` | `restore` omits the batch join |
+| Token check | `AA/auth.rs:193-223`; `issuers.rs:341-360`; `account.rs:302-318`; `AR/settings.rs:350-369` | Hand-rolled ones skip the body-only rule |
+| `Hidden` fetched without the L0 memo | `AR/referrers.rs:205`, `resolve.rs:237`, `suggest.rs:279`, `labels.rs:390`, `reports.rs:58`, `activity.rs:547`; `AA/reports.rs:74`, `thread_html.rs:181`, `modules/notifications.rs:114`; `RDF/bundle.rs:236` | |
+
+`Hidden::NONE` is passed to the checked page lookups at 11 sites, all on write paths:
+`AA/modules/rollback.rs:123,135`; `moderation.rs:361,379,869`; `editpage.rs:133,149`;
+`movepage.rs:106,173,338,353`; plus `AA/pages.rs:504` [A].
+
+## 6. Read gaps
+
+R1. **Entity labels of hidden entities in every render.** `Links::read` filters pages by
+`hidden` and reads `view.entity` and `view.term` unfiltered (`AA/pages.rs:709-733`). Any `read`
+holder: `action=parse&text=[[Item:Q5]]&prop=text|links` returns the label and `exists`. [V]
+
+R2. **`meta=allmessages` on a private tenant or restricted `pages` graph.** No `private_to`
+(`AA/modules/query.rs:470-504`); `interface_pages` tests `hidden.namespaces`/`hidden.pages` by
+hand, not `Hidden::page()`, and `hidden()` returns before filling `pages` when everything is
+hidden (`PJ/pages.rs:930-936`; `PJ/acl_read.rs:376`). [V]
+
+R3. **`/jobs` and `/jobs/{id}`.** Only `read` is required (`AR/jobs.rs:184-215`); returns every
+job's actor, params, counts, errors and rejects, with raw actor names. [V for the gate; A for the
+payload]
+
+R4. **Routes with no private-tenant check.** `/jobs*`, `/settings*`, `/entity-sources`,
+`/provider/{code}/mirror`, `/updates*` call only `prelude` (`AR/settings.rs:51-79`), which tests
+the `read` permission; a private tenant is a tenant ACL, which `require` never consults. [V for
+`prelude`; P that an outsider keeps `read`]
+
+R5. **Update stream.** Only an `entity` ACL requeues stream work
+(`PJ/moderation.rs:132-145`; callers of `rdf_work::queue` are that and four sites in
+`PJ/entities.rs`); a namespace, graph, tenant or set restriction does not, and `events()`
+(`RDF/updates.rs:1293-1379`) has no visibility predicate. Triples already in `view.rdf_delta`
+stay served and no delete is emitted. [V for the requeue and the predicate]
+
+R6. **Dumps on disk.** Served on the tenant ACL alone, `immutable, max-age=31536000`
+(`AA/modules/dumps.rs:46-84, 176-185`); nothing removes a dump when a restriction is written. [A]
+
+R7. **Threads under a deleted talk page or board.** Deletion sets `view.page.deleted` on the
+page and its companion only (`PJ/moderation.rs:373-429`); homed threads stay served through
+`action=parse` (`AA/modules/parse.rs:128-150` into `thread_view::body`), `prop=revisions`
+content and compare. The Action API calls `thread_chain` only at `talk_text.rs:214`. [A]
+
+R8. **`revids=`/`pageids=` reveal a hidden entity's ID.** `{"title":"Q5","missing"}` against
+`{"revid":N,"missing"}` for a true miss (`AA/modules/pageset.rs:171-238`). [A]
+
+R9. **`action=compare` error codes differ** for a hidden entity (`missingtitle`) and a missing
+revision (`nosuchrevid`/`nosuchpageid`) (`AA/modules/compare.rs:154-187`). [A]
+
+R10. **Redirect to a hidden page** is dropped silently; one to a missing page yields `missing`
+(`AA/modules/pageset.rs:209-222`). [A]
+
+R11. **Reserved titles.** `prop=info&inprop=protection` on a missing title lists the
+reservation's chain, including a confidential `read` group (`AA/modules/info.rs:235-271`). [A]
+
+R12. **`/resolve` and `/suggest` by ID ignore graph restrictions.** `first_held` binds only
+entity ids and types (`AR/suggest.rs:126-175`). [V]
+
+R13. **`/labels`.** Cluster fallback returns a label from any cluster member while only the
+asked ID is tested (`AR/labels.rs:232-240, 452`); `describe` serves a deleted entity's
+description (`:555-566`). [A]
+
+R14. **Site statistics and reports.** `Public::of` drops all-pages, graphs and entity types
+(`PJ/reports.rs:289-293`): `siprop=statistics` counts hidden entities, `qppage=ListProperties`
+lists a confidential Property namespace (`PJ/reports.rs:1069-1076`, `PJ/site_stats.rs:86-88`).
+Stored report rows are read unfiltered until the worker catches up; DoubleRedirects exposes a
+hidden redirect's target (`PJ/reports.rs:1022-1031`). [A]
+
+R15. **`list=protectedsets`** evaluates the set's own ACL only; an outsider of a private tenant
+sees set names (`AA/modules/protected.rs:242-272`). [A]
+
+R16. **Thread `listings` name hidden talk pages** (`AA/thread_view.rs:173-208`,
+`thread_html.rs:191-203`); **`importedFrom` name emitted when the author is hidden**
+(`thread_view.rs:336-342`). [A]
+
+R17. **Notifications.** Only page-target items are re-checked (`AA/modules/notifications.rs:91-97`);
+`more`/`notcontinue` come from the unfiltered tail; the inbox purge handles `record` and `page`
+ACLs only (`crates/triplespace-notify/src/lib.rs:646-698`). [A]
+
+R18. **`list=blocks`**: blocker name and reason unchecked (`AA/modules/block.rs:598, 652-683`);
+**REST diffs** omit hidden-actor redaction (`AR/diff.rs:61-82`); **`actor_by_name`** confirms a
+suppressed username (`AR/threads.rs:686-694`). [A]
+
+R19. **`/record` and bundles fail open** for a record with no `view.activity` row
+(`RDF/bundle.rs:246-290, 381-391`; `AR/record.rs:240-256`). [P]
+
+R20. **Fused entity checks one graph.** The gate tests the first contribution's graph
+(`AA/modules/entities.rs:91-93`, `AR/entity_route.rs:127-135`, `RDF/lib.rs:551-557`) while the
+resolved view merges all contributions. [P]
+
+R21. **Composition is ACL-unaware.** `with_cluster` fuses every cluster member's contributions
+(`PJ/entities.rs:461-507`); `read::current` may return a restricted member's statements under a
+public member's ID; `canonical` exposes cluster member IDs (`AA/entity_json.rs:92-96`). [P]
+
+R22. **Cache tags.** compare sets none; parse tags the main page only, never transcluded pages
+(`AA/modules/parse.rs:525-527`). Bounded by 60 s plus 300 s stale-while-revalidate. [A]
+
+## 7. Write gaps
+
+W1. **No check runs inside the write's transaction** (section 2). A protect or delete can race
+an edit. [A]
+
+W2. **`threads::write` takes no principal**; REST `POST /thread` with an actor or page target
+runs no read gate on the talk page the thread will be homed on (`AR/threads.rs:499-513`: `create`
+has no thread ID, and `page_gate` runs for page targets on the subject's chain). An `edit` holder
+outside a confidential talk page's group can create a thread there. [V for the shape of the gate;
+A for the rest]
+
+W3. **Job revert and nuke** write edit, move and rollback inverses after a read check only
+(`AI/revert.rs:521-589, 755-775`; `AI/nuke.rs:739-755` into `AI/rollback.rs:164`). Their deletes
+reach `acl::write` with an empty enclosing list (`revert.rs:292, 363`). [A]
+
+W4. **Jobs drop credential narrowing.** The queue row keeps only `actor_key`; the runner calls
+`effective_of`, documented as "with no credential narrowing it"
+(`crates/triplespace-accounts/src/identity.rs:286`; `AI/nuke.rs:600`, `revert.rs:428`,
+`import.rs:489`, `AR/export_job.rs:327`). Revert and import do not recheck their entry right;
+`jobs::submit` accepts any actor string (`AI/jobs.rs:282`). [V for the doc; A for the call sites]
+
+W5. **Change tags are unvalidated.** `tags` goes into the attestation (`AA/edit.rs:329`), and the
+feed treats tag `bot` as the bot flag (`PJ/feed.rs:1028-1029`): `tags=bot` marks an edit as a
+bot's without the `bot` right. [V]
+
+W6. **Entity creation and `createpage`.** `require("createpage").or_else(require("edit"))`
+always passes after the earlier `require("edit")` (`AA/modules/write.rs:462, 511-513`); the chain
+is then checked under `edit` when the caller holds no `createpage` (`:532-537`). The comment says
+this is intended; the effect is that a `createpage` restriction on the Item namespace does not
+stop a caller without `createpage`. The ID is minted and committed before the check
+(`:519-528`). [V]
+
+W7. **`action=edit` answers before the chain check.** The page is fetched with `Hidden::NONE`
+(`AA/modules/editpage.rs:133, 146`); `createonly` (`articleexists`), unchanged text (`nochange`
+with page ID and title) and `appendtext` answer before `:347`. A content-guessing oracle on a
+confidential page. [A]
+
+W8. **`action=move`.** Parameter errors precede the read test (`AA/modules/movepage.rs:336-375`
+vs `:211`); a `move` restriction on the destination chain is never checked (`:290`); namespace
+rights are tested on the source scope for a destination trigger (`:253-264`). [A]
+
+W9. **Moderation on threads uses `page_chain`**, which has no home leg
+(`AA/modules/moderation.rs:273`, `rollback.rs:156`, `acl_api.rs:99`): a sysop outside a
+confidential board's group can delete or protect a thread by page ID. [A; P that thread pages
+have `view.page` rows]
+
+W10. **`revisiondelete` discards a refusal.** `record_of` and `record_of_event` test only
+`Ok(Admit::Absent)`; an `Err` from `check_on` is dropped (`AA/modules/moderation.rs:1090-1106,
+1136-1150`). Each ID commits in its own transaction. [V]
+
+W11. **Scoped rights through sets.** Adding a member needs `protect` on the set and only `read`
+on the member (`AA/acl_api.rs:451-461, 557-561`); the member's scope then includes the set
+(`PJ/acl_read.rs:732-749`), so a group scoped within the set gains its rights on any readable
+page it adds. [A, not exercised]
+
+W12. **`protect` on a free title** has no chain check (`AA/modules/moderation.rs:882-901`);
+**`deletetalk`** takes the talk page with no check on its chain (`:431`). [A]
+
+W13. **Fail-closed inconsistencies.** `wb*` uses unscoped `require("edit")`, so scoped editors
+cannot use it; `held` closures answer `permissiondenied` where `Caller::denied` would say
+`blocked`; page undelete does not require deletion-group membership while entity undelete does
+(`AA/modules/moderation.rs:767-774`). [A]
+
+W14. **REST post edit** looks up the author before the thread gate: 403 if the post exists and
+is someone else's, 404 otherwise (`AR/threads.rs:824-866`). [A]
+
+## 8. What the attack battery does not exercise
+
+`tools/acl_check.py` runs a private tenant across 17 routes (`:2682-2713`) [V]. Not covered
+anywhere [A]: `/dumps/*` under any restriction; `/updates` after a set, namespace, graph or
+tenant restriction; `/jobs`; `meta=allmessages`; `list=protectedsets`; `/.well-known/tlog` under
+restriction; bundles during projection lag; inbox rows after a set or namespace restriction;
+statement and property ACLs in any emitter.
+
+## 9. Where each finding stands
+
+*Closed by* names the section of [0118](../decisions/0118-enforcement-below-the-handler.md) that removes the finding's cause once built, or the open question it waits on. *Fixed* is the point fix made where the finding is, ahead of that work: blank means none yet.
+
+| Finding | Closed by | Fixed |
+|---|---|---|
+| §4, the six disagreements | 0118 §3 | |
+| §4, `entity_namespace` and a provider code | 0118 §3 | |
+| R1 labels of hidden entities in renders | 0118 §4 | |
+| R2 `meta=allmessages` | 0118 §2, §4 | |
+| R3 `/jobs` shows every job | 0118 Q9 | |
+| R4 routes with no private-tenant check | 0118 §2 | |
+| R5 update stream | 0118 §8 | |
+| R6 dumps on disk | 0118 Q5 | |
+| R7 threads under a deleted home | 0118 §3 | |
+| R8 `revids=`/`pageids=` | 0118 §4 | |
+| R9 `action=compare` error codes | 0118 §4 | |
+| R10 redirect to a hidden page | 0118 §4 | |
+| R11 reserved titles' protection | 0118 §4 | |
+| R12 `/resolve`, `/suggest` and graphs | 0118 §4 | |
+| R13 `/labels` | 0118 §4, Q8 | |
+| R14 statistics and reports | 0118 §4, §8 | |
+| R15 `list=protectedsets` | 0118 §2 | |
+| R16 thread listings, `importedFrom` | 0118 §4 | |
+| R17 notifications | 0118 §4, §8 | |
+| R18 `list=blocks`, REST diffs, `actor_by_name` | 0118 §4 | |
+| R19 `/record` and bundles fail open | 0118 §4, Q2 | |
+| R20 a fused entity checks one graph | 0118 §3 | |
+| R21 composition is ACL-unaware | 0118 Q8 | |
+| R22 cache tags | none; bounded staleness | |
+| W1 no check inside the transaction | 0118 §5 | |
+| W2 thread creation on a restricted home | 0118 §5 | |
+| W3 job inverses | 0118 §5, §6 | |
+| W4 jobs drop credential narrowing | 0118 §6 | |
+| W5 change tags | none; a point fix | |
+| W6 entity creation and `createpage` | 0118 Q7 | |
+| W7 `action=edit` answers before the check | 0118 §5 | |
+| W8 `action=move` | 0118 §5 | |
+| W9 moderation on threads | 0118 §3, §5 | |
+| W10 `revisiondelete` discards a refusal | 0118 §5 | |
+| W11 scoped rights through sets | none; a rule to decide | |
+| W12 `protect` on a free title, `deletetalk` | 0118 §5 | |
+| W13 fail-closed inconsistencies | 0118 §5 | |
+| W14 REST post edit | 0118 §5 | |

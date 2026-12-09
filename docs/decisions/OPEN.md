@@ -372,7 +372,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0055 Q4](0055-templatestyles-templatedata-and-page-properties.md) | PageImages | Wikipedia's `page_image_free` property drives link previews and search thumbnails; whether the refresh job should choose one as PageImages does. |
 | [0055 Q5](0055-templatestyles-templatedata-and-page-properties.md) | TemplateData for Lua-driven templates | `#invoke` templates often carry TemplateData on the template, not the module; whether the module's documentation should be read as a fallback. |
 | [0055 Q6](0055-templatestyles-templatedata-and-page-properties.md) | Short descriptions as page terms | Whether `wikibase-shortdesc` should become the page's description under 0038 Q4, with a page statement or term as its native form. |
-| [0056 Q2](0056-security-model.md) | Row-level security as a second line | Whether to add Postgres RLS on `view` with the principal's groups in a session variable, so that a bug in the server's evaluator fails closed at the database. |
 | [0056 Q3](0056-security-model.md) | Share links | A capability URL that lets a named outsider read one restricted page without an account, as document systems offer. |
 | [0056 Q4](0056-security-model.md) | Auditing restrictions one cannot read | `Special:ProtectedPages` shows a restriction only to those who may read its target (§5), so a bureaucrat outside every group cannot count the tenant's confidential pages. |
 | [0056 Q5](0056-security-model.md) | Nested sets and namespace members | Sets are flat and hold pages, entities and threads (§3). |
@@ -550,12 +549,24 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0116 Q4](0116-inverse-properties.md) | Declaring a property transitive | §10 reads it from the property's class, through a role that names an item. |
 | [0116 Q5](0116-inverse-properties.md) | The depth | §9 and §10 use `entities.closure_depth`, the shallow mirror's setting (0070 §2.3), as `class` badges do. |
 | [0116 Q6](0116-inverse-properties.md) | Property chains | Whether a statement implied by two different properties in sequence (a work's author's employer) is ever projected, or always a query. |
+| [0118 Q1](0118-enforcement-below-the-handler.md) | Enclosures no row names, at the database | A subpage is enclosed by title, a hidden user's pages by the actor, a talk page by its subject's `talk`. |
+| [0118 Q2](0118-enforcement-below-the-handler.md) | The `log` schema | A diff, a revision's state and a raw record are read from `log.record`, whose rows carry a partition and a key and no target. |
+| [0118 Q3](0118-enforcement-below-the-handler.md) | The policy's cost | Unmeasured. |
+| [0118 Q4](0118-enforcement-below-the-handler.md) | A lock between ACL writes and content writes | §5 leaves a write that began before a restriction committed free to land. |
+| [0118 Q5](0118-enforcement-below-the-handler.md) | Dumps already written | A dump is a file on disk, served as immutable. |
+| [0118 Q6](0118-enforcement-below-the-handler.md) | How the principal is set on a connection | For the session, reset when the connection returns to the pool, or for a transaction that every request's reads run inside. |
+| [0118 Q7](0118-enforcement-below-the-handler.md) | The permission a new entity needs | `wbeditentity` with `new=` passes with `edit` where the caller holds no `createpage`, so a `createpage` restriction on the Item namespace does not stop such a caller. |
+| [0118 Q8](0118-enforcement-below-the-handler.md) | A cluster that spans a restricted member | Composition fuses every member of a cluster into each member's body and knows nothing of ACLs, and the canonical ID of a cluster may be a member the reader cannot read. |
+| [0118 Q9](0118-enforcement-below-the-handler.md) | Who may list jobs | `GET /jobs` shows every job's actor, parameters and rejects to anyone with `read`. |
+| [0118 Q10](0118-enforcement-below-the-handler.md) | A restriction that expires | An expiry has no record, so nothing queues the stored public forms of §8 when one passes (0116 A4 leaves the same open). |
 
 ## Pending registry allocations
 
 From [`../registry/README.md`](../registry/README.md): entries whose field the embedding crate's parser does not accept yet, and values still to be confirmed.
 
 - **Provider `agent_iri` values** in `providers.toml`: OpenAlex's (its Wikidata item) is still "to be set when confirmed", and OpenStreetMap and GDELT carry the same comment. **MusicBrainz's type codes** there were proposed when the adapter was drafted and never explicitly confirmed. (From the working notes, 0099 §5.)
+- **What a route answers an outsider of a private tenant, and whether it writes** ([0118](../decisions/0118-enforcement-below-the-handler.md) §2): a field on each entry of `routes.toml` and `action-api.toml`, `outsider = "served" | "limited" | "absent"` with `absent` the default, and the entry's statement that the route writes, which the request edge reads. Not written yet: the field is added, with each entry's value, in the change that builds the edge and teaches the parsers it, and the values are James's to confirm then.
+- **Which crates may hold SQL on a schema** ([0118](../decisions/0118-enforcement-below-the-handler.md) §4): a mark on a `crates.toml` row, `sql = ["view", "log"]`, read by `cargo xtask sql`. Not written yet: added with the check.
 - **Pages served at the auth base** ([0089](../decisions/0089-the-auth-host-and-instance-logins.md) §7): the field `auth = true` on `UserLogin`, `CreateAccount`, `Account` and `UserLogout` in `special-pages.toml`. Written as a comment beside each until `triplespace-titles` accepts it, since the parser rejects unknown fields.
 - **Commons as the source of Wikidata's `M` type** ([0065](../decisions/0065-mediainfo-captions-and-commons.md) §2, §5): the per-type fields `api`, `entity_data` and `dumps` on `[[provider.type]]`, pointing at `commons.wikimedia.org`. They are written as comments beside the `M` type in `providers.toml` until `scatter-providers` accepts them; the registry parser rejects unknown fields.
 - **The `remote` field of a `pages` provider** ([0110](../decisions/0110-remote-pages-and-revisions.md) §8): the host and site whose remote keys name the provider's pages, documented in `providers.toml`'s header. No entry needs it yet, since English Wikipedia's derives it from the site aliases and its row is itself pending; `scatter-providers` rejects the field until it accepts it.

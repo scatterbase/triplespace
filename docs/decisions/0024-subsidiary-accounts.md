@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-06 (A27)
+- **Updated:** 2026-12-08 (A28)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0018](0018-tenants.md), [0023](0023-moderation.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -320,3 +320,11 @@ Replaced text: 07 §6.3.
 - **Change:** extends §2
 - **Summary:** `autoconfirmed` was a person's account's alone, so `move` and the rest of that group reached no subsidiary and the `createeditmovepage` grant did nothing for one. A subsidiary that holds the `bot` group and is not pending is now treated as autoconfirmed, on top of the bot flag: its operator answers for it and a bureaucrat has reviewed it. "Approved" is read as holding `bot`; a subsidiary without the flag stays as it was. `rollback` stays `sysop`'s. Chapter text: 09 §3.4.
 
+### A28. A job keeps the grants it was submitted with
+
+- **Date:** 2026-12-08
+- **Source:** 0118 §6
+- **Change:** extends §6
+- **Summary:** A queued job keeps the grants of the credential that submitted it, and the runner evaluates the actor's current groups and blocks intersected with them, so a job does nothing its submitting key could not have done by hand; the runner had evaluated the account with no credential. Chapter text: 07 §4.6; 09 §9.5.
+
+Replaced text: none.

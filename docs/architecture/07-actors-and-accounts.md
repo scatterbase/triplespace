@@ -450,11 +450,13 @@ A subsidiary may also be created on the OAuth consent page (§7.4), under the sa
 
 ### 4.6 Jobs, attribution and notifications
 
-*Sources: [0024](../decisions/0024-subsidiary-accounts.md) §6; [0025](../decisions/0025-oauth-server.md) §4.*
+*Sources: [0024](../decisions/0024-subsidiary-accounts.md) §6; [0025](../decisions/0025-oauth-server.md) §4; [0118](../decisions/0118-enforcement-below-the-handler.md) §6.*
 
 A job's **actor** is the subsidiary that submitted it; its **operator** is read from the actor record, and `requested_by` ([0012](../decisions/0012-api-requirements.md) §3, [0011](../decisions/0011-logs.md) §6.3) is kept only for the case where an administrator runs a job on someone else's behalf. The activity row's `operator` field ([0012](../decisions/0012-api-requirements.md) §3; [16](16-logs-feeds-and-notifications.md)) is filled for every row whose actor is a subsidiary, not only for jobs. In the metadata graph the subsidiary is a `prov:SoftwareAgent` with `prov:actedOnBehalfOf` its operator as of the revision's time (§1.5). Every record written with an OAuth token is attributed the same way, with the consumer tag beside it (§7.5).
 
 [0021](../decisions/0021-notifications.md) §2's routing stands: a mention of a subsidiary and the `job` reason for its jobs reach the operator's inbox, and a subsidiary has no inbox of its own. A `rights` notification for a subsidiary, its approval or a block, also goes to the operator. A `talk` message on the subsidiary's user talk page reaches the operator, since that is who can answer it.
+
+**A job has the authority it was submitted with.** The grants of the submitting credential are kept with the queued job and narrow what the runner may do in its name, and the runner evaluates the actor's groups and blocks as they are when the job runs ([09](09-security-and-moderation.md) §9.5; [0118](../decisions/0118-enforcement-below-the-handler.md) §6).
 
 ## 5. API keys and signing keys
 

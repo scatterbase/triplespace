@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-01
-- **Updated:** 2026-12-06 (A33)
+- **Updated:** 2026-12-08 (A34)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [0015](0015-record-format-and-partition-registry.md), [0019](0019-discussions.md), [0020](0020-change-feeds.md), [0022](0022-federation.md), [0024](0024-subsidiary-accounts.md), [0025](0025-oauth-server.md), [0030](0030-edit-filters.md), [0032](0032-sparql-update-stream.md), [0039](0039-files-and-media.md), [0040](0040-instance-prerogatives.md), [0045](0045-table-content-model.md), [0046](0046-primary-tenant.md), [0047](0047-special-pages.md), [0049](0049-boards.md), [0052](0052-page-repositories-and-title-inheritance.md), [0053](0053-mirrored-pages.md), [0054](0054-forking-a-mirrored-page.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -131,7 +131,7 @@ James's direction, from the design discussion of 2026-10-01:
 ## Open questions
 
 - **Q1. A members-only query endpoint.** *Settled by A15.*
-- **Q2. Row-level security as a second line.** Whether to add Postgres RLS on `view` with the principal's groups in a session variable, so that a bug in the server's evaluator fails closed at the database. It would duplicate enclosure in SQL; the question is whether the duplication is worth it for the containment axis alone.
+- **Q2. Row-level security as a second line.** *Settled by [0118](0118-enforcement-below-the-handler.md) §7.*
 - **Q3. Share links.** A capability URL that lets a named outsider read one restricted page without an account, as document systems offer. It is a principal that is a secret, which this ADR has no place for; if wanted, it is a subsidiary with one grant and an expiry ([0024](0024-subsidiary-accounts.md)), and the question is whether that is enough.
 - **Q4. Auditing restrictions one cannot read.** `Special:ProtectedPages` shows a restriction only to those who may read its target (§5), so a bureaucrat outside every group cannot count the tenant's confidential pages. Whether `protect` holders should see a count, or the names of sets without their members, trades audit against the existence leak. *Partly settled by A18: holders of `userrights` see, on `Special:ProtectedPages`, the groups that confidential restrictions in force name and that have no current member, with a count per group and no titles; counts for groups that do have members remain open.*
 - **Q5. Nested sets and namespace members.** Sets are flat and hold pages, entities and threads (§3). Whether a set may hold a namespace or another set, which would make the enclosure graph recursive, waits for a case that needs it.
@@ -441,5 +441,14 @@ Replaced text: none; 03 §9.6 gains the hook and 23 §3.6 its options.
 - **Source:** Direct: James, 2026-12-06, asked for the permission battery to be run through the web tier; how is Claude's, while building it
 - **Change:** extends A25
 - **Summary:** A25's battery read the site from `triplespace-server --ui embedded` only, so the web tier's response cache (03 §10.2), the one place between the evaluator and an anonymous reader that keeps a response, was never attacked. `WEB=1 tools/acl_check.sh` sets up the split deployment instead (the API with its site off, two `triplespace-web` replicas, the end-to-end suite's edge alternating them), and CI runs the battery both ways. A new `cache` section serves each public page, item and old revision from every replica, then restricts the page and the entity, hides the revision's text, deletes a page and makes the tenant private, and after each reads again from every replica; it also checks that what a member is served is not kept for the next reader, and that lifting each restriction shows the page again. The cache held: no finding came from it. The section did find that `action=parse` returned the text of a revision whose text was hidden (0023 §5), by `oldid` or as the page's latest, to anyone, and with it the site's old-revision view; `prop=revisions`, `action=compare` and the raw view already withheld it. `action=parse` now answers `permissiondenied` there. Chapter text: 22 §4.2.
+
+Replaced text: none.
+
+### A34. Where the rules are enforced
+
+- **Date:** 2026-12-08
+- **Source:** 0118 §1, §3, §5, §8, §9, §10
+- **Change:** extends §1, §2, §7, §9, §14, §15
+- **Summary:** The rules of this ADR are decided in the layers below the handlers and no longer by each handler: the read of §2 is defined by the enclosure chain, with the hidden set of A19 as its index and one `Viewer` holding both; the two rules of §9 and the action's ACLs are one authorize step inside the appending transaction, without which the append is refused; what a restriction encloses is queued once for every stored public form, beside the purge of §7; `view.read_restriction` and row-level security on `view` are added to §14; and §15 gains five cases that test the layers: agreement of the two forms, every registered route, an unadmitted append, each line alone, and the stored forms. A reading of every crate on 2026-12-08 found each rule checked route by route, with some thirty-six places where a check was missing or differed between copies. Chapter text: 09 §1.2, §5.1, §5.5, §5.8, §9; 03 §4.14, §9.6.
 
 Replaced text: none.

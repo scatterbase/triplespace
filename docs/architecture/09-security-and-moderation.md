@@ -32,9 +32,11 @@ The MediaWiki names are the permission names. The Scatterbase names map onto the
 
 ### 1.2 The invariant
 
-*Sources: [0056](../decisions/0056-security-model.md) §1.*
+*Sources: [0056](../decisions/0056-security-model.md) §1; [0118](../decisions/0118-enforcement-below-the-handler.md) §1.*
 
 **Nothing leaves the instance that the principal receiving it may not read.** A response, a stream event, a search hit, a feed row, a log row, a notification, a rendered include, a cache entry, a dump, a federation activity and a file byte are each the result of evaluating `read` (§4.4) for a **principal** against the **target** the data comes from. There is no route, job, cache, index or export that reads `view` or `log` on a principal's behalf without that evaluation, and there is no whitelist: MediaWiki's `$wgWhitelistRead` has no counterpart, because a restriction that admits exceptions by title is a restriction that content can escape.
+
+**Where each of these evaluations is made**, and what keeps a route, a job or an exporter from skipping one, is §9: the checks belong to the layers below the handlers, not to the handlers ([0118](../decisions/0118-enforcement-below-the-handler.md) §1).
 
 **Default is deny for everything a restriction covers; default is public for everything else.** A tenant with no `read` restriction is a public wiki and nothing in the security model costs it anything. A `read` restriction applies to its target and everything the target encloses, and nothing loosens it (§4.4). An instance of public tenants has no restrictions, and a hosting instance needs none either: tenants never see each other's data except through what the tenancy policy lets cross ([08](08-tenants-and-instances.md)), mirrored entities, page repositories and shared files, which are public at their source and cross as public form only (§5.4), and identity, sessions and partitions are per tenant whatever the policy. A `tenant` restriction (§4.7) is for a tenant that is private to the world, not for keeping tenants apart.
 
@@ -397,13 +399,15 @@ A title that does not exist has no page ID, and a key must never be content, so 
 
 ### 5.1 The visibility of a target
 
-*Sources: [0056](../decisions/0056-security-model.md) §2.*
+*Sources: [0056](../decisions/0056-security-model.md) §2; [0118](../decisions/0118-enforcement-below-the-handler.md) §3.*
 
 The **visibility** of a target *T* is the set of `read` ACLs on *T* and on every target that encloses *T*, along the three axes of §4.4. A principal **may read** *T* when it holds `read` and satisfies every ACL in that set. Writing `groups(T)` for the groups those ACLs name, the test is membership in each. The visibility of a public target is empty.
 
 The set is what everything downstream keys on: a cache entry is good for every principal that satisfies the set it was computed under; a search document is returned only to principals that satisfy its set; a derived output is readable only where every input's set is satisfied (§5.4). Every cache key whose value depends on what the viewer may read carries a `{vis}` segment, a hash of the visibility set with the tenant's visibility epoch ([03](03-storage-caches-and-search.md) §9.4, where each key is marked). **The empty set is `-{epoch}` for a tenant's key and plain `-` for a shared key**: a public entry under a tenant's namespace lapses when the tenant's epoch moves, and a shared row's entry, which belongs to no tenant and can be enclosed by nothing a tenant restricts, carries no epoch and is never purged by one.
 
 A `read` ACL written, changed or retired on a target, of either kind, bumps the target's **generation**, as hiding does, since both kinds of read restriction hide for privacy and no entry at any version may remain reachable; a version bump is for changes that hide nothing. **Only a `namespace` or `tenant` ACL bumps the tenant's visibility epoch**, so that every entry under the enclosing target lapses at once ([03](03-storage-caches-and-search.md) §9.6); a change to a `set`, its restriction or its membership, bumps the generation of each member it touches, since the members are listed in the record and no entry outside them can be affected.
+
+**One definition, two forms.** The test above, made over the enclosure chain, is the definition of a read. The hidden set that lists filter with is its index, and one `Viewer` holds both (§9.2; [0118](../decisions/0118-enforcement-below-the-handler.md) §3).
 
 ### 5.2 Two kinds of `read` restriction, one record
 
@@ -464,12 +468,14 @@ Anything computed from more than one target can carry data from one into another
 
 ### 5.5 Writes
 
-*Sources: [0056](../decisions/0056-security-model.md) §9.*
+*Sources: [0056](../decisions/0056-security-model.md) §9; [0118](../decisions/0118-enforcement-below-the-handler.md) §5.*
 
 The write path ([03](03-storage-caches-and-search.md) §6.2) is authentication, grants, rate limit, ACLs, filters, append. Two rules make it consistent with reading:
 
 - **A principal that may not read a target may not write to it,** whatever `edit` ACL it would satisfy. The refusal is the missing-target refusal (§5.3), not `protectedpage`.
 - **A write may not reference what the writer may not read into a wider place.** This is Rule 2 of §5.4 on the way in: a transclusion, `#invoke`, redirect, set membership, board listing or thread attachment that would include a more restricted target into a less restricted one is accepted as text (an editor may type `{{:Board minutes}}`) and simply does not include, so the save never widens. The one place a write *moves* restricted content, forking or copying a page ([13](13-mirrored-pages.md)), copies only what the forking principal may read.
+
+**Both rules, and the ACLs of the action, are one step in the appending transaction** (§9.4; [0118](../decisions/0118-enforcement-below-the-handler.md) §5): no write module makes them itself, and an append the step did not admit is refused.
 
 ### 5.6 Instance acts on restricted content
 
@@ -487,7 +493,7 @@ An instance act on restricted content is evaluated or written as instance prerog
 
 ### 5.8 The privacy test
 
-*Sources: [0012](../decisions/0012-api-requirements.md) §8; [0056](../decisions/0056-security-model.md) §15.*
+*Sources: [0012](../decisions/0012-api-requirements.md) §8; [0056](../decisions/0056-security-model.md) §15; [0118](../decisions/0118-enforcement-below-the-handler.md) §9.*
 
 An automated test checks two things: no route returns data from a `private` graph, except `/account` and `/auth/pending` in the holder's own session; and no internal-only graph appears in any export. Later ADRs added cases:
 
@@ -506,6 +512,14 @@ The security model adds these cases, each run for an anonymous principal, an acc
 6. `instance check` fails on: a public-role grant on `private`, a superuser role in the server's configuration, a store on a public address without credentials, an unregistered `Host` answered with anything but 421, an empty trust list behind a proxy, a public admin listener, a world-readable key file. These are the misconfigurations of the deployment boundary ([20](20-web-tier.md)).
 7. Making a public tenant private, and retiring that, purges and restores its public forms within the TTL ceiling, and no public cache or index entry survives the first.
 8. An entry cached under the empty visibility set before a `namespace` restriction is written is not served after it: the entry's `-{epoch}` key no longer matches once the restriction bumps the tenant's epoch (§5.1), and the test asks for the page, its `action=render`, its search hit and its feed row through every cache layer and the web tier.
+
+The enforcement of §9 adds these cases ([0118](../decisions/0118-enforcement-below-the-handler.md) §9), which test the layers and not one route at a time:
+
+9. **Agreement.** For every target of the battery's fixtures and each of its principals, the chain's decision and the hidden set's are the same (§9.2).
+10. **Every registered route.** Each route in `routes.toml` and each module in `action-api.toml` is requested by an outsider of a private tenant and by an account outside a confidential target's group. The list is read from the registries, so a route with no case fails the test, and a new route cannot ship unexercised (§9.1).
+11. **An unadmitted append.** A unit of work under a principal that appends without `authorize` is refused, and a job's unit of work is opened under its submitter's narrowed principal (§9.4, §9.5).
+12. **Each line alone.** A statement on a reader connection with no principal set returns no row of a confidential target from any `view` table that has a policy; and the battery passes with reads connected as `ts_server`, where no policy applies, so that neither line is correct only because of the other (§9.6).
+13. **Stored forms.** After a namespace, a graph, a set and the tenant are each restricted, the update stream has removed what they enclose, the reports and statistics no longer count it, and no inbox holds a notification about it (§9.7).
 
 Where the site is served by a web tier ([20](20-web-tier.md)), every case is also run through it: a confidential target's page, and its `action=render`, are byte-equal to a missing target's, and case 7 covers the web tier's response cache. The test is backed by database grants: no query outside the holder-only services can read `private` ([03](03-storage-caches-and-search.md) §1.2). This makes the Public and Private labels in the UI ([19](19-site-ui.md)) enforceable.
 
@@ -906,3 +920,127 @@ Proposing needs `edit` on the subject's talk page (to open a thread there) and `
 *Sources: [0075](../decisions/0075-mcp-server.md) §5.*
 
 **Public tenants** serve the MCP endpoint anonymously, with the visibility of an anonymous reader (§5.1). **Other tenants** require a bearer credential: a subsidiary's API key or an OAuth token, with the `basic` grant, which every key and token carries ([07](07-actors-and-accounts.md) §5.3). Every tool reads as that principal, so restricted data never reaches an agent that could not read it through the API. Every tool call counts against the `read` rate class; `find`, `facets`, `run_query` and `sparql` also against `query`. Results are capped at `mcp.max_results` (default 200) per call, with a cursor; queries run under `query.timeout` ([02](02-graphs-rdf-and-query.md) §7).
+
+## 9. Where the rules are enforced
+
+*Sources: [0118](../decisions/0118-enforcement-below-the-handler.md) §1.*
+
+**A check a caller can forget is not a check.** §1 to §8 say what a principal may read and write. This section says where that is decided, so that a route, a job or an exporter cannot return data or append a record without it. The rule is one of construction: the function that hands out data, or accepts a write, takes the principal and decides; a function that does neither is not reachable from a handler. The rules are held in five places, all below the handlers: the request edge (§9.1), the viewer (§9.2), the query layer (§9.3), the appending transaction (§9.4, with a job's authority in §9.5) and the database (§9.6). A handler says what it serves and turns a decision into its surface's error. It does not evaluate, and it holds no copy of a check.
+
+**System work says so.** A projection, composition, a rebuild and a command of `triplespace` read and write with no principal. Each does so through an entry point that exists for it and takes a reason, so that every place where the rules are deliberately not applied can be listed by reading the code, and none is reached by leaving something out.
+
+### 9.1 The request edge
+
+*Sources: [0118](../decisions/0118-enforcement-below-the-handler.md) §2.*
+
+The layer that resolves the tenant and the caller for every request (§1.4; [18](18-api.md) §1.2) also decides, before any handler runs, for every route of the Action API, the REST API and the site:
+
+1. **The `read` permission**, for every route that serves the tenant's state.
+2. **The tenant's ACL.** An outsider of a private tenant gets what §4.7 gives one and nothing else. Each route's and module's registry entry (`routes.toml`, `action-api.toml`) says which of three it is for an outsider: served (login, account creation where the tenant allows it, the account routes), limited (`meta=siteinfo`), or absent. **Absent is the default**: an entry that says nothing is absent. A route whose answer is about targets runs with a viewer for whom every target is absent (§9.2), and so answers as it does for a missing page or entity; a route whose answer is about no target (jobs, settings, the update stream, a mirror's state) is answered at the edge as a route the tenant does not have.
+3. **For a write, the method and the token** ([18](18-api.md) §1.5), from the entry's own statement that the route writes. A module does not check its token.
+4. **The viewer** (§9.2), built once and put in the request's context, and the principal set on the request's reader connection (§9.6).
+
+The handlers' own copies of these steps go. A route added without a registry entry is not routed.
+
+### 9.2 One viewer: the chain defines, the hidden set indexes
+
+*Sources: [0118](../decisions/0118-enforcement-below-the-handler.md) §3.*
+
+**The chain defines.** A principal may read a target when `read_decision` over the target's enclosure chain (§4.4) says so: the principal holds `read`, and satisfies every confidential restriction on the chain, or the target is absent (§5.3), and every moderation restriction on it, or the target is removed (§6). Nothing else decides a read.
+
+**The hidden set is the chain's index.** A list, a count and a search cannot build a chain per row. They filter with the hidden set ([03](03-storage-caches-and-search.md) §4.14), which is the same decision stated as a set, for one principal on one tenant. It is derived from the definition and must agree with it: for every target the set says absent exactly where the chain does, and it carries beside that what an enclosing moderation restriction removes, so that a thread homed on a deleted talk page is removed in a list as it is at its own address.
+
+**One type holds both.** A `Viewer` is built once per request, at the edge, from the principal, the tenant, the time and the tenant's L0 epoch ([03](03-storage-caches-and-search.md) §9.2). It answers a read of one target with the chain, yields the predicates a list is filtered with (§9.3), and redacts names and record parts (§6.3). Both forms read the tenant's ACLs and `view.set_member` from the same L0 entries under the one epoch, so they cannot differ by staleness. The chain builders are in one module, one for each kind of target; no caller assembles a chain. An entity's chain names every graph whose record contributes to the view that is served, since an output is readable only where every input is (§5.4), and takes the entity's namespace from the registry's type for its ID, not from the ID's letters.
+
+**Where the two forms disagreed** when this was decided, §4 to §6 settle each case, and the builder that was wrong is the one corrected:
+
+- A principal without `read` reads nothing, in either form.
+- A moderation restriction on an enclosing target removes what it encloses, in both (§4.4).
+- The pages of a user whose name is hidden are absent and the threads homed on their talk page are removed (§6.3); the page's chain had lacked the `actor` ACL.
+- The subpages of a talk page that a subject's `talk` restriction takes are under it, since a page encloses its subpages (§4.4); the chain had lacked it.
+- Set membership is read from `view.set_member`, by both.
+
+The agreement is tested (§5.8 case 9).
+
+### 9.3 The query layer is closed
+
+*Sources: [0118](../decisions/0118-enforcement-below-the-handler.md) §4.*
+
+**No handler holds SQL on `view` or `log`.** Every read of those schemas on a principal's behalf is a function of the crate that owns the tables ([22](22-crates-and-stack.md) §1.2 rule 13), and it takes the `Viewer` and applies it inside:
+
+- **A lookup** by title, ID or revision returns what the viewer may read, or nothing.
+- **A list** is filtered in its SQL, through shared predicate builders: one for pages, one for entities, and the feed's for activity rows. Limits, counts and continuation are therefore computed over visible rows, and no row is fetched and then dropped.
+- **A content reader** (an entity's current state, a revision's text or state, a thread's body, the labels a rendered link shows) takes the viewer as a lookup does.
+- **Redaction** of a hidden name and of a record's hidden parts is one function over a row, used by every list.
+
+The API crates receive no database client. A request's context exposes the viewer-taking functions and the unit of work of §9.4, and nothing that runs a statement.
+
+**A reader with no principal is a different function.** What a projection, composition or a rebuild reads is exposed apart, under the system authority of §9, and is not reachable through a request's context. A write's own reads of its target are §9.4's.
+
+**A stored public form uses the whole index.** Reports, site statistics, the Interface messages and the update stream are computed for the anonymous viewer, with every dimension of its hidden set: the tenant, the graphs, namespaces, sets, pages, entities and entity types. None keeps a reduced copy of it.
+
+**CI holds the rule.** `cargo xtask sql` fails on a statement that names `view`, `log` or `private` in a crate the crate map does not mark as owning that schema. While the statements move, the check carries a list of the sites that remain, which may only shrink.
+
+### 9.4 Authorization in the appending transaction
+
+*Sources: [0118](../decisions/0118-enforcement-below-the-handler.md) §5.*
+
+**One step, inside the unit of work.** The write path's ACL step (§5.5; [03](03-storage-caches-and-search.md) §6.2) is one function of `triplespace-api-ingest`, run on the connection of the transaction that appends.
+
+**A unit of work is opened with its authority**: a principal, which is the request's effective permissions with its credential's grants applied (§3.4), or the system, with a reason (§9).
+
+**Under a principal, `authorize(action, target)`**:
+
+1. builds the chain and the scope of the target: of the title, for a create; of the source and of the destination, for a move; of the home, for a thread; of the page a thread is listed on, for a listing;
+2. decides the read. A target the principal may not read is refused as a missing target (§5.5), through one mapping to each surface's error, so that every write module gives the same refusal;
+3. checks the action's permission with the scope, and every ACL on the chain that restricts the action (§4.4);
+4. records, in the unit of work, that the target's partition and key are admitted.
+
+**The append refuses what was not admitted.** Under a principal, an append to a key with no admission is a bug: it is answered as an internal error and the transaction is rolled back. A handler or a job that forgets to authorize therefore cannot write. The writers that enforce a right of their own (the ACL, group, membership, block and settings writers) admit their own keys after their own checks, and are the only other source of an admission. The rate class and the edit filters of [03](03-storage-caches-and-search.md) §6.2 belong to the same step, in that order.
+
+**The shared pipeline knows none of this.** The authority and the admissions are state of Triplespace's store and its unit of work, not fields of a write request, so `scatter-ingest` stays as ignorant of actors as [22](22-crates-and-stack.md) §1.2 rule 1 keeps it.
+
+**What the transaction sees.** A restriction committed before the step is seen, since the chain is read in the transaction that appends and the ACL projection runs inside the transaction that writes an ACL ([03](03-storage-caches-and-search.md) §6.1). A restriction committed after the step and before the append's own commit is not: no lock orders ACL writes against content writes, and a write that began first may land, as on MediaWiki.
+
+### 9.5 A job's authority
+
+*Sources: [0118](../decisions/0118-enforcement-below-the-handler.md) §6.*
+
+**A job acts as the principal that submitted it, and no wider.** A queued job keeps, beside its actor ([07](07-actors-and-accounts.md) §4.6), the grants of the credential it was submitted with. The runner evaluates the actor's groups and blocks as they are when the job runs, intersected with those grants (§3.4): a right the actor has lost since is lost to the job, and a key that could not have made an edit cannot have a job make it. The right the job was submitted under is checked again when it starts.
+
+The runner opens every unit of work of the job under that principal, so each record the job writes passes §9.4: the edits and moves a revert undoes and the rollbacks a nuke makes as much as its deletions.
+
+An instance job (a sync, a follow, an adoption; [05](05-providers-and-ingest.md) §5.5) runs under the system authority, with the job as its reason.
+
+### 9.6 The database's second line
+
+*Sources: [0118](../decisions/0118-enforcement-below-the-handler.md) §7.*
+
+**Reads on a principal's behalf connect as a role the database filters.** `ts_reader` holds `SELECT` on `view` and `log` and no other privilege ([03](03-storage-caches-and-search.md) §1.2). The edge sets on the request's connection the groups whose `read` restrictions the principal passes (§3.4). Row-level security on `view` then shows `ts_reader` a row only where no confidential `read` restriction in force, on the row's target, its namespace, its graph, its tenant or a set it is a member of, names a group outside them. A thread's rows are shown where its home page's row is. The policy reads `view.read_restriction` ([03](03-storage-caches-and-search.md) §4.14), which the ACL projection writes beside `view.acl`, so the SQL names a row's enclosures and probes one table, and holds no other rule.
+
+**It fails closed.** A connection on which no principal was set passes no restriction, and reads the public form. A function that forgot the viewer still returns rows filtered for its caller, and a connection taken outside the edge returns what an anonymous reader may see.
+
+**It is a second line, not the evaluator.** The viewer decides first, and no answer may be right only because the policy made it so; §5.8 tests each line without the other. The policy does not cover:
+
+- enclosures that no row names: a subpage by its title, a hidden user's pages, a talk page under its subject's `talk`;
+- the predicate and content axes (§4.4);
+- the parts of a record and hidden names (§6.3);
+- moderation: a deleted target is shown as deleted, which is the server's to say;
+- the `log` schema.
+
+For these the viewer is the only line.
+
+**The other roles are not filtered.** `ts_server` and the other service roles see every row, as the projections and the write path must. A deployment that gives reads no login of their own reads as `ts_server`, with no second line; the server says so when it starts, and `instance check` reports it (§5.8 case 6).
+
+### 9.7 Stored public forms follow a restriction
+
+*Sources: [0118](../decisions/0118-enforcement-below-the-handler.md) §8.*
+
+When a `read` restriction is written, changed or retired on a target of any kind, or a set's membership changes, the ACL projection already works out what the change encloses, for the purge of [03](03-storage-caches-and-search.md) §9.6. It queues those targets once, for every consumer that keeps a public form:
+
+- **The update stream** removes what became restricted and restores what was released ([02](02-graphs-rdf-and-query.md)). A tenant that becomes private ends its stream, since a private tenant has none (§4.7).
+- **Reports and site statistics** are recomputed for the targets.
+- **Inboxes** lose a delivered notification whose target its holder may no longer read (§5.4).
+- **Composition** follows for what the targets project onto others ([06](06-statements-and-properties.md) §7.2).
+
+It is one queueing, by enclosure, and no consumer keeps its own list of the kinds of target that matter to it: an entity's own ACL, its namespace's, its graph's, its tenant's and a set's reach every consumer alike.

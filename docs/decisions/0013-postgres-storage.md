@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-04 (A114)
+- **Updated:** 2026-12-08 (A115)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0014](0014-caches-and-search.md)
 
@@ -1071,3 +1071,12 @@ Replaced text: 01 §6.
 - **Summary:** Where a key's newest record is a redirect and an older record claims its highest revision ID, compaction erases that older record's content, comment and attestation parts, as it does for a tombstoned key (A112). It overturns A113's call that such a record stays whole, and settles Q12: upstream merged the entity away, and the mirror should not go on holding its last state. Chapter text: 01 §6.
 
 Replaced text: 01 §6.
+
+### A115. A role for reads, and row-level security on `view`
+
+- **Date:** 2026-12-08
+- **Source:** 0118 §7
+- **Change:** extends §4
+- **Summary:** Reads on a principal's behalf connect as a new role, `ts_reader`, with `SELECT` on `view` and `log` alone and a login of its own (`TRIPLESPACE_READER_DATABASE_URL`), and it is the one role the row-level security of `view` filters; the write path, the projections and the job runners stay on `ts_server`. This settles 0056 Q2. James confirmed the role's name and the URL's on 2026-12-08. Chapter text: 03 §1.2, §4.14; 09 §9.6.
+
+Replaced text: none.

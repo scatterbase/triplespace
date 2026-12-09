@@ -1,0 +1,129 @@
+# 0118. Enforcement below the handler
+
+- **Status:** Proposed
+- **Date:** 2026-12-08
+- **Author:** James Hare / Claude Fable
+- **Uses:** [0016](0016-permissions-and-access-control.md), [0023](0023-moderation.md), [0104](0104-batches-and-the-job-runner.md)
+
+## Context
+
+[0056](0056-security-model.md) says what a principal may read and write: nothing leaves the instance that the principal receiving it may not read, a target under a confidential restriction is absent, and the write path is authentication, grants, rate limit, ACLs, filters, append. It does not say where in the code each of those is decided. As built, each is decided by the handler that serves the route.
+
+James's testing of the ACLs found things getting through, and on 2026-12-08 the code was read crate by crate for how it reads and modifies state and where each check sits. Nothing was run; the findings are from reading. What the reading found:
+
+- **The request edge decides little.** The tenant and the caller are resolved once for every request. The `read` permission, the test of a private tenant's ACL, the method and the token of a write are each handler's. The private-tenant test had two callers in the workspace. The REST crate repeated its opening steps in 13 handlers, and those steps test the `read` permission, which an outsider of a private tenant still holds, since a private tenant is an ACL and not a missing permission ([09](../architecture/09-security-and-moderation.md) §4.7).
+- **Two read models, which disagree.** A read of one target builds the enclosure chain and calls `read_decision`. A list filters by the per-tenant hidden set of 0056 A19. For a principal without `read`, for a moderation restriction on an enclosing target, for the pages of a user whose name is hidden, for the subpages of a talk page a `talk` restriction takes, and in where set membership is read from, the two gave different answers.
+- **The query layer is open.** The two API crates held about 140 SQL statements on `view`, each filtered by hand, through a database client every handler can reach. Most content readers in `triplespace-projections` took no principal. The activity feed was the one list whose filter is inside the function that runs the query, and it was the one list the reading found sound on every dimension.
+- **The append takes no principal.** Every server write reaches the log through one function of `triplespace-api-ingest`'s store, which receives a partition and a draft. Authorization was written per handler, eight times for the sequence "read, then check the action", each with its own mapping of absence to an error, and run on a pooled connection before the write's transaction opened. The thread writer, the rollback writer and the entity commit took no principal at all. [03](../architecture/03-storage-caches-and-search.md) §6.2 already places the ACL check inside the appending transaction; the code did not.
+- **Jobs widen.** A queued job kept its actor's key; the runner evaluated that account's rights with no credential, so a job submitted through a narrowed key ran with the account's full rights, and the inverses a revert or a nuke writes were checked for reading only.
+- **Stored public forms do not all follow.** Reports and site statistics were computed for an anonymous viewer that kept namespaces, page IDs and entity IDs and dropped the tenant, the graphs and entity types. The update stream re-rendered an entity when its own ACL changed and not when its namespace, graph, tenant or a set did.
+- **The database is no second line.** Every service role reads and writes all of `log`, `view` and `ops`. 0056 Q2 had left row-level security open.
+
+The reading listed some thirty-six places where a restricted target could be read, confirmed or written. Most are one missing call. They share a cause: the function that hands out the data, or accepts the write, does not ask who is asking, so a route is correct only if its author remembered.
+
+### Direction
+
+James's direction, asking for the reading, 2026-12-08:
+
+- **"One thing I've observed in testing the ACLs is that there are various gaps in which things get through. Go through each crate, figure out how they read state and modify state, and see if there are any duplicative access patterns or ACL checks that could be enforced lower in the stack. The idea is that access control and enforcement should be as centralized as possible so that it's harder for something to leak by accident."**
+
+His choices among the options the reading put to him, the same day:
+
+- **Which of the two read models defines "may read": "Chain defines."** The hidden set becomes the chain's index, behind one type, with a test that the two agree.
+- **How far to close the query layer: "Move and lint."** Reads on a principal's behalf move into functions that require the viewer, handlers lose the raw client, and CI fails on SQL naming `view` or `log` in the API crates.
+- **Whether to order ACL writes against content writes: "In-transaction only."** One authorize step inside the unit of work and no new lock; a write that began before a protect committed may still land, as on MediaWiki.
+- **A database backstop: "Settle Q2 with RLS."** Row-level security on `view`, keyed on a session variable carrying the principal's groups.
+
+His answers to the calls the draft made, reviewing it the same day:
+
+- **"Confirmed"**, to each of four: the names (`ts_reader`, `TRIPLESPACE_READER_DATABASE_URL`, `view.read_restriction`, `Viewer`, `authorize`, `cargo xtask sql`); what the database's policy covers and what it leaves to the viewer alone (§7, Q1, Q2); that a route whose registry entry says nothing is absent to an outsider of a private tenant (§2); and that each of the disagreements between the two read models is settled by the text [09](../architecture/09-security-and-moderation.md) §4 to §6 already had, with no new rule (§3).
+- **"Verify, then confirm"**, to the one sentence of §5 that rested on a part of the reading not checked twice: that the ACL projection runs inside the transaction that writes an ACL. It does. The projection's step is the registry step, which every backend applies inside the appending transaction, and the ACL writer appends through the call that applies those projections on the unit of work's own connection (`AclProjection` in `triplespace-projections`, `acl::write` in `triplespace-api-ingest`, `Pipeline::apply_inline` in `scatter-projection`).
+
+The reading itself, with each finding and where it stands, is [`../audits/access-control-2026-12-08.md`](../audits/access-control-2026-12-08.md).
+
+## Decision
+
+### 1. A check a caller can forget is not a check (extends 0056 §1)
+
+*Current text: [09](../architecture/09-security-and-moderation.md) §1.2, §9.*
+
+### 2. The request edge
+
+*Current text: [09](../architecture/09-security-and-moderation.md) §9.1.*
+
+### 3. One viewer: the chain defines, the hidden set indexes (extends 0056 §2)
+
+*Current text: [09](../architecture/09-security-and-moderation.md) §5.1, §9.2.*
+
+### 4. The query layer is closed (extends 0005 §3)
+
+*Current text: [09](../architecture/09-security-and-moderation.md) §9.3; [22](../architecture/22-crates-and-stack.md) §1.2.*
+
+### 5. Authorization in the appending transaction (extends 0056 §9; extends 0083 §1)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §6.2; [09](../architecture/09-security-and-moderation.md) §5.5, §9.4.*
+
+### 6. A job's authority (extends 0024 §6)
+
+*Current text: [07](../architecture/07-actors-and-accounts.md) §4.6; [09](../architecture/09-security-and-moderation.md) §9.5.*
+
+### 7. The database's second line (settles 0056 Q2; extends 0013 §4)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §1.2; [09](../architecture/09-security-and-moderation.md) §9.6.*
+
+### 8. Stored public forms follow a restriction (extends 0056 §7)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §9.6; [09](../architecture/09-security-and-moderation.md) §9.7.*
+
+### 9. The enforcement tests (extends 0056 §15)
+
+*Current text: [09](../architecture/09-security-and-moderation.md) §5.8.*
+
+### 10. Storage (extends 0056 §14)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §4.14.*
+
+### 11. Crates (extends 0005 §2)
+
+*Current text: [22](../architecture/22-crates-and-stack.md) §2.1.*
+
+## Alternatives considered
+
+- **Fix each gap where it is.** Each is a few lines, and the attack battery (0056 A25, A33) would grow a case for each. It leaves the cause: the next route is again correct only if its author remembers, and the battery tests the routes someone thought to add. Rejected as the whole answer; the gaps are still fixed, and §9 keeps the battery.
+- **The hidden set as the definition.** One model instead of two forms of one. It would have to carry moderation and the `read` permission, which it does not, and a point read would enumerate every subpage and thread of the tenant's restricted pages to answer about one target. The chain is also how [09](../architecture/09-security-and-moderation.md) §4.4 states the rule.
+- **Shared predicates, SQL left in the handlers.** A smaller change that removes the copies and their differences. A handler can still omit the predicate, which is the fault being removed.
+- **A capability in the types rather than a refusal at the append.** The unit of work could be opened only with a value that `authorize` returns, so that an unauthorized write does not compile. It fits a write of one record; a job, a move and a deletion that takes a talk page with it write several keys in one unit of work, and the admission has to be per key. The append's refusal covers those, and a type can be added over it where it fits.
+- **A lock between ACL writes and content writes.** A per-tenant advisory lock, shared by content writes and exclusive to ACL writes, so that no write commits after a restriction it did not see. Every interactive write would take one more lock and an ACL write would wait behind the writes in flight. James chose the in-transaction check alone; the lock is Q4.
+- **A read-only role with no policy.** It would keep a read handler from writing and filter nothing by principal.
+- **The database as the first line.** Policies on every table and no evaluator in the server. Enclosure by title and by a thread's home, the predicate axis, redaction of parts and the difference between absent and removed do not fit a row predicate, and MediaWiki's answers for a deleted page are the server's to give.
+
+## Consequences
+
+- **The reading's gaps close by construction where they were a missing call.** A list or lookup cannot be run without the viewer; a write cannot be appended without an admission; a job cannot write wider than its submitter. The gaps that were a wrong rule rather than a missing call (which permission a new entity needs, Q7; a cluster that spans a restricted member, Q8) do not.
+- **It is a large change to the API crates.** About 140 statements move into the crates that own the tables, the request context loses its raw client, and every write handler's own "read, then check" goes. It lands crate by crate behind the lint's allowlist, which only shrinks (§4).
+- **Two evaluations of the containment axis.** The server's and the database's must agree, and a difference shows as rows missing for someone who should see them. §9 tests each line alone for that reason.
+- **Another role, pool and URL for a deployment to set.** A deployment that sets none keeps working and has no second line, which the server says when it starts and `instance check` reports (§7).
+- **The policy's cost is not measured.** Every row a reader connection returns from a table with a policy is tested against `view.read_restriction`. On a tenant with no confidential restriction the table has no row for it; what that costs on a long list is Q3, and it is measured before the reader role becomes what a deployment is told to use.
+- **System work becomes the place to look.** Every read or write that applies no rule names itself and gives a reason. Reviewing what bypasses the rules is reading that list.
+- **0056 Q2 is settled** and its "duplication for the containment axis alone" is accepted: the policy names a row's own enclosures and probes one table; it holds no other rule.
+
+## Open questions
+
+- **Q1. Enclosures no row names, at the database.** A subpage is enclosed by title, a hidden user's pages by the actor, a talk page by its subject's `talk`. The policy of §7 covers none of them; the viewer alone does. Whether the pages projection should store a reference to the restricted root that encloses a page, so that the policy can cover them, and what keeps that reference current across moves.
+- **Q2. The `log` schema.** A diff, a revision's state and a raw record are read from `log.record`, whose rows carry a partition and a key and no target. Whether the reader role should read records only through functions that take the target, or whether the viewer alone is enough there.
+- **Q3. The policy's cost.** Unmeasured. What it costs on recent changes, a large category and a search over a tenant with none, a few and thousands of confidential restrictions, recorded in `docs/testing/performance.md`; and what is done if a list regresses.
+- **Q4. A lock between ACL writes and content writes.** §5 leaves a write that began before a restriction committed free to land. Whether a per-tenant advisory lock, shared by content writes and exclusive to ACL writes, is worth one more lock on every write.
+- **Q5. Dumps already written.** A dump is a file on disk, served as immutable. §8 has a restriction reach the stream and the stored forms; whether it also withdraws the dumps written before it, rewrites them, or leaves them as what was public on their date.
+- **Q6. How the principal is set on a connection.** For the session, reset when the connection returns to the pool, or for a transaction that every request's reads run inside. The second cannot outlive the request; it puts every read of a request in one snapshot and one transaction, which a streamed response holds open.
+- **Q7. The permission a new entity needs.** `wbeditentity` with `new=` passes with `edit` where the caller holds no `createpage`, so a `createpage` restriction on the Item namespace does not stop such a caller. §5's step asks one permission per action; which one a create of an entity asks is [0016](0016-permissions-and-access-control.md)'s to say.
+- **Q8. A cluster that spans a restricted member.** Composition fuses every member of a cluster into each member's body and knows nothing of ACLs, and the canonical ID of a cluster may be a member the reader cannot read. Whether a restricted member is left out of a cluster's public form, as a hidden entity projects nothing onto others ([0116](0116-inverse-properties.md) §2).
+- **Q9. Who may list jobs.** `GET /jobs` shows every job's actor, parameters and rejects to anyone with `read`. Whether a job's row is its submitter's and `ts-viewrejects` holders' alone, as its rejects file is ([09](../architecture/09-security-and-moderation.md) §5.4).
+- **Q10. A restriction that expires.** An expiry has no record, so nothing queues the stored public forms of §8 when one passes (0116 A4 leaves the same open). Whether the ACL projection schedules the expiry as work.
+
+## References
+
+- [09](../architecture/09-security-and-moderation.md) §1.2, §4.4, §4.7, §5: the rules this ADR places.
+- [03](../architecture/03-storage-caches-and-search.md) §1.2, §4.14, §6.2: the roles, the hidden set and the write path as they stood.
+- [`../audits/access-control-2026-12-08.md`](../audits/access-control-2026-12-08.md): the reading of 2026-12-08, finding by finding.
+- `tools/acl_check.py`: the attack battery of 0056 A25 and A33.
+- PostgreSQL documentation, *Row Security Policies*: https://www.postgresql.org/docs/current/ddl-rowsecurity.html
