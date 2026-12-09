@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Updated:** 2026-12-08 (A2)
+- **Updated:** 2026-12-08 (A3)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0023](0023-moderation.md), [0104](0104-batches-and-the-job-runner.md)
 
@@ -159,3 +159,12 @@ Replaced text: none.
 - **Summary:** An expansion must do something to open access and nothing to keep it closed, and four rules hold that where the layers of §2 to §8 do not: a `view` table fails a check unless it has a policy or a registry entry that says it is public and why (§7 left a table with no policy readable); a branch on the kind of a target or record names every kind and has no catch-all arm, and an unknown kind arriving as data is refused (the hidden set of §3 passed over five kinds with one such arm, so a sixth would have joined them unseen); every output declares its audience, public or per-viewer, in a registry that §8's queue and its test read; and the battery of §9 plants a marker in its confidential fixtures and fails on it anywhere, so that it names no field and no route. James asked how later expansions inherit the access controls and confirmed the four. The text is the new §12, in 09 §9.8. The registries' names (`view-tables.toml`, `outputs.toml`) and the fixtures' details are the draft's, and how an unregistered output is caught is Q11.
 
 Replaced text: none.
+
+### A3. The marker test as built
+
+- **Date:** 2026-12-08
+- **Source:** Direct: Claude, while building the marker test, 2026-12-08; unconfirmed
+- **Change:** amends §12
+- **Summary:** The marker test of §12 rule 4 is built (`crates/triplespace-server/tests/moderation/marker.rs`), and the rule's text now says how. The calls made: a token for each text of a fixture where the rule had one marker, since a token a request carries cannot be looked for in its answer and a title sent is echoed back; the operations read from the router's own table and from `action=paraminfo` where the rule named the two registry files, whose Built columns are derived from those tables; an insider sent every read as a control, with every read that is not live listed as quiet or unfilled and a read that is neither failing the test, which is how a route that cannot be filled fails where filling its path is not enough; writes sent by the outsiders with their own tokens; a second pass on the tenant made private; and lists of known leaks and known server errors, checked both ways. Not built: reading the stored outputs of rule 3, which have no registry yet. The rule now also says what the test does not see: an answer that differs for a hidden target without carrying its text. Its first runs found a handler that panics, a title given for a page ID, a block's reason shown under a hidden account, and a server error, all four since fixed; the audit of 2026-12-08 records them in its §10. Chapter text: 09 §9.8.
+
+Replaced text: 09 §9.8.

@@ -239,8 +239,15 @@ pub async fn info(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiEr
                 continue;
             }
             entry.insert("restrictiontypes".into(), json!(["create", "read"]));
-            let ns = entry["ns"].as_i64().unwrap_or(0);
-            let prefixed = entry["title"].as_str().unwrap_or_default();
+            // An entity's missing entry has no `ns`, and indexing a map by a key it
+            // lacks panics.
+            let ns = entry.get("ns").and_then(Value::as_i64).unwrap_or(0);
+            let prefixed = entry
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let prefixed = prefixed.as_str();
             let text = crate::pages::resolve_title(&site, prefixed).map(|t| t.text);
             let reserved = match (i32::try_from(ns), text) {
                 (Ok(ns), Some(text)) => triplespace_projections::acl_read::reservation(

@@ -22,6 +22,9 @@ use triplespace_cli::{adopt, instance, settings};
 const DB: &str = "tsmoderation_test";
 const HOST: &str = "librarybase.org";
 mod common;
+// The crate's root is this file, so the module's place is said.
+#[path = "moderation/marker.rs"]
+mod marker;
 
 const TENANT: &str = "lbwiki";
 const REST: &str = "/w/rest.php/triplespace/v0";
@@ -3050,6 +3053,14 @@ async fn accountability() {
         !l.to_string().contains("Dave"),
         "the block log hides the name: {l}"
     );
+    // Nor does an event about the account give its comment, which says of the person
+    // what the name would: here the reason of the first block (09 §6.3; 0023 A26).
+    assert!(!l.to_string().contains("Spam"), "{l}");
+    let events = l["query"]["logevents"].as_array().unwrap();
+    assert_eq!(events.len(), 2, "{l}");
+    assert!(events.iter().all(|e| e["commenthidden"] == true), "{l}");
+    let a = anon.rest("GET", "/activity", None).await;
+    assert!(!a.body.to_string().contains("Spam"), "{}", a.body);
     let l = anon.api("action=query&list=logevents&letype=rights").await;
     assert!(
         !l.to_string().contains("Dave"),
@@ -7246,12 +7257,23 @@ async fn a_write_meets_the_restriction_on_what_it_writes_to() {
         "title=Project:Sealed&text=A-wrong-guess".to_string(),
         "title=Project:Sealed&text=x&createonly=1".to_string(),
         "title=Project:Sealed&appendtext=x".to_string(),
-        format!("pageid={sealed}&text=Sealed-4711"),
     ] {
         let r = bob
             .api_post(&format!("action=edit&{form}&token={bt}"))
             .await;
         assert_eq!(r["error"]["code"], "ts-restricted-title", "{form}: {r}");
+    }
+    // By its ID the page is one that is not there, and the answer does not name its title
+    // (the marker test found the title in it).
+    for form in [
+        format!("pageid={sealed}&text=Sealed-4711"),
+        format!("pageid={sealed}"),
+    ] {
+        let r = bob
+            .api_post(&format!("action=edit&{form}&token={bt}"))
+            .await;
+        assert_eq!(r["error"]["code"], "nosuchpageid", "{form}: {r}");
+        assert!(!r.to_string().contains("Sealed"), "{form}: {r}");
     }
 
     // R10: a redirect to a page its reader may not read lists its target as missing, as

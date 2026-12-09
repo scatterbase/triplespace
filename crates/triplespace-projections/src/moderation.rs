@@ -51,7 +51,7 @@ pub fn marked_suppression(record: &Record) -> bool {
 }
 
 /// The visibility bits, as MediaWiki numbers them.
-mod bits {
+pub(crate) mod bits {
     pub const CONTENT: i16 = 1;
     pub const COMMENT: i16 = 2;
     pub const USER: i16 = 4;

@@ -45,7 +45,7 @@ use triplespace_api_action::App;
 use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::http_cache::{self, Class};
 use triplespace_projections::activity::mirror_facts;
-use triplespace_projections::common::{PartitionInfo, operation};
+use triplespace_projections::common::{PAYLOAD_CHANGESET, PartitionInfo, operation};
 use triplespace_projections::feed::iso8601;
 use triplespace_projections::revisions::{self, LocalRevision};
 
@@ -363,6 +363,11 @@ pub async fn change(
             Slot::Record(rec) => rec,
             Slot::Compacted { .. } => return not_found(),
         };
+        // The route is a change set's diff: a log event about the entity (a protection, a
+        // deletion) has a row here and is no change set, and its content is no operation.
+        if record.header().payload_type != PAYLOAD_CHANGESET {
+            return not_found();
+        }
         let op = match operation(&record) {
             Ok(op) => op.map(std::sync::Arc::unwrap_or_clone),
             Err(e) => return internal(&e),

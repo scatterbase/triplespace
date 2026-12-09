@@ -277,7 +277,7 @@ statement and property ACLs in any emitter.
 
 **Twenty-one findings were fixed where they were, on 2026-12-08, and each was reproduced first.** Every row marked *Fixed* has a case in `crates/triplespace-server/tests/moderation.rs` (`a_restriction_reaches_labels_lookups_counts_and_the_routes_with_no_target` for the reads, `a_write_meets_the_restriction_on_what_it_writes_to` for the writes; the namespace of a foreign ID has a unit test in `acl_read.rs`), and each case was run with its fix taken out and seen to fail, then with it and seen to pass. Those findings are therefore demonstrated, whatever their mark in §6 and §7; the rest are still as marked there. Three fixes were made in the layer below the handlers and so cover callers the audit did not list: the namespace of an entity ID, a thread's home in `page_chain`, and a thread under a deleted home in the page lookups.
 
-**What is not fixed** waits on 0118's layers or on a decision. On the read side: who may list jobs (R3), the update stream and the dumps (R5, R6), cluster members in `/labels` (R13), thread listings and `importedFrom` (R16), notifications (R17), the rest of R18 (a block's reason, hidden names in REST diffs, a hidden username confirmed by name), records with no activity row (R19), fused entities and composition (R20, R21), cache tags (R22), and the six disagreements of §4. On the write side: the check outside the transaction (W1), job inverses and job authority (W3, W4), the permission a new entity needs (W6), scoped rights through sets (W11) and the inconsistencies of W13. W11 has no owner yet: it is a rule to decide, not a missing call.
+**What is not fixed** waits on 0118's layers or on a decision. On the read side: who may list jobs (R3), the update stream and the dumps (R5, R6), cluster members in `/labels` (R13), thread listings and `importedFrom` (R16), notifications (R17), the rest of R18 (hidden names in REST diffs, a hidden username confirmed by name), records with no activity row (R19), fused entities and composition (R20, R21), cache tags (R22), and the six disagreements of §4. On the write side: the check outside the transaction (W1), job inverses and job authority (W3, W4), the permission a new entity needs (W6), scoped rights through sets (W11) and the inconsistencies of W13. W11 has no owner yet: it is a rule to decide, not a missing call.
 
 | Finding | Closed by | Fixed |
 |---|---|---|
@@ -300,7 +300,7 @@ statement and property ACLs in any emitter.
 | R15 `list=protectedsets` | 0118 §2 | Fixed |
 | R16 thread listings, `importedFrom` | 0118 §4 | |
 | R17 notifications | 0118 §4, §8 | |
-| R18 `list=blocks`, REST diffs, `actor_by_name` | 0118 §4 | Fixed for the blocker's name; the rest not |
+| R18 `list=blocks`, REST diffs, `actor_by_name` | 0118 §4 | Fixed for the blocker's name and for a block's reason in the log (M3, §10); the rest not |
 | R19 `/record` and bundles fail open | 0118 §4, Q2 | |
 | R20 a fused entity checks one graph | 0118 §3 | |
 | R21 composition is ACL-unaware | 0118 Q8 | |
@@ -319,3 +319,20 @@ statement and property ACLs in any emitter.
 | W12 `protect` on a free title, `deletetalk` | 0118 §5 | Fixed (0023 A24) |
 | W13 fail-closed inconsistencies | 0118 §5 | |
 | W14 REST post edit | 0118 §5 | Fixed |
+
+## 10. What the marker test found
+
+The marker test ([09](../architecture/09-security-and-moderation.md) §9.8 rule 4; `crates/triplespace-server/tests/moderation/marker.rs`) was built the same day, after the fixes of §9. It requests every operation the server serves, 89 reads and every write, in about 18,000 requests, as three readers who may not read its fixtures, and looks for the fixtures' tokens in the answers. On its first runs it found four things the reading above had not:
+
+| Finding | What | Stands |
+|---|---|---|
+| M1 | `action=query&prop=info&inprop=protection` on the title of an entity that is missing, or that its reader may not read, panicked the handler: a missing entity's entry has no `ns`, and the code indexed it. Any reader could send it. | Fixed |
+| M2 | `action=edit` with the `pageid` of a page its caller may not read refused with `ts-restricted-title` and named the title: a page ID gave its title, a confidential thread's subject among them. | Fixed (0023 A25) |
+| M3 | The log event of a block on an account whose name is hidden named nobody and still gave the block's reason, in `list=logevents`, `list=recentchanges` and `GET /activity`, to every reader. `list=blocks` withholds the whole block, because its reason describes the person. This is the block's reason of R18. | Fixed: an event about a hidden account is shown without its comment (0023 A26, a call to confirm: the event could be left out instead) |
+| M4 | `GET /entity/{id}/changes/{partition}/{offset}` answered 500 where the record at the position is a log event about the entity (a protection) and no change set. Not a leak. | Fixed: 404 `change-not-found`, as for any record that is not a change set of the entity |
+
+With the fix of R1 taken out, the test finds R1 again with no case written for it, and with the fix of M2, M3 or M4 taken out it finds that one. Its lists of known leaks and known errors are empty.
+
+**What the test covers.** Of the 89 reads, 35 are live: a reader inside the group is answered with a token by them, so an outsider's clean answer means something. 38 return no text of a target (the caller's own account, an ACL, a hash, settings). 16 could and are not reached by the fixtures, and are the test's gaps: the update stream, which is off on the test instance; jobs and exports, since none is run; the stored reports; notifications; deleted revisions; the mirror; and two routes that answer in IDs. The lists are in the test, with the reason for each, and the test fails when one of them is out of date.
+
+**What it cannot see.** It sees text. A status, an error code or an ID in a list that differs for a hidden target and for one that is not there carries no token, so the findings of §6 and §7 that are of that kind (R8, R9, R10, W7, W8) stay with the cases written for them.

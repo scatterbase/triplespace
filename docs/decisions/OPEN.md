@@ -77,6 +77,8 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0021 A27](0021-notifications.md#a27-the-preference-matrix-is-honoured-on-the-web-and-the-inbox-filters-by-reason) | 2026-11-10 | The preference matrix is honoured on the web, and the inbox filters by reason |
 | [0021 A28](0021-notifications.md#a28-mentions-in-document-pages-the-rename-reason-and-bundling) | 2026-11-10 | Mentions in document pages, the `rename` reason, and bundling |
 | [0023 A24](0023-moderation.md#a24-deletetalk-answers-to-the-talk-pages-acls-a-hidden-blocker-is-not-named) | 2026-12-08 | `deletetalk` answers to the talk page's ACLs; a hidden blocker is not named |
+| [0023 A25](0023-moderation.md#a25-an-edit-by-the-id-of-a-page-its-caller-may-not-read-names-nothing) | 2026-12-08 | An edit by the ID of a page its caller may not read names nothing |
+| [0023 A26](0023-moderation.md#a26-an-event-about-a-hidden-account-carries-no-comment) | 2026-12-08 | An event about a hidden account carries no comment |
 | [0024 A23](0024-subsidiary-accounts.md#a23-the-account-pages-subsidiaries-section-and-its-routes) | 2026-11-19 | The account page's Subsidiaries section and its routes |
 | [0024 A24](0024-subsidiary-accounts.md#a24-a-subsidiarys-user-page-reads-its-operator-from-listusers) | 2026-11-19 | A subsidiary's user page reads its operator from `list=users` |
 | [0024 A25](0024-subsidiary-accounts.md#a25-the-contributions-headers-operator-relation) | 2026-11-19 | The Contributions header's operator relation |
@@ -160,6 +162,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0116 A4](0116-inverse-properties.md#a4-an-acl-change-queues-what-it-encloses) | 2026-12-03 | An ACL change queues what it encloses |
 | [0117 A4](0117-rollback.md#a4-rollback-from-the-diff-of-the-latest-revision) | 2026-12-06 | Rollback from the diff of the latest revision |
 | [0118 A1](0118-enforcement-below-the-handler.md#a1-until-the-edge-is-built-four-routes-refuse-an-outsider-with-403) | 2026-12-08 | Until the edge is built, four routes refuse an outsider with 403 |
+| [0118 A3](0118-enforcement-below-the-handler.md#a3-the-marker-test-as-built) | 2026-12-08 | The marker test as built |
 
 ## Open questions
 

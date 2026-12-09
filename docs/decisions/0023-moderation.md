@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-08 (A24)
+- **Updated:** 2026-12-08 (A26)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0006](0006-log-integrity-and-erasure.md), [0009](0009-keyed-entity-types-and-domain.md), [0017](0017-entity-id-grammar.md), [0018](0018-tenants.md), [0021](0021-notifications.md), [0022](0022-federation.md), [0028](0028-tenancy-policy.md), [0030](0030-edit-filters.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -324,5 +324,23 @@ Replaced text: none.
 - **Source:** Direct: Claude, while building the point fixes of the access-control audit, 2026-12-08; unconfirmed
 - **Change:** extends §4, §5
 - **Summary:** A deletion with `deletetalk` checks `delete` on the talk page's chain and leaves a talk page the deleter may not read as it is; `list=blocks` gives `byhidden` in place of the name of a blocker whose name is hidden. The audit of 2026-12-08 (W12, R18) found the talk page taken with no check on its own chain, so that a sysop outside a confidential talk page's group deleted it with its subject, and the blocker's name unredacted; tests reproduced both. The calls made: that a talk page the deleter may not read is passed over without a word, as absence has it, where refusing the request would say that the page is there; and the field's name. Chapter text: 09 §6.2, §6.3.
+
+Replaced text: none.
+
+### A25. An edit by the ID of a page its caller may not read names nothing
+
+- **Date:** 2026-12-08
+- **Source:** Direct: Claude, while building the marker test, 2026-12-08; unconfirmed
+- **Change:** extends §8
+- **Summary:** `action=edit` with `pageid` naming a page its caller may not read answers `nosuchpageid`, as for an ID that names nothing. The marker test found the refusal for a restricted title (`ts-restricted-title`) naming the title of the page whose ID was sent, a confidential thread's subject among them: the sender had the ID and was given the title. By title the refusal stays as it was, since the sender already has the title. The call made: `nosuchpageid`, as the page set and `action=compare` answer such an ID, and not a restricted-title refusal with the title left out. Chapter text: 09 §5.3.
+
+Replaced text: none.
+
+### A26. An event about a hidden account carries no comment
+
+- **Date:** 2026-12-08
+- **Source:** Direct: Claude, while fixing M3 of the access-control audit of 2026-12-08; unconfirmed
+- **Change:** extends §5
+- **Summary:** A log event about an account whose name is hidden (a block, a change of its rights) is shown to those outside the group without its comment, with `commenthidden` set, in `list=logevents`, `list=recentchanges` and `GET /activity`. The marker test found the reason of a block on a hidden account given to every reader, under the account's key: the reason describes the person, which is why `list=blocks` leaves the whole block out. The call made: the event stays listed and loses its comment, and is not left out. The log then still shows that a block was placed, when and by whom, as it did before under the key, and a reader outside the group learns nothing of the person. Leaving the event out, as `list=blocks` does, was the other choice. The feed sets the comment bit on the row, so every reader of a feed shows it as a comment a record ACL hides. Published records need nothing: these events are in the `log` graph, which no public export carries. Chapter text: 09 §6.3.
 
 Replaced text: none.

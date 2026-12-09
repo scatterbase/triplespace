@@ -130,11 +130,24 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     // The title.
     let (ns, title, existing) = if let Some(id) = ctx.params.get("pageid") {
         let n: u64 = id.parse().map_err(|_| ApiError::bad_value("pageid", id))?;
+        let missing = || ApiError::new("nosuchpageid", format!("There is no page with ID {n}."));
         let page = pages::by_id(ctx.db(), &tenant, &pages::Hidden::NONE, n)
             .await?
-            .ok_or_else(|| {
-                ApiError::new("nosuchpageid", format!("There is no page with ID {n}."))
-            })?;
+            .ok_or_else(missing)?;
+        // The ID of a page the caller may not read names nothing: the refusal below
+        // names the title, which a caller who sent only the ID has not been given, a
+        // confidential thread's subject among them (09 §5.3).
+        if !triplespace_projections::acl_read::page_readable(
+            &ctx.reader(),
+            &tenant,
+            &ctx.caller.effective,
+            n,
+        )
+        .await
+        .map_err(ApiError::internal)?
+        {
+            return Err(missing());
+        }
         (page.ns, page.title.clone(), Some(page))
     } else {
         let name = ctx.params.required("title")?;
