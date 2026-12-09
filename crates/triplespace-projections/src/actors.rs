@@ -58,8 +58,9 @@ fn sql(e: &tokio_postgres::Error) -> String {
     crate::common::describe(e)
 }
 
-/// Rewrites a set's rows of `view.set_member` from its ACL record (03 §4.14), and bumps the
-/// generation of each member added or removed (03 §9.4, §9.6).
+/// Rewrites a set's rows of `view.set_member` from its ACL record (03 §4.14), bumps the
+/// generation of each member added or removed (03 §9.4, §9.6), and queues the entities
+/// among them for the update stream (09 §9.7).
 async fn set_members(cx: &PgCx, tenant: &str, set: u64, record: &Record) -> Result<(), String> {
     let set = i64::try_from(set).map_err(|e| e.to_string())?;
     let before: std::collections::BTreeSet<(String, String)> = cx
@@ -101,6 +102,10 @@ async fn set_members(cx: &PgCx, tenant: &str, set: u64, record: &Record) -> Resu
         }
     }
     crate::generation::bump(cx, tenant, &entities, &pages).await?;
+    // And the update stream removes or restores it, as it does for an entity's own
+    // restriction (09 §9.7; 0118 §8): the stream holds the public form.
+    let ids: Vec<&str> = entities.iter().map(String::as_str).collect();
+    crate::rdf_work::queue(cx, tenant, &ids).await?;
     Ok(())
 }
 

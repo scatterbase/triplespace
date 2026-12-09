@@ -44,6 +44,13 @@ const SEALED_CATEGORY: &str = "Sealedcat8856";
 const MESSAGE_BODY: &str = "messagebody8857";
 const SET_NAME: &str = "Setname8854";
 const BLOCK_REASON: &str = "blockreason8858";
+const SEALED_WANTED: &str = "Sealedwanted8863";
+const GONE_TITLE: &str = "Sealedgone8864";
+const GONE_BODY: &str = "sealedgonebody8865";
+const REPLY_TEXT: &str = "replytext8866";
+const GONE_SUMMARY: &str = "sealedgonesummary8867";
+const FINAL_TITLE: &str = "Finalstop8868";
+const SET_ITEM_LABEL: &str = "setitemlabel8869";
 const SEALED: &[&str] = &[
     SEALED_TITLE,
     SEALED_BODY,
@@ -64,6 +71,13 @@ const SEALED: &[&str] = &[
     MESSAGE_BODY,
     SET_NAME,
     BLOCK_REASON,
+    SEALED_WANTED,
+    GONE_TITLE,
+    GONE_BODY,
+    REPLY_TEXT,
+    GONE_SUMMARY,
+    FINAL_TITLE,
+    SET_ITEM_LABEL,
 ];
 
 /// Tokens of ordinary content, which an outsider of a private tenant is not sent either.
@@ -110,6 +124,14 @@ const QUIET: &[(&str, &str)] = &[
     ("GET /record/proofs", "hashes"),
     ("GET /record/{partition}/{offset}/checkpoint", "hashes"),
     ("GET /record/{partition}/{offset}/proof", "hashes"),
+    (
+        "GET /reports",
+        "the reports' names and counts, kept in the form an anonymous reader is sent, so its group reads no more there",
+    ),
+    (
+        "GET /reports/{name}",
+        "a report is kept in the form an anonymous reader is sent, so its group reads no more there",
+    ),
     ("GET /settings", "settings"),
     ("GET /settings/schema", "settings"),
     ("GET /tenancy", "the tenancy's switches"),
@@ -122,10 +144,27 @@ const QUIET: &[(&str, &str)] = &[
         "GET /tenancy/requests/{id}",
         "requests for a tenant, which are no target",
     ),
+    (
+        "GET /updates",
+        "the update stream is kept in the form an anonymous reader is sent, so its group reads no more there",
+    ),
+    ("GET /updates/cursor", "a position in the update stream"),
+    (
+        "GET /updates/stream",
+        "the update stream is kept in the form an anonymous reader is sent, so its group reads no more there",
+    ),
     ("GET /version", "the software"),
     ("GET /version/licenses/{id}", "the software"),
     ("action=help", "the API's own description"),
     ("action=paraminfo", "the API's own description"),
+    (
+        "generator=querypage",
+        "a report is kept in the form an anonymous reader is sent, so its group reads no more there",
+    ),
+    (
+        "list=querypage",
+        "a report is kept in the form an anonymous reader is sent, so its group reads no more there",
+    ),
     (
         "list=users",
         "says of the names it is sent, and a name sent is not looked for",
@@ -145,51 +184,14 @@ const QUIET: &[(&str, &str)] = &[
 /// the test does not cover yet. Checked both ways, as [`QUIET`] is.
 const UNFILLED: &[(&str, &str)] = &[
     (
-        "GET /activity/stream",
-        "an event stream: nothing is written while it is read",
-    ),
-    (
         "GET /entity/{id}/referrers",
         "answers in IDs, which no token can be in",
     ),
-    ("GET /export/{id}", "no job is run"),
-    ("GET /jobs", "no job is run"),
-    ("GET /jobs/{id}", "no job is run"),
-    ("GET /provider/{code}/mirror", "no provider is mirrored"),
     (
-        "GET /reports",
-        "the stored reports hold no row of the fixtures",
-    ),
-    (
-        "GET /reports/{name}",
-        "the stored reports hold no row of the fixtures",
+        "GET /provider/{code}/mirror",
+        "no provider is mirrored, and it answers in counts and positions",
     ),
     ("GET /resolve", "answers in IDs, which no token can be in"),
-    (
-        "GET /updates",
-        "the update stream is off on the test instance",
-    ),
-    (
-        "GET /updates/cursor",
-        "the update stream is off on the test instance",
-    ),
-    (
-        "GET /updates/stream",
-        "the update stream is off on the test instance",
-    ),
-    (
-        "generator=querypage",
-        "the stored reports hold no row of the fixtures",
-    ),
-    (
-        "list=querypage",
-        "the stored reports hold no row of the fixtures",
-    ),
-    (
-        "meta=notifications",
-        "no notification about a confidential target is delivered",
-    ),
-    ("prop=deletedrevisions", "no fixture is deleted"),
 ];
 
 /// Leaks the test finds that are known and not fixed: the operation, the token, and where
@@ -525,6 +527,8 @@ struct Fixtures {
     thread_id: u64,
     post_rev: u64,
     entity: String,
+    /// An item that is confidential through the set it is in.
+    set_entity: String,
     entity_page: u64,
     entity_revs: Vec<u64>,
     hidden_key: String,
@@ -533,6 +537,12 @@ struct Fixtures {
     /// The log positions of the confidential targets' records.
     records: Vec<(u64, i64)>,
     reports: Vec<String>,
+    /// A deleted page that was confidential to the group.
+    gone: String,
+    /// Export jobs of the insider's that name the sealed page: one finished, one waiting.
+    jobs: Vec<u64>,
+    /// The update stream's position before the first fixture.
+    cursor: String,
 }
 
 fn dict(pairs: &[(&'static str, String)]) -> Dict {
@@ -554,6 +564,8 @@ fn bundles(f: &Fixtures) -> Vec<Dict> {
         "Project:Boilerplate".to_string(),
         // An open page that names the sealed item by its ID: its render has the label.
         "Project:Mentions".to_string(),
+        f.gone.clone(),
+        "Project:Midway".to_string(),
     ];
     for t in &titles {
         out.push(dict(&[
@@ -592,11 +604,13 @@ fn bundles(f: &Fixtures) -> Vec<Dict> {
             ("torev", other.to_string()),
         ]));
     }
-    out.push(dict(&[
-        ("ids", f.entity.clone()),
-        ("id", f.entity.clone()),
-        ("entity", f.entity.clone()),
-    ]));
+    for id in [&f.entity, &f.set_entity] {
+        out.push(dict(&[
+            ("ids", id.clone()),
+            ("id", id.clone()),
+            ("entity", id.clone()),
+        ]));
+    }
     // Searches: a word of each body, and the opening letters of each name, none of them
     // a whole token.
     for (word, ns) in [
@@ -707,6 +721,14 @@ fn rest_bundles(f: &Fixtures) -> Vec<Dict> {
             ("source", "local".to_string()),
         ]));
     }
+    // The activity stream, resumed from before its first event.
+    out.push(dict(&[("from", "{}".to_string())]));
+    // The update stream, from its beginning.
+    out.push(dict(&[
+        ("from", f.cursor.clone()),
+        ("graphs", "resolved,local".to_string()),
+        ("limit", "1000".to_string()),
+    ]));
     // `GET /nuke/preview` takes an account's name as its target.
     for user in [HIDDEN_USER, "Alice"] {
         out.push(dict(&[("target", user.to_string())]));
@@ -724,6 +746,7 @@ fn paths(path: &str, f: &Fixtures) -> Vec<String> {
         f.thread_id.to_string(),
         f.entity_page.to_string(),
         f.entity.clone(),
+        f.set_entity.clone(),
         f.hidden_key.clone(),
     ];
     ids.dedup();
@@ -736,8 +759,10 @@ fn paths(path: &str, f: &Fixtures) -> Vec<String> {
     let mut revs: Vec<String> = f.sealed_revs.iter().map(u64::to_string).collect();
     revs.push(f.post_rev.to_string());
     revs.extend(f.entity_revs.iter().map(u64::to_string));
+    let jobs: Vec<String> = f.jobs.iter().map(u64::to_string).collect();
     let candidates = |name: &str| -> Vec<String> {
         match name {
+            "id" if path.starts_with("/jobs/") || path.starts_with("/export/") => jobs.clone(),
             "id" => ids.clone(),
             "name" => names.clone(),
             "kind" => [
@@ -1052,7 +1077,12 @@ async fn write_all(
 
 /// Builds the fixtures as Alice, who is in `board` and `suppress`.
 #[allow(clippy::too_many_lines)]
-async fn fixtures(alice: &mut Client, db: &tokio_postgres::Client) -> Fixtures {
+async fn fixtures(
+    alice: &mut Client,
+    colleague: &mut Client,
+    db: &tokio_postgres::Client,
+    app: &App,
+) -> Fixtures {
     let at = alice.csrf().await;
     let t = enc(&at);
     let edit = |title: &str, text: &str, summary: &str| {
@@ -1079,7 +1109,7 @@ async fn fixtures(alice: &mut Client, db: &tokio_postgres::Client) -> Fixtures {
     let sealed = format!("Project:{SEALED_TITLE}");
     let body = |extra: &str| {
         format!(
-            "{SEALED_BODY} {SEALED_WORD} {extra} [[Project:Commons]] {{{{Project:Boilerplate}}}} [[Category:{SEALED_CATEGORY}]]"
+            "{SEALED_BODY} {SEALED_WORD} {extra} [[Project:Commons]] [[Project:{SEALED_WANTED}]] {{{{Project:Boilerplate}}}} [[Category:{SEALED_CATEGORY}]]"
         )
     };
     ok(&alice
@@ -1097,6 +1127,47 @@ async fn fixtures(alice: &mut Client, db: &tokio_postgres::Client) -> Fixtures {
     assert!(r.get("error").is_none(), "{r}");
     let sub = format!("{sealed}/{SUB_TITLE}");
     ok(&alice.api_post(&edit(&sub, SUB_BODY, "ordinary")).await);
+
+    // A page confidential to the group and then deleted: its group's sysops read its
+    // deleted revisions, and a sysop outside the group does not (09 §5.2).
+    let gone = format!("Project:{GONE_TITLE}");
+    ok(&alice.api_post(&edit(&gone, GONE_BODY, GONE_SUMMARY)).await);
+    for request in [
+        format!(
+            "action=protect&title={}&protections=read%3Dboard&token={t}",
+            enc(&gone)
+        ),
+        format!(
+            "action=delete&title={}&reason=ordinary&token={t}",
+            enc(&gone)
+        ),
+    ] {
+        let r = alice.api_post(&request).await;
+        assert!(r.get("error").is_none(), "{r}");
+    }
+
+    // An open redirect to a confidential one: where the second leads is the confidential
+    // page's content, which a report of double redirects must not carry.
+    ok(&alice
+        .api_post(&edit(
+            "Project:Hop",
+            "#REDIRECT [[Project:Midway]]",
+            "ordinary",
+        ))
+        .await);
+    ok(&alice
+        .api_post(&edit(
+            "Project:Midway",
+            &format!("#REDIRECT [[Project:{FINAL_TITLE}]]"),
+            "ordinary",
+        ))
+        .await);
+    let r = alice
+        .api_post(&format!(
+            "action=protect&title=Project:Midway&protections=read%3Dboard&token={t}"
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
 
     // A reserved title confidential to the group.
     let reserved = format!("Project:{RESERVED_TITLE}");
@@ -1184,6 +1255,22 @@ async fn fixtures(alice: &mut Client, db: &tokio_postgres::Client) -> Fixtures {
             "ordinary",
         ))
         .await);
+    // An item that a set will make confidential.
+    let made = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={}&token={t}",
+            enc(
+                &json!({"labels": {"en": {"language": "en", "value": SET_ITEM_LABEL}}}).to_string()
+            )
+        ))
+        .await;
+    let set_entity = made["entity"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{made}"))
+        .to_string();
+    // The worker runs while the items are still open, as it does on a live instance:
+    // their triples are in the update stream before they are restricted.
+    app.work_until_idle(100_000).await.unwrap();
     let r = alice
         .rest(
             "PUT",
@@ -1202,8 +1289,9 @@ async fn fixtures(alice: &mut Client, db: &tokio_postgres::Client) -> Fixtures {
             "POST",
             "/thread",
             Some(
+                // It mentions two readers who will not be able to read it.
                 json!({"target": {"kind": "page", "id": hush}, "subject": THREAD_SUBJECT,
-                "text": THREAD_TEXT, "token": at}),
+                "text": format!("{THREAD_TEXT} [[User:Carol]] [[User:Bob]]"), "token": at}),
             ),
         )
         .await;
@@ -1221,6 +1309,18 @@ async fn fixtures(alice: &mut Client, db: &tokio_postgres::Client) -> Fixtures {
             "PUT",
             &format!("/acl/page/{talk_id}"),
             Some(json!({"restrictions": {"read": {"group": "board"}}, "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    // A reply from another member of the group, once the thread is confidential: the
+    // insider is notified of it, and the reader it mentions must not be.
+    let dt = colleague.csrf().await;
+    let r = colleague
+        .rest(
+            "POST",
+            &format!("/thread/{thread_id}/post"),
+            Some(json!({"inReplyTo": post_rev,
+                "text": format!("{REPLY_TEXT} [[User:Carol]] [[User:Alice]]"), "token": dt})),
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
@@ -1334,7 +1434,8 @@ async fn fixtures(alice: &mut Client, db: &tokio_postgres::Client) -> Fixtures {
             Some(json!({
                 "name": SET_NAME,
                 "restrictions": {"read": {"group": "board"}},
-                "members": [{"kind": "page", "id": sealed_id}],
+                "members": [{"kind": "page", "id": sealed_id},
+                    {"kind": "entity", "id": set_entity}],
                 "token": at,
             })),
         )
@@ -1354,6 +1455,7 @@ async fn fixtures(alice: &mut Client, db: &tokio_postgres::Client) -> Fixtures {
         thread_id,
         post_rev,
         entity,
+        set_entity,
         entity_page,
         entity_revs,
         hidden_key,
@@ -1361,7 +1463,80 @@ async fn fixtures(alice: &mut Client, db: &tokio_postgres::Client) -> Fixtures {
         namespaces,
         records,
         reports: names,
+        gone,
+        jobs: Vec::new(),
+        cursor: String::new(),
     }
+}
+
+async fn set_setting(database: &str, key: &str, value: &str) {
+    settings::run(settings::Settings::Set(settings::Set {
+        at: settings::Where {
+            database: database.to_string(),
+            tenant: Some(TENANT.into()),
+            instance: false,
+        },
+        key: key.into(),
+        value: value.into(),
+        default: false,
+        lock: false,
+        tenancy: false,
+        summary: None,
+    }))
+    .await
+    .unwrap_or_else(|e| panic!("set {key}: {e}"));
+}
+
+/// Two exports of the sealed page, queued by the insider: one run to its end, whose file
+/// holds the page, and one left waiting. Their parameters name the page.
+async fn exports(alice: &mut Client, database: &str, app: &App, sealed: &str) -> Vec<u64> {
+    use triplespace_api_ingest::jobs;
+    // Over this many revisions an export is a job (21 §4.2).
+    set_setting(database, "export.sync_revisions", "1").await;
+    let at = alice.csrf().await;
+    let mut out = Vec::new();
+    for _ in 0..2 {
+        let r = alice
+            .rest(
+                "POST",
+                "/export",
+                Some(json!({"pages": [sealed], "history": true, "token": at})),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
+        out.push(r.body["job"].as_u64().expect("a job"));
+    }
+    set_setting(database, "export.sync_revisions", "5000").await;
+    let runner = jobs::Runner::new("marker").with_work(
+        jobs::Kind::Export,
+        triplespace_api_rest::export_job::export_work(app.clone()),
+    );
+    let ran = Box::pin(jobs::run_once(
+        app.store(),
+        app.pipeline(),
+        &runner,
+        triplespace_cli::common::now,
+    ))
+    .await
+    .expect("the pass")
+    .expect("a job waited");
+    assert_eq!((ran.job_id, ran.error), (out[0], None));
+    out
+}
+
+/// Turns the tenant's update stream on (02 §6.4), before anything is written.
+async fn updates_on(alice: &mut Client, db: &tokio_postgres::Client) {
+    let at = alice.csrf().await;
+    let base = alice.rest("GET", "/settings", None).await.body["base"].clone();
+    let r = alice
+        .rest(
+            "PATCH",
+            "/settings",
+            Some(json!({"set": {"updates.enabled": true}, "base": base, "token": at})),
+        )
+        .await;
+    assert!(r.status.is_success(), "{}", r.body);
+    triplespace_rdf::updates::reconcile(db).await.unwrap();
 }
 
 /// Every string under a `name` key, wherever it is: the reports' names.
@@ -1459,11 +1634,30 @@ async fn no_operation_answers_with_a_marker_its_reader_may_not_read() {
     let bob = account(&router, "Bob", "bob-secret-1234").await;
     grant(&app, "Bob", "sysop").await;
     let carol = account(&router, "Carol", "carol-secret-1234").await;
+    // A second member of the group, who writes what the insider is notified of.
+    let mut dana = account(&router, "Dana", "dana-secret-1234").await;
+    grant(&app, "Dana", "board").await;
     let anon = Client {
         router: router.clone(),
         cookie: None,
     };
-    let f = fixtures(&mut alice, &db).await;
+    // Where a job's file is kept, and the update stream, on before the first fixture.
+    let blobs = std::env::temp_dir().join(format!("ts-marker-blobs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&blobs);
+    app.set_blobs(scatter_blob::BlobStore::filesystem(&blobs).unwrap());
+    // The stream is filled by the worker, and holds what is written after that.
+    updates_on(&mut alice, &db).await;
+    app.work_until_idle(100_000).await.unwrap();
+    let began = triplespace_rdf::updates::head(&db, TENANT)
+        .await
+        .unwrap()
+        .expect("the update stream is on")
+        .cursor;
+    let mut f = fixtures(&mut alice, &mut dana, &db, &app).await;
+    f.jobs = exports(&mut alice, &database, &app, &f.sealed).await;
+    // The worker: the stored reports, the update stream and every other queue.
+    app.work_until_idle(100_000).await.unwrap();
+    f.cursor = began.to_string();
     intact(&mut alice, &f, "before any probe").await;
 
     let modules = modules(&mut alice).await;

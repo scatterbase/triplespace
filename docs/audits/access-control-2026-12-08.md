@@ -279,7 +279,7 @@ statement and property ACLs in any emitter.
 
 **Five more were decided and built the same day**, each with a case that fails without its fix: a job's row has a public form, with its parameters and errors for its actor and `ts-viewrejects` (R3; 0118 A5, A9; `batches.rs`); a suppression withdraws the dumps that could hold its target (R6; 0118 A6, A8; `a_suppression_withdraws_the_dumps_taken_before_it`); a member under a `read` restriction leaves its identity cluster (R13, R21; 0118 A7, A10; `sources.rs`); a new entity needs `createpage` as well as `edit` (W6; 0016 A54, A56) and adding a member to a set needs `protect` on the member (W11; 0016 A55; both in `a_create_and_a_set_ask_for_what_they_take`). Four of the entries named (0118 A8, A9, A10; 0016 A56) are calls made while building and wait for confirmation, with a fifth the creation check forced: a key issued with the `editentity` grant alone no longer creates entities, and takes `createeditmovepage` as well (0024 A29). All five are in `docs/decisions/OPEN.md`. Building the cluster rule found a fault that was not an access-control one: a source's entity named by a local link took its entity type from its ID when resolved outside a cluster, and dropped out of search; it is fixed with it.
 
-**What is not fixed** waits on 0118's layers, and on one question: whether an erasure withdraws dumps as a suppression does (0118 Q12). On the read side: the update stream (R5), thread listings and `importedFrom` (R16), notifications (R17), the rest of R18 (hidden names in REST diffs, a hidden username confirmed by name), records with no activity row (R19), fused entities (R20), cache tags (R22), and the six disagreements of §4. On the write side: the check outside the transaction (W1), job inverses and job authority (W3, W4) and the inconsistencies of W13.
+**What is not fixed** waits on 0118's layers, and on one question: whether an erasure withdraws dumps as a suppression does (0118 Q12). On the read side: the update stream after a namespace's or a graph's restriction (the rest of R5), thread listings and `importedFrom` (R16), notifications (R17), the rest of R18 (hidden names in REST diffs, a hidden username confirmed by name), records with no activity row (R19), fused entities (R20), cache tags (R22), and the six disagreements of §4. On the write side: the check outside the transaction (W1), job inverses and job authority (W3, W4) and the inconsistencies of W13.
 
 | Finding | Closed by | Fixed |
 |---|---|---|
@@ -289,7 +289,7 @@ statement and property ACLs in any emitter.
 | R2 `meta=allmessages` | 0118 §2, §4 | Fixed |
 | R3 `/jobs` shows every job | 0118 A5, A9 | Fixed |
 | R4 routes with no private-tenant check | 0118 §2 | Fixed for `/jobs`, `/entity-sources`, the mirror route and `/updates`; `/settings` left (0118 A1) |
-| R5 update stream | 0118 §8 | |
+| R5 update stream | 0118 §8 | Fixed for a set's restriction and its members (§10); a namespace's or a graph's restriction not |
 | R6 dumps on disk | 0118 A6, A8 | Fixed for a suppression; an erasure waits on 0118 Q12 |
 | R7 threads under a deleted home | 0118 §3 | Fixed at lookups by title and page ID; lists of threads not |
 | R8 `revids=`/`pageids=` | 0118 §4 | Fixed |
@@ -298,7 +298,7 @@ statement and property ACLs in any emitter.
 | R11 reserved titles' protection | 0118 §4 | Fixed |
 | R12 `/resolve`, `/suggest` and graphs | 0118 §4 | Fixed |
 | R13 `/labels` | 0118 §4, A7, A10 | Fixed |
-| R14 statistics and reports | 0118 §4, §8 | Fixed for entity types and the `local` graph; stored rows awaiting the worker, and DoubleRedirects, not |
+| R14 statistics and reports | 0118 §4, §8 | Fixed for entity types and the `local` graph, and for DoubleRedirects (§10); stored rows awaiting the worker not |
 | R15 `list=protectedsets` | 0118 §2 | Fixed |
 | R16 thread listings, `importedFrom` | 0118 §4 | |
 | R17 notifications | 0118 §4, §8 | |
@@ -335,6 +335,8 @@ The marker test ([09](../architecture/09-security-and-moderation.md) §9.8 rule 
 
 With the fix of R1 taken out, the test finds R1 again with no case written for it, and with the fix of M2, M3 or M4 taken out it finds that one. Its lists of known leaks and known errors are empty.
 
-**What the test covers.** Of the 89 reads, 35 are live: a reader inside the group is answered with a token by them, so an outsider's clean answer means something. 38 return no text of a target (the caller's own account, an ACL, a hash, settings). 16 could and are not reached by the fixtures, and are the test's gaps: the update stream, which is off on the test instance; jobs and exports, since none is run; the stored reports; notifications; deleted revisions; the mirror; and two routes that answer in IDs. The lists are in the test, with the reason for each, and the test fails when one of them is out of date.
+**What the test covers.** Of the 89 reads, 41 are live: a reader inside the group is answered with a token by them, so an outsider's clean answer means something. 45 return no text of a target to anyone: the caller's own account, an ACL, a hash, settings, and the two stored public forms, the reports and the update stream, which are kept as an anonymous reader is sent them, so a reader inside the group is sent no more there. 3 could and are not reached by the fixtures, and are the test's gaps: the mirror, since no provider is mirrored, and two routes that answer in IDs. The lists are in the test, with the reason for each, and the test fails when one of them is out of date.
+
+**Filling the gaps found two leaks** (2026-12-08, later the same day). The first run left 16 reads unreached. The fixtures now run two exports as jobs, deliver notifications about a confidential thread, delete a confidential page, turn the update stream on before anything is written, resume the activity stream from before its first event, run the worker between writing an item and restricting it, and put a confidential redirect behind an open one. Two reads then sent a token to every outsider, and both are fixed: `DoubleRedirects` gave where a confidential redirect leads (the rest of R14's report rows; `PJ/reports.rs`), and the update stream kept the triples of an item made confidential by the set it was put in (R5 for sets: a set's restriction and a change to its members now queue the member entities for the stream, as an entity's own restriction does; `PJ/actors.rs`, `PJ/moderation.rs`). A namespace's or a graph's restriction still queues nothing for the stream.
 
 **What it cannot see.** It sees text. A status, an error code or an ID in a list that differs for a hidden target and for one that is not there carries no token, so the findings of §6 and §7 that are of that kind (R8, R9, R10, W7, W8) stay with the cases written for them.

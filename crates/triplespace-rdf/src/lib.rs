@@ -395,7 +395,7 @@ pub async fn dump(client: &mut Client, req: &Request<'_>) -> Result<Manifest, Du
 }
 
 /// The dumps a suppression withdrew (09 §9.7; 0118 A6): a dump whose snapshot was taken
-/// while something later suppressed was public holds it, and is not served again. A
+/// while something later suppressed was public holds it, and stops being served. A
 /// suppression lifted afterwards does not bring the dump back: it is deleted when the next
 /// dump is written.
 #[derive(Debug, Clone, Default)]

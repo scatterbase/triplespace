@@ -220,6 +220,15 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   answered, then extend the fixtures in `tests/moderation/marker.rs` or list the read there
   as quiet or unfilled, with the reason. A test crate's root is `tests/<name>.rs`, so a module
   of it in `tests/<name>/` needs `#[path]`.
+- A stored public form holds a secret only if the worker ran while the thing was still open.
+  A fixture that writes an item and restricts it before `App::work_until_idle` leaves nothing
+  for the update stream, a report or an inbox to get wrong, and a test of them passes
+  vacuously: run the worker between the write and the restriction. The update stream also
+  holds only what is written after the worker has filled it (`updates.enabled`, then
+  `updates::reconcile`, then `work_until_idle`): a `from` older than that is `410`. And no
+  reader is sent more by the stream or a report than an anonymous one, so a member of the
+  group is no control for them; the way to see such a test bite is to revert the fix. The
+  activity stream replays from its start with `from={}` (2026-12-08, the marker test).
 - Partition IDs are 64-bit and stored as `bigint` bit for bit: half of them read back negative.
   The one conversion is `scatter_log_postgres::ids::partition_from_db` and `partition_to_db`
   (`triplespace_db::ids` for a crate that does not depend on `scatter-log-postgres`); a

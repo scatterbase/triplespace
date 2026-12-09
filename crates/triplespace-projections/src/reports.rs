@@ -1026,6 +1026,9 @@ async fn read_index<C: PgClient>(
                 "DoubleRedirects" => "AND m.page_id IS NOT NULL",
                 _ => "",
             };
+            // The redirect in the middle is read only where an anonymous reader may read it
+            // (0047 §4.5; 0118 §8): where it leads is its content, so a redirect to a
+            // hidden redirect is listed as a redirect and not as a double one.
             let q = format!(
                 "SELECT p.ns, p.title, r.target_ns, r.target_title, r.interwiki, r.fragment,
                         m.ns, m.title, r2.target_ns, r2.target_title, r2.interwiki
@@ -1034,6 +1037,7 @@ async fn read_index<C: PgClient>(
                  LEFT JOIN view.page m ON m.tenant = r.tenant AND m.ns = r.target_ns
                       AND m.title = r.target_title AND m.is_redirect AND NOT m.deleted
                       AND m.latest_offset IS NOT NULL
+                      AND NOT (m.ns = ANY($2) OR m.page_id = ANY($3))
                  LEFT JOIN view.redirect r2 ON r2.tenant = m.tenant AND r2.page_id = m.page_id
                  WHERE r.tenant = $1 AND {VISIBLE} {condition}
                  ORDER BY p.ns, p.title COLLATE \"C\" OFFSET $4 LIMIT $5"
