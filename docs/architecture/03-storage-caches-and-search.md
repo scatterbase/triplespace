@@ -1403,11 +1403,11 @@ Objects under `sha256/` are **immutable**: a key's bytes never change, and ident
 
 ### 9.2 Layers
 
-*Sources: [0014](../decisions/0014-caches-and-search.md) §2; [0033](../decisions/0033-backend-stack.md) §5, A32; [0039](../decisions/0039-files-and-media.md) A17.*
+*Sources: [0014](../decisions/0014-caches-and-search.md) §2, A40; [0033](../decisions/0033-backend-stack.md) §5, A32; [0039](../decisions/0039-files-and-media.md) A17.*
 
 | Layer | Technology | Holds | Bounded by |
 |---|---|---|---|
-| **L0, in-process** | An in-memory LRU in each server process (`moka`) | Registries and role maps; property data types; the canonical ID of each cluster member; labels in the instance's hot languages; current versions of recently read entities and pages; the additions of §12.2 | Size, and a TTL of seconds for current versions |
+| **L0, in-process** | An in-memory LRU in each server process (`moka`) | Registries and role maps; property data types; the canonical ID of each cluster member; labels in the instance's hot languages; current versions of recently read entities and pages, and what each entity version's body was drawn from (§9.3); the additions of §12.2 | Size, and a TTL of seconds (five) for current versions |
 | **L1, shared** | Valkey (Redis protocol) | §12.1: resolved entity JSON, term batches, rendered pages, provenance responses, structured diffs, suggestions, upstream fetches. Also rate-limit counters and sessions. | Per-key TTL ceilings (§12.1) |
 | **L2, HTTP** | `ETag` and `Cache-Control` on anonymous responses, honoured by the reverse proxy and CDN in front of the instance | Whole responses | Short `s-maxage`, `stale-while-revalidate`, purge by tag on erasure |
 | **L2, web tier** | The response cache of `triplespace-web`, in each process (`moka`) or in a Valkey its configuration names (§10.2) | Public API responses to the requests it sends without credentials | Revalidated with `If-None-Match` on every use, except responses whose `max-age` the API sets because no purge can change them, kept for up to 60 seconds; never purged, so it never holds what a purge or an erasure has changed beyond the next request |
@@ -1427,7 +1427,7 @@ L1 is the layer MediaWiki fills with memcached. Valkey is chosen over memcached 
 
 ### 9.3 Versions and `ETag`
 
-*Sources: [0014](../decisions/0014-caches-and-search.md) §3; [0082](../decisions/0082-source-form-and-the-shared-view.md) §3; [0083](../decisions/0083-write-path-in-three-tiers.md) §2.*
+*Sources: [0014](../decisions/0014-caches-and-search.md) §3, A40; [0082](../decisions/0082-source-form-and-the-shared-view.md) §3; [0083](../decisions/0083-write-path-in-three-tiers.md) §2.*
 
 Every cacheable thing has one version number, and the key carries it.
 
@@ -1439,7 +1439,12 @@ Every cacheable thing has one version number, and the key carries it.
 | Label batch | The max `resolved_version` of the entities in the batch | Computed at lookup |
 | Rendered page HTML | `latest_offset`, the render epoch, the renderer version ([0012](../decisions/0012-api-requirements.md) §4, `action=parse`), and the interface language | The epoch is bumped when anything the render read changes, and the entry's lifetime is capped by the render's `expires_at` ([0042](../decisions/0042-template-expansion-and-parsoid.md) §10) |
 
-**`ETag` is the version.** An entity response carries `ETag: "Q42:<resolved_version>:<generation>"`. `If-None-Match` is answered from L0's current-version cache without touching Postgres when the version is unchanged. The version also appears in the JSON response body, so a client that has just written can wait for the version its write returned.
+**`ETag` is the version.** An entity response's `ETag` is worked out from the versions it is drawn from, before it is built, so that `If-None-Match` naming it is answered `304` without building it ([0014](../decisions/0014-caches-and-search.md) A40). The version also appears in the JSON response body, so a client that has just written can wait for the version its write returned.
+
+- **What it hashes,** for `wbgetentities`: the binary's build, the tenant and its base, every parameter of the request and its `Accept-Language`, the caller's groups, the tenant's L0 epoch (§12.2) and the frontier of its table of names; and for each ID, as given and as served, the versions of its rows in `view.entity`, the tenant's and the shared view's (`resolved_version`, `generation`, and the transaction that last wrote the row, since `resolved_version` starts again when an entity goes and comes back), whether the caller may read it and how it is restricted, from its chain as of the request (so a restriction that lapses changes it), and the clusters of the entities its values name, which decide how they are served ([04](04-entities-and-identifiers.md) §4.12). The rest of the body moves `resolved_version`: a member's when another member of its cluster changes, and a target's when what is projected onto it changes, once its queued composition has run (06 §7.5).
+- **Where the versions come from.** A request with credentials reads them from Postgres, one indexed query for all its IDs, so an editor never gets a `304` for what they have just changed. One without reads them from L0, which holds them for five seconds, as a proxy holds the answer itself for a minute (§10.1); what an editor's request reads refreshes L0, and the process that writes an entity drops what its L0 holds of it.
+- **Before and after.** What a version's values and holding graphs are is known once its body is built: L0 files them under the version, which never changes, and the next request reads them back. A version this process has not built yet is built and tagged.
+- **Not tagged by version:** an answer with an ID `view.entity` has no row for (missing, a keyed ID no graph holds, a provider's alias), or with `ts-badges`, which draws on entities beyond those asked; these are tagged by their body. The other entity responses (`Special:EntityData`, the page bundle) are tagged by their body until they are moved.
 
 **Read-your-writes** follows from §6.2. The write transaction commits; the composer composes the written entity after commit, takes its new version, writes the new resolved JSON into L1 and returns the body, so the response reports the version and the editor's next read hits. **L1 is written by the composer after commit, never by the write path before it**, so a rolled-back transaction leaves nothing in the cache. Replica routing by LSN covers the Postgres side.
 

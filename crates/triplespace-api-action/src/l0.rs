@@ -48,12 +48,23 @@ use scatter_log_postgres::PgClient;
 use tokio_postgres::{Error, Statement};
 use triplespace_projections::common::{L0_CHANNEL, PartitionInfo, Partitions};
 use triplespace_projections::identity::Membership;
+use triplespace_projections::read::Version;
 
 /// Entries each of L0's caches holds at most, before the least recently used go.
 pub const ENTRIES: u64 = 100_000;
 
+/// How long an entity's current versions are held for a request without credentials
+/// (03 §9.2, §9.3; 0014 A40): what a version `ETag` is checked against there. A request
+/// with credentials asks Postgres, so that an editor never gets a `304` for what they
+/// have just changed.
+pub const VERSION_TTL: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// A key of an entry about one entity on one tenant.
 type Key = (String, String);
+
+/// A tenant's table of names, with the frontier it was read at: the newest offset of its
+/// `entity-source` rows, or `None` for the instance's default table (a tenant with none).
+pub type Stamped = (Option<i64>, &'static scatter_providers::Registry);
 
 /// A key of an entry held under a tenant's L0 epoch: the tenant, the epoch, and what the
 /// entry is about (an ACL's target key; `kind:id` for a set member; a set's number; a
@@ -94,7 +105,7 @@ struct Inner {
     membership: Cache<Key, Option<Membership>>,
     canonical: Cache<Key, Option<String>>,
     matches: Cache<Key, Vec<String>>,
-    registries: Cache<String, &'static scatter_providers::Registry>,
+    registries: Cache<String, Stamped>,
     acls: Cache<EpochKey, Option<Acl>>,
     sets: Cache<EpochKey, Vec<u64>>,
     /// The tenant's enclosing ACLs and each set's members: what a viewer's index is built
@@ -102,6 +113,8 @@ struct Inner {
     enclosing: Cache<EpochKey, Arc<Vec<Acl>>>,
     members: Cache<EpochKey, Vec<SetMember>>,
     nothing_hidden: Cache<EpochKey, ()>,
+    versions: Cache<Key, Vec<Version>>,
+    drawn: Cache<Key, Arc<crate::version_etag::Drawn>>,
 }
 
 impl std::fmt::Debug for L0 {
@@ -148,6 +161,11 @@ impl L0 {
                 enclosing: cache(capacity),
                 members: cache(capacity),
                 nothing_hidden: cache(capacity),
+                versions: Cache::builder()
+                    .max_capacity(capacity)
+                    .time_to_live(VERSION_TTL)
+                    .build(),
+                drawn: cache(capacity),
             }),
         }
     }
@@ -240,8 +258,8 @@ impl L0 {
             .invalidate_entries_if(move |k, _| k.0 == t);
     }
 
-    /// The tenant's table of names, if held and the listener is connected.
-    pub async fn registry(&self, tenant: &str) -> Option<&'static scatter_providers::Registry> {
+    /// The tenant's table of names and its frontier, if held and the listener is connected.
+    pub async fn registry(&self, tenant: &str) -> Option<Stamped> {
         if !self.live() {
             return None;
         }
@@ -256,12 +274,7 @@ impl L0 {
     }
 
     /// Stores the tenant's table of names read since `mark`, unless a change came in.
-    pub async fn keep_registry(
-        &self,
-        mark: u64,
-        tenant: &str,
-        registry: &'static scatter_providers::Registry,
-    ) {
+    pub async fn keep_registry(&self, mark: u64, tenant: &str, registry: Stamped) {
         if self.unchanged_since(mark) {
             self.inner
                 .registries
@@ -290,6 +303,79 @@ impl L0 {
             l0: self,
             epochs: Arc::clone(epochs),
         }
+    }
+
+    /// The current versions of each of `ids` on `tenant` ([`triplespace_projections::read::versions`]):
+    /// held for [`VERSION_TTL`] unless `exact`, which asks Postgres and holds the answer.
+    /// An ID `view.entity` has no row for is not in the map, and is not held.
+    ///
+    /// # Errors
+    ///
+    /// The database's.
+    pub async fn versions<C: PgClient>(
+        &self,
+        client: &C,
+        tenant: &str,
+        ids: &[String],
+        exact: bool,
+    ) -> Result<BTreeMap<String, Vec<Version>>, String> {
+        let cache = &self.inner.versions;
+        let mut out = BTreeMap::new();
+        let mut misses = Vec::new();
+        for id in ids {
+            match cache.get(&(tenant.to_string(), id.clone())).await {
+                Some(v) if !exact => {
+                    out.insert(id.clone(), v);
+                }
+                _ => misses.push(id.clone()),
+            }
+        }
+        if misses.is_empty() {
+            return Ok(out);
+        }
+        for (id, v) in triplespace_projections::read::versions(client, tenant, &misses).await? {
+            cache
+                .insert((tenant.to_string(), id.clone()), v.clone())
+                .await;
+            out.insert(id, v);
+        }
+        Ok(out)
+    }
+
+    /// Drops what is held of the versions of `ids` on `tenant`: the process that wrote
+    /// them does not wait out [`VERSION_TTL`].
+    pub async fn forget_versions(&self, tenant: &str, ids: &[String]) {
+        for id in ids {
+            self.inner
+                .versions
+                .invalidate(&(tenant.to_string(), id.clone()))
+                .await;
+        }
+    }
+
+    /// What one version of an entity's body was drawn from beyond the version itself
+    /// ([`crate::version_etag::Drawn`]), filed under the version's stamp. A version's body
+    /// never changes, so the entry needs no dropping. A body built while its entity
+    /// changed is filed under the versions read before it, which only requests that also
+    /// read those versions consult: requests without credentials, inside
+    /// [`VERSION_TTL`], whose staleness that is anyway.
+    pub async fn drawn(
+        &self,
+        tenant: &str,
+        stamp: &str,
+    ) -> Option<Arc<crate::version_etag::Drawn>> {
+        self.inner
+            .drawn
+            .get(&(tenant.to_string(), stamp.to_string()))
+            .await
+    }
+
+    /// Holds what the body built for `stamp` was drawn from.
+    pub async fn keep_drawn(&self, tenant: &str, stamp: &str, drawn: crate::version_etag::Drawn) {
+        self.inner
+            .drawn
+            .insert((tenant.to_string(), stamp.to_string()), Arc::new(drawn))
+            .await;
     }
 
     /// Whether nothing on `tenant` was found hidden from `principal` under `epoch`
@@ -326,6 +412,8 @@ impl L0 {
             ("enclosing", i.enclosing.entry_count()),
             ("members", i.members.entry_count()),
             ("nothing_hidden", i.nothing_hidden.entry_count()),
+            ("versions", i.versions.entry_count()),
+            ("drawn", i.drawn.entry_count()),
         ]
         .into_iter()
         .collect()
@@ -345,6 +433,8 @@ impl L0 {
         i.enclosing.run_pending_tasks().await;
         i.members.run_pending_tasks().await;
         i.nothing_hidden.run_pending_tasks().await;
+        i.versions.run_pending_tasks().await;
+        i.drawn.run_pending_tasks().await;
     }
 }
 

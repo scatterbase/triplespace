@@ -13,6 +13,47 @@ use crate::common::Partitions;
 use crate::entities::EntityProjection;
 use scatter_wikibase_ids::TriplespaceId as _;
 
+/// One row's version of an entity (03 §9.3): the view it is in (the tenant's, or the
+/// shared view's, `""`, for a mirrored entity), its `resolved_version`, its `generation`,
+/// and the transaction that last wrote the row (`xmin`). `resolved_version` starts again
+/// when an entity goes and comes back; the writing transaction does not, so the triple
+/// never names two states.
+pub type Version = (String, i64, i32, i64);
+
+/// The versions of each of `ids` on `tenant`, from `view.entity`: the tenant's row and the
+/// shared view's, which between them decide what [`current`] reads (03 §9.3). An ID with
+/// neither is not in the map. Every recomposition moves `resolved_version`, a member's
+/// included when another member of its cluster changes (04 §4.4), and hiding or erasing
+/// moves `generation` (0014 §5).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn versions<C: scatter_log_postgres::PgClient>(
+    client: &C,
+    tenant: &str,
+    ids: &[String],
+) -> Result<BTreeMap<String, Vec<Version>>, String> {
+    let mut out: BTreeMap<String, Vec<Version>> = BTreeMap::new();
+    if ids.is_empty() {
+        return Ok(out);
+    }
+    let rows = client
+        .query(
+            "SELECT id, tenant, resolved_version, generation, xmin::text::bigint FROM view.entity
+             WHERE id = ANY($2) AND (tenant = $1 OR tenant = '') ORDER BY id, tenant",
+            &[&tenant, &ids],
+        )
+        .await
+        .map_err(|e| crate::common::describe(&e))?;
+    for r in &rows {
+        out.entry(r.get(0))
+            .or_default()
+            .push((r.get(1), r.get(2), r.get(3), r.get(4)));
+    }
+    Ok(out)
+}
+
 /// An entity as it stands.
 #[derive(Debug, Clone)]
 pub struct Current {

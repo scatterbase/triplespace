@@ -286,6 +286,9 @@ pub async fn deleted(
         unchanged: std::sync::Mutex::new(None),
         epochs: std::sync::Arc::default(),
         viewer: tokio::sync::OnceCell::new(),
+        get: false,
+        if_none_match: None,
+        version_etag: None,
     };
     revisions_of(&ctx, query, body, response, &pages, "deletedrevisions").await
 }
