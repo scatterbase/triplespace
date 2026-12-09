@@ -33,7 +33,7 @@ permissions = ["edit", "editcontentmodel", "createpage", "move", "delete-redirec
 [[grant]]
 name = "editentity"
 description = "Edit entities: statements, terms, redirects, merges and identity links, and create and link properties"
-permissions = ["edit", "item-term", "property-term", "item-redirect", "item-merge", "property-create", "ts-link", "ts-linkproperty"]   # property-create, ts-linkproperty: 0024 A18
+permissions = ["edit", "item-term", "property-term", "item-redirect", "item-merge", "property-create", "ts-link", "ts-linkproperty"]   # property-create, ts-linkproperty: 0024 A18. Not createpage, which a new entity asks (0016 A54): a key that creates entities takes createeditmovepage too (0024 A29)
 
 [[grant]]
 name = "editprotected"

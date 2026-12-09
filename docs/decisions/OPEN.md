@@ -60,6 +60,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0014 A38](0014-caches-and-search.md#a38-how-l0-learns-of-a-change) | 2026-12-08 | How L0 learns of a change |
 | [0014 A39](0014-caches-and-search.md#a39-the-l0-epoch) | 2026-12-08 | The L0 epoch |
 | [0015 A70](0015-record-format-and-partition-registry.md#a70-the-instances-page-range) | 2026-12-08 | The instance's page range |
+| [0016 A56](0016-permissions-and-access-control.md#a56-a-new-entity-is-checked-on-the-chain-it-will-be-made-under) | 2026-12-08 | A new entity is checked on the chain it will be made under |
 | [0018 A33](0018-tenants.md#a33-multi-tenant-round-1-the-assumptions-the-implementation-made) | 2026-10-30 | Multi-tenant round 1: the assumptions the implementation made |
 | [0018 A36](0018-tenants.md#a36-instances-and-tenants-created-by-question-and-answer) | 2026-11-12 | Instances and tenants created by question and answer |
 | [0018 A41](0018-tenants.md#a41-viewpartition-joins-the-registry-to-the-view-tables) | 2026-12-05 | `view.partition` joins the registry to the `view` tables |
@@ -80,6 +81,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0024 A24](0024-subsidiary-accounts.md#a24-a-subsidiarys-user-page-reads-its-operator-from-listusers) | 2026-11-19 | A subsidiary's user page reads its operator from `list=users` |
 | [0024 A25](0024-subsidiary-accounts.md#a25-the-contributions-headers-operator-relation) | 2026-11-19 | The Contributions header's operator relation |
 | [0024 A26](0024-subsidiary-accounts.md#a26-the-read-class-is-counted-by-a-layer-of-the-apis-router-in-process) | 2026-12-05 | The `read` class is counted by a layer of the API's router, in process |
+| [0024 A29](0024-subsidiary-accounts.md#a29-a-key-that-creates-entities-takes-createeditmovepage-as-well-as-editentity) | 2026-12-08 | A key that creates entities takes `createeditmovepage` as well as `editentity` |
 | [0026 A8](0026-sitelinks.md#a8-a-stray-does-not-gain-an-escape-from-a-decoded-digit) | 2026-11-06 | A stray `%` does not gain an escape from a decoded digit |
 | [0029 A11](0029-resolver-namespaces.md#a11-a-doi-is-percent-decoded-only-when-written-as-a-uri) | 2026-11-06 | A DOI is percent-decoded only when written as a URI |
 | [0029 A12](0029-resolver-namespaces.md#a12-resolver-pages-and-get-resolve-as-built) | 2026-11-22 | Resolver pages and `GET /resolve`, as built |
@@ -157,6 +159,9 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0115 A8](0115-publishing-the-shared-crates.md#a8-the-first-breaking-release-scatter-providers-020) | 2026-11-23 | The first breaking release: `scatter-providers` 0.2.0 |
 | [0116 A4](0116-inverse-properties.md#a4-an-acl-change-queues-what-it-encloses) | 2026-12-03 | An ACL change queues what it encloses |
 | [0117 A4](0117-rollback.md#a4-rollback-from-the-diff-of-the-latest-revision) | 2026-12-06 | Rollback from the diff of the latest revision |
+| [0118 A8](0118-enforcement-below-the-handler.md#a8-which-dumps-a-suppression-withdraws-and-how) | 2026-12-08 | Which dumps a suppression withdraws, and how |
+| [0118 A9](0118-enforcement-below-the-handler.md#a9-a-row-in-its-public-form-says-what-it-leaves-out) | 2026-12-08 | A row in its public form says what it leaves out |
+| [0118 A10](0118-enforcement-below-the-handler.md#a10-a-restricted-member-leaves-its-cluster) | 2026-12-08 | A restricted member leaves its cluster |
 
 ## Open questions
 

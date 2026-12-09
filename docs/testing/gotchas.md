@@ -178,6 +178,16 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
 
 ## The code
 
+- **A dump is named by the second its snapshot shows** (`YYYYMMDDTHHMMSSZ`), so a test that
+  writes two dumps, or orders a dump against an edit, sleeps past the second between them
+  (`a_suppression_withdraws_the_dumps_taken_before_it`). Postgres's `to_timestamp` reads such a
+  name in the session's time zone: cast to `timestamp` and add `AT TIME ZONE 'UTC'`, or the
+  comparison is off by the zone's offset on a machine not set to UTC (2026-12-08).
+- **A local ID is a substring of a source's ID** (`Q1` in `lb:Q1`): never assert that a response
+  does not `contain` a local ID. And a confidential restriction is set only by a member of its
+  group (`ts-locked-out`): a test's owner is in `owner`, not in `sysop` (2026-12-08,
+  `triplespace-server --test sources`).
+
 - Published crates (22 §3.6) hold symlinks: `registry/*.toml` into `docs/registry/` and
   `LICENSE` to the root's. A checkout without symlink support (Windows without
   `git config core.symlinks true`, or a tar copy that dropped them) leaves text files holding

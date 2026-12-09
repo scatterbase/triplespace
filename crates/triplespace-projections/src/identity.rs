@@ -638,8 +638,8 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for IdentityProjection {
 }
 
 /// A record of a tenant's own graph: a link, a block, their removal, a redirect, a
-/// correction of a mirrored statement a link comes from, an ACL that deletes or undeletes
-/// an entity, or an erased record.
+/// correction of a mirrored statement a link comes from, an ACL that hides an entity from
+/// some readers or shows it again, or an erased record.
 #[allow(clippy::too_many_lines)]
 async fn local_record(
     cx: &PgCx,
@@ -649,7 +649,7 @@ async fn local_record(
 ) -> Result<Applied, String> {
     let h = record.header();
     if h.payload_type == crate::actors::payload::ACL {
-        return deletion(cx, tenant, h.key.as_deref()).await;
+        return acl_written(cx, tenant, record).await;
     }
     let partition = scatter_log_postgres::ids::partition_to_db(h.partition);
     let offset = offset_db(record)?;
@@ -1241,25 +1241,165 @@ pub(crate) async fn component(
     Ok(nodes)
 }
 
-/// An entity's ACL may delete or undelete it (04 §4.4): its clusters are recomputed, and the
-/// entities they reach resolved again, since the entities projection reads no ACL.
-async fn deletion(cx: &PgCx, tenant: &str, key: Option<&str>) -> Result<Applied, String> {
-    let Some(Ok(scatter_actors::acl::Target::Entity(id))) =
-        key.map(scatter_actors::acl::Target::parse)
-    else {
+/// An ACL that restricts `read`, or one that replaces or retires such an ACL, may take
+/// entities out of their clusters or put them back (04 §4.4; 09 §9.7): a member some
+/// readers may not read is in no cluster ([`restricted_among`]). The clusters of what the
+/// ACL covers are recomputed, and the entities they reach resolved again, since the
+/// entities projection reads no ACL. An entity's own ACL covers the entity; a set's, its
+/// members before and after the record; a namespace's or a graph's, every entity one of
+/// the tenant's links names. The tenant's own ACL moves nothing: a private tenant's
+/// entities are as private as each other.
+///
+/// 0118 A7, A10.
+async fn acl_written(cx: &PgCx, tenant: &str, record: &Record) -> Result<Applied, String> {
+    use scatter_actors::acl::{Acl, READ, SetMember, Target};
+    let h = record.header();
+    let Some(key) = h.key.as_deref() else {
         return Ok(Applied::rows(0));
     };
-    let linked = cx
+    let Ok(target) = Target::parse(key) else {
+        return Ok(Applied::rows(0));
+    };
+    if !matches!(
+        target,
+        Target::Entity(_) | Target::Set(_) | Target::Namespace(_) | Target::Graph(_)
+    ) {
+        return Ok(Applied::rows(0));
+    }
+    let decode = |r: &Record| -> Result<Option<Acl>, String> {
+        match crate::common::content(r)? {
+            Some(v) => scatter_log::cbor::from_value(v)
+                .map(Some)
+                .map_err(|e| e.to_string()),
+            None => Ok(None),
+        }
+    };
+    let now = decode(record)?;
+    let before = scatter_log_postgres::log::read_by_key(cx, h.partition, key)
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .rev()
+        .find(|(o, _)| *o < h.offset)
+        .map(|(_, r)| decode(&r))
+        .transpose()?
+        .flatten();
+    let states = [&now, &before];
+    if !states.iter().any(|a| {
+        a.as_ref()
+            .is_some_and(|a| a.restrictions.contains_key(READ))
+    }) {
+        return Ok(Applied::rows(0));
+    }
+    // `None` is every entity a link of the tenant's names.
+    let covered: Option<Vec<String>> = match &target {
+        Target::Entity(id) => Some(vec![id.clone()]),
+        Target::Set(_) => Some(
+            states
+                .iter()
+                .filter_map(|a| a.as_ref())
+                .flat_map(|a| &a.members)
+                .filter_map(|m| match m {
+                    SetMember::Entity(id) => Some(id.clone()),
+                    SetMember::Page(_) => None,
+                })
+                .collect(),
+        ),
+        _ => None,
+    };
+    let linked: Vec<String> = cx
         .query(
-            "SELECT 1 FROM view.link WHERE tenant = $1 AND (a = $2 OR b = $2) LIMIT 1",
-            &[&tenant, &id],
+            "SELECT DISTINCT x.id FROM (
+                 SELECT a AS id FROM view.link WHERE tenant = $1
+                 UNION SELECT b FROM view.link WHERE tenant = $1) x
+              WHERE $2::text[] IS NULL OR x.id = ANY($2)
+              ORDER BY 1",
+            &[&tenant, &covered],
+        )
+        .await
+        .map_err(|e| sql(&e))?
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    // One component at a time: a namespace's ACL covers more IDs than a component may hold.
+    let mut applied = Applied::rows(0);
+    let mut done: BTreeSet<String> = BTreeSet::new();
+    for id in linked {
+        if done.contains(&id) {
+            continue;
+        }
+        done.extend(component(cx, tenant, vec![id.clone()]).await?);
+        applied.rows += changed(cx, tenant, vec![id]).await?.rows;
+    }
+    Ok(applied)
+}
+
+/// Which of `ids` some readers may not read on `tenant` (09 §9.7; 0118 A7): those with a
+/// `read` restriction in force on the entity, a set it is in, its namespace or, for a
+/// local ID, the `local` graph. The tenant's own restriction is left aside, as it is for
+/// what an entity projects (06 §7.2). Such a member has left its cluster, as a deleted
+/// one has: it gives nothing to another member's body and is no cluster's canonical ID,
+/// and it is resolved as itself.
+async fn restricted_among(
+    cx: &PgCx,
+    tenant: &str,
+    ids: &[String],
+) -> Result<BTreeSet<String>, String> {
+    use scatter_actors::acl::Target;
+    let mut out = BTreeSet::new();
+    if tenant.is_empty() {
+        return Ok(out);
+    }
+    // What is restricted at all: most tenants have nothing below the tenant itself, and
+    // then no chain is read.
+    let rows = cx
+        .query(
+            "SELECT target FROM view.acl WHERE tenant = $1 AND restrictions ? 'read'",
+            &[&tenant],
         )
         .await
         .map_err(|e| sql(&e))?;
-    if linked.is_empty() {
-        return Ok(Applied::rows(0));
+    let (mut named, mut sets, mut wide) = (BTreeSet::new(), Vec::new(), false);
+    for r in &rows {
+        match Target::parse(&r.get::<_, String>(0)) {
+            Ok(Target::Entity(id)) => {
+                named.insert(id);
+            }
+            Ok(Target::Set(set)) => sets.extend(i64::try_from(set).ok()),
+            Ok(Target::Namespace(_) | Target::Graph(_)) => wide = true,
+            _ => {}
+        }
     }
-    changed(cx, tenant, vec![id]).await
+    if !sets.is_empty() {
+        let rows = cx
+            .query(
+                "SELECT id FROM view.set_member
+                  WHERE tenant = $1 AND set_id = ANY($2) AND kind = 'entity'",
+                &[&tenant, &sets],
+            )
+            .await
+            .map_err(|e| sql(&e))?;
+        named.extend(rows.iter().map(|r| r.get::<_, String>(0)));
+    }
+    let at = scatter_actors::Timestamp(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX)),
+    );
+    for id in ids {
+        if !(wide || named.contains(id)) {
+            continue;
+        }
+        let local = EntityId::parse(id).is_ok_and(|e| e.form() == IdForm::Local);
+        let chain = crate::acl_read::entity_chain(cx, tenant, id, local.then_some("local")).await?;
+        let below_tenant = chain
+            .iter()
+            .filter(|a| !matches!(a.target, Target::Tenant(_)));
+        if !scatter_actors::acl::visibility(below_tenant, at).is_public() {
+            out.insert(id.clone());
+        }
+    }
+    Ok(out)
 }
 
 /// Which of `ids` are deleted on `tenant`: its own row's flag, else the shared row's.
@@ -1487,6 +1627,8 @@ async fn recompute(cx: &PgCx, tenant: &str, seeds: Vec<String>) -> Result<Applie
     // A deleted member leaves its cluster, and so does one upstream deleted that the
     // tenant does not retain: its links are kept, and not applied meanwhile (04 §4.4).
     let mut left = deleted_among(cx, tenant, &list).await?;
+    // So does one some readers may not read (09 §9.7; 0118 A7).
+    left.extend(restricted_among(cx, tenant, &list).await?);
     let kept = retained(cx, tenant, &gone).await?;
     left.extend(gone.into_iter().filter(|id| !kept.contains(id)));
     // An alias has left with its target.

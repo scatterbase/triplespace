@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Updated:** 2026-12-08 (A7)
+- **Updated:** 2026-12-08 (A10)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0023](0023-moderation.md), [0104](0104-batches-and-the-job-runner.md)
 
@@ -212,5 +212,32 @@ Replaced text: none.
 - **Source:** Direct: James, design discussion of 2026-12-08
 - **Change:** extends §8
 - **Summary:** A cluster is composed over the members anyone may read: a member under a `read` restriction gives nothing to another member's body and is not the canonical ID, and its group still reads it as itself. This settles Q8, which the audit raised as R13 and R21: composition fused every member with no regard to ACLs. It is the include rule of 0056 §6 applied to composition, and what 0116 §2 has for a hidden entity's projections. The other choices were to restrict the whole cluster when one member is restricted, which hides the fused entity from everyone outside the group, and to compose per viewer, which stores a form per visibility. The costs taken: composition reads ACLs, a restriction on a member queues a recompose, and a cluster's canonical ID changes while its canonical member is restricted. Not built. Chapter text: 09 §9.7.
+
+Replaced text: none.
+
+### A8. Which dumps a suppression withdraws, and how
+
+- **Date:** 2026-12-08
+- **Source:** Direct: Claude, while building the dump withdrawal of A6, 2026-12-08; unconfirmed
+- **Change:** amends §8
+- **Summary:** A suppression withdraws a dump by refusing to serve it at once, and its files are deleted when the next dump is written. A6 said a suppression deletes the dumps that could hold its target and left both halves open. Which dumps: for a suppressed revision or log event, those taken from the second the record was written to the second it was suppressed, since an older dump never held it; for any other target (a hidden username, a page, an entity), every dump taken before the suppression. How: the dump routes read the suppression log, so a withdrawn dump is unlisted, passed over by `latest` and 404 on every server from the transaction that applies the suppression, with no server needing to reach the directory; `triplespace dump` deletes the files before it prunes to `dumps.keep`. Deleting at the moment of suppression was the other choice: the write path would then need the dumps directory, which only the dump writer and the serving process are given, and a server that failed to delete would go on serving. A suppression lifted later brings no dump back, because its files may already be gone and a dump served on some days and not others is worse than one withdrawn. A dump is named to the second, so a dump taken in the same second as the record or the suppression counts as reached. Chapter text: 09 §9.7.
+
+Replaced text: 09 §9.7.
+
+### A9. A row in its public form says what it leaves out
+
+- **Date:** 2026-12-08
+- **Source:** Direct: Claude, while building the job row of A5, 2026-12-08; unconfirmed
+- **Change:** extends §6
+- **Summary:** A job's row given in its public form carries `withheld`, listing the fields left out (`params`, `error`, `rejects`); `params` and `error` are null and `rejects` is absent. A5 said who reads which part and not how the row shows it. Without the marker a client cannot tell a job with no rejects from one whose rejects it may not see, and `Special:Jobs` would show "no errors" for a failed job. `rejects` is left out and not nulled because the client's type for it is a list. The OpenAPI contract has the field. A job that waits or runs keeps the narrower rule of 0104 A20, its parameters for its submitter alone: A5 names `ts-viewrejects` holders for a job's row and did not say it widened that, and a first build that widened it failed the test that holds 0104 A20. Chapter text: 09 §9.5.
+
+Replaced text: none.
+
+### A10. A restricted member leaves its cluster
+
+- **Date:** 2026-12-08
+- **Source:** Direct: Claude, while building the cluster rule of A7, 2026-12-08; unconfirmed
+- **Change:** extends §8
+- **Summary:** A member some readers may not read leaves its cluster while the restriction holds, by the mechanism a deleted member already leaves by (0023 §4; 04 §4.4). A7 said the cluster is composed over the members anyone may read and that the restricted member's group reads it "as itself"; this entry takes that to mean alone, without the other members' statements and terms. The other reading keeps the restricted member's own row fused with the public members, which needs membership that differs by direction, and nothing stores that. Four things follow from the mechanism and are calls of this entry. The tenant's own restriction moves nothing. A restriction on a namespace or on the `local` graph counts as one on the entity does, and writing or retiring one recomputes every linked entity's cluster. A restriction that lapses by expiry puts the member back at the next recompute of its cluster and not at the moment it lapses, since nothing runs then. A cluster only the shared view decides is not changed by a tenant's restriction on one of its mirrored members; no local entity is in such a cluster. Building it showed a fault in resolution that a deleted member already met: a source's entity that a local link names took its entity type from its ID (`lb:Q1` as `lb`) when resolved outside a cluster, and so dropped out of search; the graph that holds an entity now gives its type. Chapter text: 09 §9.7; 04 §4.4.
 
 Replaced text: none.

@@ -554,6 +554,7 @@ So if a local item `Q77` about en.wikipedia.org existed before Domains did, `sam
 - A local member is minted (§4.5) and becomes canonical.
 - The canonical member is tombstoned under `cascade` or `orphan`. It leaves the cluster, and the next member becomes canonical. A retained member stays in the cluster.
 - A local member is deleted. It leaves the cluster as a member tombstoned under `orphan` does. `same-as` and `different-from` records naming it are kept but not applied, and apply again if it is undeleted ([0023](../decisions/0023-moderation.md) §4, in [09](09-security-and-moderation.md)).
+- A member is under a `read` restriction some readers do not satisfy. It leaves the cluster while the restriction holds, as a deleted one does, and rejoins when it is retired ([0118](../decisions/0118-enforcement-below-the-handler.md) A7, A10, in [09](09-security-and-moderation.md) §9.7).
 
 Each of these recomposes the cluster's members; no referrer's row, triple or cache entry changes.
 

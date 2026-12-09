@@ -495,12 +495,14 @@ Both forms authenticate the same subsidiary with the same grants:
 | `highvolume` | Bot rate limits (§6) and the `bot` flag, if the subsidiary holds `bot` |
 | `editpage` | `edit` on document pages, threads and posts |
 | `createeditmovepage` | `editpage` plus `createpage` and `move`; `property-create`, where Wikibase puts it |
-| `editentity` *(Triplespace)* | `edit`, `item-term`, `property-term`, `item-redirect`, `item-merge` and `property-create` on entities; `ts-link` and `ts-linkproperty` |
+| `editentity` *(Triplespace)* | `edit`, `item-term`, `property-term`, `item-redirect`, `item-merge` and `property-create` on entities; `ts-link` and `ts-linkproperty`. Not `createpage`: see below |
 | `editprotected` | Edits admitted by protection ACLs the subsidiary's groups satisfy ([0023](../decisions/0023-moderation.md) §1) |
 | `patrol` | `patrol` |
 | `delete`, `protect`, `blockusers` | The administrative permissions of those names |
 | `viewdeleted` | `deletedhistory`, `deletedtext` |
 | `ts-jobs` *(Triplespace)* | `ts-runjob`, `ts-revertjob`, `ts-viewrejects`, `ts-retain`, `ts-convert` |
+
+**A key that creates entities takes `createeditmovepage` as well as `editentity`** ([0024](../decisions/0024-subsidiary-accounts.md) A29). Creating an item or a property asks `createpage` with `edit` ([0016](../decisions/0016-permissions-and-access-control.md) A54), and `createpage` is one permission for entities and document pages, which `createeditmovepage` covers and `editentity` does not. A key with `editentity` alone edits entities that exist and creates none, and a key made to create entities can create document pages too, as its counterpart on a stock Wikibase can.
 
 A grant covers a permission only if the subsidiary holds it; a grant is never a way to gain one. The set is registry data (`docs/registry/grants.toml`, [0015](../decisions/0015-record-format-and-partition-registry.md) §5; [23](23-configuration-and-registry.md)), so an instance may add a grant for a permission it adds.
 

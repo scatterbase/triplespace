@@ -905,6 +905,78 @@ pub async fn entity_chain<C: Partitions>(
     current(client, tenant, &targets).await
 }
 
+/// A suppression as a dump is tested against it (09 §9.7; 0118 A6): the instants between
+/// which a dump could hold what it suppressed, as dump names (`YYYYMMDDTHHMMSSZ`), which
+/// sort as their instants do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Suppression {
+    /// When the suppressed record was written, where the suppression is of one record
+    /// and the record has an activity row; `None` for any other target, which a dump of
+    /// any age could hold.
+    pub since: Option<String>,
+    /// When it was suppressed.
+    pub at: String,
+}
+
+/// The tenant's suppressions written at or after the instant the dump `oldest` shows, the
+/// only ones a kept dump can predate. A hidden username counts; its unhiding does not.
+pub async fn suppressions_since<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    oldest: &str,
+) -> Result<Vec<Suppression>, String> {
+    const NAME: &str = "YYYYMMDD\"T\"HH24MISS\"Z\"";
+    // A record's partition is in the target as an unsigned number and stored bit for bit
+    // as a signed one (`scatter_log_postgres::ids`). A name is read back as UTC whatever
+    // the session's time zone is.
+    let rows = client
+        .query(
+            &format!(
+                "SELECT to_char(a.time AT TIME ZONE 'UTC', '{NAME}'),
+                        (SELECT to_char(r.time AT TIME ZONE 'UTC', '{NAME}')
+                         FROM view.activity r
+                         WHERE a.target_kind = {record} AND r.tenant = a.tenant
+                           AND r.partition = (CASE
+                                 WHEN split_part(a.target_id, ':', 1)::numeric > 9223372036854775807
+                                 THEN split_part(a.target_id, ':', 1)::numeric - 18446744073709551616
+                                 ELSE split_part(a.target_id, ':', 1)::numeric END)::bigint
+                           AND r.\"offset\" = split_part(a.target_id, ':', 2)::bigint
+                         LIMIT 1)
+                 FROM view.activity a
+                 WHERE a.tenant = $1 AND a.log_type = 'suppress'
+                   AND a.log_action <> 'unhide-user'
+                   AND a.time >= to_timestamp($2, '{NAME}')::timestamp AT TIME ZONE 'UTC'",
+                record = crate::common::target_kind::RECORD,
+            ),
+            &[&tenant, &oldest],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(rows
+        .iter()
+        .map(|r| Suppression {
+            at: r.get(0),
+            since: r.get(1),
+        })
+        .collect())
+}
+
+/// The chain a new entity of a namespace is created under (09 §4.4): the namespace, the
+/// graph and the tenant. It has no ACL of its own yet and is in no set.
+pub async fn new_entity_chain<C: Partitions>(
+    client: &C,
+    tenant: &str,
+    ns: i32,
+    graph: &str,
+) -> Result<Vec<Acl>, String> {
+    let targets = [
+        AclTarget::Namespace(i64::from(ns)),
+        AclTarget::Graph(graph.to_string()),
+        AclTarget::Tenant(tenant.to_string()),
+    ];
+    current(client, tenant, &targets).await
+}
+
 /// The namespaces and sets that enclose an entity, as a scoped group's `within` is tested
 /// against them (09 §3.4).
 pub async fn entity_scope<C: Partitions>(

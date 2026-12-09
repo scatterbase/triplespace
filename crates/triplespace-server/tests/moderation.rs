@@ -7558,3 +7558,268 @@ async fn a_write_meets_the_restriction_on_what_it_writes_to() {
     assert!(!unseen.to_string().contains("Bob"), "{unseen}");
     assert_eq!(unseen["query"]["blocks"][0]["byhidden"], true, "{unseen}");
 }
+
+/// Two decisions the reading of 2026-12-08 waited on (W6, W11; 09 §2.2, §3.2, §4.2).
+/// A new entity asks `createpage` as well as `edit`, on the chain it is created under and
+/// before an ID is minted (0016 A54). Adding a member to a set asks `protect` on the member
+/// as well as on the set, so a group scoped within a set cannot bring a page into it and
+/// gain its permissions there (0016 A55).
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_create_and_a_set_ask_for_what_they_take() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("decided").await;
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    let at = alice.csrf().await;
+    let t = enc(&at);
+    let number = |id: &str| id.trim_start_matches('Q').parse::<u64>().unwrap();
+    let new_item = |token: &str| {
+        format!(
+            "action=wbeditentity&new=item&data={}&token={token}",
+            enc(r#"{"labels":{"en":{"language":"en","value":"Made"}}}"#)
+        )
+    };
+
+    // W6. Carol holds `edit` and `createpage`. An `edit` restriction on the Item namespace
+    // stops her creating an item there, though she holds `createpage`.
+    let first = item(&mut alice, "First", &t).await;
+    grant(&app, "Alice", "sysop").await;
+    let r = alice
+        .rest(
+            "PUT",
+            "/acl/namespace/120",
+            Some(json!({"restrictions": {"edit": {"group": "sysop"}}, "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let ct = enc(&carol.csrf().await);
+    let r = carol.api_post(&new_item(&ct)).await;
+    assert_eq!(r["error"]["code"], "protectednamespace", "{r}");
+    let r = alice
+        .rest("DELETE", "/acl/namespace/120", Some(json!({"token": at})))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    // Without `createpage` she creates none: `edit` alone no longer does.
+    let g = alice.rest("GET", "/group/user", None).await;
+    assert_eq!(g.status, StatusCode::OK, "{}", g.body);
+    let held: Vec<Value> = g.body["group"]["permissions"].as_array().unwrap().clone();
+    assert!(held.contains(&json!("createpage")), "{}", g.body);
+    let without: Vec<Value> = held
+        .iter()
+        .filter(|p| **p != json!("createpage"))
+        .cloned()
+        .collect();
+    let mut def = g.body["group"].clone();
+    def["permissions"] = json!(without);
+    def["token"] = json!(at);
+    let r = alice.rest("PUT", "/group/user", Some(def.clone())).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let ct = enc(&carol.csrf().await);
+    let r = carol.api_post(&new_item(&ct)).await;
+    assert_eq!(r["error"]["code"], "permissiondenied", "{r}");
+    assert!(
+        r["error"]["info"].as_str().unwrap().contains("createpage"),
+        "the right that is missing is named: {r}"
+    );
+    // She still edits what is there.
+    let r = carol
+        .api_post(&format!(
+            "action=wbsetlabel&id={first}&language=en&value=Renamed&token={ct}"
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    def["permissions"] = json!(held);
+    let r = alice.rest("PUT", "/group/user", Some(def)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    // Neither refusal took an ID.
+    let second = item(&mut alice, "Second", &t).await;
+    assert_eq!(number(&second), number(&first) + 1, "{first} then {second}");
+
+    // W11. A set, a group scoped within it that holds `protect` and `delete`, and Carol
+    // in the group.
+    let mut ids = std::collections::BTreeMap::new();
+    for title in ["Inside", "Outside"] {
+        let e = alice
+            .api_post(&format!(
+                "action=edit&title=Project:{title}&text=Text.&token={t}"
+            ))
+            .await;
+        ids.insert(title, e["edit"]["pageid"].as_u64().unwrap());
+    }
+    let r = alice
+        .rest(
+            "POST",
+            "/acl/set",
+            Some(json!({
+                "name": "Kept",
+                "restrictions": {"move": {"group": "sysop"}},
+                "members": [{"kind": "page", "id": ids["Inside"]}],
+                "token": at,
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let set = r.body["id"].as_u64().expect("a set ID");
+    let r = alice
+        .rest(
+            "PUT",
+            "/group/keepers",
+            Some(json!({"permissions": ["protect", "delete"], "within": [format!("set:{set}")], "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    grant(&app, "Carol", "keepers").await;
+    let ct = carol.csrf().await;
+    // Her `protect` holds on the set and not on a page outside it, so she adds none.
+    let r = carol
+        .rest(
+            "POST",
+            &format!("/acl/set/{set}/members"),
+            Some(json!({"kind": "page", "id": ids["Outside"], "token": ct})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let d = carol
+        .api_post(&format!(
+            "action=delete&title=Project:Outside&token={}",
+            enc(&ct)
+        ))
+        .await;
+    assert_eq!(d["error"]["code"], "permissiondenied", "{d}");
+    // Removing a member asks `protect` on the set alone, which she holds.
+    let r = carol
+        .rest(
+            "DELETE",
+            &format!("/acl/set/{set}/members/page/{}", ids["Inside"]),
+            Some(json!({"token": ct})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    // An administrator holds `protect` on both, and adds it.
+    let r = alice
+        .rest(
+            "POST",
+            &format!("/acl/set/{set}/members"),
+            Some(json!({"kind": "page", "id": ids["Outside"], "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+}
+
+/// 09 §9.7; 0118 A6 (the audit's R6): a suppression withdraws the dumps taken while what
+/// it suppresses was public. They are not listed, `latest` passes over them, their files
+/// are 404, and the next dump deletes them. A dump taken before the suppressed record was
+/// written holds none of it and stays.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_suppression_withdraws_the_dumps_taken_before_it() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("withdrawn").await;
+    let dumps = std::env::temp_dir().join(format!("ts-withdrawn-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dumps);
+    app.set_dumps_dir(dumps.clone());
+    grant(&app, "Alice", "sysop").await;
+    grant(&app, "Alice", "suppress").await;
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let t = enc(&alice.csrf().await);
+    let dump = || async {
+        triplespace_cli::dump::run(triplespace_cli::dump::Dump {
+            database: database.clone(),
+            replica: None,
+            tenant: TENANT.into(),
+            dir: dumps.clone(),
+            keep: Some(7),
+        })
+        .await
+        .unwrap();
+    };
+    // A dump is named by the second it shows, so the steps are a second apart.
+    let tick = || tokio::time::sleep(std::time::Duration::from_millis(1100));
+    let mut edit = async |text: &str| -> u64 {
+        let e = alice
+            .api_post(&format!(
+                "action=edit&title=Project:Page&text={text}&token={t}"
+            ))
+            .await;
+        e["edit"]["newrevid"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("{e}"))
+    };
+    edit("Fine.").await;
+    let libel = edit("Libel.").await;
+    tick().await;
+    dump().await;
+    let listed = anon.send("GET", "/dumps/", None, None, &[]).await;
+    assert_eq!(listed.status, StatusCode::OK, "{}", listed.body);
+    let first = listed.body["dumps"][0]["name"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{}", listed.body))
+        .to_string();
+    tick().await;
+    let later = edit("Later.").await;
+    tick().await;
+    let mut suppress = async |rev: u64| {
+        let h = alice
+            .api_post(&format!(
+                "action=revisiondelete&type=revision&ids={rev}&hide=content&suppress=yes&token={t}"
+            ))
+            .await;
+        assert!(h.get("error").is_none(), "{h}");
+    };
+
+    // The dump was taken before this revision was written, and stays.
+    suppress(later).await;
+    let listed = anon.send("GET", "/dumps/", None, None, &[]).await;
+    assert_eq!(
+        listed.body["dumps"][0]["name"],
+        first.as_str(),
+        "{}",
+        listed.body
+    );
+
+    // It was taken while this one was public, and is withdrawn.
+    suppress(libel).await;
+    let listed = anon.send("GET", "/dumps/", None, None, &[]).await;
+    assert_eq!(listed.body["dumps"], json!([]), "{}", listed.body);
+    for uri in [
+        format!("/dumps/{first}/manifest.json"),
+        format!("/dumps/{first}/wikibase.nt.gz"),
+        "/dumps/latest/manifest.json".to_string(),
+        format!("/dumps/local/{first}/local.nq.gz"),
+        format!("/dumps/local/bundle/{first}/"),
+        format!("/dumps/local/bundle/{first}/bundle.cbor"),
+    ] {
+        let r = anon.send("GET", &uri, None, None, &[]).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{uri}");
+    }
+    let bundles = anon
+        .send("GET", "/dumps/local/bundle/", None, None, &[])
+        .await;
+    assert_eq!(bundles.body["bundles"], json!([]), "{}", bundles.body);
+    assert!(dumps.join(TENANT).join(&first).exists(), "still on disk");
+
+    // The next dump is served, and writing it deleted the withdrawn one.
+    tick().await;
+    dump().await;
+    let listed = anon.send("GET", "/dumps/", None, None, &[]).await;
+    let names: Vec<&str> = listed.body["dumps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names.len(), 1, "{}", listed.body);
+    assert_ne!(names[0], first);
+    assert!(!dumps.join(TENANT).join(&first).exists(), "deleted");
+    let _ = std::fs::remove_dir_all(&dumps);
+}

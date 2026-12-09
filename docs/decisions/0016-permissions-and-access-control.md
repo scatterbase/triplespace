@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-08 (A55)
+- **Updated:** 2026-12-08 (A56)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -555,5 +555,14 @@ Replaced text: 09 §2.2.
 - **Source:** Direct: James, design discussion of 2026-12-08
 - **Change:** extends §3, §4
 - **Summary:** Adding a page or an entity to a set needs `protect` on that member's own chain as well as on the set; removing one needs it on the set alone, as before. The audit of 2026-12-08 raised this as W11: adding needed `protect` on the set and only `read` on the member, and a group scoped `within` the set holds its permissions on every member, so a scoped group holding `protect` could add any page it could read and gain its permissions there. Adding a page to a restricted set restricts the page, which is an act of protecting it; a scoped group holds `protect` only inside its scope, so it cannot bring outside pages in. An unscoped holder of `protect` sees no change. Not built. Registry: `permissions.toml`. Chapter text: 09 §3.2, §4.2.
+
+Replaced text: none.
+
+### A56. A new entity is checked on the chain it will be made under
+
+- **Date:** 2026-12-08
+- **Source:** Direct: Claude, while building the creation check of A54, 2026-12-08; unconfirmed
+- **Change:** extends §4
+- **Summary:** `createpage` and `edit` for a new item or property are each evaluated on its namespace, the `local` graph and the tenant, and a creator who may not read that chain is refused `permissiondenied` naming `createpage`. A54 said both permissions are asked before the ID is minted and not on what, since the entity has no ACL yet. Before it, the check ran after minting on the new ID's own chain, which is the same three targets with an entity that has no ACL. Asking `edit` there as well as `createpage` keeps an `edit` restriction on the Item namespace stopping creation, as it did. The refusal for an unreadable namespace names `createpage` so that it says nothing a holder of neither permission would not also be told. Chapter text: 09 §4.4.
 
 Replaced text: none.
