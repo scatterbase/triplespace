@@ -1,0 +1,58 @@
+# Proposes fixes for RustSec advisories (22 §3.4; 0033 A39). Daily, tools/advisory_fix.py runs
+# cargo-deny's checks with deny.toml over the workspace and the fuzz workspace, and for each crate
+# with an advisory error (vulnerable, unsound, unmaintained or yanked) tries a lockfile-only update
+# within the ranges the manifests allow. When that clears the crate's errors and cargo-deny reports
+# nothing new, it pushes `advisories/<workspace>-<crate>` with the new Cargo.lock and opens a pull
+# request, whose CI is the verdict; everything else is listed in one issue for a person. A pull
+# request whose advisory no longer applies is closed.
+#
+# A push or pull request made with the default GITHUB_TOKEN starts no other workflow, so without
+# a token the script dispatches ci.yml on each branch it pushes, whose checks then show on the
+# pull request. Set the repository secret ADVISORIES_TOKEN (a fine-grained token or GitHub App
+# token with contents, pull requests and issues: write) and CI starts as on any pull request.
+# With the default token, "Allow GitHub Actions to create and approve pull requests" must be on
+# (Settings → Actions → General).
+name: Advisories
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: advisories
+
+jobs:
+  fix:
+    name: Propose fixes for Rust advisories
+    if: github.repository == 'scatterbase/triplespace'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.ADVISORIES_TOKEN || github.token }}
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.95.0
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Identify the committer
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Check advisories and propose fixes
+        env:
+          GH_TOKEN: ${{ secrets.ADVISORIES_TOKEN || github.token }}
+          DISPATCH: ${{ secrets.ADVISORIES_TOKEN == '' && '--dispatch-ci' || '' }}
+        run: python tools/advisory_fix.py --publish $DISPATCH --summary "$GITHUB_STEP_SUMMARY"
