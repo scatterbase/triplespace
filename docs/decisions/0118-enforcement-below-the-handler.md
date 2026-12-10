@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Updated:** 2026-12-08 (A10)
+- **Updated:** 2026-12-09 (A16)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0023](0023-moderation.md), [0104](0104-batches-and-the-job-runner.md)
 
@@ -129,18 +129,18 @@ The reading itself, with each finding and where it stands, is [`../audits/access
 
 ## Open questions
 
-- **Q1. Enclosures no row names, at the database.** A subpage is enclosed by title, a hidden user's pages by the actor, a talk page by its subject's `talk`. The policy of §7 covers none of them; the viewer alone does. Whether the pages projection should store a reference to the restricted root that encloses a page, so that the policy can cover them, and what keeps that reference current across moves.
-- **Q2. The `log` schema.** A diff, a revision's state and a raw record are read from `log.record`, whose rows carry a partition and a key and no target. Whether the reader role should read records only through functions that take the target, or whether the viewer alone is enough there.
-- **Q3. The policy's cost.** Unmeasured. What it costs on recent changes, a large category and a search over a tenant with none, a few and thousands of confidential restrictions, recorded in `docs/testing/performance.md`; and what is done if a list regresses.
-- **Q4. A lock between ACL writes and content writes.** §5 leaves a write that began before a restriction committed free to land. Whether a per-tenant advisory lock, shared by content writes and exclusive to ACL writes, is worth one more lock on every write.
+- **Q1. Enclosures no row names, at the database.** A subpage is enclosed by title, a hidden user's pages by the actor, a talk page by its subject's `talk`. The policy of §7 covers none of them; the viewer alone does. Whether the pages projection should store a reference to the restricted root that encloses a page, so that the policy can cover them, and what keeps that reference current across moves. Kept open on 2026-12-09 until the one viewer of §3 is built: if it keeps a stored index of enclosures the policy can read it, and if it does not, a reference kept for the policy alone would be a second mechanism.
+- **Q2. The `log` schema.** *Settled by A15.*
+- **Q3. The policy's cost.** Unmeasured. What it costs on recent changes, a large category and a search over a tenant with none, a few and thousands of confidential restrictions, recorded in `docs/testing/performance.md`; and what is done if a list regresses. Kept open on 2026-12-09: it is a measurement, and waits for the policy of §7.
+- **Q4. A lock between ACL writes and content writes.** *Settled by A12.*
 - **Q5. Dumps already written.** *Settled by A6.*
-- **Q6. How the principal is set on a connection.** For the session, reset when the connection returns to the pool, or for a transaction that every request's reads run inside. The second cannot outlive the request; it puts every read of a request in one snapshot and one transaction, which a streamed response holds open.
+- **Q6. How the principal is set on a connection.** *Settled by A16.*
 - **Q7. The permission a new entity needs.** *Settled by [0016](0016-permissions-and-access-control.md) A54.*
 - **Q8. A cluster that spans a restricted member.** *Settled by A7.*
 - **Q9. Who may list jobs.** *Settled by A5.*
-- **Q10. A restriction that expires.** An expiry has no record, so nothing queues the stored public forms of §8 when one passes (0116 A4 leaves the same open). Whether the ACL projection schedules the expiry as work.
+- **Q10. A restriction that expires.** *Settled by A14.*
 - **Q11. An output nobody registered.** How one is caught is settled by A4: its system entry point's reason names an entry of `outputs.toml` or a projection, and a check fails on one that names neither. Still open: whether a per-viewer output that is stored (an inbox, a response cache) needs a check of its own. Left until the queue of §8 exists, which is where such an output is written.
-- **Q12. Dumps written before an erasure.** A6 has a suppression withdraw the dumps written before it and leaves an ordinary restriction's alone. An erasure is a suppression's irreversible form (0023 §5), and nothing says what it does to a dump already written. Whether it withdraws them as a suppression does.
+- **Q12. Dumps written before an erasure.** *Settled by A13.*
 
 ## References
 
@@ -218,7 +218,7 @@ Replaced text: none.
 ### A8. Which dumps a suppression withdraws, and how
 
 - **Date:** 2026-12-08
-- **Source:** Direct: Claude, while building the dump withdrawal of A6, 2026-12-08; unconfirmed
+- **Source:** Direct: Claude, while building the dump withdrawal of A6, 2026-12-08; confirmed by James, 2026-12-09
 - **Change:** amends §8
 - **Summary:** A suppression withdraws a dump by refusing to serve it at once, and its files are deleted when the next dump is written. A6 said a suppression deletes the dumps that could hold its target and left both halves open. Which dumps: for a suppressed revision or log event, those taken from the second the record was written to the second it was suppressed, since an older dump never held it; for any other target (a hidden username, a page, an entity), every dump taken before the suppression. How: the dump routes read the suppression log, so a withdrawn dump is unlisted, passed over by `latest` and 404 on every server from the transaction that applies the suppression, with no server needing to reach the directory; `triplespace dump` deletes the files before it prunes to `dumps.keep`. Deleting at the moment of suppression was the other choice: the write path would then need the dumps directory, which only the dump writer and the serving process are given, and a server that failed to delete would go on serving. A suppression lifted later brings no dump back, because its files may already be gone and a dump served on some days and not others is worse than one withdrawn. A dump is named to the second, so a dump taken in the same second as the record or the suppression counts as reached. Chapter text: 09 §9.7.
 
@@ -227,7 +227,7 @@ Replaced text: 09 §9.7.
 ### A9. A row in its public form says what it leaves out
 
 - **Date:** 2026-12-08
-- **Source:** Direct: Claude, while building the job row of A5, 2026-12-08; unconfirmed
+- **Source:** Direct: Claude, while building the job row of A5, 2026-12-08; confirmed by James, 2026-12-09
 - **Change:** extends §6
 - **Summary:** A job's row given in its public form carries `withheld`, listing the fields left out (`params`, `error`, `rejects`); `params` and `error` are null and `rejects` is absent. A5 said who reads which part and not how the row shows it. Without the marker a client cannot tell a job with no rejects from one whose rejects it may not see, and `Special:Jobs` would show "no errors" for a failed job. `rejects` is left out and not nulled because the client's type for it is a list. The OpenAPI contract has the field. A job that waits or runs keeps the narrower rule of 0104 A20, its parameters for its submitter alone: A5 names `ts-viewrejects` holders for a job's row and did not say it widened that, and a first build that widened it failed the test that holds 0104 A20. Chapter text: 09 §9.5.
 
@@ -236,8 +236,62 @@ Replaced text: none.
 ### A10. A restricted member leaves its cluster
 
 - **Date:** 2026-12-08
-- **Source:** Direct: Claude, while building the cluster rule of A7, 2026-12-08; unconfirmed
+- **Source:** Direct: Claude, while building the cluster rule of A7, 2026-12-08; confirmed by James, 2026-12-09, but for a restriction that lapses by its expiry, which A14 changes
 - **Change:** extends §8
 - **Summary:** A member some readers may not read leaves its cluster while the restriction holds, by the mechanism a deleted member already leaves by (0023 §4; 04 §4.4). A7 said the cluster is composed over the members anyone may read and that the restricted member's group reads it "as itself"; this entry takes that to mean alone, without the other members' statements and terms. The other reading keeps the restricted member's own row fused with the public members, which needs membership that differs by direction, and nothing stores that. Four things follow from the mechanism and are calls of this entry. The tenant's own restriction moves nothing. A restriction on a namespace or on the `local` graph counts as one on the entity does, and writing or retiring one recomputes every linked entity's cluster. A restriction that lapses by expiry puts the member back at the next recompute of its cluster and not at the moment it lapses, since nothing runs then. A cluster only the shared view decides is not changed by a tenant's restriction on one of its mirrored members; no local entity is in such a cluster. Building it showed a fault in resolution that a deleted member already met: a source's entity that a local link names took its entity type from its ID (`lb:Q1` as `lb`) when resolved outside a cluster, and so dropped out of search; the graph that holds an entity now gives its type. Chapter text: 09 §9.7; 04 §4.4.
 
 Replaced text: none.
+
+### A11. A namespace's or a graph's restriction begins a new epoch of the update stream
+
+- **Date:** 2026-12-09
+- **Source:** Direct: James, design discussion of 2026-12-09
+- **Change:** amends §8
+- **Summary:** A `read` restriction written, changed or retired on a namespace or a graph queues a fill of the tenant's update stream, which begins a new epoch, and queues no entity for the stream. §8 had one queueing by enclosure that reached every consumer alike, and for the stream that is a work row and an overlay for every entity under the namespace or graph: millions on a tenant that mirrors a large provider. The purge already takes these targets coarsely, by the tenant's visibility epoch and no entity's generation, and the stream already has the mechanism: one work row that empties what the stream stored for the tenant, records what each of the tenant's own entities shows now and begins an epoch, as the end of a bulk load does (0032 A18). The cost taken is that every consumer of the tenant's stream is answered `410 Gone` and reloads from the next dump. The other choices were to queue each entity, and to refuse such a restriction while the stream is on, which leaves an administrator unable to restrict. An entity's own restriction and a set's stay queued by entity. This was the rest of the audit's R5. Not built. Chapter text: 09 §9.7; 02 §6.4.
+
+Replaced text: 09 §9.7.
+
+### A12. No lock orders ACL writes against content writes
+
+- **Date:** 2026-12-09
+- **Source:** Direct: James, design discussion of 2026-12-09
+- **Change:** extends §5
+- **Summary:** No lock is added between ACL writes and content writes; this settles Q4. A write that began before a restriction committed may land after it, and what it appends is read under the restriction from then on, as everything on the target is, so nothing is shown that the restriction hides: the only effect is one write by an actor who lost the right a moment before, as on MediaWiki. The lock considered, per tenant, shared by content writes and exclusive to ACL writes, would be taken by every write, and would have an ACL write, a suppression among them, wait for every write transaction open on the tenant. Chapter text: 09 §9.4.
+
+Replaced text: none.
+
+### A13. An erasure withdraws the dumps written before it
+
+- **Date:** 2026-12-09
+- **Source:** Direct: James, design discussion of 2026-12-09
+- **Change:** amends §8
+- **Summary:** An erasure withdraws dumps as a suppression does; this settles Q12. An `erase` of a record reaches the dumps taken from the second the record was written to the second it was erased, by the rule and the mechanism of A8: refused at once, deleted when the next dump is written. Dumps that a suppression of the same record already withdrew stay withdrawn. An erasure is a suppression's irreversible form (0023 §5), and a record that is erased and still served in a dump while a suppressed one is not would have the stronger act do less. Not built. Chapter text: 09 §9.7.
+
+Replaced text: 09 §9.7.
+
+### A14. A restriction that expires is queued by a sweep
+
+- **Date:** 2026-12-09
+- **Source:** Direct: James, design discussion of 2026-12-09
+- **Change:** amends §8
+- **Summary:** The projection worker looks periodically for `read` restrictions whose expiry has passed since it last looked and queues what each encloses for the stored public forms, as the record that retired it would have; this settles Q10. An expiry has no record, so nothing in the log queues it, and the work queue holds no work for a later time, so it is a sweep and not a timed row. A10 had a member return to its cluster when the cluster was next recomputed; it returns when the sweep queues it. An expiry releases, so until the sweep runs the stored forms go on leaving out what the lapsed restriction hid: the delay withholds and never shows. How often the sweep runs is left to the build. The same gap in 0116 A4 is closed by 0116 A7. Not built. Chapter text: 09 §9.7; 06 §7.2.
+
+Replaced text: 09 §9.7.
+
+### A15. The `log` schema has the viewer alone
+
+- **Date:** 2026-12-09
+- **Source:** Direct: James, design discussion of 2026-12-09
+- **Change:** extends §7
+- **Summary:** `ts_reader` keeps `SELECT` on `log`, and no database function stands between it and `log.record`; this settles Q2. §4 already confines SQL on `log` to the query layer's functions, each of which takes the viewer, and what the audit found leaking from log reads (R18, R19) was parts of a record and hidden names, which no policy on rows can say. Functions that take the target would be the viewer's check written a second time in SQL. The cost taken is that a record's content has no second line: a fault in one of those functions shows it. Chapter text: 09 §9.6.
+
+Replaced text: none.
+
+### A16. The principal is set for a transaction
+
+- **Date:** 2026-12-09
+- **Source:** Direct: James, design discussion of 2026-12-09
+- **Change:** amends §7
+- **Summary:** The edge sets the principal's groups for a transaction, in which the request's reads run, and not for the session; this settles Q6. A setting local to a transaction ends with it, so a connection returned to the pool cannot carry one request's principal to the next, which is the one failure of this line that would show a reader what another may read; a session setting relies on a reset when the connection is returned. The costs taken: a request's reads run in one read-only transaction, and a response that streams opens a transaction for each batch it reads and holds none between them. Not built. Chapter text: 09 §9.6.
+
+Replaced text: 09 §9.6.

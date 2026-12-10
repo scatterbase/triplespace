@@ -332,7 +332,7 @@ Replaced text: none.
 ### A29. A key that creates entities takes `createeditmovepage` as well as `editentity`
 
 - **Date:** 2026-12-08
-- **Source:** Direct: Claude, while building the creation check of 0016 A54, 2026-12-08; unconfirmed
+- **Source:** Direct: Claude, while building the creation check of 0016 A54, 2026-12-08; confirmed by James, 2026-12-09, who adds no permission of its own for creating an item
 - **Change:** amends §4
 - **Summary:** The `editentity` grant stays without `createpage`, so a key that creates items or properties takes `createeditmovepage` too, as on a stock Wikibase. 0016 A54 has a new entity ask `createpage` as well as `edit`; `editentity` covers `edit` and `property-create` and not `createpage`, so a key with `editentity` alone (the one the Quickstart issued, and the acceptance test's bot) stopped creating entities the moment the check was built. A18's claim that such a key "creates properties as a session does" no longer holds for `editentity` alone. The other choice was to add `createpage` to `editentity`, which keeps those keys working. It was built first and the attack battery (`tools/acl_check.py`, "bot edits a page without the grant") refused it: `createpage` is one permission for entities and document pages, so every `editentity` key already issued would begin creating document pages. Narrowing what issued keys do was taken over widening it. The Quickstart and the acceptance test's bot now take both grants; the client-compatibility suite already did. A permission of its own for creating an item, which would let `editentity` create entities and no pages, is the third choice and is James's to make. Registry: `grants.toml`. Chapter text: 07 §5.3.
 

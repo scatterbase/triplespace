@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-01
-- **Updated:** 2026-12-08 (A34)
+- **Updated:** 2026-12-09 (A35)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [0015](0015-record-format-and-partition-registry.md), [0019](0019-discussions.md), [0020](0020-change-feeds.md), [0022](0022-federation.md), [0024](0024-subsidiary-accounts.md), [0025](0025-oauth-server.md), [0030](0030-edit-filters.md), [0032](0032-sparql-update-stream.md), [0039](0039-files-and-media.md), [0040](0040-instance-prerogatives.md), [0045](0045-table-content-model.md), [0046](0046-primary-tenant.md), [0047](0047-special-pages.md), [0049](0049-boards.md), [0052](0052-page-repositories-and-title-inheritance.md), [0053](0053-mirrored-pages.md), [0054](0054-forking-a-mirrored-page.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -450,5 +450,14 @@ Replaced text: none.
 - **Source:** 0118 §1, §3, §5, §8, §9, §10
 - **Change:** extends §1, §2, §7, §9, §14, §15
 - **Summary:** The rules of this ADR are decided in the layers below the handlers and no longer by each handler: the read of §2 is defined by the enclosure chain, with the hidden set of A19 as its index and one `Viewer` holding both; the two rules of §9 and the action's ACLs are one authorize step inside the appending transaction, without which the append is refused; what a restriction encloses is queued once for every stored public form, beside the purge of §7; `view.read_restriction` and row-level security on `view` are added to §14; and §15 gains five cases that test the layers: agreement of the two forms, every registered route, an unadmitted append, each line alone, and the stored forms. A reading of every crate on 2026-12-08 found each rule checked route by route, with some thirty-six places where a check was missing or differed between copies. Chapter text: 09 §1.2, §5.1, §5.5, §5.8, §9; 03 §4.14, §9.6.
+
+Replaced text: none.
+
+### A35. A report lists a reference to a confidential target as one to a missing target
+
+- **Date:** 2026-12-09
+- **Source:** Direct: James, design discussion of 2026-12-09
+- **Change:** extends §5
+- **Summary:** A report whose rows are references to missing targets lists a reference to a confidential target among them, in the form every reader is given: a link to a confidential page is wanted (`Special:WantedPages`), and a redirect to one is broken (`Special:BrokenRedirects`). As built the two reports left such a row out, on purpose, since the page exists for some; but a reader who needs no right to write could then tell that it exists, from a red link on a page they may read and its absence from the report, and nothing limits or logs that probe, unlike the refusal that tells an actor a title is taken. The cost taken is that a reader inside the group is given the row for a page that exists for them, as a cached report on MediaWiki lists a page created since. The wording as a rule for every such report, the other `Wanted` reports among them, is Claude's; James decided the two named. Found while filling the marker test of 0118 A3. Not built. Chapter text: 09 §5.3.
 
 Replaced text: none.

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-02
-- **Updated:** 2026-12-07 (A6)
+- **Updated:** 2026-12-09 (A7)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0031](0031-property-constraints.md), [0070](0070-shallow-entity-mirroring.md), [0071](0071-derived-statements-from-mirrored-pages.md), [0082](0082-source-form-and-the-shared-view.md), [0114](0114-badges.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -164,3 +164,12 @@ Replaced text: 06 §7.5.
 - **Summary:** A4 queued the composition of what an ACL encloses, so a statement projected from a restricted entity was served on its target until the worker composed the source: 0.5 to 0.9 seconds on an idle server, by measurement, the queue's lag on a busy one and without end with no worker. An entity is resolved from `view.projected_statement` when it is read, so the transaction that applies an ACL restricting `read` now deletes the rows whose source the ACL hides and queues each entity they were projected onto, and no read falls in between. An entity's own ACL is tested as composition tests it; a set's takes its members' rows; a namespace's or a graph's takes every row of the tenant, and composition writes back those that still project. A filter on read was the alternative: a permission test per source on every read of a target, the reader's permissions carried through the resolver that composition also uses, and nothing for the target's derived rows. Those rows (the target's statements in search, RDF and the reports) still follow by the queue's lag. Chapter text: 06 §7.2.
 
 Replaced text: in 06 §7.2, nothing removed; the rule gains the sentence on withdrawal.
+
+### A7. A restriction that expires is queued by the sweep
+
+- **Date:** 2026-12-09
+- **Source:** Direct: James, design discussion of 2026-12-09
+- **Change:** amends §2
+- **Summary:** A `read` restriction that lapses by its expiry queues the composition of what it encloses through the sweep of 0118 A14, as a record that retired it would have. A4 left this to the next composition of the entity, since an expiry has no record to queue from. A restriction on one statement or on a property stays untested when projecting, as A4 has it. Not built. Chapter text: 06 §7.2.
+
+Replaced text: 06 §7.2.

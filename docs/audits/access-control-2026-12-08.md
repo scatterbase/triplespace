@@ -279,7 +279,7 @@ statement and property ACLs in any emitter.
 
 **Five more were decided and built the same day**, each with a case that fails without its fix: a job's row has a public form, with its parameters and errors for its actor and `ts-viewrejects` (R3; 0118 A5, A9; `batches.rs`); a suppression withdraws the dumps that could hold its target (R6; 0118 A6, A8; `a_suppression_withdraws_the_dumps_taken_before_it`); a member under a `read` restriction leaves its identity cluster (R13, R21; 0118 A7, A10; `sources.rs`); a new entity needs `createpage` as well as `edit` (W6; 0016 A54, A56) and adding a member to a set needs `protect` on the member (W11; 0016 A55; both in `a_create_and_a_set_ask_for_what_they_take`). Four of the entries named (0118 A8, A9, A10; 0016 A56) are calls made while building and wait for confirmation, with a fifth the creation check forced: a key issued with the `editentity` grant alone no longer creates entities, and takes `createeditmovepage` as well (0024 A29). All five are in `docs/decisions/OPEN.md`. Building the cluster rule found a fault that was not an access-control one: a source's entity named by a local link took its entity type from its ID when resolved outside a cluster, and dropped out of search; it is fixed with it.
 
-**What is not fixed** waits on 0118's layers, and on one question: whether an erasure withdraws dumps as a suppression does (0118 Q12). On the read side: the update stream after a namespace's or a graph's restriction (the rest of R5), thread listings and `importedFrom` (R16), notifications (R17), the rest of R18 (hidden names in REST diffs, a hidden username confirmed by name), records with no activity row (R19), fused entities (R20), cache tags (R22), and the six disagreements of §4. On the write side: the check outside the transaction (W1), job inverses and job authority (W3, W4) and the inconsistencies of W13.
+**What is not fixed** waits on 0118's layers; no finding waits on a decision since 2026-12-09, when James settled the update stream after a namespace's or a graph's restriction (0118 A11), dumps written before an erasure (A13), a restriction that expires (A14), and what a report says of a confidential target (0056 A35), none of them built. On the read side: the update stream after a namespace's or a graph's restriction (the rest of R5), thread listings and `importedFrom` (R16), notifications (R17), the rest of R18 (hidden names in REST diffs, a hidden username confirmed by name), records with no activity row (R19), fused entities (R20), cache tags (R22), and the six disagreements of §4. On the write side: the check outside the transaction (W1), job inverses and job authority (W3, W4) and the inconsistencies of W13.
 
 | Finding | Closed by | Fixed |
 |---|---|---|
@@ -289,8 +289,8 @@ statement and property ACLs in any emitter.
 | R2 `meta=allmessages` | 0118 §2, §4 | Fixed |
 | R3 `/jobs` shows every job | 0118 A5, A9 | Fixed |
 | R4 routes with no private-tenant check | 0118 §2 | Fixed for `/jobs`, `/entity-sources`, the mirror route and `/updates`; `/settings` left (0118 A1) |
-| R5 update stream | 0118 §8 | Fixed for a set's restriction and its members (§10); a namespace's or a graph's restriction not |
-| R6 dumps on disk | 0118 A6, A8 | Fixed for a suppression; an erasure waits on 0118 Q12 |
+| R5 update stream | 0118 §8 | Fixed for a set's restriction and its members (§10); a namespace's or a graph's restriction is decided (0118 A11: a new epoch) and not built |
+| R6 dumps on disk | 0118 A6, A8, A13 | Fixed for a suppression; an erasure is decided (A13) and not built |
 | R7 threads under a deleted home | 0118 §3 | Fixed at lookups by title and page ID; lists of threads not |
 | R8 `revids=`/`pageids=` | 0118 §4 | Fixed |
 | R9 `action=compare` error codes | 0118 §4 | Fixed |
@@ -298,12 +298,12 @@ statement and property ACLs in any emitter.
 | R11 reserved titles' protection | 0118 §4 | Fixed |
 | R12 `/resolve`, `/suggest` and graphs | 0118 §4 | Fixed |
 | R13 `/labels` | 0118 §4, A7, A10 | Fixed |
-| R14 statistics and reports | 0118 §4, §8 | Fixed for entity types and the `local` graph, and for DoubleRedirects (§10); stored rows awaiting the worker not |
+| R14 statistics and reports | 0118 §4, §8 | Fixed for entity types and the `local` graph, and for DoubleRedirects (§10); stored rows awaiting the worker not; `WantedPages` and `BrokenRedirects` leave out a reference to a confidential page, which 0056 A35 decides and nothing builds yet |
 | R15 `list=protectedsets` | 0118 §2 | Fixed |
 | R16 thread listings, `importedFrom` | 0118 §4 | |
 | R17 notifications | 0118 §4, §8 | |
 | R18 `list=blocks`, REST diffs, `actor_by_name` | 0118 §4 | Fixed for the blocker's name and for a block's reason in the log (M3, §10); the rest not |
-| R19 `/record` and bundles fail open | 0118 §4, Q2 | |
+| R19 `/record` and bundles fail open | 0118 §4, A15 | |
 | R20 a fused entity checks one graph | 0118 §3 | |
 | R21 composition is ACL-unaware | 0118 A7, A10 | Fixed |
 | R22 cache tags | none; bounded staleness | |

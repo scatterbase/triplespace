@@ -561,7 +561,7 @@ Replaced text: none.
 ### A56. A new entity is checked on the chain it will be made under
 
 - **Date:** 2026-12-08
-- **Source:** Direct: Claude, while building the creation check of A54, 2026-12-08; unconfirmed
+- **Source:** Direct: Claude, while building the creation check of A54, 2026-12-08; confirmed by James, 2026-12-09
 - **Change:** extends §4
 - **Summary:** `createpage` and `edit` for a new item or property are each evaluated on its namespace, the `local` graph and the tenant, and a creator who may not read that chain is refused `permissiondenied` naming `createpage`. A54 said both permissions are asked before the ID is minted and not on what, since the entity has no ACL yet. Before it, the check ran after minting on the new ID's own chain, which is the same three targets with an entity that has no ACL. Asking `edit` there as well as `createpage` keeps an `edit` restriction on the Item namespace stopping creation, as it did. The refusal for an unreadable namespace names `createpage` so that it says nothing a holder of neither permission would not also be told. Chapter text: 09 §4.4.
 
