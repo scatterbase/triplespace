@@ -51,6 +51,7 @@ const REPLY_TEXT: &str = "replytext8866";
 const GONE_SUMMARY: &str = "sealedgonesummary8867";
 const FINAL_TITLE: &str = "Finalstop8868";
 const SET_ITEM_LABEL: &str = "setitemlabel8869";
+const LISTED_TITLE: &str = "Listedtitle8870";
 const SEALED: &[&str] = &[
     SEALED_TITLE,
     SEALED_BODY,
@@ -78,6 +79,7 @@ const SEALED: &[&str] = &[
     GONE_SUMMARY,
     FINAL_TITLE,
     SET_ITEM_LABEL,
+    LISTED_TITLE,
 ];
 
 /// Tokens of ordinary content, which an outsider of a private tenant is not sent either.
@@ -543,6 +545,27 @@ struct Fixtures {
     jobs: Vec<u64>,
     /// The update stream's position before the first fixture.
     cursor: String,
+    /// Threads on an open page that an outsider reads: one listed on a talk page
+    /// confidential to the group, one imported with a post the hidden account signed.
+    open_threads: Vec<u64>,
+    /// The page whose talk page that listing is on.
+    listed_id: u64,
+}
+
+impl Fixtures {
+    /// The pages and threads a request names by page ID.
+    fn page_ids(&self) -> Vec<u64> {
+        let mut ids = vec![
+            self.sealed_id,
+            self.sub_id,
+            self.talk_id,
+            self.thread_id,
+            self.entity_page,
+            self.listed_id,
+        ];
+        ids.extend(&self.open_threads);
+        ids
+    }
 }
 
 fn dict(pairs: &[(&'static str, String)]) -> Dict {
@@ -578,7 +601,7 @@ fn bundles(f: &Fixtures) -> Vec<Dict> {
         ]));
         out.push(dict(&[("page", t.clone())]));
     }
-    for id in [f.sealed_id, f.sub_id, f.talk_id, f.thread_id, f.entity_page] {
+    for id in f.page_ids() {
         out.push(dict(&[
             ("pageids", id.to_string()),
             ("pageid", id.to_string()),
@@ -748,7 +771,9 @@ fn paths(path: &str, f: &Fixtures) -> Vec<String> {
         f.entity.clone(),
         f.set_entity.clone(),
         f.hidden_key.clone(),
+        f.listed_id.to_string(),
     ];
+    ids.extend(f.open_threads.iter().map(u64::to_string));
     ids.dedup();
     let mut names = vec![
         HIDDEN_USER.to_string(),
@@ -1359,6 +1384,8 @@ async fn fixtures(
         .await;
     assert!(r.get("error").is_none(), "{r}");
 
+    let (open_threads, listed_id) = open_threads(alice, db, app, &hidden_key).await;
+
     // A message of the interface overridden on a page confidential to the group.
     ok(&alice
         .api_post(&edit("Interface:Ts-new", MESSAGE_BODY, "ordinary"))
@@ -1466,7 +1493,117 @@ async fn fixtures(
         gone,
         jobs: Vec::new(),
         cursor: String::new(),
+        open_threads,
+        listed_id,
     }
+}
+
+/// Two threads on an open page, which every reader may read, and the page the first is
+/// also listed on (the audit's R16): that page and its talk page are confidential to the
+/// group, so the listing, which carries the talk page's title, is the group's; and the
+/// second is imported, its first post signed upstream by the account whose name is hidden,
+/// so the DiscussionTools name and ID made of that name are the suppression group's.
+async fn open_threads(
+    alice: &mut Client,
+    db: &tokio_postgres::Client,
+    app: &App,
+    hidden_key: &str,
+) -> (Vec<u64>, u64) {
+    use scatter_threads::{ImportedFrom, Limits, Target, ThreadOp, Writer};
+    use triplespace_api_ingest::threads::{ThreadWrite, write};
+    let at = alice.csrf().await;
+    let t = enc(&at);
+    let listed = format!("Project:{LISTED_TITLE}");
+    let r = alice
+        .api_post(&format!(
+            "action=edit&title={}&text=Listed.&summary=ordinary&token={t}",
+            enc(&listed)
+        ))
+        .await;
+    let listed_id = r["edit"]["pageid"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("{r}"));
+    let commons: i64 = db
+        .query_one(
+            "SELECT page_id FROM view.page WHERE tenant = $1 AND ns = 4 AND title = 'Commons'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let commons = commons.cast_unsigned();
+    let r = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(
+                json!({"target": {"kind": "page", "id": commons}, "subject": "Plans",
+                "text": "In the open.", "token": at}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let thread = r.body["thread"].as_u64().unwrap();
+    let r = alice
+        .rest(
+            "POST",
+            &format!("/thread/{thread}/attach"),
+            Some(json!({"target": {"kind": "page", "id": listed_id},
+                "base": r.body["base"], "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = alice
+        .api_post(&format!(
+            "action=protect&title={}&protections=read%3Dboard&tstalk=1&token={t}",
+            enc(&listed)
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+
+    let time = "2019-04-12T09:30:00.000Z";
+    let store = app.store();
+    let mut cx = scatter_projection::Backend::begin(store).await.unwrap();
+    let imported = write(
+        store,
+        app.pipeline(),
+        &mut cx,
+        &scatter_ingest::Request::new(
+            TENANT,
+            scatter_ingest::Attestation::by(hidden_key),
+            triplespace_api_action::edit::now_micros(),
+        ),
+        ThreadWrite {
+            thread: None,
+            op: ThreadOp::Create {
+                name: "Old plans".into(),
+                target: Target::Page(commons),
+                also: Vec::new(),
+                status: None,
+                pinned: false,
+                media_type: Some(scatter_threads::WIKITEXT.to_string()),
+                imported_from: Some(ImportedFrom {
+                    name: Some(format!("c-{HIDDEN_USER}-{time}")),
+                    id: Some(format!("c-{HIDDEN_USER}-{time}-Old_plans")),
+                    legacy_id: Some(format!("c-{HIDDEN_USER}_-{time}-Old_plans")),
+                    signed_as: Some(HIDDEN_USER.to_string()),
+                    timestamp: Some(time.to_string()),
+                    ..ImportedFrom::default()
+                }),
+            },
+            text: Some("Imported.".into()),
+            writer: Writer::Import,
+            limits: Limits::default(),
+            date: Some("2019-04-12".into()),
+            signer: None,
+        },
+    )
+    .await
+    .unwrap();
+    scatter_projection::Backend::commit(store, cx)
+        .await
+        .unwrap();
+    (vec![thread, imported.thread], listed_id)
 }
 
 async fn set_setting(database: &str, key: &str, value: &str) {

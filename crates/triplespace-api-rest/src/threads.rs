@@ -700,8 +700,15 @@ async fn title_of(app: &App, tenant: &str, thread: u64) -> Option<String> {
 }
 
 /// Replaces an actor target that names its account, `{kind: "actor", name}`, with the
-/// account's key: a registered account or a bot on the tenant.
-async fn actor_by_name(app: &App, tenant: &str, b: &mut Body) -> Result<(), Response> {
+/// account's key: a registered account or a bot on the tenant. A name an `actor` ACL
+/// hides from the caller names no account, as for every other look-up by name (09 §6.3):
+/// the answer is the one a name nobody holds gets.
+async fn actor_by_name(
+    app: &App,
+    tenant: &str,
+    who: &Effective,
+    b: &mut Body,
+) -> Result<(), Response> {
     let Some(target) = b.get_mut("target").and_then(Value::as_object_mut) else {
         return Ok(());
     };
@@ -725,6 +732,21 @@ async fn actor_by_name(app: &App, tenant: &str, b: &mut Body) -> Result<(), Resp
         .await
         .map_err(|e| internal(&e))?
         .map(|r| r.get(0));
+    let key = match key {
+        Some(k) => {
+            let hidden = triplespace_projections::acl_read::hidden_actors(
+                &**client,
+                tenant,
+                std::slice::from_ref(&k),
+                |g| who.reads_in(g),
+                Timestamp(triplespace_api_action::edit::now_micros()),
+            )
+            .await
+            .map_err(|e| internal(&e))?;
+            (!hidden.contains(&k)).then_some(k)
+        }
+        None => None,
+    };
     match key {
         Some(k) => {
             target.remove("name");
@@ -752,7 +774,7 @@ pub async fn create(
             Err(r) => return r,
         };
     let mut b = b;
-    if let Err(r) = actor_by_name(&app, &tenant.slug, &mut b).await {
+    if let Err(r) = actor_by_name(&app, &tenant.slug, &who, &mut b).await {
         return r;
     }
     let parsed = (|| {
@@ -952,7 +974,7 @@ async fn change(
     // A user talk page is named by its account, as on `create` (0019 A30), which is how
     // the site's forms name it (19 §6.1).
     let mut b = b;
-    if let Err(r) = actor_by_name(&app, &tenant.slug, &mut b).await {
+    if let Err(r) = actor_by_name(&app, &tenant.slug, &who, &mut b).await {
         return r;
     }
     let op = (|| {

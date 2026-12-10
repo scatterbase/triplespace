@@ -98,6 +98,35 @@ async fn visibility_of(
     Ok(row.map_or(0, |r| r.get(0)))
 }
 
+/// `bits` with the actor hidden for each of `revisions` whose author's name an `actor` ACL
+/// hides from this reader (09 §6.3): every attribution to a hidden account reads as
+/// hidden, in a diff as in a change list, for all but the ACL's group.
+async fn hide_authors<const N: usize>(
+    client: &tokio_postgres::Client,
+    r: &entity_route::Resolved,
+    revisions: [(&LocalRevision, i16); N],
+) -> Result<[i16; N], String> {
+    let authors: Vec<String> = revisions
+        .iter()
+        .filter_map(|(rev, _)| rev.actor.clone())
+        .collect();
+    let hidden = triplespace_projections::acl_read::hidden_actors(
+        client,
+        &r.tenant.slug,
+        &authors,
+        |g| r.effective.reads_in(g),
+        scatter_actors::Timestamp(triplespace_api_action::edit::now_micros()),
+    )
+    .await?;
+    Ok(revisions.map(|(rev, bits)| {
+        if rev.actor.as_ref().is_some_and(|a| hidden.contains(a)) {
+            bits | USER_HIDDEN
+        } else {
+            bits
+        }
+    }))
+}
+
 /// A diff one of whose sides is a revision with its content hidden is shown to nobody, as
 /// `action=compare` shows none (09 §6.3): the answer is the one for a record that is not
 /// there.
@@ -332,6 +361,10 @@ pub async fn change(
             return content_hidden(r.id.as_str());
         }
         let diff = Diff::between(change.before.entity.as_ref(), change.after.entity.as_ref());
+        let [own] = match hide_authors(&client, &r, [(&change.revision, own)]).await {
+            Ok(b) => b,
+            Err(e) => return internal(&e),
+        };
         body.insert(
             "revision".into(),
             revision_json(&change.revision, partition, own),
@@ -502,6 +535,11 @@ pub async fn compare(
         return content_hidden(r.id.as_str());
     }
     let diff = Diff::between(before.entity.as_ref(), after.entity.as_ref());
+    let [from_bits, to_bits] =
+        match hide_authors(&client, &r, [(&from_rev, from_bits), (&to_rev, to_bits)]).await {
+            Ok(b) => b,
+            Err(e) => return internal(&e),
+        };
     let partition = from_rev.header.partition;
     let body = json!({
         "entity": r.id.as_str(),

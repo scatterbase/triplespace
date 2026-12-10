@@ -59,6 +59,8 @@ pub(crate) struct Resolved {
     pub id: EntityId,
     /// Whether the request carried a credential, for the cache class.
     pub credentialed: bool,
+    /// What the caller may do and read, for what the route withholds by viewer.
+    pub effective: scatter_actors::evaluate::Effective,
     /// The entity the ID given stands for, where it is a key-mapped provider's own item
     /// ID and the entity is the keyed one it was written under (05 §4.1): the ID asked,
     /// canonical.
@@ -162,6 +164,7 @@ pub(crate) async fn resolve(
         tenant,
         id,
         credentialed,
+        effective: caller.effective,
         alias_of,
     })
 }

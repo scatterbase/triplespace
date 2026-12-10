@@ -7823,3 +7823,366 @@ async fn a_suppression_withdraws_the_dumps_taken_before_it() {
     assert!(!dumps.join(TENANT).join(&first).exists(), "deleted");
     let _ = std::fs::remove_dir_all(&dumps);
 }
+
+/// A thread tells its reader nothing of a page or a person they may not see
+/// (`docs/audits/access-control-2026-12-08.md` R16; 09 §5.3, §6.3): a listing on a talk
+/// page a confidential restriction hides is left out, and an imported post gives none of the fields that are made of its author's name
+/// (0090 §9) where the author is hidden, by the post's own ACL or by the account's.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_thread_names_no_listing_and_no_imported_author_hidden_from_its_reader() {
+    use scatter_threads::{ImportedFrom, Limits, Target, ThreadOp, Writer};
+    use triplespace_api_ingest::threads::{ThreadWrite, write};
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("threadnames").await;
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let _mallory = account(&alice.router, "Mallory", "mallory-secret-1234").await;
+    grant(&app, "Alice", "board").await;
+    grant(&app, "Alice", "suppress").await;
+    let at = alice.csrf().await;
+    let t = enc(&at);
+    let mut pages = Vec::new();
+    for title in ["Project:Open", "Project:Vault"] {
+        let r = alice
+            .api_post(&format!("action=edit&title={title}&text=Here.&token={t}"))
+            .await;
+        pages.push(r["edit"]["pageid"].as_u64().unwrap());
+    }
+    let (open, vault) = (pages[0], pages[1]);
+
+    // A thread at home on an open page, listed on the vault's talk page. (A user talk
+    // page can only be a thread's home, so a hidden user's is never a listing.)
+    let r = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(json!({"target": {"kind": "page", "id": open}, "subject": "Plans", "text": "Hi", "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let thread = r.body["thread"].as_u64().unwrap();
+    let base = r.body["base"].as_u64().unwrap();
+    let r = alice
+        .rest(
+            "POST",
+            &format!("/thread/{thread}/attach"),
+            Some(json!({"target": {"kind": "page", "id": vault}, "base": base, "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let listed = |body: &Value| -> Vec<String> {
+        body["listings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l["talk_page"]["title"].as_str().unwrap_or("").to_string())
+            .collect()
+    };
+    let open_read = anon.rest("GET", &format!("/thread/{thread}"), None).await;
+    assert_eq!(listed(&open_read.body), ["Vault"], "{}", open_read.body);
+
+    // The vault goes under a confidential restriction with its talk page, and Mallory's
+    // name is hidden: an outsider's thread does not list the vault, in JSON or as drawn.
+    let r = alice
+        .api_post(&format!(
+            "action=protect&title=Project:Vault&protections=read%3Dboard&tstalk=1&token={t}"
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    let r = alice
+        .api_post(&format!("action=block&user=Mallory&hidename=1&token={t}"))
+        .await;
+    assert_eq!(r["block"]["hidename"], true, "{r}");
+    for query in ["", "?html=1"] {
+        let r = anon
+            .rest("GET", &format!("/thread/{thread}{query}"), None)
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        assert_eq!(r.body["listings"], json!([]), "{query}: {}", r.body);
+        let text = r.body.to_string();
+        assert!(!text.contains("Vault"), "{query}: {text}");
+        assert_eq!(r.body["home"]["talk_page"]["title"], "Open", "{}", r.body);
+    }
+    // Alice reads the vault: the listing is hers to see.
+    let r = alice.rest("GET", &format!("/thread/{thread}"), None).await;
+    assert_eq!(listed(&r.body), ["Vault"], "{}", r.body);
+
+    // An imported thread: its first post is Mallory's, its reply Alice's. Each carries
+    // the DiscussionTools name and ID made of its signer's name.
+    let db = direct(&database).await;
+    let key_of = |name: &'static str| {
+        let db = &db;
+        async move {
+            db.query_one(
+                "SELECT actor_key FROM view.actor WHERE tenant = $1 AND name = $2",
+                &[&TENANT, &name],
+            )
+            .await
+            .unwrap()
+            .get::<_, String>(0)
+        }
+    };
+    let (mallory_key, alice_key) = (key_of("Mallory").await, key_of("Alice").await);
+    let from = |user: &str, time: &str, parent: &str| ImportedFrom {
+        name: Some(format!("c-{user}-{time}")),
+        id: Some(format!("c-{user}-{time}{parent}")),
+        legacy_id: Some(format!("c-{user}_-{time}{parent}")),
+        signed_as: Some(user.to_string()),
+        timestamp: Some(time.to_string()),
+        ..ImportedFrom::default()
+    };
+    let wikitext = || Some(scatter_threads::WIKITEXT.to_string());
+    let store = app.store();
+    let mut cx = scatter_projection::Backend::begin(store).await.unwrap();
+    let first = write(
+        store,
+        app.pipeline(),
+        &mut cx,
+        &scatter_ingest::Request::new(
+            TENANT,
+            scatter_ingest::Attestation::by(&mallory_key),
+            triplespace_api_action::edit::now_micros(),
+        ),
+        ThreadWrite {
+            thread: None,
+            op: ThreadOp::Create {
+                name: "Old plans".into(),
+                target: Target::Page(open),
+                also: Vec::new(),
+                status: None,
+                pinned: false,
+                media_type: wikitext(),
+                imported_from: Some(from("Mallory", "2019-04-12T09:30:00.000Z", "-Old_plans")),
+            },
+            text: Some("Shall we?".into()),
+            writer: Writer::Import,
+            limits: Limits::default(),
+            date: Some("2019-04-12".into()),
+            signer: None,
+        },
+    )
+    .await
+    .unwrap();
+    let reply = write(
+        store,
+        app.pipeline(),
+        &mut cx,
+        &scatter_ingest::Request::new(
+            TENANT,
+            scatter_ingest::Attestation::by(&alice_key),
+            triplespace_api_action::edit::now_micros(),
+        ),
+        ThreadWrite {
+            thread: Some(first.thread),
+            op: ThreadOp::Post {
+                in_reply_to: Some(first.revid),
+                status: None,
+                media_type: wikitext(),
+                heading: None,
+                collapse: None,
+                uncollapse: None,
+                imported_from: Some(from(
+                    "Alice",
+                    "2019-04-13T10:15:00.000Z",
+                    "-Mallory-2019-04-12T09:30:00.000Z",
+                )),
+            },
+            text: Some("Yes.".into()),
+            writer: Writer::Import,
+            limits: Limits::default(),
+            date: Some("2019-04-12".into()),
+            signer: None,
+        },
+    )
+    .await
+    .unwrap();
+    scatter_projection::Backend::commit(store, cx)
+        .await
+        .unwrap();
+    let imported = first.thread;
+    let post = |body: &Value, revid: u64| -> Value {
+        body["posts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == revid)
+            .unwrap()
+            .clone()
+    };
+    let only_the_time = |time: &str| json!({"timestamp": time});
+
+    // Mallory's name is hidden by the account's ACL: her post keeps its time alone, for
+    // an outsider; Alice's post is whole, and Alice reads both whole.
+    for query in ["", "?html=1"] {
+        let r = anon
+            .rest("GET", &format!("/thread/{imported}{query}"), None)
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        assert_eq!(
+            post(&r.body, first.revid)["importedFrom"],
+            only_the_time("2019-04-12T09:30:00.000Z"),
+            "{query}: {}",
+            r.body
+        );
+        assert!(
+            !r.body.to_string().contains("Mallory"),
+            "{query}: {}",
+            r.body
+        );
+        // Alice's reply keeps what is made of her name, and loses the ID, which is made of
+        // its parent's author too.
+        assert_eq!(
+            post(&r.body, reply.revid)["importedFrom"],
+            json!({"name": "c-Alice-2019-04-13T10:15:00.000Z", "signed_as": "Alice",
+                "timestamp": "2019-04-13T10:15:00.000Z"}),
+            "{}",
+            r.body
+        );
+    }
+    let r = alice
+        .rest("GET", &format!("/thread/{imported}"), None)
+        .await;
+    assert_eq!(
+        post(&r.body, first.revid)["importedFrom"]["name"],
+        "c-Mallory-2019-04-12T09:30:00.000Z",
+        "{}",
+        r.body
+    );
+
+    // The reply's author is hidden on the post itself: the same fields go.
+    let h = alice
+        .api_post(&format!(
+            "action=revisiondelete&type=revision&ids={}&hide=user&reason=Outing&token={t}",
+            reply.revid
+        ))
+        .await;
+    assert_eq!(h["revisiondelete"]["items"][0]["userhidden"], true, "{h}");
+    let r = anon.rest("GET", &format!("/thread/{imported}"), None).await;
+    let p = post(&r.body, reply.revid);
+    assert_eq!(p["userhidden"], true, "{p}");
+    assert_eq!(
+        p["importedFrom"],
+        only_the_time("2019-04-13T10:15:00.000Z"),
+        "{p}"
+    );
+    assert!(!p.to_string().contains("Alice"), "{p}");
+}
+
+/// A hidden account is not named by a diff, and its name finds no account
+/// (`docs/audits/access-control-2026-12-08.md` R18; 09 §6.3): both REST diffs give a
+/// revision by a hidden account with `actor` null and `userhidden`, as a change list
+/// does, and a thread addressed to the account by its name is answered as one addressed
+/// to a name nobody holds.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_hidden_account_is_not_named_by_a_diff_or_found_by_its_name() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("hiddendiff").await;
+    grant(&app, "Alice", "suppress").await;
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let mut mallory = account(&alice.router, "Mallory", "mallory-secret-1234").await;
+    let at = alice.csrf().await;
+    let bt = bob.csrf().await;
+    let mt = enc(&mallory.csrf().await);
+
+    // Mallory makes an item and edits it: two revisions of hers.
+    let id = item(&mut mallory, "Ledger", &mt).await;
+    let data = enc(r#"{"descriptions":{"en":{"language":"en","value":"a book of accounts"}}}"#);
+    let r = mallory
+        .api_post(&format!(
+            "action=wbeditentity&id={id}&data={data}&token={mt}"
+        ))
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    let db = direct(&database).await;
+    let rows = db
+        .query(
+            "SELECT partition, \"offset\", revid, actor_key FROM view.activity
+             WHERE tenant = $1 AND target_id = $2 AND revid IS NOT NULL ORDER BY \"offset\"",
+            &[&TENANT, &id],
+        )
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2, "two revisions of {id}");
+    let partition = scatter_log_postgres::ids::partition_from_db(rows[0].get(0));
+    let (o1, o2): (i64, i64) = (rows[0].get(1), rows[1].get(1));
+    let (r1, r2): (i64, i64) = (rows[0].get(2), rows[1].get(2));
+    let key: String = rows[0].get(3);
+    let change = format!("/entity/{id}/changes/{partition}/{o2}");
+    let compare = format!("/entity/{id}/compare?from={r1}&to={r2}");
+    let _ = o1;
+
+    // Before the hide, both diffs say who.
+    let c = anon.rest("GET", &change, None).await;
+    assert_eq!(c.status, StatusCode::OK, "{}", c.body);
+    assert_eq!(c.body["revision"]["actor"], key.as_str(), "{}", c.body);
+    let c = anon.rest("GET", &compare, None).await;
+    assert_eq!(c.body["from"]["actor"], key.as_str(), "{}", c.body);
+    // And her name finds her account, for a thread on her talk page.
+    let hello = |name: &str, token: &str| json!({"subject": "Hello", "target": {"kind": "actor", "name": name}, "text": "Hi", "token": token});
+    let r = bob
+        .rest("POST", "/thread", Some(hello("Mallory", &bt)))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+
+    let r = alice
+        .api_post(&format!(
+            "action=block&user=Mallory&hidename=1&token={}",
+            enc(&at)
+        ))
+        .await;
+    assert_eq!(r["block"]["hidename"], true, "{r}");
+
+    // Outside the group the attribution reads as hidden, anonymous or signed in.
+    for client in [&mut anon, &mut bob] {
+        let c = client.rest("GET", &change, None).await;
+        assert_eq!(c.status, StatusCode::OK, "{}", c.body);
+        assert_eq!(c.body["revision"]["actor"], Value::Null, "{}", c.body);
+        assert_eq!(c.body["revision"]["userhidden"], true, "{}", c.body);
+        let c = client.rest("GET", &compare, None).await;
+        assert_eq!(c.status, StatusCode::OK, "{}", c.body);
+        for side in ["from", "to"] {
+            assert_eq!(c.body[side]["actor"], Value::Null, "{side}: {}", c.body);
+            assert_eq!(c.body[side]["userhidden"], true, "{side}: {}", c.body);
+        }
+        assert!(!c.body.to_string().contains(&key), "{}", c.body);
+    }
+    // Alice is in the suppression group and reads the account's name: the diff names it
+    // to her.
+    let c = alice.rest("GET", &change, None).await;
+    assert_eq!(c.body["revision"]["actor"], key.as_str(), "{}", c.body);
+
+    // The hidden name is no account's, as a name nobody holds is none: the same status
+    // and code, and a message that differs only by the name asked.
+    let hidden = bob
+        .rest("POST", "/thread", Some(hello("Mallory", &bt)))
+        .await;
+    let nobody = bob
+        .rest("POST", "/thread", Some(hello("Nobody", &bt)))
+        .await;
+    assert_eq!(nobody.status, StatusCode::NOT_FOUND, "{}", nobody.body);
+    assert_eq!(hidden.status, nobody.status, "{}", hidden.body);
+    assert_eq!(hidden.body["code"], nobody.body["code"], "{}", hidden.body);
+    assert_eq!(
+        hidden.body.to_string().replace("Mallory", "Nobody"),
+        nobody.body.to_string()
+    );
+    // To Alice the account is there.
+    let r = alice
+        .rest("POST", "/thread", Some(hello("Mallory", &at)))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+}

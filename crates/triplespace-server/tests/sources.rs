@@ -670,6 +670,7 @@ async fn a_source_is_declared_loaded_and_read_on_its_tenant() {
 
     let local = clusters(&c, &l0).await;
     a_restricted_member_leaves_its_cluster(&c, &local).await;
+    a_loaded_record_follows_its_entity(&c, &database).await;
     policy_records(&database, &dir).await;
     standalone_worker(&database).await;
 
@@ -1093,6 +1094,96 @@ async fn a_restricted_member_leaves_its_cluster(c: &Client, local: &str) {
     let e = canonical_of(Some(local)).await;
     assert_eq!(e["canonical"], local, "{e}");
     assert_eq!(e["labels"]["en"]["value"], "Clustered", "{e}");
+}
+
+/// A record a load wrote has no activity row (03 §4.6) and is withheld with its entity all
+/// the same (`docs/audits/access-control-2026-12-08.md` R19; 09 §5.3; 17 §1.1): while the
+/// entity is under a confidential restriction, `GET /record` gives an outsider the leaf
+/// alone, as it does for a record with a row, and the group the record; and an export
+/// bundle, which asks about every record of the partition at once, holds the leaf alone.
+async fn a_loaded_record_follows_its_entity(c: &Client, database: &str) {
+    let rows = query(
+        database,
+        "SELECT s.entity_id, p.partition, s.\"offset\" FROM view.entity_source s
+         JOIN view.partition p ON p.tenant = s.tenant AND p.name = s.graph
+         WHERE s.tenant = 'reader' AND s.graph = 'source/lb' AND s.entity_id LIKE 'lb:Q%'
+           AND s.entity_id <> 'lb:Q1'
+           AND NOT EXISTS (SELECT 1 FROM view.activity a
+                           WHERE a.partition = p.partition AND a.\"offset\" = s.\"offset\")
+         ORDER BY s.entity_id LIMIT 1",
+    )
+    .await;
+    let row = rows.first().expect("a loaded record with no activity row");
+    let id: String = row.get(0);
+    let partition = scatter_log_postgres::ids::partition_from_db(row.get(1));
+    let offset: i64 = row.get(2);
+    let record = format!("/w/rest.php/triplespace/v0/record/{partition}/{offset}");
+    let acl = format!("/w/rest.php/triplespace/v0/acl/entity/{id}");
+    let json = |v: serde_json::Value| Some(("application/json", v.to_string()));
+
+    let (status, open) = c.raw(&record).await;
+    assert_eq!(status, StatusCode::OK, "{open}");
+    assert!(open["record"].is_string(), "published whole: {open}");
+    assert_eq!(open["header"]["key"], id.as_str(), "{open}");
+
+    let (cookie, csrf) = c.owner_session().await;
+    let (status, body, _) = c
+        .send(
+            "PUT",
+            &acl,
+            Some(&cookie),
+            json(serde_json::json!({"restrictions": {"read": {"group": "owner"}}, "token": csrf})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, hidden) = c.raw(&record).await;
+    assert_eq!(status, StatusCode::OK, "{hidden}");
+    assert!(hidden["leaf"].is_string(), "the leaf stays: {hidden}");
+    assert_eq!(hidden["record"], Value::Null, "{hidden}");
+    assert_eq!(hidden["header"], Value::Null, "{hidden}");
+    assert_eq!(hidden["parts"], Value::Null, "{hidden}");
+    let (status, theirs, _) = c.send("GET", &record, Some(&cookie), None).await;
+    assert_eq!(status, StatusCode::OK, "{theirs}");
+    assert!(theirs["record"].is_string(), "the group reads it: {theirs}");
+
+    let bundle = std::env::temp_dir().join(format!("tssources-export-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&bundle);
+    triplespace_cli::log_bundle::export(&triplespace_cli::log_bundle::Export {
+        database: database.to_string(),
+        scope: triplespace_cli::log_bundle::Scope::Export,
+        tenant: Some(TENANT.into()),
+        out: bundle.clone(),
+        without_private: false,
+    })
+    .await
+    .unwrap();
+    let opened = scatter_integrity::bundle::Bundle::open(&bundle).unwrap();
+    for r in &opened
+        .verify(scatter_integrity::verify::Level::Bodies, None, None)
+        .await
+    {
+        assert!(r.is_clean(), "{:?}", r.problems);
+    }
+    let withheld = &opened.withheld()[&partition];
+    assert_eq!(
+        withheld.get(&u64::try_from(offset).unwrap()),
+        Some(&None),
+        "the restricted entity's loaded record is a leaf alone"
+    );
+    assert_eq!(withheld.len(), 1, "and no other record of the load");
+    let _ = std::fs::remove_dir_all(&bundle);
+
+    let (status, body, _) = c
+        .send(
+            "DELETE",
+            &acl,
+            Some(&cookie),
+            json(serde_json::json!({"token": csrf})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, again) = c.raw(&record).await;
+    assert!(again["record"].is_string(), "published again: {again}");
 }
 
 /// The history of a member of the cluster `local` and `lb:Q1` are in.

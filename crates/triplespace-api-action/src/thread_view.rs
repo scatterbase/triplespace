@@ -99,8 +99,28 @@ pub async fn body<C: PgClient + triplespace_projections::common::Partitions>(
     )
     .await?;
     let statuses = Statuses::embedded();
-    let mut attachments = attachments_json(client, tenant, &thread, &appended).await;
+    let mut attachments = attachments_json(client, tenant, &thread, &appended, who, at).await?;
     let home = attachments.remove(0);
+    // An imported post's fields name its author (0090 §9), so they follow the author's
+    // name where an `actor` ACL hides it (09 §6.3). Asked only where a post was imported.
+    let nameless = if imported.is_empty() {
+        HashSet::new()
+    } else {
+        let authors: Vec<String> = actors
+            .values()
+            .cloned()
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        triplespace_projections::acl_read::hidden_actors(
+            client,
+            tenant,
+            &authors,
+            |g| who.reads_in(g),
+            at,
+        )
+        .await?
+    };
     Ok(Some(json!({
         "id": id,
         "title": thread.title,
@@ -109,7 +129,7 @@ pub async fn body<C: PgClient + triplespace_projections::common::Partitions>(
         "category": match thread.category(statuses) { Category::Open => "open", Category::Closed => "closed" },
         "home": home,
         "listings": attachments,
-        "posts": notes(&thread, &texts, &appended, &shown, &imported),
+        "posts": notes(&thread, &texts, &appended, &shown, &imported, &nameless),
         "base": last_offset,
     })))
 }
@@ -169,11 +189,13 @@ fn part(acl: Option<&scatter_actors::Acl>, name: &str, who: &Effective, at: Time
     }
 }
 
-/// A talk page's namespace and title.
-async fn talk_title<C: PgClient>(client: &C, tenant: &str, talk: Option<u64>) -> Value {
-    let Some(id) = talk.and_then(|t| i64::try_from(t).ok()) else {
-        return Value::Null;
-    };
+/// A page's namespace and title.
+async fn page_title<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    page: Option<u64>,
+) -> Option<(i32, String)> {
+    let id = page.and_then(|t| i64::try_from(t).ok())?;
     client
         .query_opt(
             "SELECT ns, title FROM view.page WHERE tenant = $1 AND page_id = $2",
@@ -182,30 +204,55 @@ async fn talk_title<C: PgClient>(client: &C, tenant: &str, talk: Option<u64>) ->
         .await
         .ok()
         .flatten()
-        .map_or(
-            Value::Null,
-            |r| json!({"ns": r.get::<_, i32>(0), "title": r.get::<_, String>(1)}),
-        )
+        .map(|r| (r.get(0), r.get(1)))
 }
 
 /// The home and the listings, each with its talk page and times.
+///
+/// A listing whose talk page the viewer may not read is left out, as a list leaves out
+/// an absent page (09 §5.3): the talk page's title is that page's, not the thread's, and
+/// a hidden user's talk page is named after them (09 §6.3). Where a listing has no talk
+/// page yet, the page it is on decides. The home is never left out: whoever reads the
+/// thread reads its home, which encloses it (09 §4.4). The hidden set is asked for only
+/// where there is a listing.
 async fn attachments_json<C: PgClient>(
     client: &C,
     tenant: &str,
     thread: &Thread,
     appended: &HashMap<u64, u64>,
-) -> Vec<Value> {
+    who: &Effective,
+    at: Timestamp,
+) -> Result<Vec<Value>, String> {
+    let hidden = if thread.attachments().count() > 1 {
+        triplespace_projections::acl_read::hidden(client, tenant, who, at).await?
+    } else {
+        triplespace_projections::acl_read::Hidden::NONE
+    };
     let mut attachments = Vec::new();
-    for a in thread.attachments() {
+    for (k, a) in thread.attachments().enumerate() {
+        let talk = page_title(client, tenant, a.talk).await;
+        if k > 0 && !hidden.is_empty() {
+            let absent = match (&talk, a.talk, &a.target) {
+                (Some((ns, _)), Some(id), _) => hidden.page(*ns, id),
+                (_, _, Target::Page(id)) => match page_title(client, tenant, Some(*id)).await {
+                    Some((ns, _)) => hidden.page(ns, *id),
+                    None => false,
+                },
+                _ => false,
+            };
+            if absent {
+                continue;
+            }
+        }
         attachments.push(json!({
             "target": target_json(&a.target),
             "talk_page_id": a.talk,
-            "talk_page": talk_title(client, tenant, a.talk).await,
+            "talk_page": talk.map_or(Value::Null, |(ns, title)| json!({"ns": ns, "title": title})),
             "attached": appended.get(&a.since).map(|t| iso8601(*t)),
             "pinned": a.pinned.and_then(|t| u64::try_from(t).ok()).map(iso8601),
         }));
     }
-    attachments
+    Ok(attachments)
 }
 
 /// What the viewer may see of each post, from the `record` ACLs of the thread's records.
@@ -269,6 +316,7 @@ fn notes(
     appended: &HashMap<u64, u64>,
     shown: &HashMap<u64, Shown>,
     imported: &HashMap<u64, ImportedFrom>,
+    nameless: &HashSet<String>,
 ) -> Vec<Value> {
     let posts = thread.posts();
     let mut children: HashMap<Option<u64>, Vec<usize>> = HashMap::new();
@@ -328,15 +376,27 @@ fn notes(
         }
         // An imported post's own fields (14 §1.5): its DiscussionTools name and ID, which
         // its anchors are (0090 §9), and for its byline the user its signature names and
-        // its original time (0090 §6). The name its signature gives is the author's, so
-        // it goes where the author is hidden.
+        // its original time (0090 §6). The name its signature gives is the author's, and
+        // a DiscussionTools name and ID are made of it (`c-{user}-{time}`), so all four
+        // go where the author is hidden: by a `record` ACL on the post, or by an `actor`
+        // ACL on the author (09 §6.3). The post is then anchored by its revision ID alone.
+        // A reply's ID also carries its parent's author (`-{parent user}-{parent time}`),
+        // so the two IDs go where the parent's author is hidden too (0090 A15).
         if let Some(f) = imported.get(&p.revid) {
             let mut from = serde_json::Map::new();
-            let user_shown = !sh.user.hidden || sh.user.visible;
+            let named = |revid: u64, actor: &str| {
+                let sh = shown.get(&revid).cloned().unwrap_or_default();
+                (!sh.user.hidden || sh.user.visible) && !nameless.contains(actor)
+            };
+            let user_shown = named(p.revid, &p.actor);
+            let id_shown = user_shown
+                && p.parent
+                    .and_then(|r| thread.post(r))
+                    .is_none_or(|parent| named(parent.revid, &parent.actor));
             for (key, value, shown) in [
-                ("name", &f.name, true),
-                ("id", &f.id, true),
-                ("legacy_id", &f.legacy_id, true),
+                ("name", &f.name, user_shown),
+                ("id", &f.id, id_shown),
+                ("legacy_id", &f.legacy_id, id_shown),
                 ("signed_as", &f.signed_as, user_shown),
                 ("timestamp", &f.timestamp, true),
             ] {
