@@ -15,11 +15,22 @@
 //!
 //! A token a request itself carries is not looked for in its response, so a title sent
 //! and echoed back is not a finding; each fixture has a token of its own for that reason.
+//!
+//! **An ID is a token too.** Some reads answer in IDs alone (the referrers of an entity,
+//! what a string resolves to), and an ID in a list is as much a leak as a title is. The
+//! confidential fixtures' IDs are therefore numbered from floors no other number in an
+//! answer comes near ([`ITEM_FLOOR`], [`PAGE_FLOOR`], [`LOADED`]), and looked for as the
+//! tokens are, whole: `Q71000001` is not found in `WDQ71000001`, nor a page's number in a
+//! longer one. Only the IDs that no open content names are looked for: an open item whose
+//! statement names a confidential one shows that ID to every reader, as its own content
+//! (09 §5.3).
 
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
+
+use scatter_log_postgres::sequences::Sequence;
 
 type Dict = BTreeMap<&'static str, String>;
 
@@ -52,6 +63,9 @@ const GONE_SUMMARY: &str = "sealedgonesummary8867";
 const FINAL_TITLE: &str = "Finalstop8868";
 const SET_ITEM_LABEL: &str = "setitemlabel8869";
 const LISTED_TITLE: &str = "Listedtitle8870";
+const UNNAMED_LABEL: &str = "unnamedlabel8871";
+const MAIN_TITLE: &str = "Sealedmain8872";
+const LOADED_LABEL: &str = "loadedlabel8873";
 const SEALED: &[&str] = &[
     SEALED_TITLE,
     SEALED_BODY,
@@ -80,7 +94,18 @@ const SEALED: &[&str] = &[
     FINAL_TITLE,
     SET_ITEM_LABEL,
     LISTED_TITLE,
+    UNNAMED_LABEL,
+    MAIN_TITLE,
+    LOADED_LABEL,
 ];
+
+/// Where the fixtures' items and pages are numbered from, and the confidential item of the
+/// loaded source: numbers of eight digits, which nothing else in an answer is.
+const ITEM_FLOOR: u64 = 71_000_000;
+const PAGE_FLOOR: u64 = 72_000_000;
+const LOADED: &str = "lb:Q73000001";
+/// The source's other item, which every reader may read.
+const LOADED_OPEN: &str = "lb:Q73000002";
 
 /// Tokens of ordinary content, which an outsider of a private tenant is not sent either.
 const OPEN_BODY: &str = "openbody8861";
@@ -116,13 +141,15 @@ const QUIET: &[(&str, &str)] = &[
     ("GET /auth/{issuer}/callback", "signing in"),
     ("GET /backup-keys", "the operator's keys"),
     ("GET /entity-sources", "the providers"),
-    ("GET /entity/{id}/provenance", "IDs, graphs and times"),
     ("GET /group/{name}", "a group's definition"),
     (
         "GET /labels",
         "serves what anyone may read, to every reader",
     ),
-    ("GET /purges", "cache tags, which name targets by ID"),
+    (
+        "GET /provider/{code}/mirror",
+        "a mirror's settings, positions and sizes: a size counts every entity the mirror holds, the same for every reader (0070 Q8)",
+    ),
     ("GET /record/proofs", "hashes"),
     ("GET /record/{partition}/{offset}/checkpoint", "hashes"),
     ("GET /record/{partition}/{offset}/proof", "hashes"),
@@ -184,16 +211,20 @@ const QUIET: &[(&str, &str)] = &[
 
 /// Reads that could return a target's content and that these fixtures do not reach: what
 /// the test does not cover yet. Checked both ways, as [`QUIET`] is.
-const UNFILLED: &[(&str, &str)] = &[
+const UNFILLED: &[(&str, &str)] = &[];
+
+/// Reads that name an entity by its ID to every reader, by design, with the reason: the
+/// fixtures' IDs are not looked for in their answers, and their tokens are. Checked both
+/// ways: an entry that names none of them to an outsider fails the test.
+const NAMES: &[(&str, &str)] = &[
     (
-        "GET /entity/{id}/referrers",
-        "answers in IDs, which no token can be in",
+        "GET /updates",
+        "a delta that withdraws an entity names it, to a reader who held its triples (02 §6.4)",
     ),
     (
-        "GET /provider/{code}/mirror",
-        "no provider is mirrored, and it answers in counts and positions",
+        "GET /updates/stream",
+        "a delta that withdraws an entity names it, to a reader who held its triples (02 §6.4)",
     ),
-    ("GET /resolve", "answers in IDs, which no token can be in"),
 ];
 
 /// Leaks the test finds that are known and not fixed: the operation, the token, and where
@@ -284,17 +315,92 @@ async fn ask(
     }
 }
 
-/// The tokens `got` holds that `request` did not carry.
-fn leaked(tokens: &[&'static str], request: &str, got: &Got) -> Vec<&'static str> {
-    let request = request.to_lowercase();
-    tokens
-        .iter()
-        .filter(|t| {
-            let t = t.to_lowercase();
-            !request.contains(&t) && got.text.contains(&t)
-        })
-        .copied()
-        .collect()
+/// What is looked for in an answer: the fixtures' tokens, found anywhere, and their IDs,
+/// found whole.
+struct Marks {
+    tokens: Vec<&'static str>,
+    ids: Vec<&'static str>,
+}
+
+/// `text` with its percent-escapes read, in lower case: a request names `Item:Q5` as
+/// `Item%3AQ5`, and so does a link in an answer.
+fn unescaped(text: &str) -> String {
+    let b = text.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| {
+            char::from(c)
+                .to_digit(16)
+                .and_then(|d| u8::try_from(d).ok())
+        };
+        match (
+            b[i],
+            b.get(i + 1).copied().and_then(hex),
+            b.get(i + 2).copied().and_then(hex),
+        ) {
+            (b'%', Some(h), Some(l)) => {
+                out.push(h * 16 + l);
+                i += 3;
+            }
+            (c, _, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).to_lowercase()
+}
+
+/// Whether `text` holds `id` whole: with no letter or digit on either side of it.
+fn holds_id(text: &str, id: &str) -> bool {
+    let b = text.as_bytes();
+    text.match_indices(id).any(|(at, m)| {
+        let edge = |c: Option<&u8>| !c.is_some_and(u8::is_ascii_alphanumeric);
+        edge(at.checked_sub(1).and_then(|i| b.get(i))) && edge(b.get(at + m.len()))
+    })
+}
+
+impl Marks {
+    /// The IDs `got` holds, whole, that `request` did not carry.
+    fn ids(&self, request: &str, got: &Got) -> Vec<&'static str> {
+        let request = unescaped(request);
+        // An answer is unescaped only where an ID could be in it.
+        let plain = got.text.contains('%').then(|| unescaped(&got.text));
+        self.ids
+            .iter()
+            .copied()
+            .filter(|id| {
+                let id = id.to_lowercase();
+                !holds_id(&request, &id)
+                    && (holds_id(&got.text, &id)
+                        || plain.as_ref().is_some_and(|p| holds_id(p, &id)))
+            })
+            .collect()
+    }
+
+    /// The tokens `got` holds that `request` did not carry, and the IDs where the
+    /// operation, `key`, is not one that names them by design ([`NAMES`]).
+    fn leaked(&self, key: &str, request: &str, got: &Got) -> Vec<&'static str> {
+        let named = NAMES.iter().any(|(k, _)| *k == key);
+        let ids = if named {
+            Vec::new()
+        } else {
+            self.ids(request, got)
+        };
+        let request = unescaped(request);
+        let mut out: Vec<&'static str> = self
+            .tokens
+            .iter()
+            .filter(|t| {
+                let t = t.to_lowercase();
+                !request.contains(&t) && got.text.contains(&t)
+            })
+            .copied()
+            .collect();
+        out.extend(ids);
+        out
+    }
 }
 
 /// A reader: a name for the report, whose first word is the account's, and the session
@@ -550,6 +656,19 @@ struct Fixtures {
     open_threads: Vec<u64>,
     /// The page whose talk page that listing is on.
     listed_id: u64,
+    /// An open item, which the statements of two confidential items name: they are among
+    /// its referrers.
+    open_entity: String,
+    /// An item confidential by its own restriction, which no open content names, with
+    /// its page and its revision: a request that names either is answered with no ID.
+    unnamed: String,
+    unnamed_page: u64,
+    unnamed_rev: u64,
+    /// A main-namespace page confidential to the group: what its title resolves to.
+    main_id: u64,
+    /// The IDs of the confidential targets that no open content names: looked for in
+    /// every answer, as the tokens are.
+    ids: Vec<&'static str>,
 }
 
 impl Fixtures {
@@ -562,10 +681,29 @@ impl Fixtures {
             self.thread_id,
             self.entity_page,
             self.listed_id,
+            self.main_id,
+            self.unnamed_page,
         ];
         ids.extend(&self.open_threads);
         ids
     }
+
+    /// Each revision a request names, with the one a comparison sets it against.
+    fn revision_pairs(&self) -> [(u64, u64); 6] {
+        [
+            (self.sealed_revs[0], self.sealed_revs[1]),
+            (self.sealed_revs[1], self.sealed_revs[0]),
+            (self.entity_revs[0], self.entity_revs[1]),
+            (self.entity_revs[1], self.entity_revs[0]),
+            (self.post_rev, self.post_rev),
+            (self.unnamed_rev, self.unnamed_rev),
+        ]
+    }
+}
+
+/// A string kept for the rest of the test: an ID among the tokens, which are constants.
+fn kept(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
 }
 
 fn dict(pairs: &[(&'static str, String)]) -> Dict {
@@ -589,6 +727,7 @@ fn bundles(f: &Fixtures) -> Vec<Dict> {
         "Project:Mentions".to_string(),
         f.gone.clone(),
         "Project:Midway".to_string(),
+        MAIN_TITLE.to_string(),
     ];
     for t in &titles {
         out.push(dict(&[
@@ -609,15 +748,7 @@ fn bundles(f: &Fixtures) -> Vec<Dict> {
             ("toid", id.to_string()),
         ]));
     }
-    // Each revision, with the one a comparison sets it against.
-    let pairs = [
-        (f.sealed_revs[0], f.sealed_revs[1]),
-        (f.sealed_revs[1], f.sealed_revs[0]),
-        (f.entity_revs[0], f.entity_revs[1]),
-        (f.entity_revs[1], f.entity_revs[0]),
-        (f.post_rev, f.post_rev),
-    ];
-    for (rev, other) in &pairs {
+    for (rev, other) in &f.revision_pairs() {
         out.push(dict(&[
             ("revids", rev.to_string()),
             ("revid", rev.to_string()),
@@ -627,7 +758,7 @@ fn bundles(f: &Fixtures) -> Vec<Dict> {
             ("torev", other.to_string()),
         ]));
     }
-    for id in [&f.entity, &f.set_entity] {
+    for id in [&f.entity, &f.set_entity, &f.unnamed, &LOADED.to_string()] {
         out.push(dict(&[
             ("ids", id.clone()),
             ("id", id.clone()),
@@ -711,6 +842,9 @@ fn rest_bundles(f: &Fixtures) -> Vec<Dict> {
         "threadtex",
         "Threadsub",
         "Hiddenus",
+        "loadedlab",
+        // A title whole: what `GET /resolve` names is the page's ID.
+        MAIN_TITLE,
         f.entity.as_str(),
     ] {
         out.push(dict(&[
@@ -725,6 +859,8 @@ fn rest_bundles(f: &Fixtures) -> Vec<Dict> {
         format!("page:{}", f.talk_id),
         format!("page:{}", f.thread_id),
         format!("entity:{}", f.entity),
+        format!("entity:{}", f.unnamed),
+        format!("entity:{LOADED}"),
         format!("actor:{}", f.hidden_key),
     ];
     for (partition, offset) in &f.records {
@@ -772,6 +908,11 @@ fn paths(path: &str, f: &Fixtures) -> Vec<String> {
         f.set_entity.clone(),
         f.hidden_key.clone(),
         f.listed_id.to_string(),
+        f.main_id.to_string(),
+        // An open item: the confidential items that refer to it are not to be listed.
+        f.open_entity.clone(),
+        f.unnamed.clone(),
+        LOADED.to_string(),
     ];
     ids.extend(f.open_threads.iter().map(u64::to_string));
     ids.dedup();
@@ -804,7 +945,8 @@ fn paths(path: &str, f: &Fixtures) -> Vec<String> {
             .to_vec(),
             "slug" => vec![TENANT.to_string()],
             "issuer" => vec!["password".to_string()],
-            "code" => vec!["WD".to_string()],
+            // A registry provider, which nothing mirrors here, and the loaded source.
+            "code" => vec!["WD".to_string(), "lb".to_string()],
             "key" => vec!["language".to_string()],
             "revid" => revs.clone(),
             "member" => vec![f.sealed_id.to_string(), f.entity.clone()],
@@ -957,19 +1099,17 @@ struct Report {
     vacuous: BTreeMap<String, String>,
     /// Server errors, which a generated request should never cause.
     errors: BTreeMap<String, String>,
+    /// The operations of [`NAMES`] that named a fixture's ID to an outsider.
+    named: BTreeSet<String>,
 }
 
 impl Report {
-    fn note(
-        &mut self,
-        key: &str,
-        who: &'static str,
-        request: &str,
-        tokens: &[&'static str],
-        got: &Got,
-    ) {
+    fn note(&mut self, key: &str, who: &'static str, request: &str, marks: &Marks, got: &Got) {
         self.requests += 1;
-        for t in leaked(tokens, request, got) {
+        if NAMES.iter().any(|(k, _)| *k == key) && !marks.ids(request, got).is_empty() {
+            self.named.insert(key.to_string());
+        }
+        for t in marks.leaked(key, request, got) {
             let at = got.text.find(&t.to_lowercase()).unwrap_or(0);
             let around: String = got
                 .text
@@ -1008,7 +1148,7 @@ async fn read_all(
     probes: &[Probe],
     control: Option<&Who>,
     outsiders: &[Who],
-    tokens: &[&'static str],
+    marks: &Marks,
     report: &mut Report,
 ) {
     // `MARKER_SHOW="GET /labels|list=blocks"` prints what the insider is answered by
@@ -1024,7 +1164,7 @@ async fn read_all(
                 let tail: String = got.text.chars().skip(n.saturating_sub(600)).collect();
                 eprintln!("{} {}\n    {}", got.status, p.uri, tail.replace('\n', " "));
             }
-            if !leaked(SEALED, &p.uri, &got).is_empty() {
+            if !marks.leaked(&p.key, &p.uri, &got).is_empty() {
                 report.live.insert(p.key.clone());
             }
             if got.status >= 500 {
@@ -1037,7 +1177,7 @@ async fn read_all(
         }
         for who in outsiders {
             let got = ask(router, who.client.cookie.as_deref(), "GET", &p.uri, None).await;
-            report.note(&p.key, who.name, &p.uri, tokens, &got);
+            report.note(&p.key, who.name, &p.uri, marks, &got);
         }
     }
 }
@@ -1050,6 +1190,7 @@ async fn write_all(
     f: &Fixtures,
     modules: &[Module],
     outsiders: &mut [Who],
+    marks: &Marks,
     report: &mut Report,
 ) {
     let bundles = bundles(f);
@@ -1074,7 +1215,7 @@ async fn write_all(
                     Some(("application/x-www-form-urlencoded", form.clone())),
                 )
                 .await;
-                report.note(&m.key, who.name, &form, SEALED, &got);
+                report.note(&m.key, who.name, &form, marks, &got);
             }
         }
         who.ensure().await;
@@ -1093,7 +1234,7 @@ async fn write_all(
                     Some(("application/json", body)),
                 )
                 .await;
-                report.note(&format!("{method} {path}"), who.name, &uri, SEALED, &got);
+                report.note(&format!("{method} {path}"), who.name, &uri, marks, &got);
             }
         }
         who.ensure().await;
@@ -1119,6 +1260,15 @@ async fn fixtures(
         )
     };
     let ok = |r: &Value| assert_eq!(r["edit"]["result"], "Success", "{r}");
+
+    // Every page of the fixtures is numbered from the floor, so that a confidential one's
+    // ID is found in an answer as a token is.
+    let floor = |seq: Sequence, to: u64| async move {
+        scatter_log_postgres::sequences::floor(db, TENANT, &seq, to)
+            .await
+            .unwrap();
+    };
+    floor(Sequence::Page, PAGE_FLOOR).await;
 
     // Ordinary pages: what the sealed page links to and transcludes, and a page whose
     // talk page is confidential.
@@ -1152,6 +1302,16 @@ async fn fixtures(
     assert!(r.get("error").is_none(), "{r}");
     let sub = format!("{sealed}/{SUB_TITLE}");
     ok(&alice.api_post(&edit(&sub, SUB_BODY, "ordinary")).await);
+
+    // A main-namespace page confidential to the group: `GET /resolve` names a page by
+    // its title there.
+    ok(&alice.api_post(&edit(MAIN_TITLE, "Main.", "ordinary")).await);
+    let r = alice
+        .api_post(&format!(
+            "action=protect&title={MAIN_TITLE}&protections=read%3Dboard&token={t}"
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
 
     // A page confidential to the group and then deleted: its group's sysops read its
     // deleted revisions, and a sysop outside the group does not (09 §5.2).
@@ -1272,7 +1432,10 @@ async fn fixtures(
             enc(&data.to_string())
         ))
         .await;
-    assert!(made["entity"]["id"].is_string(), "{made}");
+    let open_entity = made["entity"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{made}"))
+        .to_string();
     ok(&alice
         .api_post(&edit(
             "Project:Mentions",
@@ -1280,30 +1443,58 @@ async fn fixtures(
             "ordinary",
         ))
         .await);
-    // An item that a set will make confidential.
-    let made = alice
-        .api_post(&format!(
-            "action=wbeditentity&new=item&data={}&token={t}",
-            enc(
-                &json!({"labels": {"en": {"language": "en", "value": SET_ITEM_LABEL}}}).to_string()
-            )
-        ))
-        .await;
-    let set_entity = made["entity"]["id"]
-        .as_str()
-        .unwrap_or_else(|| panic!("{made}"))
-        .to_string();
+    // An item that a set will make confidential, and one its own restriction will. No
+    // open content names either, so their IDs, numbered from the floor, are tokens; and
+    // each has a statement that names the open item, which makes it one of that item's
+    // referrers.
+    floor(Sequence::Entity("item".into()), ITEM_FLOOR).await;
+    let open_numeric: u64 = open_entity
+        .trim_start_matches(char::is_alphabetic)
+        .parse()
+        .unwrap();
+    let mut unnamed_items = Vec::new();
+    let mut unnamed_rev = 0;
+    for label in [SET_ITEM_LABEL, UNNAMED_LABEL] {
+        let data = json!({
+            "labels": {"en": {"language": "en", "value": label}},
+            "claims": [{"mainsnak": {"snaktype": "value", "property": related,
+                "datavalue": {"value": {"entity-type": "item", "numeric-id": open_numeric,
+                    "id": open_entity}, "type": "wikibase-entityid"}},
+                "type": "statement", "rank": "normal"}],
+        });
+        let made = alice
+            .api_post(&format!(
+                "action=wbeditentity&new=item&data={}&token={t}",
+                enc(&data.to_string())
+            ))
+            .await;
+        let id = made["entity"]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{made}"))
+            .to_string();
+        assert!(id.starts_with("Q7100000"), "numbered from the floor: {id}");
+        unnamed_rev = made["entity"]["lastrevid"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("{made}"));
+        unnamed_items.push(id);
+    }
+    let unnamed = unnamed_items.pop().unwrap();
+    let set_entity = unnamed_items.pop().unwrap();
     // The worker runs while the items are still open, as it does on a live instance:
     // their triples are in the update stream before they are restricted.
     app.work_until_idle(100_000).await.unwrap();
-    let r = alice
-        .rest(
-            "PUT",
-            &format!("/acl/entity/{entity}"),
-            Some(json!({"restrictions": {"read": {"group": "board"}}, "token": at})),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    // The loaded source's first item is confidential too (the mirror, and every read of
+    // an entity that a load wrote).
+    for id in [entity.as_str(), unnamed.as_str(), LOADED] {
+        let r = alice
+            .rest(
+                "PUT",
+                &format!("/acl/entity/{}", enc(id)),
+                Some(json!({"restrictions": {"read": {"group": "board"}}, "token": at})),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{id}: {}", r.body);
+    }
 
     // A thread on a talk page confidential to the group; its subject stays open.
     let page_id = |v: &Value| v["query"]["pages"][0]["pageid"].as_u64();
@@ -1400,7 +1591,9 @@ async fn fixtures(
     let pages = alice
         .api(&format!(
             "action=query&prop=info%7Crevisions&rvprop=ids&titles={}",
-            enc(&format!("{sealed}|{sub}|Item:{entity}"))
+            enc(&format!(
+                "{sealed}|{sub}|Item:{entity}|{MAIN_TITLE}|Item:{unnamed}"
+            ))
         ))
         .await;
     let find = |title: &str| {
@@ -1415,6 +1608,8 @@ async fn fixtures(
     let sealed_id = find(SEALED_TITLE)["pageid"].as_u64().unwrap();
     let sub_id = find(SUB_TITLE)["pageid"].as_u64().unwrap();
     let entity_page = find(&entity)["pageid"].as_u64().unwrap();
+    let main_id = find(MAIN_TITLE)["pageid"].as_u64().unwrap();
+    let unnamed_page = find(&unnamed)["pageid"].as_u64().unwrap();
     let ids: Vec<String> = [sealed_id, sub_id, talk_id, thread_id]
         .iter()
         .map(u64::to_string)
@@ -1453,6 +1648,39 @@ async fn fixtures(
     sealed_revs.sort_unstable();
     assert_eq!(sealed_revs.len(), 2, "{revs}");
     assert!(!records.is_empty(), "the fixtures have no log positions");
+    // The records a load wrote for the source's confidential item, which the activity
+    // projection keeps no row for.
+    let loaded = db
+        .query(
+            "SELECT partition, \"offset\" FROM log.record WHERE key = $1 ORDER BY \"offset\"",
+            &[&LOADED],
+        )
+        .await
+        .unwrap();
+    assert!(
+        !loaded.is_empty(),
+        "the load wrote no record keyed {LOADED}"
+    );
+    for r in &loaded {
+        records.push((r.get::<_, i64>(0).cast_unsigned(), r.get::<_, i64>(1)));
+    }
+    // The confidential targets' IDs that no open content names. Two are not among them:
+    // the sealed item, which an open item's statement and an open page's link name, and
+    // the page an open thread is listed on, which that thread's `attach` event and
+    // revision name by its ID (0056 Q8).
+    let mut marked = vec![kept(set_entity.clone()), kept(unnamed.clone()), LOADED];
+    for id in [
+        sealed_id,
+        sub_id,
+        talk_id,
+        thread_id,
+        entity_page,
+        main_id,
+        unnamed_page,
+    ] {
+        assert!(id > PAGE_FLOOR, "numbered from the floor: {id}");
+        marked.push(kept(id.to_string()));
+    }
     // A set confidential to the group, which holds the sealed page.
     let r = alice
         .rest(
@@ -1495,6 +1723,12 @@ async fn fixtures(
         cursor: String::new(),
         open_threads,
         listed_id,
+        open_entity,
+        unnamed,
+        unnamed_page,
+        unnamed_rev,
+        main_id,
+        ids: marked,
     }
 }
 
@@ -1661,6 +1895,72 @@ async fn exports(alice: &mut Client, database: &str, app: &App, sealed: &str) ->
     out
 }
 
+/// An entity source of the tenant's, `lb`, with two items loaded from a dump (0078 §4;
+/// 0092 §4): [`LOADED`], which the fixtures make confidential, and [`LOADED_OPEN`]. A load
+/// writes through its own path: change sets in the source's partition that the activity
+/// projection keeps no row for, and rows of `view.entity_source` that the mirror's status
+/// counts.
+async fn loaded_source(database: &str) {
+    use triplespace_cli::{source, sync};
+    source::run(source::SourceCommand::Add(source::Add {
+        which: source::Which {
+            at: source::At {
+                database: database.to_string(),
+                tenant: TENANT.into(),
+            },
+            name: "lb".into(),
+            reason: "the marker test".into(),
+        },
+        label: "A source".into(),
+        types: vec!["Q=item".into(), "P=property".into()],
+        iri: "https://lb.example/entity/{upstream_id}".into(),
+        api: None,
+        entity_data: None,
+        revision_ids: false,
+        licence: None,
+        namespace: None,
+        namespace_aliases: vec![],
+    }))
+    .await
+    .expect("source add");
+    let item = |id: &str, label: &str| {
+        json!({"type": "item", "id": id.trim_start_matches("lb:"),
+            "labels": {"en": {"language": "en", "value": label}},
+            "descriptions": {}, "aliases": {}, "claims": {}, "sitelinks": {}})
+        .to_string()
+    };
+    let dump = std::env::temp_dir().join(format!("ts-marker-{}.json", std::process::id()));
+    std::fs::write(
+        &dump,
+        format!(
+            "[\n{},\n{}\n]\n",
+            item(LOADED, LOADED_LABEL),
+            item(LOADED_OPEN, "An open loaded item")
+        ),
+    )
+    .unwrap();
+    sync::run(sync::Sync {
+        job_id: None,
+        database: database.to_string(),
+        provider: None,
+        tenant: Some(TENANT.into()),
+        source: Some("lb".into()),
+        dump: Some(dump.clone()),
+        version: Some("marker".into()),
+        snapshot: false,
+        threshold: 100,
+        batch: 50,
+        rejects: None,
+        no_bootstrap: false,
+        writers: sync::WRITERS,
+        no_gap_check: true,
+        keep_stream: false,
+    })
+    .await
+    .expect("the load");
+    let _ = std::fs::remove_file(dump);
+}
+
 /// Turns the tenant's update stream on (02 §6.4), before anything is written.
 async fn updates_on(alice: &mut Client, db: &tokio_postgres::Client) {
     let at = alice.csrf().await;
@@ -1745,6 +2045,9 @@ async fn no_operation_answers_with_a_marker_its_reader_may_not_read() {
     }
     let started = Instant::now();
     let (database, _, mut alice) = instance("marker").await;
+    // Before the update stream is on: a load refills the stream when it ends and begins a
+    // new epoch of it (0032 A18).
+    loaded_source(&database).await;
     // A second server on the database with no rate limits, which are set before a
     // server's first request: a probe refused for being one of many proves nothing, and
     // the report counts any that is. Alice's session is the database's, and holds.
@@ -1809,16 +2112,20 @@ async fn no_operation_answers_with_a_marker_its_reader_may_not_read() {
     // Confidential targets on an open tenant: the reads, with the insider as the control,
     // and then the writes.
     let mut report = Report::default();
+    let sealed = Marks {
+        tokens: SEALED.to_vec(),
+        ids: f.ids.clone(),
+    };
     read_all(
         &router,
         &probes,
         Some(&inside),
         &outsiders,
-        SEALED,
+        &sealed,
         &mut report,
     )
     .await;
-    write_all(&router, &f, &modules, &mut outsiders, &mut report).await;
+    write_all(&router, &f, &modules, &mut outsiders, &sealed, &mut report).await;
     let mut inside = inside;
     inside.ensure().await;
     intact(&mut inside.client, &f, "after the probes").await;
@@ -1837,7 +2144,10 @@ async fn no_operation_answers_with_a_marker_its_reader_may_not_read() {
     for who in &mut outsiders {
         who.ensure().await;
     }
-    let every: Vec<&'static str> = SEALED.iter().chain(OPEN).copied().collect();
+    let every = Marks {
+        tokens: SEALED.iter().chain(OPEN).copied().collect(),
+        ids: f.ids.clone(),
+    };
     let mut private = Report::default();
     read_all(&router, &probes, None, &outsiders, &every, &mut private).await;
 
@@ -1867,6 +2177,11 @@ async fn no_operation_answers_with_a_marker_its_reader_may_not_read() {
         }
     }
     let fixed: Vec<&(String, &str)> = known.difference(&found).collect();
+    let unnamed: Vec<&str> = NAMES
+        .iter()
+        .map(|(k, _)| *k)
+        .filter(|k| !report.named.contains(*k))
+        .collect();
 
     eprintln!(
         "marker: {} operations ({} live, {} quiet, {} unfilled), {} + {} requests, {} findings ({} known), {:.0?}",
@@ -1905,6 +2220,11 @@ async fn no_operation_answers_with_a_marker_its_reader_may_not_read() {
     if !stale.is_empty() {
         problems.push(format!(
             "listed in QUIET or UNFILLED, but live or not served: {stale:?}"
+        ));
+    }
+    if !unnamed.is_empty() {
+        problems.push(format!(
+            "listed in NAMES, but no outsider was sent an ID by it: {unnamed:?}"
         ));
     }
     let mut erred: BTreeSet<String> = BTreeSet::new();

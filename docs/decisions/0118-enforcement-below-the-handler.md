@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Updated:** 2026-12-09 (A16)
+- **Updated:** 2026-12-10 (A17)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0023](0023-moderation.md), [0104](0104-batches-and-the-job-runner.md)
 
@@ -295,3 +295,12 @@ Replaced text: none.
 - **Summary:** The edge sets the principal's groups for a transaction, in which the request's reads run, and not for the session; this settles Q6. A setting local to a transaction ends with it, so a connection returned to the pool cannot carry one request's principal to the next, which is the one failure of this line that would show a reader what another may read; a session setting relies on a reset when the connection is returned. The costs taken: a request's reads run in one read-only transaction, and a response that streams opens a transaction for each batch it reads and holds none between them. Not built. Chapter text: 09 §9.6.
 
 Replaced text: 09 §9.6.
+
+### A17. The marker test looks for IDs, and none of its reads is unfilled
+
+- **Date:** 2026-12-10
+- **Source:** Direct: Claude, while filling the marker test's last three reads (SCA-695), 2026-12-10; unconfirmed
+- **Change:** amends §12
+- **Summary:** The marker test of §12 rule 4 looks for the confidential fixtures' IDs as it looks for their tokens, and the three reads it had left unfilled are covered. The calls made: the fixtures' items and pages are numbered from floors, so that an ID is a string an answer holds or does not, matched whole; only an ID that no open content names is looked for, by 0056 §5 (a readable thing shows its reference), which leaves out the item an open item names and the page an open thread is listed on (0056 Q8 asks whether the second should be shown); a read that names an entity to every reader by design is listed with its reason and searched for tokens alone, which today is the update stream, whose delta withdrawing an entity names it; and an entity source is loaded into the fixtures, with a confidential item. `GET /entity/{id}/referrers` and `GET /resolve` are live and answer an outsider with no confidential ID; with the referrers' filter taken out the test finds both of the confidential items that refer to an open one. `GET /provider/{code}/mirror` is listed as quiet: its sizes count every entity the mirror holds, whoever reads them (0070 Q8 asks whether they should). The rule's text on what the test does not see now names a count, and no longer an ID in a list. Chapter text: 09 §9.8.
+
+Replaced text: 09 §9.8.
