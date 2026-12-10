@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-07 (A21)
+- **Updated:** 2026-12-09 (A22)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0018](0018-tenants.md), [0022](0022-federation.md), [0024](0024-subsidiary-accounts.md), [Wikibase contract](../api/wikibase-compat.md)
 
@@ -282,3 +282,12 @@ Replaced text: in 02 §6.3, "An `erase` record or a read ACL produces a delta wh
   Chapter text: 02 §6.3.
 
 Replaced text: none; 02 §6.3 gains the paragraph.
+
+### A22. A namespace's or a graph's read restriction begins a new epoch
+
+- **Date:** 2026-12-09
+- **Source:** Direct: James, design discussion of 2026-12-09
+- **Change:** extends §6
+- **Summary:** A tenant's epoch is also bumped by a `read` restriction written, changed or retired on one of its namespaces or graphs, through a fill, as 0118 A11 decides and for its reasons: the stream follows such a restriction by having its consumers reload, not by a delta for every entity it encloses. Not built. Chapter text: 02 §6.4; 09 §9.7.
+
+Replaced text: none.
