@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-10-09 (A13)
+- **Updated:** 2026-12-08 (A14)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0007](0007-actor-identity.md), [0022](0022-federation.md), [0024](0024-subsidiary-accounts.md), [0025](0025-oauth-server.md), [0029](0029-resolver-namespaces.md)
 
@@ -202,3 +202,12 @@ Replaced text: §2 of this ADR.
 - **Summary:** Edit filters stay in the appending transaction, as a step of tier 1, since a filter is a function of the written record and the actor and nothing composes while it runs (§1). The `rate` variable is computed lazily, read from the counters only when an enabled filter's rule names it (§2). The `read` rate class of 0024 §5 is counted for authenticated principals only once a per-process count passes a fraction of the limit, and never for a response served from L0 or L1. 0083's table gives this change as `extends 0030 §7`; the chapter text of §7 said every filter applied to every operation of a job unless it exempted the job's group, which the default now contradicts, so it is logged as an amendment. (REVIEW G8, G15)
 
 Replaced text: 05 §3.6.
+
+### A14. A request's `tags` may not name a tag the server writes
+
+- **Date:** 2026-12-08
+- **Source:** Direct: James, confirmed 2026-12-08; Claude's call while building the point fixes of the access-control audit
+- **Change:** extends §5
+- **Summary:** A `tags` parameter that names `bot` or a tag under a reserved prefix (`job:`, `oauth:`, `filter:`, `mw-`) is refused with `tags-apply-not-allowed-one`, in every write module of the Action API through one function. The audit of 2026-12-08 (W5) found `tags=bot` taken into the attestation as given, where the feeds read the tag as the bot flag, so any editor could mark an edit as a bot's; a test reproduced it. The calls made: that the request is refused, as MediaWiki refuses a software-defined tag, and not silently stripped of the tag; and that `bot` is reserved beside the prefixes §5 already reserves. Chapter text: 09 §7.6.
+
+Replaced text: none.

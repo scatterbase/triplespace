@@ -36,6 +36,10 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   Start it with `LC_ALL=en_US.UTF-8` (2026-11-20, Homebrew Postgres 18). A socket directory
   whose path is over 103 bytes (a session's scratchpad) is refused too: start it with
   `-k '' -c listen_addresses=localhost` and connect over TCP.
+- `triplespace-server --test site`'s `the_web_tier_and_the_embedded_site_serve_the_same_pages`
+  fails on a Mac with Homebrew Postgres 18 in the machine's time zone: the two answers for
+  `/wiki/Item:Q6` have the same body and different `ETag`s. It fails the same way on `main`'s
+  code (2026-12-08); the cause is not found.
 - A test that `ORDER BY`s text and asserts the order depends on the server's collation: the
   sandbox's Postgres (`C`) puts `Portland` before `city`, CI's Postgres 18 service container
   (`en_US.UTF-8`) puts `city` first (2026-11-08, `create_entities`). Sort in Rust, or order
@@ -174,6 +178,16 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
 
 ## The code
 
+- **A dump is named by the second its snapshot shows** (`YYYYMMDDTHHMMSSZ`), so a test that
+  writes two dumps, or orders a dump against an edit, sleeps past the second between them
+  (`a_suppression_withdraws_the_dumps_taken_before_it`). Postgres's `to_timestamp` reads such a
+  name in the session's time zone: cast to `timestamp` and add `AT TIME ZONE 'UTC'`, or the
+  comparison is off by the zone's offset on a machine not set to UTC (2026-12-08).
+- **A local ID is a substring of a source's ID** (`Q1` in `lb:Q1`): never assert that a response
+  does not `contain` a local ID. And a confidential restriction is set only by a member of its
+  group (`ts-locked-out`): a test's owner is in `owner`, not in `sysop` (2026-12-08,
+  `triplespace-server --test sources`).
+
 - Published crates (22 §3.6) hold symlinks: `registry/*.toml` into `docs/registry/` and
   `LICENSE` to the root's. A checkout without symlink support (Windows without
   `git config core.symlinks true`, or a tar copy that dropped them) leaves text files holding
@@ -194,6 +208,27 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   `triplespace-server/tests/site.rs` does; or `triplespace follow --once --api` against a
   stand-in wiki, as `ui/e2e/run.sh` does with `ui/e2e/wiki.mjs`).
 
+- A server's rate limits are set once, before its first request (`App::set_rate_limits`
+  returns `false` afterwards), and the test instance's first request is its owner's login. A
+  test that sends thousands of requests builds a second `App` on the same database and sets an
+  empty policy on it; sessions are the database's, so the cookies hold (2026-12-08, the marker
+  test). A handler that panics takes an in-process test with it unless the request runs on a
+  task of its own.
+- The marker test (`triplespace-server --test moderation`, `marker::`; 09 §9.8) fails when a
+  read is added that its insider gets no token from: run it with
+  `MARKER_SHOW="GET /the/route|list=module"` and `--nocapture` to see what the insider is
+  answered, then extend the fixtures in `tests/moderation/marker.rs` or list the read there
+  as quiet or unfilled, with the reason. A test crate's root is `tests/<name>.rs`, so a module
+  of it in `tests/<name>/` needs `#[path]`.
+- A stored public form holds a secret only if the worker ran while the thing was still open.
+  A fixture that writes an item and restricts it before `App::work_until_idle` leaves nothing
+  for the update stream, a report or an inbox to get wrong, and a test of them passes
+  vacuously: run the worker between the write and the restriction. The update stream also
+  holds only what is written after the worker has filled it (`updates.enabled`, then
+  `updates::reconcile`, then `work_until_idle`): a `from` older than that is `410`. And no
+  reader is sent more by the stream or a report than an anonymous one, so a member of the
+  group is no control for them; the way to see such a test bite is to revert the fix. The
+  activity stream replays from its start with `from={}` (2026-12-08, the marker test).
 - Partition IDs are 64-bit and stored as `bigint` bit for bit: half of them read back negative.
   The one conversion is `scatter_log_postgres::ids::partition_from_db` and `partition_to_db`
   (`triplespace_db::ids` for a crate that does not depend on `scatter-log-postgres`); a
@@ -223,6 +258,13 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   Every harness that registers lowers `challenge.bits` on its tenant (`cheap_challenge` in the
   server tests, `settings set` in `ui/e2e/run.sh` and `tools/acl_check.sh`), and
   `[profile.dev.package."*"]` optimizes dependencies; a new harness must do the same.
+- A change that makes a client check, the battery or the end-to-end suite reach a permission,
+  route, module, setting or log event for the first time must delete its line from
+  `tools/probe_baseline.txt`, or CI's *Catalogues exercised* job fails (22 §4.9). No local check
+  says so: the job reads the probe files of the end-to-end and client jobs together. To rerun it,
+  `gh run download RUN --name probe-e2e` and `--name probe-clients`, then
+  `tools/probe_report.py --strict --ratchet tools/probe_baseline.txt` over both files; the script
+  needs Python 3.11, or `tomli`.
 - The attack battery is `tools/acl_check.sh`. Registration is throttled at six accounts a day per
   address and the challenge rises a bit per account: a live script that registers users must stay
   under six and lower `challenge.bits` on its test tenant. `autoconfirmed` is implied, never

@@ -183,7 +183,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     };
 
     let from_name = name_of(ctx, &from).await?;
-    let mut tags = ctx.params.list("tags");
+    let mut tags = crate::edit::tags(ctx)?;
     if ctx.params.flag("markbot") && ctx.caller.effective.holds("bot") {
         tags.push("bot".into());
     }

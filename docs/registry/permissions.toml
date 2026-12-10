@@ -23,8 +23,8 @@ sources = "[0016](../decisions/0016-permissions-and-access-control.md) §2; [001
 
 [[permission]]
 names = ["createpage"]
-allows = "Page `create`; creating a board (namespace 310) or a scope (namespace 312); forking a mirrored page, with `edit`"
-sources = "[0016](../decisions/0016-permissions-and-access-control.md) §2; [0049](../decisions/0049-boards.md) §13; [0060](../decisions/0060-scopes.md) §9; [0054](../decisions/0054-forking-a-mirrored-page.md) §8"
+allows = "Page `create`; creating an item or a property, with `edit`; creating a board (namespace 310) or a scope (namespace 312); forking a mirrored page, with `edit`"
+sources = "[0016](../decisions/0016-permissions-and-access-control.md) §2, A54; [0049](../decisions/0049-boards.md) §13; [0060](../decisions/0060-scopes.md) §9; [0054](../decisions/0054-forking-a-mirrored-page.md) §8"
 
 [[permission]]
 names = ["item-term", "property-term"]
@@ -100,8 +100,8 @@ sources = "[0016](../decisions/0016-permissions-and-access-control.md) §2; [002
 
 [[permission]]
 names = ["protect"]
-allows = "Setting ACLs on pages, entities, namespaces, threads, talk pages, boards and sets, including reserved titles: `edit` and `move` restrictions, and `read` as a confidential restriction (§4.5); changing a set's membership; enabling inbound federated replies on a talk namespace by ACL"
-sources = "[0016](../decisions/0016-permissions-and-access-control.md) §2; [0023](../decisions/0023-moderation.md) §11; [0056](../decisions/0056-security-model.md) §3, §4; [0022](../decisions/0022-federation.md) §12"
+allows = "Setting ACLs on pages, entities, namespaces, threads, talk pages, boards and sets, including reserved titles: `edit` and `move` restrictions, and `read` as a confidential restriction (§4.5); changing a set's membership, where adding a member needs `protect` on the member too; enabling inbound federated replies on a talk namespace by ACL"
+sources = "[0016](../decisions/0016-permissions-and-access-control.md) §2, A55; [0023](../decisions/0023-moderation.md) §11; [0056](../decisions/0056-security-model.md) §3, §4; [0022](../decisions/0022-federation.md) §12"
 
 [[permission]]
 names = ["block"]

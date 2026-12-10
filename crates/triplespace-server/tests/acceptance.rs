@@ -270,7 +270,12 @@ async fn a_bot_logs_in_reads_and_edits() {
         &conn,
         &bot_key,
         "laptop",
-        &["editentity".into(), "highvolume".into()],
+        // Creating an item asks `createpage`, which `editentity` does not cover (0024 A29).
+        &[
+            "editentity".into(),
+            "createeditmovepage".into(),
+            "highvolume".into(),
+        ],
         None,
     )
     .await

@@ -235,6 +235,12 @@ pub async fn sets(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiEr
     let at = Timestamp(crate::edit::now_micros());
     let who = &ctx.caller.effective;
     let mut out = Vec::new();
+    // A set is enclosed by its tenant (09 §4.4): an outsider of a private tenant is told
+    // of none, not even by name (09 §4.7).
+    if hidden.tenant {
+        query.insert("protectedsets".into(), Value::Array(out));
+        return Ok(());
+    }
     for acl in acls(ctx).await? {
         let Target::Set(id) = acl.target else {
             continue;

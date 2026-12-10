@@ -1,0 +1,243 @@
+# 0118. Enforcement below the handler
+
+- **Status:** Proposed
+- **Date:** 2026-12-08
+- **Updated:** 2026-12-08 (A10)
+- **Author:** James Hare / Claude Fable
+- **Uses:** [0016](0016-permissions-and-access-control.md), [0023](0023-moderation.md), [0104](0104-batches-and-the-job-runner.md)
+
+## Context
+
+[0056](0056-security-model.md) says what a principal may read and write: nothing leaves the instance that the principal receiving it may not read, a target under a confidential restriction is absent, and the write path is authentication, grants, rate limit, ACLs, filters, append. It does not say where in the code each of those is decided. As built, each is decided by the handler that serves the route.
+
+James's testing of the ACLs found things getting through, and on 2026-12-08 the code was read crate by crate for how it reads and modifies state and where each check sits. Nothing was run; the findings are from reading. What the reading found:
+
+- **The request edge decides little.** The tenant and the caller are resolved once for every request. The `read` permission, the test of a private tenant's ACL, the method and the token of a write are each handler's. The private-tenant test had two callers in the workspace. The REST crate repeated its opening steps in 13 handlers, and those steps test the `read` permission, which an outsider of a private tenant still holds, since a private tenant is an ACL and not a missing permission ([09](../architecture/09-security-and-moderation.md) §4.7).
+- **Two read models, which disagree.** A read of one target builds the enclosure chain and calls `read_decision`. A list filters by the per-tenant hidden set of 0056 A19. For a principal without `read`, for a moderation restriction on an enclosing target, for the pages of a user whose name is hidden, for the subpages of a talk page a `talk` restriction takes, and in where set membership is read from, the two gave different answers.
+- **The query layer is open.** The two API crates held about 140 SQL statements on `view`, each filtered by hand, through a database client every handler can reach. Most content readers in `triplespace-projections` took no principal. The activity feed was the one list whose filter is inside the function that runs the query, and it was the one list the reading found sound on every dimension.
+- **The append takes no principal.** Every server write reaches the log through one function of `triplespace-api-ingest`'s store, which receives a partition and a draft. Authorization was written per handler, eight times for the sequence "read, then check the action", each with its own mapping of absence to an error, and run on a pooled connection before the write's transaction opened. The thread writer, the rollback writer and the entity commit took no principal at all. [03](../architecture/03-storage-caches-and-search.md) §6.2 already places the ACL check inside the appending transaction; the code did not.
+- **Jobs widen.** A queued job kept its actor's key; the runner evaluated that account's rights with no credential, so a job submitted through a narrowed key ran with the account's full rights, and the inverses a revert or a nuke writes were checked for reading only.
+- **Stored public forms do not all follow.** Reports and site statistics were computed for an anonymous viewer that kept namespaces, page IDs and entity IDs and dropped the tenant, the graphs and entity types. The update stream re-rendered an entity when its own ACL changed and not when its namespace, graph, tenant or a set did.
+- **The database is no second line.** Every service role reads and writes all of `log`, `view` and `ops`. 0056 Q2 had left row-level security open.
+
+The reading listed some thirty-six places where a restricted target could be read, confirmed or written. Most are one missing call. They share a cause: the function that hands out the data, or accepts the write, does not ask who is asking, so a route is correct only if its author remembered.
+
+### Direction
+
+James's direction, asking for the reading, 2026-12-08:
+
+- **"One thing I've observed in testing the ACLs is that there are various gaps in which things get through. Go through each crate, figure out how they read state and modify state, and see if there are any duplicative access patterns or ACL checks that could be enforced lower in the stack. The idea is that access control and enforcement should be as centralized as possible so that it's harder for something to leak by accident."**
+
+His choices among the options the reading put to him, the same day:
+
+- **Which of the two read models defines "may read": "Chain defines."** The hidden set becomes the chain's index, behind one type, with a test that the two agree.
+- **How far to close the query layer: "Move and lint."** Reads on a principal's behalf move into functions that require the viewer, handlers lose the raw client, and CI fails on SQL naming `view` or `log` in the API crates.
+- **Whether to order ACL writes against content writes: "In-transaction only."** One authorize step inside the unit of work and no new lock; a write that began before a protect committed may still land, as on MediaWiki.
+- **A database backstop: "Settle Q2 with RLS."** Row-level security on `view`, keyed on a session variable carrying the principal's groups.
+
+His answers to the calls the draft made, reviewing it the same day:
+
+- **"Confirmed"**, to each of four: the names (`ts_reader`, `TRIPLESPACE_READER_DATABASE_URL`, `view.read_restriction`, `Viewer`, `authorize`, `cargo xtask sql`); what the database's policy covers and what it leaves to the viewer alone (§7, Q1, Q2); that a route whose registry entry says nothing is absent to an outsider of a private tenant (§2); and that each of the disagreements between the two read models is settled by the text [09](../architecture/09-security-and-moderation.md) §4 to §6 already had, with no new rule (§3).
+- **"Verify, then confirm"**, to the one sentence of §5 that rested on a part of the reading not checked twice: that the ACL projection runs inside the transaction that writes an ACL. It does. The projection's step is the registry step, which every backend applies inside the appending transaction, and the ACL writer appends through the call that applies those projections on the unit of work's own connection (`AclProjection` in `triplespace-projections`, `acl::write` in `triplespace-api-ingest`, `Pipeline::apply_inline` in `scatter-projection`).
+
+His question once the point fixes were made, 2026-12-08, and his answer to the four rules it was answered with:
+
+- **"In the future there will be future expansions. How do we future-proof this system so that future expansions inherit secure access controls?"**
+- **"Confirmed"**, to each of four: that a `view` table with no policy must fail a check unless a registry entry says it is public and why; that a target or record kind no rule names is refused or absent; that every output declares its audience, the public form or per-viewer; and that a generated test plants a marked secret and requests every registered route and module as an outsider. Then: **"Add 'what an expansion inherits' section and commit once finished."** They are §12. The registries' names and the details of the marker's fixtures are the draft's, and not yet confirmed.
+
+His answers once the marker test was built and its findings fixed, 2026-12-08:
+
+- **"Confirmed"**, to the three calls of that work: that an event about a hidden account stays listed and loses its comment (0023 A26); that an edit by the ID of a page its caller may not read answers `nosuchpageid` (0023 A25); and how the marker test is built (A3).
+- **"Confirm all five"**, to what was still open, each put to him with the call made, the alternative and a recommendation: 0030 A14, 0023 A24 and A1 as they stand; the names of the two registry files of §12, their fields left as drafts until the files are written; and the first half of Q11 as it proposed, the second left open until the queue of §8 exists.
+
+His answer to the five decisions the remaining findings waited on, each put to him with its options and a recommendation, 2026-12-08:
+
+- **"accept all recommendations"**: a job's row has a public form, with its parameters and errors for its actor and `ts-viewrejects` (A5, settling Q9); a suppression withdraws the dumps written before it and an ordinary restriction does not (A6, settling Q5); a cluster's public form leaves out a restricted member (A7, settling Q8); a new entity needs `createpage` as well as `edit` (0016 A54, settling Q7); and adding a member to a set needs `protect` on the member (0016 A55).
+
+The reading itself, with each finding and where it stands, is [`../audits/access-control-2026-12-08.md`](../audits/access-control-2026-12-08.md).
+
+## Decision
+
+### 1. A check a caller can forget is not a check (extends 0056 §1)
+
+*Current text: [09](../architecture/09-security-and-moderation.md) §1.2, §9.*
+
+### 2. The request edge
+
+*Current text: [09](../architecture/09-security-and-moderation.md) §9.1.*
+
+### 3. One viewer: the chain defines, the hidden set indexes (extends 0056 §2)
+
+*Current text: [09](../architecture/09-security-and-moderation.md) §5.1, §9.2.*
+
+### 4. The query layer is closed (extends 0005 §3)
+
+*Current text: [09](../architecture/09-security-and-moderation.md) §9.3; [22](../architecture/22-crates-and-stack.md) §1.2.*
+
+### 5. Authorization in the appending transaction (extends 0056 §9; extends 0083 §1)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §6.2; [09](../architecture/09-security-and-moderation.md) §5.5, §9.4.*
+
+### 6. A job's authority (extends 0024 §6)
+
+*Current text: [07](../architecture/07-actors-and-accounts.md) §4.6; [09](../architecture/09-security-and-moderation.md) §9.5.*
+
+### 7. The database's second line (settles 0056 Q2; extends 0013 §4)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §1.2; [09](../architecture/09-security-and-moderation.md) §9.6.*
+
+### 8. Stored public forms follow a restriction (extends 0056 §7)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §9.6; [09](../architecture/09-security-and-moderation.md) §9.7.*
+
+### 9. The enforcement tests (extends 0056 §15)
+
+*Current text: [09](../architecture/09-security-and-moderation.md) §5.8.*
+
+### 10. Storage (extends 0056 §14)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §4.14.*
+
+### 11. Crates (extends 0005 §2)
+
+*Current text: [22](../architecture/22-crates-and-stack.md) §2.1.*
+
+### 12. What an expansion inherits
+
+*Current text: [09](../architecture/09-security-and-moderation.md) §9.8.*
+
+## Alternatives considered
+
+- **Fix each gap where it is.** Each is a few lines, and the attack battery (0056 A25, A33) would grow a case for each. It leaves the cause: the next route is again correct only if its author remembers, and the battery tests the routes someone thought to add. Rejected as the whole answer; the gaps are still fixed, and §9 keeps the battery.
+- **The hidden set as the definition.** One model instead of two forms of one. It would have to carry moderation and the `read` permission, which it does not, and a point read would enumerate every subpage and thread of the tenant's restricted pages to answer about one target. The chain is also how [09](../architecture/09-security-and-moderation.md) §4.4 states the rule.
+- **Shared predicates, SQL left in the handlers.** A smaller change that removes the copies and their differences. A handler can still omit the predicate, which is the fault being removed.
+- **A capability in the types rather than a refusal at the append.** The unit of work could be opened only with a value that `authorize` returns, so that an unauthorized write does not compile. It fits a write of one record; a job, a move and a deletion that takes a talk page with it write several keys in one unit of work, and the admission has to be per key. The append's refusal covers those, and a type can be added over it where it fits.
+- **A lock between ACL writes and content writes.** A per-tenant advisory lock, shared by content writes and exclusive to ACL writes, so that no write commits after a restriction it did not see. Every interactive write would take one more lock and an ACL write would wait behind the writes in flight. James chose the in-transaction check alone; the lock is Q4.
+- **A read-only role with no policy.** It would keep a read handler from writing and filter nothing by principal.
+- **The database as the first line.** Policies on every table and no evaluator in the server. Enclosure by title and by a thread's home, the predicate axis, redaction of parts and the difference between absent and removed do not fit a row predicate, and MediaWiki's answers for a deleted page are the server's to give.
+
+## Consequences
+
+- **The reading's gaps close by construction where they were a missing call.** A list or lookup cannot be run without the viewer; a write cannot be appended without an admission; a job cannot write wider than its submitter. The gaps that were a wrong rule rather than a missing call (which permission a new entity needs, Q7; a cluster that spans a restricted member, Q8) do not.
+- **It is a large change to the API crates.** About 140 statements move into the crates that own the tables, the request context loses its raw client, and every write handler's own "read, then check" goes. It lands crate by crate behind the lint's allowlist, which only shrinks (§4).
+- **Two evaluations of the containment axis.** The server's and the database's must agree, and a difference shows as rows missing for someone who should see them. §9 tests each line alone for that reason.
+- **Another role, pool and URL for a deployment to set.** A deployment that sets none keeps working and has no second line, which the server says when it starts and `instance check` reports (§7).
+- **The policy's cost is not measured.** Every row a reader connection returns from a table with a policy is tested against `view.read_restriction`. On a tenant with no confidential restriction the table has no row for it; what that costs on a long list is Q3, and it is measured before the reader role becomes what a deployment is told to use.
+- **System work becomes the place to look.** Every read or write that applies no rule names itself and gives a reason. Reviewing what bypasses the rules is reading that list.
+- **An expansion is reviewed by what it registers.** A table, a kind and an output added later each fail a check until someone says what they are, and the marker test probes a route from the day it is registered (§12). The cost is two more registry files to keep, and a build that fails on a new `view` table until its entry is written.
+- **0056 Q2 is settled** and its "duplication for the containment axis alone" is accepted: the policy names a row's own enclosures and probes one table; it holds no other rule.
+
+## Open questions
+
+- **Q1. Enclosures no row names, at the database.** A subpage is enclosed by title, a hidden user's pages by the actor, a talk page by its subject's `talk`. The policy of §7 covers none of them; the viewer alone does. Whether the pages projection should store a reference to the restricted root that encloses a page, so that the policy can cover them, and what keeps that reference current across moves.
+- **Q2. The `log` schema.** A diff, a revision's state and a raw record are read from `log.record`, whose rows carry a partition and a key and no target. Whether the reader role should read records only through functions that take the target, or whether the viewer alone is enough there.
+- **Q3. The policy's cost.** Unmeasured. What it costs on recent changes, a large category and a search over a tenant with none, a few and thousands of confidential restrictions, recorded in `docs/testing/performance.md`; and what is done if a list regresses.
+- **Q4. A lock between ACL writes and content writes.** §5 leaves a write that began before a restriction committed free to land. Whether a per-tenant advisory lock, shared by content writes and exclusive to ACL writes, is worth one more lock on every write.
+- **Q5. Dumps already written.** *Settled by A6.*
+- **Q6. How the principal is set on a connection.** For the session, reset when the connection returns to the pool, or for a transaction that every request's reads run inside. The second cannot outlive the request; it puts every read of a request in one snapshot and one transaction, which a streamed response holds open.
+- **Q7. The permission a new entity needs.** *Settled by [0016](0016-permissions-and-access-control.md) A54.*
+- **Q8. A cluster that spans a restricted member.** *Settled by A7.*
+- **Q9. Who may list jobs.** *Settled by A5.*
+- **Q10. A restriction that expires.** An expiry has no record, so nothing queues the stored public forms of §8 when one passes (0116 A4 leaves the same open). Whether the ACL projection schedules the expiry as work.
+- **Q11. An output nobody registered.** How one is caught is settled by A4: its system entry point's reason names an entry of `outputs.toml` or a projection, and a check fails on one that names neither. Still open: whether a per-viewer output that is stored (an inbox, a response cache) needs a check of its own. Left until the queue of §8 exists, which is where such an output is written.
+- **Q12. Dumps written before an erasure.** A6 has a suppression withdraw the dumps written before it and leaves an ordinary restriction's alone. An erasure is a suppression's irreversible form (0023 §5), and nothing says what it does to a dump already written. Whether it withdraws them as a suppression does.
+
+## References
+
+- [09](../architecture/09-security-and-moderation.md) §1.2, §4.4, §4.7, §5: the rules this ADR places.
+- [03](../architecture/03-storage-caches-and-search.md) §1.2, §4.14, §6.2: the roles, the hidden set and the write path as they stood.
+- [`../audits/access-control-2026-12-08.md`](../audits/access-control-2026-12-08.md): the reading of 2026-12-08, finding by finding.
+- `tools/acl_check.py`: the attack battery of 0056 A25 and A33.
+- PostgreSQL documentation, *Row Security Policies*: https://www.postgresql.org/docs/current/ddl-rowsecurity.html
+
+## Amendment log
+
+### A1. Until the edge is built, four routes refuse an outsider with 403
+
+- **Date:** 2026-12-08
+- **Source:** Direct: James, confirmed 2026-12-08; Claude's call while building the point fixes of the access-control audit
+- **Change:** extends §2
+- **Summary:** Ahead of §2's edge, `/jobs`, `/jobs/{id}`, `/entity-sources`, `/provider/{code}/mirror` and the `/updates` routes refuse an outsider of a private tenant with `403 permissiondenied`, through one helper beside the REST crate's shared opening steps. The audit of 2026-12-08 (R4) found them answering anyone who holds `read`, which an outsider does; a test reproduced it. The calls made: `403`, as `/reports` already answers an outsider, where §2 has the edge answer as a route the tenant does not have; and that `/settings` is left serving, since the site reads it to draw the login page. Chapter text: 09 §9.1.
+
+Replaced text: none.
+
+### A2. What an expansion inherits
+
+- **Date:** 2026-12-08
+- **Source:** Direct: James, design discussion of 2026-12-08
+- **Change:** extends §3, §7, §8, §9
+- **Summary:** An expansion must do something to open access and nothing to keep it closed, and four rules hold that where the layers of §2 to §8 do not: a `view` table fails a check unless it has a policy or a registry entry that says it is public and why (§7 left a table with no policy readable); a branch on the kind of a target or record names every kind and has no catch-all arm, and an unknown kind arriving as data is refused (the hidden set of §3 passed over five kinds with one such arm, so a sixth would have joined them unseen); every output declares its audience, public or per-viewer, in a registry that §8's queue and its test read; and the battery of §9 plants a marker in its confidential fixtures and fails on it anywhere, so that it names no field and no route. James asked how later expansions inherit the access controls and confirmed the four. The text is the new §12, in 09 §9.8. The registries' names (`view-tables.toml`, `outputs.toml`) and the fixtures' details are the draft's, and how an unregistered output is caught is Q11.
+
+Replaced text: none.
+
+### A3. The marker test as built
+
+- **Date:** 2026-12-08
+- **Source:** Direct: James, confirmed 2026-12-08; Claude's call while building the marker test
+- **Change:** amends §12
+- **Summary:** The marker test of §12 rule 4 is built (`crates/triplespace-server/tests/moderation/marker.rs`), and the rule's text now says how. The calls made: a token for each text of a fixture where the rule had one marker, since a token a request carries cannot be looked for in its answer and a title sent is echoed back; the operations read from the router's own table and from `action=paraminfo` where the rule named the two registry files, whose Built columns are derived from those tables; an insider sent every read as a control, with every read that is not live listed as quiet or unfilled and a read that is neither failing the test, which is how a route that cannot be filled fails where filling its path is not enough; writes sent by the outsiders with their own tokens; a second pass on the tenant made private; and lists of known leaks and known server errors, checked both ways. Not built: reading the stored outputs of rule 3, which have no registry yet. The rule now also says what the test does not see: an answer that differs for a hidden target without carrying its text. Its first runs found a handler that panics, a title given for a page ID, a block's reason shown under a hidden account, and a server error, all four since fixed; the audit of 2026-12-08 records them in its §10. Chapter text: 09 §9.8.
+
+Replaced text: 09 §9.8.
+
+### A4. An unregistered output is caught at its system entry point; the two registry files are named
+
+- **Date:** 2026-12-08
+- **Source:** Direct: James, design discussion of 2026-12-08
+- **Change:** amends §12
+- **Summary:** An output nobody registered is caught where it reads: an output reads with no principal, so it reads through a system entry point (§1), and the reason that entry point gives must name an entry of `outputs.toml` or a projection; the check of §4 lists every entry point that names neither, and fails on one. This is the check Q11 proposed, and it settles the first half of the question. The second half stays open, by the same decision: whether a per-viewer output that is stored needs a check of its own waits for the queue of §8, where such an output is written. The same discussion confirmed the names of the two registry files of §12, `view-tables.toml` and `outputs.toml`; their fields (`read = "policy" | "public"` with a reason, `audience = "public" | "viewer"` with where it is stored) stay drafts until the files are written, with the policy of §7 and the queue of §8, which are what read them. Nothing is built by this entry: the check is written with §4's. Chapter text: 09 §9.8.
+
+Replaced text: 09 §9.8.
+
+### A5. A job's row has a public form
+
+- **Date:** 2026-12-08
+- **Source:** Direct: James, design discussion of 2026-12-08
+- **Change:** extends §6
+- **Summary:** Anyone with `read` sees a job's kind, status, times, counts and actor; its parameters and errors go, with its rejects file, to the job's own actor and to holders of `ts-viewrejects` alone. This settles Q9, which the audit of 2026-12-08 raised as R3: `GET /jobs` and `GET /jobs/{id}` gave the whole row to anyone with `read`. The parameters and errors are the part that can name a confidential target; the rest is what a public list of jobs is for, and `Special:Jobs` keeps it. The other choice was to make the whole row the submitter's and `ts-viewrejects` holders', as the question proposed, which leaves most readers a job list of their own jobs only. The actor's name is hidden as anywhere else. Not built. Chapter text: 09 §9.5, §5.4.
+
+Replaced text: none.
+
+### A6. A suppression withdraws the dumps written before it
+
+- **Date:** 2026-12-08
+- **Source:** Direct: James, design discussion of 2026-12-08
+- **Change:** extends §8
+- **Summary:** A suppression deletes the dumps written before it that could hold its target; a `read` restriction that is not a suppression leaves them to age out under `dumps.keep`. This settles Q5, which the audit raised as R6. A dump is what was public on its date, and an ordinary restriction does not unpublish it; withdrawing on every restriction would have one protected page delete every kept dump of a large wiki. Suppression is the case where what was published must stop being served. Rewriting a dump was rejected: it is costly and changes a file published as immutable. No choice recalls a copy already downloaded. Whether an erasure withdraws dumps too was not decided and is Q12. Not built. Chapter text: 09 §9.7.
+
+Replaced text: none.
+
+### A7. A cluster's public form leaves out a restricted member
+
+- **Date:** 2026-12-08
+- **Source:** Direct: James, design discussion of 2026-12-08
+- **Change:** extends §8
+- **Summary:** A cluster is composed over the members anyone may read: a member under a `read` restriction gives nothing to another member's body and is not the canonical ID, and its group still reads it as itself. This settles Q8, which the audit raised as R13 and R21: composition fused every member with no regard to ACLs. It is the include rule of 0056 §6 applied to composition, and what 0116 §2 has for a hidden entity's projections. The other choices were to restrict the whole cluster when one member is restricted, which hides the fused entity from everyone outside the group, and to compose per viewer, which stores a form per visibility. The costs taken: composition reads ACLs, a restriction on a member queues a recompose, and a cluster's canonical ID changes while its canonical member is restricted. Not built. Chapter text: 09 §9.7.
+
+Replaced text: none.
+
+### A8. Which dumps a suppression withdraws, and how
+
+- **Date:** 2026-12-08
+- **Source:** Direct: Claude, while building the dump withdrawal of A6, 2026-12-08; unconfirmed
+- **Change:** amends §8
+- **Summary:** A suppression withdraws a dump by refusing to serve it at once, and its files are deleted when the next dump is written. A6 said a suppression deletes the dumps that could hold its target and left both halves open. Which dumps: for a suppressed revision or log event, those taken from the second the record was written to the second it was suppressed, since an older dump never held it; for any other target (a hidden username, a page, an entity), every dump taken before the suppression. How: the dump routes read the suppression log, so a withdrawn dump is unlisted, passed over by `latest` and 404 on every server from the transaction that applies the suppression, with no server needing to reach the directory; `triplespace dump` deletes the files before it prunes to `dumps.keep`. Deleting at the moment of suppression was the other choice: the write path would then need the dumps directory, which only the dump writer and the serving process are given, and a server that failed to delete would go on serving. A suppression lifted later brings no dump back, because its files may already be gone and a dump served on some days and not others is worse than one withdrawn. A dump is named to the second, so a dump taken in the same second as the record or the suppression counts as reached. Chapter text: 09 §9.7.
+
+Replaced text: 09 §9.7.
+
+### A9. A row in its public form says what it leaves out
+
+- **Date:** 2026-12-08
+- **Source:** Direct: Claude, while building the job row of A5, 2026-12-08; unconfirmed
+- **Change:** extends §6
+- **Summary:** A job's row given in its public form carries `withheld`, listing the fields left out (`params`, `error`, `rejects`); `params` and `error` are null and `rejects` is absent. A5 said who reads which part and not how the row shows it. Without the marker a client cannot tell a job with no rejects from one whose rejects it may not see, and `Special:Jobs` would show "no errors" for a failed job. `rejects` is left out and not nulled because the client's type for it is a list. The OpenAPI contract has the field. A job that waits or runs keeps the narrower rule of 0104 A20, its parameters for its submitter alone: A5 names `ts-viewrejects` holders for a job's row and did not say it widened that, and a first build that widened it failed the test that holds 0104 A20. Chapter text: 09 §9.5.
+
+Replaced text: none.
+
+### A10. A restricted member leaves its cluster
+
+- **Date:** 2026-12-08
+- **Source:** Direct: Claude, while building the cluster rule of A7, 2026-12-08; unconfirmed
+- **Change:** extends §8
+- **Summary:** A member some readers may not read leaves its cluster while the restriction holds, by the mechanism a deleted member already leaves by (0023 §4; 04 §4.4). A7 said the cluster is composed over the members anyone may read and that the restricted member's group reads it "as itself"; this entry takes that to mean alone, without the other members' statements and terms. The other reading keeps the restricted member's own row fused with the public members, which needs membership that differs by direction, and nothing stores that. Four things follow from the mechanism and are calls of this entry. The tenant's own restriction moves nothing. A restriction on a namespace or on the `local` graph counts as one on the entity does, and writing or retiring one recomputes every linked entity's cluster. A restriction that lapses by expiry puts the member back at the next recompute of its cluster and not at the moment it lapses, since nothing runs then. A cluster only the shared view decides is not changed by a tenant's restriction on one of its mirrored members; no local entity is in such a cluster. Building it showed a fault in resolution that a deleted member already met: a source's entity that a local link names took its entity type from its ID (`lb:Q1` as `lb`) when resolved outside a cluster, and so dropped out of search; the graph that holds an entity now gives its type. Chapter text: 09 §9.7; 04 §4.4.
+
+Replaced text: none.

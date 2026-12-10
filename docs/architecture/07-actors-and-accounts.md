@@ -450,11 +450,13 @@ A subsidiary may also be created on the OAuth consent page (§7.4), under the sa
 
 ### 4.6 Jobs, attribution and notifications
 
-*Sources: [0024](../decisions/0024-subsidiary-accounts.md) §6; [0025](../decisions/0025-oauth-server.md) §4.*
+*Sources: [0024](../decisions/0024-subsidiary-accounts.md) §6; [0025](../decisions/0025-oauth-server.md) §4; [0118](../decisions/0118-enforcement-below-the-handler.md) §6.*
 
 A job's **actor** is the subsidiary that submitted it; its **operator** is read from the actor record, and `requested_by` ([0012](../decisions/0012-api-requirements.md) §3, [0011](../decisions/0011-logs.md) §6.3) is kept only for the case where an administrator runs a job on someone else's behalf. The activity row's `operator` field ([0012](../decisions/0012-api-requirements.md) §3; [16](16-logs-feeds-and-notifications.md)) is filled for every row whose actor is a subsidiary, not only for jobs. In the metadata graph the subsidiary is a `prov:SoftwareAgent` with `prov:actedOnBehalfOf` its operator as of the revision's time (§1.5). Every record written with an OAuth token is attributed the same way, with the consumer tag beside it (§7.5).
 
 [0021](../decisions/0021-notifications.md) §2's routing stands: a mention of a subsidiary and the `job` reason for its jobs reach the operator's inbox, and a subsidiary has no inbox of its own. A `rights` notification for a subsidiary, its approval or a block, also goes to the operator. A `talk` message on the subsidiary's user talk page reaches the operator, since that is who can answer it.
+
+**A job has the authority it was submitted with.** The grants of the submitting credential are kept with the queued job and narrow what the runner may do in its name, and the runner evaluates the actor's groups and blocks as they are when the job runs ([09](09-security-and-moderation.md) §9.5; [0118](../decisions/0118-enforcement-below-the-handler.md) §6).
 
 ## 5. API keys and signing keys
 
@@ -493,12 +495,14 @@ Both forms authenticate the same subsidiary with the same grants:
 | `highvolume` | Bot rate limits (§6) and the `bot` flag, if the subsidiary holds `bot` |
 | `editpage` | `edit` on document pages, threads and posts |
 | `createeditmovepage` | `editpage` plus `createpage` and `move`; `property-create`, where Wikibase puts it |
-| `editentity` *(Triplespace)* | `edit`, `item-term`, `property-term`, `item-redirect`, `item-merge` and `property-create` on entities; `ts-link` and `ts-linkproperty` |
+| `editentity` *(Triplespace)* | `edit`, `item-term`, `property-term`, `item-redirect`, `item-merge` and `property-create` on entities; `ts-link` and `ts-linkproperty`. Not `createpage`: see below |
 | `editprotected` | Edits admitted by protection ACLs the subsidiary's groups satisfy ([0023](../decisions/0023-moderation.md) §1) |
 | `patrol` | `patrol` |
 | `delete`, `protect`, `blockusers` | The administrative permissions of those names |
 | `viewdeleted` | `deletedhistory`, `deletedtext` |
 | `ts-jobs` *(Triplespace)* | `ts-runjob`, `ts-revertjob`, `ts-viewrejects`, `ts-retain`, `ts-convert` |
+
+**A key that creates entities takes `createeditmovepage` as well as `editentity`** ([0024](../decisions/0024-subsidiary-accounts.md) A29). Creating an item or a property asks `createpage` with `edit` ([0016](../decisions/0016-permissions-and-access-control.md) A54), and `createpage` is one permission for entities and document pages, which `createeditmovepage` covers and `editentity` does not. A key with `editentity` alone edits entities that exist and creates none, and a key made to create entities can create document pages too, as its counterpart on a stock Wikibase can.
 
 A grant covers a permission only if the subsidiary holds it; a grant is never a way to gain one. The set is registry data (`docs/registry/grants.toml`, [0015](../decisions/0015-record-format-and-partition-registry.md) §5; [23](23-configuration-and-registry.md)), so an instance may add a grant for a permission it adds.
 

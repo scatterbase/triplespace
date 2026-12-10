@@ -78,6 +78,36 @@ pub(crate) async fn prelude(
     Ok((tenant, caller))
 }
 
+/// [`prelude`] for a route that serves the tenant's own state and is about no one target
+/// (jobs, entity sources, a mirror's state, the update stream): an outsider of a private
+/// tenant is refused as well (09 §4.7). A private tenant is a `tenant` ACL, not a missing
+/// `read` permission, so [`prelude`] alone admits the outsider; a route about a target
+/// answers through the target's chain, which holds that ACL, and these have no chain.
+pub(crate) async fn prelude_inside(
+    app: &App,
+    client: &tokio_postgres::Client,
+    origin: &Origin,
+    headers: &HeaderMap,
+) -> Result<(Tenant, Caller), Response> {
+    let (tenant, caller) = prelude(app, client, origin, headers).await?;
+    match triplespace_projections::acl_read::tenant_hidden(
+        client,
+        &tenant.slug,
+        &caller.effective,
+        scatter_actors::Timestamp(triplespace_api_action::edit::now_micros()),
+    )
+    .await
+    {
+        Ok(false) => Ok((tenant, caller)),
+        Ok(true) => Err(error(
+            StatusCode::FORBIDDEN,
+            "permissiondenied",
+            "this wiki is private",
+        )),
+        Err(e) => Err(internal(&e)),
+    }
+}
+
 /// Whether the caller holds a right at the scope: the tenant's permissions, or at the
 /// farm base the instance rights (0040 §9), which on a farm without global groups are
 /// what the caller holds on the primary tenant the farm base serves. `owner` is

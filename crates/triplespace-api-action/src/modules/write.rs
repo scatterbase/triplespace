@@ -102,6 +102,35 @@ pub(crate) async fn enforce(
         .map_err(|e| crate::modules::moderation::denied(&e))
 }
 
+/// Whether the caller may create an entity of a type in the local graph: `createpage` and
+/// `edit` on the chain a new entity is created under (0016 A54; 09 §4.4).
+async fn enforce_new(ctx: &Ctx, entity_type: &EntityType) -> Result<(), ApiError> {
+    use scatter_actors::acl::{ReadDecision, Target, check_on, read_decision};
+    let ns = match entity_type {
+        EntityType::Property => 122,
+        _ => 120,
+    };
+    let chain = triplespace_projections::acl_read::new_entity_chain(
+        ctx.db(),
+        &ctx.tenant.slug,
+        ns,
+        "local",
+    )
+    .await
+    .map_err(ApiError::internal)?;
+    let at = scatter_actors::Timestamp(edit::now_micros());
+    let who = &ctx.caller.effective;
+    if read_decision(who, &chain, at) != ReadDecision::Readable {
+        return Err(ApiError::permission_denied("createpage"));
+    }
+    let scope = [Target::Namespace(i64::from(ns))];
+    for permission in ["createpage", "edit"] {
+        check_on(permission, who, &scope, &chain, at)
+            .map_err(|e| crate::modules::moderation::denied(&e))?;
+    }
+    Ok(())
+}
+
 /// The entity a statement GUID names.
 fn guid_entity(guid: &str) -> Result<(StatementId, EntityId), ApiError> {
     let sid = StatementId::parse(guid).map_err(|e| {
@@ -508,14 +537,18 @@ async fn subject_from_id_or_new(ctx: &Ctx) -> Result<(Subject, bool), ApiError> 
             "property" => EntityType::Property,
             other => return Err(ApiError::bad_value("new", other)),
         };
-        ctx.caller
-            .require("createpage")
-            .or_else(|_| ctx.caller.require("edit"))?;
+        // A new entity asks `createpage` as well as the `edit` every write asks: taking
+        // `createpage` from a group stops its members creating entities too (0016 A54).
+        ctx.caller.require("createpage")?;
         // Wikibase's right for a new property (0016 §2), which `Special:NewProperty`
         // also asks for.
         if entity_type == EntityType::Property {
             ctx.caller.require("property-create")?;
         }
+        // A new entity is created inside its namespace, the local graph and the tenant,
+        // whose ACLs may restrict it (09 §4.4). It is checked there before an ID is
+        // minted, so a refused create takes none.
+        enforce_new(ctx, &entity_type).await?;
         let mut cx = scatter_projection::Backend::begin(ctx.app.store()).await?;
         let id = scatter_ingest::write::mint_entity_id(
             ctx.app.store(),
@@ -526,15 +559,6 @@ async fn subject_from_id_or_new(ctx: &Ctx) -> Result<(Subject, bool), ApiError> 
         .await
         .map_err(ApiError::internal)?;
         scatter_projection::Backend::commit(ctx.app.store(), cx).await?;
-        // A new entity is created inside its namespace, the local graph and the tenant,
-        // whose ACLs may restrict it (09 §4.4): under `createpage` where the caller holds
-        // it, else under `edit`, as the right above was taken.
-        let right = if ctx.caller.effective.holds_somewhere("createpage") {
-            "createpage"
-        } else {
-            "edit"
-        };
-        enforce(ctx, &id, Some("local"), right).await?;
         let mut base = Entity::new(id.clone(), entity_type);
         if base.entity_type == EntityType::Property {
             base.datatype = Some(DataType::String);

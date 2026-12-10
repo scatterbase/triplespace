@@ -489,7 +489,13 @@ async fn allmessages(ctx: &mut Ctx, query: &mut Map<String, Value>) -> Result<()
         .value("site.language")
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_else(|| "en".into());
-    let pages = crate::interface::pages(ctx.db(), &ctx.tenant.slug).await?;
+    // An outsider of a private tenant gets the messages the build ships and none of the
+    // wiki's own, as `meta=siteinfo` gives it none of them (09 §4.7).
+    let pages = if crate::pages::private_to(ctx).await? {
+        Vec::new()
+    } else {
+        crate::interface::pages(ctx.db(), &ctx.tenant.slug).await?
+    };
     let o = crate::interface::Overrides::from_pages(&pages);
     query.insert(
         "allmessages".into(),

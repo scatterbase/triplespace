@@ -3,7 +3,12 @@
 //! its first rejects, and, while it waits for or runs under the runner, its row in
 //! `ops.job_queue` (0104 §4), which is where a `queued` job and a running job's progress
 //! come from. `status=` narrows the list; `status=queued` is what waits, in order.
-//! Reading needs `read`; a job's actor is shown as the feed shows actors, by key and name.
+//! Reading needs `read`; a job's actor is shown as the feed shows actors, by key and name,
+//! and not by a name its reader may not see. What everyone reads is the job's public form:
+//! its kind, status, times, counts and actor. Its parameters, its error and its rejects can
+//! name a target their reader may not read, so they go to the job's own actor and to
+//! holders of `ts-viewrejects`, and `withheld` names them for everyone else (0118 A5;
+//! 09 §9.5).
 
 use std::collections::BTreeMap;
 
@@ -19,7 +24,7 @@ use triplespace_api_ingest::jobs::{QueuedJob, queued, queued_one};
 use triplespace_projections::read::iso8601;
 
 use crate::entity_route::{error, internal};
-use crate::settings::prelude;
+use crate::settings::prelude_inside;
 
 /// How many jobs a listing holds at most.
 const LIMIT: i64 = 200;
@@ -128,11 +133,69 @@ fn job_json(r: &tokio_postgres::Row) -> Value {
     v
 }
 
+/// Who reads a job: whether the whole row is theirs to read, and the names they may not see.
+struct Reader {
+    key: Option<String>,
+    view_rejects: bool,
+    hidden: std::collections::HashSet<String>,
+}
+
+impl Reader {
+    /// The reader of the jobs `actors` ran.
+    async fn of<C: scatter_log_postgres::PgClient>(
+        client: &C,
+        tenant: &str,
+        caller: &triplespace_api_action::auth::Caller,
+        actors: &[String],
+    ) -> Result<Self, String> {
+        let effective = &caller.effective;
+        let hidden = triplespace_projections::acl_read::hidden_actors(
+            client,
+            tenant,
+            actors,
+            |g| effective.reads_in(g),
+            scatter_actors::Timestamp(triplespace_api_action::edit::now_micros()),
+        )
+        .await?;
+        Ok(Self {
+            key: caller.identity.actor_key.clone(),
+            view_rejects: caller.require("ts-viewrejects").is_ok(),
+            hidden: hidden.into_iter().collect(),
+        })
+    }
+
+    /// Whether the job `actor` ran is this reader's to read whole (0118 A5). A job that
+    /// waits or runs under the runner is its submitter's alone: its parameters are the
+    /// request as it was made (0104 A20).
+    fn whole(&self, actor: &str, queued: bool) -> bool {
+        self.key.as_deref() == Some(actor) || (self.view_rejects && !queued)
+    }
+
+    /// The public form of a row (0118 A5): without what can name a target its reader may
+    /// not read, and without a name hidden from them (09 §6.3).
+    fn shown(&self, mut v: Value, queued: bool) -> Value {
+        let actor = v["actor"]["key"].as_str().unwrap_or_default().to_string();
+        if self.hidden.contains(&actor) {
+            v["actor"]["name"] = Value::Null;
+        }
+        if !self.whole(&actor, queued) {
+            v["params"] = Value::Null;
+            if let Some(m) = v.as_object_mut() {
+                m.remove("rejects");
+                if m.contains_key("error") {
+                    m.insert("error".into(), Value::Null);
+                }
+            }
+            v["withheld"] = json!(["params", "error", "rejects"]);
+        }
+        v
+    }
+}
+
 /// A queue row as the API shows it: a job that waits, or the running side of one. Its
 /// parameters are the request as its submitter made it, which may name what only they
-/// read (an export's pages), so they are shown to the submitter alone (0104 §6, A20).
-fn queued_json(q: &QueuedJob, actor_name: Option<&str>, reader: Option<&str>) -> Value {
-    let own = reader == Some(q.actor.as_str());
+/// read (an export's pages); [`Reader::shown`] withholds them (0104 §6, A20; 0118 A5).
+fn queued_json(q: &QueuedJob, actor_name: Option<&str>) -> Value {
     let mut v = json!({
         "id": q.job_id,
         "status": if q.running { "running" } else { "queued" },
@@ -141,7 +204,7 @@ fn queued_json(q: &QueuedJob, actor_name: Option<&str>, reader: Option<&str>) ->
         "source": q.params.get("source").cloned().unwrap_or(Value::Null),
         "version": q.params.get("version").cloned().unwrap_or(Value::Null),
         "graph": "pages",
-        "params": if own { q.params.clone() } else { Value::Null },
+        "params": q.params.clone(),
         "actor": {"key": q.actor, "name": actor_name},
         "submitted": iso8601(q.submitted),
         "attempts": q.attempts,
@@ -191,7 +254,7 @@ pub async fn list(
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
-    let (tenant, caller) = match prelude(&app, &client, &origin, &headers).await {
+    let (tenant, caller) = match prelude_inside(&app, &client, &origin, &headers).await {
         Ok(x) => x,
         Err(r) => return r,
     };
@@ -225,14 +288,12 @@ pub async fn list(
         };
         for r in &rows {
             if status.is_none_or(|s| (s == "running") == r.running) {
-                jobs.push(queued_json(
-                    r,
-                    names.get(&r.actor).map(String::as_str),
-                    caller.identity.actor_key.as_deref(),
-                ));
+                jobs.push(queued_json(r, names.get(&r.actor).map(String::as_str)));
             }
         }
     }
+    // The rows so far are the queue's, the rest the finished jobs' records.
+    let in_queue = jobs.len();
     if status != Some("queued") {
         let sql = format!(
             "SELECT {JOB_COLUMNS} FROM view.job j
@@ -261,6 +322,19 @@ pub async fn list(
             }
         }
     }
+    let actors: Vec<String> = jobs
+        .iter()
+        .filter_map(|j| j["actor"]["key"].as_str().map(str::to_string))
+        .collect();
+    let reader = match Reader::of(&**client, &tenant.slug, &caller, &actors).await {
+        Ok(r) => r,
+        Err(e) => return internal(&e),
+    };
+    let jobs: Vec<Value> = jobs
+        .into_iter()
+        .enumerate()
+        .map(|(i, j)| reader.shown(j, i < in_queue))
+        .collect();
     ok(&headers, &json!({"jobs": jobs}))
 }
 
@@ -275,7 +349,7 @@ pub async fn get(
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
-    let (tenant, caller) = match prelude(&app, &client, &origin, &headers).await {
+    let (tenant, caller) = match prelude_inside(&app, &client, &origin, &headers).await {
         Ok(x) => x,
         Err(r) => return r,
     };
@@ -321,11 +395,7 @@ pub async fn get(
                     Ok(n) => n,
                     Err(e) => return internal(&e),
                 };
-            let mut v = queued_json(
-                q,
-                names.get(&q.actor).map(String::as_str),
-                caller.identity.actor_key.as_deref(),
-            );
+            let mut v = queued_json(q, names.get(&q.actor).map(String::as_str));
             if let Some(r) = record {
                 let j = job_json(r);
                 v["started"] = j["started"].clone();
@@ -366,7 +436,12 @@ pub async fn get(
         Err(e) => return internal(&e),
     };
     v["rejects"] = Value::Array(rejects);
-    ok(&headers, &v)
+    let actor = v["actor"]["key"].as_str().unwrap_or_default().to_string();
+    let reader = match Reader::of(&**client, &tenant.slug, &caller, &[actor]).await {
+        Ok(r) => r,
+        Err(e) => return internal(&e),
+    };
+    ok(&headers, &reader.shown(v, in_queue.is_some()))
 }
 
 // ---------------------------------------------------------------------------------------

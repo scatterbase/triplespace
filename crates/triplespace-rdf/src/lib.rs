@@ -379,8 +379,57 @@ pub async fn dump(client: &mut Client, req: &Request<'_>) -> Result<Manifest, Du
         fs::remove_dir_all(&final_dir).map_err(|e| DumpError::Io(final_dir.clone(), e))?;
     }
     fs::rename(&partial, &final_dir).map_err(|e| DumpError::Io(final_dir.clone(), e))?;
+    // A dump a suppression withdrew is no longer served (`Withdrawn`), and is deleted
+    // here, before the count of dumps to keep is taken (09 §9.7; 0118 A6, A8).
+    let withdrawn = Withdrawn::read(&*client, req.tenant, req.dir)
+        .await
+        .map_err(db)?;
+    for old in list(req.dir).map_err(|e| DumpError::Io(req.dir.to_path_buf(), e))? {
+        if withdrawn.holds(&old) {
+            let path = req.dir.join(&old);
+            fs::remove_dir_all(&path).map_err(|e| DumpError::Io(path, e))?;
+        }
+    }
     prune(req.dir, req.keep)?;
     Ok(manifest)
+}
+
+/// The dumps a suppression withdrew (09 §9.7; 0118 A6): a dump whose snapshot was taken
+/// while something later suppressed was public holds it, and stops being served. A
+/// suppression lifted afterwards does not bring the dump back: it is deleted when the next
+/// dump is written.
+#[derive(Debug, Clone, Default)]
+pub struct Withdrawn(Vec<acl_read::Suppression>);
+
+impl Withdrawn {
+    /// The suppressions that reach a dump in `dir`.
+    ///
+    /// # Errors
+    ///
+    /// A database failure.
+    pub async fn read<C: scatter_log_postgres::PgClient>(
+        client: &C,
+        tenant: &str,
+        dir: &Path,
+    ) -> Result<Self, String> {
+        // A directory that cannot be read has no dump to withdraw.
+        let Some(oldest) = list(dir).ok().and_then(|n| n.into_iter().next()) else {
+            return Ok(Self::default());
+        };
+        Ok(Self(
+            acl_read::suppressions_since(client, tenant, &oldest).await?,
+        ))
+    }
+
+    /// Whether the dump `name` is withdrawn. A dump is named by the second its snapshot
+    /// shows, so one taken in the second of a suppression, or of the record it
+    /// suppressed, counts as holding it.
+    #[must_use]
+    pub fn holds(&self, name: &str) -> bool {
+        self.0
+            .iter()
+            .any(|s| name <= s.at.as_str() && s.since.as_deref().is_none_or(|since| since <= name))
+    }
 }
 
 /// The dump names in `dir`, oldest first: the directories a [`dump`] completed.

@@ -25,7 +25,7 @@ use triplespace_api_action::http_cache::{self, Class};
 use triplespace_projections::read::iso8601;
 
 use crate::entity_route::{error, internal};
-use crate::settings::prelude;
+use crate::settings::prelude_inside;
 
 /// The most queued entities the route counts.
 pub const QUEUED_CAP: u64 = 10_000;
@@ -114,7 +114,7 @@ pub async fn handle(
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
-    let (tenant, _) = match prelude(&app, &client, &origin, &headers).await {
+    let (tenant, _) = match prelude_inside(&app, &client, &origin, &headers).await {
         Ok(x) => x,
         Err(r) => return r,
     };

@@ -143,6 +143,16 @@ pub struct Page {
 const PAGE_COLUMNS: &str = "page_id, ns, title, content_model, latest_revid, latest_offset,
     COALESCE(len, 0), (EXTRACT(EPOCH FROM latest_at) * 1000000)::bigint, is_redirect, revisions";
 
+/// A thread goes with its home (09 §4.4): one homed on a deleted talk page or board is
+/// not served at its own title or page ID either, as `GET /thread/{id}` answers 410 for
+/// it. A condition on `view.page`, for the lookups that leave a deleted page out; true of
+/// every page that is not a thread.
+const HOME_STANDS: &str = "NOT EXISTS (
+    SELECT 1 FROM view.thread t
+    JOIN view.page h ON h.tenant = t.tenant AND h.page_id = t.talk_page_id
+    WHERE t.tenant = view.page.tenant AND t.page_id = view.page.page_id
+      AND h.page_id <> t.page_id AND h.deleted)";
+
 fn page_of(r: &tokio_postgres::Row) -> Page {
     let u = |i: usize| {
         r.get::<_, Option<i64>>(i)
@@ -234,7 +244,8 @@ pub async fn by_title(
         .query_opt(
             &format!(
                 "SELECT {PAGE_COLUMNS} FROM view.page
-                 WHERE tenant = $1 AND ns = $2 AND title = $3 AND NOT deleted AND latest_offset IS NOT NULL"
+                 WHERE tenant = $1 AND ns = $2 AND title = $3 AND NOT deleted AND latest_offset IS NOT NULL
+                   AND {HOME_STANDS}"
             ),
             &[&tenant, &ns, &title],
         )
@@ -299,7 +310,8 @@ pub async fn by_id(
         .query_opt(
             &format!(
                 "SELECT {PAGE_COLUMNS} FROM view.page
-                 WHERE tenant = $1 AND page_id = $2 AND NOT deleted AND latest_offset IS NOT NULL"
+                 WHERE tenant = $1 AND page_id = $2 AND NOT deleted AND latest_offset IS NOT NULL
+                   AND {HOME_STANDS}"
             ),
             &[&tenant, &i64::try_from(page_id).unwrap_or(i64::MAX)],
         )
@@ -644,7 +656,8 @@ impl Links {
     }
 
     /// Reads what the links of a text need: their targets' existence, redirects and labels.
-    /// A page hidden from the viewer is a red link, as a missing page is (09 §5.3).
+    /// A page or an entity hidden from the viewer is a red link, as a missing one is, and
+    /// its label is not read (09 §5.3).
     pub async fn read(
         db: &Client,
         tenant: &str,
@@ -706,16 +719,31 @@ impl Links {
         }
         let mut entities = HashSet::new();
         let mut labels = HashMap::new();
-        if !ids.is_empty() {
+        if !ids.is_empty() && !hidden.every_entity() {
+            // The entities the viewer may read, as an entity search filters them: by ID
+            // and set, by namespace and by the graph serving each (0056 §8).
+            let graph = crate::modules::search::graph_filter("e.id", "$5");
             for r in db
                 .query(
-                    "SELECT id FROM view.entity WHERE tenant IN ($1, '') AND id = ANY($2) AND NOT deleted",
-                    &[&tenant, &ids],
+                    &format!(
+                        "SELECT e.id FROM view.entity e
+                         WHERE e.tenant IN ($1, '') AND e.id = ANY($2) AND NOT e.deleted
+                           AND NOT (e.id = ANY($3)) AND NOT (e.type = ANY($4)) AND {graph}"
+                    ),
+                    &[
+                        &tenant,
+                        &ids,
+                        &hidden.entity_ids(),
+                        &hidden.entity_types(),
+                        &hidden.graph_list(),
+                    ],
                 )
                 .await?
             {
                 entities.insert(r.get::<_, String>(0));
             }
+            // Labels of those alone: a hidden entity's label would name it.
+            let ids: Vec<&String> = ids.iter().filter(|id| entities.contains(*id)).collect();
             for r in db
                 .query(
                     "SELECT entity_id, text FROM view.term

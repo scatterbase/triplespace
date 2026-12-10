@@ -51,7 +51,7 @@ pub fn marked_suppression(record: &Record) -> bool {
 }
 
 /// The visibility bits, as MediaWiki numbers them.
-mod bits {
+pub(crate) mod bits {
     pub const CONTENT: i16 = 1;
     pub const COMMENT: i16 = 2;
     pub const USER: i16 = 4;
@@ -286,6 +286,10 @@ async fn purge(
             }
             if restriction_changed {
                 crate::generation::bump(cx, tenant, &entities, &pages).await?;
+                // The update stream holds the public form of each member, which the
+                // set's restriction has just changed (09 §9.7; 0118 §8).
+                let ids: Vec<&str> = entities.iter().map(String::as_str).collect();
+                crate::rdf_work::queue(cx, tenant, &ids).await?;
             }
         }
         Target::Statement(guid) => {

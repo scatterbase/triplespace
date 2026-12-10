@@ -117,12 +117,15 @@ pub async fn resolve(ctx: &Ctx, site: &Site) -> Result<PageSet, ApiError> {
     let hidden = pages::hidden(ctx).await?;
     let follow = ctx.params.flag("redirects");
     let mut set = PageSet::default();
-    let mut entities: Vec<(EntityId, Option<u64>, Option<String>)> = Vec::new();
+    // Each entity asked for, with the entry that answers for it when it is missing or
+    // absent: the request's own words (a title, a page ID, a revision ID) and never the
+    // entity's ID, which a caller who may not read the entity has not been given (09 §5.3).
+    let mut entities: Vec<(EntityId, Option<u64>, Value)> = Vec::new();
     let mut docs: Vec<(Page, Option<u64>)> = Vec::new();
 
     for t in &titles {
         if let Some(id) = pages::entity_of_title(site, t) {
-            entities.push((id, None, Some(t.clone())));
+            entities.push((id, None, json!({"title": t, "missing": flag(ctx)})));
             continue;
         }
         let Some(title) = pages::resolve_title(site, t) else {
@@ -155,7 +158,7 @@ pub async fn resolve(ctx: &Ctx, site: &Site) -> Result<PageSet, ApiError> {
             // An entity the caller may not read is absent; its page ID names nothing
             // (09 §5.3).
             if crate::pages::entity_readable(ctx, id.as_str(), None).await? {
-                entities.push((id, None, None));
+                entities.push((id, None, json!({"pageid": n, "missing": flag(ctx)})));
                 continue;
             }
             set.missing.push(json!({"pageid": n, "missing": flag(ctx)}));
@@ -178,7 +181,7 @@ pub async fn resolve(ctx: &Ctx, site: &Site) -> Result<PageSet, ApiError> {
             .await?;
         match row.map(|r| (r.get::<_, Option<i16>>(0), r.get::<_, Option<String>>(1))) {
             Some((Some(1), Some(id))) => match EntityId::parse(&id) {
-                Ok(id) => entities.push((id, Some(n), None)),
+                Ok(id) => entities.push((id, Some(n), json!({"revid": n, "missing": flag(ctx)}))),
                 Err(_) => set.missing.push(json!({"revid": n, "missing": flag(ctx)})),
             },
             Some((Some(2), Some(id))) => {
@@ -216,10 +219,13 @@ pub async fn resolve(ctx: &Ctx, site: &Site) -> Result<PageSet, ApiError> {
                         set.missing.push(json!({"ns": to_ns, "title": site.prefixed(to_ns.unwrap_or(0), &to_title), "missing": flag(ctx)}));
                         continue;
                     };
-                    match pages::by_id(ctx.db(), tenant, &hidden, t).await? {
-                        Some(p) => p,
-                        None => continue,
-                    }
+                    // A target the caller may not read is a target that is missing
+                    // (09 §5.3), and is listed as one.
+                    let Some(p) = pages::by_id(ctx.db(), tenant, &hidden, t).await? else {
+                        set.missing.push(json!({"ns": to_ns, "title": site.prefixed(to_ns.unwrap_or(0), &to_title), "missing": flag(ctx)}));
+                        continue;
+                    };
+                    p
                 }
                 None => page,
             }
@@ -229,13 +235,12 @@ pub async fn resolve(ctx: &Ctx, site: &Site) -> Result<PageSet, ApiError> {
         set.pages.push(PageAsk::document(site, page, only_revid));
     }
 
-    for (id, only_revid, title) in entities {
+    for (id, only_revid, missing) in entities {
         if let Some(mut ask) = entity_ask(ctx, &id).await? {
             ask.only_revid = only_revid;
             set.pages.push(ask);
         } else {
-            let t = title.unwrap_or_else(|| id.as_str().to_string());
-            set.missing.push(json!({"title": t, "missing": flag(ctx)}));
+            set.missing.push(missing);
         }
     }
     Ok(set)

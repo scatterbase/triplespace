@@ -13,7 +13,7 @@ use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::http_cache::{self, Class};
 
 use crate::entity_route::internal;
-use crate::settings::prelude;
+use crate::settings::prelude_inside;
 
 /// `GET /entity-sources`.
 pub async fn handle(
@@ -25,7 +25,7 @@ pub async fn handle(
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
-    let (tenant, _) = match prelude(&app, &client, &origin, &headers).await {
+    let (tenant, _) = match prelude_inside(&app, &client, &origin, &headers).await {
         Ok(x) => x,
         Err(r) => return r,
     };

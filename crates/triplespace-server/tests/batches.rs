@@ -421,6 +421,51 @@ async fn batches_are_keyed_rejected_closed_and_reverted() {
         "and reject it: {html}"
     );
 
+    // A job's row has a public form (0118 A5; 09 §9.5): everyone reads its status and its
+    // actor, and its parameters and rejects go to its actor and to `ts-viewrejects`.
+    assert!(shown["params"].is_object(), "the owner's own job: {shown}");
+    assert!(shown["rejects"].is_array(), "{shown}");
+    assert!(shown.get("withheld").is_none(), "{shown}");
+    let mut anon = Client {
+        router: site.clone(),
+        cookie: None,
+    };
+    for who in [&mut alice, &mut anon] {
+        let theirs = who.rest("GET", &format!("/jobs/{j1}"), None).await.json();
+        assert_eq!(theirs["status"], shown["status"], "{theirs}");
+        assert_eq!(theirs["actor"], shown["actor"], "{theirs}");
+        assert_eq!(theirs["batch"], hash, "{theirs}");
+        assert!(theirs["params"].is_null(), "{theirs}");
+        assert!(theirs.get("rejects").is_none(), "{theirs}");
+        assert_eq!(
+            theirs["withheld"],
+            json!(["params", "error", "rejects"]),
+            "{theirs}"
+        );
+        let listed = who.rest("GET", "/jobs", None).await.json();
+        let row = listed["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|j| j["id"] == j1)
+            .unwrap_or_else(|| panic!("{listed}"))
+            .clone();
+        assert!(row["params"].is_null(), "{row}");
+        assert_eq!(row["actor"], shown["actor"], "{row}");
+    }
+    let hers = alice.rest("GET", &format!("/jobs/{j2}"), None).await.json();
+    assert!(hers["params"].is_object(), "her own job: {hers}");
+    assert!(hers.get("withheld").is_none(), "{hers}");
+    let listed = owner.rest("GET", "/jobs", None).await.json();
+    assert!(
+        listed["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|j| j["params"].is_object() && j.get("withheld").is_none()),
+        "a holder of ts-viewrejects reads every job whole: {listed}"
+    );
+
     // Alice cannot reject; the owner rejects Alice's batch, and her next write under it is
     // refused in the write path (0104 §2, §5).
     let csrf_a = alice.token("csrf").await;

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-02 (A136)
+- **Updated:** 2026-12-08 (A137)
 - **Author:** James Hare / Claude Opus; revision by James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -1171,3 +1171,12 @@ Replaced text: 22 §3.4 (the sentences on Git dependencies and a repository of t
 - **Source:** 0116 §8
 - **Change:** extends §2
 - **Summary:** `scatter-wikibase-fusion` holds which statements project and what each projects; `triplespace-projections` holds `view.projected_statement` and `view.projection_link`, the queueing of the entities they name and the declaration-change job. No new crate and no new edge. Chapter text: 22 §2.1 (`crates.toml`).
+
+### A137. SQL on a schema lives with the crate that owns it
+
+- **Date:** 2026-12-08
+- **Source:** 0118 §4, §11
+- **Change:** extends §2, §3
+- **Summary:** A new crate rule, 13: a statement naming `view`, `log` or `private` is written in a crate the crate map marks as owning that schema, the API crates hold none, and `cargo xtask sql` checks it against a list of remaining sites that may only shrink. The crate map's entries for `triplespace-db`, `triplespace-projections` and the API crates say what each holds of 0118. Chapter text: 22 §1.2, §2.1.
+
+Replaced text: none.

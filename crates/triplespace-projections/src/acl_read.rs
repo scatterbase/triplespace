@@ -280,6 +280,11 @@ pub const ENTITY_NAMESPACES: &[(&str, i32)] = &[
 /// The namespace of an entity by its ID: a keyed type's by its prefix, a property's by
 /// `P`, a lexeme's by `L`, an item's otherwise (foreign IDs, `WDQ42`, are items unless
 /// their provider's type says otherwise, which the resolver knows and this does not).
+///
+/// The type letter is the one before the number, not the first the ID has: a foreign ID
+/// opens with its provider's code, which may itself hold a `Q`, a `P` or an `L`
+/// (`LBQ5` is Librarybase's item 5, not a lexeme), and a restricted Item namespace
+/// covers it (09 §4.4).
 #[must_use]
 pub fn entity_namespace(id: &str) -> Option<i32> {
     if let Some((kind, _)) = id.split_once(':') {
@@ -288,9 +293,10 @@ pub fn entity_namespace(id: &str) -> Option<i32> {
             .find(|(t, _)| *t == kind)
             .map(|(_, ns)| *ns);
     }
-    let local =
-        id.trim_start_matches(|c: char| c.is_ascii_uppercase() && c != 'Q' && c != 'P' && c != 'L');
-    Some(match local.chars().next() {
+    // A form or a sense (`L5-F1`) is its lexeme's.
+    let whole = id.split_once('-').map_or(id, |(entity, _)| entity);
+    let letters = whole.trim_end_matches(|c: char| c.is_ascii_digit());
+    Some(match letters.chars().next_back() {
         Some('P') => 122,
         Some('L') => 146,
         _ => 120,
@@ -310,6 +316,7 @@ fn refuses(acl: &Acl, effective: &Effective, at: Timestamp) -> bool {
 /// What `effective` may not read on the tenant at `at` (see [`Hidden`]): one query for the
 /// tenant's confidential ACLs and, when a page or namespace is hidden, one for the threads
 /// whose home talk page it hides.
+#[allow(clippy::too_many_lines)]
 pub async fn hidden<C: PgClient>(
     client: &C,
     tenant: &str,
@@ -368,7 +375,18 @@ pub async fn hidden<C: PgClient>(
                     }
                 }
             }
-            _ => {}
+            // Every kind is named, so that a new one does not compile until this says
+            // what it hides (0118 §12 rule 2). These hide no whole page or entity here: a
+            // statement, a property and a record are redacted where they are read
+            // (09 §4.4, §6.3), an account's pages are hidden below, a blob's takedown
+            // joins the chain of what shows it, and another tenant's ACL is not this
+            // tenant's.
+            AclTarget::Statement(_)
+            | AclTarget::Property(_)
+            | AclTarget::Record { .. }
+            | AclTarget::Actor(_)
+            | AclTarget::Blob(_)
+            | AclTarget::Tenant(_) => {}
         }
     }
     hide_user_pages(client, tenant, effective, at, &rows, &mut h).await?;
@@ -672,7 +690,41 @@ async fn enclosing<C: Partitions>(
 
 /// The chain of a page: the page, its namespace, the `pages` graph and the tenant; for a
 /// talk page, its subject's ACL too when that ACL took the talk page with it (`talk`).
+///
+/// A thread is a page, and a caller that has a page ID need not know which it has: for a
+/// thread this is [`thread_chain`], with the home talk page or board that encloses it
+/// (09 §4.4). Without that leg a moderation module given a thread's page ID decided on
+/// the thread and its namespace alone, and a thread homed on a confidential or deleted
+/// talk page answered as one homed nowhere.
 pub async fn page_chain<C: Partitions>(
+    client: &C,
+    tenant: &str,
+    page_id: u64,
+) -> Result<Vec<Acl>, String> {
+    let id = i64::try_from(page_id).map_err(|e| e.to_string())?;
+    // Whether it is a thread is read with the page's row, so that a page that is not one
+    // costs no statement more than before.
+    let row = client
+        .query_opt(
+            "SELECT p.ns, p.title,
+                    EXISTS (SELECT 1 FROM view.thread t
+                            WHERE t.tenant = p.tenant AND t.page_id = p.page_id)
+             FROM view.page p WHERE p.tenant = $1 AND p.page_id = $2",
+            &[&tenant, &id],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    if row.as_ref().is_some_and(|r| r.get::<_, bool>(2))
+        && let Some(chain) = thread_chain(client, tenant, page_id).await?
+    {
+        return Ok(chain);
+    }
+    let row = row.map(|r| (r.get(0), r.get(1)));
+    chain_of_page(client, tenant, page_id, row).await
+}
+
+/// [`page_chain`] for a thread's home, which is not a thread.
+async fn own_page_chain<C: Partitions>(
     client: &C,
     tenant: &str,
     page_id: u64,
@@ -686,6 +738,17 @@ pub async fn page_chain<C: Partitions>(
         .await
         .map_err(|e| sql(&e))?
         .map(|r| (r.get(0), r.get(1)));
+    chain_of_page(client, tenant, page_id, row).await
+}
+
+/// The chain of a page from its row, `(ns, title)`, when it has one.
+async fn chain_of_page<C: Partitions>(
+    client: &C,
+    tenant: &str,
+    page_id: u64,
+    row: Option<(i32, String)>,
+) -> Result<Vec<Acl>, String> {
+    let id = i64::try_from(page_id).map_err(|e| e.to_string())?;
     let mut targets = vec![AclTarget::Page(page_id)];
     if let Some((ns, _)) = &row {
         targets.push(AclTarget::Namespace(i64::from(*ns)));
@@ -839,6 +902,78 @@ pub async fn entity_chain<C: Partitions>(
             .map(AclTarget::Set),
     );
     targets.push(AclTarget::Tenant(tenant.to_string()));
+    current(client, tenant, &targets).await
+}
+
+/// A suppression as a dump is tested against it (09 §9.7; 0118 A6): the instants between
+/// which a dump could hold what it suppressed, as dump names (`YYYYMMDDTHHMMSSZ`), which
+/// sort as their instants do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Suppression {
+    /// When the suppressed record was written, where the suppression is of one record
+    /// and the record has an activity row; `None` for any other target, which a dump of
+    /// any age could hold.
+    pub since: Option<String>,
+    /// When it was suppressed.
+    pub at: String,
+}
+
+/// The tenant's suppressions written at or after the instant the dump `oldest` shows, the
+/// only ones a kept dump can predate. A hidden username counts; its unhiding does not.
+pub async fn suppressions_since<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    oldest: &str,
+) -> Result<Vec<Suppression>, String> {
+    const NAME: &str = "YYYYMMDD\"T\"HH24MISS\"Z\"";
+    // A record's partition is in the target as an unsigned number and stored bit for bit
+    // as a signed one (`scatter_log_postgres::ids`). A name is read back as UTC whatever
+    // the session's time zone is.
+    let rows = client
+        .query(
+            &format!(
+                "SELECT to_char(a.time AT TIME ZONE 'UTC', '{NAME}'),
+                        (SELECT to_char(r.time AT TIME ZONE 'UTC', '{NAME}')
+                         FROM view.activity r
+                         WHERE a.target_kind = {record} AND r.tenant = a.tenant
+                           AND r.partition = (CASE
+                                 WHEN split_part(a.target_id, ':', 1)::numeric > 9223372036854775807
+                                 THEN split_part(a.target_id, ':', 1)::numeric - 18446744073709551616
+                                 ELSE split_part(a.target_id, ':', 1)::numeric END)::bigint
+                           AND r.\"offset\" = split_part(a.target_id, ':', 2)::bigint
+                         LIMIT 1)
+                 FROM view.activity a
+                 WHERE a.tenant = $1 AND a.log_type = 'suppress'
+                   AND a.log_action <> 'unhide-user'
+                   AND a.time >= to_timestamp($2, '{NAME}')::timestamp AT TIME ZONE 'UTC'",
+                record = crate::common::target_kind::RECORD,
+            ),
+            &[&tenant, &oldest],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(rows
+        .iter()
+        .map(|r| Suppression {
+            at: r.get(0),
+            since: r.get(1),
+        })
+        .collect())
+}
+
+/// The chain a new entity of a namespace is created under (09 §4.4): the namespace, the
+/// graph and the tenant. It has no ACL of its own yet and is in no set.
+pub async fn new_entity_chain<C: Partitions>(
+    client: &C,
+    tenant: &str,
+    ns: i32,
+    graph: &str,
+) -> Result<Vec<Acl>, String> {
+    let targets = [
+        AclTarget::Namespace(i64::from(ns)),
+        AclTarget::Graph(graph.to_string()),
+        AclTarget::Tenant(tenant.to_string()),
+    ];
     current(client, tenant, &targets).await
 }
 
@@ -1045,7 +1180,7 @@ pub async fn thread_chain<C: Partitions>(
         .and_then(|h| u64::try_from(h).ok())
         .filter(|h| *h != thread)
     {
-        Some(h) => chain.extend(page_chain(client, tenant, h).await?),
+        Some(h) => chain.extend(own_page_chain(client, tenant, h).await?),
         None => chain.extend(
             current(
                 client,
@@ -1145,4 +1280,38 @@ pub async fn record_acls<C: Partitions>(
             _ => None,
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // 09 §4.4: an entity is under its namespace's ACL, whatever its provider's code spells.
+    #[test]
+    fn an_entity_namespace_is_read_from_the_letter_before_the_number() {
+        for (id, ns) in [
+            ("Q5", 120),
+            ("P31", 122),
+            ("L7", 146),
+            ("L7-F1", 146),
+            ("WDQ42", 120),
+            ("WDP31", 122),
+            ("WDL7", 146),
+            // A provider code that holds a type letter: Librarybase (`LB`), and ones
+            // that hold `Q` or `P`.
+            ("LBQ5", 120),
+            ("LBP3", 122),
+            ("LBL9", 146),
+            ("PQQ1", 120),
+            ("QPL2", 146),
+            ("domain:example.org", 210),
+        ] {
+            assert_eq!(entity_namespace(id), Some(ns), "{id}");
+        }
+        assert_eq!(entity_namespace("nonesuch:x"), None);
+        let mut h = Hidden::default();
+        h.namespaces.insert(120);
+        assert!(h.entity("LBQ5", None), "a hidden Item namespace hides LBQ5");
+        assert!(!h.entity("LBP3", None));
+    }
 }

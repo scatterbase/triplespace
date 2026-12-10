@@ -447,15 +447,22 @@ async fn resolve_member(
 }
 
 /// A member the caller may add or remove: a page that exists and that the caller may
-/// read; one it may not read answers as missing (09 §5.3).
-async fn check_member(ctx: &Ctx, m: &scatter_actors::acl::SetMember) -> Result<(), ApiError> {
-    match m {
-        scatter_actors::acl::SetMember::Page(p) => {
-            known_chain(ctx, &Target::Page(*p)).await?;
-        }
-        scatter_actors::acl::SetMember::Entity(e) => {
-            known_chain(ctx, &Target::Entity(e.clone())).await?;
-        }
+/// read; one it may not read answers as missing (09 §5.3). Adding one needs `protect` on
+/// the member's own chain as well as on the set (0016 A55; 09 §3.2): joining a restricted
+/// set restricts the member, and a group scoped within the set would otherwise gain its
+/// permissions on any page it could read by adding it.
+async fn check_member(
+    ctx: &Ctx,
+    m: &scatter_actors::acl::SetMember,
+    adding: bool,
+) -> Result<(), ApiError> {
+    let target = match m {
+        scatter_actors::acl::SetMember::Page(p) => Target::Page(*p),
+        scatter_actors::acl::SetMember::Entity(e) => Target::Entity(e.clone()),
+    };
+    let chain = known_chain(ctx, &target).await?;
+    if adding {
+        check_chain(ctx, &target, &chain).await?;
     }
     Ok(())
 }
@@ -510,7 +517,7 @@ pub async fn create_set(ctx: &Ctx, body: &Map<String, Value>) -> Result<Value, A
     known_groups(ctx, &names).await?;
     let members = members_of(ctx, body).await?;
     for m in &members {
-        check_member(ctx, m).await?;
+        check_member(ctx, m, true).await?;
     }
     let mut acl = Acl::protect(Target::Set(0), &[], "", None);
     acl.read_kind = restrictions
@@ -558,7 +565,7 @@ async fn change_member(
     let target = Target::Set(set);
     let chain = known_chain(ctx, &target).await?;
     check_chain(ctx, &target, &chain).await?;
-    check_member(ctx, &member).await?;
+    check_member(ctx, &member, add).await?;
     let mut acl = current(ctx, &target)
         .await?
         .ok_or_else(|| no_target(&target.key()))?;

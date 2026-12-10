@@ -71,9 +71,37 @@ impl EditMeta {
             summary: ctx.params.get("summary").map(str::to_string),
             bot: ctx.params.flag("bot"),
             baserevid,
-            tags: ctx.params.list("tags"),
+            tags: tags(ctx)?,
         })
     }
+}
+
+/// The prefixes of the tags a path of the server writes, which no request may apply by
+/// hand (09 §7.6).
+const RESERVED_TAG_PREFIXES: [&str; 4] = ["job:", "oauth:", "filter:", "mw-"];
+
+/// The change tags a request applies by hand, its `tags` parameter (09 §7.6). A tag that
+/// a path of the server writes is refused, as MediaWiki refuses a software-defined tag:
+/// the reserved prefixes, and `bot`, which the feeds read as the bot flag and which the
+/// `bot` and `markbot` parameters write for a caller holding the right (0030 A14). Every
+/// write module takes its tags through this.
+///
+/// # Errors
+///
+/// `tags-apply-not-allowed-one`, naming the tag.
+pub fn tags(ctx: &Ctx) -> Result<Vec<String>, ApiError> {
+    // 0030 §5, A14
+    let tags = ctx.params.list("tags");
+    if let Some(t) = tags
+        .iter()
+        .find(|t| *t == "bot" || RESERVED_TAG_PREFIXES.iter().any(|p| t.starts_with(p)))
+    {
+        return Err(ApiError::new(
+            "tags-apply-not-allowed-one",
+            format!("The tag \"{t}\" is not allowed to be manually applied."),
+        ));
+    }
+    Ok(tags)
 }
 
 /// Reads the entity's current state, asking Postgres for all of it: what a write diffs

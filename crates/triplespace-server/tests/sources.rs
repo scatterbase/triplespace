@@ -668,7 +668,8 @@ async fn a_source_is_declared_loaded_and_read_on_its_tenant() {
         assert_eq!(body["code"], "provider-not-found", "{body}");
     }
 
-    clusters(&c, &l0).await;
+    let local = clusters(&c, &l0).await;
+    a_restricted_member_leaves_its_cluster(&c, &local).await;
     policy_records(&database, &dir).await;
     standalone_worker(&database).await;
 
@@ -810,7 +811,7 @@ fn enc(text: &str) -> String {
 /// `canonical` naming the local item, and a search finds the cluster once. L0 held the
 /// source's entity as in no cluster, and drops that when the cluster is written (0014
 /// §2, A38).
-async fn clusters(c: &Client, l0: &triplespace_api_action::l0::L0) {
+async fn clusters(c: &Client, l0: &triplespace_api_action::l0::L0) -> String {
     let source = c
         .get("action=wbgetentities&ids=lb:Q1&props=labels|claims")
         .await;
@@ -909,6 +910,189 @@ async fn clusters(c: &Client, l0: &triplespace_api_action::l0::L0) {
     assert_eq!(status, StatusCode::OK, "{bundle}");
     assert_eq!(bundle["entity"]["canonical"], local.as_str());
     cluster_history(c, &local).await;
+    local
+}
+
+/// 09 §9.7; 0118 A7 (the audit's R13 and R21): a cluster's public form leaves out a member
+/// some readers may not read. While `local` is confidential it is in no cluster: the
+/// source's entity is itself again, with none of the local item's terms and no
+/// `canonical`, in the Action API, the page bundle and `/labels`; a search finds the
+/// source's entity and not the local one; and its group reads the local item as itself.
+/// Retiring the restriction puts the cluster back.
+#[allow(clippy::too_many_lines)]
+async fn a_restricted_member_leaves_its_cluster(c: &Client, local: &str) {
+    let (cookie, csrf) = c.owner_session().await;
+    // A label only the local item has, which `/labels` takes for the source's entity from
+    // its cluster.
+    let (_, set, _) = c
+        .send(
+            "POST",
+            "/w/api.php",
+            Some(&cookie),
+            Some((
+                "application/x-www-form-urlencoded",
+                format!(
+                    "action=wbsetlabel&id={local}&language=gd&value=Cruinnichte&token={}&format=json&formatversion=2",
+                    enc(&csrf)
+                ),
+            )),
+        )
+        .await;
+    assert!(set.get("error").is_none(), "{set}");
+    let labels = "/w/rest.php/triplespace/v0/labels?ids=lb:Q1&language=gd";
+    let (_, before) = c.raw(labels).await;
+    assert_eq!(
+        before["labels"]["lb:Q1"]["value"], "Cruinnichte",
+        "the cluster's label: {before}"
+    );
+    let (status, body, _) = c
+        .send(
+            "PUT",
+            &format!("/w/rest.php/triplespace/v0/acl/entity/{local}"),
+            Some(&cookie),
+            Some((
+                "application/json",
+                serde_json::json!({"restrictions": {"read": {"group": "owner"}}, "token": csrf})
+                    .to_string(),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // The cluster's notification reaches L0 a moment after the commit.
+    let mut v = serde_json::Value::Null;
+    for _ in 0..100 {
+        v = c.get("action=wbgetentities&ids=lb:Q1").await;
+        if v["entities"]["lb:Q1"].get("canonical").is_none() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let e = &v["entities"]["lb:Q1"];
+    assert!(e.get("canonical").is_none(), "{e}");
+    let own = e["labels"]["en"]["value"].as_str().expect("its own label");
+    assert_ne!(own, "Clustered", "{e}");
+    assert!(e["labels"].get("gd").is_none(), "{e}");
+    let (status, bundle) = c
+        .raw("/w/rest.php/triplespace/v0/entity/lb:Q1/page?prefer=local")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{bundle}");
+    assert!(bundle["entity"].get("canonical").is_none(), "{bundle}");
+    assert!(!bundle.to_string().contains("Clustered"), "{bundle}");
+    let (_, after) = c.raw(labels).await;
+    assert!(after["labels"].get("lb:Q1").is_none(), "{after}");
+    // The local item is not there for a reader outside its group, and a search finds the
+    // source's entity under its own ID.
+    let v = c.get(&format!("action=wbgetentities&ids={local}")).await;
+    assert!(v["entities"][local].get("missing").is_some(), "{v}");
+    let v = c
+        .get(&format!(
+            "action=wbsearchentities&search={}&language=en&limit=50",
+            enc(own)
+        ))
+        .await;
+    let ids: Vec<&str> = v["search"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r["id"].as_str())
+        .filter(|id| *id == "lb:Q1" || *id == local)
+        .collect();
+    assert_eq!(ids, ["lb:Q1"], "{v}");
+    // It is still an item: the local state the link made for it does not say what it is.
+    let v = c.get("action=wbgetentities&ids=lb:Q1&props=info").await;
+    assert_eq!(v["entities"]["lb:Q1"]["type"], "item", "{v}");
+    // Its group reads it as itself: its own label, and none of the source's statements.
+    let (_, v, _) = c
+        .send(
+            "GET",
+            &format!("/w/api.php?action=wbgetentities&ids={local}&format=json&formatversion=2"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+    let e = &v["entities"][local];
+    assert_eq!(e["labels"]["en"]["value"], "Clustered", "{v}");
+    assert!(
+        e["claims"]
+            .as_object()
+            .is_none_or(serde_json::Map::is_empty),
+        "{e}"
+    );
+
+    // Retired, the restriction lets the member back into its cluster.
+    let (status, body, _) = c
+        .send(
+            "DELETE",
+            &format!("/w/rest.php/triplespace/v0/acl/entity/{local}"),
+            Some(&cookie),
+            Some((
+                "application/json",
+                serde_json::json!({"token": csrf}).to_string(),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mut v = serde_json::Value::Null;
+    for _ in 0..100 {
+        v = c.get("action=wbgetentities&ids=lb:Q1").await;
+        if v["entities"]["lb:Q1"]["canonical"] == local {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let e = &v["entities"]["lb:Q1"];
+    assert_eq!(e["canonical"], local, "{e}");
+    assert_eq!(e["labels"]["en"]["value"], "Clustered", "{e}");
+
+    // A confidential set does the same to its member, and taking the member out of the
+    // set undoes it.
+    let json = |v: serde_json::Value| Some(("application/json", v.to_string()));
+    let (status, body, _) = c
+        .send(
+            "POST",
+            "/w/rest.php/triplespace/v0/acl/set",
+            Some(&cookie),
+            json(serde_json::json!({
+                "name": "Kept back",
+                "restrictions": {"read": {"group": "owner"}},
+                "members": [{"kind": "entity", "id": local}],
+                "token": csrf,
+            })),
+        )
+        .await;
+    assert!(status.is_success(), "{body}");
+    let set = body["id"].as_u64().expect("the set's ID");
+    let canonical_of = async |want: Option<&str>| {
+        let mut v = serde_json::Value::Null;
+        for _ in 0..100 {
+            v = c.get("action=wbgetentities&ids=lb:Q1").await;
+            if v["entities"]["lb:Q1"]
+                .get("canonical")
+                .and_then(|c| c.as_str())
+                == want
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        v["entities"]["lb:Q1"].clone()
+    };
+    let e = canonical_of(None).await;
+    assert!(e.get("canonical").is_none(), "{e}");
+    assert_ne!(e["labels"]["en"]["value"], "Clustered", "{e}");
+    let (status, body, _) = c
+        .send(
+            "DELETE",
+            &format!("/w/rest.php/triplespace/v0/acl/set/{set}/members/entity/{local}"),
+            Some(&cookie),
+            json(serde_json::json!({"token": csrf})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let e = canonical_of(Some(local)).await;
+    assert_eq!(e["canonical"], local, "{e}");
+    assert_eq!(e["labels"]["en"]["value"], "Clustered", "{e}");
 }
 
 /// The history of a member of the cluster `local` and `lb:Q1` are in.

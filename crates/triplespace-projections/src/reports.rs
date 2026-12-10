@@ -260,8 +260,10 @@ fn projection_reports() -> impl Iterator<Item = &'static Report> {
 }
 
 /// What an anonymous reader cannot see, for the public form of entries (0047 §4.5): the
-/// hidden namespaces and pages. A tenant-wide or `pages`-graph restriction is not applied
-/// here; the report page is behind it instead.
+/// hidden namespaces, pages and entities, the entity types whose namespace is hidden, and
+/// whether the `local` graph is, which holds every entity these readers count or list. A
+/// tenant-wide or `pages`-graph restriction is not applied here; the report page is behind
+/// it instead.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Public {
     /// Hidden namespaces.
@@ -270,6 +272,10 @@ pub struct Public {
     pub pages: Vec<i64>,
     /// Hidden entities.
     pub entities: Vec<String>,
+    /// The entity types whose namespace is hidden (`view.entity.type`).
+    pub entity_types: Vec<String>,
+    /// Whether the `local` graph is restricted: no local entity is public then.
+    pub local_graph: bool,
 }
 
 impl Public {
@@ -290,6 +296,8 @@ impl Public {
             namespaces: h.namespaces.iter().copied().collect(),
             pages: h.page_ids(),
             entities: h.entities.iter().cloned().collect(),
+            entity_types: h.entity_types(),
+            local_graph: h.graphs.contains("local"),
         })
     }
 }
@@ -1018,6 +1026,9 @@ async fn read_index<C: PgClient>(
                 "DoubleRedirects" => "AND m.page_id IS NOT NULL",
                 _ => "",
             };
+            // The redirect in the middle is read only where an anonymous reader may read it
+            // (0047 §4.5; 0118 §8): where it leads is its content, so a redirect to a
+            // hidden redirect is listed as a redirect and not as a double one.
             let q = format!(
                 "SELECT p.ns, p.title, r.target_ns, r.target_title, r.interwiki, r.fragment,
                         m.ns, m.title, r2.target_ns, r2.target_title, r2.interwiki
@@ -1026,6 +1037,7 @@ async fn read_index<C: PgClient>(
                  LEFT JOIN view.page m ON m.tenant = r.tenant AND m.ns = r.target_ns
                       AND m.title = r.target_title AND m.is_redirect AND NOT m.deleted
                       AND m.latest_offset IS NOT NULL
+                      AND NOT (m.ns = ANY($2) OR m.page_id = ANY($3))
                  LEFT JOIN view.redirect r2 ON r2.tenant = m.tenant AND r2.page_id = m.page_id
                  WHERE r.tenant = $1 AND {VISIBLE} {condition}
                  ORDER BY p.ns, p.title COLLATE \"C\" OFFSET $4 LIMIT $5"
@@ -1072,8 +1084,17 @@ async fn read_index<C: PgClient>(
                      FROM view.entity e
                      WHERE e.tenant = $1 AND e.type = 'property' AND NOT e.deleted
                        AND e.id ~ '^P[0-9]+$' AND NOT (e.id = ANY($2))
+                       AND NOT (e.type = ANY($6)) AND NOT $7
                      ORDER BY substr(e.id, 2)::bigint OFFSET $3 LIMIT $4",
-                    &[&tenant, &public.entities, &offset, &limit, &lang],
+                    &[
+                        &tenant,
+                        &public.entities,
+                        &offset,
+                        &limit,
+                        &lang,
+                        &public.entity_types,
+                        &public.local_graph,
+                    ],
                 )
                 .await
                 .map_err(|e| sql(&e))?;

@@ -226,9 +226,10 @@ Bots log in as **subsidiary accounts** of a person, never as the person:
 ```sh
 triplespace subsidiary create --tenant example --name "Alice bot" --operator Alice --group bot
 triplespace subsidiary key --tenant example --name "Alice bot" --label laptop \
-    --grant editentity --grant highvolume
+    --grant editentity --grant createeditmovepage --grant highvolume
 ```
 
+`editentity` lets the key edit entities; `createeditmovepage` lets it create them, and pages.
 The key is printed once. `lgname=Alice bot@laptop` with the secret is a MediaWiki bot password;
 `Authorization: Bearer {key ID}.{secret}` is the same credential without a session.
 [Client libraries](../clients.md) has what each client library needs.

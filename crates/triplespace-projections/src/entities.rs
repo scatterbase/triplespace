@@ -431,6 +431,18 @@ impl EntityProjection {
                 });
             }
         }
+        // A local state made for a foreign or a source's ID by a link or a correction has
+        // the type its ID implies, which for a source's ID is the source's name
+        // (`lb:Q1` as `lb`). The graph that holds the entity says what it is.
+        if id.form() != IdForm::Local
+            && let Some(kind) = contributions
+                .iter()
+                .find(|c| c.graph != "local")
+                .map(|c| c.entity.entity_type.clone())
+            && let Some(first) = contributions.first_mut().filter(|c| c.graph == "local")
+        {
+            first.entity.entity_type = kind;
+        }
         // What the tenant's statements project onto the entity is one more contribution,
         // the last (06 §7.4; 0116 A1). An entity no graph holds has no row to carry it:
         // its readers ask `inverse::onto_absent_keyed`.

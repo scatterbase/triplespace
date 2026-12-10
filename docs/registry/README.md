@@ -51,6 +51,14 @@ These are also listed in [`../decisions/OPEN.md`](../decisions/OPEN.md), generat
 
 - **Provider `agent_iri` values** in `providers.toml`: OpenAlex's (its Wikidata item) is still "to be set when confirmed", and OpenStreetMap and GDELT carry the same comment. **MusicBrainz's type codes** there were proposed when the adapter was drafted and never explicitly confirmed. (From the working notes, 0099 §5.)
 
+- **What a route answers an outsider of a private tenant, and whether it writes** ([0118](../decisions/0118-enforcement-below-the-handler.md) §2): a field on each entry of `routes.toml` and `action-api.toml`, `outsider = "served" | "limited" | "absent"` with `absent` the default, and the entry's statement that the route writes, which the request edge reads. Not written yet: the field is added, with each entry's value, in the change that builds the edge and teaches the parsers it, and the values are James's to confirm then.
+
+- **What each `view` table shows the reader role** ([0118](../decisions/0118-enforcement-below-the-handler.md) §12): a new file, `view-tables.toml`, with an entry for every table of `view`: its name, `read = "policy" | "public"`, and for `public` the reason. Not written yet: written with the policy of §7 and the check that compares it to a migrated database. The file's name is confirmed (0118 A4); its fields are the draft's until the file is written.
+
+- **Every output and its audience** ([0118](../decisions/0118-enforcement-below-the-handler.md) §12): a new file, `outputs.toml`, with an entry for the update stream, the dumps, the feeds, the search index, the reports and statistics, the inboxes and the response caches: its name, `audience = "public" | "viewer"`, and where it is stored. Not written yet: written with the queue of §8, which reads it. The file's name is confirmed (0118 A4); its fields are the draft's until the file is written.
+
+- **Which crates may hold SQL on a schema** ([0118](../decisions/0118-enforcement-below-the-handler.md) §4): a mark on a `crates.toml` row, `sql = ["view", "log"]`, read by `cargo xtask sql`. Not written yet: added with the check.
+
 - **Pages served at the auth base** ([0089](../decisions/0089-the-auth-host-and-instance-logins.md) §7): the field `auth = true` on `UserLogin`, `CreateAccount`, `Account` and `UserLogout` in `special-pages.toml`. Written as a comment beside each until `triplespace-titles` accepts it, since the parser rejects unknown fields.
 
 - **Commons as the source of Wikidata's `M` type** ([0065](../decisions/0065-mediainfo-captions-and-commons.md) §2, §5): the per-type fields `api`, `entity_data` and `dumps` on `[[provider.type]]`, pointing at `commons.wikimedia.org`. They are written as comments beside the `M` type in `providers.toml` until `scatter-providers` accepts them; the registry parser rejects unknown fields.

@@ -889,9 +889,10 @@ pub const INTERFACE_MAX_CHARS: usize = 2000;
 
 /// A tenant's Interface pages (0095 §2, §5) that anyone may read, as `(title, text)` by
 /// title, the title without its namespace: the overrides of interface messages and the
-/// names of IDs. A page under a read restriction, a redirect, or one longer than
-/// [`INTERFACE_MAX_CHARS`] is left out. Whether the tenant itself is private is not asked
-/// here: `meta=siteinfo` gives outsiders of a private tenant none of this.
+/// names of IDs. A page under a read restriction (its own, its namespace's or the `pages`
+/// graph's), a redirect, or one longer than [`INTERFACE_MAX_CHARS`] is left out. Whether
+/// the tenant itself is private is not asked here: `meta=siteinfo` and `meta=allmessages`
+/// give outsiders of a private tenant none of this.
 ///
 /// # Errors
 ///
@@ -931,7 +932,8 @@ pub async fn interface_pages<C: PgClient>(
         .iter()
         .filter(|r| {
             let id: i64 = r.get(0);
-            !hidden.namespaces.contains(&scatter_titles::INTERFACE)
+            !hidden.all_pages
+                && !hidden.namespaces.contains(&scatter_titles::INTERFACE)
                 && !hidden.pages.contains(&id.cast_unsigned())
         })
         .map(|r| {

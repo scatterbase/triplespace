@@ -14,7 +14,9 @@
 //!
 //! A dump holds what an anonymous reader may read, so a tenant an anonymous reader may not
 //! read serves none, whatever was written while it was public (09 §4.7; 02 §6.4). Without
-//! `dumps.dir` the routes are 404.
+//! `dumps.dir` the routes are 404. A dump taken while something since suppressed was
+//! public is withdrawn: it is not listed, `latest` passes over it, and its files are 404
+//! (09 §9.7; 0118 A6).
 
 use std::path::{Path as FsPath, PathBuf};
 
@@ -41,9 +43,37 @@ fn not_found() -> Response {
     plain(StatusCode::NOT_FOUND, "no such dump")
 }
 
-/// The tenant's dump directory, if the instance has dumps and an anonymous reader may
-/// read the tenant.
-async fn tenant_dir(app: &App, origin: &Origin, headers: &HeaderMap) -> Result<PathBuf, Response> {
+/// A tenant's dumps as they are served: the directory, and the dumps a suppression
+/// withdrew.
+struct Dumps {
+    dir: PathBuf,
+    withdrawn: triplespace_rdf::Withdrawn,
+}
+
+impl Dumps {
+    /// The names of the dumps served, oldest first.
+    fn names(&self) -> Vec<String> {
+        let mut names = triplespace_rdf::list(&self.dir).unwrap_or_default();
+        names.retain(|n| !self.withdrawn.holds(n));
+        names
+    }
+
+    /// A dump's name, `latest` resolving to the newest served; `None` for a name that is
+    /// not a dump's or that is withdrawn.
+    fn name(&self, name: &str) -> Option<String> {
+        if name == "latest" {
+            self.names().pop()
+        } else if triplespace_rdf::is_dump_name(name) && !self.withdrawn.holds(name) {
+            Some(name.to_string())
+        } else {
+            None
+        }
+    }
+}
+
+/// The tenant's dumps, if the instance has dumps and an anonymous reader may read the
+/// tenant.
+async fn tenant_dir(app: &App, origin: &Origin, headers: &HeaderMap) -> Result<Dumps, Response> {
     let Some(root) = app.dumps_dir() else {
         return Err(not_found());
     };
@@ -80,7 +110,11 @@ async fn tenant_dir(app: &App, origin: &Origin, headers: &HeaderMap) -> Result<P
     if decision != scatter_actors::ReadDecision::Readable {
         return Err(not_found());
     }
-    Ok(root.join(&tenant.slug))
+    let dir = root.join(&tenant.slug);
+    let withdrawn = triplespace_rdf::Withdrawn::read(&**client, &tenant.slug, &dir)
+        .await
+        .map_err(|e| plain(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+    Ok(Dumps { dir, withdrawn })
 }
 
 fn manifest(dir: &FsPath, name: &str) -> Option<Value> {
@@ -90,8 +124,9 @@ fn manifest(dir: &FsPath, name: &str) -> Option<Value> {
 
 /// The manifests, newest first, with each file given its URL; `local` keeps only the
 /// local-graph source dump's files.
-fn index(dir: &FsPath, local: bool) -> Value {
-    let mut names = triplespace_rdf::list(dir).unwrap_or_default();
+fn index(d: &Dumps, local: bool) -> Value {
+    let dir = d.dir.as_path();
+    let mut names = d.names();
     names.reverse();
     let prefix = if local { "/dumps/local" } else { "/dumps" };
     let dumps: Vec<Value> = names
@@ -123,16 +158,10 @@ fn json_response(v: &Value) -> Response {
 
 /// A file of a dump: `manifest.json`, or one the manifest lists (of the local product
 /// only, under `/dumps/local/`).
-async fn file(dir: &FsPath, name: &str, file: &str, local: bool) -> Response {
+async fn file(d: &Dumps, name: &str, file: &str, local: bool) -> Response {
+    let dir = d.dir.as_path();
     let by_name = name != "latest";
-    let name = if name == "latest" {
-        match triplespace_rdf::list(dir).ok().and_then(|mut n| n.pop()) {
-            Some(n) => n,
-            None => return not_found(),
-        }
-    } else if triplespace_rdf::is_dump_name(name) {
-        name.to_string()
-    } else {
+    let Some(name) = d.name(name) else {
         return not_found();
     };
     let Some(m) = manifest(dir, &name) else {
@@ -235,8 +264,9 @@ pub async fn get_local(
 }
 
 /// The dumps that carry a public bundle, newest first, each by its manifest's `bundle`.
-fn bundle_index(dir: &FsPath) -> Value {
-    let mut names = triplespace_rdf::list(dir).unwrap_or_default();
+fn bundle_index(d: &Dumps) -> Value {
+    let dir = d.dir.as_path();
+    let mut names = d.names();
     names.reverse();
     let bundles: Vec<Value> = names
         .iter()
@@ -253,17 +283,6 @@ fn bundle_index(dir: &FsPath) -> Value {
         })
         .collect();
     json!({ "bundles": bundles })
-}
-
-/// A dump's name, `latest` resolving to the newest.
-fn dump_name(dir: &FsPath, name: &str) -> Option<String> {
-    if name == "latest" {
-        triplespace_rdf::list(dir).ok().and_then(|mut n| n.pop())
-    } else if triplespace_rdf::is_dump_name(name) {
-        Some(name.to_string())
-    } else {
-        None
-    }
 }
 
 /// A path inside a bundle, segment by segment: letters, digits, `.`, `_` and `-`, never
@@ -329,10 +348,10 @@ pub async fn bundle_listing(
         Ok(d) => d,
         Err(r) => return r,
     };
-    let Some(name) = dump_name(&dir, &name) else {
+    let Some(name) = dir.name(&name) else {
         return not_found();
     };
-    let root = dir.join(&name).join("bundle");
+    let root = dir.dir.join(&name).join("bundle");
     if !root.join("bundle.cbor").exists() {
         return not_found();
     }
@@ -355,10 +374,10 @@ pub async fn bundle_file(
         Err(r) => return r,
     };
     let by_name = name != "latest";
-    let (Some(name), Some(rel)) = (dump_name(&dir, &name), bundle_path(&path)) else {
+    let (Some(name), Some(rel)) = (dir.name(&name), bundle_path(&path)) else {
         return not_found();
     };
-    let file = dir.join(&name).join("bundle").join(&rel);
+    let file = dir.dir.join(&name).join("bundle").join(&rel);
     let Ok(f) = tokio::fs::File::open(&file).await else {
         return not_found();
     };

@@ -13022,7 +13022,15 @@
           },
           "params": {
             "type": "object",
-            "description": "The job's parameters, without any payload."
+            "nullable": true,
+            "description": "The job's parameters, without any payload. Null for a reader who is neither the job's actor nor a holder of `ts-viewrejects` (0118 A5)."
+          },
+          "withheld": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the reader is not shown of the job: `params`, `error` and `rejects`, for a reader who is neither the job's actor nor a holder of `ts-viewrejects`. Absent for those two."
           },
           "actor": {
             "type": "object",
@@ -13092,7 +13100,7 @@
           },
           "rejects": {
             "type": "array",
-            "description": "On `GET /jobs/{id}`: the first rejects.",
+            "description": "On `GET /jobs/{id}`: the first rejects. Absent where `withheld` names it.",
             "items": {
               "type": "object",
               "properties": {

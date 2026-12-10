@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-05 (A53)
+- **Updated:** 2026-12-08 (A56)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -540,3 +540,29 @@ Replaced text: 09 §3.5, the paragraph on whom a block on an address applies to.
 - **Change:** extends §3, §7
 - **Summary:** A request refused because the account's own block removes the permission it needs is refused as `blocked`, as MediaWiki refuses it, because clients such as Pywikibot read that code to tell a block from a missing right. A52 had left it `permissiondenied`; James confirmed the rest of A52. Chapter text: 09 §3.3.
 
+### A54. A new entity needs `createpage` as well as `edit`
+
+- **Date:** 2026-12-08
+- **Source:** Direct: James, design discussion of 2026-12-08
+- **Change:** amends §2
+- **Summary:** Creating an item or a property asks `createpage` and `edit`, and a property `property-create` besides; `edit` alone no longer creates one. This settles 0118 Q7, which the audit of 2026-12-08 raised as W6: `wbeditentity` with `new=` fell back to `edit` where the caller held no `createpage`, so taking `createpage` from a group, or restricting it on the Item namespace, did not stop entity creation. An instance that removed `createpage` meant to stop creation. The default `temp` and `user` groups hold both, so a default instance sees no change. The check comes before the ID is minted, so a refused create takes no ID. Not built. Registry: `permissions.toml`. Chapter text: 09 §2.2.
+
+Replaced text: 09 §2.2.
+
+### A55. Adding a member to a set needs `protect` on the member
+
+- **Date:** 2026-12-08
+- **Source:** Direct: James, design discussion of 2026-12-08
+- **Change:** extends §3, §4
+- **Summary:** Adding a page or an entity to a set needs `protect` on that member's own chain as well as on the set; removing one needs it on the set alone, as before. The audit of 2026-12-08 raised this as W11: adding needed `protect` on the set and only `read` on the member, and a group scoped `within` the set holds its permissions on every member, so a scoped group holding `protect` could add any page it could read and gain its permissions there. Adding a page to a restricted set restricts the page, which is an act of protecting it; a scoped group holds `protect` only inside its scope, so it cannot bring outside pages in. An unscoped holder of `protect` sees no change. Not built. Registry: `permissions.toml`. Chapter text: 09 §3.2, §4.2.
+
+Replaced text: none.
+
+### A56. A new entity is checked on the chain it will be made under
+
+- **Date:** 2026-12-08
+- **Source:** Direct: Claude, while building the creation check of A54, 2026-12-08; unconfirmed
+- **Change:** extends §4
+- **Summary:** `createpage` and `edit` for a new item or property are each evaluated on its namespace, the `local` graph and the tenant, and a creator who may not read that chain is refused `permissiondenied` naming `createpage`. A54 said both permissions are asked before the ID is minted and not on what, since the entity has no ACL yet. Before it, the check ran after minting on the new ID's own chain, which is the same three targets with an entity that has no ACL. Asking `edit` there as well as `createpage` keeps an `edit` restriction on the Item namespace stopping creation, as it did. The refusal for an unreadable namespace names `createpage` so that it says nothing a holder of neither permission would not also be told. Chapter text: 09 §4.4.
+
+Replaced text: none.

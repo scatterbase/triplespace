@@ -1137,10 +1137,14 @@ async fn run<C: PgClient>(
         if r.target.kind == Some(target_kind::ACTOR)
             && let Some(k) = &r.target.id
         {
-            // A hidden account's events are titled by its key, which names nobody.
-            if !hidden.contains(k)
-                && let Some(n) = names.get(k)
-            {
+            // A hidden account's events are titled by its key, which names nobody, and
+            // carry no comment: a block's reason or a rights change's says of the person
+            // what the name would (09 §6.3; 0023 A26).
+            if hidden.contains(k) {
+                r.visibility |= crate::moderation::bits::COMMENT;
+                r.comment = None;
+                r.summary_args = None;
+            } else if let Some(n) = names.get(k) {
                 r.target.label = Some((n.clone(), String::new()));
             }
         }

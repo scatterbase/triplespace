@@ -607,7 +607,14 @@ pub async fn list(
             &[&ctx.tenant.slug, &now, &!asked, &only, &limit],
         )
         .await?;
-    let keys: Vec<String> = rows.iter().map(|r| r.get::<_, String>(0)).collect();
+    // The accounts blocked, and those who blocked them: a blocker whose name is hidden
+    // is not named by the blocks they made (09 §6.3).
+    let mut keys: Vec<String> = rows.iter().map(|r| r.get::<_, String>(0)).collect();
+    for by in rows.iter().filter_map(|r| r.get::<_, Option<String>>(5)) {
+        if !keys.contains(&by) {
+            keys.push(by);
+        }
+    }
     let effective = &ctx.caller.effective;
     let hidden = triplespace_projections::acl_read::hidden_actors(
         ctx.db(),
@@ -649,7 +656,10 @@ pub async fn list(
         if hidden_at_all.contains(&key) {
             b.insert("ts-hidden".into(), json!(true));
         }
-        if let Some(by) = r.get::<_, Option<String>>(5) {
+        let by = r.get::<_, Option<String>>(5);
+        if by.as_ref().is_some_and(|by| hidden.contains(by)) {
+            b.insert("byhidden".into(), json!(true));
+        } else if let Some(by) = by {
             let name = ctx
                 .db()
                 .query_opt(
