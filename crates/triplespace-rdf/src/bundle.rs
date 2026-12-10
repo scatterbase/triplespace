@@ -15,7 +15,7 @@ use scatter_log_postgres::{PgClient, checkpoints};
 use tokio_postgres::GenericClient;
 use tokio_postgres::types::ToSql;
 use triplespace_projections::acl_read;
-use triplespace_projections::common::Partitions;
+use triplespace_projections::common::{PAYLOAD_CHANGESET, Partitions};
 
 pub use scatter_integrity::checkpoint::host_of;
 use triplespace_projections::common::target_kind;
@@ -240,8 +240,9 @@ impl Reader {
         })
     }
 
-    /// What to withhold of each record of the partitions `ids` that has an activity row,
-    /// of those `offsets` names.
+    /// What to withhold of each record of the partitions `ids`, of those `offsets` names:
+    /// by its activity row where it has one, and by the target its header names where it
+    /// has none ([`Self::decide_unlisted`]).
     ///
     /// # Errors
     ///
@@ -269,7 +270,7 @@ impl Reader {
             Box::new(ids.to_vec()),
             Box::new(from),
             Box::new(to),
-            Box::new(at),
+            Box::new(at.clone()),
         ];
         let targets = feed::visible_targets(&self.viewer.hidden, &mut params)
             .unwrap_or_else(|| "true".into());
@@ -294,6 +295,7 @@ impl Reader {
             .query(&sql, &refs)
             .await
             .map_err(|e| format!("reading view.activity: {e}"))?;
+        let window = (from, to, at);
         let at = Timestamp(now_micros());
         let actors: Vec<String> = rows
             .iter()
@@ -328,21 +330,13 @@ impl Reader {
             } else {
                 (kind, id)
             };
-            if let (Some(tk), Some(tid)) = (tk, tid) {
-                let key = (tk, tid.clone());
-                let ok = if let Some(ok) = readable.get(&key) {
-                    *ok
-                } else {
-                    let ok = self
-                        .target_readable(tx, tenant, tk, &tid, &partition_name, at)
-                        .await?;
-                    readable.insert(key, ok);
-                    ok
-                };
-                if !ok {
-                    out.insert((partition, offset), Withhold::AllParts);
-                    continue;
-                }
+            if let (Some(tk), Some(tid)) = (tk, tid)
+                && !self
+                    .reads(tx, tenant, (tk, tid), &partition_name, at, &mut readable)
+                    .await?
+            {
+                out.insert((partition, offset), Withhold::AllParts);
+                continue;
             }
             // The parts a record ACL hides, and a hidden actor's attestation.
             let visibility: i16 = r.get(6);
@@ -365,7 +359,130 @@ impl Reader {
                 out.insert((partition, offset), Withhold::Parts(parts));
             }
         }
+        self.decide_unlisted(tx, tenant, ids, window, at, &mut readable, &mut out)
+            .await?;
         Ok(out)
+    }
+
+    /// What to withhold of the records that have no activity row, added to `out`: a
+    /// record follows its target whether or not a row says so (09 §5.3; 17 §1.1; the
+    /// audit's R19). A load's change sets in a mirror or an entity source have none
+    /// (03 §4.6), and they are every record a large mirror holds.
+    ///
+    /// The target is the one the header names: a change set's key is its entity, and a
+    /// page or thread record carries its page ID. A target a confidential restriction
+    /// hides gives the leaf alone, and one the reader may not read otherwise gives no
+    /// part, as for a record with a row. Only the records that could be withheld are
+    /// read, so that an export of a mirror does not ask about each record of its load: a
+    /// change set whose entity is hidden, has an ACL or is in a set, and every change set
+    /// when a namespace, a graph or the tenant is under a moderation restriction, which
+    /// reaches each entity's chain (09 §4.4). A page or thread record with no row is one
+    /// the projection has not applied, and each is asked about.
+    ///
+    /// Not covered: the attestation of a load whose actor's name is hidden (09 §6.3),
+    /// which would name every record of the load.
+    #[allow(clippy::too_many_arguments)]
+    async fn decide_unlisted<C: Partitions>(
+        &self,
+        tx: &C,
+        tenant: &str,
+        ids: &[i64],
+        (from, to, list): (Option<i64>, Option<i64>, Option<Vec<i64>>),
+        at: Timestamp,
+        readable: &mut std::collections::HashMap<(i16, String), bool>,
+        out: &mut std::collections::BTreeMap<(u64, u64), Withhold>,
+    ) -> Result<(), String> {
+        let mut params: Vec<feed::Param> = vec![
+            Box::new(tenant.to_string()),
+            Box::new(ids.to_vec()),
+            Box::new(from),
+            Box::new(to),
+            Box::new(list),
+            Box::new(PAYLOAD_CHANGESET.to_string()),
+            Box::new(vec![
+                triplespace_projections::pages::PAYLOAD.to_string(),
+                triplespace_projections::threads::PAYLOAD.to_string(),
+            ]),
+        ];
+        let targets = feed::visible_targets(&self.viewer.hidden, &mut params)
+            .unwrap_or_else(|| "true".into());
+        let (entity, page) = (target_kind::ENTITY, target_kind::PAGE);
+        let sql = format!(
+            "SELECT a.partition, a.\"offset\", a.target_kind, a.target_id, lp.name,
+                    coalesce(({targets}), false)
+             FROM (SELECT r.partition, r.\"offset\", $1::text AS tenant,
+                          (CASE WHEN r.payload_type = $6 THEN {entity} ELSE {page} END)::smallint
+                              AS target_kind,
+                          CASE WHEN r.payload_type = $6 THEN r.key
+                               ELSE coalesce(r.page_id::text, r.key) END AS target_id,
+                          NULL::jsonb AS params
+                   FROM log.record r
+                   WHERE r.partition = ANY($2)
+                     AND (r.payload_type = $6 OR r.payload_type = ANY($7))
+                     AND ($3::bigint IS NULL OR r.\"offset\" >= $3)
+                     AND ($4::bigint IS NULL OR r.\"offset\" < $4)
+                     AND ($5::bigint[] IS NULL OR r.\"offset\" = ANY($5))) a
+             JOIN log.partition lp ON lp.partition = a.partition
+             WHERE a.target_id IS NOT NULL
+               AND (a.target_kind = {page}
+                    OR NOT coalesce(({targets}), false)
+                    OR EXISTS (SELECT 1 FROM view.acl c WHERE c.tenant = a.tenant
+                               AND c.target = 'acl:entity:' || a.target_id)
+                    OR EXISTS (SELECT 1 FROM view.set_member m WHERE m.tenant = a.tenant
+                               AND m.kind = 'entity' AND m.id = a.target_id)
+                    OR EXISTS (SELECT 1 FROM view.acl c WHERE c.tenant = a.tenant
+                               AND c.read_kind = 'moderation'
+                               AND (c.target LIKE 'acl:namespace:%'
+                                    OR c.target LIKE 'acl:graph:%'
+                                    OR c.target LIKE 'acl:tenant:%')))
+               AND NOT EXISTS (SELECT 1 FROM view.activity x WHERE x.tenant = a.tenant
+                               AND x.partition = a.partition AND x.\"offset\" = a.\"offset\")"
+        );
+        let refs: Vec<&(dyn ToSql + Sync)> = params
+            .iter()
+            .map(|p| p.as_ref() as &(dyn ToSql + Sync))
+            .collect();
+        let rows = tx
+            .query(&sql, &refs)
+            .await
+            .map_err(|e| format!("reading log.record: {e}"))?;
+        for r in &rows {
+            let at_record = (
+                scatter_log_postgres::ids::partition_from_db(r.get(0)),
+                u64::try_from(r.get::<_, i64>(1)).unwrap_or_default(),
+            );
+            let target: (i16, String) = (r.get(2), r.get(3));
+            let partition_name: String = r.get(4);
+            if !r.get::<_, bool>(5) {
+                out.insert(at_record, Withhold::Record);
+            } else if !self
+                .reads(tx, tenant, target, &partition_name, at, readable)
+                .await?
+            {
+                out.insert(at_record, Withhold::AllParts);
+            }
+        }
+        Ok(())
+    }
+
+    /// [`Self::target_readable`], asked once per target.
+    async fn reads<C: Partitions>(
+        &self,
+        tx: &C,
+        tenant: &str,
+        target: (i16, String),
+        graph: &str,
+        at: Timestamp,
+        known: &mut std::collections::HashMap<(i16, String), bool>,
+    ) -> Result<bool, String> {
+        if let Some(ok) = known.get(&target) {
+            return Ok(*ok);
+        }
+        let ok = self
+            .target_readable(tx, tenant, target.0, &target.1, graph, at)
+            .await?;
+        known.insert(target, ok);
+        Ok(ok)
     }
 
     /// Whether the reader may read an entity or page now, by its chain (09 §5).

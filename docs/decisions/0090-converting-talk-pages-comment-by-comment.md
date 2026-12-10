@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-20
-- **Updated:** 2026-12-06 (A14)
+- **Updated:** 2026-12-09 (A15)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0007](0007-actor-identity.md), [0015](0015-record-format-and-partition-registry.md), [0035](0035-adopting-a-wikibase.md), [0049](0049-boards.md), [0053](0053-mirrored-pages.md), [0085](0085-settings-and-preferences.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -268,3 +268,12 @@ Replaced text: 13 §5.15.
 - **Summary:** The byline compared the signature's name with the author's whole name, so every post of a talk page imported from a file, whose authors are named `{source}>{Name}`, read "harbourwiki>Anna (signed as Anna)". The comparison is with the part after the prefix, and the note stays for an author who signed under another name. Chapter text: 13 §5.13.
 
 Replaced text: in 13 §5.13, "signed as *{name}*" where the signature named another, and its original time."
+
+### A15. An imported post names no hidden author in its DiscussionTools name or ID
+
+- **Date:** 2026-12-09
+- **Source:** Direct: Claude, while fixing the access-control audit's R16 (SCA-696), 2026-12-09; unconfirmed
+- **Change:** amends §9
+- **Summary:** Where an imported post's author is hidden from the reader, the thread read sends `importedFrom` with its `timestamp` alone: `name`, `id` and `legacy_id` are left out with `signed_as`, since each is made of the author's name (`c-{author}-{timestamp}`), and the site then writes no DiscussionTools anchor for the post, which is reached by its revision ID. The author is hidden by a `record` ACL on the post that hides its user, as A9 had it for `signed_as`, or by an `actor` ACL on the author (09 §6.3), which A9 did not look at. A reply's ID also carries its parent's author and time, so a reply to a hidden author's post keeps its `name` and `signed_as` and loses `id` and `legacy_id`. The cost is that a link in the form `Talk:X#c-…` does not land on such a post for a reader outside the group. `Special:GoToComment` is not changed: it is asked by a name the asker already has. Chapter text: 13 §5.17.
+
+Replaced text: 13 §5.17.
