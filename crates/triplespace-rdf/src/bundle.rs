@@ -242,7 +242,7 @@ impl Reader {
 
     /// What to withhold of each record of the partitions `ids`, of those `offsets` names:
     /// by its activity row where it has one, and by the target its header names where it
-    /// has none ([`Self::decide_unlisted`]).
+    /// has none (`decide_unlisted`).
     ///
     /// # Errors
     ///
