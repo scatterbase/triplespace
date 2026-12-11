@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-08 (A115)
+- **Updated:** 2026-12-11 (A116)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0014](0014-caches-and-search.md)
 
@@ -1080,3 +1080,12 @@ Replaced text: 01 §6.
 - **Summary:** Reads on a principal's behalf connect as a new role, `ts_reader`, with `SELECT` on `view` and `log` alone and a login of its own (`TRIPLESPACE_READER_DATABASE_URL`), and it is the one role the row-level security of `view` filters; the write path, the projections and the job runners stay on `ts_server`. This settles 0056 Q2. James confirmed the role's name and the URL's on 2026-12-08. Chapter text: 03 §1.2, §4.14; 09 §9.6.
 
 Replaced text: none.
+
+### A116. A rebuild replays the whole log in append order
+
+- **Date:** 2026-12-11
+- **Source:** Direct: James, design discussion of 2026-12-11 (SCA-286)
+- **Change:** amends §7
+- **Summary:** A rebuild replays every partition, the instance's and every tenant's, as one sequence by `appended_at`, so that the views it makes are those live composition made, columns that follow an entity's history included. James chose this over making both paths compute the rebuild's values, on 2026-12-11, after the rebuild-equivalence check of SCA-286's stage 2.5 found a tenant's overlay rows differing in `first_seen` (the shared row's sync time live, the tenant's edit time rebuilt) and `resolved_version` (2 live, 1 rebuilt): the instance's partitions replayed before the tenant's, so a rebuild composed each overlay once, after the upstream change, where live composition composed it at the edit and again when the change fanned out. A `resolved_version` a rebuild lowers would also let an `ETag` a client holds match changed content (0014 §3). The dependency order the rebuild used between partitions now only breaks ties between records one transaction appended to several partitions, and tenants now interleave with the instance and with each other. Chapter text: 03 §6.1.
+
+Replaced text: 03 §6.1.

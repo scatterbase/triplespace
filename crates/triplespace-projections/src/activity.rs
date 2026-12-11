@@ -1087,8 +1087,9 @@ async fn actor_columns(cx: &PgCx, record: &Record) -> Result<Option<Columns>, St
 /// rather than by the follower: a load is one `job` row and the job's own activity row,
 /// never a row per entity (03 §4.6; 0013 §5.5, A61). The follower marks its jobs `follow` (0092 §5); a
 /// record with no job, or whose job is not projected, keeps its row. On a rebuild the job
-/// is projected before its records: instance partitions replay `log` before the mirrors,
-/// and a tenant's partitions interleave in write order (03 §6.1).
+/// is projected before its records, as it was when they were written: a rebuild replays
+/// the log in append order, the instance `log` before the mirrors among records appended
+/// together (03 §6.1; 0013 A116).
 async fn is_load(cx: &PgCx, tenant: &str, job: Option<u64>) -> Result<bool, String> {
     let Some(job) = job.and_then(|j| i64::try_from(j).ok()) else {
         return Ok(false);
