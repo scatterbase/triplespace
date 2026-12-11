@@ -158,6 +158,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0115 A8](0115-publishing-the-shared-crates.md#a8-the-first-breaking-release-scatter-providers-020) | 2026-11-23 | The first breaking release: `scatter-providers` 0.2.0 |
 | [0116 A4](0116-inverse-properties.md#a4-an-acl-change-queues-what-it-encloses) | 2026-12-03 | An ACL change queues what it encloses |
 | [0117 A4](0117-rollback.md#a4-rollback-from-the-diff-of-the-latest-revision) | 2026-12-06 | Rollback from the diff of the latest revision |
+| [0118 A17](0118-enforcement-below-the-handler.md#a17-the-marker-test-looks-for-ids-and-none-of-its-reads-is-unfilled) | 2026-12-10 | The marker test looks for IDs, and none of its reads is unfilled |
 
 ## Open questions
 
@@ -378,6 +379,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0056 Q5](0056-security-model.md) | Nested sets and namespace members | Sets are flat and hold pages, entities and threads (§3). |
 | [0056 Q6](0056-security-model.md) | `instance check` coverage | Lines marked `attest` (§10) are the operator's word. |
 | [0056 Q7](0056-security-model.md) | Confidential restrictions on foreign and mirrored content | A `read` ACL on a mirrored page's ranged ID hides it on the tenant (0053 §9), and the same works for a mirrored entity's overlay row; whether a tenant should be able to make a *subset* of Wikipedia visible to a group onl… |
+| [0056 Q8](0056-security-model.md) | A reference that only a page that exists can be given | A thread on an open page that is also listed on a confidential one keeps a `thread/attach` event and a revision whose comment and parameters name the confidential page, and its talk page, by page ID: recent changes, the … |
 | [0057 Q5](0057-web-tier.md) | Pushing purges to the web tier | If revalidation round trips show up in measurements, the API could publish purged tags on a Valkey channel that every web replica follows; whether that is worth the coupling and the risk of a missed message. |
 | [0057 Q6](0057-web-tier.md) | Trusting proxies by certificate | Where a service mesh gives each workload a certificate (Envoy's `x-forwarded-client-cert`), the API could trust a hop by its certificate identity, as a third option beside addresses and forwarder keys. |
 | [0058 Q1](0058-packed-record-storage.md) | Measured savings | `storage measure` over a Wikidata JSON dump sample and Librarybase: bytes per entity under each codec, fragment reuse, rebuild throughput, and the right `min_bytes`. |
@@ -447,6 +449,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0070 Q4](0070-shallow-entity-mirroring.md) | Lexemes and forms under `linked` | A form or sense ID as a value fetches its lexeme; whether that should be the default for `lexeme`. |
 | [0070 Q6](0070-shallow-entity-mirroring.md) |  | (Rest of Q5.) Whether another Triplespace instance (0022 §2) uses the same job, or reads its log and checkpoints instead (0092 Q2). |
 | [0070 Q7](0070-shallow-entity-mirroring.md) | Terms of a full Wikidata mirror | Whether mirror entities populate `view.term` at all before any full Wikidata mirror (`docs/testing/performance.md` §6). |
+| [0070 Q8](0070-shallow-entity-mirroring.md) | A mirror's sizes and what their reader may read | `GET /provider/{code}/mirror` gives, per entity type, how many entities the mirror holds (A12), the same number to every reader, so it counts an entity under a `read` restriction its reader does not satisfy, and moves wh… |
 | [0071 Q1](0071-derived-statements-from-mirrored-pages.md) | Merging items | Two items created for one resource under different identifiers need `wbmergeitems` and a redirect; whether extraction should then learn the merge, so that the other identifier matches the survivor. |
 | [0071 Q2](0071-derived-statements-from-mirrored-pages.md) | Statements about the source wiki's own pages | , such as which guides link to which, beyond `page_subject`: whether a `links` extractor belongs here. |
 | [0071 Q3](0071-derived-statements-from-mirrored-pages.md) | A source over several repositories | , so that two wikis' guides contribute to one graph. |

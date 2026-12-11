@@ -220,6 +220,12 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   answered, then extend the fixtures in `tests/moderation/marker.rs` or list the read there
   as quiet or unfilled, with the reason. A test crate's root is `tests/<name>.rs`, so a module
   of it in `tests/<name>/` needs `#[path]`.
+- The marker test looks for the confidential fixtures' IDs too (2026-12-10). A new confidential
+  fixture is numbered from the floors by itself; add its ID to `Fixtures::ids` only if no open
+  content names it, or every read of that open content is reported. A read that names an
+  entity to every reader on purpose (the update stream's withdrawal) goes in the test's
+  `NAMES` list with its reason. An ID is matched whole and after percent-escapes are read, so
+  `Item%3AQ5` in a request counts as carrying `Q5`.
 - A stored public form holds a secret only if the worker ran while the thing was still open.
   A fixture that writes an item and restricts it before `App::work_until_idle` leaves nothing
   for the update stream, a report or an inbox to get wrong, and a test of them passes

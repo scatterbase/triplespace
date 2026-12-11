@@ -106,6 +106,7 @@ James's direction, from the design discussion of 2026-10-07:
 - **Q5. (Rest of Q3.) Other registry Wikibase providers.** *Settled by [0092](0092-following-recent-changes.md) §1, for Wikibases.*
 - **Q6.** (Rest of Q5.) Whether another Triplespace instance ([0022](0022-federation.md) §2) uses the same job, or reads its log and checkpoints instead (0092 Q2).
 - **Q7. Terms of a full Wikidata mirror.** Whether mirror entities populate `view.term` at all before any full Wikidata mirror (`docs/testing/performance.md` §6). (From the working notes, 0099 §5.)
+- **Q8. A mirror's sizes and what their reader may read.** `GET /provider/{code}/mirror` gives, per entity type, how many entities the mirror holds (A12), the same number to every reader, so it counts an entity under a `read` restriction its reader does not satisfy, and moves when one is fetched. [0056](0056-security-model.md) §5 has every count be a count of what the principal may read. Whether the size leaves those entities out for a reader outside the group, as a list does, or stays the follower's own gauge, which describes the mirror and no target. Found while filling the marker test's last reads (SCA-695, 2026-12-10), which lists the route as quiet with this reason.
 
 ## References
 
