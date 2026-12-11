@@ -3,7 +3,7 @@
 //! A process has one observer of routes. The REST API reports to it every request one of
 //! its routes matched ([`report_route`]), and so do the routes this crate serves outside
 //! `rest.php` that the route catalogue lists, the dump routes and `/.well-known/tlog/`
-//! ([`layer`]), each under the name `routes.toml` gives it.
+//! (`layer`, a route layer on them), each under the name `routes.toml` gives it.
 //!
 //! Nothing else outside `rest.php` is reported here: `api.php` is reported by module
 //! (0108 §1.1), and `Special:EntityData`, `/entity/{id}` and `/healthz` have no row in the

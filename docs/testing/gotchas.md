@@ -178,6 +178,12 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
 
 ## The code
 
+- **CI's Lint job runs rustdoc with warnings as errors**, which the checks in `AGENTS.md` do
+  not list: `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`. A doc link from a
+  public item's or module's documentation to a private one (``[`layer`]`` for a `pub(crate)`
+  function) fails it, and Clippy, the feature powerset, the wasm build and the fuzz targets
+  are then skipped. Name a private item in plain code, and run the command before pushing a
+  change that adds `//!` or `///` text (2026-12-10).
 - **A dump is named by the second its snapshot shows** (`YYYYMMDDTHHMMSSZ`), so a test that
   writes two dumps, or orders a dump against an edit, sleeps past the second between them
   (`a_suppression_withdraws_the_dumps_taken_before_it`). Postgres's `to_timestamp` reads such a
