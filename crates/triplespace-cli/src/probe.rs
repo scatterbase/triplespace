@@ -12,9 +12,10 @@
 //!   `triplespace_projections::observe_log_events`);
 //! - `tenancy groups.global`: a tenancy switch read (0108 §2;
 //!   `triplespace_accounts::settings::observe_switch_reads`, `scatter_actors::observe_policy_reads`);
-//! - `module action=edit` and `route GET /account`: an Action API module or a REST route the
-//!   server served (0108 §1). The server installs those two observers itself, with [`module`]
-//!   and [`route`], since this library does not depend on the API crates.
+//! - `module action=edit` and `route GET /account`: an Action API module or a route the
+//!   server served, a REST route or one outside `rest.php` that the route catalogue lists,
+//!   `route GET /dumps/` (0108 §1, A1). The server installs those two observers itself, with
+//!   [`module`] and [`route`], since this library does not depend on the API crates.
 //!
 //! Several processes may append to one file (a test run starts the CLI and servers), so a
 //! line can appear more than once; the report reads the file as a set.
@@ -62,7 +63,7 @@ pub fn module(name: &str) {
     report("module", name);
 }
 
-/// Reports a REST route served, as `routes.toml` spells it (0108 §1).
+/// Reports a route served, as `routes.toml` spells it (0108 §1, A1).
 pub fn route(name: &str) {
     report("route", name);
 }
