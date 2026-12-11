@@ -493,6 +493,39 @@ fn a_group_replays_in_append_order_across_partitions() {
     });
 }
 
+/// 03 §6.1 (0013 A116): records one transaction appended to two partitions share an
+/// `appended_at`, and replay in the order the group lists the partitions, whatever their IDs.
+#[test]
+fn records_appended_together_replay_in_the_groups_order() {
+    pollster::block_on(async {
+        const OTHER: u64 = 8;
+        let mut store = MemoryStore::new();
+        for part in [PARTITION, OTHER] {
+            store
+                .create_partition(part, Segments::new(2).unwrap())
+                .await
+                .unwrap();
+        }
+        // Q1 written in both partitions by one transaction: one appended_at.
+        store.append(OTHER, draft(0, "Q1", &[])).await.unwrap();
+        let mut together = draft(1, "Q1", &[]);
+        together.appended_at = draft(0, "Q1", &[]).appended_at;
+        store.append(PARTITION, together).await.unwrap();
+        let backend = MemoryBackend::new();
+        let p = pipeline();
+
+        // The group's last partition is applied last: its record wins.
+        p.rebuild_grouped(&backend, &store, &[vec![OTHER, PARTITION]], 10)
+            .await
+            .unwrap();
+        assert_eq!(row(&backend, "index", "Q1").as_deref(), Some("1"));
+        p.rebuild_grouped(&backend, &store, &[vec![PARTITION, OTHER]], 10)
+            .await
+            .unwrap();
+        assert_eq!(row(&backend, "index", "Q1").as_deref(), Some("0"));
+    });
+}
+
 /// A projection that lets a key repeat in a block when the later record is even-numbered.
 struct Even;
 

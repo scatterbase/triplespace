@@ -3,8 +3,6 @@
 //! applied; the migrations applied; and a replay of the projections from offset 0 in
 //! dependency order (0013 §7, A28).
 
-use std::collections::BTreeMap;
-
 use anyhow::{Context, Result};
 use clap::Args;
 use scatter_log_postgres::PgLog;
@@ -45,32 +43,29 @@ async fn partitions(client: &tokio_postgres::Client) -> Result<Vec<Partition>> {
         .collect())
 }
 
-/// The replay order of a rebuild (03 §6.1): the instance `config`, the instance `log`,
-/// mirrors and the instance's other partitions, each on its own; then each tenant's
-/// partitions as one group, replayed interleaved in `(appended_at, partition, offset)`
-/// order, so that a record changing a row another of the tenant's partitions made (a
-/// deletion in its `log` of a page in its `pages`) meets that row as it did when written.
+/// The replay order of a rebuild (03 §6.1; 0013 A116): every partition, the instance's and
+/// every tenant's, as one group, replayed interleaved by append time, the order the write
+/// path appended them in. A record then meets the rows other partitions' records made as it
+/// did when written: a deletion in a tenant's `log` meets the page its `pages` made, a
+/// tenant's edit over a mirrored entity meets the shared row as synced by then, and an
+/// upstream change after the edit fans out to the tenant's overlay, so an overlay's
+/// `first_seen` and `resolved_version` come out as live composition left them. Records one
+/// transaction appended to several partitions replay in the group's order, which lists a
+/// partition before those that depend on it: the instance `config`, the instance `log`
+/// (surrogates), mirrors, the instance's other partitions, then each tenant's.
 fn grouped(partitions: &[Partition]) -> Vec<Vec<u64>> {
-    let rank = |name: &str| match name {
-        "config" => 0,
-        "log" => 1,
-        n if n.starts_with("mirror/") => 2,
-        _ => 3,
-    };
-    let mut instance: Vec<&Partition> = partitions.iter().filter(|p| p.tenant.is_none()).collect();
-    instance.sort_by_key(|p| (rank(&p.name), p.id));
-    let mut groups: Vec<Vec<u64>> = instance.into_iter().map(|p| vec![p.id]).collect();
-    let mut tenants: BTreeMap<&str, Vec<u64>> = BTreeMap::new();
-    for p in partitions {
-        if let Some(t) = &p.tenant {
-            tenants.entry(t.as_str()).or_default().push(p.id);
+    fn rank(p: &Partition) -> (u8, &str) {
+        match (&p.tenant, p.name.as_str()) {
+            (None, "config") => (0, ""),
+            (None, "log") => (1, ""),
+            (None, n) if n.starts_with("mirror/") => (2, ""),
+            (None, _) => (3, ""),
+            (Some(t), _) => (4, t.as_str()),
         }
     }
-    for (_, mut ids) in tenants {
-        ids.sort_unstable();
-        groups.push(ids);
-    }
-    groups
+    let mut ordered: Vec<&Partition> = partitions.iter().collect();
+    ordered.sort_by_key(|p| (rank(p), p.id));
+    vec![ordered.into_iter().map(|p| p.id).collect()]
 }
 
 /// A database URL alone.
@@ -234,9 +229,11 @@ mod tests {
         }
     }
 
-    // 03 §6.1: instance partitions first, in dependency order, then one group per tenant.
+    // 03 §6.1 (0013 A116): every partition in one group, listed in dependency order for
+    // records appended together: the instance's (config, log, mirrors, the rest), then each
+    // tenant's.
     #[test]
-    fn a_tenant_replays_as_one_group_after_the_instance() {
+    fn every_partition_replays_as_one_group() {
         let parts = vec![
             part(9, Some("lb"), "pages"),
             part(5, None, "mirror/wikidata"),
@@ -246,9 +243,6 @@ mod tests {
             part(8, Some("lb"), "config"),
             part(3, Some("cu"), "local"),
         ];
-        assert_eq!(
-            grouped(&parts),
-            vec![vec![1], vec![2], vec![5], vec![3], vec![7, 8, 9]]
-        );
+        assert_eq!(grouped(&parts), vec![vec![1, 2, 5, 3, 7, 8, 9]]);
     }
 }

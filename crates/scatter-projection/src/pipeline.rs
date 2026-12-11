@@ -665,10 +665,13 @@ impl<B: Backend> Pipeline<B> {
 
     /// Resets every projection on every partition of `groups` and replays them from
     /// offset 0: the groups one after another, and the partitions of one group
-    /// interleaved in `(appended_at, partition, offset)` order, the order the write path
-    /// applied them in (03 §6.1, replay order; 0013 §7, A53). A projection that changes a row another
-    /// partition's records create (a deletion ACL in a tenant's `log` on its `pages` row)
-    /// then sees the same state on a rebuild as it did when the record was written.
+    /// interleaved in `(appended_at, position in the group, offset)` order, the order the
+    /// write path applied them in (03 §6.1, replay order; 0013 §7, A53, A116). A projection
+    /// that changes a row another partition's records create (a deletion ACL in a tenant's
+    /// `log` on its `pages` row) then sees the same state on a rebuild as it did when the
+    /// record was written. Records one transaction appended to several partitions share
+    /// an `appended_at`, and replay in the order the group lists their partitions: the
+    /// caller lists a partition before those whose records depend on it.
     /// Returns each partition's progress, in the order replayed.
     pub async fn rebuild_grouped<S: LogStore>(
         &self,
@@ -707,8 +710,8 @@ impl<B: Backend> Pipeline<B> {
     }
 
     /// Replays freshly reset partitions together, always applying next the pending record
-    /// with the lowest `(appended_at, partition, offset)`, `batch` records per unit of
-    /// work.
+    /// with the lowest `(appended_at, position in the group, offset)`, `batch` records per
+    /// unit of work.
     async fn replay_merged<S: LogStore>(
         &self,
         backend: &B,
@@ -766,7 +769,7 @@ impl<B: Backend> Pipeline<B> {
                         .filter_map(|(i, c)| {
                             c.pending.as_ref().map(|r| {
                                 let h = r.header();
-                                ((h.appended_at, c.partition, h.offset), i)
+                                ((h.appended_at, i, h.offset), i)
                             })
                         })
                         .min()
