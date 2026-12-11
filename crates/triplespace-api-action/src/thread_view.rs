@@ -215,7 +215,7 @@ async fn page_title<C: PgClient>(
 /// page yet, the page it is on decides. The home is never left out: whoever reads the
 /// thread reads its home, which encloses it (09 §4.4). The hidden set is asked for only
 /// where there is a listing.
-async fn attachments_json<C: PgClient>(
+async fn attachments_json<C: triplespace_projections::common::Partitions>(
     client: &C,
     tenant: &str,
     thread: &Thread,

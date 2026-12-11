@@ -71,14 +71,10 @@ pub async fn page(
     report: &'static Report,
     window: &Window,
 ) -> Result<Page, ApiError> {
-    let hidden = triplespace_projections::acl_read::hidden(
-        db,
-        tenant,
-        effective,
-        scatter_actors::Timestamp(crate::edit::now_micros()),
-    )
-    .await
-    .map_err(ApiError::internal)?;
+    let hidden = crate::pages::viewer_of(app, db, tenant, effective)
+        .await
+        .map_err(ApiError::internal)?
+        .hidden;
     if hidden.every_page() {
         return Err(ApiError::permission_denied("read this wiki's reports"));
     }

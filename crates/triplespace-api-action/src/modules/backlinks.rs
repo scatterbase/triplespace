@@ -85,7 +85,8 @@ pub async fn backlinks(
         let hidden_ns: Vec<i32> = hidden.namespaces.iter().copied().collect();
         ctx.db()
             .query(
-                "SELECT DISTINCT p.page_id, p.ns, p.title, p.is_redirect
+                concat!(
+                    "SELECT DISTINCT p.page_id, p.ns, p.title, p.is_redirect
                    FROM view.page_link l
                    JOIN view.page p ON p.tenant = l.tenant AND p.page_id = l.from_page
                   WHERE l.tenant = $1 AND l.target_kind = $2 AND l.target_id = $3
@@ -94,7 +95,10 @@ pub async fn backlinks(
                     AND ($5::int[] IS NULL OR p.ns = ANY($5))
                     AND ($6::bool IS NULL OR p.is_redirect = $6)
                     AND NOT (p.ns = ANY($7) OR p.page_id = ANY($8))
-                  ORDER BY p.page_id LIMIT $9",
+                    AND ",
+                    triplespace_projections::home_stands!("p"),
+                    " ORDER BY p.page_id LIMIT $9"
+                ),
                 &[
                     &ctx.tenant.slug,
                     &kind,

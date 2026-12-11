@@ -197,7 +197,8 @@ async fn datatype<C: Partitions>(
 /// (06 §7.2): a statement on an entity some readers may not see projects nothing, and a
 /// private tenant's entities are as private as their targets.
 async fn public<C: Partitions>(client: &C, tenant: &str, id: &EntityId) -> Result<bool, String> {
-    let chain = crate::acl_read::entity_chain(client, tenant, id.as_str(), Some("local")).await?;
+    let held = crate::acl_read::Held::read(client, tenant, id.as_str()).await?;
+    let chain = crate::acl_read::entity_chain(client, tenant, id.as_str(), &held).await?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX));

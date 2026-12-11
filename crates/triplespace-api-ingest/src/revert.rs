@@ -763,7 +763,7 @@ async fn inverse_of<C: GenericClient + Partitions>(
             }
         }
         ("pages", Err(_)) => Ok(Vec::new()),
-        _ => triplespace_projections::acl_read::entity_chain(client, tenant, &key, None).await,
+        _ => triplespace_projections::acl_read::held_entity_chain(client, tenant, &key).await,
     }
     .map_err(store_err)?;
     if scatter_actors::acl::read_decision(who, &chain, scatter_actors::time::Timestamp(now))
@@ -1127,7 +1127,7 @@ async fn undeletion_of<C: GenericClient + Partitions>(
             triplespace_projections::acl_read::page_chain(client, tenant, *id).await
         }
         Target::Entity(id) => {
-            triplespace_projections::acl_read::entity_chain(client, tenant, id, None).await
+            triplespace_projections::acl_read::held_entity_chain(client, tenant, id).await
         }
         _ => Ok(Vec::new()),
     }

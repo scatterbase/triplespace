@@ -43,6 +43,7 @@ use std::sync::{Arc, Mutex};
 
 use moka::future::Cache;
 use scatter_actors::Acl;
+use scatter_actors::acl::SetMember;
 use scatter_log_postgres::PgClient;
 use tokio_postgres::{Error, Statement};
 use triplespace_projections::common::{L0_CHANNEL, PartitionInfo, Partitions};
@@ -55,7 +56,8 @@ pub const ENTRIES: u64 = 100_000;
 type Key = (String, String);
 
 /// A key of an entry held under a tenant's L0 epoch: the tenant, the epoch, and what the
-/// entry is about (an ACL's target key; `kind:id` for a set member; a principal).
+/// entry is about (an ACL's target key; `kind:id` for a set member; a set's number; a
+/// principal; nothing for the tenant's enclosing ACLs).
 type EpochKey = (String, i64, String);
 
 /// The L0 epochs a request has read, by tenant: each is read once, on the first question
@@ -95,6 +97,10 @@ struct Inner {
     registries: Cache<String, &'static scatter_providers::Registry>,
     acls: Cache<EpochKey, Option<Acl>>,
     sets: Cache<EpochKey, Vec<u64>>,
+    /// The tenant's enclosing ACLs and each set's members: what a viewer's index is built
+    /// from, as `acls` and `sets` are what a chain is (09 §9.2).
+    enclosing: Cache<EpochKey, Arc<Vec<Acl>>>,
+    members: Cache<EpochKey, Vec<SetMember>>,
     nothing_hidden: Cache<EpochKey, ()>,
 }
 
@@ -139,6 +145,8 @@ impl L0 {
                 registries: cache(capacity),
                 acls: cache(capacity),
                 sets: cache(capacity),
+                enclosing: cache(capacity),
+                members: cache(capacity),
                 nothing_hidden: cache(capacity),
             }),
         }
@@ -315,6 +323,8 @@ impl L0 {
             ("registries", i.registries.entry_count()),
             ("acls", i.acls.entry_count()),
             ("sets", i.sets.entry_count()),
+            ("enclosing", i.enclosing.entry_count()),
+            ("members", i.members.entry_count()),
             ("nothing_hidden", i.nothing_hidden.entry_count()),
         ]
         .into_iter()
@@ -332,6 +342,8 @@ impl L0 {
         i.registries.run_pending_tasks().await;
         i.acls.run_pending_tasks().await;
         i.sets.run_pending_tasks().await;
+        i.enclosing.run_pending_tasks().await;
+        i.members.run_pending_tasks().await;
         i.nothing_hidden.run_pending_tasks().await;
     }
 }
@@ -567,6 +579,77 @@ impl<C: Partitions> Partitions for Reader<'_, C> {
             .into_iter()
             .filter_map(|(k, v)| v.map(|v| (k, v)))
             .collect())
+    }
+
+    async fn enclosing_acls(&self, tenant: &str) -> Result<Vec<Acl>, String> {
+        // One entry a tenant and epoch: the whole list, under the empty key.
+        let answers = self
+            .at_epoch(
+                &self.l0.inner.enclosing,
+                tenant,
+                &[String::new()],
+                Arc::new(Vec::new()),
+                |_| async move {
+                    Ok(BTreeMap::from([(
+                        String::new(),
+                        Arc::new(self.client.enclosing_acls(tenant).await?),
+                    )]))
+                },
+            )
+            .await?;
+        Ok(answers
+            .into_values()
+            .next()
+            .map(|acls| acls.as_ref().clone())
+            .unwrap_or_default())
+    }
+
+    async fn members_of(
+        &self,
+        tenant: &str,
+        sets: &[u64],
+    ) -> Result<BTreeMap<u64, Vec<SetMember>>, String> {
+        let keys: Vec<String> = sets.iter().map(u64::to_string).collect();
+        let answers = self
+            .at_epoch(
+                &self.l0.inner.members,
+                tenant,
+                &keys,
+                Vec::new(),
+                |misses| async move {
+                    let asked: Vec<u64> = misses.iter().filter_map(|k| k.parse().ok()).collect();
+                    Ok(self
+                        .client
+                        .members_of(tenant, &asked)
+                        .await?
+                        .into_iter()
+                        .map(|(set, members)| (set.to_string(), members))
+                        .collect())
+                },
+            )
+            .await?;
+        Ok(answers
+            .into_iter()
+            .filter(|(_, v)| !v.is_empty())
+            .filter_map(|(k, v)| Some((k.parse().ok()?, v)))
+            .collect())
+    }
+
+    async fn l0_epoch(&self, tenant: &str) -> Result<i64, String> {
+        self.epoch(tenant).await
+    }
+
+    async fn nothing_hidden(&self, tenant: &str, principal: &str) -> Result<bool, String> {
+        let epoch = self.epoch(tenant).await?;
+        Ok(self.l0.nothing_hidden(tenant, epoch, principal))
+    }
+
+    async fn remember_nothing_hidden(&self, tenant: &str, principal: &str) -> Result<(), String> {
+        let epoch = self.epoch(tenant).await?;
+        self.l0
+            .remember_nothing_hidden(tenant, epoch, principal)
+            .await;
+        Ok(())
     }
 
     async fn sets_of(

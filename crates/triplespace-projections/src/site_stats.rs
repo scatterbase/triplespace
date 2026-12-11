@@ -74,7 +74,10 @@ fn of_row(r: &tokio_postgres::Row) -> SiteStats {
 /// # Errors
 ///
 /// The database's.
-pub async fn rebuild_in<C: PgClient>(c: &C, tenant: &str) -> Result<SiteStats, String> {
+pub async fn rebuild_in<C: crate::common::Partitions>(
+    c: &C,
+    tenant: &str,
+) -> Result<SiteStats, String> {
     let public = Public::of(c, tenant).await?;
     let row = c
         .query_one(
@@ -82,7 +85,8 @@ pub async fn rebuild_in<C: PgClient>(c: &C, tenant: &str) -> Result<SiteStats, S
                 "WITH
                  vis AS (SELECT p.page_id, p.ns, p.is_redirect FROM view.page p
                          WHERE p.tenant = $1 AND NOT p.deleted AND p.latest_offset IS NOT NULL
-                           AND NOT (p.ns = ANY($2) OR p.page_id = ANY($3))),
+                           AND NOT (p.ns = ANY($2) OR p.page_id = ANY($3))
+                           AND {home}),
                  ent AS (SELECT e.page_id, e.id FROM view.entity e
                          WHERE e.tenant = $1 AND NOT e.deleted AND e.local_offset IS NOT NULL
                            AND NOT (e.id = ANY($4)) AND NOT (e.type = ANY($6)) AND NOT $7),
@@ -122,7 +126,8 @@ pub async fn rebuild_in<C: PgClient>(c: &C, tenant: &str) -> Result<SiteStats, S
                    files = EXCLUDED.files, users = EXCLUDED.users,
                    active_users = EXCLUDED.active_users, entities = EXCLUDED.entities,
                    admins = EXCLUDED.admins, computed_at = EXCLUDED.computed_at
-                 RETURNING {COLUMNS}"
+                 RETURNING {COLUMNS}",
+                home = crate::acl_read::HOME_STANDS_P,
             ),
             &[
                 &tenant,

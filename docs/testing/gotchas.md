@@ -373,3 +373,12 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
 - **`mkdocs build` writes `site/` at the repository root.** It is ignored (`.gitignore`), since
   Read the Docs builds the site and nothing of it is committed (24 §16). Before it was ignored,
   a `git add -A` after a local build committed 272 built pages to a pull request.
+- **A talk page is written by its threads alone, and a talk namespace has no subpages.**
+  `action=edit` on a title in a talk namespace answers `no-direct-editing`: a test makes a talk
+  page by posting a thread on its subject (`POST /thread`). `Project talk:Foo/bar` is not a
+  subpage of `Project talk:Foo`; of the registry's talk namespaces only `Query talk` has
+  subpages, so a test of what a talk page encloses uses `Query:Foo` and `Query:Foo/doc`.
+- **An ACL written straight into `view.acl` is not validated.** `common::write_acl` in the server
+  tests takes the target as a string: a tenant's is `acl:tenant:{slug}`, and a misspelt one
+  (`acl:tenant`) is stored and read by nothing, so the test passes while restricting nothing.
+  Assert that the restriction changed an answer before asserting what it left alone.

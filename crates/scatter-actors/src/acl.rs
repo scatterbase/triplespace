@@ -756,15 +756,18 @@ pub enum ReadDecision {
 /// Decides a read against the ACLs along the enclosure chain: a confidential refusal
 /// anywhere makes the target absent, which takes precedence over a moderation notice so
 /// that a notice never reveals a confidential target; otherwise a moderation refusal
-/// shows the notice; otherwise the target is readable. A principal without `read` is
-/// treated as refused by whatever restricts first, or `Absent` for a public target with
-/// nothing to show.
+/// shows the notice; otherwise the target is readable. A principal without `read` reads
+/// nothing: every target is absent for it, a removed one too, since a notice says that
+/// the target exists.
 #[must_use]
 pub fn read_decision<'a>(
     effective: &Effective,
     chain: impl IntoIterator<Item = &'a Acl>,
     at: Timestamp,
 ) -> ReadDecision {
+    if !effective.holds(READ) {
+        return ReadDecision::Absent;
+    }
     let mut removed: Option<String> = None;
     for acl in chain {
         for (kind, r) in acl.read_restrictions_at(at) {
@@ -780,8 +783,7 @@ pub fn read_decision<'a>(
     }
     match removed {
         Some(target) => ReadDecision::Removed { target },
-        None if effective.holds(READ) => ReadDecision::Readable,
-        None => ReadDecision::Absent,
+        None => ReadDecision::Readable,
     }
 }
 
@@ -988,6 +990,13 @@ mod tests {
             read_decision(&eff(&["sysop"]), [&deleted], NOW),
             ReadDecision::Readable
         );
+        // 09 §9.2 (0118 §3): a principal that holds no `read` reads nothing, and is
+        // shown no notice either, which would say that the target exists.
+        let nothing = Effective::default();
+        assert!(!nothing.holds(READ) && eff(&[]).holds(READ));
+        for chain in [vec![], vec![&deleted], vec![&set], vec![&deleted, &set]] {
+            assert_eq!(read_decision(&nothing, chain, NOW), ReadDecision::Absent);
+        }
         assert_eq!(
             read_decision(&eff(&[]), [&deleted, &set], NOW),
             ReadDecision::Absent,

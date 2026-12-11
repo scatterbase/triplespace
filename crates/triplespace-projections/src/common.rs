@@ -162,6 +162,61 @@ pub trait Partitions: PgClient {
     {
         crate::acl_read::sets_by_member(self, tenant, kind, ids)
     }
+
+    /// The tenant's ACLs whose `read` restriction encloses something other than its own
+    /// target, from `view.acl` ([`crate::acl_read::enclosing_acls`]): what the index of a
+    /// viewer is built from (09 §9.2).
+    fn enclosing_acls(
+        &self,
+        tenant: &str,
+    ) -> impl Future<Output = Result<Vec<scatter_actors::Acl>, String>> + Send
+    where
+        Self: Sized,
+    {
+        crate::acl_read::enclosing_acls(self, tenant)
+    }
+
+    /// The members of each of these sets, from `view.set_member`; a set with none is not
+    /// in the map ([`crate::acl_read::members_by_set`]).
+    fn members_of(
+        &self,
+        tenant: &str,
+        sets: &[u64],
+    ) -> impl Future<Output = Result<BTreeMap<u64, Vec<scatter_actors::acl::SetMember>>, String>> + Send
+    where
+        Self: Sized,
+    {
+        crate::acl_read::members_by_set(self, tenant, sets)
+    }
+
+    /// The tenant's L0 epoch as this reader holds it ([`l0_epoch`]): read once and kept
+    /// by a reader that serves one request.
+    fn l0_epoch(&self, tenant: &str) -> impl Future<Output = Result<i64, String>> + Send
+    where
+        Self: Sized,
+    {
+        l0_epoch(self, tenant)
+    }
+
+    /// Whether this reader remembers that no ACL of the tenant refuses the principal
+    /// anything, under the tenant's epoch (03 §12.2). A reader with no cache remembers
+    /// nothing.
+    fn nothing_hidden(
+        &self,
+        _tenant: &str,
+        _principal: &str,
+    ) -> impl Future<Output = Result<bool, String>> + Send {
+        async { Ok(false) }
+    }
+
+    /// Remembers that for [`Self::nothing_hidden`].
+    fn remember_nothing_hidden(
+        &self,
+        _tenant: &str,
+        _principal: &str,
+    ) -> impl Future<Output = Result<(), String>> + Send {
+        async { Ok(()) }
+    }
 }
 
 /// Moves the tenant's L0 epoch on (03 §12.2; 0014 A39), in the transaction that changes one

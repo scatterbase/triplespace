@@ -56,6 +56,8 @@ pub struct Ctx {
     pub unchanged: std::sync::Mutex<Option<String>>,
     /// The L0 epochs the request has read ([`Ctx::reader`]; 0014 A39).
     pub epochs: std::sync::Arc<crate::l0::Epochs>,
+    /// The caller as this request's one viewer, built on first use ([`Ctx::viewer`]).
+    pub viewer: tokio::sync::OnceCell<triplespace_projections::acl_read::Viewer>,
 }
 
 impl Ctx {
@@ -70,6 +72,30 @@ impl Ctx {
     #[must_use]
     pub fn reader(&self) -> crate::l0::Reader<'_, Object> {
         self.app.l0().reader_in(&self.client, &self.epochs)
+    }
+
+    /// The caller as the one viewer of this request (09 §9.2; 0118 §3): the principal, the
+    /// tenant, the time and the tenant's L0 epoch, with the chain's index. Built once, on
+    /// the first read that needs it, through [`Ctx::reader`], so that the index and every
+    /// chain the request decides come from the same L0 entries; every list and lookup of
+    /// the request then filters by the one answer.
+    ///
+    /// # Errors
+    ///
+    /// An internal error on a database failure.
+    pub async fn viewer(&self) -> Result<&triplespace_projections::acl_read::Viewer, ApiError> {
+        self.viewer
+            .get_or_try_init(|| async {
+                triplespace_projections::acl_read::Viewer::build(
+                    &self.reader(),
+                    &self.tenant.slug,
+                    &self.caller.effective,
+                    scatter_actors::Timestamp(crate::edit::now_micros()),
+                )
+                .await
+                .map_err(ApiError::internal)
+            })
+            .await
     }
 
     /// A connection of the accounts service (0013 §4, A99), for what reads or writes
@@ -276,6 +302,7 @@ pub async fn handle(
         batch: std::sync::atomic::AtomicU64::new(0),
         unchanged: std::sync::Mutex::new(None),
         epochs: std::sync::Arc::default(),
+        viewer: tokio::sync::OnceCell::new(),
     };
     let mut response = match dispatch(&mut ctx).await {
         Ok(r) => r,

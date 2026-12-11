@@ -897,7 +897,7 @@ pub const INTERFACE_MAX_CHARS: usize = 2000;
 /// # Errors
 ///
 /// The database's.
-pub async fn interface_pages<C: PgClient>(
+pub async fn interface_pages<C: crate::common::Partitions>(
     client: &C,
     tenant: &str,
 ) -> Result<Vec<(String, String)>, String> {
@@ -920,7 +920,7 @@ pub async fn interface_pages<C: PgClient>(
     let hidden = crate::acl_read::hidden(
         client,
         tenant,
-        &scatter_actors::Effective::default(),
+        &crate::acl_read::public(),
         scatter_actors::Timestamp(
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

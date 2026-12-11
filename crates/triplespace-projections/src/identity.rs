@@ -1390,8 +1390,10 @@ async fn restricted_among(
         if !(wide || named.contains(id)) {
             continue;
         }
-        let local = EntityId::parse(id).is_ok_and(|e| e.form() == IdForm::Local);
-        let chain = crate::acl_read::entity_chain(cx, tenant, id, local.then_some("local")).await?;
+        // By its own records: what the other members' graphs restrict is theirs to leave
+        // by, and would else take every member of the cluster out with them.
+        let held = crate::acl_read::Held::own(cx, tenant, id).await?;
+        let chain = crate::acl_read::entity_chain(cx, tenant, id, &held).await?;
         let below_tenant = chain
             .iter()
             .filter(|a| !matches!(a.target, Target::Tenant(_)));

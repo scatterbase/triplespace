@@ -175,8 +175,7 @@ async fn protection_of(ctx: &Ctx, page: &PageAsk) -> Result<Value, ApiError> {
     let reader = ctx.reader();
     let chain = match &page.id {
         Some(id) => {
-            triplespace_projections::acl_read::entity_chain(&reader, tenant, id.as_str(), None)
-                .await
+            triplespace_projections::acl_read::held_entity_chain(&reader, tenant, id.as_str()).await
         }
         None => triplespace_projections::acl_read::page_chain(&reader, tenant, page.page_id).await,
     }
@@ -503,6 +502,7 @@ pub async fn allpages(
     let sql = format!(
         "SELECT page_id, title FROM view.page
          WHERE tenant = $1 AND ns = $2 AND NOT deleted AND latest_offset IS NOT NULL
+           AND {home_stands}
            AND ($3::text IS NULL OR title {cmp_from} $3)
            AND ($4::text IS NULL OR title {cmp_to} $4)
            AND title LIKE $5
@@ -510,7 +510,8 @@ pub async fn allpages(
            AND ($7::int IS NULL OR len >= $7)
            AND ($8::int IS NULL OR len <= $8)
            AND NOT (page_id = ANY($10))
-         ORDER BY title COLLATE \"C\" {order} LIMIT $9"
+         ORDER BY title COLLATE \"C\" {order} LIMIT $9",
+        home_stands = triplespace_projections::acl_read::HOME_STANDS,
     );
     let like = format!(
         "{}%",

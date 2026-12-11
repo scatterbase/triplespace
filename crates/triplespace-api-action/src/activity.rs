@@ -34,13 +34,10 @@ pub mod visibility {
     pub const SUPPRESSED: i16 = 8;
 }
 
-/// What the caller may see: its groups, and what confidential restrictions hide from it
-/// ([`crate::pages::hidden`]).
+/// What the caller may see: the request's one viewer ([`Ctx::viewer`]), with its groups
+/// and what restrictions leave out for it.
 pub async fn viewer(ctx: &Ctx) -> Result<Viewer, ApiError> {
-    Ok(Viewer::of(
-        &ctx.caller.effective,
-        crate::pages::hidden(ctx).await?,
-    ))
+    Ok(ctx.viewer().await?.clone())
 }
 
 /// The actor key of a user name on the tenant, or of a key given as one (`local:7`).

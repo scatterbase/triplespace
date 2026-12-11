@@ -111,14 +111,7 @@ async fn visible(ctx: &Ctx, items: Vec<Item>) -> Result<Vec<Item>, ApiError> {
         .collect();
     // What the reader may not see by page: a confidential page's, and a hidden user's
     // talk page, which a thread's home may be (09 §5.3, §6.3).
-    let absent = triplespace_projections::acl_read::hidden(
-        ctx.accounts().await?,
-        &ctx.tenant.slug,
-        &ctx.caller.effective,
-        scatter_actors::Timestamp(crate::edit::now_micros()),
-    )
-    .await
-    .map_err(ApiError::internal)?;
+    let absent = &ctx.viewer().await?.hidden;
     let ids: Vec<i64> = threads
         .iter()
         .filter_map(|i| i.target_id.as_deref()?.parse().ok())

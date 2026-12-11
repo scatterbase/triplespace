@@ -115,14 +115,9 @@ async fn chain_of(ctx: &Ctx, target: &Target) -> Result<Option<Vec<Acl>>, ApiErr
                 return Ok(None);
             }
             Some(
-                triplespace_projections::acl_read::entity_chain(
-                    ctx.db(),
-                    tenant,
-                    id,
-                    Some("local"),
-                )
-                .await
-                .map_err(internal)?,
+                triplespace_projections::acl_read::held_entity_chain(ctx.db(), tenant, id)
+                    .await
+                    .map_err(internal)?,
             )
         }
         Target::Namespace(n) => {

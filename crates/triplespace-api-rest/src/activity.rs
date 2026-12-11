@@ -338,6 +338,7 @@ async fn asked(
         batch: std::sync::atomic::AtomicU64::new(0),
         unchanged: std::sync::Mutex::new(None),
         epochs: std::sync::Arc::default(),
+        viewer: tokio::sync::OnceCell::new(),
     };
     // The caller's watch set (16 §4.3).
     let mut holding = None;
@@ -544,15 +545,14 @@ async fn next_change(
             {
                 return None;
             }
-            let hidden = triplespace_projections::acl_read::hidden(
+            let viewer = triplespace_api_action::pages::viewer_of(
+                &sub.app,
                 &**client,
                 &sub.tenant.slug,
                 &caller.effective,
-                scatter_actors::Timestamp(triplespace_api_action::edit::now_micros()),
             )
             .await
             .ok()?;
-            let viewer = feed::Viewer::of(&caller.effective, hidden);
             sub.caller = caller;
             if viewer.groups != sub.viewer.groups
                 || viewer.every != sub.viewer.every

@@ -55,15 +55,15 @@ pub async fn list(
         Ok(x) => x,
         Err(r) => return r,
     };
-    let hidden = match triplespace_projections::acl_read::hidden(
+    let hidden = match triplespace_api_action::pages::viewer_of(
+        &app,
         &**client,
         &tenant.slug,
         &caller.effective,
-        scatter_actors::Timestamp(triplespace_api_action::edit::now_micros()),
     )
     .await
     {
-        Ok(h) => h,
+        Ok(v) => v.hidden,
         Err(e) => return internal(&e),
     };
     if hidden.every_page() {

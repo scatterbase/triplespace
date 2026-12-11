@@ -47,15 +47,11 @@ async fn existing(ctx: &Ctx, id: EntityId) -> Result<Subject, ApiError> {
     let before = edit::current(ctx, &id).await?;
     // An entity the caller may not read does not exist for it (09 §5.3); one it may read
     // is edited under the ACLs along its chain (09 §4.4, §5.5).
-    enforce(
-        ctx,
-        &id,
-        before
-            .as_ref()
-            .and_then(|c| c.contributions.first().map(|g| g.graph.as_str())),
-        "edit",
-    )
-    .await?;
+    let held = before
+        .as_ref()
+        .map(crate::pages::Held::of)
+        .unwrap_or_default();
+    enforce(ctx, &id, &held, "edit").await?;
     let base = match &before {
         Some(c) => c.resolved.entity.clone(),
         None if id.form() == IdForm::Keyed => {
@@ -74,7 +70,7 @@ async fn existing(ctx: &Ctx, id: EntityId) -> Result<Subject, ApiError> {
 pub(crate) async fn enforce(
     ctx: &Ctx,
     id: &EntityId,
-    graph: Option<&str>,
+    held: &crate::pages::Held,
     permission: &str,
 ) -> Result<(), ApiError> {
     use scatter_actors::acl::{ReadDecision, check_on, read_decision};
@@ -82,7 +78,7 @@ pub(crate) async fn enforce(
         ctx.db(),
         &ctx.tenant.slug,
         id.as_str(),
-        graph,
+        held,
     )
     .await
     .map_err(ApiError::internal)?;

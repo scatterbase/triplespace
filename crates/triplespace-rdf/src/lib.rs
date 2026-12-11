@@ -597,8 +597,10 @@ impl Walk<'_> {
         else {
             return Ok(wrote);
         };
-        let serving = current.contributions.first().map(|c| c.graph.clone());
-        let chain = acl_read::entity_chain(tx, req.tenant, id.as_str(), serving.as_deref())
+        // Every graph that contributes to what is written (09 §9.2): the resolved view
+        // is fused from all of them.
+        let held = acl_read::Held::of(&current);
+        let chain = acl_read::entity_chain(tx, req.tenant, id.as_str(), &held)
             .await
             .map_err(db)?;
         if !readable(req.reader, &chain) {
@@ -625,12 +627,6 @@ impl Walk<'_> {
         let Some(local) = current.local() else {
             return Ok(wrote);
         };
-        let chain = acl_read::entity_chain(tx, req.tenant, id.as_str(), Some("local"))
-            .await
-            .map_err(db)?;
-        if !readable(req.reader, &chain) {
-            return Ok(wrote);
-        }
         let page = PageInfo {
             lastrevid: current.local_revid,
             ..PageInfo::default()

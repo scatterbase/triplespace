@@ -160,19 +160,19 @@ fn prefix_pattern(search: &str) -> String {
     )
 }
 
-/// Whether the graph serving the entity `$id` is none of the graphs in the array
-/// parameter `$graphs`: the filter a restricted graph puts on an entity query (09 §5.3;
-/// 03 §11.6). The serving graph is `local` where the tenant (`$1`) holds the entity and
-/// else the first mirror's, read from `view.entity_source` by its primary key; an entity
-/// no graph holds is under no graph's restriction. Nothing is read when no graph is
-/// hidden.
+/// Whether none of the graphs that hold a record of the entity `$id` is among the graphs
+/// in the array parameter `$graphs`: the filter a restricted graph puts on an entity
+/// query (09 §5.3, §9.2; 03 §11.6). An entity held in two graphs is fused from both, so a
+/// restriction on either leaves it out, as its chain reads
+/// ([`triplespace_projections::acl_read::Held`]); the filter had read the first graph
+/// alone. The graphs are read from `view.entity_source` by its primary key on the tenant
+/// (`$1`); an entity no graph holds is under no graph's restriction. Nothing is read when
+/// no graph is hidden.
 #[must_use]
 pub fn graph_filter(id: &str, graphs: &str) -> String {
     format!(
-        "(cardinality({graphs}::text[]) = 0 OR NOT coalesce(
-           (SELECT s.graph FROM view.entity_source s
-            WHERE s.entity_id = {id} AND s.tenant IN ($1, '')
-            ORDER BY s.graph <> 'local', s.graph LIMIT 1) = ANY({graphs}), false))"
+        "(cardinality({graphs}::text[]) = 0 OR NOT {})",
+        triplespace_projections::acl_read::held_in(id, "$1", graphs)
     )
 }
 
@@ -525,12 +525,16 @@ pub async fn page_title_hits(
     }
     let rows = db
         .query(
-            "SELECT page_id, ns, title FROM view.page
+            concat!(
+                "SELECT page_id, ns, title FROM view.page
              WHERE tenant = $1 AND ns = ANY($2) AND NOT deleted AND latest_offset IS NOT NULL
                AND lower(title) LIKE $3
                AND NOT (page_id = ANY($4))
-             ORDER BY (lower(title) = $5) DESC, length(title), ns, title COLLATE \"C\"
-             LIMIT $6 OFFSET $7",
+               AND ",
+                triplespace_projections::home_stands!("view.page"),
+                " ORDER BY (lower(title) = $5) DESC, length(title), ns, title COLLATE \"C\"
+             LIMIT $6 OFFSET $7"
+            ),
             &[
                 &tenant,
                 &namespaces,
@@ -863,7 +867,8 @@ pub async fn search(
             .query(
                 // A page whose latest text is hidden (0023 §5) is found by the words of
                 // its title alone (weight A of its row), and no text is read for it.
-                "SELECT p.page_id, p.ns, p.title, p.len, p.latest_at, count(*) OVER (),
+                concat!(
+                    "SELECT p.page_id, p.ns, p.title, p.len, p.latest_at, count(*) OVER (),
                         CASE WHEN h.text_hidden THEN NULL ELSE
                           (SELECT r.state FROM view.entity_revision r
                            WHERE r.tenant = p.tenant AND r.revid = p.latest_revid) END
@@ -876,13 +881,17 @@ pub async fn search(
                        AND a.visibility & 1 <> 0) AS text_hidden) h
                  WHERE p.tenant = $1 AND p.ns = ANY($2) AND NOT p.deleted AND NOT p.is_redirect
                    AND p.latest_offset IS NOT NULL AND NOT (p.page_id = ANY($4))
+                   AND ",
+                    triplespace_projections::home_stands!("p"),
+                    "
                    AND (($8 AND x.tsv @@ q
                          AND (NOT h.text_hidden OR ts_filter(x.tsv, '{a}') @@ q))
                         OR ($9 AND lower(p.title) LIKE $5))
                  ORDER BY (lower(p.title) = $6) DESC, (lower(p.title) LIKE $5) DESC,
                           ts_rank('{0.1, 0.1, 0.1, 1.0}', x.tsv, q) DESC NULLS LAST,
                           p.ns, p.title COLLATE \"C\"
-                 LIMIT $7",
+                 LIMIT $7"
+                ),
                 &[
                     &ctx.tenant.slug,
                     &namespaces,

@@ -202,7 +202,8 @@ struct Row {
     id: String,
     /// Whether the row serving it is the shared one, a mirrored entity's.
     shared: bool,
-    graph: Option<String>,
+    /// How it is held: its type and every graph that holds a record of it.
+    held: acl_read::Held,
     label: Option<Label>,
 }
 
@@ -217,13 +218,13 @@ async fn lookup(
     let rows = client
         .query(
             "SELECT a.id, e.tenant = '' AS shared,
-                    (SELECT s.graph FROM view.entity_source s
-                     WHERE s.entity_id = a.id AND s.tenant IN ($1, '')
-                     ORDER BY s.graph <> 'local', s.graph LIMIT 1) AS graph,
+                    ARRAY(SELECT s.graph FROM view.entity_source s
+                          WHERE s.entity_id = a.id AND s.tenant IN ($1, '')) AS graphs,
+                    e.type,
                     t.lang, t.text
              FROM unnest($2::text[]) AS a(id)
              JOIN LATERAL (
-               SELECT x.tenant, x.cluster_id, x.canonical_id FROM view.entity x
+               SELECT x.tenant, x.cluster_id, x.canonical_id, x.type FROM view.entity x
                WHERE x.id = a.id AND x.tenant IN ($1, '') AND NOT x.deleted
                ORDER BY (x.tenant = $1) DESC LIMIT 1) e ON true
              LEFT JOIN LATERAL (
@@ -245,8 +246,8 @@ async fn lookup(
     Ok(rows
         .iter()
         .map(|r| {
-            let lang: Option<String> = r.get(3);
-            let text: Option<String> = r.get(4);
+            let lang: Option<String> = r.get(4);
+            let text: Option<String> = r.get(5);
             let label = lang.zip(text).and_then(|(lang, text)| {
                 chain.iter().position(|l| *l == lang).map(|at| Label {
                     at,
@@ -258,7 +259,7 @@ async fn lookup(
             Row {
                 id: r.get(0),
                 shared: r.get(1),
-                graph: r.get(2),
+                held: acl_read::Held::stored(r.get(3), r.get::<_, Vec<String>>(2)),
                 label,
             }
         })
@@ -386,16 +387,15 @@ pub async fn handle(
         asked.push((g.clone(), id));
     }
     // What anyone may read (09 §5.3): the hidden set of a caller with no account.
-    let at = scatter_actors::Timestamp(triplespace_api_action::edit::now_micros());
-    let hidden: Hidden = match acl_read::hidden(
+    let hidden: Hidden = match triplespace_api_action::pages::viewer_of(
+        &app,
         client,
         &tenant.slug,
-        &scatter_actors::Effective::default(),
-        at,
+        &acl_read::public(),
     )
     .await
     {
-        Ok(h) => h,
+        Ok(v) => v.hidden,
         Err(e) => return internal(&e),
     };
     let mut labels: BTreeMap<String, Label> = BTreeMap::new();
@@ -449,7 +449,7 @@ pub async fn handle(
         let first_unheld = chain.iter().position(|l| !shared.contains(l));
         let mut by_id: BTreeMap<String, Option<Label>> = BTreeMap::new();
         for row in rows {
-            if hidden.entity(&row.id, row.graph.as_deref()) {
+            if hidden.entity(&row.id, &row.held) {
                 continue;
             }
             let mut label = row.label;
@@ -508,7 +508,7 @@ pub async fn handle(
                 // is not.
                 None if id.form() == IdForm::Keyed
                     && !entity_json::is_source_id(id, registry)
-                    && !hidden.entity(id.as_str(), None) =>
+                    && !hidden.entity(id.as_str(), &acl_read::Held::default()) =>
                 {
                     derived(id, &chain)
                 }
@@ -527,7 +527,7 @@ pub async fn handle(
             .filter(|(given, id)| {
                 !labels.contains_key(given)
                     && id.keyed_parts().is_some_and(|(t, _)| t == "remote")
-                    && !hidden.entity(id.as_str(), None)
+                    && !hidden.entity(id.as_str(), &acl_read::Held::default())
             })
             .map(|(_, id)| id.clone())
             .collect();
@@ -562,8 +562,7 @@ pub async fn handle(
                 Ok(None) => continue,
                 Err(e) => return internal(&e),
             };
-        let graph = current.contributions.first().map(|c| c.graph.as_str());
-        if hidden.every_entity() || hidden.entity(id.as_str(), graph) {
+        if hidden.every_entity() || hidden.entity(id.as_str(), &acl_read::Held::of(&current)) {
             continue;
         }
         if let Some(l) = along(

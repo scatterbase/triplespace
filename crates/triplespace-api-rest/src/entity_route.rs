@@ -126,14 +126,18 @@ pub(crate) async fn resolve(
     // An entity under a restriction the caller does not satisfy is absent, and a deleted
     // one is to those outside its group (09 §5.3, §6.2); a private tenant's are absent for
     // everyone outside it (09 §4.7).
-    let graph = current
+    // Every graph that contributes to what is served decides (09 §9.2): the view is fused
+    // from all of them. An entity no graph holds is under its namespace, its sets and the
+    // tenant.
+    let holding = current
         .as_ref()
-        .and_then(|c| c.contributions.first().map(|g| g.graph.clone()));
+        .map(triplespace_projections::acl_read::Held::of)
+        .unwrap_or_default();
     let chain = triplespace_projections::acl_read::entity_chain(
         &app.l0().reader(client),
         &tenant.slug,
         id.as_str(),
-        graph.as_deref(),
+        &holding,
     )
     .await
     .map_err(|e| internal(&e))?;
