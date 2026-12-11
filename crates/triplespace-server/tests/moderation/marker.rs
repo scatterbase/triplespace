@@ -48,7 +48,7 @@ const ITEM_ALIAS: &str = "itemalias8848";
 const ITEM_VALUE: &str = "itemvalue8849";
 const THREAD_SUBJECT: &str = "Threadsubject8850";
 const THREAD_TEXT: &str = "threadtext8851";
-const HIDDEN_USER: &str = "Hiddenuser8852";
+pub(super) const HIDDEN_USER: &str = "Hiddenuser8852";
 const RESERVED_TITLE: &str = "Reservedtitle8853";
 const SEALED_SECOND: &str = "sealedsecond8855";
 const SEALED_CATEGORY: &str = "Sealedcat8856";
@@ -625,7 +625,7 @@ fn request(m: &Module, dict: &Dict, pick: Option<(&str, &str)>) -> String {
 }
 
 /// What the fixtures are called and numbered.
-struct Fixtures {
+pub(super) struct Fixtures {
     sealed: String,
     sealed_id: u64,
     sealed_revs: Vec<u64>,
@@ -1243,7 +1243,7 @@ async fn write_all(
 
 /// Builds the fixtures as Alice, who is in `board` and `suppress`.
 #[allow(clippy::too_many_lines)]
-async fn fixtures(
+pub(super) async fn fixtures(
     alice: &mut Client,
     colleague: &mut Client,
     db: &tokio_postgres::Client,
@@ -1900,7 +1900,7 @@ async fn exports(alice: &mut Client, database: &str, app: &App, sealed: &str) ->
 /// writes through its own path: change sets in the source's partition that the activity
 /// projection keeps no row for, and rows of `view.entity_source` that the mirror's status
 /// counts.
-async fn loaded_source(database: &str) {
+pub(super) async fn loaded_source(database: &str) {
     use triplespace_cli::{source, sync};
     source::run(source::SourceCommand::Add(source::Add {
         which: source::Which {

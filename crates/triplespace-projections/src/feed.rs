@@ -448,48 +448,7 @@ pub struct Page {
     pub next: Option<Cursor>,
 }
 
-/// What a viewer may see: the groups they hold, for rows under a `read` restriction, and
-/// the targets confidential restrictions hide from them (0056 §5; 09 §5.3), whose rows,
-/// log events included, are left out as if the target did not exist.
-#[derive(Debug, Clone, Default)]
-pub struct Viewer {
-    /// The groups whose `read` restrictions the viewer passes: its own and those they
-    /// include (09 §3.2).
-    pub groups: Vec<String>,
-    /// Whether one of its groups includes `"*"`, every group but [`Self::excluded`].
-    pub every: bool,
-    /// What `"*"` leaves out.
-    pub excluded: Vec<String>,
-    /// What is absent for the viewer ([`crate::acl_read::hidden`]).
-    pub hidden: crate::acl_read::Hidden,
-}
-
-impl Viewer {
-    /// The viewer for an evaluated principal.
-    #[must_use]
-    pub fn of(effective: &scatter_actors::Effective, hidden: crate::acl_read::Hidden) -> Self {
-        Self {
-            groups: effective
-                .groups
-                .iter()
-                .chain(&effective.reads_as)
-                .cloned()
-                .collect::<std::collections::BTreeSet<_>>()
-                .into_iter()
-                .collect(),
-            every: effective.reads_every,
-            excluded: effective.reads_excluded.iter().cloned().collect(),
-            hidden,
-        }
-    }
-
-    /// Whether the viewer passes a `read` restriction naming `group`.
-    #[must_use]
-    pub fn reads_in(&self, group: &str) -> bool {
-        self.groups.iter().any(|g| g == group)
-            || (self.every && !self.excluded.iter().any(|g| g == group))
-    }
-}
+pub use crate::acl_read::Viewer;
 
 /// One parameter of a built query.
 pub type Param = Box<dyn ToSql + Sync + Send>;
@@ -587,6 +546,14 @@ pub fn visible_targets(hidden: &Hidden, params: &mut Vec<Param>) -> Option<Strin
         rules.push(format!(
             "EXISTS (SELECT 1 FROM log.partition lp WHERE lp.partition = a.partition
                      AND lp.name = ANY({n}))"
+        ));
+        // And every row of an entity one of them holds a record of, whichever graph the
+        // row's own record is in: the entity is absent, as its chain reads (09 §9.2).
+        rules.push(format!(
+            "(a.target_kind = {entity} AND {})
+             OR (a.target_kind = {record} AND {of_kind} = '{entity}' AND {})",
+            crate::acl_read::held_in("a.target_id", "a.tenant", &n),
+            crate::acl_read::held_in(of_id, "a.tenant", &n)
         ));
     }
     // A null in a rule (no target kind, no `of`) is "not matched", never "hidden".
@@ -1041,14 +1008,21 @@ fn row_of(r: &tokio_postgres::Row) -> Result<Row, String> {
 }
 
 /// The clause that leaves a deleted target's changes out of a list (see [`query`]): a row
-/// that is a change (`edit`, `sync`, `erased`) whose page or local entity is deleted now.
-/// The page ID is cast only for a page target, inside `CASE`, since SQL does not promise
-/// to evaluate the target kind's test first.
+/// that is a change (`edit`, `sync`, `erased`) whose page or local entity is deleted now,
+/// or whose page is a thread homed on a deleted talk page or board, which goes with its
+/// home in a list as at its own address (09 §4.4, §9.2;
+/// [`crate::acl_read::HOME_STANDS`]). The page ID is cast only for a page target, inside
+/// `CASE`, since SQL does not promise to evaluate the target kind's test first.
 const DELETED_TARGETS_LEFT_OUT: &str = "
      AND NOT (a.kind IN ('edit', 'sync', 'erased') AND (
           EXISTS (SELECT 1 FROM view.page dp
                   WHERE a.target_kind = 2 AND dp.tenant = a.tenant AND dp.deleted
                     AND dp.page_id = CASE WHEN a.target_kind = 2 THEN a.target_id::bigint END)
+       OR EXISTS (SELECT 1 FROM view.thread ht
+                  JOIN view.page hp ON hp.tenant = ht.tenant AND hp.page_id = ht.talk_page_id
+                  WHERE a.target_kind = 2 AND ht.tenant = a.tenant
+                    AND ht.page_id = CASE WHEN a.target_kind = 2 THEN a.target_id::bigint END
+                    AND hp.page_id <> ht.page_id AND hp.deleted)
        OR EXISTS (SELECT 1 FROM view.entity de
                   WHERE a.target_kind = 1 AND de.tenant = a.tenant AND de.id = a.target_id
                     AND de.deleted)))";

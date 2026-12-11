@@ -193,11 +193,10 @@ pub async fn handle(
     let visibility = if r.id.form() == IdForm::Foreign {
         None
     } else {
-        match triplespace_projections::acl_read::entity_chain(
+        match triplespace_projections::acl_read::held_entity_chain(
             &reader,
             &r.tenant.slug,
             r.id.as_str(),
-            None,
         )
         .await
         {

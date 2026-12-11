@@ -294,12 +294,11 @@ async fn admit_entity(ctx: &Ctx, id: &str, permission: &str) -> Result<Admit, Ap
     let Some(current) = current else {
         return Ok(Admit::Absent);
     };
-    let graph = current.contributions.first().map(|g| g.graph.clone());
     let chain = triplespace_projections::acl_read::entity_chain(
         ctx.db(),
         &ctx.tenant.slug,
         id,
-        graph.as_deref(),
+        &crate::pages::Held::of(&current),
     )
     .await
     .map_err(ApiError::internal)?;
@@ -773,7 +772,7 @@ async fn undelete_entity(ctx: &Ctx, id: &str, title: &str) -> Result<ApiResponse
     // `Absent`); `admit_entity` would call a deleted entity absent, so the test is made
     // here from the chain.
     let chain =
-        triplespace_projections::acl_read::entity_chain(ctx.db(), &ctx.tenant.slug, id, None)
+        triplespace_projections::acl_read::held_entity_chain(ctx.db(), &ctx.tenant.slug, id)
             .await
             .map_err(ApiError::internal)?;
     let at = Timestamp(now_micros());

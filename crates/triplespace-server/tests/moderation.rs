@@ -25,6 +25,8 @@ mod common;
 // The crate's root is this file, so the module's place is said.
 #[path = "moderation/marker.rs"]
 mod marker;
+#[path = "moderation/viewer.rs"]
+mod viewer;
 
 const TENANT: &str = "lbwiki";
 const REST: &str = "/w/rest.php/triplespace/v0";

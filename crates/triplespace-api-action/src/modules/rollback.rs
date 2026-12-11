@@ -109,8 +109,9 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         _ => None,
     };
     let (subject, page_id) = if let Some(id) = entity {
-        super::write::enforce(ctx, &id, Some("local"), "edit").await?;
-        super::write::enforce(ctx, &id, Some("local"), "rollback").await?;
+        let held = pages::held(ctx, id.as_str(), None).await?;
+        super::write::enforce(ctx, &id, &held, "edit").await?;
+        super::write::enforce(ctx, &id, &held, "rollback").await?;
         out.insert(
             "title".into(),
             json!(ctx.params.get("title").unwrap_or_default()),

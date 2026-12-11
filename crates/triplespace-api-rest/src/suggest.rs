@@ -46,7 +46,7 @@ use triplespace_api_action::modules::search::{self, EntityHit, graph_filter};
 use triplespace_api_action::pages::Site;
 use triplespace_api_action::response::ApiError;
 use triplespace_api_action::{App, entity_json, tenant};
-use triplespace_projections::acl_read::{self, Hidden};
+use triplespace_projections::acl_read::Hidden;
 
 use crate::entity_route::{error, internal};
 use scatter_wikibase_ids::TriplespaceId as _;
@@ -281,9 +281,15 @@ pub async fn handle(
     if chain.is_empty() {
         chain = search::language_chain(&site.lang, false);
     }
-    let at = scatter_actors::Timestamp(triplespace_api_action::edit::now_micros());
-    let hidden = match acl_read::hidden(client, &tenant.slug, &caller.effective, at).await {
-        Ok(h) => h,
+    let hidden = match triplespace_api_action::pages::viewer_of(
+        &app,
+        client,
+        &tenant.slug,
+        &caller.effective,
+    )
+    .await
+    {
+        Ok(v) => v.hidden,
         Err(e) => return internal(&e),
     };
 

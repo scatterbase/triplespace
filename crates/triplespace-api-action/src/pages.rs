@@ -20,7 +20,7 @@ use scatter_wikitext::html::url_encode_title;
 use scatter_wikitext::{Config, PageInfo, Rendered, Resolver, Title, parse_target};
 use scatter_wikitext_expand::{ExpandHost, Expansion, Transcluded};
 use tokio_postgres::Client;
-pub use triplespace_projections::acl_read::Hidden;
+pub use triplespace_projections::acl_read::{Held, Hidden};
 
 use crate::api::Ctx;
 use crate::response::ApiError;
@@ -145,13 +145,9 @@ const PAGE_COLUMNS: &str = "page_id, ns, title, content_model, latest_revid, lat
 
 /// A thread goes with its home (09 §4.4): one homed on a deleted talk page or board is
 /// not served at its own title or page ID either, as `GET /thread/{id}` answers 410 for
-/// it. A condition on `view.page`, for the lookups that leave a deleted page out; true of
-/// every page that is not a thread.
-const HOME_STANDS: &str = "NOT EXISTS (
-    SELECT 1 FROM view.thread t
-    JOIN view.page h ON h.tenant = t.tenant AND h.page_id = t.talk_page_id
-    WHERE t.tenant = view.page.tenant AND t.page_id = view.page.page_id
-      AND h.page_id <> t.page_id AND h.deleted)";
+/// it. A condition on `view.page`, for the lookups that leave a deleted page out, and the
+/// one every list of pages applies ([`triplespace_projections::acl_read::HOME_STANDS`]).
+const HOME_STANDS: &str = triplespace_projections::acl_read::HOME_STANDS;
 
 fn page_of(r: &tokio_postgres::Row) -> Page {
     let u = |i: usize| {
@@ -172,46 +168,18 @@ fn page_of(r: &tokio_postgres::Row) -> Page {
     }
 }
 
-/// What the caller may not read on the tenant (0056 §5; 09 §5.3): pass it to the lookups
-/// below on every read, so a page a confidential restriction hides from the caller is
-/// missing, and [`Hidden::NONE`] on a write, which decides with the target's own chain.
+/// What the caller may not read on the tenant (0056 §5; 09 §5.3): the index of the
+/// request's one viewer ([`Ctx::viewer`]). Pass it to the lookups below on every read, so
+/// a page a confidential restriction hides from the caller is missing, and
+/// [`Hidden::NONE`] on a write, which decides with the target's own chain.
+///
+/// L0 holds the one answer that is safe to remember (0056 §5; 03 §12.2): that no ACL of
+/// the tenant refuses this principal anything, under the tenant's L0 epoch (0014 A39). A
+/// set that hides something can change with a page or thread written under a hidden
+/// target, so it is not held; "nothing refuses" changes only through an ACL record, which
+/// moves the epoch on. A restriction that lapses only empties a set.
 pub async fn hidden(ctx: &Ctx) -> Result<Hidden, ApiError> {
-    // L0 holds the one answer that is safe to remember (0056 §5; 03 §12.2): "nothing is
-    // hidden for this principal", under the tenant's L0 epoch (0014 A39). A non-empty set
-    // can change with a page or thread written under a hidden target, so it is not held;
-    // an empty one becomes non-empty only through an ACL record, which moves the epoch on.
-    // A restriction that lapses only empties a set.
-    let tenant = &ctx.tenant.slug;
-    let epoch = ctx
-        .reader()
-        .epoch(tenant)
-        .await
-        .map_err(ApiError::internal)?;
-    let e = &ctx.caller.effective;
-    let principal = format!(
-        "{}|{}|{}",
-        e.groups.iter().cloned().collect::<Vec<_>>().join(","),
-        e.reads_as.iter().cloned().collect::<Vec<_>>().join(","),
-        e.reads_every,
-    );
-    if ctx.app.l0().nothing_hidden(tenant, epoch, &principal) {
-        return Ok(Hidden::NONE);
-    }
-    let h = triplespace_projections::acl_read::hidden(
-        ctx.db(),
-        tenant,
-        e,
-        scatter_actors::Timestamp(crate::edit::now_micros()),
-    )
-    .await
-    .map_err(ApiError::internal)?;
-    if h.is_empty() {
-        ctx.app
-            .l0()
-            .remember_nothing_hidden(tenant, epoch, &principal)
-            .await;
-    }
-    Ok(h)
+    Ok(ctx.viewer().await?.hidden.clone())
 }
 
 /// Whether the tenant is private and the caller outside it (09 §4.7): every entity, page
@@ -650,6 +618,17 @@ impl Resolver for Links {
     }
 }
 
+/// The pages among the titles a text links, with their redirects: those a list may name,
+/// so not a deleted one nor a thread under a deleted home.
+const LINKED_PAGES: &str = concat!(
+    "SELECT p.ns, p.title, p.is_redirect, p.page_id, r.target_ns, r.target_title FROM view.page p
+     JOIN unnest($2::int[], $3::text[]) AS w(ns, title) ON p.ns = w.ns AND p.title = w.title
+     LEFT JOIN view.redirect r ON r.tenant = p.tenant AND r.page_id = p.page_id
+     WHERE p.tenant = $1 AND NOT p.deleted AND p.latest_offset IS NOT NULL
+       AND ",
+    triplespace_projections::home_stands!("p")
+);
+
 impl Links {
     fn prefixed(&self, t: &Title) -> String {
         t.prefixed(&self.config)
@@ -692,25 +671,13 @@ impl Links {
         }
         let mut pages = HashMap::new();
         if !titles.is_empty() {
-            for r in db
-                .query(
-                    "SELECT p.ns, p.title, p.is_redirect, p.page_id, r.target_ns, r.target_title FROM view.page p
-                     JOIN unnest($2::int[], $3::text[]) AS w(ns, title) ON p.ns = w.ns AND p.title = w.title
-                     LEFT JOIN view.redirect r ON r.tenant = p.tenant AND r.page_id = p.page_id
-                     WHERE p.tenant = $1 AND NOT p.deleted AND p.latest_offset IS NOT NULL",
-                    &[&tenant, &nss, &titles],
-                )
-                .await?
-            {
+            for r in db.query(LINKED_PAGES, &[&tenant, &nss, &titles]).await? {
                 let ns: i32 = r.get(0);
                 if hidden.page(ns, u64::try_from(r.get::<_, i64>(3)).unwrap_or(0)) {
                     continue;
                 }
                 // Where a redirect goes, for its links' `title` (19 §5.10).
-                let to = match (
-                    r.get::<_, Option<i32>>(4),
-                    r.get::<_, Option<String>>(5),
-                ) {
+                let to = match (r.get::<_, Option<i32>>(4), r.get::<_, Option<String>>(5)) {
                     (Some(tns), Some(title)) => Some(site.prefixed(tns, &title)),
                     _ => None,
                 };
@@ -830,19 +797,55 @@ pub async fn render(
     })
 }
 
+/// The one viewer of a request that has no [`Ctx`] (09 §9.2; 0118 §3): a REST handler's
+/// principal on the tenant now, its index read through L0 as [`Ctx::viewer`] reads it, so
+/// that the principals no ACL refuses cost no statement but the epoch's.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn viewer_of<C: triplespace_projections::common::Partitions>(
+    app: &crate::App,
+    client: &C,
+    tenant: &str,
+    who: &scatter_actors::Effective,
+) -> Result<triplespace_projections::acl_read::Viewer, String> {
+    triplespace_projections::acl_read::Viewer::build(
+        &app.l0().reader(client),
+        tenant,
+        who,
+        scatter_actors::Timestamp(crate::edit::now_micros()),
+    )
+    .await
+}
+
+/// How an entity is held, for its chain ([`Held`]): from the entity where the caller has
+/// read it, else from the tables.
+pub async fn held(
+    ctx: &Ctx,
+    id: &str,
+    current: Option<&triplespace_projections::read::Current>,
+) -> Result<Held, ApiError> {
+    match current {
+        Some(c) => Ok(Held::of(c)),
+        None => Held::read(&ctx.reader(), &ctx.tenant.slug, id)
+            .await
+            .map_err(ApiError::internal),
+    }
+}
+
 /// What a read of an entity may show the caller (09 §5.3, §6.2; 0056 §5): its chain
-/// (the entity, its namespace, the graph serving it, its sets, the tenant) decided as a
-/// page's is. `Absent` answers as a missing entity; `Deleted` likewise for everyone
+/// (the entity, its namespace, every graph that holds it, its sets, the tenant) decided
+/// as a page's is. `Absent` answers as a missing entity; `Deleted` likewise for everyone
 /// outside the deletion group, while members see it, as `view.entity.deleted` tells
-/// lists to leave it out; `Readable` serves it. `graph` is the graph whose record serves
-/// the entity, when known.
+/// lists to leave it out; `Readable` serves it.
 pub async fn entity_decision(
     ctx: &Ctx,
     id: &str,
-    graph: Option<&str>,
+    held: &Held,
 ) -> Result<scatter_actors::ReadDecision, ApiError> {
     let chain =
-        triplespace_projections::acl_read::entity_chain(&ctx.reader(), &ctx.tenant.slug, id, graph)
+        triplespace_projections::acl_read::entity_chain(&ctx.reader(), &ctx.tenant.slug, id, held)
             .await
             .map_err(ApiError::internal)?;
     Ok(scatter_actors::read_decision(
@@ -854,8 +857,8 @@ pub async fn entity_decision(
 
 /// Whether the caller may read the entity at all: readable, or deleted and the caller in
 /// the group (a member sees a deleted entity marked, as of a deleted page).
-pub async fn entity_readable(ctx: &Ctx, id: &str, graph: Option<&str>) -> Result<bool, ApiError> {
-    Ok(entity_decision(ctx, id, graph).await? == scatter_actors::ReadDecision::Readable)
+pub async fn entity_readable(ctx: &Ctx, id: &str, held: &Held) -> Result<bool, ApiError> {
+    Ok(entity_decision(ctx, id, held).await? == scatter_actors::ReadDecision::Readable)
 }
 
 /// A target's visibility as the site's **Restricted** pill shows it (19 §1.3; 0056 §13):

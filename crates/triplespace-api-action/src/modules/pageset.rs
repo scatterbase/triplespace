@@ -157,7 +157,8 @@ pub async fn resolve(ctx: &Ctx, site: &Site) -> Result<PageSet, ApiError> {
         if let Some(id) = row.and_then(|r| EntityId::parse(&r.get::<_, String>(0)).ok()) {
             // An entity the caller may not read is absent; its page ID names nothing
             // (09 §5.3).
-            if crate::pages::entity_readable(ctx, id.as_str(), None).await? {
+            let held = crate::pages::held(ctx, id.as_str(), None).await?;
+            if crate::pages::entity_readable(ctx, id.as_str(), &held).await? {
                 entities.push((id, None, json!({"pageid": n, "missing": flag(ctx)})));
                 continue;
             }
@@ -253,10 +254,8 @@ pub async fn entity_ask(ctx: &Ctx, id: &EntityId) -> Result<Option<PageAsk>, Api
         .map_err(ApiError::internal)?;
     // Absent under a restriction the caller does not satisfy, and for a deleted one
     // outside its group (09 §5.3, §6.2).
-    let graph = current
-        .as_ref()
-        .and_then(|c| c.contributions.first().map(|g| g.graph.clone()));
-    if !crate::pages::entity_readable(ctx, id.as_str(), graph.as_deref()).await? {
+    let held = crate::pages::held(ctx, id.as_str(), current.as_ref()).await?;
+    if !crate::pages::entity_readable(ctx, id.as_str(), &held).await? {
         return Ok(None);
     }
     Ok(match current {

@@ -284,14 +284,16 @@ impl Public {
     /// # Errors
     ///
     /// The database's.
-    pub async fn of<C: PgClient>(client: &C, tenant: &str) -> Result<Self, String> {
+    pub async fn of<C: crate::common::Partitions>(
+        client: &C,
+        tenant: &str,
+    ) -> Result<Self, String> {
         let now = scatter_actors::Timestamp(
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX)),
         );
-        let h = crate::acl_read::hidden(client, tenant, &scatter_actors::Effective::default(), now)
-            .await?;
+        let h = crate::acl_read::hidden(client, tenant, &crate::acl_read::public(), now).await?;
         Ok(Self {
             namespaces: h.namespaces.iter().copied().collect(),
             pages: h.page_ids(),
@@ -705,19 +707,27 @@ const BUILD: &[(&str, &str)] = &[
 ];
 
 /// The common tables of a build's queries.
-const BUILD_WITH: &str = "WITH
+const BUILD_WITH: &str = concat!(
+    "WITH
   alive AS (SELECT ns::text || ':' || title AS key FROM view.page
-            WHERE tenant = $1 AND NOT deleted AND latest_offset IS NOT NULL),
+            WHERE tenant = $1 AND NOT deleted AND latest_offset IS NOT NULL
+              AND ",
+    crate::home_stands!("view.page"),
+    "),
   vis AS (SELECT page_id, ns, title, is_redirect, ns::text || ':' || title AS key FROM view.page
           WHERE tenant = $1 AND NOT deleted AND latest_offset IS NOT NULL
-            AND NOT (ns = ANY($2) OR page_id = ANY($3))),
+            AND NOT (ns = ANY($2) OR page_id = ANY($3))
+            AND ",
+    crate::home_stands!("view.page"),
+    "),
   incoming AS (SELECT l.target_id AS key, COUNT(DISTINCT l.from_page) AS n
                FROM view.page_link l JOIN vis s ON s.page_id = l.from_page
                WHERE l.tenant = $1 AND l.target_kind = 6 GROUP BY l.target_id),
   members AS (SELECT c.category, COUNT(DISTINCT c.page_id) AS n
               FROM view.page_category c JOIN vis s ON s.page_id = c.page_id
               WHERE c.tenant = $1 GROUP BY c.category)
-";
+"
+);
 
 /// Rebuilds every projection-backed report of a tenant from `view`, in one transaction,
 /// and records each report's state. The named operation "rebuild projection `report` for
@@ -740,7 +750,7 @@ pub async fn rebuild(pool: &Pool, tenant: &str) -> Result<u64, String> {
 /// # Errors
 ///
 /// The database's.
-pub async fn rebuild_in<C: PgClient>(c: &C, tenant: &str) -> Result<u64, String> {
+pub async fn rebuild_in<C: crate::common::Partitions>(c: &C, tenant: &str) -> Result<u64, String> {
     let public = Public::of(c, tenant).await?;
     c.execute(
         "DELETE FROM view.report_entry WHERE tenant = $1 AND scope = $2",
@@ -931,7 +941,7 @@ pub async fn state<C: PgClient>(c: &C, tenant: &str, report: &Report) -> Result<
 /// # Errors
 ///
 /// The database's.
-pub async fn read<C: PgClient>(
+pub async fn read<C: crate::common::Partitions>(
     c: &C,
     tenant: &str,
     report: &Report,
@@ -966,8 +976,12 @@ pub async fn read<C: PgClient>(
 }
 
 /// The visible-page condition on `p`, with `$2` and `$3` the hidden namespaces and pages.
-const VISIBLE: &str = "p.tenant = $1 AND NOT p.deleted AND p.latest_offset IS NOT NULL
-                       AND NOT (p.ns = ANY($2) OR p.page_id = ANY($3))";
+const VISIBLE: &str = concat!(
+    "p.tenant = $1 AND NOT p.deleted AND p.latest_offset IS NOT NULL
+                       AND NOT (p.ns = ANY($2) OR p.page_id = ANY($3))
+                       AND ",
+    crate::home_stands!("p")
+);
 
 #[allow(clippy::too_many_lines)]
 async fn read_index<C: PgClient>(

@@ -164,6 +164,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0117 A4](0117-rollback.md#a4-rollback-from-the-diff-of-the-latest-revision) | 2026-12-06 | Rollback from the diff of the latest revision |
 | [0118 A17](0118-enforcement-below-the-handler.md#a17-the-marker-test-looks-for-ids-and-none-of-its-reads-is-unfilled) | 2026-12-10 | The marker test looks for IDs, and none of its reads is unfilled |
 | [0118 A18](0118-enforcement-below-the-handler.md#a18-lifting-a-suppression-withdraws-no-dump) | 2026-12-10 | Lifting a suppression withdraws no dump |
+| [0118 A19](0118-enforcement-below-the-handler.md#a19-the-one-viewer-as-built) | 2026-12-10 | The one viewer as built |
 
 ## Open questions
 
@@ -563,6 +564,8 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0118 Q3](0118-enforcement-below-the-handler.md) | The policy's cost | Unmeasured. |
 | [0118 Q11](0118-enforcement-below-the-handler.md) | An output nobody registered | How one is caught is settled by A4: its system entry point's reason names an entry of `outputs.toml` or a projection, and a check fails on one that names neither. |
 | [0118 Q13](0118-enforcement-below-the-handler.md) | A `read` ACL on a statement or a property, which no emitter reads | `triplespace acl set` writes a `read` restriction on a `statement` or a `property` target and `view.acl` holds it, while nothing that gives a statement reads it: `wbgetentities`, the entity routes, `Special:EntityData`, … |
+| [0118 Q14](0118-enforcement-below-the-handler.md) | The talk page of a confidential page's subpage | A restriction with `talk` takes the page's talk page, and the page encloses its subpages, but nothing takes a subpage's talk page: `Project talk:Foo/bar` stays open while `Project:Foo` and `Project:Foo/bar` are the group… |
+| [0118 Q15](0118-enforcement-below-the-handler.md) | A list of entities and a cluster the shared view decides | An entity's chain names every graph whose record is in its view, the other members' of its cluster among them (§3). |
 
 ## Pending registry allocations
 

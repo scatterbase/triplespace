@@ -559,7 +559,7 @@ async fn visible<C: Partitions>(
         }
         .and_then(|id| u64::try_from(id).ok());
         let chain = match (kind, page) {
-            ("entity", _) => acl_read::entity_chain(client, tenant, rest, Some("local")).await,
+            ("entity", _) => acl_read::held_entity_chain(client, tenant, rest).await,
             ("thread" | "post", Some(id)) => acl_read::thread_chain(client, tenant, id)
                 .await
                 .map(Option::unwrap_or_default),

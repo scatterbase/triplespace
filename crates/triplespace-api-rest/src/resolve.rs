@@ -49,7 +49,6 @@ use triplespace_api_action::modules::entities::parse_id;
 use triplespace_api_action::modules::search;
 use triplespace_api_action::pages::Site;
 use triplespace_api_action::{App, entity_json, tenant};
-use triplespace_projections::acl_read;
 use triplespace_projections::resolvers::{self, Found, Keyed};
 
 use crate::entity_route::{error, internal};
@@ -233,9 +232,15 @@ pub async fn handle(
         Ok(s) => s,
         Err(e) => return internal(&e.info),
     };
-    let at = scatter_actors::Timestamp(triplespace_api_action::edit::now_micros());
-    let hidden = match acl_read::hidden(client, &tenant.slug, &caller.effective, at).await {
-        Ok(h) => h,
+    let hidden = match triplespace_api_action::pages::viewer_of(
+        &app,
+        client,
+        &tenant.slug,
+        &caller.effective,
+    )
+    .await
+    {
+        Ok(v) => v.hidden,
         Err(e) => return internal(&e),
     };
     let credentialed = caller.has_session() || bearer(&headers).is_some();

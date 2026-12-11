@@ -233,9 +233,8 @@ impl Reader {
                 "tenant `{tenant}` is not readable by this reader, so it has no export"
             ));
         }
-        let hidden = acl_read::hidden(tx, tenant, &effective, at).await?;
         Ok(Self {
-            viewer: Viewer::of(&effective, hidden),
+            viewer: Viewer::build(tx, tenant, &effective, at).await?,
             effective,
         })
     }
@@ -497,7 +496,11 @@ impl Reader {
     ) -> Result<bool, String> {
         Ok(match kind {
             target_kind::ENTITY => {
-                let chain = acl_read::entity_chain(tx, tenant, id, Some(graph)).await?;
+                // The entity as it is held, and the record's own graph: a record of an
+                // entity that is absent is withheld whichever graph it is in, as its
+                // activity rows are (`feed::visible_targets`; 09 §9.2).
+                let held = acl_read::Held::read(tx, tenant, id).await?.and(graph);
+                let chain = acl_read::entity_chain(tx, tenant, id, &held).await?;
                 read_decision(&self.effective, &chain, at) == ReadDecision::Readable
             }
             target_kind::PAGE => match id.parse::<u64>() {

@@ -483,10 +483,13 @@ pub async fn plan<C: Partitions + GenericClient>(
         .collect();
     let page_rows = PgClient::query(
         client,
-        "SELECT p.page_id, p.ns, p.title, p.content_model, r.target_ns, r.target_title
+        concat!(
+            "SELECT p.page_id, p.ns, p.title, p.content_model, r.target_ns, r.target_title
          FROM view.page p
          LEFT JOIN view.redirect r ON r.tenant = p.tenant AND r.page_id = p.page_id AND p.is_redirect
-         WHERE p.tenant = $1 AND p.page_id = ANY($2) AND NOT p.deleted",
+         WHERE p.tenant = $1 AND p.page_id = ANY($2) AND NOT p.deleted AND ",
+            triplespace_projections::home_stands!("p")
+        ),
         &[&tenant, &page_ids_db],
     )
     .await
@@ -795,9 +798,13 @@ pub async fn pages_in_namespace<C: GenericClient>(
 ) -> Result<Vec<(u64, i32, String)>, BuildError> {
     let rows = client
         .query(
-            "SELECT page_id, ns, title FROM view.page
+            concat!(
+                "SELECT page_id, ns, title FROM view.page
              WHERE tenant = $1 AND ns = $2 AND NOT deleted AND latest_offset IS NOT NULL
-             ORDER BY title LIMIT $3",
+               AND ",
+                triplespace_projections::home_stands!("view.page"),
+                " ORDER BY title LIMIT $3"
+            ),
             &[&tenant, &ns, &PAGELIST_LIMIT],
         )
         .await
@@ -829,10 +836,14 @@ pub async fn pages_in_category<C: GenericClient>(
     let name = category_name(category);
     let rows = client
         .query(
-            "SELECT p.page_id, p.ns, p.title FROM view.page_category c
+            concat!(
+                "SELECT p.page_id, p.ns, p.title FROM view.page_category c
              JOIN view.page p ON p.tenant = c.tenant AND p.page_id = c.page_id
              WHERE c.tenant = $1 AND c.category = $2 AND NOT p.deleted AND p.latest_offset IS NOT NULL
-             ORDER BY c.sortkey, p.page_id LIMIT $3",
+               AND ",
+                triplespace_projections::home_stands!("p"),
+                " ORDER BY c.sortkey, p.page_id LIMIT $3"
+            ),
             &[&tenant, &name, &PAGELIST_LIMIT],
         )
         .await
@@ -885,12 +896,17 @@ pub async fn category_members_after<C: GenericClient>(
     };
     let rows = client
         .query(
-            "SELECT p.page_id, p.ns, p.title, min(c.sortkey) AS sortkey FROM view.page_category c
+            concat!(
+                "SELECT p.page_id, p.ns, p.title, min(c.sortkey) AS sortkey FROM view.page_category c
              JOIN view.page p ON p.tenant = c.tenant AND p.page_id = c.page_id
              WHERE c.tenant = $1 AND c.category = $2 AND NOT p.deleted AND p.latest_offset IS NOT NULL
+               AND ",
+                triplespace_projections::home_stands!("p"),
+                "
              GROUP BY p.page_id, p.ns, p.title
              HAVING $3::text IS NULL OR (min(c.sortkey), p.page_id) > ($3::text, $4::bigint)
-             ORDER BY min(c.sortkey), p.page_id LIMIT $5",
+             ORDER BY min(c.sortkey), p.page_id LIMIT $5"
+            ),
             &[&tenant, &category, &key, &id, &limit],
         )
         .await

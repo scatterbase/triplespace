@@ -70,13 +70,10 @@ async fn entity_target(
     id: &EntityId,
 ) -> Result<Option<(i64, String, Vec<EntityId>)>, ApiError> {
     let current = edit::current(ctx, id).await?;
-    let graph = current
-        .as_ref()
-        .and_then(|c| c.contributions.first())
-        .map(|c| c.graph.clone());
+    let held = current.as_ref().map(pages::Held::of).unwrap_or_default();
     // A keyed entity exists because its key is valid (0009 §4); any other needs a record.
     let keyed = scatter_keyed::KeyedRegistry::default_registry().parse_id(id.as_str());
-    if (current.is_none() && keyed.is_err()) || hidden.entity(id.as_str(), graph.as_deref()) {
+    if (current.is_none() && keyed.is_err()) || hidden.entity(id.as_str(), &held) {
         return Ok(None);
     }
     let entity_type = current.as_ref().map_or_else(

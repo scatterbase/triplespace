@@ -86,12 +86,6 @@ pub(crate) fn check_form(
     Ok(())
 }
 
-/// The graph whose record serves an entity: the first contribution's, `local` where the
-/// tenant holds it, else the highest-ranked mirror's.
-pub fn serving_graph(current: &read::Current) -> Option<&str> {
-    current.contributions.first().map(|c| c.graph.as_str())
-}
-
 /// The served JSON of one entity, or `missing`. A key-mapped provider's own item ID
 /// (`XDQ9`) is an alias of the keyed entity it was written under (05 §4.1): the answer is
 /// that entity, under its own ID, with Wikibase's `redirects: {from, to}` beside it.
@@ -116,7 +110,10 @@ pub async fn entity_json_tagged(
     // entities are absent for everyone outside it (09 §4.7).
     match edit::current_read(ctx, id).await? {
         Some(current) => {
-            if !crate::pages::entity_readable(ctx, id.as_str(), serving_graph(&current)).await? {
+            // Every graph that contributes to what is served decides (09 §9.2): the
+            // view is fused from all of them.
+            let held = crate::pages::Held::of(&current);
+            if !crate::pages::entity_readable(ctx, id.as_str(), &held).await? {
                 return Ok((missing(), Vec::new()));
             }
             let (rewrite, tags) = preferred(ctx, id, &current).await?;
@@ -126,7 +123,9 @@ pub async fn entity_json_tagged(
             ))
         }
         None if id.form() == IdForm::Keyed && !entity_json::is_source_id(id, registry) => {
-            if !crate::pages::entity_readable(ctx, id.as_str(), None).await? {
+            // No graph holds it: its namespace, its sets and the tenant decide.
+            let held = crate::pages::Held::default();
+            if !crate::pages::entity_readable(ctx, id.as_str(), &held).await? {
                 return Ok((missing(), Vec::new()));
             }
             let projected = triplespace_projections::inverse::onto_absent_keyed(
@@ -145,9 +144,8 @@ pub async fn entity_json_tagged(
             if let Some(target) = alias
                 && let Some(current) = edit::current_read(ctx, &target).await?
             {
-                if !crate::pages::entity_readable(ctx, target.as_str(), serving_graph(&current))
-                    .await?
-                {
+                let held = crate::pages::Held::of(&current);
+                if !crate::pages::entity_readable(ctx, target.as_str(), &held).await? {
                     return Ok((missing(), Vec::new()));
                 }
                 let mut v = entity_json::present(&current, registry, &ctx.tenant.base);
@@ -262,11 +260,10 @@ pub async fn wbgetentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         if id.form() == IdForm::Foreign {
             continue;
         }
-        let chain = triplespace_projections::acl_read::entity_chain(
+        let chain = triplespace_projections::acl_read::held_entity_chain(
             &ctx.reader(),
             &ctx.tenant.slug,
             id.as_str(),
-            None,
         )
         .await
         .map_err(ApiError::internal)?;
