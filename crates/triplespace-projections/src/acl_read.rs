@@ -830,7 +830,7 @@ pub fn held_in(id: &str, tenant: &str, graphs: &str) -> String {
 /// user pages, subpages and threads they enclose, where there are any.
 ///
 /// Each step is the reverse of a leg of a chain builder below and applies the same rule
-/// to the same ACL: where [`chain_of_page`] adds an enclosing ACL to a page's chain, this
+/// to the same ACL: where [`page_chain`] adds an enclosing ACL to a page's chain, this
 /// adds the page to the index for a viewer the ACL refuses.
 ///
 /// # Errors
