@@ -123,19 +123,22 @@ SQL
 - Every sequence floor is at or above the dump's maximum.
 - The redirect and the wikitext pages appear as skipped, not as rejected.
 
-**Rebuild equivalence** (repeat after every stage):
+**Rebuild equivalence** (repeat after every stage), with the server stopped:
 
 ```sh
-pg_dump --data-only --schema=view "$TRIPLESPACE_DATABASE_URL" | sort > view-before.sql
-triplespace rebuild
-pg_dump --data-only --schema=view "$TRIPLESPACE_DATABASE_URL" | sort > view-after.sql
-diff view-before.sql view-after.sql && echo REBUILD-IDENTICAL
+python3 tools/results_row.py --run "1.3 rebuild equivalence" \
+    -- python3 tools/rebuild_check.py --dir rebuild-check
 ```
 
-Some columns may legitimately differ, such as projection timestamps. If they do, write down which
-ones; don't accept the diff wholesale. One difference that is not data: recent `pg_dump` writes a
-`\restrict <token>` / `\unrestrict <token>` pair with a random token per run, and those two lines
-always differ.
+`tools/rebuild_check.py` drains the work queue first and checks nothing is left: views dumped
+while the worker still owes fan-out or reference counts (03 §6.1) are not what live composition
+makes, and comparing them with a rebuild's shows differences that are not the rebuild's. It then
+dumps the views, rebuilds, drains, dumps again and compares, table by table, with the reference
+counts as totals. A difference is reported by table and column (`view.entity: 2 rows changed, in
+first_seen (2)`) with samples, and the verdict goes into the log's *Rebuild identical?* column.
+Some columns may legitimately differ. If they do, write down which ones and why; don't accept a
+difference wholesale. Exit 2 means the instance was not settled: a parked item, or a partition
+stopped at a record (`triplespace worker status`), which is itself a finding.
 
 **Negative tests:**
 - A second `instance create` on this database must refuse to run.
@@ -511,8 +514,8 @@ python3 tools/results_row.py --run "3.2 WD 1M slice" --input wd-1m.json.gz --not
     -- triplespace sync --tenant librarybase --provider wikidata --dump wd-1m.json.gz
 ```
 
-`--rebuild yes|no` fills *Rebuild identical?*, which only a rebuild and a diff can tell. Rows
-before 2026-11-09 were typed by hand.
+*Rebuild identical?* is filled from `tools/rebuild_check.py`'s verdict when that is the command, or
+by `--rebuild yes|no`. Rows before 2026-11-09 were typed by hand.
 
 | Run | Input (sha256, entities) | Wall | Peak RSS | DB size after | Created / adopted | Rejected | Unreadable | Rebuild identical? | Notes |
 |---|---|---|---|---|---|---|---|---|---|
@@ -665,3 +668,5 @@ before 2026-11-09 were typed by hand.
 | 3.1 WD sample re-sync | `wd-sample-50k.json.gz` (sha256 `ba005f26…`) | 11s | 792 MB | 4.45 GB | 0 | 0 | 0 |  | 2026-12-08, `266d4371`, the same sample again: expect created 0, updated 0 |
 | 2.5 internetdomains snapshot | `domainswiki-20261006-synthetic.xml` (sha256 `88d76c06…`) | 3m09s | 374 MB | 4.37 GB | 1 | 8,307 | 0 |  | 2026-12-08, `266d4371`, a synthetic 2026-10-06 dump made from 2.2's (`make-xd-next.py` on the test host): Q315311 (`domain:r3media.ro`) and Q19500 (unmapped, `XDQ19500`) edited, Q187550 (`domain:kernbusinessonline.com`) deleted, Q400000 (`domain:sca286-snapshot-test.org`) added; `--snapshot --threshold 10`, after 2.4's local edits to `domain:kernbusinessonline.com` and `XDQ19500`. Created 1, updated 2, swept 1 (cleared: an empty `put` at version 20261006, 0009 §9, not a tombstone), unchanged 312,924. The same sync with `--threshold 0`, on a copy, refused ("snapshot sweep would tombstone 1 entities, above the threshold of 0") and left `domain:r3media.ro` in place. **`triplespace rebuild` afterwards failed** after 45 min: the instance group replayed identical to the views before it (reference counts equal once `view.entity_ref_delta` is folded), but replaying the tenant's `local` partition at 2.4's edit of `domain:kernbusinessonline.com` inserted a `librarybase` row of `view.entity` with the mirror's page ID 177345, which the adopted Q177289 holds (`entity_tenant_page_id_key`). The edit's own write made no such row. Whether the local edits still read back over the cleared Domain not checked: the tenant's views were left half rebuilt. The cause, instance page IDs minted from the tenant's range, is fixed by SCA-684 (0015 A70); the run again on the fix is the next row |
 | 2.5 internetdomains snapshot, on the SCA-684 fix | `domainswiki-20261006-synthetic.xml` (sha256 `88d76c06…`) | 2m50s | | 4.11 GB | 1 | 8,307 | 0 | not shown | 2026-12-08, `31a1b352` (SCA-684, 0015 A70), typed by hand: 2.2, 2.4 and 2.5 again in a fresh database (`run-sca684.sh` on the test host). The 304,114 Domains have page IDs `8191 << 40` + 1 to + 304,114, none held by a Librarybase page. 2.4's two `wbeditentity` edits (a local label and a P13 statement on `domain:kernbusinessonline.com` and `XDQ19500`) succeeded, with both overlay rows written and 0 composition errors. The snapshot: created 1, updated 2, cleared 1, unchanged 312,924; the overlay rows stayed. `triplespace rebuild` succeeded (46m35s). The cleared Domain reads back as its local label and P13 statement alone. Rebuild equivalence not shown: the server was stopped before the snapshot, so the overlays' fan-out (03 §6, 0083 A8) never ran and the views dumped before the rebuild were stale (6 `entity_ref` rows and a `term` of the cleared Domain, `XDQ19500`'s new alias); the rebuild left the 2 queued items in `ops.projection_work`. One difference is not the method's: `first_seen` of the two overlay rows is the shared row's sync time when composed live and the tenant's edit time after the rebuild. Next run: keep a worker running until the queue is empty before the dump |
+| 2.5 internetdomains snapshot, from main | `domainswiki-20261006-synthetic.xml` (sha256 `88d76c06…`) | 2m50s | 377 MB | 3.74 GB | 1 | 8,307 | 0 |  | 2026-12-11, `e973a892+`, 2.2 and 2.4 as run-sca684.sh in a fresh database (run-sca286-check.sh); --snapshot --threshold 10. 2.4's two `wbeditentity` edits succeeded with 0 composition errors; the snapshot: created 1, updated 2, cleared 1, unchanged 312,924 |
+| 2.5 rebuild equivalence (tools/rebuild_check.py) |  | 46m06s | 1.32 GB | 3.80 GB |  |  |  | no: view.entity 2 changed (first_seen, resolved_version) | 2026-12-11, `e973a892+`, **exit 1**, after the row above; queue drained before each dump. `rebuild` 45m12s. Every other table equal, the reference counts as totals (the 558,957 queued reference-count items the rebuild left were drained before the second dump). The two rows are the overlays of 2.4's edits (`domain:kernbusinessonline.com`, `XDQ19500`), and both columns follow the entity's history, not its state: live, each overlay was composed at the edit, taking the shared row's `first_seen` (its 2.2 sync time), and again when the snapshot updated the shared row (`resolved_version` 2); `rebuild` replays the instance's partitions before the tenant's, so it composes each overlay once, at the edit, with the edit's time (`first_seen` 28 min later, `resolved_version` 1). Which is right waits on James |

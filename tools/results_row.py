@@ -15,7 +15,8 @@ What it measures, for the columns of the log:
   Created / adopted  `created N` (sync) or `adopted N revisions of M entities` (adopt)
   Rejected           `rejected N`
   Unreadable         the sum of the `unreadable N` lines
-  Rebuild identical? --rebuild, which only a rebuild and a diff can tell
+  Rebuild identical? --rebuild; or, when the command is tools/rebuild_check.py (or prints
+                     a `rebuild identical: …` line), what that line says
   Notes              the date (UTC), the commit (with `+` when the tree has changes), the
                      command's exit status when it is not 0, and --note
 
@@ -77,6 +78,12 @@ def counts(output):
     return out
 
 
+def verdict(output):
+    """The last `rebuild identical: …` line tools/rebuild_check.py prints, for the column."""
+    found = re.findall(r"^rebuild identical: (.*)$", output, re.M)
+    return found[-1] if found else ""
+
+
 def db_size(url):
     if not url:
         return None
@@ -116,7 +123,7 @@ def row(args, seconds, rss, db, out, status):
     if args.note:
         notes.append(args.note)
     cells = [args.run, inp, wall(seconds), size(rss), size(db), c.get("created", ""),
-             c.get("rejected", ""), c.get("unreadable", ""), args.rebuild or "",
+             c.get("rejected", ""), c.get("unreadable", ""), args.rebuild or verdict(out),
              ", ".join(n for n in notes if n)]
     return "| " + " | ".join(cell(x) for x in cells) + " |"
 
@@ -143,7 +150,8 @@ def main(argv):
     p.add_argument("--run", required=True, help="the run's name, as the stages number it")
     p.add_argument("--input", help="the dump the run reads")
     p.add_argument("--note", default="")
-    p.add_argument("--rebuild", default="", help="the Rebuild identical? cell")
+    p.add_argument("--rebuild", default="",
+                   help="the Rebuild identical? cell, when the command does not print it")
     p.add_argument("--database", default=os.environ.get("TRIPLESPACE_DATABASE_URL", ""))
     p.add_argument("--log", default=LOG)
     p.add_argument("--dry", action="store_true")
