@@ -9,6 +9,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The advisories workflow starts it on the branches it pushes with the default token, whose
+  # pushes start no workflow (advisories.yml).
+  workflow_dispatch:
 
 permissions:
   contents: read

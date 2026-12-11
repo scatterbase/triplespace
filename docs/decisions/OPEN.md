@@ -88,6 +88,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0033 A30](0033-backend-stack.md#a30-dependabot-ignores-a-major-release-that-cannot-be-taken-yet) | 2026-11-10 | Dependabot ignores a major release that cannot be taken yet |
 | [0033 A31](0033-backend-stack.md#a31-a-database-ahead-of-the-binary) | 2026-11-13 | A database ahead of the binary |
 | [0033 A38](0033-backend-stack.md#a38-bsl-10-joins-the-accepted-licences) | 2026-12-05 | BSL-1.0 joins the accepted licences |
+| [0033 A39](0033-backend-stack.md#a39-simple-fixes-for-rust-advisories-are-proposed-daily) | 2026-12-10 | Simple fixes for Rust advisories are proposed daily |
 | [0034 A15](0034-frontend-stack.md#a15-uselangqqx-shows-message-keys) | 2026-11-04 | `uselang=qqx` shows message keys |
 | [0034 A17](0034-frontend-stack.md#a17-thread-fragments-the-browsers-language-and-the-media-origin-the-calls-made-building-them) | 2026-11-10 | Thread fragments, the browser's language, and the media origin: the calls made building them |
 | [0034 A18](0034-frontend-stack.md#a18-the-job-progress-bar-is-built-alias-chips-wait-on-codex) | 2026-11-10 | The job progress bar is built; alias chips wait on Codex |
