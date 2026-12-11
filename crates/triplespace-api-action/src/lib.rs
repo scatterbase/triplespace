@@ -43,6 +43,7 @@ pub mod purge_hook;
 pub mod rate;
 pub mod reports;
 pub mod response;
+pub mod served;
 pub mod talk_html;
 pub mod talk_text;
 pub mod tenant;
@@ -84,6 +85,7 @@ pub const API_VERSION: &str = "0.7.0";
 pub const API_VERSION_HEADER: &str = "triplespace-api-version";
 pub use modules::query::observe_modules;
 pub use response::ApiError;
+pub use served::{observe_routes, report_route};
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -146,6 +148,24 @@ pub fn router(app: App) -> Router {
 /// trusted proxies. The server must be served with
 /// `into_make_service_with_connect_info::<SocketAddr>()` for the peer address to be known.
 pub fn router_with(app: App, extra: Router<App>) -> Router {
+    // The routes outside `rest.php` that the route catalogue lists (18 §3.2) report
+    // themselves to the probe as the REST routes do (0108 A1).
+    let listed: Router<App> = Router::new()
+        .route("/dumps/", get(modules::dumps::list))
+        .route("/dumps/local/", get(modules::dumps::list_local))
+        .route("/dumps/local/bundle/", get(modules::dumps::list_bundles))
+        .route(
+            "/dumps/local/bundle/{name}/",
+            get(modules::dumps::bundle_listing),
+        )
+        .route(
+            "/dumps/local/bundle/{name}/{*path}",
+            get(modules::dumps::bundle_file),
+        )
+        .route("/dumps/local/{name}/{file}", get(modules::dumps::get_local))
+        .route("/dumps/{name}/{file}", get(modules::dumps::get))
+        .route(served::TLOG, get(modules::tlog::handle))
+        .route_layer(axum::middleware::from_fn(served::layer));
     Router::new()
         .route(
             "/api.php",
@@ -164,24 +184,11 @@ pub fn router_with(app: App, extra: Router<App>) -> Router {
             get(modules::entitydata::special_entity_data),
         )
         .route("/entity/{id}", get(modules::entitydata::concept_uri))
-        .route("/dumps/", get(modules::dumps::list))
-        .route("/dumps/local/", get(modules::dumps::list_local))
-        .route("/dumps/local/bundle/", get(modules::dumps::list_bundles))
-        .route(
-            "/dumps/local/bundle/{name}/",
-            get(modules::dumps::bundle_listing),
-        )
-        .route(
-            "/dumps/local/bundle/{name}/{*path}",
-            get(modules::dumps::bundle_file),
-        )
-        .route("/dumps/local/{name}/{file}", get(modules::dumps::get_local))
-        .route("/dumps/{name}/{file}", get(modules::dumps::get))
-        .route("/.well-known/tlog/{*rest}", get(modules::tlog::handle))
         .route(
             "/healthz",
             get(|| async { ([(API_VERSION_HEADER, API_VERSION)], "ok") }),
         )
+        .merge(listed)
         .merge(extra)
         .layer(axum::middleware::from_fn_with_state(
             app.clone(),

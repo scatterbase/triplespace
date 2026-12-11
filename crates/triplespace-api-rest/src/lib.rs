@@ -249,31 +249,21 @@ rest_operations! {
     post "/provider/{code}/mirror/fetch" => mirror::fetch;
 }
 
-/// The observer of the routes served a process may install (0108 §1): called with
-/// `{METHOD} {path}`, the path relative to the base as `routes.toml` spells it, for every
-/// request a route matched.
-static OBSERVER: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
-
-/// Installs the observer of the routes served, once per process (implements 0108 §1.2):
-/// the server sets it when asked to probe, so that the routes a run used can be compared
-/// with `routes.toml`. False if one was already installed.
-pub fn observe_routes(observer: fn(&str)) -> bool {
-    OBSERVER.set(observer).is_ok()
-}
-
-/// The route a request matched, as `routes.toml` spells it: `GET /account`.
-fn route_name(method: &str, matched: &str) -> String {
-    let path = BASES
+/// The path of the route a request matched, relative to the base, as `routes.toml`
+/// spells it: `/account`.
+fn route_path(matched: &str) -> &str {
+    BASES
         .iter()
         .find_map(|b| matched.strip_prefix(b))
-        .unwrap_or(matched);
-    format!("{method} {path}")
+        .unwrap_or(matched)
 }
 
+/// Reports every request a REST route matched to the process's observer of routes, which
+/// the Action API crate holds for these routes and its own (0108 §1.2, A1):
+/// `{METHOD} {path}`, the path relative to the base.
 async fn report_route(req: Request, next: Next) -> Response {
-    if let (Some(observe), Some(matched)) = (OBSERVER.get(), req.extensions().get::<MatchedPath>())
-    {
-        observe(&route_name(req.method().as_str(), matched.as_str()));
+    if let Some(matched) = req.extensions().get::<MatchedPath>() {
+        triplespace_api_action::report_route(req.method().as_str(), route_path(matched.as_str()));
     }
     next.run(req).await
 }
@@ -283,13 +273,21 @@ mod tests {
     // 0108 §1.2: a matched route is named relative to either base, in routes.toml's spelling.
     #[test]
     fn routes_are_named_as_the_catalogue_names_them() {
+        let name = |method, matched| {
+            triplespace_api_action::served::route_name(method, super::route_path(matched))
+        };
         assert_eq!(
-            super::route_name("GET", "/w/rest.php/triplespace/v0/account"),
+            name("GET", "/w/rest.php/triplespace/v0/account"),
             "GET /account"
         );
         assert_eq!(
-            super::route_name("POST", "/rest.php/triplespace/v0/jobs/{id}/close"),
+            name("POST", "/rest.php/triplespace/v0/jobs/{id}/close"),
             "POST /jobs/{id}/close"
+        );
+        // `HEAD` is answered by the `GET` route, the one the catalogue lists (0108 A1).
+        assert_eq!(
+            name("HEAD", "/rest.php/triplespace/v0/account"),
+            "GET /account"
         );
     }
 

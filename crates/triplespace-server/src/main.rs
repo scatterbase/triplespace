@@ -470,7 +470,7 @@ async fn background(app: &triplespace_api_action::App, workers: usize) {
 fn start_probe(path: &std::path::Path) -> Result<()> {
     triplespace_cli::probe::start(path)?;
     triplespace_api_action::observe_modules(triplespace_cli::probe::module);
-    triplespace_api_rest::observe_routes(triplespace_cli::probe::route);
+    triplespace_api_action::observe_routes(triplespace_cli::probe::route);
     eprintln!("probe: reporting to {}", path.display());
     Ok(())
 }

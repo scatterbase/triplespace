@@ -179,9 +179,7 @@ permission upload_by_url
 permission viewmyprivateinfo
 permission viewsuppressed
 route /.well-known/oauth-authorization-server
-route /.well-known/tlog/{}/checkpoint
 route /deny
-route /dumps/local
 route /dumps/updates
 route /oauth/authorize
 route /oauth/device
@@ -215,12 +213,6 @@ route GET /category/{}/members
 route GET /constraints/counts
 route GET /constraints/report
 route GET /corrections
-route GET /dumps
-route GET /dumps/local/bundle
-route GET /dumps/local/bundle/{}
-route GET /dumps/local/bundle/{}/{}
-route GET /dumps/local/{}/{}
-route GET /dumps/{}/{}
 route GET /entity-sources
 route GET /entity/E1
 route GET /entity/L1

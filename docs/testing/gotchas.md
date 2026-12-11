@@ -296,10 +296,12 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   that check fails when it no longer is. A load's records have no activity row, so no route
   gives their place in the log: the `lag` section asks the database with `psql`, and takes a row
   out of `view.activity` to make a record whose projection has not run.
-  The probe sees the REST routes alone: `/dumps/…` and `/.well-known/tlog/…` are served by the
-  Action API's router, which reports no route, so their lines stay in `tools/probe_baseline.txt`
-  however much the `dumps` and `tlog` sections read them, until those routes are reported
-  (0108 Q1, decided and not built).
+  The probe sees the REST routes, and outside `rest.php` only the routes `routes.toml` lists
+  that the server reports: `/dumps/…` and `/.well-known/tlog/…` (0108 A1). A read of
+  `Special:EntityData`, `/entity/{id}`, a site page or the auth base writes no `route` line, so
+  a baseline line for one of those would stay however much a section read it. A new route
+  under the tlog wildcard needs its name in `modules::tlog::route` and a row in `routes.toml`,
+  or the probe's strict check fails the first run that reads it.
   A run that passes section by section can fail whole: through the web tier the anonymous `read`
   limit makes the sessions wait, and a wait in the wrong place changes what the web tier holds.
   On 2026-12-10 eight checks of the `cache` section failed only in the full `WEB=1` run, where a

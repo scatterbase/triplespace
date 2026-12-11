@@ -19,6 +19,11 @@ purpose = "What an instance publishes for verified sync, with `/dumps/local/` an
 sources = "[0012](../decisions/0012-api-requirements.md) §5; [0022](../decisions/0022-federation.md) §11"
 
 [[route]]
+routes = ["/.well-known/tlog/{partition}/checkpoint/{size}", "/.well-known/tlog/{partition}/segment/{n}", "/.well-known/tlog/{partition}/consistency?from=&to=", "/.well-known/tlog/keys"]
+purpose = "The checkpoint of one tree size, a segment's manifest and the consistency proof between two tree sizes, for a partition published to the caller; the instance's key chain ([17](17-federation-and-publication.md) §1.1)"
+sources = "[0022](../decisions/0022-federation.md) §1; [0108](../decisions/0108-routes-modules-and-tenancy-switches-checked-against-the-running-code.md) §1.2"
+
+[[route]]
 routes = ["GET /account"]
 purpose = "Holder only. Name, bindings (private), links and preferences"
 sources = "[0012](../decisions/0012-api-requirements.md) §5"

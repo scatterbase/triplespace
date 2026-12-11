@@ -86,6 +86,19 @@ fn ask(rest: &str) -> Option<Ask<'_>> {
     None
 }
 
+/// The route a path after `/.well-known/tlog/` is served by, as `routes.toml` spells it
+/// (0108 A1; 18 §3.2): the one wildcard serves five, and the probe is told which. `None`
+/// for a path that asks for nothing served here.
+pub(crate) fn route(rest: &str) -> Option<&'static str> {
+    Some(match ask(rest)? {
+        Ask::Keys => "/.well-known/tlog/keys",
+        Ask::Latest(_) => "/.well-known/tlog/{partition}/checkpoint",
+        Ask::Checkpoint(..) => "/.well-known/tlog/{partition}/checkpoint/{size}",
+        Ask::Segment(..) => "/.well-known/tlog/{partition}/segment/{n}",
+        Ask::Consistency(_) => "/.well-known/tlog/{partition}/consistency",
+    })
+}
+
 /// `GET /.well-known/tlog/{*rest}`.
 #[allow(clippy::too_many_lines)]
 pub async fn handle(

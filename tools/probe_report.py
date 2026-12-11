@@ -24,7 +24,9 @@ appending to one file. Each kind is compared with the registry files that list i
   module       docs/registry/action-api.toml (18 §2.3), `action=edit`, `list=blocks`; a bare
                name (`wbeditentity`) is an `action=` module, 0108 §1
   route        docs/registry/routes.toml (18 §3.2), `GET /account`; a bare path covers every
-               method, and path parameters compare as `{}` whatever their names, 0108 §1
+               method, and path parameters compare as `{}` whatever their names, 0108 §1.
+               The REST routes, and the routes outside rest.php that the file lists and the
+               server reports: the dump routes and `/.well-known/tlog/` (0108 A1)
 
 and for each the report names:
 
@@ -130,7 +132,7 @@ def observed(paths):
 
 
 TITLES = {"permission": "Permissions checked", "setting": "Settings read", "log-event": "Log events written",
-          "tenancy": "Tenancy switches read", "module": "Action API modules served", "route": "REST routes served"}
+          "tenancy": "Tenancy switches read", "module": "Action API modules served", "route": "Routes served"}
 
 
 def quiet_entries(seen, cats):
