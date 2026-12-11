@@ -80,6 +80,9 @@ async fn context_on(
         unchanged: std::sync::Mutex::new(None),
         epochs: std::sync::Arc::default(),
         viewer: tokio::sync::OnceCell::new(),
+        get: false,
+        if_none_match: None,
+        version_etag: None,
     })
 }
 
