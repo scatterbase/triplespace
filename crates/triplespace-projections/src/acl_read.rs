@@ -919,7 +919,9 @@ pub struct Suppression {
 }
 
 /// The tenant's suppressions written at or after the instant the dump `oldest` shows, the
-/// only ones a kept dump can predate. A hidden username counts; its unhiding does not.
+/// only ones a kept dump can predate. A hidden username counts; its unhiding does not, nor
+/// does the lifting of a record's suppression (0118 A18): a dump taken while the record
+/// was suppressed holds none of it, and the ones taken before are withdrawn already.
 pub async fn suppressions_since<C: PgClient>(
     client: &C,
     tenant: &str,
@@ -945,6 +947,7 @@ pub async fn suppressions_since<C: PgClient>(
                  FROM view.activity a
                  WHERE a.tenant = $1 AND a.log_type = 'suppress'
                    AND a.log_action <> 'unhide-user'
+                   AND a.params->'restrictions' IS DISTINCT FROM 'null'::jsonb
                    AND a.time >= to_timestamp($2, '{NAME}')::timestamp AT TIME ZONE 'UTC'",
                 record = crate::common::target_kind::RECORD,
             ),

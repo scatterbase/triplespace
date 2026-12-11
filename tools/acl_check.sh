@@ -15,6 +15,9 @@
 # Needs `cargo build -p triplespace-cli -p triplespace-server` (BIN overrides target/debug),
 # psql, and a Python with `requests` (PYTHON overrides python3; requirements-compat.txt has
 # it). Everything the run creates lives in a temporary directory removed on exit.
+# The server is given a dumps directory there, which the battery's `dumps` section writes
+# into with `triplespace dump`, and the battery the instance's key file, with which its
+# `tlog` section signs a checkpoint, and the database, which its `lag` section reads.
 # SECTIONS limits the run (`SECTIONS=leaks,positive`; `acl_check.py --list` names them);
 # KEEP_DB=1 leaves the database. BENCH=1 runs tools/hidden_set_bench.py on the same setup
 # instead of the battery (BENCH_ARGS passes its options; build with --release and set
@@ -86,7 +89,7 @@ step "server on http://127.0.0.1:$listen (--ui $ui)"
 "$bin/triplespace-server" --listen "127.0.0.1:$listen" --key-file "$work/k.key" --mode development \
 	--dev-tenant $tenant --trusted-proxy 127.0.0.1 --ui "$ui" \
 	--mail-transport log --mail-from noreply@acl.example --mail-log-dir "$work/mail" \
-	--blob-dir "$work/blobs" \
+	--blob-dir "$work/blobs" --dumps-dir "$work/dumps" \
 	>"$work/api.log" 2>&1 &
 pids+=($!)
 if [ -n "${WEB:-}" ]; then
@@ -125,4 +128,5 @@ if [ -n "${BENCH:-}" ]; then
 fi
 step "attack battery"
 "$python" "$here/acl_check.py" --api "$api" --tenant $tenant --owner-password-file "$work/owner.pw" \
-	--cli "$bin/triplespace" --db "$url" --mail-dir "$work/mail" ${WEB:+--replicas 2} ${SECTIONS:+--sections "$SECTIONS"} ${AUDIT:+--audit}
+	--cli "$bin/triplespace" --db "$url" --mail-dir "$work/mail" --dumps-dir "$work/dumps" \
+	--key-file "$work/k.key" ${WEB:+--replicas 2} ${SECTIONS:+--sections "$SECTIONS"} ${AUDIT:+--audit}

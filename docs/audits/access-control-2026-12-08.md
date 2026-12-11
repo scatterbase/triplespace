@@ -271,6 +271,22 @@ tenant restriction; `/jobs`; `meta=allmessages`; `list=protectedsets`; `/.well-k
 restriction; bundles during projection lag; inbox rows after a set or namespace restriction;
 statement and property ACLs in any emitter.
 
+**Each of the nine has a section since 2026-12-10** (SCA-694), run against a real server both ways, with the site embedded and through the web tier, and each section first sees a reader who may read the data be given it. Two of them found something, the longer run found a third thing in a check the battery already had, and all three are fixed with a case that fails without its fix.
+
+- **Dumps** (`dumps`). A dump and its bundle hold nothing of an entity under its own restriction or a set's, whoever asks; a restriction written later leaves the earlier dump and shows in the next; a suppression withdraws the dumps taken while the record stood, by every name they are asked by, and the next dump deletes their files; a private tenant serves none. **Found:** lifting a suppression withdrew the dumps taken while it stood, which hold none of the record, because the lifting is logged under `suppress` too. Fixed ([0118](../decisions/0118-enforcement-below-the-handler.md) A18; `a_suppression_withdraws_the_dumps_taken_before_it`).
+- **The update stream** (`updates`). An entity put in a restricted set, or in a set restricted afterwards, leaves the stream with the deltas stored for it, and returns when it leaves the set or the set is retired; a private tenant's stream is refused to a reader without credentials and read by its users. After the entity's namespace is restricted the stream still holds its triples: that is the rest of R5, decided (0118 A11) and not built, and the section lists the probe as owed.
+- **Jobs** (`jobs`). A job's row reaches every outsider in its public form, with `withheld` saying what is left out, on the job's route and in the listing; its submitter reads its parameters while it waits, and a holder of `ts-viewrejects` the whole row once it is done; a private tenant's job routes are refused to a reader without credentials.
+- **Interface messages** (`messages`). An override under a restriction of its page or of the Interface namespace overrides nothing, for its group either, through `meta=allmessages`, `meta=siteinfo` and `Special:AllMessages`; an outsider of a private tenant is given the shipped message and a user the override.
+- **Sets** (`protectedsets`). A confidential set is listed for its group alone and its route answers an outsider as for a set that does not exist; an outsider of a private tenant lists none.
+- **The tlog** (`tlog`). On a private tenant every path answers a reader without credentials as a log that does not exist does, the key chain included, and a user reads a proof and the keys.
+- **Records with no activity row** (`lag`). A load's records, which have none, and a confidential page's record whose row is taken away, as a record looks before its projection runs: the record route gives an outsider the leaf alone, in JSON and in CBOR, and a member the record; an export bundle holds neither.
+- **Inboxes** (`inbox`). After a page and its talk page go into a restricted set, or their namespaces are restricted, the notifications delivered before are in no list, count or page of the site for an outsider, and stay in a member's. **Found:** the list's continuation was made of the last row read, so with every item left out the answer was an empty page and a `continue` that gave a hidden row's number and the second it was written. This was the second clause of R17. Fixed ([0021](../decisions/0021-notifications.md) A29; `an_inbox_pages_over_what_its_reader_may_see`).
+- **Statement and property ACLs** (`statements`). The route refuses both kinds; `triplespace acl set` writes both, and no emitter reads either: `wbgetentities`, the entity routes, `Special:EntityData`, the item's page and a revision's content give the statement to every reader with the restriction in force. The section lists these 24 probes as owed. Whether the command should refuse the kinds until an emitter reads them is 0118 Q13.
+
+**The longer run found a stale answer in the web tier.** `meta=siteinfo` asked for alone is kept by the web tier for a minute without asking, as what no purge changes, and that held for the reduced answer a private tenant gives an outsider too. With these sections the run through the web tier is long enough for the kept answer to be that one when the `cache` section makes the tenant public again, and its site then told a reader without credentials that the tenant's pages did not exist, while the API served them. Nothing leaked; a wiki made public stayed shut for up to a minute. The reduced answer is now revalidated ([0057](../decisions/0057-web-tier.md) A25; `a_private_tenant_is_absent_for_outsiders`). The other direction is open: after a tenant is made private, or an `Interface` page restricted, the web tier draws its frame from the public answer for up to a minute, the wiki's namespaces and interface overrides with it (0057 Q7). No section probes that, since the battery's needles are in content and the frame carries none of them.
+
+**What still has no probe.** Nothing served writes a `read` restriction on a graph: the route refuses the kind and the command refuses the record, and the in-process tests write `view.acl` themselves. So the stream, the interface messages and the tlog under a restricted graph are not exercised against a real server; each of those sections checks that the restriction is still refused, and that check fails on the day it is not. An owed probe is no finding while it leaks and becomes one when it stops, so neither list can outlive its reason.
+
 ## 9. Where each finding stands
 
 *Closed by* names the section of [0118](../decisions/0118-enforcement-below-the-handler.md) that removes the finding's cause once built, or the open question it waits on. *Fixed* is the point fix made where the finding is, ahead of that work: blank means none yet.
@@ -291,8 +307,8 @@ statement and property ACLs in any emitter.
 | R2 `meta=allmessages` | 0118 §2, §4 | Fixed |
 | R3 `/jobs` shows every job | 0118 A5, A9 | Fixed |
 | R4 routes with no private-tenant check | 0118 §2 | Fixed for `/jobs`, `/entity-sources`, the mirror route and `/updates`; `/settings` left (0118 A1) |
-| R5 update stream | 0118 §8 | Fixed for a set's restriction and its members (§10); a namespace's or a graph's restriction is decided (0118 A11: a new epoch) and not built |
-| R6 dumps on disk | 0118 A6, A8, A13 | Fixed for a suppression; an erasure is decided (A13) and not built |
+| R5 update stream | 0118 §8 | Fixed for a set's restriction and its members (§10); a namespace's or a graph's restriction is decided (0118 A11: a new epoch) and not built, and the battery owes the namespace's probe (§8) |
+| R6 dumps on disk | 0118 A6, A8, A13, A18 | Fixed for a suppression, and for the lifting of one, which withdrew the dumps taken under it (§8); an erasure is decided (A13) and not built |
 | R7 threads under a deleted home | 0118 §3 | Fixed at lookups by title and page ID; lists of threads not |
 | R8 `revids=`/`pageids=` | 0118 §4 | Fixed |
 | R9 `action=compare` error codes | 0118 §4 | Fixed |
@@ -303,7 +319,7 @@ statement and property ACLs in any emitter.
 | R14 statistics and reports | 0118 §4, §8 | Fixed for entity types and the `local` graph, and for DoubleRedirects (§10); stored rows awaiting the worker not; `WantedPages` and `BrokenRedirects` leave out a reference to a confidential page, which 0056 A35 decides and nothing builds yet |
 | R15 `list=protectedsets` | 0118 §2 | Fixed |
 | R16 thread listings, `importedFrom` | 0118 §4; 0090 A15 | Fixed (2026-12-09) |
-| R17 notifications | 0118 §4, §8 | |
+| R17 notifications | 0118 §4, §8; 0021 A29 | Fixed for the list's pages and continuation (2026-12-10, §8); an item about anything but a page or a thread is not checked again, and a set's or a namespace's restriction deletes no row |
 | R18 `list=blocks`, REST diffs, `actor_by_name` | 0118 §4 | Fixed: the blocker's name and a block's reason in the log (M3, §10); the REST diffs and the lookup by name (2026-12-09) |
 | R19 `/record` and bundles fail open | 0118 §4, A15 | Fixed (2026-12-09) for a record's target; a load's attestation under a hidden account not |
 | R20 a fused entity checks one graph | 0118 §3 | |

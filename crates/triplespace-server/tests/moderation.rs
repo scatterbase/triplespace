@@ -2436,6 +2436,31 @@ async fn a_private_tenant_is_absent_for_outsiders() {
             .await;
         assert_eq!(g.status, StatusCode::OK, "{}", g.body);
     }
+    // What a private tenant answers an outsider is made by the tenant's `read` ACL, so it
+    // is not among what no purge can change, and the web tier may not keep it without
+    // asking (03 §10.2; 0057 A25): kept for a minute, it hid a wiki made public from the
+    // readers of its site for that long.
+    let mut fresh = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    for alone in [
+        "action=query&meta=siteinfo",
+        "action=query&meta=allmessages&ammessages=mainpage",
+    ] {
+        let r = fresh
+            .send(
+                "GET",
+                &format!("/w/api.php?{alone}&format=json"),
+                None,
+                None,
+                &[],
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        let cc = r.headers["cache-control"].to_str().unwrap();
+        assert!(!cc.contains("max-age=60"), "{alone}: {cc}");
+    }
     let bt = enc(&bob.csrf().await);
     let w = bob
         .api_post(&format!(
@@ -7713,7 +7738,8 @@ async fn a_create_and_a_set_ask_for_what_they_take() {
 /// 09 §9.7; 0118 A6 (the audit's R6): a suppression withdraws the dumps taken while what
 /// it suppresses was public. They are not listed, `latest` passes over them, their files
 /// are 404, and the next dump deletes them. A dump taken before the suppressed record was
-/// written holds none of it and stays.
+/// written holds none of it and stays, and so does one taken while the record was
+/// suppressed when the suppression is lifted (0118 A18).
 #[tokio::test(flavor = "multi_thread")]
 #[allow(clippy::too_many_lines)]
 async fn a_suppression_withdraws_the_dumps_taken_before_it() {
@@ -7821,7 +7847,131 @@ async fn a_suppression_withdraws_the_dumps_taken_before_it() {
     assert_eq!(names.len(), 1, "{}", listed.body);
     assert_ne!(names[0], first);
     assert!(!dumps.join(TENANT).join(&first).exists(), "deleted");
+
+    // Lifting the suppression withdraws nothing: this dump was taken while the revision
+    // was suppressed, and holds none of it.
+    let second = names[0].to_string();
+    tick().await;
+    let h = alice
+        .api_post(&format!(
+            "action=revisiondelete&type=revision&ids={libel}&show=content&suppress=no&token={t}"
+        ))
+        .await;
+    assert!(h.get("error").is_none(), "{h}");
+    let listed = anon.send("GET", "/dumps/", None, None, &[]).await;
+    assert_eq!(
+        listed.body["dumps"][0]["name"],
+        second.as_str(),
+        "{}",
+        listed.body
+    );
     let _ = std::fs::remove_dir_all(&dumps);
+}
+
+/// 16 §5.2; 0021 A29 (the audit's R17): a page of an inbox is of the items its reader may
+/// see, and so is its continuation. An item left out because its page went into a
+/// restricted set fills no place on a page, ends none early, and is not what `continue`
+/// is made of: its time and its number are in no answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_inbox_pages_over_what_its_reader_may_see() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("inboxpages").await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    grant(&app, "Alice", "board").await;
+    let at = alice.csrf().await;
+    let t = enc(&at);
+    let mut page = async |title: &str, text: &str| -> u64 {
+        let r = alice
+            .api_post(&format!("action=edit&title={title}&text={text}&token={t}"))
+            .await;
+        r["edit"]["pageid"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("{r}"))
+    };
+    let shut = page("Project:Shut", "One.").await;
+    page("Project:Open", "One.").await;
+    let wt = bob.api("action=query&meta=tokens&type=watch").await["query"]["tokens"]["watchtoken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = bob
+        .api_post(&format!(
+            "action=watch&titles=Project:Shut%7CProject:Open&tsnotify=1&token={}",
+            enc(&wt)
+        ))
+        .await;
+    assert_eq!(r["watch"][1]["ts-notify"], true, "{r}");
+    // Addressing runs when the inbox is read, so the two first revisions notify as well.
+    // Newest to oldest: Shut, Open, Shut, Open, Shut.
+    for (title, text) in [
+        ("Project:Shut", "Two."),
+        ("Project:Open", "Two."),
+        ("Project:Shut", "Three."),
+    ] {
+        page(title, text).await;
+    }
+    let titles = |n: &Value| -> Vec<String> {
+        n["query"]["notifications"]["list"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["title"]["text"].as_str().unwrap_or_default().to_string())
+            .collect()
+    };
+    let n = bob.notifications("&notprop=list&notlimit=50").await;
+    assert_eq!(titles(&n), ["Shut", "Open", "Shut", "Open", "Shut"], "{n}");
+    let first = bob.notifications("&notprop=list&notlimit=1").await;
+    assert_eq!(titles(&first), ["Shut"], "{first}");
+    assert!(
+        first["query"]["notifications"]["continue"].is_string(),
+        "{first}"
+    );
+
+    // The page goes into a set its watcher may not read.
+    let r = alice
+        .rest(
+            "POST",
+            "/acl/set",
+            Some(
+                json!({"name": "Shut", "restrictions": {"read": {"group": "board"}},
+                "members": [{"kind": "page", "id": shut}], "token": at}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let n = bob.notifications("&notprop=list&notlimit=50").await;
+    assert_eq!(titles(&n), ["Open", "Open"], "{n}");
+    assert!(n["query"]["notifications"].get("continue").is_none(), "{n}");
+    // The first page is the first item its reader may see, not an empty one, and it
+    // continues from that item; the second ends the list, the row after it being one
+    // the reader may not see.
+    let first = bob.notifications("&notprop=list&notlimit=1").await;
+    assert_eq!(titles(&first), ["Open"], "{first}");
+    let from = first["query"]["notifications"]["continue"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{first}"))
+        .to_string();
+    let open = first["query"]["notifications"]["list"][0]["id"]
+        .as_i64()
+        .unwrap();
+    assert!(
+        from.ends_with(&format!("|{open}")),
+        "{from}: of item {open}"
+    );
+    let second = bob
+        .notifications(&format!(
+            "&notprop=list&notlimit=1&notcontinue={}",
+            enc(&from)
+        ))
+        .await;
+    assert_eq!(titles(&second), ["Open"], "{second}");
+    assert!(
+        second["query"]["notifications"].get("continue").is_none(),
+        "{second}"
+    );
 }
 
 /// A thread tells its reader nothing of a page or a person they may not see
