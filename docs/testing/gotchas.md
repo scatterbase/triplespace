@@ -305,6 +305,11 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   On 2026-12-10 eight checks of the `cache` section failed only in the full `WEB=1` run, where a
   wait fell while the tenant was private and the web tier kept the private `siteinfo` into the
   minute after (0057 A25). Run both modes whole before pushing, not the new sections alone.
+  The runner takes a waiting job within a second, so a check of what a job looks like while it
+  waits races it: the `jobs` section's passed on a laptop and failed in CI on 2026-12-10, where
+  the export had finished before the sysops read it. Such a check reads the job at once, judges
+  each answer by the `status` it carries, counts nothing unless every answer is of the waiting
+  job, and submits another job when the runner was first (`waiting_form`).
 - A test that writes `view.acl` directly (bypassing records) calls `write_acl` and `remove_acl`
   in `triplespace-server/tests/common/mod.rs` (`mod common;`), which move the tenant's L0
   epoch on as the ACL projection does (0014 A39); after a bare `INSERT` the server's L0 goes

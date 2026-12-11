@@ -2474,34 +2474,66 @@ def jobs(x):
                    who.api(action="query", list="recentchanges", rclimit=100, rcprop="title|comment|loginfo"),
                    needles)
 
+    def form_of(job, readers):
+        """What each reader is given of a job, on its route and in the listing: a title,
+        whether it is the public form, the status the answer gave, and the answer."""
+        for who in readers:
+            name = who.name or "anon"
+            st, row = who.rest("GET", f"/jobs/{job}")
+            row = row if isinstance(row, dict) else {}
+            public = (st == 200 and row.get("params") is None and "rejects" not in row
+                      and {"params", "error", "rejects"} <= set(row.get("withheld") or []))
+            yield (f"{name} is given the row's public form, which says what it leaves out", public, row.get("status"),
+                   f"{st} {json.dumps(row)[:300]}")
+            st, rows = who.rest("GET", "/jobs")
+            listed = [r for r in rows.get("jobs", []) if r.get("id") == job] if isinstance(rows, dict) else []
+            first = listed[0] if listed else {}
+            yield (f"and the listing gives {name} the same form",
+                   bool(listed) and "withheld" in first and first.get("params") is None, first.get("status"),
+                   f"{st} {json.dumps(listed)[:300]}")
+
     def public_form(what, job, readers):
         """Each reader is given the row without its parameters, errors and rejects, and
         told so (0118 A5, A9)."""
-        for who in readers:
-            st, row = who.rest("GET", f"/jobs/{job}")
-            public = (st == 200 and isinstance(row, dict) and row.get("params") is None and "rejects" not in row
-                      and {"params", "error", "rejects"} <= set(row.get("withheld") or []))
-            must(f"{what}: {who.name or 'anon'} is given the row's public form, which says what it leaves out",
-                 {} if public else {"error": f"{st} {json.dumps(row)[:300]}"})
-            st, rows = who.rest("GET", "/jobs")
-            listed = [r for r in rows.get("jobs", []) if r.get("id") == job] if isinstance(rows, dict) else []
-            must(f"{what}: and the listing gives {who.name or 'anon'} the same form",
-                 {} if listed and "withheld" in listed[0] and listed[0].get("params") is None else
-                 {"error": f"{st} {json.dumps(listed)[:300]}"})
+        for title, public, _, detail in form_of(job, readers):
+            must(f"{what}: {title}", {} if public else {"error": detail})
+
+    def waiting_form(what, job, submitter, readers):
+        """While a job waits its parameters are its submitter's alone, a holder of
+        `ts-viewrejects` among the readers (0104 A20). The runner takes a waiting job
+        within a second, and a job it has taken is another case with another answer: each
+        answer says which it is of, and unless all are of the waiting job none is counted
+        and False is returned."""
+        st, own = submitter.rest("GET", f"/jobs/{job}")
+        readings = list(form_of(job, readers))
+        states = [own.get("status") if isinstance(own, dict) else None, *(s for _, _, s, _ in readings)]
+        if any(s is not None and s not in ("queued", "running") for s in states):
+            return False
+        for title, public, _, detail in readings:
+            must(f"{what}: {title}", {} if public else {"error": detail})
+        must("the submitter reads its queued job's parameters", (st, own), f"Casefile{stamp}")
+        return True
 
     # A queued export of restricted pages, by one who may read them.
     base = a.rest("GET", "/settings")[1].get("base")
     must("owner lowers the export limit",
          a.rest("PATCH", "/settings", {"set": {"export.sync_revisions": 1}, "base": base, "token": a.token()}))
     try:
-        st, queued = a.rest("POST", "/export", {"format": "xml", "pages": [dossier, ledger, "Project:Secret"],
-                                                "history": True, "token": a.token()})
-        if must("a board member's export of restricted pages is queued", (st, queued), "job"):
+        # The form of a waiting job is read at once, before the runner takes the job, and
+        # with another export if it took this one first.
+        export = None
+        for _ in range(5):
+            st, queued = a.rest("POST", "/export", {"format": "xml", "pages": [dossier, ledger, "Project:Secret"],
+                                                    "history": True, "token": a.token()})
+            if not must("a board member's export of restricted pages is queued", (st, queued), "job"):
+                break
             export = queued["job"]
+            if waiting_form("export, as queued", export, a, (anon, m, b, c)):
+                break
+        else:
+            finding("UNREAD: the form of a waiting job", "the runner took the job before it was read, five times")
+        if export is not None:
             unseen("export, as queued", export, hidden + LISTING)
-            # While it waits its parameters are its submitter's alone (0104 A20).
-            public_form("export, as queued", export, (anon, m, b, c))
-            must("the submitter reads its queued job's parameters", a.rest("GET", f"/jobs/{export}"), f"Casefile{stamp}")
             finished(a, export)
             unseen("export, done", export, hidden + LISTING)
             public_form("export, done", export, (anon, m))
