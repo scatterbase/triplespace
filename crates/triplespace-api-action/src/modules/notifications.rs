@@ -431,19 +431,30 @@ async fn list_of(
         ),
         None => None,
     };
-    let mut items = inbox::list(
-        ctx.accounts().await?,
-        me,
-        filter,
-        reasons,
-        i64::try_from(limit + 1).unwrap_or(51),
-        before,
-    )
-    .await?;
-    let more = items.len() > limit;
-    items.truncate(limit);
+    // A page is of the items the reader may see, and so is its continuation (16 §5.2;
+    // 0021 A29): rows are read until the page is full or the inbox is at its end, the
+    // ones left out counting for nothing, so that neither `continue` nor an empty page
+    // says that a row the reader may not see is there, or when it was written.
+    let chunk = i64::try_from(limit + 1).unwrap_or(51);
+    let mut items: Vec<Item> = Vec::with_capacity(limit);
+    let mut more = false;
+    let mut before = before;
+    loop {
+        let rows = inbox::list(ctx.accounts().await?, me, filter, reasons, chunk, before).await?;
+        let last = rows.len() < usize::try_from(chunk).unwrap_or(usize::MAX);
+        before = rows.last().map(|r| r.id);
+        for item in visible(ctx, rows).await? {
+            if items.len() == limit {
+                more = true;
+                break;
+            }
+            items.push(item);
+        }
+        if more || last {
+            break;
+        }
+    }
     let tail = items.last().map(|l| (l.published, l.id));
-    let items = visible(ctx, items).await?;
     let (acts, names) = activity_of(ctx, &items).await?;
     let threads = threads_of(ctx, &items).await?;
     let wiki = ctx.tenant.slug.clone();

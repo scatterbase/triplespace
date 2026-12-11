@@ -285,6 +285,31 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   section's anonymous reads fell in the same minute as the `cache` section's.
   A probe of a route proves nothing unless the route carried the text before it was hidden: the
   `hidden-text` section checks that first.
+  A probe of something decided and not built goes in as `owed(reason, …)`, not `absent`: it is
+  printed with `..`, is no finding while it leaks, and becomes one (`STALE`) when it stops, which
+  is the day to make it an `absent` probe. Do not leave such a probe out or comment it out.
+  A dump is named to the second, and a suppression reaches a dump taken in the second of either
+  of its ends (0118 A8): the `dumps` section waits a second on each side of every dump it takes,
+  and two dumps asked for in one second are one. No route and no command writes a `read`
+  restriction on a graph (the in-process tests write `view.acl`), so the battery has no probe
+  under one; each section that would have one checks that the restriction is still refused, and
+  that check fails when it no longer is. A load's records have no activity row, so no route
+  gives their place in the log: the `lag` section asks the database with `psql`, and takes a row
+  out of `view.activity` to make a record whose projection has not run.
+  The probe sees the REST routes alone: `/dumps/…` and `/.well-known/tlog/…` are served by the
+  Action API's router, which reports no route, so their lines stay in `tools/probe_baseline.txt`
+  however much the `dumps` and `tlog` sections read them, until those routes are reported
+  (0108 Q1, decided and not built).
+  A run that passes section by section can fail whole: through the web tier the anonymous `read`
+  limit makes the sessions wait, and a wait in the wrong place changes what the web tier holds.
+  On 2026-12-10 eight checks of the `cache` section failed only in the full `WEB=1` run, where a
+  wait fell while the tenant was private and the web tier kept the private `siteinfo` into the
+  minute after (0057 A25). Run both modes whole before pushing, not the new sections alone.
+  The runner takes a waiting job within a second, so a check of what a job looks like while it
+  waits races it: the `jobs` section's passed on a laptop and failed in CI on 2026-12-10, where
+  the export had finished before the sysops read it. Such a check reads the job at once, judges
+  each answer by the `status` it carries, counts nothing unless every answer is of the waiting
+  job, and submits another job when the runner was first (`waiting_form`).
 - A test that writes `view.acl` directly (bypassing records) calls `write_acl` and `remove_acl`
   in `triplespace-server/tests/common/mod.rs` (`mod common;`), which move the tenant's L0
   epoch on as the ACL projection does (0014 A39); after a bare `INSERT` the server's L0 goes

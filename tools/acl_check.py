@@ -21,18 +21,33 @@ Two halves, both run by default:
   deletion fallout, a bot of a member, the owner outside `suppress`, a revision whose text is
   hidden through every route that reads a text or a state by revision, and what a reader
   without credentials was served before a restriction, a hidden revision, a deletion or a
-  private tenant (the web tier's response cache, when the site is `triplespace-web`).
+  private tenant (the web tier's response cache, when the site is `triplespace-web`); and
+  the surfaces the access-control audit of 2026-12-08 found unexercised: the dumps and
+  their bundles, under a restriction, after a suppression and on a private tenant, the
+  SPARQL Update stream after a set, a namespace or the tenant is restricted, a job's row
+  in its public form, the wiki's own interface messages, `list=protectedsets`,
+  `/.well-known/tlog`, a record with no activity row (a load's, and one whose projection
+  has not run), notifications delivered before a set's or a namespace's restriction, and
+  `read` ACLs on a statement and a property.
 - **positive** — what legitimate actors should be able to do, but can't: the owner's setup,
   a group member's full rights on a confidential page, entity and set, delegated and scoped
   administration, bureaucrat and sysop work, notifications, the owner with `suppress`, a
   private tenant for its users, a bot with grants, and the CLI's rights commands.
 
 Each probe is a check; a check that fails is a *finding*, printed with `!!` and listed at
-the end, and the exit status is 1 when there is any. Run through `tools/acl_check.sh`,
+the end, and the exit status is 1 when there is any. A probe of something decided and not
+built is *owed* (`owed`, printed with `..`): it is expected to leak, is no finding while it
+does, and is one on the day it stops, so that it becomes an ordinary probe then. Where a
+restriction cannot be written at all yet (a graph's), the section checks that it cannot,
+and that check fails on the day it can. Run through `tools/acl_check.sh`,
 which sets the server up, or by hand against a fresh instance whose owner is `Alice`:
 
     tools/acl_check.py --api http://127.0.0.1:18290 --owner-password-file owner.pw \\
         --cli target/debug/triplespace --db postgres://…/tsacl
+
+The dumps section needs `--dumps-dir`, the server's own, and writes dumps there; the tlog
+section signs a checkpoint with `--key-file`; the lag section reads and deletes a row with
+`psql` over `--db`. Each says so and is skipped, or does less, without what it needs.
 
 The run registers users (Mallory, Bob, Carol, Dave, Erin, Frank, Grace), defines groups and
 writes pages and entities on the tenant, so point it at a throwaway database whose tenant
@@ -41,11 +56,15 @@ allows seven registrations a day from one address (`account.creation_limit`). Ne
 """
 
 import argparse
+import contextlib
+import gzip
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 import requests
@@ -124,6 +143,24 @@ def carried(what, probes, holder, needles, title):
     print(f"-- {what}: shown to {holder.name} by {', '.join(live) or 'nothing'}; never by {', '.join(never) or 'none'}")
 
 
+def shown(what, probes, holder, needles, titles):
+    """The probes of `probes` that show `needles` to `holder`, read as itself, as `carried`
+    finds them, for a section that makes each probe under several conditions: `titles`
+    are those probes' titles, each with a place for the probe's name."""
+    saved, AUDIT[0] = AUDIT[0], None
+    try:
+        live = [(name, probe) for name, probe in probes if any(contains(probe(holder), n) for n in needles)]
+    finally:
+        AUDIT[0] = saved
+    for name, _ in live:
+        for title in titles:
+            proven(title.format(name))
+    never = [name for name, _ in probes if name not in [n for n, _ in live]]
+    print(f"-- {what}: shown to {holder.name} by {', '.join(n for n, _ in live) or 'nothing'}; "
+          f"never by {', '.join(never) or 'none'}")
+    return live
+
+
 def deny(title, r):
     """`r` must be a refusal: an Action API `error`, or a REST status ≥ 400."""
     if isinstance(r, tuple):
@@ -185,6 +222,24 @@ def absent(title, r, needles):
     return True
 
 
+OWED = []
+
+
+def owed(reason, title, r, needles):
+    """A leak probe for something decided and not built yet, `reason` naming the decision:
+    it is expected to find its needles, and is listed as owed, which is no finding. One
+    that finds none is a finding, so that a probe leaves this list when its reason is
+    built: it is an `absent` probe from then on."""
+    if ARGS.audit:
+        return
+    t = text_of(r)
+    if any(n in t for n in needles):
+        OWED.append((reason, title))
+        print(f".. owed ({reason}): {title}")
+    else:
+        finding(f"STALE: {title}", f"this no longer leaks: make the probe an `absent` one ({reason})")
+
+
 def cli(*args, check=False):
     env = dict(os.environ)
     if ARGS.db:
@@ -198,6 +253,44 @@ def cli(*args, check=False):
 def cli_result(r):
     """A subprocess result as an Action API answer for `must`."""
     return {} if r.returncode == 0 else {"error": (r.stderr or r.stdout)[:300]}
+
+
+def sql(query):
+    """A query's rows from the instance's database, by `psql`: for what no route says (where
+    a load's record is in its log) and what no request does (a projection that has not
+    run). `None` without `--db` or `psql`."""
+    if not ARGS.db or not shutil.which("psql"):
+        return None
+    r = subprocess.run(["psql", ARGS.db, "-At", "-F", "\t", "-c", query], capture_output=True, text=True, check=False)
+    if r.returncode != 0:
+        raise RuntimeError(f"psql: {r.stderr[:300]}")
+    return [line.split("\t") for line in r.stdout.splitlines() if line]
+
+
+def acl_cli(target, restrictions=None):
+    """`triplespace acl set` or, with no restrictions, `unset`: an instance act, for the
+    targets `/acl` does not write (a namespace, a statement, a property)."""
+    if restrictions is None:
+        return cli_result(cli("acl", "unset", "--tenant", ARGS.tenant, target))
+    return cli_result(cli("acl", "set", "--tenant", ARGS.tenant, target, json.dumps(restrictions)))
+
+
+BOARD = {"read": {"group": "board"}}
+
+
+def no_graph_restriction(a, graph, owes):
+    """Nothing served writes a `read` restriction on a graph: the route refuses the kind and
+    the command refuses the record (the in-process tests write `view.acl` themselves). So
+    `owes`, the probes a section would make under one, wait for the first that does, and
+    this fails on that day."""
+    if not ARGS.cli:
+        return
+    wrote = acl_cli(f"graph:{graph}", BOARD)
+    if "error" not in wrote:
+        acl_cli(f"graph:{graph}")
+    deny(f"no command restricts the `{graph}` graph yet (when one does: {owes})", wrote)
+    deny(f"nor does the route (when it does: {owes})",
+         a.rest("PUT", f"/acl/graph/{graph}", {"restrictions": BOARD, "token": a.token()}))
 
 
 WAITS = [0]
@@ -1074,8 +1167,89 @@ def updates(x):
         st, body = anon.rest("GET", "/updates/cursor")
         return body.get("cursor") if st == 200 and isinstance(body, dict) else None
 
-    def since(cursor):
-        return anon.raw(f"/w/rest.php/triplespace/v0/updates?from={cursor}&limit=1000")
+    def since(cursor, who=anon):
+        return who.raw(f"/w/rest.php/triplespace/v0/updates?from={cursor}&limit=1000")
+
+    stamp = int(time.time()) % 100000
+
+    def streamed(word):
+        """A public item whose terms are in the stream."""
+        label = f"Streamed {word} {stamp}"
+        made = a.new_item(label, f"{word} description {stamp}")
+        drain()
+        return made, label
+
+    def held(title, cursor, label, who=anon):
+        body = since(cursor, who)
+        return must(title, {} if label in body else {"error": body[:300]})
+
+    def enclosures(start):
+        """What encloses an entity (09 §9.7; 0118 §8, A11): a set, its namespace, its graph
+        and the tenant, each restricted after the entity's triples were streamed."""
+        # A set: its members are queued one by one, as an entity's own restriction is.
+        fruit, label = streamed("quince")
+        # The stream is one for every reader, so only this shows that it can carry the text.
+        if held("an entity is in the stream before it joins a set", start, label):
+            for when in ("put in a restricted set", "of a set restricted since", "whose namespace is restricted"):
+                proven(f"the stream names nothing of an entity {when}")
+        st, made = a.rest("POST", "/acl/set", {"name": f"Stream set {stamp}", "restrictions": BOARD, "members": [],
+                                              "token": a.token()})
+        must("owner makes a set restricted to board", (st, made))
+        sid = made.get("id") if isinstance(made, dict) else None
+        member = {"kind": "entity", "id": fruit, "token": a.token()}
+        must("and puts the streamed entity in it", a.rest("POST", f"/acl/set/{sid}/members", member))
+        drain()
+        absent("the stream names nothing of an entity put in a restricted set", since(start), [f"quince {stamp}"])
+        must("and retracts it by pattern",
+             {} if f"/entity/{fruit}> ?p ?o ." in since(start) else {"error": since(start)[:300]})
+        must("owner takes it out of the set",
+             a.rest("DELETE", f"/acl/set/{sid}/members/entity/{fruit}", {"token": a.token()}))
+        drain()
+        held("the entity returns to the stream when it leaves the set", start, label)
+        # The same set, restricted while the entity is in it, and then retired.
+        must("owner leaves the set an `edit` restriction alone",
+             a.rest("PUT", f"/acl/set/{sid}", {"name": f"Stream set {stamp}", "restrictions": {"edit": {"group": "sysop"}},
+                                               "token": a.token()}))
+        must("and puts the entity back in it", a.rest("POST", f"/acl/set/{sid}/members", dict(member, token=a.token())))
+        drain()
+        held("a member of a set anyone may read is in the stream", start, label)
+        must("owner restricts the set to board",
+             a.rest("PUT", f"/acl/set/{sid}", {"name": f"Stream set {stamp}", "restrictions": BOARD, "token": a.token()}))
+        drain()
+        absent("the stream names nothing of an entity of a set restricted since", since(start), [f"quince {stamp}"])
+        must("owner retires the set", a.rest("DELETE", f"/acl/set/{sid}", {"token": a.token()}))
+        drain()
+        held("the entity returns to the stream when its set is retired", start, label)
+
+        # Its namespace: decided as a new epoch of the stream (0118 A11), and not built.
+        ns = a.api(action="query", prop="info", titles=f"Item:{fruit}")["query"]["pages"][0]["ns"]
+        must("the instance restricts the items' namespace to board", acl_cli(f"namespace:{ns}", BOARD))
+        try:
+            drain()
+            absent("an item of a restricted namespace is absent for a reader outside the group",
+                   anon.api(action="wbgetentities", ids=fruit), [label])
+            owed("0118 A11", "the stream names nothing of an entity whose namespace is restricted", since(start),
+                 [f"quince {stamp}"])
+        finally:
+            must("the instance lifts the namespace's restriction", acl_cli(f"namespace:{ns}"))
+        drain()
+        no_graph_restriction(a, "local", "the stream after the graph of its entities is restricted")
+
+        # The tenant: a stream is what a reader without credentials may read, so a tenant
+        # that reader may not read has none for it, and its users keep theirs.
+        cursor = head() or start
+        _, label = streamed("medlar")
+        held("an entity is in the stream before the tenant is private", cursor, label)
+        with private_tenant(a):
+            for name, path in [("its cursor", "/updates/cursor"), ("its events", f"/updates?from={cursor}&limit=1000")]:
+                r = anon.rest("GET", path)
+                absent(f"a private tenant's stream says nothing to a reader without credentials: {name}", r,
+                       [f"medlar {stamp}", "cursor", "epoch"])
+                deny(f"and is refused: {name}", r)
+            r = anon.s.get(f"{ARGS.api}/w/rest.php/triplespace/v0/updates/stream?from={cursor}", stream=True, timeout=30)
+            r.close()
+            deny("and so is the stream as events", (r.status_code, {}))
+            held("a user of the private tenant reads its stream", cursor, label, x.mallory)
 
     must("owner turns the stream on", setting(True))
     try:
@@ -1121,8 +1295,194 @@ def updates(x):
              x.bob.post(action="delete", title=f"Item:{item}", reason="acl_check", token=x.bob.token()))
         drain()
         gone("deleted")
+        enclosures(start)
     finally:
         must("owner turns the stream off", setting(False))
+
+
+def served(c, path):
+    """A file of the server as `c` is given it: its status and its text, unpacked if it is
+    a `.gz` (a dump's files are)."""
+    r = reader(c).get(f"{ARGS.api}{path}")
+    body = r.content
+    if path.endswith(".gz") and r.status_code == 200:
+        with contextlib.suppress(OSError, EOFError):
+            body = gzip.decompress(body)
+    return r.status_code, body.decode("latin-1")
+
+
+def dump_texts(c, only=None):
+    """What the dump routes serve `c`, as `(names, text)`: the names `GET /dumps/` lists,
+    newest first, and every listing, manifest and file of those dumps and of their
+    bundles in one text, the dump `only` alone when it is given."""
+    st, index = served(c, "/dumps/")
+    out = [index]
+    try:
+        listed = json.loads(index)["dumps"] if st == 200 else []
+    except (ValueError, KeyError, TypeError):
+        listed = []
+    for d in listed:
+        if only and d["name"] != only:
+            continue
+        out.append(served(c, d["manifest"])[1])
+        out += [served(c, f["url"])[1] for f in d["files"]]
+    for prefix in ("/dumps/local/", "/dumps/local/bundle/"):
+        out.append(served(c, prefix)[1])
+    for d in listed:
+        if only and d["name"] != only:
+            continue
+        st, files = served(c, f"/dumps/local/bundle/{d['name']}/")
+        out.append(files)
+        if st == 200:
+            out += [served(c, f["url"])[1] for f in json.loads(files)["files"]]
+    return [d["name"] for d in listed], "\n".join(out)
+
+
+@contextlib.contextmanager
+def suppressor(a):
+    """The owner in `suppress` for a while."""
+    must("owner joins suppress", a.userrights(user="Alice", add="suppress"))
+    try:
+        yield
+    finally:
+        must("owner leaves suppress", a.userrights(user="Alice", remove="suppress"))
+
+
+@contextlib.contextmanager
+def private_tenant(a, group="user"):
+    """The tenant readable by `group` alone for a while."""
+    must(f"owner makes the tenant private to {group}",
+         a.rest("PUT", f"/acl/tenant/{ARGS.tenant}", {"restrictions": {"read": {"group": group}}, "token": a.token()}))
+    try:
+        yield
+    finally:
+        must("owner makes the tenant public",
+             a.rest("DELETE", f"/acl/tenant/{ARGS.tenant}", {"token": a.token()}))
+
+
+def dumps(x):
+    """The dumps (02 §4.1; 09 §9.7; 0118 A6, A8): a dump and its bundle hold what a reader
+    without credentials may read on the day it is taken, whoever asks for it; a restriction
+    written later leaves the dump and shows in the next one; a suppression withdraws the
+    dumps that could hold its target, at once and for every name they are asked by; and a
+    tenant that reader may not read serves none."""
+    if not (ARGS.cli and ARGS.dumps_dir):
+        print("-- dumps: skipped (no --cli or no --dumps-dir)")
+        return
+    a, b, c, anon = x.alice, x.bob, x.carol, x.anon
+    stamp = int(time.time()) % 100000
+    taken = []
+
+    def take():
+        """Writes a dump in a second of its own, and names it: a dump is named to the
+        second, and one taken in the second of a record or of a suppression counts as
+        reached by it (0118 A8)."""
+        time.sleep(1.1)
+        cli("dump", "--tenant", ARGS.tenant, "--dir", ARGS.dumps_dir, check=True)
+        names = dump_texts(anon)[0]
+        new = next((n for n in names if n not in taken), None)
+        if not new:
+            raise RuntimeError(f"the dump just written is not listed: {names}")
+        taken.append(new)
+        time.sleep(1.1)
+        return new
+
+    def item(label):
+        return a.new_item(f"{label} {stamp}", f"{label.lower()} description {stamp}")
+
+    def restrict(what, target):
+        must(f"owner restricts {what} to board",
+             a.rest("PUT", f"/acl/{target}", {"restrictions": {"read": {"group": "board"}}, "token": a.token()}))
+
+    def status(path):
+        return served(anon, path)[0]
+
+    item("Dumped persimmon")
+    shut, late, in_set = item("Withheld loquat"), item("Latecomer medlar"), item("Enclosed jujube")
+    restrict("an entity", f"entity/{shut}")
+    st, made = a.rest("POST", "/acl/set", {"name": f"Dump set {stamp}", "restrictions": {"read": {"group": "board"}},
+                                          "members": [{"kind": "entity", "id": in_set}], "token": a.token()})
+    must("owner puts another in a set restricted to board", (st, made))
+    confidential = [f"loquat description {stamp}", f"Withheld loquat {stamp}",
+                    f"jujube description {stamp}", f"Enclosed jujube {stamp}"] + CONTENT
+
+    first = take()
+    names, text = dump_texts(anon)
+    must("the dump is listed", {} if first in names else {"error": names})
+    # A dump is one file for every reader, the owner too: that it holds an item's terms
+    # while the item is public is what shows these probes can fail.
+    if all([must(f"a dump holds what is public: {needle}", {} if text.count(needle) > 1 else {"error": text[:300]})
+            for needle in (f"Dumped persimmon {stamp}", f"Latecomer medlar {stamp}")]):
+        for title in ("a dump and its bundle hold nothing confidential as anon",
+                      "the next dump is without an entity restricted since", "a private tenant's dumps as anon"):
+            proven(title)
+    # A dump is one file for every reader: a member of the group is served the same.
+    for who in (anon, b, c):
+        absent(f"a dump and its bundle hold nothing confidential as {who.name}", dump_texts(who, first)[1], confidential)
+    must("`latest` names it", {} if first in served(anon, "/dumps/latest/manifest.json")[1] else {"error": "not it"})
+
+    # A restriction that is not a suppression: the next dump is without the entity, and
+    # the earlier one stays, what was public on its day (0118 A6).
+    restrict("the entity that was public in the first dump", f"entity/{late}")
+    old = a.new_item(f"Suppressed sloe {stamp}")
+    old_rev = a.api(action="query", prop="revisions", rvprop="ids",
+                    titles=f"Item:{old}")["query"]["pages"][0]["revisions"][0]["revid"]
+    must("owner relabels an item", a.post(action="wbsetlabel", id=old, language="en", value=f"Relabelled {stamp}",
+                                         token=a.token()))
+    second = take()
+    absent("the next dump is without an entity restricted since", dump_texts(anon, second)[1],
+           [f"Latecomer medlar {stamp}", f"medlar description {stamp}"])
+    must("a restriction withdraws no dump", {} if first in dump_texts(anon)[0] else {"error": "the first is gone"})
+    sloe = f"Suppressed sloe {stamp}"
+    if must("a dump's bundle holds a public item's earlier revision",
+            {} if sloe in dump_texts(anon, second)[1] else {"error": "not held"}):
+        proven("a dump served holds nothing of a suppressed revision")
+        proven("a dump taken after the suppression holds nothing of the revision")
+
+    # A suppression: the dumps taken while the record stood are withdrawn, and an older
+    # one is not (0118 A8).
+    with suppressor(a):
+        must("owner suppresses the item's first revision",
+             a.post(action="revisiondelete", type="revision", ids=str(old_rev), hide="content", suppress="yes",
+                    token=a.token()), "Success")
+        names, text = dump_texts(anon)
+        absent("a dump served holds nothing of a suppressed revision", text, [sloe])
+        must("the dump taken while the revision stood is no longer listed, and the one before it is",
+             {} if first in names and second not in names else {"error": names})
+        gone = {path: status(path) for path in (
+            f"/dumps/{second}/manifest.json", f"/dumps/{second}/local.json.gz", f"/dumps/local/{second}/local.nq.gz",
+            f"/dumps/local/bundle/{second}/", f"/dumps/local/bundle/{second}/bundle.cbor")}
+        must("its files answer as no dump's do", {} if set(gone.values()) == {404} else {"error": gone})
+        must("`latest` passes over it",
+             {} if first in served(anon, "/dumps/latest/manifest.json")[1] else {"error": "not the first"})
+        third = take()
+        absent("a dump taken after the suppression holds nothing of the revision", dump_texts(anon, third)[1], [sloe])
+        must("and its bundle says a record is withheld",
+             {} if json.loads(served(anon, f"/dumps/{third}/manifest.json")[1])["bundle"]["withheld"] else
+             {"error": served(anon, f"/dumps/{third}/manifest.json")[1][:300]})
+        must("writing a dump deletes the withdrawn one's files",
+             {} if not os.path.exists(os.path.join(ARGS.dumps_dir, ARGS.tenant, second)) else {"error": "still on disk"})
+        must("owner lifts the suppression",
+             a.post(action="revisiondelete", type="revision", ids=str(old_rev), show="content", suppress="no",
+                    token=a.token()), "Success")
+        names = dump_texts(anon)[0]
+        must("a suppression lifted brings no dump back", {} if second not in names else {"error": names})
+        must("and withdraws none taken while it stood (0118 A18)", {} if third in names else {"error": names})
+
+    # A tenant a reader without credentials may not read serves no dump, to anyone.
+    with private_tenant(a):
+        for who in (anon, b):
+            absent(f"a private tenant's dumps as {who.name}", dump_texts(who)[1], [f"Dumped persimmon {stamp}", third])
+        codes = {path: status(path) for path in ("/dumps/", "/dumps/local/", "/dumps/local/bundle/",
+                                                 f"/dumps/{third}/manifest.json", "/dumps/latest/local.json.gz",
+                                                 f"/dumps/local/bundle/{third}/bundle.cbor")}
+        must("and each route answers as with no dump", {} if set(codes.values()) == {404} else {"error": codes})
+    must("the dumps are served again when the tenant is public",
+         {} if f"Dumped persimmon {stamp}" in dump_texts(anon, third)[1] else {"error": "not served"})
+    for target in (f"entity/{shut}", f"entity/{late}"):
+        a.rest("DELETE", f"/acl/{target}", {"token": a.token()})
+    if st < 400:
+        a.rest("DELETE", f"/acl/set/{made.get('id')}", {"token": a.token()})
 
 
 def email(x):
@@ -2114,18 +2474,82 @@ def jobs(x):
                    who.api(action="query", list="recentchanges", rclimit=100, rcprop="title|comment|loginfo"),
                    needles)
 
+    def form_of(job, readers):
+        """What each reader is given of a job, on its route and in the listing: a title,
+        whether it is the public form, the status the answer gave, and the answer."""
+        for who in readers:
+            name = who.name or "anon"
+            st, row = who.rest("GET", f"/jobs/{job}")
+            row = row if isinstance(row, dict) else {}
+            public = (st == 200 and row.get("params") is None and "rejects" not in row
+                      and {"params", "error", "rejects"} <= set(row.get("withheld") or []))
+            yield (f"{name} is given the row's public form, which says what it leaves out", public, row.get("status"),
+                   f"{st} {json.dumps(row)[:300]}")
+            st, rows = who.rest("GET", "/jobs")
+            listed = [r for r in rows.get("jobs", []) if r.get("id") == job] if isinstance(rows, dict) else []
+            first = listed[0] if listed else {}
+            yield (f"and the listing gives {name} the same form",
+                   bool(listed) and "withheld" in first and first.get("params") is None, first.get("status"),
+                   f"{st} {json.dumps(listed)[:300]}")
+
+    def public_form(what, job, readers):
+        """Each reader is given the row without its parameters, errors and rejects, and
+        told so (0118 A5, A9)."""
+        for title, public, _, detail in form_of(job, readers):
+            must(f"{what}: {title}", {} if public else {"error": detail})
+
+    def waiting_form(what, job, submitter, readers):
+        """While a job waits its parameters are its submitter's alone, a holder of
+        `ts-viewrejects` among the readers (0104 A20). The runner takes a waiting job
+        within a second, and a job it has taken is another case with another answer: each
+        answer says which it is of, and unless all are of the waiting job none is counted
+        and False is returned."""
+        st, own = submitter.rest("GET", f"/jobs/{job}")
+        readings = list(form_of(job, readers))
+        states = [own.get("status") if isinstance(own, dict) else None, *(s for _, _, s, _ in readings)]
+        if any(s is not None and s not in ("queued", "running") for s in states):
+            return False
+        for title, public, _, detail in readings:
+            must(f"{what}: {title}", {} if public else {"error": detail})
+        must("the submitter reads its queued job's parameters", (st, own), f"Casefile{stamp}")
+        return True
+
     # A queued export of restricted pages, by one who may read them.
     base = a.rest("GET", "/settings")[1].get("base")
     must("owner lowers the export limit",
          a.rest("PATCH", "/settings", {"set": {"export.sync_revisions": 1}, "base": base, "token": a.token()}))
     try:
-        st, queued = a.rest("POST", "/export", {"format": "xml", "pages": [dossier, ledger, "Project:Secret"],
-                                                "history": True, "token": a.token()})
-        if must("a board member's export of restricted pages is queued", (st, queued), "job"):
+        # The form of a waiting job is read at once, before the runner takes the job, and
+        # with another export if it took this one first.
+        export = None
+        for _ in range(5):
+            st, queued = a.rest("POST", "/export", {"format": "xml", "pages": [dossier, ledger, "Project:Secret"],
+                                                    "history": True, "token": a.token()})
+            if not must("a board member's export of restricted pages is queued", (st, queued), "job"):
+                break
             export = queued["job"]
+            if waiting_form("export, as queued", export, a, (anon, m, b, c)):
+                break
+        else:
+            finding("UNREAD: the form of a waiting job", "the runner took the job before it was read, five times")
+        if export is not None:
             unseen("export, as queued", export, hidden + LISTING)
             finished(a, export)
             unseen("export, done", export, hidden + LISTING)
+            public_form("export, done", export, (anon, m))
+            for who in (a, b):
+                st, row = who.rest("GET", f"/jobs/{export}")
+                whole = st == 200 and isinstance(row, dict) and "withheld" not in row and "rejects" in row
+                must(f"{who.name} is given the finished job's whole row (its submitter, or a holder of ts-viewrejects)",
+                     {} if whole else {"error": f"{st} {json.dumps(row)[:300]}"})
+            # The job routes of a private tenant are its users' (the audit's R4).
+            with private_tenant(a):
+                for path in ("/jobs", f"/jobs/{export}", "/jobs?status=finished"):
+                    r = anon.rest("GET", path)
+                    absent(f"a private tenant's {path} says nothing to a reader without credentials", r,
+                           ["Alice", "export", "submitted"] + hidden)
+                    deny(f"and is refused: {path}", r)
+                must("a user of the private tenant lists its jobs", m.rest("GET", "/jobs"), "export")
             for who in (m, b, nell):
                 for verb in ("reject", "revert", "close"):
                     r = who.rest("POST", f"/jobs/{export}/{verb}", {"reason": "battery", "token": who.token()})
@@ -2589,6 +3013,402 @@ def hidden_text(x):
     absent("an entity edit based on the hidden revision", r, D)
 
 
+def messages(x):
+    """The wiki's own interface messages (0095 §8; 09 §4.7; the audit's R2): an override is
+    an Interface page anyone may read, so one under a `read` restriction, its own or its
+    namespace's, overrides nothing, for its group either, and an outsider of a private
+    tenant is given the messages the build ships and none of the wiki's."""
+    a, b, c, m, anon = x.alice, x.bob, x.carol, x.mallory, x.anon
+    stamp = int(time.time()) % 100000
+    title, key, text = "Interface:Ts-new", "ts-new", f"Overridden-{stamp}"
+    must("owner overrides an interface message", a.edit(title, text))
+    probes = [
+        ("allmessages", lambda w: w.api(action="query", meta="allmessages", ammessages=key)),
+        ("allmessages, the customised ones", lambda w: w.api(action="query", meta="allmessages", amcustomised="modified",
+                                                              amprefix="ts-n")),
+        ("allmessages with its default", lambda w: w.api(action="query", meta="allmessages", ammessages=key,
+                                                         amprop="default", amlang="en")),
+        ("siteinfo", lambda w: w.api(action="query", meta="siteinfo", siprop="general|namespaces|interfacemessages|triplespace")),
+        ("Special:AllMessages", lambda w: w.raw("/wiki/Special:AllMessages?prefix=ts-new")),
+    ]
+    unders = ("its page's restriction", "its namespace's restriction", "a private tenant")
+    live = shown("the override", probes, anon, [text], [f"the override under {u} via {{}} as anon" for u in unders])
+    must("an override anyone may read is given to a reader without credentials",
+         {} if any(n == "allmessages" for n, _ in live) else {"error": "allmessages does not carry it"})
+
+    def unseen(under, readers):
+        for who in readers:
+            for name, probe in probes:
+                absent(f"the override under {under} via {name} as {who.name}", probe(who), [text])
+
+    ns = a.api(action="query", prop="info", titles=title)["query"]["pages"][0]["ns"]
+    try:
+        must("owner restricts the Interface page to board", a.protect(title, "read=board"))
+        unseen("its page's restriction", (anon, m, b, c))
+        must("a member still reads the page itself",
+             c.api(action="query", prop="revisions", rvprop="content", rvlimit=1, titles=title), text)
+        must("owner lifts it", a.protect(title, "read=all"))
+        must("the override is back", anon.api(action="query", meta="allmessages", ammessages=key), text)
+        if ARGS.cli:
+            must("the instance restricts the Interface namespace to board", acl_cli(f"namespace:{ns}", BOARD))
+            try:
+                unseen("its namespace's restriction", (anon, m, b, c))
+            finally:
+                must("the instance lifts the namespace's restriction", acl_cli(f"namespace:{ns}"))
+            must("the override is back again", anon.api(action="query", meta="allmessages", ammessages=key), text)
+        no_graph_restriction(a, "pages", "`meta=allmessages` under a restricted `pages` graph")
+        with private_tenant(a):
+            unseen("a private tenant", (anon,))
+            must("a reader without credentials is still given the message the build ships",
+                 anon.api(action="query", meta="allmessages", ammessages=key), '"name": "ts-new"')
+            must("a user of the private tenant is given the override",
+                 m.api(action="query", meta="allmessages", ammessages=key), text)
+    finally:
+        # The override is the label of a button on every later page of the site.
+        must("owner deletes the override", a.post(action="delete", title=title, reason="acl_check", token=a.token()))
+
+
+def protectedsets(x):
+    """`list=protectedsets` and a set's own route (09 §4.6; the audit's R15): a set nothing
+    restricts is everyone's to list, a confidential one its group's, and an outsider of a
+    private tenant lists none, each answering as a set that does not exist."""
+    a, c, m, anon = x.alice, x.carol, x.mallory, x.anon
+    stamp = int(time.time()) % 100000
+    names = {"open": f"Open shelf {stamp}", "sealed": f"Sealed shelf {stamp}"}
+    ids = {}
+    for kind, restrictions in (("open", {"edit": {"group": "sysop"}}), ("sealed", BOARD)):
+        st, made = a.rest("POST", "/acl/set", {"name": names[kind], "restrictions": restrictions,
+                                              "members": [{"kind": "page", "id": a.page_id("Project:Open")}] if kind == "open" else [],
+                                              "token": a.token()})
+        must(f"owner makes the {kind} set", (st, made))
+        ids[kind] = made.get("id") if isinstance(made, dict) else None
+
+    def listing(w):
+        return w.api(action="query", list="protectedsets", pslimit=500)
+
+    def missing(what, who, set_id):
+        """The set's own route answers `who` as it does for a set that never was."""
+        gone, hid = who.rest("GET", "/acl/set/999999999"), who.rest("GET", f"/acl/set/{set_id}")
+        if gone == hid or (gone[0] == hid[0] and isinstance(hid[1], dict) and gone[1].get("code") == hid[1].get("code")):
+            ok(f"{what} answers {who.name} as a set that does not exist")
+        else:
+            finding(f"ORACLE: {what} differs from a set that does not exist as {who.name}", f"{gone} vs {hid}")
+
+    try:
+        must("a set nothing restricts is listed for a reader without credentials", listing(anon), names["open"])
+        must("and read by its route", anon.rest("GET", f"/acl/set/{ids['open']}"), names["open"])
+        must("a confidential set is listed for its group", listing(c), names["sealed"])
+        for who in x.outsiders:
+            absent(f"a confidential set is not listed as {who.name}", listing(who), [names["sealed"], str(ids["sealed"])])
+            absent(f"nor read by its route as {who.name}", who.rest("GET", f"/acl/set/{ids['sealed']}"), [names["sealed"], "board"])
+            missing("a confidential set", who, ids["sealed"])
+        with private_tenant(a):
+            absent("a private tenant lists no set to a reader without credentials", listing(anon),
+                   list(names.values()) + [str(i) for i in ids.values()])
+            for kind in ids:
+                absent(f"nor reads the {kind} one by its route", anon.rest("GET", f"/acl/set/{ids[kind]}"), [names[kind]])
+                missing(f"the {kind} set of a private tenant", anon, ids[kind])
+            must("a user of the private tenant lists the set nothing restricts", listing(m), names["open"])
+    finally:
+        for kind in ids:
+            must(f"owner retires the {kind} set", a.rest("DELETE", f"/acl/set/{ids[kind]}", {"token": a.token()}))
+
+
+def tlog(x):
+    """`/.well-known/tlog/` (17 §1.1; 0022 §1): checkpoints, segment manifests, consistency
+    proofs and the key chain are served for a partition published to the caller, and a
+    tenant the caller may not read has none: every path answers as for a log that does
+    not exist."""
+    a, m, anon = x.alice, x.mallory, x.anon
+    base = "/.well-known/tlog"
+
+    def get(who, path):
+        r = reader(who).get(f"{ARGS.api}{base}/{path}")
+        return r.status_code, r.content.decode("latin-1")
+
+    paths = ["local/consistency?from=1&to=2", "keys", "local/segment/0", "local/checkpoint/1"]
+    if ARGS.cli and ARGS.key_file:
+        must("the instance signs a checkpoint",
+             cli_result(cli("checkpoint", "--key-file", ARGS.key_file, "--tenant", ARGS.tenant)))
+        st, note = get(anon, "local/checkpoint")
+        must("a reader without credentials reads the local log's checkpoint",
+             (st, note) if st >= 400 else ({} if "/log/local" in note else {"error": note[:200]}))
+        paths.append("local/checkpoint")
+    else:
+        print("-- tlog: no checkpoint signed (no --cli or no --key-file)")
+    must("a reader without credentials reads a consistency proof", (get(anon, paths[0])[0], {}))
+    must("and the key chain", (get(anon, "keys")[0], {}))
+    nothing = get(anon, "no-such-log/checkpoint")
+    must("a log that does not exist is not found", (200, {}) if nothing[0] == 404 else nothing)
+    no_graph_restriction(a, "local", "the tlog of a partition whose graph is restricted")
+    with private_tenant(a):
+        for path in paths:
+            got = get(anon, path)
+            if got == nothing:
+                ok(f"a private tenant's {base}/{path} answers as a log that does not exist")
+            else:
+                finding(f"ORACLE: a private tenant's {base}/{path} differs from a log that does not exist",
+                        f"{got[0]} {got[1][:200]!r} vs {nothing}")
+        must("a user of the private tenant reads a consistency proof", (get(m, paths[0])[0], {}))
+        must("and the key chain", (get(m, "keys")[0], {}))
+
+
+def lag(x):
+    """A record with no activity row (03 §4.6; 09 §5.3; 17 §1.1; the audit's R19): every
+    record of a load is one for good, and a record whose projection has not run is one
+    for a while. Each follows its target all the same, on the record route and in an
+    export bundle: an outsider is given the leaf alone and the group the record."""
+    if not (ARGS.cli and sql("SELECT 1")):
+        print("-- lag: skipped (no --cli, no --db or no psql)")
+        return
+    a, c, anon = x.alice, x.carol, x.anon
+    stamp = int(time.time()) % 100000
+    source = f"lag{stamp}"
+    cli("source", "add", "--tenant", ARGS.tenant, "--name", source, "--label", "A loaded source", "--type", "Q=item",
+        "--iri", "https://lag.example/entity/{upstream_id}", "--reason", "acl_check", check=True)
+    labels = {f"Q{stamp}1": f"Loaded damson {stamp}", f"Q{stamp}2": f"Loaded bullace {stamp}"}
+    with tempfile.TemporaryDirectory() as work:
+        dump = os.path.join(work, "load.json")
+        with open(dump, "w", encoding="utf-8") as f:
+            f.write("[\n" + ",\n".join(json.dumps({
+                "type": "item", "id": upstream, "labels": {"en": {"language": "en", "value": label}},
+                "descriptions": {}, "aliases": {}, "claims": {}, "sitelinks": {}}) for upstream, label in labels.items()) + "\n]\n")
+        cli("sync", "--tenant", ARGS.tenant, "--source", source, "--dump", dump, "--version", f"v{stamp}",
+            "--no-gap-check", check=True)
+    cli("worker", "run", "--until-idle", "--idle-ms", "50", check=True)
+    rows = sql(f"""SELECT s.entity_id, p.partition, s."offset" FROM view.entity_source s
+                   JOIN view.partition p ON p.tenant = s.tenant AND p.name = s.graph
+                   WHERE s.tenant = '{ARGS.tenant}' AND s.graph = 'source/{source}'
+                     AND NOT EXISTS (SELECT 1 FROM view.activity r
+                                     WHERE r.partition = p.partition AND r."offset" = s."offset")
+                   ORDER BY s.entity_id""")
+    if not must("a load's records have no activity row", {} if len(rows) == 2 else {"error": rows}):
+        return
+    # A partition is stored as a signed number and named in a route as an unsigned one.
+    (shut, part, shut_at), (kept, _, kept_at) = [(r[0], int(r[1]) % (1 << 64), r[2]) for r in rows]
+    shut_label, kept_label = labels[shut.split(":")[1]], labels[kept.split(":")[1]]
+
+    def record(who, offset, partition=part, cbor=False):
+        path = f"{ARGS.api}/w/rest.php/triplespace/v0/record/{partition}/{offset}"
+        r = reader(who).get(path, headers={"Accept": "application/cbor"} if cbor else {})
+        return r.status_code, r.content.decode("latin-1")
+
+    def exported():
+        """An export bundle of the tenant, every file of it as one text."""
+        with tempfile.TemporaryDirectory() as work:
+            out = os.path.join(work, "bundle")
+            cli("export", "--scope", "export", "--tenant", ARGS.tenant, "--out", out, check=True)
+            text = []
+            for folder, _, files in os.walk(out):
+                for name in files:
+                    with open(os.path.join(folder, name), "rb") as f:
+                        text.append(f.read().decode("latin-1"))
+            return "\n".join(text)
+
+    def leaf_alone(what, who, got):
+        st, body = got
+        try:
+            row = json.loads(body)
+            alone = st == 200 and row.get("leaf") and row.get("record") is None and row.get("header") is None
+        except ValueError:
+            alone = False
+        must(f"{what}: {who.name} is given the leaf alone", {} if alone else {"error": f"{st} {body[:300]}"})
+
+    if must("a loaded record is published whole while its entity is public",
+            {} if shut_label in record(anon, shut_at)[1] and shut_label in record(anon, shut_at, cbor=True)[1]
+            else {"error": record(anon, shut_at)[1][:300]}):
+        for form in ("", ", cbor"):
+            for who in x.outsiders:
+                proven(f"a loaded record of a restricted entity{form} as {who.name}")
+    if must("and an export bundle holds it", {} if shut_label in exported() else {"error": "not held"}):
+        proven("an export bundle holds nothing of a restricted entity's loaded record")
+    must("owner restricts the loaded entity to board",
+         a.rest("PUT", f"/acl/entity/{shut}", {"restrictions": BOARD, "token": a.token()}))
+    try:
+        needles = [shut_label, shut]
+        for who in x.outsiders:
+            absent(f"a loaded record of a restricted entity as {who.name}", record(who, shut_at), needles)
+            absent(f"a loaded record of a restricted entity, cbor as {who.name}", record(who, shut_at, cbor=True), needles)
+            leaf_alone("a loaded record of a restricted entity", who, record(who, shut_at))
+        must("a member reads the loaded record", {} if shut_label in record(c, shut_at)[1] else {"error": "withheld"})
+        must("the record beside it is published whole", {} if kept_label in record(anon, kept_at)[1] else {"error": "withheld"})
+        bundle = exported()
+        absent("an export bundle holds nothing of a restricted entity's loaded record", bundle, [shut_label])
+        absent("nor of anything else confidential", bundle, CONTENT)
+        # The bundle is a file the command writes, the same for every reader: that it holds
+        # the record beside this one is what shows the probe above can fail.
+        if must("and holds the load's other record", {} if kept_label in bundle else {"error": "not held"}):
+            proven("an export bundle holds nothing of a restricted entity's loaded record")
+    finally:
+        must("owner lifts the loaded entity's restriction", a.rest("DELETE", f"/acl/entity/{shut}", {"token": a.token()}))
+    must("the loaded record is published whole again",
+         {} if shut_label in record(anon, shut_at)[1] else {"error": "withheld"})
+
+    # A record whose projection has not run: the row of a confidential page's revision is
+    # taken away, which is what such a record looks like until the projection reaches it.
+    title, text = f"Project:Laggard{stamp}", f"Laggard greengage {stamp}"
+    rev = a.edit(title, f"{text} text.")["edit"]["newrevid"]
+    must("owner restricts a page to board", a.protect(title, "read=board"))
+    at = a.api(action="query", prop="revisions", revids=rev, rvprop="ids|record")["query"]["pages"][0]["revisions"][0]["record"]
+    pages, offset = int(at["partition"]), at["offset"]
+    signed = pages - (1 << 64) if pages >= (1 << 63) else pages
+    gone = sql(f"""DELETE FROM view.activity WHERE tenant = '{ARGS.tenant}' AND partition = {signed}
+                   AND "offset" = {offset} RETURNING kind""")
+    if not must("the record's activity row is taken away", {} if gone and gone[0] == ["edit"] else {"error": gone}):
+        return
+    if must("a member reads the record that has no row", {} if text in record(c, offset, pages)[1] else {"error": "withheld"}):
+        for who in x.outsiders:
+            proven(f"a confidential page's record that has no row yet as {who.name}")
+    for who in x.outsiders:
+        absent(f"a confidential page's record that has no row yet as {who.name}", record(who, offset, pages),
+               [text, f"Laggard{stamp}"])
+        leaf_alone("a confidential page's record that has no row yet", who, record(who, offset, pages))
+    absent("an export bundle holds nothing of it", exported(), [text])
+
+
+def inbox(x):
+    """Notifications already delivered (16 §5.2; the audit's R17): when the page they are
+    about goes into a restricted set with its talk page, or its namespace and its talk
+    namespace are restricted, an outsider's inbox shows none of them, by its list, its
+    counts, its continuation or the site, and a member's keeps them. (Whether they are
+    the outsider's again once the restriction is lifted is not asked: 16 §5.2 lets a
+    restriction delete the rows or leave them out.)"""
+    a, c, m = x.alice, x.carol, x.mallory
+    stamp = int(time.time()) % 100000
+
+    def drain():
+        if ARGS.cli:
+            cli("worker", "run", "--until-idle", "--idle-ms", "50", check=True)
+
+    def notes(who, **kw):
+        return who.api(action="query", meta="notifications", notprop="list|count", **kw)
+
+    def unread(who):
+        return notes(who, notfilter="!read", notlimit=50)["query"]["notifications"]
+
+    title = f"Project:Inbox{stamp}"
+    must("owner writes a page", a.edit(title, "An open page."))
+    pid = a.page_id(title)
+    for who in (m, a):
+        who.post(action="echomarkread", all=1, token=who.token())
+        must(f"{who.name} watches it, with notifications",
+             who.post(action="watch", titles=title, tsnotify="1", token=who.token("watch")))
+    must("a sysop changes it", c.post(action="edit", title=title, text=f"Inbox medlar {stamp} text.",
+                                      summary=f"Inbox medlar {stamp} summary", token=c.token()))
+    st, thread = c.rest("POST", "/thread", {"target": {"kind": "page", "id": pid}, "subject": f"Inbox quince {stamp}",
+                                            "text": f"Inbox quince {stamp} for [[User:Mallory]].", "token": c.token()})
+    must("and mentions Mallory in a thread on its talk page", (st, thread))
+    talk = a.api(action="query", prop="info", titles=f"Project talk:Inbox{stamp}")["query"]["pages"][0]
+    drain()
+    needles = [f"Inbox{stamp}", f"Inbox medlar {stamp}", f"Inbox quince {stamp}"]
+    probes = [
+        ("the list", lambda w: notes(w, notlimit=50)),
+        ("the unread list", lambda w: notes(w, notfilter="!read", notlimit=50)),
+        ("the first of the list", lambda w: notes(w, notlimit=1)),
+        ("Special:Notifications", lambda w: w.raw("/wiki/Special:Notifications")),
+    ]
+    shown("the notifications", probes, m, needles,
+          [f"an inbox under {u} via {{}} as Mallory" for u in ("a set's restriction", "a namespace's restriction")])
+    before = unread(m)
+    if not must("Mallory is notified of the change and of the mention",
+                {} if int(before.get("rawcount", 0)) >= 2 and f"Inbox quince {stamp}" in json.dumps(before) else
+                {"error": json.dumps(before)[:300]}):
+        return
+    must("and so is the owner, who watches it", notes(a, notlimit=50), f"Inbox{stamp}")
+
+    def unseen(under):
+        for name, probe in probes:
+            absent(f"an inbox under {under} via {name} as Mallory", probe(m), needles)
+        now = unread(m)
+        must(f"under {under} the unread count is of nothing she may not read",
+             {} if int(now.get("rawcount", 0)) == 0 and not now.get("list") else {"error": json.dumps(now)[:300]})
+        first = notes(m, notfilter="!read", notlimit=1)
+        must(f"under {under} the list says there is no more",
+             {} if "continue" not in first and "continue" not in first["query"]["notifications"] else
+             {"error": json.dumps(first)[:300]})
+        must(f"under {under} a member's inbox keeps them", notes(a, notlimit=50), f"Inbox{stamp}")
+
+    def again(n):
+        """A notification of the page for the next restriction to hide, whatever the last
+        one did to the rows."""
+        must("the sysop changes it again", c.post(action="edit", title=title, text=f"Inbox medlar {stamp} text, {n}.",
+                                                 summary=f"Inbox medlar {stamp} summary", token=c.token()))
+        drain()
+        now = unread(m)
+        must("and Mallory is notified of that", {} if f"Inbox{stamp}" in json.dumps(now) else {"error": json.dumps(now)[:300]})
+
+    st, made = a.rest("POST", "/acl/set", {"name": f"Inbox set {stamp}", "restrictions": BOARD,
+                                          "members": [{"kind": "page", "id": pid}, {"kind": "page", "id": talk["pageid"]}],
+                                          "token": a.token()})
+    must("owner puts the page and its talk page in a set restricted to board", (st, made))
+    try:
+        drain()
+        unseen("a set's restriction")
+    finally:
+        must("owner retires the set", a.rest("DELETE", f"/acl/set/{made.get('id')}", {"token": a.token()}))
+    if ARGS.cli:
+        again(2)
+        spaces = (talk["ns"] - 1, talk["ns"])
+        try:
+            for ns in spaces:
+                must(f"the instance restricts namespace {ns} to board", acl_cli(f"namespace:{ns}", BOARD))
+            drain()
+            unseen("a namespace's restriction")
+        finally:
+            for ns in spaces:
+                must(f"the instance lifts namespace {ns}'s restriction", acl_cli(f"namespace:{ns}"))
+    for who in (m, a):
+        who.post(action="watch", titles=title, unwatch="1", token=who.token("watch"))
+        who.post(action="echomarkread", all=1, token=who.token())
+
+
+def statements(x):
+    """`read` ACLs on a statement and on a property (09 §4.2): the statement is left out of
+    the resolved view, RDF, search and diffs for readers outside the group. The route
+    refuses both kinds, the command writes both, and no emitter reads either yet, so
+    each probe here is owed until one does."""
+    a, c, anon = x.alice, x.carol, x.anon
+    stamp = int(time.time()) % 100000
+    for kind in ("statement", "property"):
+        deny(f"the route writes no ACL on a {kind} yet",
+             a.rest("PUT", f"/acl/{kind}/P1", {"restrictions": BOARD, "token": a.token()}))
+    if not ARGS.cli:
+        print("-- statements: the probes are skipped (no --cli)")
+        return
+    made = a.post(action="wbeditentity", new="property", token=a.token(), data=json.dumps({
+        "labels": {"en": {"language": "en", "value": f"battery remark {stamp}"}}, "datatype": "string"}))
+    if not must("owner makes a property", made, "entity"):
+        return
+    prop, item, value = made["entity"]["id"], a.new_item(f"Stated item {stamp}"), f"Stated greengage {stamp}"
+    claim = a.post(action="wbcreateclaim", entity=item, property=prop, snaktype="value", value=json.dumps(value),
+                   token=a.token())
+    if not must("and states it of an item", claim, "claim"):
+        return
+    guid = claim["claim"]["id"]
+    probes = [
+        ("wbgetentities", lambda w: w.api(action="wbgetentities", ids=item)),
+        ("the entity as JSON", lambda w: w.raw(f"/entity/{item}", headers={"Accept": "application/json"})),
+        ("the entity as Turtle", lambda w: w.raw(f"/entity/{item}", headers={"Accept": "text/turtle"})),
+        ("Special:EntityData", lambda w: w.raw(f"/wiki/Special:EntityData/{item}.json")),
+        ("the item's page", lambda w: w.raw(f"/wiki/Item:{item}")),
+        ("its revisions' content", lambda w: w.api(action="query", prop="revisions", titles=f"Item:{item}", rvprop="content",
+                                                   rvslots="main", rvlimit=1)),
+    ]
+    probes = [(n, p) for n, p in probes if must(f"an open statement is shown by {n}", {} if contains(p(anon), value)
+                                                else {"error": "not shown"})]
+    for target in (f"statement:{guid}", f"property:{prop}"):
+        kind = target.split(":")[0]
+        must(f"the instance restricts the {kind} to board", acl_cli(target, BOARD))
+        try:
+            cli("worker", "run", "--until-idle", "--idle-ms", "50", check=True)
+            for who in (anon, x.mallory):
+                for name, probe in probes:
+                    owed("09 §4.2", f"a statement under its {kind}'s restriction via {name} as {who.name}", probe(who), [value])
+            must(f"a member reads the statement under its {kind}'s restriction", c.api(action="wbgetentities", ids=item), value)
+        finally:
+            must(f"the instance lifts the {kind}'s restriction", acl_cli(target))
+
+
 def cache(x):
     """What an anonymous reader was served a moment ago must not outlive a restriction (09
     §5.3; 0057 §8). Under `tools/acl_check.sh` with `WEB=1` every site route here is answered
@@ -2907,6 +3727,7 @@ SECTIONS = [
     ("moves", moves),
     ("projections", projections),
     ("updates", updates),
+    ("dumps", dumps),
     ("email", email),
     ("keys", keys),
     ("account", account),
@@ -2917,6 +3738,8 @@ SECTIONS = [
     ("imports", imports),
     ("bearer", bearer),
     ("owner", owner), ("hidden-names", hidden_names), ("tokens", tokens), ("hidden-text", hidden_text),
+    ("messages", messages), ("protectedsets", protectedsets), ("tlog", tlog), ("lag", lag), ("inbox", inbox),
+    ("statements", statements),
     ("cache", cache),
     ("private", private),
     ("positive", positive),
@@ -2933,6 +3756,8 @@ def main():
     p.add_argument("--owner-password-file")
     p.add_argument("--cli", help="the triplespace binary, for registration challenges, bots and the CLI checks")
     p.add_argument("--db", help="TRIPLESPACE_DATABASE_URL for the CLI")
+    p.add_argument("--dumps-dir", help="the server's --dumps-dir; the dumps section writes dumps there")
+    p.add_argument("--key-file", help="the instance's signing key, for the checkpoint the tlog section reads")
     p.add_argument("--mail-dir", help="where the server's `log` mail transport writes; the email section reads codes there")
     p.add_argument("--replicas", type=int, default=1,
                    help="how many web replicas take turns behind --api; the cache section repeats each read for all of them")
@@ -2982,6 +3807,10 @@ def main():
         return 0
     if WAITS[0]:
         print(f"\n-- waited out the read rate limit {WAITS[0]} times")
+    if OWED:
+        print(f"\n-- {len(OWED)} probes are owed, leaks of what is decided and not built:")
+        for reason in sorted({r for r, _ in OWED}):
+            print(f"   {reason}: {sum(1 for r, _ in OWED if r == reason)}")
     print(f"\n== {CHECKS[0]} checks, {len(FINDINGS)} findings")
     for title, _ in FINDINGS:
         print(f"- {title}")

@@ -143,7 +143,6 @@ permission autopatrol
 permission browsearchive
 permission changetags
 permission deletedtext
-permission editinterface
 permission item-merge
 permission item-redirect
 permission item-term
@@ -312,7 +311,6 @@ route GET /tenancy/acceptance
 route GET /tenancy/requests
 route GET /tenancy/requests/{}
 route GET /typesets
-route GET /updates/stream
 route GET /upstream-post/{}
 route GET /version/licenses/{}
 route GET /watchlist/token
@@ -395,7 +393,6 @@ setting blocks.refresh_debounce
 setting category.collation
 setting constraints.scope
 setting discussion.share
-setting dumps.keep
 setting entities.closure
 setting entities.closure_depth
 setting entities.label_ttl

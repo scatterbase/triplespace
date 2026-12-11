@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Updated:** 2026-12-10 (A17)
+- **Updated:** 2026-12-10 (A18)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0023](0023-moderation.md), [0104](0104-batches-and-the-job-runner.md)
 
@@ -141,6 +141,7 @@ The reading itself, with each finding and where it stands, is [`../audits/access
 - **Q10. A restriction that expires.** *Settled by A14.*
 - **Q11. An output nobody registered.** How one is caught is settled by A4: its system entry point's reason names an entry of `outputs.toml` or a projection, and a check fails on one that names neither. Still open: whether a per-viewer output that is stored (an inbox, a response cache) needs a check of its own. Left until the queue of §8 exists, which is where such an output is written.
 - **Q12. Dumps written before an erasure.** *Settled by A13.*
+- **Q13. A `read` ACL on a statement or a property, which no emitter reads.** `triplespace acl set` writes a `read` restriction on a `statement` or a `property` target and `view.acl` holds it, while nothing that gives a statement reads it: `wbgetentities`, the entity routes, `Special:EntityData`, RDF, the item's page and a revision's content give the statement to every reader, the restriction in force (the attack battery's `statements` section lists each as owed). The `/acl` route refuses both kinds as not served yet. Until the emitters read these ACLs, should the command refuse them as the route does, so that no operator takes a statement for hidden when it is not? Refusing costs the work on the emitters its way of writing one in a test; leaving it costs a restriction that is recorded, logged and without effect.
 
 ## References
 
@@ -304,3 +305,12 @@ Replaced text: 09 §9.6.
 - **Summary:** The marker test of §12 rule 4 looks for the confidential fixtures' IDs as it looks for their tokens, and the three reads it had left unfilled are covered. The calls made: the fixtures' items and pages are numbered from floors, so that an ID is a string an answer holds or does not, matched whole; only an ID that no open content names is looked for, by 0056 §5 (a readable thing shows its reference), which leaves out the item an open item names and the page an open thread is listed on (0056 Q8 asks whether the second should be shown); a read that names an entity to every reader by design is listed with its reason and searched for tokens alone, which today is the update stream, whose delta withdrawing an entity names it; and an entity source is loaded into the fixtures, with a confidential item. `GET /entity/{id}/referrers` and `GET /resolve` are live and answer an outsider with no confidential ID; with the referrers' filter taken out the test finds both of the confidential items that refer to an open one. `GET /provider/{code}/mirror` is listed as quiet: its sizes count every entity the mirror holds, whoever reads them (0070 Q8 asks whether they should). The rule's text on what the test does not see now names a count, and no longer an ID in a list. Chapter text: 09 §9.8.
 
 Replaced text: 09 §9.8.
+
+### A18. Lifting a suppression withdraws no dump
+
+- **Date:** 2026-12-10
+- **Source:** Direct: Claude, while adding the dumps section to the attack battery (SCA-694), 2026-12-10; unconfirmed
+- **Change:** amends §8
+- **Summary:** The lifting of a record's suppression withdraws no dump. A8 said a suppression lifted later brings no dump back, and not what the lifting does to the dumps taken while the record was suppressed. The lifting is logged under `suppress` as the suppression is, with no restriction left, and the dump routes read it as one: every dump taken between the record's writing and the lifting was withdrawn, those taken under the suppression among them, which hold none of the record. The battery's dumps section found it. Those dumps now stay, as a dump stays when a hidden username is shown again; the ones taken before the suppression were withdrawn by it and stay withdrawn. Reading every `suppress` event as a suppression is the other choice, and costs a wiki its dumps each time a suppression is put right. Chapter text: 09 §9.7.
+
+Replaced text: 09 §9.7.

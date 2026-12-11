@@ -76,6 +76,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0021 A26](0021-notifications.md#a26-the-bell-opens-a-panel) | 2026-11-09 | The bell opens a panel |
 | [0021 A27](0021-notifications.md#a27-the-preference-matrix-is-honoured-on-the-web-and-the-inbox-filters-by-reason) | 2026-11-10 | The preference matrix is honoured on the web, and the inbox filters by reason |
 | [0021 A28](0021-notifications.md#a28-mentions-in-document-pages-the-rename-reason-and-bundling) | 2026-11-10 | Mentions in document pages, the `rename` reason, and bundling |
+| [0021 A29](0021-notifications.md#a29-a-page-of-an-inbox-is-of-what-its-reader-may-see) | 2026-12-10 | A page of an inbox is of what its reader may see |
 | [0024 A23](0024-subsidiary-accounts.md#a23-the-account-pages-subsidiaries-section-and-its-routes) | 2026-11-19 | The account page's Subsidiaries section and its routes |
 | [0024 A24](0024-subsidiary-accounts.md#a24-a-subsidiarys-user-page-reads-its-operator-from-listusers) | 2026-11-19 | A subsidiary's user page reads its operator from `list=users` |
 | [0024 A25](0024-subsidiary-accounts.md#a25-the-contributions-headers-operator-relation) | 2026-11-19 | The Contributions header's operator relation |
@@ -111,6 +112,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0057 A20](0057-web-tier.md#a20-the-response-caches-valkey-over-tls) | 2026-12-05 | The response cache's Valkey over TLS |
 | [0057 A21](0057-web-tier.md#a21-closing-the-gaps-an-audit-of-1-2-4-and-8-found) | 2026-12-05 | Closing the gaps an audit of §1, §2, §4 and §8 found |
 | [0057 A22](0057-web-tier.md#a22-a-tables-row-as-a-region-and-purges-counted) | 2026-12-05 | A table's row as a region, and purges counted |
+| [0057 A25](0057-web-tier.md#a25-what-a-private-tenant-answers-an-outsider-is-not-stable) | 2026-12-10 | What a private tenant answers an outsider is not stable |
 | [0066 A3](0066-lexemes.md#a3-the-part-suffix-belongs-to-the-lexeme-entity-type-not-to-a-grammar) | 2026-11-04 | The part suffix belongs to the lexeme entity type, not to a grammar |
 | [0077 A6](0077-special-version.md#a6-licensing-loose-ends-from-building-specialversion) | 2026-10-30 | Licensing: loose ends from building Special:Version |
 | [0078 A8](0078-entity-sources.md#a8-retiring-keeps-the-record-a-later-record-is-checked-against-it) | 2026-11-20 | Retiring keeps the record; a later record is checked against it |
@@ -160,6 +162,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0116 A4](0116-inverse-properties.md#a4-an-acl-change-queues-what-it-encloses) | 2026-12-03 | An ACL change queues what it encloses |
 | [0117 A4](0117-rollback.md#a4-rollback-from-the-diff-of-the-latest-revision) | 2026-12-06 | Rollback from the diff of the latest revision |
 | [0118 A17](0118-enforcement-below-the-handler.md#a17-the-marker-test-looks-for-ids-and-none-of-its-reads-is-unfilled) | 2026-12-10 | The marker test looks for IDs, and none of its reads is unfilled |
+| [0118 A18](0118-enforcement-below-the-handler.md#a18-lifting-a-suppression-withdraws-no-dump) | 2026-12-10 | Lifting a suppression withdraws no dump |
 
 ## Open questions
 
@@ -383,6 +386,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0056 Q8](0056-security-model.md) | A reference that only a page that exists can be given | A thread on an open page that is also listed on a confidential one keeps a `thread/attach` event and a revision whose comment and parameters name the confidential page, and its talk page, by page ID: recent changes, the … |
 | [0057 Q5](0057-web-tier.md) | Pushing purges to the web tier | If revalidation round trips show up in measurements, the API could publish purged tags on a Valkey channel that every web replica follows; whether that is worth the coupling and the risk of a missed message. |
 | [0057 Q6](0057-web-tier.md) | Trusting proxies by certificate | Where a service mesh gives each workload a certificate (Envoy's `x-forwarded-client-cert`), the API could trust a hop by its certificate identity, as a third option beside addresses and forwarder keys. |
+| [0057 Q7](0057-web-tier.md) | A stable response across a restriction | `meta=siteinfo` and `meta=allmessages` asked for alone are kept by the web tier for up to a minute without asking (A16), as what no purge changes. |
 | [0058 Q1](0058-packed-record-storage.md) | Measured savings | `storage measure` over a Wikidata JSON dump sample and Librarybase: bytes per entity under each codec, fragment reuse, rebuild throughput, and the right `min_bytes`. |
 | [0058 Q2](0058-packed-record-storage.md) | Tenant rows referring to the shared domain | Whether a tenant's local rows may refer to fragments in domain `''` (mirror data, public to every tenant), at the price of sweeps and erasures in the shared domain having to scan tenant rows. |
 | [0058 Q3](0058-packed-record-storage.md) | Page text | Wikitext revisions from history backfills (0015 A25), forked articles (0054) and mirrored HTML (0053) repeat across revisions far more than entities do. |
@@ -557,6 +561,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0118 Q1](0118-enforcement-below-the-handler.md) | Enclosures no row names, at the database | A subpage is enclosed by title, a hidden user's pages by the actor, a talk page by its subject's `talk`. |
 | [0118 Q3](0118-enforcement-below-the-handler.md) | The policy's cost | Unmeasured. |
 | [0118 Q11](0118-enforcement-below-the-handler.md) | An output nobody registered | How one is caught is settled by A4: its system entry point's reason names an entry of `outputs.toml` or a projection, and a check fails on one that names neither. |
+| [0118 Q13](0118-enforcement-below-the-handler.md) | A `read` ACL on a statement or a property, which no emitter reads | `triplespace acl set` writes a `read` restriction on a `statement` or a `property` target and `view.acl` holds it, while nothing that gives a statement reads it: `wbgetentities`, the entity routes, `Special:EntityData`, … |
 
 ## Pending registry allocations
 

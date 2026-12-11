@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-03
-- **Updated:** 2026-12-08 (A24)
+- **Updated:** 2026-12-10 (A25)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0003](0003-statement-ui.md), [0039](0039-files-and-media.md), [0045](0045-table-content-model.md), [0047](0047-special-pages.md), [0053](0053-mirrored-pages.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -122,6 +122,7 @@ James's direction, from the design discussion of 2026-10-03:
 - **Q4. `action=render` regions as a contract.** *Settled by §8.*
 - **Q5. Pushing purges to the web tier.** If revalidation round trips show up in measurements, the API could publish purged tags on a Valkey channel that every web replica follows; whether that is worth the coupling and the risk of a missed message.
 - **Q6. Trusting proxies by certificate.** Where a service mesh gives each workload a certificate (Envoy's `x-forwarded-client-cert`), the API could trust a hop by its certificate identity, as a third option beside addresses and forwarder keys.
+- **Q7. A stable response across a restriction.** `meta=siteinfo` and `meta=allmessages` asked for alone are kept by the web tier for up to a minute without asking (A16), as what no purge changes. Two things a `read` ACL does change them. A public tenant made private: a reader without credentials is refused its content at once, and for up to a minute the frame of the page that says so is drawn from the public answer, with the wiki's namespaces and interface overrides. An `Interface` page restricted, or its namespace: its override leaves the API's answers at once and the web tier's frame up to a minute later, which A16 accepted for an override edited or deleted and did not weigh for one made confidential. A25 closed the opposite case, a private tenant made public. Should these answers carry `max-age` at all, at the cost of one more request to the API on every page the web tier builds for a reader without credentials; or should the web tier drop them when it reads a purge of the tenant's tag (Q5)?
 
 ## References
 
@@ -319,3 +320,12 @@ Replaced text: none; 20 §2.2 gains a paragraph.
 - **Source:** 0014 A36
 - **Change:** amends §6
 - **Summary:** A page the web tier composes carries its tenant's `Cache-Tag`, `tenant:{slug}`, beside its subjects' and its render manifest's, because every API answer it used carries it and the page keeps every tag but the `entity:` tags of entities it is not about. A namespace's, a graph's or the tenant's `read` ACL queues that tag, so a composed page under the restriction leaves the CDN at once rather than at `s-maxage`. Chapter text: 03 §10.3, §12.4. Replaced text: 03 §10.3.
+
+### A25. What a private tenant answers an outsider is not stable
+
+- **Date:** 2026-12-10
+- **Source:** Direct: Claude, while adding sections to the attack battery (SCA-694), 2026-12-10; unconfirmed
+- **Change:** amends §5
+- **Summary:** `meta=siteinfo` and `meta=allmessages` asked for alone carry no `max-age` when a private tenant answers a reader outside it: that answer is revalidated like any public one. A16 classed both as what no purge changes, and the reduced answer of a private tenant is made by the tenant's `read` ACL and unmade when it is lifted. The web tier kept it for up to a minute, and for that long after a tenant was made public its site told a reader without credentials that no page of it existed, while the API served them. The battery's `cache` section reads a page straight after the tenant is made public; it met this once the sections of SCA-694 made the run long enough for the kept answer to be the private one. The public answer keeps its `max-age`; what that costs across a restriction is Q7. Chapter text: 03 §10.2.
+
+Replaced text: 03 §10.2.

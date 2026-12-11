@@ -58,11 +58,14 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     // `meta=siteinfo` alone changes only with configuration, which no purge touches, so
     // the web tier may keep it for a minute (0057 §5); so may it the message bundle,
     // `meta=allmessages` alone, whose overrides `siteinfo` already carries (0095 §6).
+    // Not what a private tenant answers an outsider: the tenant's `read` ACL made that
+    // answer and its lifting unmakes it, so it is asked for again each time (0057 A25).
     let metas = ctx.params.list("meta");
     if !metas.is_empty()
         && metas.iter().all(|m| m == "siteinfo" || m == "allmessages")
         && ctx.params.list("prop").is_empty()
         && ctx.params.list("list").is_empty()
+        && !crate::pages::private_to(ctx).await?
     {
         ctx.cache_class = crate::http_cache::Class::Stable;
     }

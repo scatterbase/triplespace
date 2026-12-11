@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-11-10 (A28)
+- **Updated:** 2026-12-10 (A29)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0011](0011-logs.md), [0018](0018-tenants.md), [0022](0022-federation.md), [0028](0028-tenancy-policy.md)
 
@@ -320,3 +320,12 @@ Replaced text: 19 §6.2.
 - **Source:** Direct: Claude, while building three of the notification items left on SCA-250, 2026-11-10; unconfirmed
 - **Change:** extends §2, §6
 - **Summary:** Three parts of §2 are built, with these calls. (1) A document page's revision mentions the accounts whose user pages it links to and the text before it did not: wikitext and Markdown pages only, links as written with templates unexpanded, at most Echo's fifty, an adopted or imported revision addressing nobody, a minor edit mentioning as any other does, and the page's watchers addressed after, so that nobody is told twice of one revision. (2) `rename` addresses the account an actor record renames, read from the `renameuser/renameuser` row the activity projection writes, and joins the preference matrix. (3) Bundling on the inbox page and in the bell's panel: rows next to each other in the list with the same reason about the same page or thread, within a day of the newest; the bundle is unread while any row is, and **Mark as read** marks every unread row of it; the API's lists are not bundled. Not built: mentions through expanded templates; removing inbox rows on erasure, since no write path erases a record yet and every read already leaves erased records out; entity `watch` notifications, which wait on the mirror-sync decision of A21. Chapter text: 16 §5.2.
+
+### A29. A page of an inbox is of what its reader may see
+
+- **Date:** 2026-12-10
+- **Source:** Direct: Claude, while adding the inbox section to the attack battery (SCA-694), 2026-12-10; unconfirmed
+- **Change:** extends §2
+- **Summary:** `meta=notifications` fills a page with the items its reader may see and continues from the last item it gave. A20 has every read of an inbox leave out an item the reader may not read now, and the list took its page from the rows first and left items out of it afterwards: a page could come back short or empty with more to follow, and `continue` was made of the last row read, so that it named a row the reader could not see, by its number and the second it was written. That was the second clause of the access-control audit's R17, and the battery's inbox section met it after a set's restriction. Rows left out now count for nothing: more are read until the page is full or the inbox ends. The cost is more reads for an inbox most of which its reader may not see. Chapter text: 16 §5.2.
+
+Replaced text: none.
