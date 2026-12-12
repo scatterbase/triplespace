@@ -61,6 +61,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0014 A39](0014-caches-and-search.md#a39-the-l0-epoch) | 2026-12-08 | The L0 epoch |
 | [0014 A40](0014-caches-and-search.md#a40-version-etags) | 2026-12-09 | Version ETags |
 | [0014 A41](0014-caches-and-search.md#a41-every-route-says-how-it-is-cached) | 2026-12-11 | Every route says how it is cached |
+| [0014 A42](0014-caches-and-search.md#a42-an-entitys-etag-is-not-shared-across-preferences) | 2026-12-12 | An entity's `ETag` is not shared across preferences |
 | [0015 A70](0015-record-format-and-partition-registry.md#a70-the-instances-page-range) | 2026-12-08 | The instance's page range |
 | [0018 A33](0018-tenants.md#a33-multi-tenant-round-1-the-assumptions-the-implementation-made) | 2026-10-30 | Multi-tenant round 1: the assumptions the implementation made |
 | [0018 A36](0018-tenants.md#a36-instances-and-tenants-created-by-question-and-answer) | 2026-11-12 | Instances and tenants created by question and answer |
@@ -215,6 +216,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0014 Q6](0014-caches-and-search.md) | Proxy support for tag purges | Which reverse proxies and CDNs in the deployment stack honour `Cache-Tag`, and what `s-maxage` is safe where none does. |
 | [0014 Q8](0014-caches-and-search.md) | Label caching per language at scale | Whether `t:` keys for hundreds of languages are worth holding, or whether label batches should be cached per request language only. |
 | [0014 Q9](0014-caches-and-search.md) | Which administrative reads are public | `GET /jobs`, `/jobs/{id}`, `/provider/{code}/mirror`, `/acl/…` and `/group/{name}` answer every caller with no credential alike, but privately (A41). |
+| [0014 Q10](0014-caches-and-search.md) | One version sequence, or a counter per row | 03 §9.3 draws `resolved_version` from one instance-wide sequence; the code keeps a counter on each row of `view.entity`, which starts again when an entity is deleted and comes back (A40 hashes the row's last transaction … |
 | [0015 Q2](0015-record-format-and-partition-registry.md) | Whether `site` settings should each be a record, | or one record per settings group. |
 | [0015 Q3](0015-record-format-and-partition-registry.md) | Revision IDs beyond 2^40 upstream | No provider is near it; if one ever is, its number is re-registered with a wider split, which is a format version. |
 | [0016 Q2](0016-permissions-and-access-control.md) | `autoconfirmed` thresholds | and whether they should follow Wikimedia's defaults. |

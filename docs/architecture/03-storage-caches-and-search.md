@@ -1427,7 +1427,7 @@ L1 is the layer MediaWiki fills with memcached. Valkey is chosen over memcached 
 
 ### 9.3 Versions and `ETag`
 
-*Sources: [0014](../decisions/0014-caches-and-search.md) §3, A40; [0082](../decisions/0082-source-form-and-the-shared-view.md) §3; [0083](../decisions/0083-write-path-in-three-tiers.md) §2.*
+*Sources: [0014](../decisions/0014-caches-and-search.md) §3, A40, A42; [0082](../decisions/0082-source-form-and-the-shared-view.md) §3; [0083](../decisions/0083-write-path-in-three-tiers.md) §2.*
 
 Every cacheable thing has one version number, and the key carries it.
 
@@ -1448,7 +1448,7 @@ Every cacheable thing has one version number, and the key carries it.
 
 **Read-your-writes** follows from §6.2. The write transaction commits; the composer composes the written entity after commit, takes its new version, writes the new resolved JSON into L1 and returns the body, so the response reports the version and the editor's next read hits. **L1 is written by the composer after commit, never by the write path before it**, so a rolled-back transaction leaves nothing in the cache. Replica routing by LSN covers the Postgres side.
 
-**L1 holds the internal form, and the rewrite runs after the cache.** A cached entity body is in source form, once per entity version. The layer that rewrites entity IDs to the form the consumer prefers (`prefer`, [18](18-api.md); [04](04-entities-and-identifiers.md)) is applied to a hit on the way out, so there is one cache entry per version and not one per preference; `ETag` is the version of the stored form, and two consumers with different preferences share it.
+**L1 holds the internal form, and the rewrite runs after the cache.** A cached entity body is in source form, once per entity version. The layer that rewrites entity IDs to the form the consumer prefers (`prefer`, [18](18-api.md); [04](04-entities-and-identifiers.md)) is applied to a hit on the way out, so there is one cache entry per version and not one per preference. The `ETag` is not shared: it names the body sent, so it hashes the preference with every other parameter, and a client holding one preference's form is never told it holds another's (0014 A42).
 
 ### 9.4 Key structure: generation, version, tenant and visibility
 
