@@ -108,22 +108,15 @@ async fn source(ctx: &Ctx, site: &Site, hidden: &pages::Hidden) -> Result<Source
         ));
     };
     let mut redirected_from = None;
-    if revid.is_none() && ctx.params.flag("redirects") && page.is_redirect {
-        let target = ctx
-            .db()
-            .query_opt(
-                "SELECT target_page_id FROM view.redirect WHERE tenant = $1 AND page_id = $2",
-                &[&tenant, &i64::try_from(page.page_id).unwrap_or(i64::MAX)],
-            )
-            .await?
-            .and_then(|r| r.get::<_, Option<i64>>(0))
-            .and_then(|t| u64::try_from(t).ok());
-        if let Some(t) = target
-            && let Some(p) = pages::by_id(ctx.db(), tenant, hidden, t).await?
-        {
-            redirected_from = Some(site.prefixed(page.ns, &page.title));
-            page = p;
-        }
+    if revid.is_none()
+        && ctx.params.flag("redirects")
+        && page.is_redirect
+        && let Some((_, Some(p))) =
+            triplespace_projections::queries::pages::follow(ctx.db(), tenant, hidden, page.page_id)
+                .await?
+    {
+        redirected_from = Some(site.prefixed(page.ns, &page.title));
+        page = p;
     }
     if crate::modules::revisions::is_discussion(&page.model) {
         return discussion(ctx, site, page, revid, redirected_from).await;
@@ -157,14 +150,16 @@ async fn discussion(
     let tenant = ctx.tenant.slug.as_str();
     let is_talk = page.model == "triplespace-talk";
     let who = &ctx.caller.effective;
+    let hidden = &ctx.viewer().await?.hidden;
     let mut bodies =
-        crate::talk_text::bodies_at(ctx.db(), tenant, who, page.page_id, is_talk, revid).await?;
+        crate::talk_text::bodies_at(ctx.db(), tenant, who, hidden, page.page_id, is_talk, revid)
+            .await?;
     if bodies.is_empty() && !is_talk {
         return Err(missing_title());
     }
     let text = crate::talk_text::text_of(ctx.db(), tenant, who, &bodies).await?;
     for body in &mut bodies {
-        crate::thread_html::add_html(ctx.db(), tenant, who, body).await?;
+        crate::thread_html::add_html(ctx.db(), tenant, who, hidden, body).await?;
     }
     Ok(Source {
         title: Title::new(page.ns, &page.title),

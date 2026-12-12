@@ -16,11 +16,11 @@ use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde_json::{Value, json};
-use tokio_postgres::GenericClient;
 use triplespace_api_action::App;
 use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::http_cache::{self, Class};
 use triplespace_api_ingest::jobs::{QueuedJob, queued, queued_one};
+use triplespace_projections::queries::{self, jobs::Job as JobRecord};
 use triplespace_projections::read::iso8601;
 
 use crate::entity_route::{error, internal};
@@ -46,25 +46,26 @@ fn micros(t: std::time::SystemTime) -> u64 {
 }
 
 /// A `view.job` row as the API shows it.
-fn job_json(r: &tokio_postgres::Row) -> Value {
-    let job_id: i64 = r.get(0);
-    let actor_key: String = r.get(1);
-    let actor_name: Option<String> = r.get(2);
-    let requested_by: Option<String> = r.get(3);
-    let source: String = r.get(4);
-    let version: Option<String> = r.get(5);
-    let adapter: Option<String> = r.get(6);
-    let mode: Option<String> = r.get(7);
-    let graph: String = r.get(8);
-    let params: Value = r.get(9);
-    let params = params.clone();
-    let status: String = r.get(10);
-    let started: std::time::SystemTime = r.get(11);
-    let finished: Option<std::time::SystemTime> = r.get(12);
-    let counts: Option<Value> = r.get(13);
-    let checkpoint_size: Option<i64> = r.get(14);
-    let sweep_count: Option<i32> = r.get(15);
-    let sweep_threshold: Option<i32> = r.get(16);
+fn job_json(r: &JobRecord) -> Value {
+    let JobRecord {
+        job_id,
+        actor_key,
+        actor_name,
+        requested_by,
+        source,
+        source_version: version,
+        adapter_version: adapter,
+        mode,
+        graph,
+        params,
+        status,
+        started,
+        finished,
+        counts,
+        checkpoint_size,
+        sweep_count,
+        sweep_threshold,
+    } = r.clone();
     let mut v = json!({
         "id": job_id,
         "status": status,
@@ -219,12 +220,7 @@ fn queued_json(q: &QueuedJob, actor_name: Option<&str>) -> Value {
     v
 }
 
-const JOB_COLUMNS: &str =
-    "j.job_id, j.actor_key, a.name, j.requested_by, j.source, j.source_version, j.adapter_version,
-       j.mode, j.graph, j.params, j.status, j.started, j.finished, j.counts, j.checkpoint_size,
-       j.sweep_count, j.sweep_threshold";
-
-async fn actor_names<C: GenericClient>(
+async fn actor_names<C: scatter_log_postgres::PgClient>(
     client: &C,
     tenant: &str,
     keys: &[String],
@@ -232,14 +228,10 @@ async fn actor_names<C: GenericClient>(
     if keys.is_empty() {
         return Ok(BTreeMap::new());
     }
-    Ok(client
-        .query(
-            "SELECT actor_key, name FROM view.actor WHERE tenant = $1 AND actor_key = ANY($2)",
-            &[&tenant, &keys],
-        )
+    Ok(queries::actors::names(client, tenant, keys)
         .await?
-        .iter()
-        .map(|r| (r.get(0), r.get(1)))
+        .into_iter()
+        .filter_map(|(key, name)| Some((key, name?)))
         .collect())
 }
 
@@ -295,13 +287,7 @@ pub async fn list(
     // The rows so far are the queue's, the rest the finished jobs' records.
     let in_queue = jobs.len();
     if status != Some("queued") {
-        let sql = format!(
-            "SELECT {JOB_COLUMNS} FROM view.job j
-             LEFT JOIN view.actor a ON a.tenant = j.tenant AND a.actor_key = j.actor_key
-             WHERE j.tenant = $1 AND ($2::text IS NULL OR j.status = $2)
-             ORDER BY j.job_id DESC LIMIT $3"
-        );
-        let rows = match client.query(&sql, &[&tenant.slug, &status, &limit]).await {
+        let rows = match queries::jobs::list(&**client, &tenant.slug, status, limit).await {
             Ok(r) => r,
             Err(e) => return internal(&e),
         };
@@ -374,12 +360,7 @@ pub async fn get(
             format!("`{id}` is not a job ID"),
         );
     };
-    let sql = format!(
-        "SELECT {JOB_COLUMNS} FROM view.job j
-         LEFT JOIN view.actor a ON a.tenant = j.tenant AND a.actor_key = j.actor_key
-         WHERE j.tenant = $1 AND j.job_id = $2"
-    );
-    let record = match client.query_opt(&sql, &[&tenant.slug, &id_db]).await {
+    let record = match queries::jobs::get(&**client, &tenant.slug, id_db).await {
         Ok(r) => r,
         Err(e) => return internal(&e),
     };
@@ -412,20 +393,10 @@ pub async fn get(
             );
         }
     };
-    let rejects = match client
-        .query(
-            "SELECT line, match_key, reason FROM view.job_reject
-             WHERE tenant = $1 AND job_id = $2 ORDER BY line",
-            &[&tenant.slug, &id_db],
-        )
-        .await
-    {
+    let rejects = match queries::jobs::rejects(&**client, &tenant.slug, id_db).await {
         Ok(rows) => rows
-            .iter()
-            .map(|r| {
-                let line: i64 = r.get(0);
-                let key: Option<String> = r.get(1);
-                let reason: String = r.get(2);
+            .into_iter()
+            .map(|(line, key, reason)| {
                 json!({
                     "line": line,
                     "match": key.and_then(|k| serde_json::from_str::<Value>(&k).ok()),
@@ -465,22 +436,21 @@ struct JobRow {
     operator: Option<String>,
 }
 
-async fn job_row<C: GenericClient>(
+async fn job_row<C: scatter_log_postgres::PgClient>(
     client: &C,
     tenant: &str,
     id: u64,
 ) -> Result<Option<JobRow>, tokio_postgres::Error> {
-    let row = client
-        .query_opt(
-            "SELECT status, mode, actor_key, params->>'operator' FROM view.job WHERE tenant = $1 AND job_id = $2",
-            &[&tenant, &i64::try_from(id).unwrap_or(i64::MAX)],
-        )
-        .await?;
+    let row = queries::jobs::get(client, tenant, i64::try_from(id).unwrap_or(i64::MAX)).await?;
     Ok(row.map(|r| JobRow {
-        status: r.get(0),
-        mode: r.get(1),
-        actor: r.get(2),
-        operator: r.get(3),
+        operator: r
+            .params
+            .get("operator")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        status: r.status,
+        mode: r.mode,
+        actor: r.actor_key,
     }))
 }
 
@@ -496,7 +466,7 @@ fn parse_id(id: &str) -> Result<u64, Box<Response>> {
 }
 
 /// The job's row, or the answer for a job that is not there.
-async fn find_job<C: GenericClient>(
+async fn find_job<C: scatter_log_postgres::PgClient>(
     client: &C,
     tenant: &str,
     job_id: u64,

@@ -79,44 +79,22 @@ pub async fn backlinks(
             "blredirect is not supported yet; the links to the title itself are listed.",
         );
     }
-    let rows = if hidden.every_page() {
-        Vec::new()
-    } else {
-        let hidden_ns: Vec<i32> = hidden.namespaces.iter().copied().collect();
-        ctx.db()
-            .query(
-                concat!(
-                    "SELECT DISTINCT p.page_id, p.ns, p.title, p.is_redirect
-                   FROM view.page_link l
-                   JOIN view.page p ON p.tenant = l.tenant AND p.page_id = l.from_page
-                  WHERE l.tenant = $1 AND l.target_kind = $2 AND l.target_id = $3
-                    AND NOT p.deleted AND p.latest_offset IS NOT NULL
-                    AND p.page_id > $4
-                    AND ($5::int[] IS NULL OR p.ns = ANY($5))
-                    AND ($6::bool IS NULL OR p.is_redirect = $6)
-                    AND NOT (p.ns = ANY($7) OR p.page_id = ANY($8))
-                    AND ",
-                    triplespace_projections::home_stands!("p"),
-                    " ORDER BY p.page_id LIMIT $9"
-                ),
-                &[
-                    &ctx.tenant.slug,
-                    &kind,
-                    &key,
-                    &after,
-                    &namespaces,
-                    &redirects,
-                    &hidden_ns,
-                    &hidden.page_ids(),
-                    &(limit + 1),
-                ],
-            )
-            .await?
-    };
+    let rows = triplespace_projections::queries::pages::linking_to(
+        ctx.db(),
+        &ctx.tenant.slug,
+        &hidden,
+        kind,
+        &key,
+        after,
+        namespaces.as_deref(),
+        redirects,
+        limit + 1,
+    )
+    .await?;
     let v2 = ctx.formatversion == 2;
     let mut out = Vec::new();
     for (i, r) in rows.iter().enumerate() {
-        let id: i64 = r.get(0);
+        let id = r.page_id;
         if i64::try_from(i).unwrap_or(i64::MAX) == limit {
             body.insert(
                 "continue".into(),
@@ -124,10 +102,8 @@ pub async fn backlinks(
             );
             break;
         }
-        let ns: i32 = r.get(1);
-        let title: String = r.get(2);
-        let mut row = json!({"pageid": id, "ns": ns, "title": site.prefixed(ns, &title)});
-        if r.get::<_, bool>(3) {
+        let mut row = json!({"pageid": id, "ns": r.ns, "title": site.prefixed(r.ns, &r.title)});
+        if r.is_redirect {
             row["redirect"] = if v2 { json!(true) } else { json!("") };
         }
         out.push(row);

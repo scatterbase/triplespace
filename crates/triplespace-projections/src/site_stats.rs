@@ -84,9 +84,7 @@ pub async fn rebuild_in<C: crate::common::Partitions>(
             &format!(
                 "WITH
                  vis AS (SELECT p.page_id, p.ns, p.is_redirect FROM view.page p
-                         WHERE p.tenant = $1 AND NOT p.deleted AND p.latest_offset IS NOT NULL
-                           AND NOT (p.ns = ANY($2) OR p.page_id = ANY($3))
-                           AND {home}),
+                         WHERE p.tenant = $1 AND {visible}),
                  ent AS (SELECT e.page_id, e.id FROM view.entity e
                          WHERE e.tenant = $1 AND NOT e.deleted AND e.local_offset IS NOT NULL
                            AND NOT (e.id = ANY($4)) AND NOT (e.type = ANY($6)) AND NOT $7),
@@ -127,7 +125,7 @@ pub async fn rebuild_in<C: crate::common::Partitions>(
                    active_users = EXCLUDED.active_users, entities = EXCLUDED.entities,
                    admins = EXCLUDED.admins, computed_at = EXCLUDED.computed_at
                  RETURNING {COLUMNS}",
-                home = crate::acl_read::HOME_STANDS_P,
+                visible = crate::page_visible!("p", "$2", "$3"),
             ),
             &[
                 &tenant,

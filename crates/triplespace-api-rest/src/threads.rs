@@ -64,8 +64,9 @@ use triplespace_api_action::thread_view::target_json;
 use triplespace_api_action::watching::{Auto, after_write_with};
 use triplespace_api_ingest::threads::{PostSigner, ThreadError, ThreadWrite, write};
 use triplespace_projections::acl_read::{
-    current, listing_chain, listing_scope, page_chain, page_scope, removed, thread_chain,
+    Hidden, current, listing_chain, listing_scope, page_chain, page_scope, removed, thread_chain,
 };
+use triplespace_projections::queries;
 
 use crate::entity_route::{error, internal};
 use crate::settings::{check_token, prelude};
@@ -687,16 +688,11 @@ async fn save(
 
 async fn title_of(app: &App, tenant: &str, thread: u64) -> Option<String> {
     let client = app.pool().get().await.ok()?;
-    let id = i64::try_from(thread).ok()?;
-    client
-        .query_opt(
-            "SELECT title FROM view.page WHERE tenant = $1 AND page_id = $2",
-            &[&tenant, &id],
-        )
+    queries::pages::named(&**client, tenant, thread)
         .await
         .ok()
         .flatten()
-        .map(|r| r.get(0))
+        .map(|p| p.title)
 }
 
 /// Replaces an actor target that names its account, `{kind: "actor", name}`, with the
@@ -723,15 +719,9 @@ async fn actor_by_name(
         return Ok(());
     };
     let client = app.pool().get().await.map_err(|e| internal(&e))?;
-    let key: Option<String> = client
-        .query_opt(
-            "SELECT actor_key FROM view.actor WHERE tenant = $1 AND name = $2
-               AND kind IN ('registered', 'bot')",
-            &[&tenant, &name],
-        )
+    let key = queries::actors::key_of_account(&**client, tenant, &name)
         .await
-        .map_err(|e| internal(&e))?
-        .map(|r| r.get(0));
+        .map_err(|e| internal(&e))?;
     let key = match key {
         Some(k) => {
             let hidden = triplespace_projections::acl_read::hidden_actors(
@@ -884,16 +874,10 @@ pub async fn edit(
     }
     let author = async {
         let client = app.pool().get().await.ok()?;
-        let (r, t) = (i64::try_from(revid).ok()?, i64::try_from(id).ok()?);
-        client
-            .query_opt(
-                "SELECT actor FROM view.post WHERE tenant = $1 AND revid = $2 AND thread_id = $3",
-                &[&tenant.slug, &r, &t],
-            )
+        queries::threads::post_author(&**client, &tenant.slug, id, revid)
             .await
             .ok()
             .flatten()
-            .map(|row| row.get::<_, Option<String>>(0))
     }
     .await;
     // `ts-editpost` from a scoped group holds on the threads its scope encloses (09 §3.4).
@@ -1074,10 +1058,15 @@ pub async fn get(
         Ok(c) => c,
         Err(r) => return r,
     };
+    let hidden = match viewer_hidden(&app, &client, &tenant.slug, &caller.effective).await {
+        Ok(h) => h,
+        Err(r) => return r,
+    };
     let mut body = match triplespace_api_action::thread_view::body(
         &*client,
         &tenant.slug,
         &caller.effective,
+        &hidden,
         id,
         None,
         at,
@@ -1094,6 +1083,7 @@ pub async fn get(
             &client,
             &tenant.slug,
             &caller.effective,
+            &hidden,
             &mut body,
         )
         .await
@@ -1157,24 +1147,17 @@ pub async fn list(
         Ok(x) => x,
         Err(r) => return r,
     };
-    let Ok(talk) = i64::try_from(id) else {
+    if i64::try_from(id).is_err() {
         return not_found(id);
-    };
+    }
     let at = Timestamp(triplespace_api_action::edit::now_micros());
     if let Err(r) = talk_gate(&client, &tenant.slug, &caller.effective, id, at).await {
         return r;
     }
-    let target = client
-        .query_opt(
-            "SELECT target_kind, target_id FROM view.talk_page WHERE tenant = $1 AND page_id = $2",
-            &[&tenant.slug, &talk],
-        )
-        .await;
+    let target = queries::threads::talk_target(&**client, &tenant.slug, id).await;
     let target = match target {
-        Ok(Some(r)) => match r.get::<_, i16>(0) {
-            1 => r.get::<_, String>(1).parse().map(Target::Page).ok(),
-            _ => Some(Target::Actor(r.get(1))),
-        },
+        Ok(Some((1, page))) => page.parse().map(Target::Page).ok(),
+        Ok(Some((_, actor))) => Some(Target::Actor(actor)),
         Ok(None) => {
             return error(
                 StatusCode::NOT_FOUND,
@@ -1184,21 +1167,11 @@ pub async fn list(
         }
         Err(e) => return internal(&e),
     };
-    let rows = client
-        .query(
-            "SELECT t.page_id, p.title, t.subject, t.status, a.home,
-               to_char(a.pinned AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'),
-               to_char(t.last_post AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'),
-               t.post_count
-             FROM view.thread_attachment a
-             JOIN view.thread t ON t.tenant = a.tenant AND t.page_id = a.thread_id
-             JOIN view.page p ON p.tenant = t.tenant AND p.page_id = t.page_id AND NOT p.deleted
-             WHERE a.tenant = $1 AND a.talk_page_id = $2
-             ORDER BY a.pinned IS NULL, a.pinned, t.last_post DESC, t.page_id DESC",
-            &[&tenant.slug, &talk],
-        )
-        .await;
-    let rows = match rows {
+    let hidden = match viewer_hidden(&app, &client, &tenant.slug, &caller.effective).await {
+        Ok(h) => h,
+        Err(r) => return r,
+    };
+    let rows = match queries::threads::listed(&**client, &tenant.slug, id).await {
         Ok(r) => r,
         Err(e) => return internal(&e),
     };
@@ -1206,8 +1179,8 @@ pub async fn list(
     // A thread the viewer may not read leaves the listing; a deleted one stays for its
     // deletion group, marked (0023 §4).
     let mut threads: Vec<Value> = Vec::with_capacity(rows.len());
-    for r in &rows {
-        let thread = u64::try_from(r.get::<_, i64>(0)).unwrap_or_default();
+    for r in rows {
+        let thread = r.thread;
         let chain = match thread_chain(&*client, &tenant.slug, thread).await {
             Ok(Some(c)) => c,
             Ok(None) => continue,
@@ -1216,21 +1189,21 @@ pub async fn list(
         if read_decision(&caller.effective, &chain, at) != ReadDecision::Readable {
             continue;
         }
-        let status: String = r.get(3);
+        let status = r.status;
         let category = statuses.get(&status).map_or("open", |s| match s.category {
             Category::Open => "open",
             Category::Closed => "closed",
         });
         let mut entry = json!({
             "id": thread,
-            "title": r.get::<_, String>(1),
-            "subject": r.get::<_, String>(2),
+            "title": r.title,
+            "subject": r.subject,
             "status": status,
             "category": category,
-            "home": r.get::<_, bool>(4),
-            "pinned": r.get::<_, Option<String>>(5),
-            "last_post": r.get::<_, Option<String>>(6),
-            "posts": r.get::<_, i32>(7),
+            "home": r.home,
+            "pinned": r.pinned,
+            "last_post": r.last_post,
+            "posts": r.posts,
             "deleted": removed(&chain, at),
         });
         if with_posts {
@@ -1238,6 +1211,7 @@ pub async fn list(
                 &client,
                 &tenant.slug,
                 &caller.effective,
+                &hidden,
                 thread,
                 at,
                 with_html,
@@ -1266,24 +1240,40 @@ pub async fn list(
     respond(&headers, &method, &caller, &body, &pages)
 }
 
+/// The index of the request's one viewer (09 §9.2; 0118 §3), read through L0: what a
+/// thread's listings and its posts' links are filtered with.
+async fn viewer_hidden(
+    app: &App,
+    client: &deadpool_postgres::Object,
+    tenant: &str,
+    who: &Effective,
+) -> Result<Hidden, Response> {
+    triplespace_api_action::pages::viewer_of(app, &**client, tenant, who)
+        .await
+        .map(|v| v.hidden)
+        .map_err(|e| internal(&e))
+}
+
 /// A thread with its posts, as `GET /thread/{id}` gives it, rendered and named for `html`;
 /// `None` for a thread with no records.
 async fn thread_with_posts(
     client: &deadpool_postgres::Object,
     tenant: &str,
     who: &Effective,
+    hidden: &Hidden,
     thread: u64,
     at: Timestamp,
     html: bool,
 ) -> Result<Option<Value>, Response> {
-    let body = triplespace_api_action::thread_view::body(&**client, tenant, who, thread, None, at)
-        .await
-        .map_err(|e| internal(&e))?;
+    let body =
+        triplespace_api_action::thread_view::body(&**client, tenant, who, hidden, thread, None, at)
+            .await
+            .map_err(|e| internal(&e))?;
     let Some(mut body) = body else {
         return Ok(None);
     };
     if html {
-        triplespace_api_action::thread_html::add_html(client, tenant, who, &mut body)
+        triplespace_api_action::thread_html::add_html(client, tenant, who, hidden, &mut body)
             .await
             .map_err(|e| internal(&e))?;
     }
@@ -1309,16 +1299,8 @@ pub async fn history(
             Ok(x) => x,
             Err(r) => return r,
         };
-        let Ok(page) = i64::try_from(id) else {
-            return not_found(id);
-        };
-        let exists = client
-            .query_opt(
-                "SELECT 1 FROM view.page WHERE tenant = $1 AND page_id = $2 AND latest_offset IS NOT NULL",
-                &[&tenant.slug, &page],
-            )
-            .await;
-        match exists {
+        let exists = queries::pages::named(&**client, &tenant.slug, id).await;
+        match exists.map(|p| p.filter(|p| p.written)) {
             Ok(Some(_)) => {}
             Ok(None) => {
                 return error(

@@ -34,6 +34,7 @@ use crate::edit::now_micros;
 use crate::modules::moderation::{current, denied, expiry, groups, save};
 use crate::response::ApiError;
 use scatter_wikibase_ids::TriplespaceId as _;
+use triplespace_projections::queries;
 
 /// The refusal for a target that does not exist, or that the caller may not read.
 fn no_target(key: &str) -> ApiError {
@@ -84,12 +85,7 @@ async fn chain_of(ctx: &Ctx, target: &Target) -> Result<Option<Vec<Acl>>, ApiErr
     let internal = ApiError::internal;
     Ok(match target {
         Target::Page(id) => {
-            let exists = ctx
-                .db()
-                .query_opt(
-                    "SELECT 1 FROM view.page WHERE tenant = $1 AND page_id = $2",
-                    &[&tenant, &i64::try_from(*id).unwrap_or(i64::MAX)],
-                )
+            let exists = queries::pages::named(ctx.db(), tenant, *id)
                 .await?
                 .is_some();
             if !exists {
@@ -103,14 +99,7 @@ async fn chain_of(ctx: &Ctx, target: &Target) -> Result<Option<Vec<Acl>>, ApiErr
         }
         Target::Entity(id) => {
             // Held by the tenant itself (a mirror's row is the provider's).
-            let exists = ctx
-                .db()
-                .query_opt(
-                    "SELECT 1 FROM view.entity WHERE tenant = $1 AND id = $2",
-                    &[&tenant, &id.as_str()],
-                )
-                .await?
-                .is_some();
+            let exists = queries::entities::held_by_tenant(ctx.db(), tenant, id.as_str()).await?;
             if !exists {
                 return Ok(None);
             }
@@ -215,18 +204,7 @@ pub async fn read(ctx: &Ctx, target: &Target) -> Result<Value, ApiError> {
 /// `ts-unknown-group` for the first name that is none of these.
 pub(crate) async fn known_groups(ctx: &Ctx, names: &[String]) -> Result<(), ApiError> {
     let registry = triplespace_accounts::groups::registry(ctx.db(), &ctx.tenant.slug).await?;
-    let configured: Vec<String> = ctx
-        .db()
-        .query(
-            "SELECT name FROM view.\"group\" WHERE tenant IN ($1, '') AND name = ANY($2)
-             UNION SELECT DISTINCT \"group\" FROM view.membership
-             WHERE tenant IN ($1, '') AND \"group\" = ANY($2)",
-            &[&ctx.tenant.slug, &names],
-        )
-        .await?
-        .iter()
-        .map(|r| r.get(0))
-        .collect();
+    let configured = queries::actors::groups_among(ctx.db(), &ctx.tenant.slug, names).await?;
     for n in names {
         if registry.by_name(n).is_none() && !configured.contains(n) {
             return Err(ApiError::new(
@@ -428,17 +406,12 @@ async fn resolve_member(
     let scatter_actors::acl::SetMember::Page(page) = member else {
         return Ok(member);
     };
-    let row = ctx
-        .db()
-        .query_opt(
-            "SELECT id FROM view.entity WHERE tenant = $1 AND page_id = $2",
-            &[&ctx.tenant.slug, &i64::try_from(page).unwrap_or(i64::MAX)],
-        )
-        .await?;
-    Ok(match row {
-        Some(r) => member_of("entity", &r.get::<_, String>(0))?,
-        None => member,
-    })
+    Ok(
+        match queries::entities::own_id_of_page(ctx.db(), &ctx.tenant.slug, page).await? {
+            Some(id) => member_of("entity", &id)?,
+            None => member,
+        },
+    )
 }
 
 /// A member the caller may add or remove: a page that exists and that the caller may
@@ -642,29 +615,11 @@ pub async fn remove_member(
 pub async fn empty_groups(ctx: &Ctx) -> Result<Value, ApiError> {
     ctx.caller.require("userrights")?;
     let now = i64::try_from(now_micros()).unwrap_or(i64::MAX);
-    let rows = ctx
-        .db()
-        .query(
-            "WITH named AS (
-               SELECT r->>'group' AS g FROM view.acl a,
-                 LATERAL (SELECT a.restrictions->'read' WHERE a.read_kind = 'confidential'
-                          UNION ALL SELECT a.extra->'confidential') AS x(r)
-               WHERE a.tenant = $1 AND r IS NOT NULL AND r->>'group' IS NOT NULL
-                 AND (r->'expires' IS NULL OR (r->>'expires')::bigint > $2)
-             )
-             SELECT g, count(*) FROM named
-             WHERE NOT EXISTS (
-               SELECT 1 FROM view.membership m
-               WHERE m.tenant = $1 AND m.\"group\" = named.g AND m.layer = 'tenant'
-                 AND (m.expires IS NULL OR m.expires > $2))
-             GROUP BY g ORDER BY g",
-            &[&ctx.tenant.slug, &now],
-        )
-        .await?;
+    let rows =
+        queries::registry::memberless_reading_groups(ctx.db(), &ctx.tenant.slug, now).await?;
     let registry = triplespace_accounts::groups::registry(ctx.db(), &ctx.tenant.slug).await?;
     let groups: Vec<Value> = rows
-        .iter()
-        .map(|r| (r.get::<_, String>(0), r.get::<_, i64>(1)))
+        .into_iter()
         .filter(|(g, _)| registry.by_name(g).is_none_or(|d| d.implicit.is_none()))
         .map(|(g, n)| json!({"group": g, "restrictions": n}))
         .collect();

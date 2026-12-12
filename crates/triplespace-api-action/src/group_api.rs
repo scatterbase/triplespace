@@ -14,6 +14,7 @@ use scatter_actors::group::{Group, GroupRegistryError};
 use scatter_projection::Backend as _;
 use serde_json::{Map, Value, json};
 use triplespace_api_ingest::groups::{GroupWriteError, write as write_group};
+use triplespace_projections::queries;
 
 use crate::api::Ctx;
 use crate::edit::now_micros;
@@ -58,28 +59,14 @@ fn check_name(name: &str) -> Result<(), ApiError> {
 pub async fn read(ctx: &Ctx, name: &str) -> Result<Value, ApiError> {
     ctx.caller.require("read")?;
     let registry = triplespace_accounts::groups::registry(ctx.db(), &ctx.tenant.slug).await?;
-    let own = ctx
-        .db()
-        .query_opt(
-            "SELECT 1 FROM view.registry WHERE tenant = $1 AND kind = 'group' AND code = $2",
-            &[&ctx.tenant.slug, &name],
-        )
-        .await?
-        .is_some();
-    let members: i64 = ctx
-        .db()
-        .query_one(
-            "SELECT count(*) FROM view.membership
-             WHERE tenant = $1 AND \"group\" = $2 AND layer = 'tenant'
-               AND (expires IS NULL OR expires > $3)",
-            &[
-                &ctx.tenant.slug,
-                &name,
-                &i64::try_from(now_micros()).unwrap_or(i64::MAX),
-            ],
-        )
-        .await?
-        .get(0);
+    let own = queries::registry::has(ctx.db(), &ctx.tenant.slug, "group", name).await?;
+    let members = queries::actors::member_count(
+        ctx.db(),
+        &ctx.tenant.slug,
+        name,
+        i64::try_from(now_micros()).unwrap_or(i64::MAX),
+    )
+    .await?;
     let Some(g) = registry.by_name(name) else {
         if members > 0 {
             return Ok(

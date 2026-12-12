@@ -46,20 +46,11 @@ pub async fn actor_key_of(ctx: &Ctx, name: &str) -> Result<Option<String>, tokio
     if name.is_empty() {
         return Ok(None);
     }
-    let row = ctx
-        .db()
-        .query_opt(
-            "SELECT actor_key, actor_key = $2 FROM view.actor
-             WHERE tenant IN ($1, '') AND (lower(name) = lower($2) OR actor_key = $2)
-             ORDER BY (tenant = $1) DESC LIMIT 1",
-            &[&ctx.tenant.slug, &name],
-        )
-        .await?;
-    let Some(row) = row else {
+    let Some((key, by_key)) =
+        triplespace_projections::queries::actors::key_of(ctx.db(), &ctx.tenant.slug, name).await?
+    else {
         return Ok(None);
     };
-    let key: String = row.get(0);
-    let by_key: bool = row.get(1);
     // A hidden name does not lead to its account for those outside the group (09 §6.3);
     // a key, which never contains a name, still does.
     if !by_key && name_hidden(ctx, &key).await {

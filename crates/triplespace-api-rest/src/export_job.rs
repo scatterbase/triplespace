@@ -489,22 +489,19 @@ pub async fn get(
         Ok(None) => {}
         Err(e) => return internal(&e),
     }
-    let row = match client
-        .query_opt(
-            "SELECT source, actor_key, status, counts, params->>'format' FROM view.job WHERE tenant = $1 AND job_id = $2",
-            &[&tenant.slug, &id_db],
-        )
-        .await
-    {
+    let row = match triplespace_projections::queries::jobs::get(client, &tenant.slug, id_db).await {
         Ok(r) => r,
         Err(e) => return internal(&e),
     };
     let Some(row) = row else {
         return not_found(&id);
     };
-    let (source, owner, status): (String, String, String) = (row.get(0), row.get(1), row.get(2));
-    let counts: Option<Value> = row.get(3);
-    let format: Option<String> = row.get(4);
+    let format = row
+        .params
+        .get("format")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let (source, owner, status, counts) = (row.source, row.actor_key, row.status, row.counts);
     if source != Kind::Export.name() || owner != actor {
         return not_found(&id);
     }

@@ -41,7 +41,7 @@ use std::path::{Path, PathBuf};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use oxrdf::{GraphName, NamedNode, NamedOrBlankNode, Quad, Term, Triple};
-use scatter_actors::{Effective, ReadDecision, Target as AclTarget, Timestamp, read_decision};
+use scatter_actors::{Effective, ReadDecision, Timestamp, read_decision};
 use scatter_keyed::KeyedRegistry;
 use scatter_providers::Registry;
 use scatter_wikibase_ids::TriplespaceIris;
@@ -334,14 +334,10 @@ pub async fn dump(client: &mut Client, req: &Request<'_>) -> Result<Manifest, Du
     let taken: String = row.get(1);
     let name: String = row.get(2);
 
-    let tenant_chain = acl_read::current(
-        &tx,
-        req.tenant,
-        &[AclTarget::Tenant(req.tenant.to_string())],
-    )
-    .await
-    .map_err(db)?;
-    if !readable(req.reader, &tenant_chain) {
+    if !acl_read::tenant_readable(&tx, req.tenant, req.reader, Timestamp(now_micros()))
+        .await
+        .map_err(db)?
+    {
         return Err(DumpError::NotPublic(req.tenant.to_string()));
     }
 

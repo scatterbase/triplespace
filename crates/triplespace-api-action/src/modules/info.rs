@@ -52,20 +52,15 @@ async fn info_of(ctx: &Ctx, site: &Site, page: &PageAsk) -> Result<Map<String, V
             }
         }
         (None, Some(id)) => {
-            let row = ctx
-                .db()
-                .query_opt(
-                    "SELECT local_revid, resolved_size FROM view.entity WHERE tenant IN ($1, '') AND id = $2
-                     ORDER BY (tenant = $1) DESC LIMIT 1",
-                    &[&ctx.tenant.slug, &id.as_str()],
-                )
-                .await?;
-            if let Some(r) = row {
-                m.insert(
-                    "lastrevid".into(),
-                    json!(r.get::<_, Option<i64>>(0).unwrap_or(0)),
-                );
-                m.insert("length".into(), json!(r.get::<_, i32>(1)));
+            let row = triplespace_projections::queries::entities::revision_and_size(
+                ctx.db(),
+                &ctx.tenant.slug,
+                id.as_str(),
+            )
+            .await?;
+            if let Some((revid, size)) = row {
+                m.insert("lastrevid".into(), json!(revid.unwrap_or(0)));
+                m.insert("length".into(), json!(size));
             }
         }
         (None, None) => {}
@@ -494,25 +489,6 @@ pub async fn allpages(
             .transpose()
     };
     let (min, max) = (size_param("apminsize")?, size_param("apmaxsize")?);
-    let (cmp_from, cmp_to, order) = if descending {
-        ("<=", ">=", "DESC")
-    } else {
-        (">=", "<=", "ASC")
-    };
-    let sql = format!(
-        "SELECT page_id, title FROM view.page
-         WHERE tenant = $1 AND ns = $2 AND NOT deleted AND latest_offset IS NOT NULL
-           AND {home_stands}
-           AND ($3::text IS NULL OR title {cmp_from} $3)
-           AND ($4::text IS NULL OR title {cmp_to} $4)
-           AND title LIKE $5
-           AND ($6::bool IS NULL OR is_redirect = $6)
-           AND ($7::int IS NULL OR len >= $7)
-           AND ($8::int IS NULL OR len <= $8)
-           AND NOT (page_id = ANY($10))
-         ORDER BY title COLLATE \"C\" {order} LIMIT $9",
-        home_stands = triplespace_projections::acl_read::HOME_STANDS,
-    );
     let like = format!(
         "{}%",
         prefix
@@ -522,27 +498,23 @@ pub async fn allpages(
     );
     // Pages a confidential restriction hides from the caller are not listed (09 §5.3).
     let hidden = crate::pages::hidden(ctx).await?;
-    let rows = if hidden.every_page() || hidden.namespaces.contains(&ns) {
-        Vec::new()
-    } else {
-        ctx.db()
-            .query(
-                &sql,
-                &[
-                    &ctx.tenant.slug,
-                    &ns,
-                    &from,
-                    &to,
-                    &like,
-                    &redirects,
-                    &min,
-                    &max,
-                    &(limit + 1),
-                    &hidden.page_ids(),
-                ],
-            )
-            .await?
-    };
+    let rows = triplespace_projections::queries::pages::list(
+        ctx.db(),
+        &ctx.tenant.slug,
+        &hidden,
+        &triplespace_projections::queries::pages::Listing {
+            ns,
+            from,
+            to,
+            like,
+            redirects,
+            min,
+            max,
+            descending,
+            limit: limit + 1,
+        },
+    )
+    .await?;
     if site
         .namespaces
         .get(ns)
@@ -554,8 +526,7 @@ pub async fn allpages(
         );
     }
     let mut out = Vec::new();
-    for (i, r) in rows.iter().enumerate() {
-        let t: String = r.get(1);
+    for (i, (page_id, t)) in rows.iter().enumerate() {
         if i64::try_from(i).unwrap_or(i64::MAX) == limit {
             body.insert(
                 "continue".into(),
@@ -563,7 +534,7 @@ pub async fn allpages(
             );
             break;
         }
-        out.push(json!({"pageid": r.get::<_, i64>(0), "ns": ns, "title": site.prefixed(ns, &t)}));
+        out.push(json!({"pageid": page_id, "ns": ns, "title": site.prefixed(ns, t)}));
     }
     query.insert("allpages".into(), Value::Array(out));
     Ok(())

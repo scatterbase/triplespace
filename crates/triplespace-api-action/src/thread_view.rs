@@ -18,7 +18,7 @@ use scatter_actors::evaluate::Effective;
 use scatter_log_postgres::{PgClient, log};
 use scatter_threads::{Category, ImportedFrom, Statuses, Target, Thread, ThreadOp};
 use serde_json::{Value, json};
-use triplespace_projections::acl_read::record_acls;
+use triplespace_projections::acl_read::{Hidden, record_acls};
 use triplespace_projections::common::{Partitions, partition_of};
 use triplespace_projections::feed::iso8601;
 use triplespace_projections::threads::{read_record, text};
@@ -33,6 +33,7 @@ pub async fn body<C: PgClient + triplespace_projections::common::Partitions>(
     client: &C,
     tenant: &str,
     who: &Effective,
+    hidden: &Hidden,
     id: u64,
     upto: Option<u64>,
     at: Timestamp,
@@ -99,7 +100,7 @@ pub async fn body<C: PgClient + triplespace_projections::common::Partitions>(
     )
     .await?;
     let statuses = Statuses::embedded();
-    let mut attachments = attachments_json(client, tenant, &thread, &appended, who, at).await?;
+    let mut attachments = attachments_json(client, tenant, &thread, &appended, hidden).await?;
     let home = attachments.remove(0);
     // An imported post's fields name its author (0090 §9), so they follow the author's
     // name where an `actor` ACL hides it (09 §6.3). Asked only where a post was imported.
@@ -195,16 +196,11 @@ async fn page_title<C: PgClient>(
     tenant: &str,
     page: Option<u64>,
 ) -> Option<(i32, String)> {
-    let id = page.and_then(|t| i64::try_from(t).ok())?;
-    client
-        .query_opt(
-            "SELECT ns, title FROM view.page WHERE tenant = $1 AND page_id = $2",
-            &[&tenant, &id],
-        )
+    triplespace_projections::queries::pages::named(client, tenant, page?)
         .await
         .ok()
         .flatten()
-        .map(|r| (r.get(0), r.get(1)))
+        .map(|p| (p.ns, p.title))
 }
 
 /// The home and the listings, each with its talk page and times.
@@ -213,21 +209,15 @@ async fn page_title<C: PgClient>(
 /// an absent page (09 §5.3): the talk page's title is that page's, not the thread's, and
 /// a hidden user's talk page is named after them (09 §6.3). Where a listing has no talk
 /// page yet, the page it is on decides. The home is never left out: whoever reads the
-/// thread reads its home, which encloses it (09 §4.4). The hidden set is asked for only
-/// where there is a listing.
+/// thread reads its home, which encloses it (09 §4.4). `hidden` is the index of the
+/// request's one viewer, read through L0 by whoever built it (09 §9.2).
 async fn attachments_json<C: triplespace_projections::common::Partitions>(
     client: &C,
     tenant: &str,
     thread: &Thread,
     appended: &HashMap<u64, u64>,
-    who: &Effective,
-    at: Timestamp,
+    hidden: &Hidden,
 ) -> Result<Vec<Value>, String> {
-    let hidden = if thread.attachments().count() > 1 {
-        triplespace_projections::acl_read::hidden(client, tenant, who, at).await?
-    } else {
-        triplespace_projections::acl_read::Hidden::NONE
-    };
     let mut attachments = Vec::new();
     for (k, a) in thread.attachments().enumerate() {
         let talk = page_title(client, tenant, a.talk).await;

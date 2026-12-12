@@ -46,20 +46,9 @@ fn expiry(t: Option<Timestamp>) -> Value {
 /// The ACLs of a tenant that restrict something, with a confidential or protecting
 /// restriction in force now.
 async fn acls(ctx: &Ctx) -> Result<Vec<Acl>, ApiError> {
-    let rows = ctx
-        .db()
-        .query(
-            "SELECT target, restrictions, read_kind, extra FROM view.acl WHERE tenant = $1
-             ORDER BY \"offset\"",
-            &[&ctx.tenant.slug],
-        )
-        .await?;
-    let mut out = Vec::new();
-    for r in &rows {
-        let (_, acl) = triplespace_projections::acl_read::acl_of(r).map_err(ApiError::internal)?;
-        out.push(acl);
-    }
-    Ok(out)
+    triplespace_projections::queries::registry::acls(ctx.db(), &ctx.tenant.slug)
+        .await
+        .map_err(ApiError::internal)
 }
 
 /// The title of a page or entity target the caller may read, with its namespace and page

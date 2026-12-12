@@ -222,13 +222,7 @@ impl Reader {
         effective: Effective,
     ) -> Result<Self, String> {
         let at = Timestamp(now_micros());
-        let chain = acl_read::current(
-            tx,
-            tenant,
-            &[scatter_actors::Target::Tenant(tenant.to_string())],
-        )
-        .await?;
-        if read_decision(&effective, &chain, at) != ReadDecision::Readable {
+        if !acl_read::tenant_readable(tx, tenant, &effective, at).await? {
             return Err(format!(
                 "tenant `{tenant}` is not readable by this reader, so it has no export"
             ));

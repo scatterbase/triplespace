@@ -27,6 +27,7 @@ use scatter_log::cbor::Value as Cbor;
 use scatter_pages::{PAYLOAD_PAGE, PageOp, validate};
 use scatter_projection::Backend as _;
 use serde_json::{Value, json};
+use triplespace_projections::queries;
 
 use crate::api::Ctx;
 use crate::edit::now_micros;
@@ -45,13 +46,7 @@ fn no_direct_editing(title: &str) -> ApiError {
 
 /// The offset of a page's revision, for `baserevid`.
 async fn offset_of_revid(ctx: &Ctx, page: &Page, revid: u64) -> Result<u64, ApiError> {
-    let row = ctx
-        .db()
-        .query_opt(
-            "SELECT \"offset\", target_id FROM view.activity
-             WHERE tenant = $1 AND revid = $2 AND target_kind = 2",
-            &[&ctx.tenant.slug, &i64::try_from(revid).unwrap_or(i64::MAX)],
-        )
+    let (offset, of_page) = queries::activity::page_of_revid(ctx.db(), &ctx.tenant.slug, revid)
         .await?
         .ok_or_else(|| {
             ApiError::new(
@@ -59,13 +54,13 @@ async fn offset_of_revid(ctx: &Ctx, page: &Page, revid: u64) -> Result<u64, ApiE
                 format!("There is no revision with ID {revid}."),
             )
         })?;
-    if row.get::<_, Option<String>>(1) != Some(page.page_id.to_string()) {
+    if of_page != Some(page.page_id) {
         return Err(ApiError::new(
             "revwrongpage",
             format!("r{revid} is not a revision of {}.", page.title),
         ));
     }
-    Ok(u64::try_from(row.get::<_, i64>(0)).unwrap_or(0))
+    Ok(offset)
 }
 
 /// The offset of the revision current at a time, for `basetimestamp`.
@@ -78,34 +73,13 @@ async fn offset_at(ctx: &Ctx, page: &Page, at: u64) -> Result<Option<u64>, ApiEr
     } else {
         at
     };
-    let row = ctx
-        .db()
-        .query_opt(
-            "SELECT \"offset\" FROM view.activity
-             WHERE tenant = $1 AND target_kind = 2 AND target_id = $2 AND time <= $3
-             ORDER BY time DESC, \"offset\" DESC LIMIT 1",
-            &[
-                &ctx.tenant.slug,
-                &page.page_id.to_string(),
-                &triplespace_projections::common::time_of(at),
-            ],
-        )
-        .await?;
-    Ok(row.map(|r| u64::try_from(r.get::<_, i64>(0)).unwrap_or(0)))
+    Ok(queries::activity::page_offset_at(ctx.db(), &ctx.tenant.slug, page.page_id, at).await?)
 }
 
 /// Whether a user page's owner exists: the user named by the title's root.
 async fn owner_exists(ctx: &Ctx, title: &str) -> Result<bool, ApiError> {
     let root = title.split('/').next().unwrap_or(title);
-    let row = ctx
-        .db()
-        .query_opt(
-            "SELECT 1 FROM view.actor WHERE issuer = $1 AND lower(name) = lower($2)
-               AND kind IN ('registered', 'bot') AND status = 'active'",
-            &[&ctx.tenant.issuer, &root],
-        )
-        .await?;
-    Ok(row.is_some())
+    Ok(queries::actors::active_account_named(ctx.db(), &ctx.tenant.issuer, root).await?)
 }
 
 /// `action=edit`.

@@ -299,17 +299,14 @@ async fn run(
                 let n: u64 = id
                     .parse()
                     .map_err(|_| ApiError::bad_value("ucuserids", id))?;
-                let row = ctx
-                    .db()
-                    .query_opt(
-                        "SELECT actor_key FROM view.actor
-                         WHERE tenant IN ($1, '') AND actor_key LIKE '%:' || $2
-                         ORDER BY (tenant = $1) DESC LIMIT 1",
-                        &[&ctx.tenant.slug, &n.to_string()],
-                    )
-                    .await?;
-                if let Some(r) = row {
-                    keys.push(r.get(0));
+                if let Some(key) = triplespace_projections::queries::actors::key_of_user_id(
+                    ctx.db(),
+                    &ctx.tenant.slug,
+                    n,
+                )
+                .await?
+                {
+                    keys.push(key);
                 }
             }
             if keys.is_empty() {
@@ -469,16 +466,15 @@ async fn log_target(ctx: &Ctx, title: &str) -> Result<Option<TargetSet>, ApiErro
             Some(p) => Some(p.page_id),
             // The newest deleted page that had the title: its public deletion is everyone's
             // to see; the feed's own visibility hides a confidential one's rows (09 §5.3).
-            None => ctx
-                .db()
-                .query_opt(
-                    "SELECT page_id FROM view.page
-                 WHERE tenant = $1 AND ns = $2 AND title = $3 AND deleted
-                 ORDER BY page_id DESC LIMIT 1",
-                    &[&ctx.tenant.slug, &t.namespace, &t.text],
-                )
-                .await?
-                .and_then(|r| u64::try_from(r.get::<_, i64>(0)).ok()),
+            None => triplespace_projections::queries::pages::deleted_ids(
+                ctx.db(),
+                &ctx.tenant.slug,
+                t.namespace,
+                &t.text,
+            )
+            .await?
+            .into_iter()
+            .next(),
         };
     // Prefixed as the move's row has it (`ts-from-title`): by the namespace's own name
     // where the tenant gave it one, its canonical name otherwise.

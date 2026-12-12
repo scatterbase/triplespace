@@ -34,10 +34,8 @@ use crate::entity_json::title_of;
 use crate::pages::Site;
 use crate::response::{ApiError, ApiResponse};
 
-/// The most matching terms ranked for one entity search. A prefix as short as a letter
-/// matches more than is worth counting references for: the exact and shortest matches
-/// are kept, and the ranking is among them.
-pub const CANDIDATES: i64 = 2000;
+pub use triplespace_projections::queries::entities::{CANDIDATES, graph_filter};
+pub use triplespace_projections::queries::pages::PageHit;
 
 /// The longest a search's queries run (0014 A32). A search the fallback serves in well
 /// under a second on a tenant of 586,000 items; one still running after this is not
@@ -77,53 +75,21 @@ pub async fn bounded<T>(
 }
 
 /// An entity a search found.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EntityHit {
-    /// The entity's ID: its cluster's canonical member where the caller may read it.
-    pub id: String,
-    /// Its type: `item`, `property`, `domain`, …
-    pub entity_type: String,
-    /// Its page ID.
-    pub page_id: i64,
-    /// Whether an alias matched, rather than a label.
-    pub alias: bool,
-    /// The language of the text that matched.
-    pub lang: String,
-    /// The text that matched.
-    pub text: String,
-    /// The label to display, `(language, text)`, in the first language of the chain
-    /// that has one.
-    pub label: Option<(String, String)>,
-    /// The description to display, likewise.
-    pub description: Option<(String, String)>,
-}
+pub use triplespace_projections::queries::entities::Hit as EntityHit;
 
-impl EntityHit {
-    /// The page title: `Item:Q6`, `Domain:example.org`.
-    #[must_use]
-    pub fn title(&self) -> String {
-        match scatter_wikibase_model::id::EntityId::parse(&self.id) {
-            Ok(id) => {
-                title_of(
-                    &id,
-                    &scatter_wikibase_model::entity::EntityType::parse(&self.entity_type),
-                )
-                .1
-            }
-            Err(_) => self.id.clone(),
+/// The page title of a hit: `Item:Q6`, `Domain:example.org`.
+#[must_use]
+pub fn hit_title(hit: &EntityHit) -> String {
+    match scatter_wikibase_model::id::EntityId::parse(&hit.id) {
+        Ok(id) => {
+            title_of(
+                &id,
+                &scatter_wikibase_model::entity::EntityType::parse(&hit.entity_type),
+            )
+            .1
         }
+        Err(_) => hit.id.clone(),
     }
-}
-
-/// A document page a search found.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PageHit {
-    /// The page ID.
-    pub page_id: i64,
-    /// The namespace.
-    pub ns: i32,
-    /// The title within the namespace.
-    pub title: String,
 }
 
 /// The languages a term search reads for a requested language (03 §11.6): itself, each
@@ -148,34 +114,6 @@ pub fn language_chain(language: &str, strict: bool) -> Vec<String> {
     out
 }
 
-/// The `LIKE` pattern of a prefix search, its wildcards escaped.
-fn prefix_pattern(search: &str) -> String {
-    format!(
-        "{}%",
-        search
-            .to_lowercase()
-            .replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_")
-    )
-}
-
-/// Whether none of the graphs that hold a record of the entity `$id` is among the graphs
-/// in the array parameter `$graphs`: the filter a restricted graph puts on an entity
-/// query (09 §5.3, §9.2; 03 §11.6). An entity held in two graphs is fused from both, so a
-/// restriction on either leaves it out, as its chain reads
-/// ([`triplespace_projections::acl_read::Held`]); the filter had read the first graph
-/// alone. The graphs are read from `view.entity_source` by its primary key on the tenant
-/// (`$1`); an entity no graph holds is under no graph's restriction. Nothing is read when
-/// no graph is hidden.
-#[must_use]
-pub fn graph_filter(id: &str, graphs: &str) -> String {
-    format!(
-        "(cardinality({graphs}::text[]) = 0 OR NOT {})",
-        triplespace_projections::acl_read::held_in(id, "$1", graphs)
-    )
-}
-
 /// The entities of `types` with a label or alias that begins with `search` in a language
 /// of `chain`, from `offset`, at most `limit`; and whether there are more. One per
 /// cluster, the best first (the module's ordering).
@@ -194,113 +132,10 @@ pub async fn entity_hits(
     limit: u32,
     offset: u32,
 ) -> Result<(Vec<EntityHit>, bool), tokio_postgres::Error> {
-    if hidden.every_entity() || search.trim().is_empty() {
-        return Ok((Vec::new(), false));
-    }
-    // implements 0056 §8 (A31)
-    let (e_graph, x_graph) = (graph_filter("e.id", "$11"), graph_filter("x.id", "$11"));
-    let rows = db
-        .query(
-            &format!(
-                "WITH m AS (
-               SELECT t.entity_id, t.kind, t.lang, t.text, lower(t.text) = $4 AS exact
-               FROM view.term t
-               WHERE t.tenant IN ($1, '') AND t.kind IN (1, 3) AND t.lang = ANY($2)
-                 AND lower(t.text) LIKE $3
-               ORDER BY exact DESC, length(t.text), t.entity_id
-               LIMIT $9
-             ), c AS (
-               SELECT DISTINCT ON (r.id) r.id, r.type, r.page_id, m.kind, m.lang, m.text, m.exact,
-                      e.cluster_id AS cluster
-               FROM m
-               JOIN view.entity e ON e.id = m.entity_id AND e.tenant IN ($1, '')
-                 AND (e.tenant = $1 OR NOT EXISTS (
-                   SELECT 1 FROM view.entity o WHERE o.tenant = $1 AND o.id = e.id))
-                 AND NOT e.deleted AND e.type = ANY($5)
-                 AND NOT (e.id = ANY($7)) AND NOT (e.type = ANY($8)) AND {e_graph}
-               JOIN LATERAL (
-                 SELECT x.id, x.type, x.page_id FROM view.entity x
-                 WHERE x.tenant IN ($1, '') AND x.id IN (e.canonical_id, e.id) AND NOT x.deleted
-                   AND NOT (x.id = ANY($7)) AND NOT (x.type = ANY($8)) AND {x_graph}
-                 ORDER BY (x.id = e.canonical_id) DESC, (x.tenant = $1) DESC
-                 LIMIT 1) r ON true
-               ORDER BY r.id, m.exact DESC, m.kind, array_position($2, m.lang), length(m.text)
-             )
-             SELECT c.id, c.type, c.page_id, c.kind, c.lang, c.text
-             FROM c
-             ORDER BY c.exact DESC,
-                      (SELECT coalesce(sum(n.refs), 0) FROM view.entity_ref_count n
-                       WHERE n.tenant IN ($1, '')
-                         AND n.target_id = ANY(c.id || CASE WHEN c.cluster IS NULL
-                               THEN ARRAY[]::text[]
-                               ELSE ARRAY(SELECT x.id FROM view.entity x
-                                          WHERE x.tenant IN ($1, '')
-                                            AND x.cluster_id = c.cluster)
-                             END)) DESC,
-                      length(c.text), c.kind, c.id
-             LIMIT $6 OFFSET $10"
-            ),
-            &[
-                &tenant,
-                &chain,
-                &prefix_pattern(search),
-                &search.to_lowercase(),
-                &types,
-                &i64::from(limit + 1),
-                &hidden.entity_ids(),
-                &hidden.entity_types(),
-                &CANDIDATES,
-                &i64::from(offset),
-                &hidden.graph_list(),
-            ],
-        )
-        .await?;
-    let more = rows.len() > limit as usize;
-    let mut out = Vec::new();
-    for r in rows.iter().take(limit as usize) {
-        let id: String = r.get(0);
-        let (label, description) = display_terms(db, tenant, &id, chain).await?;
-        out.push(EntityHit {
-            id,
-            entity_type: r.get(1),
-            page_id: r.get(2),
-            alias: r.get::<_, i16>(3) == 3,
-            lang: r.get(4),
-            text: r.get(5),
-            label,
-            description,
-        });
-    }
-    Ok((out, more))
-}
-
-/// The label and description to display, in the first language that has one.
-async fn display_terms(
-    db: &tokio_postgres::Client,
-    tenant: &str,
-    id: &str,
-    languages: &[String],
-) -> Result<(Option<(String, String)>, Option<(String, String)>), tokio_postgres::Error> {
-    let rows = db
-        .query(
-            "SELECT kind, lang, text FROM view.term
-             WHERE tenant IN ($1, '') AND entity_id = $2 AND kind IN (1, 2) AND lang = ANY($3)
-             ORDER BY kind, array_position($3, lang), tenant DESC",
-            &[&tenant, &id, &languages],
-        )
-        .await?;
-    let mut label = None;
-    let mut description = None;
-    for r in rows {
-        let kind: i16 = r.get(0);
-        let pair = (r.get::<_, String>(1), r.get::<_, String>(2));
-        match kind {
-            1 if label.is_none() => label = Some(pair),
-            2 if description.is_none() => description = Some(pair),
-            _ => {}
-        }
-    }
-    Ok((label, description))
+    triplespace_projections::queries::entities::hits(
+        db, tenant, hidden, chain, search, types, limit, offset,
+    )
+    .await
 }
 
 /// Names each hit by the member of its cluster the namespace order `prefer` selects
@@ -320,33 +155,18 @@ async fn prefer_hits(
         return Ok(());
     }
     let wanted: Vec<&String> = forms.values().collect();
-    let graph = graph_filter("id", "$5");
-    let rows = db
-        .query(
-            &format!(
-                "SELECT DISTINCT ON (id) id, type, page_id FROM view.entity
-              WHERE tenant IN ($1, '') AND id = ANY($2) AND NOT deleted
-                AND NOT (id = ANY($3)) AND NOT (type = ANY($4)) AND {graph}
-              ORDER BY id, (tenant = $1) DESC"
-            ),
-            &[
-                &tenant,
-                &wanted,
-                &hidden.entity_ids(),
-                &hidden.entity_types(),
-                &hidden.graph_list(),
-            ],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
+    let rows =
+        triplespace_projections::queries::entities::readable_rows(db, tenant, hidden, &wanted)
+            .await
+            .map_err(|e| e.to_string())?;
     for h in hits {
         let Some(to) = forms.get(&h.id) else {
             continue;
         };
-        if let Some(r) = rows.iter().find(|r| r.get::<_, String>(0) == *to) {
-            h.id = r.get(0);
-            h.entity_type = r.get(1);
-            h.page_id = r.get(2);
+        if let Some((id, entity_type, page_id)) = rows.iter().find(|(id, ..)| id == to) {
+            h.id.clone_from(id);
+            h.entity_type.clone_from(entity_type);
+            h.page_id = *page_id;
         }
     }
     Ok(())
@@ -397,7 +217,7 @@ pub async fn wbsearchentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     for h in &hits {
         // The public form names every entity it shows, so erasing one purges it (0014 §5).
         ctx.cache_tags.push(format!("entity:{}", h.id));
-        let title = h.title();
+        let title = hit_title(h);
         let mut entry = json!({
             "id": h.id,
             "title": title,
@@ -520,43 +340,16 @@ pub async fn page_title_hits(
     let Some((namespaces, prefix)) = page_scope(site, hidden, search, namespaces) else {
         return Ok((Vec::new(), false));
     };
-    if hidden.every_page() || namespaces.is_empty() {
-        return Ok((Vec::new(), false));
-    }
-    let rows = db
-        .query(
-            concat!(
-                "SELECT page_id, ns, title FROM view.page
-             WHERE tenant = $1 AND ns = ANY($2) AND NOT deleted AND latest_offset IS NOT NULL
-               AND lower(title) LIKE $3
-               AND NOT (page_id = ANY($4))
-               AND ",
-                triplespace_projections::home_stands!("view.page"),
-                " ORDER BY (lower(title) = $5) DESC, length(title), ns, title COLLATE \"C\"
-             LIMIT $6 OFFSET $7"
-            ),
-            &[
-                &tenant,
-                &namespaces,
-                &prefix_pattern(&prefix),
-                &hidden.page_ids(),
-                &prefix.to_lowercase(),
-                &i64::from(limit + 1),
-                &i64::from(offset),
-            ],
-        )
-        .await?;
-    let more = rows.len() > limit as usize;
-    let hits = rows
-        .iter()
-        .take(limit as usize)
-        .map(|r| PageHit {
-            page_id: r.get(0),
-            ns: r.get(1),
-            title: r.get(2),
-        })
-        .collect();
-    Ok((hits, more))
+    triplespace_projections::queries::pages::title_hits(
+        db,
+        tenant,
+        hidden,
+        &namespaces,
+        &prefix,
+        limit,
+        offset,
+    )
+    .await
 }
 
 /// A `|` list of namespace numbers; `*` is the empty list, which stands for every
@@ -834,7 +627,7 @@ pub async fn search(
                 .iter()
                 .find(|(t, _)| *t == h.entity_type)
                 .map_or(120, |(_, ns)| *ns);
-            let mut entry = json!({"ns": ns, "title": h.title(), "pageid": h.page_id});
+            let mut entry = json!({"ns": ns, "title": hit_title(&h), "pageid": h.page_id});
             let label = h.label.as_ref().map_or(h.text.as_str(), |l| l.1.as_str());
             if prop("snippet") {
                 let shown = match &h.description {
@@ -862,62 +655,34 @@ pub async fn search(
                 .trim()
                 .to_string()
         };
-        let rows = ctx
-            .db()
-            .query(
-                // A page whose latest text is hidden (0023 §5) is found by the words of
-                // its title alone (weight A of its row), and no text is read for it.
-                concat!(
-                    "SELECT p.page_id, p.ns, p.title, p.len, p.latest_at, count(*) OVER (),
-                        CASE WHEN h.text_hidden THEN NULL ELSE
-                          (SELECT r.state FROM view.entity_revision r
-                           WHERE r.tenant = p.tenant AND r.revid = p.latest_revid) END
-                 FROM view.page p
-                 LEFT JOIN view.page_text x ON x.tenant = p.tenant AND x.page_id = p.page_id
-                 CROSS JOIN websearch_to_tsquery('simple', $3) q
-                 CROSS JOIN LATERAL (SELECT EXISTS (
-                     SELECT 1 FROM view.activity a
-                     WHERE a.tenant = p.tenant AND a.revid = p.latest_revid
-                       AND a.visibility & 1 <> 0) AS text_hidden) h
-                 WHERE p.tenant = $1 AND p.ns = ANY($2) AND NOT p.deleted AND NOT p.is_redirect
-                   AND p.latest_offset IS NOT NULL AND NOT (p.page_id = ANY($4))
-                   AND ",
-                    triplespace_projections::home_stands!("p"),
-                    "
-                   AND (($8 AND x.tsv @@ q
-                         AND (NOT h.text_hidden OR ts_filter(x.tsv, '{a}') @@ q))
-                        OR ($9 AND lower(p.title) LIKE $5))
-                 ORDER BY (lower(p.title) = $6) DESC, (lower(p.title) LIKE $5) DESC,
-                          ts_rank('{0.1, 0.1, 0.1, 1.0}', x.tsv, q) DESC NULLS LAST,
-                          p.ns, p.title COLLATE \"C\"
-                 LIMIT $7"
-                ),
-                &[
-                    &ctx.tenant.slug,
-                    &namespaces,
-                    &asked_text,
-                    &hidden.page_ids(),
-                    &prefix_pattern(&rest),
-                    &rest.to_lowercase(),
-                    &i64::from(wanted),
-                    &(what != "title" && what != "nearmatch"),
-                    &(what != "text"),
-                ],
-            )
-            .await?;
+        let rows = triplespace_projections::queries::pages::text_hits(
+            ctx.db(),
+            &ctx.tenant.slug,
+            &hidden,
+            &triplespace_projections::queries::pages::TextSearch {
+                namespaces: &namespaces,
+                words: &asked_text,
+                title: &rest,
+                in_text: what != "title" && what != "nearmatch",
+                in_title: what != "text",
+                limit: i64::from(wanted),
+            },
+        )
+        .await?;
         let marked = words(&asked_text);
         for r in &rows {
-            let ns: i32 = r.get(1);
-            let title: String = r.get(2);
-            let stored: Option<Vec<u8>> = r.get(6);
-            let stored = stored.map(|b| String::from_utf8_lossy(&b).into_owned());
+            let (ns, title) = (r.ns, &r.title);
+            let stored = r
+                .text
+                .as_ref()
+                .map(|b| String::from_utf8_lossy(b).into_owned());
             let mut entry = json!({
                 "ns": ns,
-                "title": site.prefixed(ns, &title),
-                "pageid": r.get::<_, i64>(0),
+                "title": site.prefixed(ns, title),
+                "pageid": r.page_id,
             });
             if prop("size") {
-                entry["size"] = json!(r.get::<_, Option<i32>>(3).unwrap_or(0));
+                entry["size"] = json!(r.len.unwrap_or(0));
             }
             if prop("wordcount") {
                 entry["wordcount"] = json!(
@@ -927,7 +692,7 @@ pub async fn search(
                 );
             }
             if prop("timestamp")
-                && let Some(at) = r.get::<_, Option<std::time::SystemTime>>(4)
+                && let Some(at) = r.latest_at
             {
                 let micros = at
                     .duration_since(std::time::UNIX_EPOCH)
@@ -942,11 +707,11 @@ pub async fn search(
                 ));
             }
             if prop("titlesnippet") {
-                entry["titlesnippet"] = json!(snippet(&site.prefixed(ns, &title), &marked, true));
+                entry["titlesnippet"] = json!(snippet(&site.prefixed(ns, title), &marked, true));
             }
             results.push(entry);
         }
-        total += rows.first().map_or(0, |r| r.get::<_, i64>(5));
+        total += rows.first().map_or(0, |r| r.total);
     }
 
     let more = results.len() > (offset + limit) as usize;
@@ -983,11 +748,6 @@ mod tests {
         assert_eq!(language_chain("en", false), ["en", "mul"]);
         assert_eq!(language_chain("de", true), ["de"]);
         assert_eq!(language_chain("mul", false), ["mul"]);
-    }
-
-    #[test]
-    fn a_prefix_pattern_escapes_its_wildcards() {
-        assert_eq!(prefix_pattern("50%_A\\"), "50\\%\\_a\\\\%");
     }
 
     #[test]

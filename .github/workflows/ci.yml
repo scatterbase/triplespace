@@ -104,6 +104,8 @@ jobs:
         run: cargo fmt --all --check
       - name: Dependency graph matches ADR 0005 §2
         run: cargo xtask deps
+      - name: SQL lives with the crate that owns the schema (22 §1.2 rule 13)
+        run: cargo xtask sql
       - name: Rustdoc
         run: cargo doc --workspace --no-deps
         env:

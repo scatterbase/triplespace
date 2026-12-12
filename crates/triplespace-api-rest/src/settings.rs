@@ -182,31 +182,11 @@ pub struct OwnCounts {
 }
 
 async fn own_counts(client: &tokio_postgres::Client) -> Result<OwnCounts, tokio_postgres::Error> {
-    let tenants: i64 = client
-        .query_one(
-            "SELECT count(*) FROM view.registry WHERE tenant = '' AND kind = 'tenant'",
-            &[],
-        )
-        .await?
-        .get(0);
-    let rows = client
-        .query(
-            "SELECT code, count(*) FROM view.registry
-             WHERE kind = 'site' AND tenant <> '' AND NOT instance_act GROUP BY code",
-            &[],
-        )
-        .await?;
+    let tenants = triplespace_projections::queries::registry::tenant_count(client).await?;
+    let own = triplespace_projections::queries::registry::own_setting_counts(client).await?;
     Ok(OwnCounts {
-        tenants: u64::try_from(tenants).unwrap_or(0),
-        own: rows
-            .iter()
-            .map(|r| {
-                (
-                    r.get::<_, String>(0),
-                    u64::try_from(r.get::<_, i64>(1)).unwrap_or(0),
-                )
-            })
-            .collect(),
+        tenants,
+        own: own.into_iter().collect(),
     })
 }
 

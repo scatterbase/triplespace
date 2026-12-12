@@ -29,6 +29,7 @@ use scatter_actors::evaluate::Effective;
 use scatter_actors::{ReadDecision, read_decision};
 use serde_json::Value;
 use tokio_postgres::Client;
+use triplespace_projections::acl_read::Hidden;
 
 use crate::pages::Site;
 use crate::response::ApiError;
@@ -199,18 +200,9 @@ async fn attached(
     talk: u64,
     at: Timestamp,
 ) -> Result<Vec<u64>, ApiError> {
-    let rows = db
-        .query(
-            "SELECT a.thread_id FROM view.thread_attachment a
-             JOIN view.page p ON p.tenant = a.tenant AND p.page_id = a.thread_id AND NOT p.deleted
-             WHERE a.tenant = $1 AND a.talk_page_id = $2
-             ORDER BY a.pinned IS NULL, a.pinned, a.attached, a.thread_id",
-            &[&tenant, &i64::try_from(talk).unwrap_or(i64::MAX)],
-        )
-        .await?;
-    let mut out = Vec::with_capacity(rows.len());
-    for r in rows {
-        let id = u64::try_from(r.get::<_, i64>(0)).unwrap_or(0);
+    let ids = triplespace_projections::queries::threads::attached(db, tenant, talk).await?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
         let chain = triplespace_projections::acl_read::thread_chain(db, tenant, id)
             .await
             .map_err(ApiError::internal)?
@@ -228,28 +220,19 @@ async fn body_at(
     db: &Client,
     tenant: &str,
     who: &Effective,
+    hidden: &Hidden,
     thread: u64,
     upto: Option<u64>,
     at: Timestamp,
 ) -> Result<Option<Value>, ApiError> {
     // The thread's latest revision at or before `upto`; none means it did not exist yet.
-    let revid: Option<i64> = db
-        .query_one(
-            "SELECT max(revid) FROM view.activity
-             WHERE tenant = $1 AND target_kind = 2 AND target_id = $2 AND revid IS NOT NULL
-               AND ($3::bigint IS NULL OR revid <= $3)",
-            &[
-                &tenant,
-                &thread.to_string(),
-                &upto.and_then(|u| i64::try_from(u).ok()),
-            ],
-        )
-        .await?
-        .get(0);
-    let Some(revid) = revid.and_then(|r| u64::try_from(r).ok()) else {
+    let Some(revid) =
+        triplespace_projections::queries::activity::latest_page_revid(db, tenant, thread, upto)
+            .await?
+    else {
         return Ok(None);
     };
-    crate::thread_view::body(db, tenant, who, thread, Some(revid), at)
+    crate::thread_view::body(db, tenant, who, hidden, thread, Some(revid), at)
         .await
         .map_err(ApiError::internal)
 }
@@ -264,6 +247,7 @@ pub async fn bodies_at(
     db: &Client,
     tenant: &str,
     who: &Effective,
+    hidden: &Hidden,
     page: u64,
     is_talk: bool,
     upto: Option<u64>,
@@ -276,7 +260,7 @@ pub async fn bodies_at(
     };
     let mut bodies = Vec::new();
     for thread in threads {
-        if let Some(body) = body_at(db, tenant, who, thread, upto, at).await? {
+        if let Some(body) = body_at(db, tenant, who, hidden, thread, upto, at).await? {
             bodies.push(body);
         }
     }
@@ -323,10 +307,11 @@ pub async fn text_at(
     db: &Client,
     tenant: &str,
     who: &Effective,
+    hidden: &Hidden,
     talk: u64,
     upto: Option<u64>,
 ) -> Result<String, ApiError> {
-    let bodies = bodies_at(db, tenant, who, talk, true, upto).await?;
+    let bodies = bodies_at(db, tenant, who, hidden, talk, true, upto).await?;
     text_of(db, tenant, who, &bodies).await
 }
 

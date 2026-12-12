@@ -28,28 +28,13 @@ async fn account(ctx: &Ctx) -> Result<(String, String), ApiError> {
     let tenant = &ctx.tenant.slug;
     if let Some(id) = ctx.params.get("userid") {
         let n: u64 = id.parse().map_err(|_| ApiError::bad_value("userid", id))?;
-        ctx.db()
-            .query_opt(
-                "SELECT actor_key, name FROM view.actor
-                 WHERE tenant = $1 AND name IS NOT NULL AND kind = 'registered'
-                   AND split_part(actor_key, ':', 2) = $2
-                 ORDER BY actor_key LIMIT 1",
-                &[tenant, &n.to_string()],
-            )
+        triplespace_projections::queries::actors::named_by_user_id(ctx.db(), tenant, n, true)
             .await?
-            .map(|r| (r.get::<_, String>(0), r.get::<_, String>(1)))
             .ok_or_else(|| ApiError::new("nosuchuserid", format!("There is no user with ID {n}.")))
     } else {
         let name = ctx.params.required("user")?;
-        let row = ctx
-            .db()
-            .query_opt(
-                "SELECT actor_key, name FROM view.actor
-                 WHERE tenant = $1 AND kind = 'registered' AND lower(name) = lower($2)",
-                &[tenant, &name.trim()],
-            )
-            .await?;
-        row.map(|r| (r.get::<_, String>(0), r.get::<_, String>(1)))
+        triplespace_projections::queries::actors::registered_by_name(ctx.db(), tenant, name.trim())
+            .await?
             .ok_or_else(|| {
                 ApiError::new("nosuchuser", format!("The user \"{name}\" does not exist."))
             })
