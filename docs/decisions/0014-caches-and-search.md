@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-11 (A41)
+- **Updated:** 2026-12-12 (A42)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0003](0003-statement-ui.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0011](0011-logs.md), [0013](0013-postgres-storage.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -85,6 +85,7 @@ MediaWiki's search is CirrusSearch, which Wikimedia now runs on OpenSearch after
 - **Q7. Suggest ranking for keyed types.** *Settled by A34.*
 - **Q8. Label caching per language at scale.** Whether `t:` keys for hundreds of languages are worth holding, or whether label batches should be cached per request language only.
 - **Q9. Which administrative reads are public.** `GET /jobs`, `/jobs/{id}`, `/provider/{code}/mirror`, `/acl/…` and `/group/{name}` answer every caller with no credential alike, but privately (A41). Jobs and mirrors carry live progress, which a proxy would hold a minute stale; an ACL and a group name their members, and no purge follows a change of membership. Whether each should be public, as 03 §10.1 makes every other such read, or stay private as a stated exception.
+- **Q10. One version sequence, or a counter per row.** 03 §9.3 draws `resolved_version` from one instance-wide sequence; the code keeps a counter on each row of `view.entity`, which starts again when an entity is deleted and comes back (A40 hashes the row's last transaction for that reason). Nothing reads the difference yet, but a label batch's version, the largest of its entities' versions (03 §9.3), needs the sequence: with a counter per row, one entity's change can leave the largest where it was. Whether to draw versions from a sequence before label batches are cached, or to version a batch some other way.
 
 ## References
 
@@ -430,3 +431,10 @@ Replaced text: 19 §2.1.
 - **Source:** Direct: Claude, while auditing HTTP caching across every route (SCA-466), 2026-12-11; unconfirmed
 - **Change:** extends §6
 - **Summary:** An audit of the caching headers of every operation the server serves, sent as the marker test sends them (09 §9.8), found answers that said nothing of their caching: an extractor's refusal of a malformed path (`/page/{id}/history`, `/thread/{id}`), the `404`s of the dump listings and `Special:EntityData`, the redirect of `/entity/{id}`, and `GET /updates` and `/updates/cursor`, which sent neither `Cache-Control` nor `ETag`. A layer under every route now makes a response that says nothing `private, no-cache`, so that what no handler built is never kept by a proxy; the update stream's three routes are `private, no-store`, as 03 §9.7 has them not cached; `/healthz` is `no-store`. Three reads their own modules call public were sent private and are now public to a caller with no credential: `/reports`, `/entity-sources` and `/backup-keys`. The instance's keys under `/.well-known/tlog/` had no `ETag` or `Vary` and could not answer `304`, being bytes; `http_cache::respond` now takes bytes. The marker test holds 03 §10.1's rules over every answer: none to a session is public, no error is public but the listed one (an absent entity's page, tagged with the entity), a public answer has an `ETag`, its tenant's `Cache-Tag` and `Vary: Accept-Language`, and an anonymous read that did not fail is public unless it is listed with its reason. Its anonymous reader now sends no cookie, as it did only after its first write; a session's answers are private, so before this the open tenant's anonymous answers were all private and proved nothing. The test also now probes the routes outside `rest.php` and `api.php`. Which of the administrative reads still private to an anonymous reader should be public is Q9.
+
+### A42. An entity's `ETag` is not shared across preferences
+
+- **Date:** 2026-12-12
+- **Source:** Direct: Claude, while auditing §2, §3 and §5 against the code (SCA-466), 2026-12-12; unconfirmed
+- **Change:** amends §3
+- **Summary:** 03 §9.3 had two consumers with different ID preferences (`prefer`) share an entity's `ETag`, as they share its L1 entry. They are sent different bodies, so a shared `ETag` would let a client holding one form revalidate into believing it holds the other; A40's `ETag` already hashes every parameter, the preference included, and the text now says so. The L1 entry is still one per version. The same audit found that `resolved_version` is a counter on each row rather than one instance-wide sequence, which is Q10, and listed the rest of §2, §3 and §5 that is not yet built on SCA-466; it added a test of the statement, property, namespace and graph rules of 03 §9.6, which were built and untested. Replaced text: 03 §9.3's sentence that two consumers with different preferences share the `ETag`.

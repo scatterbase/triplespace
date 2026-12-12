@@ -29,6 +29,8 @@ use triplespace_projections::{Farm, PgBackend, milestone_pipeline};
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
+use std::collections::BTreeMap;
+
 const TENANT: &str = "librarybase";
 const LOCAL: u64 = 0x2001;
 const MIRROR: u64 = 0x2002;
@@ -2643,4 +2645,139 @@ async fn a_tenants_overlay_is_composed_by_the_worker() {
         .await,
         0
     );
+}
+
+/// The tenant's entities and their generations.
+async fn generations(client: &Client) -> BTreeMap<String, i32> {
+    client
+        .query(
+            "SELECT id, generation FROM view.entity WHERE tenant = $1 ORDER BY id",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| (r.get::<_, String>(0), r.get::<_, i32>(1)))
+        .collect()
+}
+
+/// The tenant's visibility epoch, 0 with no row.
+async fn visibility_epoch(client: &Client) -> i64 {
+    client
+        .query_opt(
+            "SELECT epoch FROM ops.visibility_epoch WHERE tenant = $1",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .map_or(0, |r| r.get::<_, i64>(0))
+}
+
+/// Appends a read ACL on `target` and projects it; returns every tag an ACL has queued.
+async fn restrict(
+    p: &Pipeline<PgBackend>,
+    backend: &PgBackend,
+    store: &mut PgLog<Client>,
+    target: &str,
+) -> Vec<String> {
+    let acl = draft(
+        triplespace_projections::actors::payload::ACL,
+        target,
+        &json!({"target": target, "restrictions": {"read": {"group": "sysop"}},
+            "read_kind": "confidential"}),
+        None,
+        None,
+    );
+    store.append(TENANT_LOG, acl).await.unwrap();
+    p.catch_up(backend, store, TENANT_LOG, 2).await.unwrap();
+    rows(
+        store.client(),
+        "SELECT tag FROM ops.purge WHERE reason = 'acl' ORDER BY id",
+    )
+    .await
+}
+
+/// A read ACL on a statement, a property, a namespace or a graph reaches the caches
+/// (0014 §5; 03 §9.6): a statement's bumps the generation of its entity, the ID before the
+/// GUID's `$`, and queues the entity's tag beside its own; a property's bumps every entity
+/// that uses it, found through `view.entity_ref`, and queues the tenant's tag rather than
+/// one per entity; a namespace's or a graph's bumps the tenant's visibility epoch and
+/// queues the tenant's tag beside its own, since no answer carries a namespace's or a
+/// graph's tag (0014 A36, A37).
+#[tokio::test]
+async fn statement_property_namespace_and_graph_acls_reach_the_caches() {
+    if skipped() {
+        return;
+    }
+    let (client, backend) = fresh().await;
+    let mut store = PgLog::new(seed(client).await);
+    let p = pipeline();
+    for partition in ALL {
+        p.catch_up(&backend, &store, partition, 2).await.unwrap();
+    }
+    let before = generations(store.client()).await;
+    assert!(before.contains_key("Q6"), "{before:?}");
+
+    // A statement: its entity, and the entity's tag beside the statement's.
+    let tags = restrict(&p, &backend, &mut store, &format!("acl:statement:{Q6_P2}")).await;
+    let after = generations(store.client()).await;
+    assert_eq!(after["Q6"], before["Q6"] + 1, "the statement's entity");
+    for (id, g) in &after {
+        if id != "Q6" {
+            assert_eq!(*g, before[id], "{id} holds no such statement");
+        }
+    }
+    assert!(tags.contains(&format!("statement:{Q6_P2}")), "{tags:?}");
+    assert!(tags.contains(&"entity:Q6".to_string()), "{tags:?}");
+
+    // A property: every entity using it, and the tenant's tag, not one per entity.
+    let before = after;
+    let tags = restrict(&p, &backend, &mut store, "acl:property:P4").await;
+    let after = generations(store.client()).await;
+    assert_eq!(after["Q6"], before["Q6"] + 1, "Q6 uses P4");
+    for (id, g) in &after {
+        if id != "Q6" {
+            assert_eq!(*g, before[id], "{id} does not use P4");
+        }
+    }
+    assert!(tags.contains(&"property:P4".to_string()), "{tags:?}");
+    assert!(tags.contains(&format!("tenant:{TENANT}")), "{tags:?}");
+    assert!(
+        !tags
+            .iter()
+            .skip_while(|t| *t != "property:P4")
+            .any(|t| t.starts_with("entity:")),
+        "no tag per entity: {tags:?}"
+    );
+
+    // A namespace and a graph: the tenant's visibility epoch, and the tenant's tag beside
+    // their own. Neither bumps any generation.
+    for (target, own) in [
+        ("acl:namespace:4", "ns:4"),
+        ("acl:graph:local", "graph:local"),
+    ] {
+        let (gens, epoch) = (
+            generations(store.client()).await,
+            visibility_epoch(store.client()).await,
+        );
+        let queued = rows(
+            store.client(),
+            "SELECT tag FROM ops.purge WHERE reason = 'acl' ORDER BY id",
+        )
+        .await
+        .len();
+        let tags = restrict(&p, &backend, &mut store, target).await;
+        assert_eq!(
+            visibility_epoch(store.client()).await,
+            epoch + 1,
+            "{target}"
+        );
+        assert_eq!(generations(store.client()).await, gens, "{target}");
+        let new = &tags[queued..];
+        assert!(new.contains(&own.to_string()), "{target}: {new:?}");
+        assert!(
+            new.contains(&format!("tenant:{TENANT}")),
+            "{target}: {new:?}"
+        );
+    }
 }
