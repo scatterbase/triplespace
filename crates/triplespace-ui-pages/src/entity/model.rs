@@ -486,10 +486,8 @@ pub struct Shared {
 /// The edit button of a group, the terms, or a tab.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Edit {
-    /// The accessible name.
+    /// The accessible name, also the button's tooltip: the button draws a pencil icon.
     pub label: String,
-    /// The text.
-    pub text: String,
 }
 
 /// A statement group in its shape (`statements/{P}`).
@@ -1728,7 +1726,6 @@ impl Render<'_> {
                 label: self
                     .m
                     .with("ts-edit-group-label", &[&self.label_of(property)]),
-                text: self.m.get("ts-edit-group"),
             }),
             body,
             full_view: c.g.inline.is_some().then(|| self.full_view_link(property)),
@@ -1906,7 +1903,6 @@ impl Render<'_> {
             aliases,
             edit: self.editable.then(|| Edit {
                 label: self.m.get("ts-edit-terms-label"),
-                text: self.m.get("ts-edit-terms"),
             }),
         }
     }

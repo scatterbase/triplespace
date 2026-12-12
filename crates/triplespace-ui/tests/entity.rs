@@ -622,7 +622,9 @@ async fn a_signed_in_viewer_gets_the_edit_buttons_and_data() {
     assert_eq!(h[header::CACHE_CONTROL], "private, no-cache");
     assert!(html.contains("data-ts-edit=\"terms\""));
     assert!(
-        html.contains(" hidden>Edit</button>"),
+        html.contains(
+            " title=\"Edit the label, description and aliases\" hidden><svg class=\"ts-edit__icon\""
+        ),
         "hidden until the script shows it"
     );
     let start = html

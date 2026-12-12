@@ -601,8 +601,9 @@
 	margin: var( --spacing-25, 0.25rem ) 0 0;
 }
 
-.ts-edit-bar .ts-edit {
-	padding-inline: 0;
+/* The edit buttons draw a pencil icon, named by aria-label and titled. */
+.ts-edit__icon {
+	fill: currentcolor;
 }
 
 .ts-terms-editor {
@@ -637,7 +638,6 @@
 
 .ts-group__property .ts-edit {
 	align-self: flex-start;
-	padding-inline: 0;
 }
 
 .ts-edit-bar--add {

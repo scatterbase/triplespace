@@ -442,6 +442,10 @@
 	margin: 0.5rem 0;
 }
 
+.ts-table__edit .ts-edit__icon {
+	fill: currentcolor;
+}
+
 .ts-table__more {
 	color: var( --color-subtle );
 	font-size: 0.8125rem;
