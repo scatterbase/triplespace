@@ -119,31 +119,37 @@ pub async fn lookup(
         return Ok(Vec::new());
     }
     let value_key = format!("external-id\u{1F}{key}");
+    // Both members are tested with the one entity predicate, the graphs that hold each
+    // among it (0056 §8; 09 §9.3).
     let rows = db
         .query(
-            "WITH hit AS (
+            &format!(
+                "WITH hit AS (
                SELECT DISTINCT i.entity_id FROM view.identifier i
                WHERE i.tenant IN ($1, '') AND i.property = ANY($2) AND i.value_key = $3
                  AND (i.tenant = $1 OR NOT EXISTS (
                    SELECT 1 FROM view.entity o WHERE o.tenant = $1 AND o.id = i.entity_id))
              ), row AS (
-               SELECT DISTINCT ON (h.entity_id) h.entity_id, e.canonical_id, e.deleted, e.type
+               SELECT DISTINCT ON (h.entity_id) h.entity_id AS id, e.canonical_id, e.deleted, e.type
                FROM hit h JOIN view.entity e ON e.id = h.entity_id AND e.tenant IN ($1, '')
                ORDER BY h.entity_id, (e.tenant = $1) DESC
              ), live AS (
-               SELECT entity_id, canonical_id FROM row
-               WHERE NOT deleted AND NOT (entity_id = ANY($4)) AND NOT (type = ANY($5))
+               SELECT m.id AS entity_id, m.canonical_id FROM row m
+               WHERE {member}
              )
              SELECT DISTINCT ON (r.id) r.id, r.type, l.entity_id
              FROM live l
              JOIN LATERAL (
                SELECT x.id, x.type FROM view.entity x
-               WHERE x.tenant IN ($1, '') AND x.id IN (l.canonical_id, l.entity_id) AND NOT x.deleted
-                 AND NOT (x.id = ANY($4)) AND NOT (x.type = ANY($5))
+               WHERE x.tenant IN ($1, '') AND x.id IN (l.canonical_id, l.entity_id)
+                 AND {named}
                ORDER BY (x.id = l.canonical_id) DESC, (x.tenant = $1) DESC
                LIMIT 1) r ON true
              ORDER BY r.id
              LIMIT $6",
+                member = crate::queries::entities::readable("m", "$4", "$5", "$7"),
+                named = crate::queries::entities::readable("x", "$4", "$5", "$7"),
+            ),
             &[
                 &tenant,
                 &properties,
@@ -151,6 +157,7 @@ pub async fn lookup(
                 &hidden.entity_ids(),
                 &hidden.entity_types(),
                 &MAX_CANDIDATES,
+                &hidden.graph_list(),
             ],
         )
         .await?;

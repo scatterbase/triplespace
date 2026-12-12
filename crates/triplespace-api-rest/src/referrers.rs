@@ -42,7 +42,6 @@ use triplespace_api_action::auth::Caller;
 use triplespace_api_action::entity_json::title_of;
 use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::http_cache::{self, Class};
-use triplespace_api_action::modules::search::graph_filter;
 use triplespace_projections::acl_read::Hidden;
 use triplespace_projections::refs::{MAIN, QUALIFIER, REFERENCE};
 
@@ -55,16 +54,7 @@ pub const DEFAULT_LIMIT: i64 = 50;
 /// hundred keep the header within what proxies take.
 pub const MAX_LIMIT: i64 = 100;
 
-/// One referrer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Referrer {
-    /// Its ID, in source form.
-    pub id: String,
-    /// Its entity type.
-    pub entity_type: String,
-    /// Where it refers: the bits of [`MAIN`], [`QUALIFIER`] and [`REFERENCE`].
-    pub roles: i16,
-}
+pub use triplespace_projections::queries::entities::Referrer;
 
 /// The names of a role mask, in their order.
 #[must_use]
@@ -97,54 +87,8 @@ pub async fn referrers(
     after: &str,
     limit: i64,
 ) -> Result<Vec<Referrer>, tokio_postgres::Error> {
-    if hidden.every_entity() || targets.is_empty() {
-        return Ok(Vec::new());
-    }
-    let graph = graph_filter("r.source_id", "$7");
-    let rows = db
-        .query(
-            &format!(
-                "SELECT s.source_id, bit_or(s.roles)::smallint, min(s.type)
-                 FROM unnest($2::text[]) AS t(target)
-                 CROSS JOIN (SELECT DISTINCT x FROM unnest(ARRAY[$1, '']) AS u(x)) AS ten(slug)
-                 CROSS JOIN LATERAL (
-                   SELECT r.source_id, r.roles, e.type
-                   FROM view.entity_ref r
-                   JOIN LATERAL (
-                     SELECT x.type, x.deleted FROM view.entity x
-                     WHERE x.id = r.source_id AND x.tenant IN ($1, '')
-                     ORDER BY (x.tenant = $1) DESC LIMIT 1) e ON true
-                   WHERE r.tenant = ten.slug AND r.target_id = t.target AND r.source_id > $3
-                     AND NOT (r.source_id = ANY($2))
-                     AND (r.tenant = $1 OR NOT EXISTS (
-                       SELECT 1 FROM view.entity o WHERE o.tenant = $1 AND o.id = r.source_id))
-                     AND NOT e.deleted
-                     AND NOT (r.source_id = ANY($5)) AND NOT (e.type = ANY($6)) AND {graph}
-                   ORDER BY r.source_id
-                   LIMIT $4) s
-                 GROUP BY s.source_id
-                 ORDER BY s.source_id
-                 LIMIT $4"
-            ),
-            &[
-                &tenant,
-                &targets,
-                &after,
-                &limit,
-                &hidden.entity_ids(),
-                &hidden.entity_types(),
-                &hidden.graph_list(),
-            ],
-        )
-        .await?;
-    Ok(rows
-        .iter()
-        .map(|r| Referrer {
-            id: r.get(0),
-            roles: r.get(1),
-            entity_type: r.get(2),
-        })
-        .collect())
+    triplespace_projections::queries::entities::referrers(db, tenant, hidden, targets, after, limit)
+        .await
 }
 
 /// `limit`: [`DEFAULT_LIMIT`] when absent; an error text when it is not 1 to [`MAX_LIMIT`].

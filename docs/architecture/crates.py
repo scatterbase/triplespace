@@ -160,7 +160,11 @@ def depends_md(r):
 
 
 def rules_md(r):
-    return ", ".join(x for x, on in (("pure", r.get("pure")), ("wasm", r.get("wasm"))) if on) or ""
+    marks = [x for x, on in (("pure", r.get("pure")), ("wasm", r.get("wasm"))) if on]
+    if r.get("sql"):
+        # 22 §1.2 rule 13: the schemas the crate owns and may hold SQL on.
+        marks.append("sql: " + " ".join(f"`{s}`" for s in r["sql"]))
+    return ", ".join(marks) or ""
 
 
 def table(rows):

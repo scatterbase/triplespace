@@ -321,15 +321,9 @@ pub struct Saved {
 /// The local offset a `baserevid` names (0006 §8): the record with that revision ID in
 /// the tenant's `local` partition.
 async fn base_offset(ctx: &Ctx, revid: u64) -> Result<Option<u64>, ApiError> {
-    let row = ctx
-        .client
-        .query_opt(
-            "SELECT a.\"offset\" FROM view.activity a JOIN log.partition p ON p.partition = a.partition
-             WHERE a.tenant = $1 AND a.revid = $2 AND p.name = 'local'",
-            &[&ctx.tenant.slug, &i64::try_from(revid).unwrap_or(i64::MAX)],
-        )
-        .await?;
-    Ok(row.map(|r| u64::try_from(r.get::<_, i64>(0)).unwrap_or(0)))
+    triplespace_projections::revisions::offset_of_revid(&ctx.client, &ctx.tenant.slug, revid)
+        .await
+        .map_err(ApiError::internal)
 }
 
 /// Writes the operations of one edit in one unit of work.

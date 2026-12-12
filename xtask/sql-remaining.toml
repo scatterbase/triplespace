@@ -1,0 +1,179 @@
+# The statements that remain outside the crate that owns their schema (22 §1.2 rule 13;
+# 0118 §4): per file, how many table names of `view`, `log` or `private` its string literals
+# may still hold. `cargo xtask sql` fails on a file that holds more than its entry, on a file
+# that is not here, and on an entry higher than what its file holds. So the list only
+# shrinks: move a statement to the crate that owns the schema, then run
+# `cargo xtask sql --shrink`, which lowers the entries and never raises or adds one.
+
+["crates/triplespace-accounts/src/groups.rs"]
+view = 1
+
+["crates/triplespace-accounts/src/identity.rs"]
+view = 3
+
+["crates/triplespace-accounts/src/login.rs"]
+view = 2
+
+["crates/triplespace-accounts/src/logins.rs"]
+view = 1
+
+["crates/triplespace-accounts/src/requests.rs"]
+view = 1
+
+["crates/triplespace-accounts/src/settings/store.rs"]
+view = 2
+log = 1
+
+["crates/triplespace-api-ingest/src/accounts.rs"]
+view = 4
+
+["crates/triplespace-api-ingest/src/backup_keys.rs"]
+view = 2
+
+["crates/triplespace-api-ingest/src/batch.rs"]
+view = 5
+
+["crates/triplespace-api-ingest/src/blocks.rs"]
+view = 1
+
+["crates/triplespace-api-ingest/src/composition.rs"]
+log = 2
+
+["crates/triplespace-api-ingest/src/crawl.rs"]
+view = 1
+
+["crates/triplespace-api-ingest/src/fetch.rs"]
+view = 1
+
+["crates/triplespace-api-ingest/src/follow.rs"]
+view = 3
+
+["crates/triplespace-api-ingest/src/groups.rs"]
+view = 1
+
+["crates/triplespace-api-ingest/src/import.rs"]
+view = 3
+
+["crates/triplespace-api-ingest/src/jobs.rs"]
+view = 2
+
+["crates/triplespace-api-ingest/src/membership.rs"]
+view = 3
+
+["crates/triplespace-api-ingest/src/nuke.rs"]
+view = 8
+log = 2
+
+["crates/triplespace-api-ingest/src/revert.rs"]
+view = 6
+log = 1
+
+["crates/triplespace-api-ingest/src/rollback.rs"]
+view = 3
+
+["crates/triplespace-api-ingest/src/settings.rs"]
+view = 1
+
+["crates/triplespace-api-ingest/src/shallow.rs"]
+view = 1
+
+["crates/triplespace-api-ingest/src/store.rs"]
+view = 15
+log = 9
+
+["crates/triplespace-api-ingest/src/subsidiaries.rs"]
+view = 2
+
+["crates/triplespace-api-ingest/src/talk_import.rs"]
+view = 3
+
+["crates/triplespace-api-ingest/src/tenant_requests.rs"]
+log = 6
+
+["crates/triplespace-api-ingest/src/threads.rs"]
+view = 7
+
+["crates/triplespace-cli/src/accounts.rs"]
+view = 3
+
+["crates/triplespace-cli/src/adopt.rs"]
+view = 2
+
+["crates/triplespace-cli/src/dump.rs"]
+view = 1
+
+["crates/triplespace-cli/src/follow.rs"]
+private = 1
+
+["crates/triplespace-cli/src/import_pages.rs"]
+view = 1
+
+["crates/triplespace-cli/src/instance.rs"]
+log = 3
+
+["crates/triplespace-cli/src/job.rs"]
+view = 2
+
+["crates/triplespace-cli/src/lifecycle.rs"]
+view = 3
+log = 2
+
+["crates/triplespace-cli/src/logins.rs"]
+view = 1
+log = 3
+
+["crates/triplespace-cli/src/oauth_client.rs"]
+view = 2
+
+["crates/triplespace-cli/src/provider.rs"]
+log = 1
+
+["crates/triplespace-cli/src/provision.rs"]
+log = 1
+
+["crates/triplespace-cli/src/reconcile.rs"]
+view = 1
+
+["crates/triplespace-cli/src/restore.rs"]
+log = 3
+private = 2
+
+["crates/triplespace-cli/src/role.rs"]
+view = 1
+
+["crates/triplespace-cli/src/settings.rs"]
+view = 1
+
+["crates/triplespace-cli/src/source.rs"]
+view = 1
+
+["crates/triplespace-cli/src/status.rs"]
+log = 1
+
+["crates/triplespace-cli/src/sync.rs"]
+log = 1
+
+["crates/triplespace-cli/src/tenant.rs"]
+view = 2
+log = 1
+
+["crates/triplespace-notify/src/lib.rs"]
+view = 8
+
+["crates/triplespace-projections/src/backend.rs"]
+log = 2
+
+["crates/triplespace-projections/src/common.rs"]
+log = 2
+
+["crates/triplespace-projections/src/feed.rs"]
+log = 2
+
+["crates/triplespace-projections/src/queries/addressing.rs"]
+log = 2
+
+["crates/triplespace-projections/src/revision_state.rs"]
+log = 1
+
+["crates/triplespace-rdf/src/bundle.rs"]
+log = 4

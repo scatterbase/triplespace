@@ -29,6 +29,7 @@ use serde_json::{Map, Value, json};
 use triplespace_notify::inbox::{self, Filter, Item, Reasons};
 use triplespace_projections::common::target_kind;
 use triplespace_projections::feed::{iso8601, mw_timestamp};
+use triplespace_projections::queries;
 
 use crate::api::Ctx;
 use crate::response::{ApiError, ApiResponse};
@@ -97,18 +98,7 @@ async fn visible(ctx: &Ctx, items: Vec<Item>) -> Result<Vec<Item>, ApiError> {
     }
     let parts: Vec<i64> = threads.iter().map(|i| i.partition).collect();
     let offs: Vec<i64> = threads.iter().map(|i| i.offset).collect();
-    let hidden: std::collections::HashSet<(i64, i64)> = ctx
-        .db()
-        .query(
-            "SELECT a.partition, a.\"offset\" FROM view.activity a
-             JOIN unnest($1::bigint[], $2::bigint[]) AS k(p, o) ON a.partition = k.p AND a.\"offset\" = k.o
-             WHERE a.visibility <> 0 OR a.kind = 'erased'",
-            &[&parts, &offs],
-        )
-        .await?
-        .iter()
-        .map(|r| (r.get(0), r.get(1)))
-        .collect();
+    let hidden = queries::activity::withheld_among(ctx.db(), &parts, &offs).await?;
     // What the reader may not see by page: a confidential page's, and a hidden user's
     // talk page, which a thread's home may be (09 §5.3, §6.3).
     let absent = &ctx.viewer().await?.hidden;
@@ -116,27 +106,19 @@ async fn visible(ctx: &Ctx, items: Vec<Item>) -> Result<Vec<Item>, ApiError> {
         .iter()
         .filter_map(|i| i.target_id.as_deref()?.parse().ok())
         .collect();
-    let pages: std::collections::HashMap<String, Vec<(i32, i64)>> = ctx
-        .db()
-        .query(
-            "SELECT p.page_id, p.ns, tp.ns, tp.page_id
-             FROM view.page p
-             LEFT JOIN view.thread t ON t.tenant = p.tenant AND t.page_id = p.page_id
-             LEFT JOIN view.page tp ON tp.tenant = t.tenant AND tp.page_id = t.talk_page_id
-             WHERE p.tenant = $1 AND p.page_id = ANY($2) AND NOT p.deleted",
-            &[&ctx.tenant.slug, &ids],
-        )
-        .await?
-        .iter()
-        .map(|r| {
-            let id: i64 = r.get(0);
-            let mut v = vec![(r.get::<_, i32>(1), id)];
-            if let (Some(ns), Some(t)) = (r.get::<_, Option<i32>>(2), r.get::<_, Option<i64>>(3)) {
-                v.push((ns, t));
-            }
-            (id.to_string(), v)
-        })
-        .collect();
+    let pages: std::collections::HashMap<String, Vec<(i32, i64)>> =
+        queries::threads::homed(ctx.db(), &ctx.tenant.slug, &ids)
+            .await?
+            .into_iter()
+            .filter(|p| !p.deleted)
+            .map(|p| {
+                let mut v = vec![(p.ns, p.page_id)];
+                if let Some((ns, talk, _)) = p.home {
+                    v.push((ns, talk));
+                }
+                (p.page_id.to_string(), v)
+            })
+            .collect();
     let mut readable: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
     let mut out = Vec::with_capacity(items.len());
     for i in items {
@@ -214,28 +196,17 @@ async fn threads_of(
         return Ok(std::collections::HashMap::new());
     }
     let site = crate::pages::Site::load_for(ctx.accounts().await?, &ctx.tenant.slug).await?;
-    let rows = ctx
-        .db()
-        .query(
-            "SELECT p.page_id, p.ns, p.title, t.subject, tp.ns, tp.title
-             FROM view.page p
-             LEFT JOIN view.thread t ON t.tenant = p.tenant AND t.page_id = p.page_id
-             LEFT JOIN view.page tp ON tp.tenant = t.tenant AND tp.page_id = t.talk_page_id
-             WHERE p.tenant = $1 AND p.page_id = ANY($2)",
-            &[&ctx.tenant.slug, &ids],
-        )
-        .await?;
+    let rows = queries::threads::homed(ctx.db(), &ctx.tenant.slug, &ids).await?;
     Ok(rows
-        .iter()
-        .map(|r| {
-            let id: i64 = r.get(0);
-            let (ns, title): (i32, String) = (r.get(1), r.get(2));
-            let talk = match (r.get::<_, Option<i32>>(4), r.get::<_, Option<String>>(5)) {
-                (Some(ns), Some(t)) => json!({"full": site.prefixed(ns, &t), "namespace-key": ns}),
-                _ => Value::Null,
+        .into_iter()
+        .map(|p| {
+            let (ns, title) = (p.ns, p.title);
+            let talk = match p.home {
+                Some((ns, _, t)) => json!({"full": site.prefixed(ns, &t), "namespace-key": ns}),
+                None => Value::Null,
             };
             (
-                id.to_string(),
+                p.page_id.to_string(),
                 json!({
                     "title": {
                         "full": site.prefixed(ns, &title),
@@ -243,7 +214,7 @@ async fn threads_of(
                         "namespace-key": ns,
                         "text": title,
                     },
-                    "subject": r.get::<_, Option<String>>(3),
+                    "subject": p.subject,
                     "talk": talk,
                 }),
             )
@@ -275,34 +246,20 @@ async fn activity_of(
 ) -> Result<(Acts, std::collections::HashMap<String, String>), ApiError> {
     let parts: Vec<i64> = items.iter().map(|i| i.partition).collect();
     let offs: Vec<i64> = items.iter().map(|i| i.offset).collect();
-    let rows = ctx
-        .db()
-        .query(
-            "SELECT a.partition, a.\"offset\", a.actor_key, a.params, a.revid
-             FROM view.activity a
-             JOIN unnest($2::bigint[], $3::bigint[]) AS k(p, o) ON a.partition = k.p AND a.\"offset\" = k.o
-             WHERE a.tenant = $1",
-            &[&ctx.tenant.slug, &parts, &offs],
-        )
-        .await?;
+    let rows = queries::activity::acts(ctx.db(), &ctx.tenant.slug, &parts, &offs).await?;
     let mut acts = std::collections::HashMap::new();
     let mut keys: Vec<String> = items
         .iter()
         .filter(|i| i.target_kind == Some(target_kind::ACTOR))
         .filter_map(|i| i.target_id.clone())
         .collect();
-    for r in &rows {
-        let actor: Option<String> = r.get(2);
-        if let Some(a) = &actor {
+    for r in rows {
+        if let Some(a) = &r.actor {
             keys.push(a.clone());
         }
         acts.insert(
-            (r.get::<_, i64>(0), r.get::<_, i64>(1)),
-            (
-                actor,
-                r.get::<_, Option<Value>>(3).unwrap_or(Value::Null),
-                r.get::<_, Option<i64>>(4),
-            ),
+            (r.partition, r.offset),
+            (r.actor, r.params.unwrap_or(Value::Null), r.revid),
         );
     }
     keys.sort();
@@ -317,15 +274,10 @@ async fn activity_of(
     )
     .await
     .map_err(ApiError::internal)?;
-    let names = ctx
-        .db()
-        .query(
-            "SELECT actor_key, name FROM view.actor WHERE tenant = $1 AND actor_key = ANY($2) AND name IS NOT NULL",
-            &[&ctx.tenant.slug, &keys],
-        )
+    let names = queries::actors::names(ctx.db(), &ctx.tenant.slug, &keys)
         .await?
-        .iter()
-        .map(|r| (r.get::<_, String>(0), r.get::<_, String>(1)))
+        .into_iter()
+        .filter_map(|(key, name)| Some((key, name?)))
         .filter(|(k, _)| !hidden.contains(k))
         .collect();
     Ok((acts, names))

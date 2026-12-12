@@ -22,6 +22,7 @@
 
 use serde_json::{Map, Value, json};
 use triplespace_api_ingest::rollback::{Rollback, RollbackError, Subject, TAG, rollback};
+use triplespace_projections::queries;
 
 use crate::activity::actor_key_of;
 use crate::api::Ctx;
@@ -32,17 +33,11 @@ use crate::response::{ApiError, ApiResponse};
 
 /// A name to show for an actor key: the account's, or the key where it has none.
 async fn name_of(ctx: &Ctx, key: &str) -> Result<String, ApiError> {
-    let row = ctx
-        .db()
-        .query_opt(
-            "SELECT name FROM view.actor WHERE tenant IN ($1, '') AND actor_key = $2
-             ORDER BY (tenant = $1) DESC LIMIT 1",
-            &[&ctx.tenant.slug, &key],
-        )
-        .await?;
-    Ok(row
-        .and_then(|r| r.get::<_, Option<String>>(0))
-        .unwrap_or_else(|| key.to_string()))
+    Ok(
+        queries::actors::name_here_or_shared(ctx.db(), &ctx.tenant.slug, key)
+            .await?
+            .unwrap_or_else(|| key.to_string()),
+    )
 }
 
 /// MediaWiki's default summary (`revertpage`), in the content language's English.
@@ -306,16 +301,8 @@ async fn previous_author(
         Subject::Entity(id) => ("local", 1i16, id.clone()),
         Subject::Page(id) => ("pages", 2i16, id.to_string()),
     };
-    let row = ctx
-        .db()
-        .query_opt(
-            "SELECT a.actor_key FROM view.activity a
-             JOIN log.partition p ON p.partition = a.partition
-             WHERE a.tenant = $1 AND a.target_kind = $2 AND a.target_id = $3 AND p.name = $4
-               AND a.kind IN ('edit', 'erased') AND a.actor_key IS DISTINCT FROM $5
-             ORDER BY a.\"offset\" DESC LIMIT 1",
-            &[&ctx.tenant.slug, &kind, &key, &graph, &from],
-        )
-        .await?;
-    Ok(row.and_then(|r| r.get(0)))
+    Ok(
+        queries::activity::last_other_author(ctx.db(), &ctx.tenant.slug, kind, &key, graph, from)
+            .await?,
+    )
 }

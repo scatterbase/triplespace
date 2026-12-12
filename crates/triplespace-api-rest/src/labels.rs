@@ -215,40 +215,12 @@ async fn lookup(
     ids: &[String],
     chain: &[String],
 ) -> Result<Vec<Row>, tokio_postgres::Error> {
-    let rows = client
-        .query(
-            "SELECT a.id, e.tenant = '' AS shared,
-                    ARRAY(SELECT s.graph FROM view.entity_source s
-                          WHERE s.entity_id = a.id AND s.tenant IN ($1, '')) AS graphs,
-                    e.type,
-                    t.lang, t.text
-             FROM unnest($2::text[]) AS a(id)
-             JOIN LATERAL (
-               SELECT x.tenant, x.cluster_id, x.canonical_id, x.type FROM view.entity x
-               WHERE x.id = a.id AND x.tenant IN ($1, '') AND NOT x.deleted
-               ORDER BY (x.tenant = $1) DESC LIMIT 1) e ON true
-             LEFT JOIN LATERAL (
-               SELECT x.lang, x.text FROM view.term x
-               WHERE x.tenant IN ($1, '') AND x.kind = 1 AND x.lang = ANY($3)
-                 AND x.entity_id = ANY(
-                   ARRAY[a.id, e.canonical_id] || CASE WHEN e.cluster_id IS NULL
-                     THEN ARRAY[]::text[]
-                     ELSE ARRAY(SELECT m.id FROM view.entity m
-                                WHERE m.cluster_id = e.cluster_id AND m.tenant IN ($1, '')
-                                  AND NOT m.deleted)
-                   END)
-               ORDER BY array_position($3, x.lang), (x.entity_id = a.id) DESC,
-                        (x.entity_id = e.canonical_id) DESC, (x.tenant = $1) DESC, x.entity_id
-               LIMIT 1) t ON true",
-            &[&tenant, &ids, &chain],
-        )
-        .await?;
+    let rows =
+        triplespace_projections::queries::entities::labelled(client, tenant, ids, chain).await?;
     Ok(rows
-        .iter()
+        .into_iter()
         .map(|r| {
-            let lang: Option<String> = r.get(4);
-            let text: Option<String> = r.get(5);
-            let label = lang.zip(text).and_then(|(lang, text)| {
+            let label = r.label.and_then(|(lang, text)| {
                 chain.iter().position(|l| *l == lang).map(|at| Label {
                     at,
                     text,
@@ -257,9 +229,9 @@ async fn lookup(
                 })
             });
             Row {
-                id: r.get(0),
-                shared: r.get(1),
-                held: acl_read::Held::stored(r.get(3), r.get::<_, Vec<String>>(2)),
+                id: r.id,
+                shared: r.shared,
+                held: acl_read::Held::stored(r.entity_type, r.graphs),
                 label,
             }
         })

@@ -76,14 +76,9 @@ async fn minted_by(
 ) -> Result<Value, tokio_postgres::Error> {
     Ok(match id.form() {
         IdForm::Local => {
-            let adopted: Option<String> = client
-                .query_opt(
-                    "SELECT config->>'adopted_from' FROM view.registry
-                     WHERE tenant = '' AND kind = 'tenant' AND code = $1",
-                    &[&tenant.slug],
-                )
-                .await?
-                .and_then(|r| r.get(0));
+            let adopted =
+                triplespace_projections::queries::registry::adopted_from(client, &tenant.slug)
+                    .await?;
             let mut v = json!({"kind": "tenant", "tenant": tenant.slug});
             if let Some(a) = adopted {
                 v["adopted_from"] = json!(a);

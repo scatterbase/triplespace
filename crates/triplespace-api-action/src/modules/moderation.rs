@@ -44,6 +44,7 @@ use scatter_actors::evaluate::Effective;
 use scatter_projection::Backend as _;
 use serde_json::{Value, json};
 use triplespace_api_ingest::acl::{AclWrite, AclWriteError, write};
+use triplespace_projections::queries::{self, activity::PageRevision};
 
 use crate::api::Ctx;
 use crate::edit::now_micros;
@@ -110,19 +111,7 @@ pub(crate) async fn enclosing(
         (Target::Page(id), None) => page_scope(ctx.db(), tenant, *id).await,
         (Target::Namespace(_) | Target::Set(_), None) => Ok(vec![target.clone()]),
         (Target::Record { partition, offset }, None) => {
-            let row = ctx
-                .db()
-                .query_opt(
-                    "SELECT target_id FROM view.activity
-                     WHERE partition = $1 AND \"offset\" = $2 AND target_kind = $3",
-                    &[
-                        &scatter_log_postgres::ids::partition_to_db(*partition),
-                        &i64::try_from(*offset).unwrap_or(i64::MAX),
-                        &triplespace_projections::common::target_kind::PAGE,
-                    ],
-                )
-                .await?;
-            match row.and_then(|r| r.get::<_, Option<String>>(0)?.parse::<u64>().ok()) {
+            match queries::activity::page_of_record(ctx.db(), *partition, *offset).await? {
                 Some(page) => page_scope(ctx.db(), tenant, page).await,
                 None => Ok(Vec::new()),
             }
@@ -480,17 +469,7 @@ pub async fn undelete(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let t = pages::resolve_title(&site, &name)
         .ok_or_else(|| ApiError::new("invalidtitle", format!("Bad title \"{name}\".")))?;
     let tenant = ctx.tenant.slug.clone();
-    let ids: Vec<u64> = ctx
-        .db()
-        .query(
-            "SELECT page_id FROM view.page WHERE tenant = $1 AND ns = $2 AND title = $3 AND deleted
-             ORDER BY page_id DESC",
-            &[&tenant, &t.namespace, &t.text],
-        )
-        .await?
-        .iter()
-        .filter_map(|r| u64::try_from(r.get::<_, i64>(0)).ok())
-        .collect();
+    let ids = queries::pages::deleted_ids(ctx.db(), &tenant, t.namespace, &t.text).await?;
     // A deleted page that is confidential to a group the caller is outside is not one of
     // its deleted pages to undelete, list or count (09 §5.3).
     let mut ids_seen = Vec::with_capacity(ids.len());
@@ -529,12 +508,7 @@ pub async fn undelete(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         },
     };
     // A page or a reservation that has taken the title since.
-    if ctx
-        .db()
-        .query_opt(
-            "SELECT 1 FROM view.page WHERE tenant = $1 AND ns = $2 AND title = $3 AND NOT deleted",
-            &[&tenant, &t.namespace, &t.text],
-        )
+    if queries::pages::live_id(ctx.db(), &tenant, t.namespace, &t.text)
         .await?
         .is_some()
     {
@@ -685,42 +659,9 @@ async fn restore(
     store.commit(cx).await.map_err(ApiError::internal)
 }
 
-/// A revision of a page, as a partial undeletion addresses it.
-struct PageRevision {
-    revid: u64,
-    partition: u64,
-    offset: u64,
-    source: String,
-    time: u64,
-}
-
 /// A page's revisions, oldest first: every record of the page with a revision ID.
 async fn page_revisions(ctx: &Ctx, page_id: u64) -> Result<Vec<PageRevision>, ApiError> {
-    let rows = ctx
-        .db()
-        .query(
-            "SELECT revid, partition, \"offset\", source,
-                    (EXTRACT(EPOCH FROM time) * 1000000)::bigint
-             FROM view.activity
-             WHERE tenant = $1 AND target_kind = $2 AND target_id = $3 AND revid IS NOT NULL
-             ORDER BY \"offset\"",
-            &[
-                &ctx.tenant.slug,
-                &triplespace_projections::common::target_kind::PAGE,
-                &page_id.to_string(),
-            ],
-        )
-        .await?;
-    Ok(rows
-        .iter()
-        .map(|r| PageRevision {
-            revid: u64::try_from(r.get::<_, i64>(0)).unwrap_or(0),
-            partition: scatter_log_postgres::ids::partition_from_db(r.get(1)),
-            offset: u64::try_from(r.get::<_, i64>(2)).unwrap_or(0),
-            source: r.get(3),
-            time: u64::try_from(r.get::<_, i64>(4)).unwrap_or(0),
-        })
-        .collect())
+    Ok(queries::activity::page_revisions(ctx.db(), &ctx.tenant.slug, page_id).await?)
 }
 
 /// The revisions `timestamps` or `revisions` name among a page's, or `None` when neither
@@ -1138,24 +1079,19 @@ pub async fn protect(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
 
 /// The record a revision ID names: its partition and offset, and its graph.
 async fn record_of(ctx: &Ctx, revid: u64) -> Result<Option<(u64, u64, String)>, ApiError> {
-    let r = i64::try_from(revid).unwrap_or(i64::MAX);
-    let row = ctx
-        .db()
-        .query_opt(
-            "SELECT partition, \"offset\", source, target_kind, target_id FROM view.activity
-             WHERE tenant = $1 AND revid = $2 ORDER BY \"offset\" DESC LIMIT 1",
-            &[&ctx.tenant.slug, &r],
-        )
-        .await?;
-    let Some(row) = row else {
+    let Some(row) = queries::activity::revisions(ctx.db(), &ctx.tenant.slug, revid)
+        .await?
+        .into_iter()
+        .next()
+    else {
         return Ok(None);
     };
     // A revision of a page or entity the caller may not read does not exist for it
     // (09 §5.3). A refusal of the action on its chain is the request's answer: it is not
     // set aside, and nothing is written for a target whose ACL keeps the right from the
     // caller (09 §4.4).
-    let kind = row.get::<_, Option<i16>>(3);
-    let target: Option<String> = row.get(4);
+    let kind = row.target_kind;
+    let target = row.target_id.clone();
     if kind == Some(triplespace_projections::feed::target_kind::PAGE)
         && let Some(page) = target.as_deref().and_then(|id| id.parse::<u64>().ok())
         && matches!(admit(ctx, page, "deleterevision").await?, Admit::Absent)
@@ -1171,11 +1107,7 @@ async fn record_of(ctx: &Ctx, revid: u64) -> Result<Option<(u64, u64, String)>, 
     {
         return Ok(None);
     }
-    Ok(Some((
-        scatter_log_postgres::ids::partition_from_db(row.get(0)),
-        u64::try_from(row.get::<_, i64>(1)).unwrap_or(0),
-        row.get::<_, String>(2),
-    )))
+    Ok(Some((row.partition, row.offset, row.source)))
 }
 
 /// The record a log ID names, for `type=logging`: a log event in any partition, which a
@@ -1183,21 +1115,11 @@ async fn record_of(ctx: &Ctx, revid: u64) -> Result<Option<(u64, u64, String)>, 
 /// the caller may not read does not exist for it (09 §5.3), and so does one restricted to
 /// a group the caller is outside (a `suppress/*` event).
 async fn record_of_event(ctx: &Ctx, logid: u64) -> Result<Option<(u64, u64, String)>, ApiError> {
-    let l = i64::try_from(logid).unwrap_or(i64::MAX);
-    let row = ctx
-        .db()
-        .query_opt(
-            "SELECT partition, \"offset\", source, target_kind, target_id, log_type
-             FROM view.activity
-             WHERE tenant = $1 AND logid = $2 ORDER BY \"offset\" DESC LIMIT 1",
-            &[&ctx.tenant.slug, &l],
-        )
-        .await?;
-    let Some(row) = row else {
+    let Some(row) = queries::activity::event(ctx.db(), &ctx.tenant.slug, logid).await? else {
         return Ok(None);
     };
-    let kind = row.get::<_, Option<i16>>(3);
-    let target: Option<String> = row.get(4);
+    let kind = row.target_kind;
+    let target = row.target_id.clone();
     if kind == Some(triplespace_projections::feed::target_kind::PAGE)
         && let Some(page) = target.as_deref().and_then(|id| id.parse::<u64>().ok())
         && matches!(admit(ctx, page, "deletelogentry").await?, Admit::Absent)
@@ -1213,16 +1135,12 @@ async fn record_of_event(ctx: &Ctx, logid: u64) -> Result<Option<(u64, u64, Stri
     {
         return Ok(None);
     }
-    if row.get::<_, Option<String>>(5).as_deref() == Some("suppress")
+    if row.log_type.as_deref() == Some("suppress")
         && !ctx.caller.effective.holds("suppressrevision")
     {
         return Ok(None);
     }
-    Ok(Some((
-        scatter_log_postgres::ids::partition_from_db(row.get(0)),
-        u64::try_from(row.get::<_, i64>(1)).unwrap_or(0),
-        row.get::<_, String>(2),
-    )))
+    Ok(Some((row.partition, row.offset, row.source)))
 }
 
 /// `action=revisiondelete`.

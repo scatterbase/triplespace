@@ -58,6 +58,7 @@ use scatter_projection::Backend as _;
 use serde_json::{Value, json};
 use triplespace_accounts::ip_block::{Range, RangeError};
 use triplespace_api_ingest::blocks::{BlockError, write};
+use triplespace_projections::queries;
 
 use crate::api::Ctx;
 use crate::edit::now_micros;
@@ -83,21 +84,13 @@ async fn target(ctx: &Ctx) -> Result<(String, String), ApiError> {
     let tenant = &ctx.tenant.slug;
     if let Some(id) = ctx.params.get("id") {
         let n: i64 = id.parse().map_err(|_| ApiError::bad_value("id", id))?;
-        let row = ctx
-            .db()
-            .query_opt(
-                "SELECT a.target_id, v.name FROM view.activity a
-                 JOIN view.actor v ON v.tenant = a.tenant AND v.actor_key = a.target_id
-                 WHERE a.tenant = $1 AND a.logid = $2 AND a.log_type = 'block'",
-                &[tenant, &n],
-            )
+        let (key, shown) = queries::actors::blocked_by_id(ctx.db(), tenant, n)
             .await?
             .ok_or_else(|| {
                 ApiError::new("nosuchblockid", format!("There is no block with ID {n}."))
             })?;
         // A block ID reaches an account whose name may be hidden from the caller (09
         // §6.3): the account is acted on, and the name is not told.
-        let key: String = row.get(0);
         let effective = &ctx.caller.effective;
         let hidden = triplespace_projections::acl_read::hidden_actors(
             ctx.db(),
@@ -111,41 +104,29 @@ async fn target(ctx: &Ctx) -> Result<(String, String), ApiError> {
         let name = if hidden.contains(&key) {
             String::new()
         } else {
-            row.get::<_, Option<String>>(1).unwrap_or_default()
+            shown.unwrap_or_default()
         };
         return Ok((key, name));
     }
-    let row = if let Some(id) = ctx.params.get("userid") {
+    if let Some(id) = ctx.params.get("userid") {
         let n: u64 = id.parse().map_err(|_| ApiError::bad_value("userid", id))?;
-        ctx.db()
-            .query_opt(
-                "SELECT actor_key, name FROM view.actor
-                 WHERE tenant = $1 AND name IS NOT NULL AND split_part(actor_key, ':', 2) = $2
-                 ORDER BY actor_key LIMIT 1",
-                &[tenant, &n.to_string()],
-            )
+        return queries::actors::named_by_user_id(ctx.db(), tenant, n, false)
             .await?
             .ok_or_else(|| {
                 ApiError::new("nosuchuserid", format!("There is no user with ID {n}."))
-            })?
-    } else {
-        let name = ctx.params.required("user")?;
-        let key = crate::activity::actor_key_of(ctx, name)
-            .await?
-            .ok_or_else(|| {
-                ApiError::new("nosuchuser", format!("The user \"{name}\" does not exist."))
-            })?;
-        ctx.db()
-            .query_one(
-                "SELECT actor_key, name FROM view.actor WHERE tenant = $1 AND actor_key = $2",
-                &[tenant, &key],
-            )
-            .await?
-    };
-    Ok((
-        row.get(0),
-        row.get::<_, Option<String>>(1).unwrap_or_default(),
-    ))
+            });
+    }
+    let name = ctx.params.required("user")?;
+    let key = crate::activity::actor_key_of(ctx, name)
+        .await?
+        .ok_or_else(|| {
+            ApiError::new("nosuchuser", format!("The user \"{name}\" does not exist."))
+        })?;
+    // The key was found on the tenant or on the instance; the block is on the tenant's row.
+    let account = queries::actors::account(ctx.db(), tenant, &key)
+        .await?
+        .ok_or_else(|| ApiError::internal(format!("no row on the tenant for {key}")))?;
+    Ok((account.key, account.name.unwrap_or_default()))
 }
 
 async fn save(
@@ -466,14 +447,7 @@ async fn addresses(ctx: &Ctx, farm: bool, holding: Option<&Range>) -> Result<Vec
                 Some(p) => json!(p),
             };
         }
-        let name = ctx
-            .db()
-            .query_opt(
-                "SELECT name FROM view.actor WHERE tenant = $1 AND actor_key = $2",
-                &[&ctx.tenant.slug, &a.by],
-            )
-            .await?
-            .and_then(|n| n.get::<_, Option<String>>(0));
+        let name = queries::actors::name(ctx.db(), &ctx.tenant.slug, &a.by).await?;
         b["by"] = json!(name.unwrap_or(a.by));
         if !farm
             && a.removes
@@ -521,14 +495,7 @@ async fn automatic(ctx: &Ctx) -> Result<Vec<Value>, ApiError> {
             "expiry": crate::entity_json::iso8601(a.expires),
         });
         if tells {
-            let name = ctx
-                .db()
-                .query_opt(
-                    "SELECT name FROM view.actor WHERE tenant = $1 AND actor_key = $2",
-                    &[&ctx.tenant.slug, &a.actor_key],
-                )
-                .await?
-                .and_then(|n| n.get::<_, Option<String>>(0));
+            let name = queries::actors::name(ctx.db(), &ctx.tenant.slug, &a.actor_key).await?;
             b["ts-parent"] = json!(name.unwrap_or(a.actor_key));
         }
         out.push(b);
@@ -587,32 +554,20 @@ pub async fn list(
         query.insert("blocks".into(), json!([]));
         return Ok(());
     }
-    let rows = ctx
-        .db()
-        .query(
-            "SELECT b.actor_key, b.removes, b.expires, a.name,
-                    l.logid, l.actor_key, l.time, l.comment, b.autoblock
-             FROM view.block b
-             LEFT JOIN view.actor a ON a.tenant = b.tenant AND a.actor_key = b.actor_key
-             LEFT JOIN LATERAL (
-               SELECT logid, actor_key, time, comment FROM view.activity
-               WHERE tenant = b.tenant AND target_kind = 3 AND target_id = b.actor_key
-                 AND log_type = 'block' AND log_action IN ('block', 'reblock')
-               ORDER BY time DESC LIMIT 1) l ON true
-             WHERE b.tenant = $1 AND b.layer = 'tenant'
-               AND (b.expires IS NULL OR b.expires > $2)
-               AND ($3 OR b.actor_key = ANY($4))
-             ORDER BY l.time DESC NULLS LAST, b.actor_key
-             LIMIT $5",
-            &[&ctx.tenant.slug, &now, &!asked, &only, &limit],
-        )
-        .await?;
+    let rows = queries::actors::blocks(
+        ctx.db(),
+        &ctx.tenant.slug,
+        now,
+        asked.then_some(only.as_slice()),
+        limit,
+    )
+    .await?;
     // The accounts blocked, and those who blocked them: a blocker whose name is hidden
     // is not named by the blocks they made (09 §6.3).
-    let mut keys: Vec<String> = rows.iter().map(|r| r.get::<_, String>(0)).collect();
-    for by in rows.iter().filter_map(|r| r.get::<_, Option<String>>(5)) {
-        if !keys.contains(&by) {
-            keys.push(by);
+    let mut keys: Vec<String> = rows.iter().map(|r| r.actor_key.clone()).collect();
+    for by in rows.iter().filter_map(|r| r.by.as_ref()) {
+        if !keys.contains(by) {
+            keys.push(by.clone());
         }
     }
     let effective = &ctx.caller.effective;
@@ -636,8 +591,8 @@ pub async fn list(
     .await
     .map_err(ApiError::internal)?;
     let mut out = Vec::new();
-    for r in &rows {
-        let key: String = r.get(0);
+    for r in rows {
+        let key = r.actor_key;
         // A block on an account whose name is hidden from the caller is left out, as
         // MediaWiki leaves it out for those without `hideuser`: its reason, blocker and
         // time describe the person, and its `userid` leads to the account (09 §6.3).
@@ -645,33 +600,23 @@ pub async fn list(
             continue;
         }
         let mut b = serde_json::Map::new();
-        if let Some(id) = r.get::<_, Option<i64>>(4) {
+        if let Some(id) = r.logid {
             b.insert("id".into(), json!(id));
         }
         b.insert("userid".into(), json!(crate::activity::user_id(Some(&key))));
-        b.insert(
-            "user".into(),
-            json!(r.get::<_, Option<String>>(3).unwrap_or(key.clone())),
-        );
+        b.insert("user".into(), json!(r.name.unwrap_or(key.clone())));
         if hidden_at_all.contains(&key) {
             b.insert("ts-hidden".into(), json!(true));
         }
-        let by = r.get::<_, Option<String>>(5);
+        let by = r.by;
         if by.as_ref().is_some_and(|by| hidden.contains(by)) {
             b.insert("byhidden".into(), json!(true));
         } else if let Some(by) = by {
-            let name = ctx
-                .db()
-                .query_opt(
-                    "SELECT name FROM view.actor WHERE tenant = $1 AND actor_key = $2",
-                    &[&ctx.tenant.slug, &by],
-                )
-                .await?
-                .and_then(|n| n.get::<_, Option<String>>(0));
+            let name = queries::actors::name(ctx.db(), &ctx.tenant.slug, &by).await?;
             b.insert("by".into(), json!(name.unwrap_or(by.clone())));
             b.insert("byid".into(), json!(crate::activity::user_id(Some(&by))));
         }
-        if let Some(t) = r.get::<_, Option<std::time::SystemTime>>(6) {
+        if let Some(t) = r.time {
             let micros = t
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX));
@@ -682,23 +627,20 @@ pub async fn list(
         }
         b.insert(
             "expiry".into(),
-            match r.get::<_, Option<i64>>(2) {
+            match r.expires {
                 None => json!("infinite"),
                 Some(t) => json!(crate::entity_json::iso8601(t.cast_unsigned())),
             },
         );
-        b.insert(
-            "reason".into(),
-            json!(r.get::<_, Option<String>>(7).unwrap_or_default()),
-        );
-        let removes = r.get::<_, Option<Vec<String>>>(1);
+        b.insert("reason".into(), json!(r.comment.unwrap_or_default()));
+        let removes = r.removes;
         if removes
             .as_ref()
             .is_some_and(|p| p.iter().any(|x| x == "createaccount"))
         {
             b.insert("nocreate".into(), json!(true));
         }
-        if r.get::<_, bool>(8) {
+        if r.autoblock {
             b.insert("autoblock".into(), json!(true));
         }
         b.insert(
@@ -739,50 +681,23 @@ pub async fn own(ctx: &Ctx) -> Result<Option<serde_json::Map<String, Value>>, Ap
         return Ok(None);
     };
     let now = i64::try_from(now_micros()).unwrap_or(i64::MAX);
-    let Some(r) = ctx
-        .db()
-        .query_opt(
-            "SELECT b.removes, b.expires, l.logid, l.actor_key, l.time, l.comment
-             FROM view.block b
-             LEFT JOIN LATERAL (
-               SELECT logid, actor_key, time, comment FROM view.activity
-               WHERE tenant = b.tenant AND target_kind = 3 AND target_id = b.actor_key
-                 AND log_type = 'block' AND log_action IN ('block', 'reblock')
-                 AND b.layer = 'tenant'
-               ORDER BY time DESC LIMIT 1) l ON true
-             WHERE b.tenant = $1 AND b.actor_key = $2
-               AND (b.expires IS NULL OR b.expires > $3)
-             ORDER BY b.layer = 'tenant' DESC LIMIT 1",
-            &[&ctx.tenant.slug, &key, &now],
-        )
-        .await?
-    else {
+    let Some(r) = queries::actors::block_on(ctx.db(), &ctx.tenant.slug, key, now).await? else {
         return Ok(None);
     };
     let mut u = serde_json::Map::new();
-    if let Some(id) = r.get::<_, Option<i64>>(2) {
+    if let Some(id) = r.logid {
         u.insert("blockid".into(), json!(id));
     }
-    if let Some(by) = r.get::<_, Option<String>>(3) {
-        let name = ctx
-            .db()
-            .query_opt(
-                "SELECT name FROM view.actor WHERE tenant = $1 AND actor_key = $2",
-                &[&ctx.tenant.slug, &by],
-            )
-            .await?
-            .and_then(|n| n.get::<_, Option<String>>(0));
+    if let Some(by) = r.by {
+        let name = queries::actors::name(ctx.db(), &ctx.tenant.slug, &by).await?;
         u.insert("blockedby".into(), json!(name.unwrap_or(by.clone())));
         u.insert(
             "blockedbyid".into(),
             json!(crate::activity::user_id(Some(&by))),
         );
     }
-    u.insert(
-        "blockreason".into(),
-        json!(r.get::<_, Option<String>>(5).unwrap_or_default()),
-    );
-    if let Some(t) = r.get::<_, Option<std::time::SystemTime>>(4) {
+    u.insert("blockreason".into(), json!(r.comment.unwrap_or_default()));
+    if let Some(t) = r.time {
         let micros = t
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX));
@@ -793,12 +708,12 @@ pub async fn own(ctx: &Ctx) -> Result<Option<serde_json::Map<String, Value>>, Ap
     }
     u.insert(
         "blockexpiry".into(),
-        match r.get::<_, Option<i64>>(1) {
+        match r.expires {
             None => json!("infinite"),
             Some(t) => json!(crate::entity_json::iso8601(t.cast_unsigned())),
         },
     );
-    if r.get::<_, Option<Vec<String>>>(0)
+    if r.removes
         .is_some_and(|p| p.iter().any(|x| x == "createaccount"))
     {
         u.insert("blocknocreate".into(), json!(true));

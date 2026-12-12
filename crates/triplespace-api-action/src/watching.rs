@@ -8,6 +8,7 @@
 use serde_json::Value;
 use triplespace_accounts::watch::{self, Watch};
 use triplespace_projections::feed::TargetSet;
+use triplespace_projections::queries;
 use triplespace_projections::watched::{self, Expanded, Target};
 
 use crate::api::Ctx;
@@ -49,16 +50,13 @@ pub async fn target_of_title(
     let subject_ns =
         triplespace_projections::watched::subject_ns(t.namespace).unwrap_or(t.namespace);
     for ns in [t.namespace, subject_ns] {
-        if let Some(r) = ctx
-            .db()
-            .query_opt(
-                "SELECT page_id FROM view.page WHERE tenant = $1 AND ns = $2 AND title = $3 AND NOT deleted",
-                &[&ctx.tenant.slug, &ns, &t.text],
-            )
-            .await?
-            && hidden.page(ns, u64::try_from(r.get::<_, i64>(0)).unwrap_or(0))
+        if let Some(id) = queries::pages::live_id(ctx.db(), &ctx.tenant.slug, ns, &t.text).await?
+            && hidden.page(ns, id)
         {
-            return Ok(Some((watch::kind::TITLE, format!("{subject_ns}:{}", t.text))));
+            return Ok(Some((
+                watch::kind::TITLE,
+                format!("{subject_ns}:{}", t.text),
+            )));
         }
     }
     Ok(Some(
@@ -76,15 +74,8 @@ pub async fn target_of_title(
 /// A database failure.
 pub async fn target_of_page(ctx: &Ctx, page_id: u64) -> Result<Option<Target>, ApiError> {
     let hidden = pages::hidden(ctx).await?;
-    let id = i64::try_from(page_id).unwrap_or(i64::MAX);
-    if let Some(r) = ctx
-        .db()
-        .query_opt(
-            "SELECT ns FROM view.page WHERE tenant = $1 AND page_id = $2",
-            &[&ctx.tenant.slug, &id],
-        )
-        .await?
-        && hidden.page(r.get(0), page_id)
+    if let Some(p) = queries::pages::named(ctx.db(), &ctx.tenant.slug, page_id).await?
+        && hidden.page(p.ns, page_id)
     {
         return Ok(None);
     }
@@ -153,20 +144,14 @@ pub async fn title_of(
         watch::kind::ENTITY => triplespace_projections::acl_read::entity_namespace(&w.id)
             .map(|ns| (ns, site.prefixed(ns, &w.id))),
         watch::kind::PAGE => {
-            let Ok(id) = w.id.parse::<i64>() else {
+            let Ok(id) = w.id.parse::<u64>() else {
                 return Ok(None);
             };
             let hidden = pages::hidden(ctx).await?;
-            db.query_opt(
-                "SELECT ns, title FROM view.page WHERE tenant = $1 AND page_id = $2 AND NOT deleted",
-                &[tenant, &id],
-            )
-            .await?
-            .filter(|r| !hidden.page(r.get(0), u64::try_from(id).unwrap_or(0)))
-            .map(|r| {
-                let ns: i32 = r.get(0);
-                (ns, site.prefixed(ns, &r.get::<_, String>(1)))
-            })
+            queries::pages::named(db, tenant, id)
+                .await?
+                .filter(|p| !p.deleted && !hidden.page(p.ns, id))
+                .map(|p| (p.ns, site.prefixed(p.ns, &p.title)))
         }
         watch::kind::ACTOR => {
             let hidden = triplespace_projections::acl_read::hidden_actors(
@@ -181,12 +166,9 @@ pub async fn title_of(
             if hidden.contains(&w.id) {
                 None
             } else {
-                db.query_opt(
-                    "SELECT name FROM view.actor WHERE tenant = $1 AND actor_key = $2 AND name IS NOT NULL",
-                    &[tenant, &w.id],
-                )
-                .await?
-                .map(|r| (2, site.prefixed(2, &r.get::<_, String>(0))))
+                queries::actors::name(db, tenant, &w.id)
+                    .await?
+                    .map(|name| (2, site.prefixed(2, &name)))
             }
         }
         watch::kind::TITLE => w.id.split_once(':').and_then(|(ns, t)| {

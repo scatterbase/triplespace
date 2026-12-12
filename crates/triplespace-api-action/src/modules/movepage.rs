@@ -127,18 +127,10 @@ async fn occupant(
     if !there.is_redirect || there.revisions != 1 {
         return Err(exists());
     }
-    let points_here = ctx
-        .db()
-        .query_opt(
-            "SELECT 1 FROM view.redirect WHERE tenant = $1 AND page_id = $2 AND target_page_id = $3",
-            &[
-                tenant,
-                &i64::try_from(there.page_id).unwrap_or(i64::MAX),
-                &i64::try_from(page.page_id).unwrap_or(i64::MAX),
-            ],
-        )
-        .await?
-        .is_some();
+    let points_here =
+        triplespace_projections::queries::pages::redirect(ctx.db(), tenant, there.page_id)
+            .await?
+            .is_some_and(|r| r.page_id == Some(page.page_id));
     if !points_here {
         return Err(exists());
     }
@@ -158,18 +150,11 @@ async fn subpages(ctx: &Ctx, ns: i32, title: &str) -> Result<Vec<Page>, ApiError
             .replace('%', "\\%")
             .replace('_', "\\_")
     );
-    let rows = ctx
-        .db()
-        .query(
-            "SELECT page_id FROM view.page
-             WHERE tenant = $1 AND ns = $2 AND title LIKE $3 AND NOT deleted AND latest_offset IS NOT NULL
-             ORDER BY title",
-            &[&ctx.tenant.slug, &ns, &pattern],
-        )
-        .await?;
+    let ids =
+        triplespace_projections::queries::pages::ids_like(ctx.db(), &ctx.tenant.slug, ns, &pattern)
+            .await?;
     let mut out = Vec::new();
-    for r in rows {
-        let id = u64::try_from(r.get::<_, i64>(0)).unwrap_or(0);
+    for id in ids {
         if let Some(p) = pages::by_id(ctx.db(), &ctx.tenant.slug, &pages::Hidden::NONE, id).await? {
             out.push(p);
         }

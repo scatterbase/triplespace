@@ -21,6 +21,7 @@ use scatter_wikitext::{Config, PageInfo, Rendered, Resolver, Title, parse_target
 use scatter_wikitext_expand::{ExpandHost, Expansion, Transcluded};
 use tokio_postgres::Client;
 pub use triplespace_projections::acl_read::{Held, Hidden};
+use triplespace_projections::queries;
 
 use crate::api::Ctx;
 use crate::response::ApiError;
@@ -115,58 +116,7 @@ fn config_for(site: &str) -> Arc<Config> {
     .config()
 }
 
-/// A document page's row.
-#[derive(Debug, Clone)]
-pub struct Page {
-    /// Its page ID.
-    pub page_id: u64,
-    /// Its namespace.
-    pub ns: i32,
-    /// Its title within the namespace.
-    pub title: String,
-    /// Its content model.
-    pub model: String,
-    /// The latest revision.
-    pub latest_revid: Option<u64>,
-    /// The latest record's offset, the base of an edit.
-    pub latest_offset: Option<u64>,
-    /// Bytes of the latest text.
-    pub len: i32,
-    /// When it last changed, µs since the epoch.
-    pub latest_at: Option<u64>,
-    /// Whether the latest text is a redirect.
-    pub is_redirect: bool,
-    /// How many revisions it has.
-    pub revisions: i32,
-}
-
-const PAGE_COLUMNS: &str = "page_id, ns, title, content_model, latest_revid, latest_offset,
-    COALESCE(len, 0), (EXTRACT(EPOCH FROM latest_at) * 1000000)::bigint, is_redirect, revisions";
-
-/// A thread goes with its home (09 §4.4): one homed on a deleted talk page or board is
-/// not served at its own title or page ID either, as `GET /thread/{id}` answers 410 for
-/// it. A condition on `view.page`, for the lookups that leave a deleted page out, and the
-/// one every list of pages applies ([`triplespace_projections::acl_read::HOME_STANDS`]).
-const HOME_STANDS: &str = triplespace_projections::acl_read::HOME_STANDS;
-
-fn page_of(r: &tokio_postgres::Row) -> Page {
-    let u = |i: usize| {
-        r.get::<_, Option<i64>>(i)
-            .and_then(|v| u64::try_from(v).ok())
-    };
-    Page {
-        page_id: u64::try_from(r.get::<_, i64>(0)).unwrap_or(0),
-        ns: r.get(1),
-        title: r.get(2),
-        model: r.get(3),
-        latest_revid: u(4),
-        latest_offset: u(5),
-        len: r.get(6),
-        latest_at: u(7),
-        is_redirect: r.get(8),
-        revisions: r.get(9),
-    }
-}
+pub use triplespace_projections::queries::pages::Page;
 
 /// What the caller may not read on the tenant (0056 §5; 09 §5.3): the index of the
 /// request's one viewer ([`Ctx::viewer`]). Pass it to the lookups below on every read, so
@@ -195,11 +145,6 @@ pub async fn private_to(ctx: &Ctx) -> Result<bool, ApiError> {
     .map_err(ApiError::internal)
 }
 
-/// A row, unless the caller may not read it.
-fn visible(row: Option<&tokio_postgres::Row>, hidden: &Hidden) -> Option<Page> {
-    row.map(page_of).filter(|p| !hidden.page(p.ns, p.page_id))
-}
-
 /// The page with a title, if one exists, is not deleted and is not hidden.
 pub async fn by_title(
     db: &Client,
@@ -208,17 +153,7 @@ pub async fn by_title(
     ns: i32,
     title: &str,
 ) -> Result<Option<Page>, ApiError> {
-    let row = db
-        .query_opt(
-            &format!(
-                "SELECT {PAGE_COLUMNS} FROM view.page
-                 WHERE tenant = $1 AND ns = $2 AND title = $3 AND NOT deleted AND latest_offset IS NOT NULL
-                   AND {HOME_STANDS}"
-            ),
-            &[&tenant, &ns, &title],
-        )
-        .await?;
-    Ok(visible(row.as_ref(), hidden))
+    Ok(queries::pages::by_title(db, tenant, hidden, ns, title).await?)
 }
 
 /// The deleted pages that had a title, newest first, for a member of their deletion
@@ -226,21 +161,10 @@ pub async fn by_title(
 /// its own (09 §6.2); an absent one is left out (09 §5.3). Threads and talk pages included.
 pub async fn deleted_by_title(ctx: &Ctx, ns: i32, title: &str) -> Result<Vec<Page>, ApiError> {
     let tenant = &ctx.tenant.slug;
-    let rows = ctx
-        .db()
-        .query(
-            &format!(
-                "SELECT {PAGE_COLUMNS} FROM view.page
-                 WHERE tenant = $1 AND ns = $2 AND title = $3 AND deleted
-                 ORDER BY page_id DESC"
-            ),
-            &[tenant, &ns, &title],
-        )
-        .await?;
+    let rows = queries::pages::deleted_by_title(ctx.db(), tenant, ns, title).await?;
     let mut out = Vec::new();
     let at = scatter_actors::Timestamp(crate::edit::now_micros());
-    for r in &rows {
-        let page = page_of(r);
+    for page in rows {
         let chain = triplespace_projections::acl_read::page_chain(ctx.db(), tenant, page.page_id)
             .await
             .map_err(ApiError::internal)?;
@@ -274,17 +198,7 @@ pub async fn by_id(
     hidden: &Hidden,
     page_id: u64,
 ) -> Result<Option<Page>, ApiError> {
-    let row = db
-        .query_opt(
-            &format!(
-                "SELECT {PAGE_COLUMNS} FROM view.page
-                 WHERE tenant = $1 AND page_id = $2 AND NOT deleted AND latest_offset IS NOT NULL
-                   AND {HOME_STANDS}"
-            ),
-            &[&tenant, &i64::try_from(page_id).unwrap_or(i64::MAX)],
-        )
-        .await?;
-    Ok(visible(row.as_ref(), hidden))
+    Ok(queries::pages::by_id(db, tenant, hidden, page_id).await?)
 }
 
 /// The page a revision belongs to, if the page is not deleted and not hidden.
@@ -294,16 +208,9 @@ pub async fn by_revid(
     hidden: &Hidden,
     revid: u64,
 ) -> Result<Option<Page>, ApiError> {
-    let row = db
-        .query_opt(
-            "SELECT target_id FROM view.activity
-             WHERE tenant = $1 AND revid = $2 AND target_kind = 2",
-            &[&tenant, &i64::try_from(revid).unwrap_or(i64::MAX)],
-        )
-        .await?;
-    match row.and_then(|r| r.get::<_, Option<String>>(0)?.parse::<u64>().ok()) {
-        Some(id) => by_id(db, tenant, hidden, id).await,
-        None => Ok(None),
+    match queries::activity::page_of_revid(db, tenant, revid).await? {
+        Some((_, Some(id))) => by_id(db, tenant, hidden, id).await,
+        _ => Ok(None),
     }
 }
 
@@ -618,17 +525,6 @@ impl Resolver for Links {
     }
 }
 
-/// The pages among the titles a text links, with their redirects: those a list may name,
-/// so not a deleted one nor a thread under a deleted home.
-const LINKED_PAGES: &str = concat!(
-    "SELECT p.ns, p.title, p.is_redirect, p.page_id, r.target_ns, r.target_title FROM view.page p
-     JOIN unnest($2::int[], $3::text[]) AS w(ns, title) ON p.ns = w.ns AND p.title = w.title
-     LEFT JOIN view.redirect r ON r.tenant = p.tenant AND r.page_id = p.page_id
-     WHERE p.tenant = $1 AND NOT p.deleted AND p.latest_offset IS NOT NULL
-       AND ",
-    triplespace_projections::home_stands!("p")
-);
-
 impl Links {
     fn prefixed(&self, t: &Title) -> String {
         t.prefixed(&self.config)
@@ -670,58 +566,20 @@ impl Links {
             }
         }
         let mut pages = HashMap::new();
-        if !titles.is_empty() {
-            for r in db.query(LINKED_PAGES, &[&tenant, &nss, &titles]).await? {
-                let ns: i32 = r.get(0);
-                if hidden.page(ns, u64::try_from(r.get::<_, i64>(3)).unwrap_or(0)) {
-                    continue;
-                }
-                // Where a redirect goes, for its links' `title` (19 §5.10).
-                let to = match (r.get::<_, Option<i32>>(4), r.get::<_, Option<String>>(5)) {
-                    (Some(tns), Some(title)) => Some(site.prefixed(tns, &title)),
-                    _ => None,
-                };
-                pages.insert((ns, r.get::<_, String>(1)), (r.get::<_, bool>(2), to));
-            }
+        for l in queries::pages::linked(db, tenant, hidden, &nss, &titles).await? {
+            // Where a redirect goes, for its links' `title` (19 §5.10).
+            let to = l.target.map(|(ns, title)| site.prefixed(ns, &title));
+            pages.insert((l.ns, l.title), (l.is_redirect, to));
         }
         let mut entities = HashSet::new();
         let mut labels = HashMap::new();
         if !ids.is_empty() && !hidden.every_entity() {
             // The entities the viewer may read, as an entity search filters them: by ID
             // and set, by namespace and by the graph serving each (0056 §8).
-            let graph = crate::modules::search::graph_filter("e.id", "$5");
-            for r in db
-                .query(
-                    &format!(
-                        "SELECT e.id FROM view.entity e
-                         WHERE e.tenant IN ($1, '') AND e.id = ANY($2) AND NOT e.deleted
-                           AND NOT (e.id = ANY($3)) AND NOT (e.type = ANY($4)) AND {graph}"
-                    ),
-                    &[
-                        &tenant,
-                        &ids,
-                        &hidden.entity_ids(),
-                        &hidden.entity_types(),
-                        &hidden.graph_list(),
-                    ],
-                )
-                .await?
-            {
-                entities.insert(r.get::<_, String>(0));
-            }
+            entities.extend(queries::entities::readable_among(db, tenant, hidden, &ids).await?);
             // Labels of those alone: a hidden entity's label would name it.
             let ids: Vec<&String> = ids.iter().filter(|id| entities.contains(*id)).collect();
-            for r in db
-                .query(
-                    "SELECT entity_id, text FROM view.term
-                     WHERE tenant IN ($1, '') AND entity_id = ANY($2) AND kind = 1 AND lang = $3
-                     ORDER BY (tenant = $1)",
-                    &[&tenant, &ids, &site.lang],
-                )
-                .await?
-            {
-                let id: String = r.get(0);
-                let label: String = r.get(1);
+            for (id, label) in queries::entities::labels_in(db, tenant, &ids, &site.lang).await? {
                 // Wikibase writes an entity link without its own text as `label (ID)`.
                 labels.insert(id.clone(), format!("{label} ({id})"));
             }

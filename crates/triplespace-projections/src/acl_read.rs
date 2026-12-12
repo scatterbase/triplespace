@@ -346,11 +346,39 @@ macro_rules! home_stands {
     };
 }
 
+/// The SQL that is true of a `view.page` row, named by the alias given, that a list may
+/// name for this viewer (09 §5.3, §9.3; 0118 §4): the page is written and not deleted, its
+/// home stands ([`home_stands!`]), and the viewer's index hides neither its namespace nor
+/// the page. `$ns` and `$ids` name the parameters that carry [`Hidden::namespace_list`]
+/// and [`Hidden::page_ids`]. The tenant's own restriction empties the list before it is
+/// asked ([`Hidden::every_page`]). This is the one page-visible predicate: every list of
+/// pages, a stored public form's among them, is filtered with it. A literal, as
+/// [`home_stands!`] is.
+#[macro_export]
+macro_rules! page_visible {
+    ($alias:literal, $ns:literal, $ids:literal) => {
+        concat!(
+            "(NOT ",
+            $alias,
+            ".deleted AND ",
+            $alias,
+            ".latest_offset IS NOT NULL AND NOT (",
+            $alias,
+            ".ns = ANY(",
+            $ns,
+            ") OR ",
+            $alias,
+            ".page_id = ANY(",
+            $ids,
+            ")) AND ",
+            $crate::home_stands!($alias),
+            ")"
+        )
+    };
+}
+
 /// [`home_stands!`] of `view.page` named in full, for a statement that gives it no alias.
 pub const HOME_STANDS: &str = home_stands!("view.page");
-
-/// [`home_stands!`] of `view.page` as `p`.
-pub const HOME_STANDS_P: &str = home_stands!("p");
 
 /// Whether a page is listed at all: it is not deleted and its home stands
 /// ([`HOME_STANDS`]). `false` for a page that does not exist.
@@ -1332,6 +1360,25 @@ pub async fn tenant_hidden<C: Partitions>(
             .iter()
             .any(|a| unmet(a, effective, at) == Some(ReadKind::Confidential)),
     )
+}
+
+/// Whether the principal may read the tenant at all (09 §4.7):
+/// [`scatter_actors::read_decision`] over the tenant's own ACL. It is what a dump, a bundle and the update stream ask before they
+/// serve anything of the tenant, and it differs from [`tenant_hidden`] for one principal:
+/// one that does not hold `read` reads no tenant, and no tenant is private to it.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn tenant_readable<C: Partitions>(
+    client: &C,
+    tenant: &str,
+    effective: &Effective,
+    at: Timestamp,
+) -> Result<bool, String> {
+    let chain = current(client, tenant, &[AclTarget::Tenant(tenant.to_string())]).await?;
+    Ok(scatter_actors::read_decision(effective, &chain, at)
+        == scatter_actors::ReadDecision::Readable)
 }
 
 /// Which of these actors' names the principal may not see: those with an `actor` ACL

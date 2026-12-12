@@ -176,6 +176,7 @@ pub(crate) async fn content_at(
             ctx.db(),
             &ctx.tenant.slug,
             &ctx.caller.effective,
+            &ctx.viewer().await?.hidden,
             page.page_id,
             Some(r),
         )
@@ -190,6 +191,7 @@ pub(crate) async fn content_at(
             ctx.db(),
             &ctx.tenant.slug,
             &ctx.caller.effective,
+            &ctx.viewer().await?.hidden,
             page.page_id,
             Some(r),
             scatter_actors::Timestamp(crate::edit::now_micros()),

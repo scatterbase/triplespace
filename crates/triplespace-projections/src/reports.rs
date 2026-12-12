@@ -715,10 +715,8 @@ const BUILD_WITH: &str = concat!(
     crate::home_stands!("view.page"),
     "),
   vis AS (SELECT page_id, ns, title, is_redirect, ns::text || ':' || title AS key FROM view.page
-          WHERE tenant = $1 AND NOT deleted AND latest_offset IS NOT NULL
-            AND NOT (ns = ANY($2) OR page_id = ANY($3))
-            AND ",
-    crate::home_stands!("view.page"),
+          WHERE tenant = $1 AND ",
+    crate::page_visible!("view.page", "$2", "$3"),
     "),
   incoming AS (SELECT l.target_id AS key, COUNT(DISTINCT l.from_page) AS n
                FROM view.page_link l JOIN vis s ON s.page_id = l.from_page
@@ -976,12 +974,7 @@ pub async fn read<C: crate::common::Partitions>(
 }
 
 /// The visible-page condition on `p`, with `$2` and `$3` the hidden namespaces and pages.
-const VISIBLE: &str = concat!(
-    "p.tenant = $1 AND NOT p.deleted AND p.latest_offset IS NOT NULL
-                       AND NOT (p.ns = ANY($2) OR p.page_id = ANY($3))
-                       AND ",
-    crate::home_stands!("p")
-);
+const VISIBLE: &str = concat!("p.tenant = $1 AND ", crate::page_visible!("p", "$2", "$3"));
 
 #[allow(clippy::too_many_lines)]
 async fn read_index<C: PgClient>(

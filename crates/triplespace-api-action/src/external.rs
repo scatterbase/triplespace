@@ -16,6 +16,8 @@ use triplespace_api_ingest::accounts::{
     CreateError, Credential, create, reclaim, rename_to_derived,
 };
 
+use triplespace_projections::queries;
+
 use crate::app::App;
 use crate::response::ApiError;
 use crate::tenant::Tenant;
@@ -480,15 +482,9 @@ async fn log_in(
 ) -> Result<Conclusion, ApiError> {
     match open_for(scope.db, &scope.tenant.slug, actor_key, previous).await {
         Ok(session) => {
-            let name: Option<String> = scope
-                .db
-                .query_opt(
-                    "SELECT name FROM view.actor WHERE tenant = $1 AND actor_key = $2",
-                    &[&scope.tenant.slug, &actor_key],
-                )
+            let name = queries::actors::name(scope.db, &scope.tenant.slug, actor_key)
                 .await
-                .map_err(ApiError::internal)?
-                .and_then(|r| r.get(0));
+                .map_err(ApiError::internal)?;
             Ok(Conclusion::LoggedIn {
                 session,
                 name: name.unwrap_or_default(),
@@ -540,16 +536,9 @@ enum Vouched {
 /// The users API of the wiki the tenant adopted: the registry entry under its
 /// `adopted_from` origin, else `{adopted_from}w/api.php` (0088 §8).
 async fn source_api(scope: Scope<'_>) -> Result<Option<String>, ApiError> {
-    let adopted: Option<String> = scope
-        .db
-        .query_opt(
-            "SELECT config->>'adopted_from' FROM view.registry
-             WHERE tenant = '' AND kind = 'tenant' AND code = $1",
-            &[&scope.tenant.slug],
-        )
+    let adopted = queries::registry::adopted_from(scope.db, &scope.tenant.slug)
         .await
-        .map_err(ApiError::internal)?
-        .and_then(|r| r.get(0));
+        .map_err(ApiError::internal)?;
     let Some(adopted) = adopted else {
         return Ok(None);
     };
@@ -602,15 +591,10 @@ async fn vouch(
     };
     let tenant = scope.tenant.slug.as_str();
     let actor_key = format!("{}:{n}", scope.tenant.issuer);
-    let exists = scope
-        .db
-        .query_opt(
-            "SELECT 1 FROM view.actor WHERE tenant = $1 AND actor_key = $2 AND kind = 'registered'",
-            &[&tenant, &actor_key],
-        )
+    let exists = queries::actors::account(scope.db, tenant, &actor_key)
         .await
         .map_err(ApiError::internal)?
-        .is_some();
+        .is_some_and(|a| a.kind == "registered");
     if !exists {
         return Ok(Vouched::NoUser);
     }

@@ -95,19 +95,15 @@ async fn tenant_dir(app: &App, origin: &Origin, headers: &HeaderMap) -> Result<D
     let anonymous = crate::auth::Caller::resolve(&**client, &tenant.slug, &HeaderMap::new())
         .await
         .map_err(|e| plain(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
-    let chain = triplespace_projections::acl_read::current(
+    let readable = triplespace_projections::acl_read::tenant_readable(
         &**client,
         &tenant.slug,
-        &[scatter_actors::Target::Tenant(tenant.slug.clone())],
+        &anonymous.effective,
+        scatter_actors::Timestamp(crate::edit::now_micros()),
     )
     .await
     .map_err(|e| plain(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
-    let decision = scatter_actors::read_decision(
-        &anonymous.effective,
-        &chain,
-        scatter_actors::Timestamp(crate::edit::now_micros()),
-    );
-    if decision != scatter_actors::ReadDecision::Readable {
+    if !readable {
         return Err(not_found());
     }
     let dir = root.join(&tenant.slug);

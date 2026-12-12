@@ -138,14 +138,7 @@ pub(crate) async fn names(
     who: &Effective,
     keys: &[String],
 ) -> Result<HashMap<String, Option<String>>, ApiError> {
-    let rows = db
-        .query(
-            "SELECT DISTINCT ON (actor_key) actor_key, coalesce(name, raw, actor_key)
-             FROM view.actor WHERE actor_key = ANY($1) AND tenant IN ($2, '')
-             ORDER BY actor_key, (tenant = $2) DESC",
-            &[&keys, &tenant],
-        )
-        .await?;
+    let rows = triplespace_projections::queries::actors::display_names(db, tenant, keys).await?;
     let hidden = triplespace_projections::acl_read::hidden_actors(
         db,
         tenant,
@@ -156,10 +149,9 @@ pub(crate) async fn names(
     .await
     .map_err(ApiError::internal)?;
     Ok(rows
-        .iter()
-        .map(|r| {
-            let key: String = r.get(0);
-            let name = (!hidden.contains(&key)).then(|| r.get::<_, String>(1));
+        .into_iter()
+        .map(|(key, name)| {
+            let name = (!hidden.contains(&key)).then_some(name);
             (key, name)
         })
         .collect())
@@ -175,17 +167,10 @@ pub async fn add_html(
     db: &Client,
     tenant: &str,
     who: &Effective,
+    hidden: &triplespace_projections::acl_read::Hidden,
     body: &mut Value,
 ) -> Result<(), ApiError> {
     let site = Site::load_for(db, tenant).await?;
-    let hidden = triplespace_projections::acl_read::hidden(
-        db,
-        tenant,
-        who,
-        Timestamp(crate::edit::now_micros()),
-    )
-    .await
-    .map_err(ApiError::internal)?;
     let title = body["title"].as_str().unwrap_or_default().to_string();
     let page = Title::new(NS_THREAD, &title);
     for key in ["home", "listings"] {
@@ -264,7 +249,7 @@ pub async fn add_html(
             }
             _ => text,
         };
-        let html = render_post(db, tenant, &site, &hidden, &page, &media, &text).await?;
+        let html = render_post(db, tenant, &site, hidden, &page, &media, &text).await?;
         note["html"] = json!(html);
     }
     Ok(())

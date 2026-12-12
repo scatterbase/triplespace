@@ -296,19 +296,9 @@ impl App {
     pub async fn catch_up_async(&self) -> Result<u64, String> {
         // Addressing writes inboxes in `private`: the notifier's pool (0013 §4, A99).
         let mut client = self.notify_pool().get().await.map_err(|e| e.to_string())?;
-        let behind: Vec<(i64, String)> = client
-            .query(
-                "SELECT p.partition, p.name FROM log.partition p
-                 LEFT JOIN ops.projection_state s
-                   ON s.projection = 'addressing' AND s.partition = p.partition
-                 WHERE p.next_offset > coalesce(s.applied_offset, 0)",
-                &[],
-            )
+        let behind = triplespace_projections::queries::addressing::behind(&**client)
             .await
-            .map_err(|e| e.to_string())?
-            .iter()
-            .map(|r| (r.get(0), r.get(1)))
-            .collect();
+            .map_err(|e| e.to_string())?;
         if behind.is_empty() {
             return Ok(0);
         }
@@ -319,15 +309,7 @@ impl App {
             .map(|(p, _)| *p)
             .collect();
         if !skipped.is_empty() {
-            client
-                .execute(
-                    "INSERT INTO ops.projection_state (projection, partition, applied_offset)
-                     SELECT 'addressing', p.partition, p.next_offset FROM log.partition p
-                     WHERE p.partition = ANY($1)
-                     ON CONFLICT (projection, partition)
-                     DO UPDATE SET applied_offset = EXCLUDED.applied_offset, updated_at = now()",
-                    &[&skipped],
-                )
+            triplespace_projections::queries::addressing::skip(&**client, &skipped)
                 .await
                 .map_err(|e| e.to_string())?;
         }
@@ -547,14 +529,13 @@ impl App {
         client: &C,
         tenant: &str,
     ) -> Result<crate::l0::Stamped, String> {
-        let frontier: Option<i64> = client
-            .query_one(
-                "SELECT max(\"offset\") FROM view.registry WHERE tenant = $1 AND kind = $2",
-                &[&tenant, &triplespace_projections::entity_sources::KIND],
-            )
-            .await
-            .map_err(|e| e.to_string())?
-            .get(0);
+        let frontier = triplespace_projections::queries::registry::frontier(
+            client,
+            tenant,
+            triplespace_projections::entity_sources::KIND,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
         let Some(frontier) = frontier else {
             return Ok((None, Registry::default_registry()));
         };

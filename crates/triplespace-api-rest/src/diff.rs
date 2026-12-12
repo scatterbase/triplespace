@@ -45,8 +45,9 @@ use triplespace_api_action::App;
 use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::http_cache::{self, Class};
 use triplespace_projections::activity::mirror_facts;
-use triplespace_projections::common::{PAYLOAD_CHANGESET, PartitionInfo, operation};
+use triplespace_projections::common::{PAYLOAD_CHANGESET, operation};
 use triplespace_projections::feed::iso8601;
+use triplespace_projections::queries::{self, activity::Facts as RowFacts};
 use triplespace_projections::revisions::{self, LocalRevision};
 
 use crate::entity_route::{self, error, internal};
@@ -89,13 +90,10 @@ async fn visibility_of(
     let Some(revid) = revid else {
         return Ok(0);
     };
-    let row = client
-        .query_opt(
-            "SELECT visibility FROM view.activity WHERE tenant = $1 AND revid = $2",
-            &[&tenant, &i64::try_from(revid).unwrap_or(i64::MAX)],
-        )
-        .await?;
-    Ok(row.map_or(0, |r| r.get(0)))
+    Ok(queries::activity::revisions(client, tenant, revid)
+        .await?
+        .first()
+        .map_or(0, |r| r.visibility))
 }
 
 /// `bits` with the actor hidden for each of `revisions` whose author's name an `actor` ACL
@@ -176,45 +174,13 @@ fn state_json(before: &LocalState, after: &LocalState) -> Value {
 }
 
 /// The activity row of one record, for the parts the diff does not hold.
-struct RowFacts {
-    source: String,
-    kind: String,
-    target_id: Option<String>,
-    revid: Option<i64>,
-    size: Option<i32>,
-    delta: Option<i32>,
-    changes: Option<Value>,
-    job: Option<i64>,
-}
-
 async fn row_facts(
     client: &tokio_postgres::Client,
     tenant: &str,
     partition: u64,
     offset: u64,
 ) -> Result<Option<RowFacts>, tokio_postgres::Error> {
-    let row = client
-        .query_opt(
-            "SELECT source, kind, target_id, revid, size, delta, changes, job_id
-             FROM view.activity WHERE tenant IN ($1, '') AND partition = $2 AND \"offset\" = $3
-             ORDER BY (tenant = $1) DESC LIMIT 1",
-            &[
-                &tenant,
-                &scatter_log_postgres::ids::partition_to_db(partition),
-                &i64::try_from(offset).unwrap_or(i64::MAX),
-            ],
-        )
-        .await?;
-    Ok(row.map(|r| RowFacts {
-        source: r.get(0),
-        kind: r.get(1),
-        target_id: r.get(2),
-        revid: r.get(3),
-        size: r.get(4),
-        delta: r.get(5),
-        changes: r.get(6),
-        job: r.get(7),
-    }))
+    queries::activity::facts(client, tenant, partition, offset).await
 }
 
 /// The same facts for a record with no activity row: the record of a **load** (a dump sync
@@ -229,22 +195,11 @@ async fn loaded_facts(
     partition: u64,
     offset: u64,
 ) -> Result<Option<RowFacts>, String> {
-    let Some(row) = client
-        .query_opt(
-            "SELECT tenant, name FROM view.partition WHERE partition = $1 AND tenant IN ($2, '')",
-            &[
-                &scatter_log_postgres::ids::partition_to_db(partition),
-                &tenant,
-            ],
-        )
+    let Some(info) = queries::activity::partition_here(client, tenant, partition)
         .await
         .map_err(|e| e.to_string())?
     else {
         return Ok(None);
-    };
-    let info = PartitionInfo {
-        tenant: row.get(0),
-        name: row.get(1),
     };
     if !info.is_mirror() {
         return Ok(None);

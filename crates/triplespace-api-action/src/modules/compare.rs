@@ -136,21 +136,13 @@ async fn side(ctx: &Ctx, site: &Site, prefix: &str) -> Result<Option<Rev>, ApiEr
     let (ask, revid) = if let Some(r) = p("rev") {
         let name = format!("{prefix}rev");
         let r: u64 = r.parse().map_err(|_| ApiError::bad_value(&name, r))?;
-        let row = ctx
-            .db()
-            .query_opt(
-                "SELECT target_kind, target_id FROM view.activity
-                 WHERE tenant = $1 AND revid = $2 AND source IN ('local', 'pages')
-                   AND target_kind IN (1, 2)",
-                &[&ctx.tenant.slug, &i64::try_from(r).unwrap_or(i64::MAX)],
-            )
-            .await?;
-        let ask = match row.map(|row| {
-            (
-                row.get::<_, Option<i16>>(0),
-                row.get::<_, Option<String>>(1),
-            )
-        }) {
+        let named = triplespace_projections::queries::activity::target_of_revid(
+            ctx.db(),
+            &ctx.tenant.slug,
+            r,
+        )
+        .await?;
+        let ask = match named {
             // A revision of an entity the caller may not read is no revision, as one of
             // a page is: `missingtitle` here would say that the ID names something
             // (09 §5.3).
@@ -172,15 +164,13 @@ async fn side(ctx: &Ctx, site: &Site, prefix: &str) -> Result<Option<Rev>, ApiEr
     } else if let Some(id) = p("id") {
         let name = format!("{prefix}id");
         let n: u64 = id.parse().map_err(|_| ApiError::bad_value(&name, id))?;
-        let row = ctx
-            .db()
-            .query_opt(
-                "SELECT id FROM view.entity WHERE tenant IN ($1, '') AND page_id = $2 AND NOT deleted
-                 ORDER BY (tenant = $1) DESC LIMIT 1",
-                &[&ctx.tenant.slug, &i64::try_from(n).unwrap_or(i64::MAX)],
-            )
-            .await?;
-        let ask = match row.and_then(|r| EntityId::parse(&r.get::<_, String>(0)).ok()) {
+        let row = triplespace_projections::queries::entities::id_of_page(
+            ctx.db(),
+            &ctx.tenant.slug,
+            i64::try_from(n).unwrap_or(i64::MAX),
+        )
+        .await?;
+        let ask = match row.and_then(|id| EntityId::parse(&id).ok()) {
             // Likewise a page ID that is an entity's.
             Some(id) => pageset::entity_ask(ctx, &id).await?.ok_or_else(|| {
                 ApiError::new("nosuchpageid", format!("There is no page with ID {n}."))

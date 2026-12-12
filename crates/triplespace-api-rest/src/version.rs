@@ -592,17 +592,11 @@ pub async fn handle(
     };
     // The providers the instance mirrors: its `mirror/{slug}` graphs. A tenant's own
     // opt-in is a later refinement (0018 §6); until then it reads every mirror.
-    let providers: Vec<String> = match client
-        .query(
-            "SELECT substr(code, 8) FROM view.registry
-             WHERE tenant = '' AND kind = 'graph' AND code LIKE 'mirror/%' ORDER BY 1",
-            &[],
-        )
-        .await
-    {
-        Ok(rows) => rows.iter().map(|r| r.get(0)).collect(),
-        Err(e) => return internal(&e),
-    };
+    let providers =
+        match triplespace_projections::queries::registry::mirrored_providers(&**client).await {
+            Ok(slugs) => slugs,
+            Err(e) => return internal(&e),
+        };
     let farm_base = &app.config().farm.base;
     let same_base = farm_base.trim_end_matches('/') == tenant.base.trim_end_matches('/');
     let at_farm = same_base || host_of(farm_base).eq_ignore_ascii_case(&tenant.host);

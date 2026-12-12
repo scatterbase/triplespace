@@ -309,13 +309,7 @@ impl Context {
         if self.tenant.is_empty() {
             return Ok(true);
         }
-        let chain = acl_read::current(
-            cx,
-            &self.tenant,
-            &[scatter_actors::Target::Tenant(self.tenant.clone())],
-        )
-        .await?;
-        Ok(self.readable(&chain))
+        acl_read::tenant_readable(cx, &self.tenant, &self.reader, Timestamp(now_micros())).await
     }
 }
 

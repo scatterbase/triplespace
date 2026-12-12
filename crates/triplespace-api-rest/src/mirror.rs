@@ -84,17 +84,10 @@ async fn types(
             format!("{}{}", provider.code, t.code)
         };
         // A prefix followed by digits: `WDQ` must not count `WDQX…` of another type.
-        let size: i64 = client
-            .query_one(
-                "SELECT count(*) FROM (SELECT 1 FROM view.entity_source
-                                       WHERE tenant = $1 AND graph = $2
-                                         AND entity_id LIKE $3 || '%'
-                                         AND substr(entity_id, length($3) + 1) ~ '^[0-9]+$'
-                                       LIMIT $4) q",
-                &[&tenant, &graph, &prefix, &cap],
-            )
-            .await?
-            .get(0);
+        let size = triplespace_projections::queries::entities::held_with_prefix(
+            client, tenant, &graph, &prefix, cap,
+        )
+        .await?;
         out.insert(
             t.entity_type.clone(),
             json!({"setting": policy.setting(&t.entity_type), "size": size}),

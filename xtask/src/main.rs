@@ -7,6 +7,8 @@
 //!   not exist yet.
 //! - `manifest`: writes the component manifest of ADR 0077 §15 ([`manifest`]).
 //! - `skin-parity`: the check that Worksheet is Plain with stylesheets ([`parity`]).
+//! - `sql`: checks that SQL on `view`, `log` and `private` is in a crate the map marks as owning
+//!   the schema (22 §1.2 rule 13), but for the sites still to move ([`sql`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -17,9 +19,10 @@ use serde::Deserialize;
 
 mod manifest;
 mod parity;
+mod sql;
 
-/// The crate map: every crate, its layer, what it may depend on, and the `pure` and `wasm`
-/// marks (22 §2.1). `docs/architecture/crates.py` generates the chapter's table from it.
+/// The crate map: every crate, its layer, what it may depend on, and the `pure`, `wasm` and
+/// `sql` marks (22 §2.1). `docs/architecture/crates.py` generates the chapter's table from it.
 const CRATE_MAP: &str = "docs/registry/crates.toml";
 
 /// Dependencies a pure crate may not have (0005 §3 rule 2, 0033 §3–4).
@@ -81,8 +84,11 @@ fn run() -> Result<()> {
         Some("wasm") => wasm(&root),
         Some("manifest") => manifest::run(&root, args),
         Some("skin-parity") => parity::run(&root, args),
-        Some(other) => bail!("unknown task `{other}`; tasks: deps, wasm, manifest, skin-parity"),
-        None => bail!("usage: cargo xtask <deps|wasm|manifest|skin-parity>"),
+        Some("sql") => sql::run(&root, args),
+        Some(other) => {
+            bail!("unknown task `{other}`; tasks: deps, wasm, manifest, skin-parity, sql")
+        }
+        None => bail!("usage: cargo xtask <deps|wasm|manifest|skin-parity|sql>"),
     }
 }
 
@@ -185,6 +191,8 @@ struct CrateEntry {
     pure: bool,
     #[serde(default)]
     wasm: bool,
+    #[serde(default)]
+    sql: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -198,6 +206,8 @@ struct TableRow {
     pure: bool,
     /// 22 §1.2 rule 7.
     wasm: bool,
+    /// 22 §1.2 rule 13: the schemas the crate may hold SQL on.
+    sql: BTreeSet<String>,
 }
 
 /// Reads the crate map: one row per crate, keyed by name.
@@ -207,6 +217,16 @@ fn crate_table(root: &Path) -> Result<BTreeMap<String, TableRow>> {
     let map: CrateMap = toml::from_str(&text).with_context(|| format!("parsing {CRATE_MAP}"))?;
     let mut rows = BTreeMap::new();
     for entry in map.crates {
+        if let Some(schema) = entry
+            .sql
+            .iter()
+            .find(|s| !sql::SCHEMAS.contains(&s.as_str()))
+        {
+            bail!(
+                "{CRATE_MAP}: `{}` marks `sql = [\"{schema}\"]`, which is not a schema of rule 13",
+                entry.names.join(", ")
+            );
+        }
         let named: BTreeSet<String> = entry.depends.iter().cloned().collect();
         for name in entry.names {
             if rows
@@ -218,6 +238,7 @@ fn crate_table(root: &Path) -> Result<BTreeMap<String, TableRow>> {
                         any: entry.depends_any,
                         pure: entry.pure,
                         wasm: entry.wasm,
+                        sql: entry.sql.iter().cloned().collect(),
                     },
                 )
                 .is_some()

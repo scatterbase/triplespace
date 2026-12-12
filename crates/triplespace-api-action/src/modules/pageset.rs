@@ -10,7 +10,7 @@
 
 use scatter_wikibase_model::id::EntityId;
 use serde_json::{Map, Value, json};
-use triplespace_projections::read;
+use triplespace_projections::{queries, read};
 
 use crate::api::Ctx;
 use crate::entity_json::title_of;
@@ -146,15 +146,8 @@ pub async fn resolve(ctx: &Ctx, site: &Site) -> Result<PageSet, ApiError> {
     }
     for p in &pageids {
         let n: i64 = p.parse().map_err(|_| ApiError::bad_value("pageids", p))?;
-        let row = ctx
-            .db()
-            .query_opt(
-                "SELECT id FROM view.entity WHERE tenant IN ($1, '') AND page_id = $2 AND NOT deleted
-                 ORDER BY (tenant = $1) DESC LIMIT 1",
-                &[&ctx.tenant.slug, &n],
-            )
-            .await?;
-        if let Some(id) = row.and_then(|r| EntityId::parse(&r.get::<_, String>(0)).ok()) {
+        let row = queries::entities::id_of_page(ctx.db(), &ctx.tenant.slug, n).await?;
+        if let Some(id) = row.and_then(|id| EntityId::parse(&id).ok()) {
             // An entity the caller may not read is absent; its page ID names nothing
             // (09 §5.3).
             let held = crate::pages::held(ctx, id.as_str(), None).await?;
@@ -172,15 +165,7 @@ pub async fn resolve(ctx: &Ctx, site: &Site) -> Result<PageSet, ApiError> {
     }
     for r in &revids {
         let n: u64 = r.parse().map_err(|_| ApiError::bad_value("revids", r))?;
-        let row = ctx
-            .db()
-            .query_opt(
-                "SELECT target_kind, target_id FROM view.activity
-                 WHERE tenant = $1 AND revid = $2 AND source IN ('local', 'pages') AND target_kind IN (1, 2)",
-                &[&ctx.tenant.slug, &i64::try_from(n).unwrap_or(i64::MAX)],
-            )
-            .await?;
-        match row.map(|r| (r.get::<_, Option<i16>>(0), r.get::<_, Option<String>>(1))) {
+        match queries::activity::target_of_revid(ctx.db(), &ctx.tenant.slug, n).await? {
             Some((Some(1), Some(id))) => match EntityId::parse(&id) {
                 Ok(id) => entities.push((id, Some(n), json!({"revid": n, "missing": flag(ctx)}))),
                 Err(_) => set.missing.push(json!({"revid": n, "missing": flag(ctx)})),
@@ -197,33 +182,16 @@ pub async fn resolve(ctx: &Ctx, site: &Site) -> Result<PageSet, ApiError> {
 
     for (page, only_revid) in docs {
         let page = if follow && page.is_redirect && only_revid.is_none() {
-            let target = ctx
-                .db()
-                .query_opt(
-                    "SELECT target_page_id, target_ns, target_title FROM view.redirect
-                     WHERE tenant = $1 AND page_id = $2",
-                    &[&tenant, &i64::try_from(page.page_id).unwrap_or(i64::MAX)],
-                )
-                .await?;
-            match target {
-                Some(r) => {
+            match queries::pages::follow(ctx.db(), tenant, &hidden, page.page_id).await? {
+                Some((to, target)) => {
                     let from = site.prefixed(page.ns, &page.title);
-                    let to_ns: Option<i32> = r.get(1);
-                    let to_title: String = r.get(2);
-                    set.redirects.push(
-                        json!({"from": from, "to": site.prefixed(to_ns.unwrap_or(0), &to_title)}),
-                    );
-                    let Some(t) = r
-                        .get::<_, Option<i64>>(0)
-                        .and_then(|t| u64::try_from(t).ok())
-                    else {
-                        set.missing.push(json!({"ns": to_ns, "title": site.prefixed(to_ns.unwrap_or(0), &to_title), "missing": flag(ctx)}));
-                        continue;
-                    };
+                    let to_title = site.prefixed(to.ns.unwrap_or(0), &to.title);
+                    set.redirects.push(json!({"from": from, "to": to_title}));
                     // A target the caller may not read is a target that is missing
                     // (09 §5.3), and is listed as one.
-                    let Some(p) = pages::by_id(ctx.db(), tenant, &hidden, t).await? else {
-                        set.missing.push(json!({"ns": to_ns, "title": site.prefixed(to_ns.unwrap_or(0), &to_title), "missing": flag(ctx)}));
+                    let Some(p) = target else {
+                        set.missing
+                            .push(json!({"ns": to.ns, "title": to_title, "missing": flag(ctx)}));
                         continue;
                     };
                     p

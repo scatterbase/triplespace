@@ -32,6 +32,7 @@ use scatter_actors::group::GroupRegistry;
 use scatter_projection::Backend as _;
 use serde_json::{Map, Value, json};
 use triplespace_api_ingest::membership::{Change, MembershipError, Writer, change};
+use triplespace_projections::queries;
 
 use crate::api::Ctx;
 use crate::edit::now_micros;
@@ -42,15 +43,8 @@ async fn account(ctx: &Ctx) -> Result<(String, String), ApiError> {
     let tenant = &ctx.tenant.slug;
     let row = if let Some(id) = ctx.params.get("userid") {
         let n: u64 = id.parse().map_err(|_| ApiError::bad_value("userid", id))?;
-        ctx.db()
-            .query_opt(
-                "SELECT actor_key, name FROM view.actor
-                 WHERE tenant = $1 AND name IS NOT NULL AND split_part(actor_key, ':', 2) = $2
-                 ORDER BY actor_key LIMIT 1",
-                &[tenant, &n.to_string()],
-            )
+        queries::actors::named_by_user_id(ctx.db(), tenant, n, false)
             .await?
-            .map(|r| (r.get::<_, String>(0), r.get::<_, String>(1)))
             .ok_or_else(|| {
                 ApiError::new("nosuchuserid", format!("There is no user with ID {n}."))
             })?
@@ -59,19 +53,10 @@ async fn account(ctx: &Ctx) -> Result<(String, String), ApiError> {
         let key = crate::activity::actor_key_of(ctx, name)
             .await?
             .ok_or_else(|| no_such_user(name))?;
-        let row = ctx
-            .db()
-            .query_opt(
-                "SELECT name FROM view.actor WHERE tenant = $1 AND actor_key = $2",
-                &[tenant, &key],
-            )
+        let row = queries::actors::account(ctx.db(), tenant, &key)
             .await?
             .ok_or_else(|| no_such_user(name))?;
-        (
-            key,
-            row.get::<_, Option<String>>(0)
-                .unwrap_or_else(|| name.to_string()),
-        )
+        (key, row.name.unwrap_or_else(|| name.to_string()))
     };
     Ok(row)
 }
@@ -225,14 +210,9 @@ pub async fn users(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiE
             // answer names the account, so it is `missing` to whoever may not see the
             // name, however the account was asked for. Failing to decide hides it.
             Some(key) if crate::activity::name_hidden(ctx, &key).await => None,
-            Some(key) => ctx
-                .db()
-                .query_opt(
-                    "SELECT name FROM view.actor WHERE tenant = $1 AND actor_key = $2",
-                    &[&ctx.tenant.slug, &key],
-                )
+            Some(key) => queries::actors::account(ctx.db(), &ctx.tenant.slug, &key)
                 .await?
-                .map(|r| (key, r.get::<_, Option<String>>(0))),
+                .map(|a| (key, a.name)),
             None => None,
         };
         let Some((key, shown)) = found else {
@@ -243,28 +223,19 @@ pub async fn users(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiE
         u.insert("userid".into(), json!(crate::activity::user_id(Some(&key))));
         u.insert("name".into(), json!(shown.unwrap_or(name)));
         if want("groups") || want("groupmemberships") {
-            let rows = ctx
-                .db()
-                .query(
-                    "SELECT \"group\", expires FROM view.membership
-                     WHERE tenant IN ($1, '') AND actor_key = $2
-                       AND (expires IS NULL OR expires > $3)
-                     ORDER BY \"group\"",
-                    &[&ctx.tenant.slug, &key, &now],
-                )
-                .await?;
+            let rows = queries::actors::memberships(ctx.db(), &ctx.tenant.slug, &key, now).await?;
             if want("groups") {
                 let mut groups = vec![json!("*"), json!("user")];
-                groups.extend(rows.iter().map(|r| json!(r.get::<_, String>(0))));
+                groups.extend(rows.iter().map(|(group, _)| json!(group)));
                 u.insert("groups".into(), Value::Array(groups));
             }
             if want("groupmemberships") {
                 let list: Vec<Value> = rows
                     .iter()
-                    .map(|r| {
+                    .map(|(group, expires)| {
                         json!({
-                            "group": r.get::<_, String>(0),
-                            "expiry": match r.get::<_, Option<i64>>(1) {
+                            "group": group,
+                            "expiry": match expires {
                                 None => "infinity".to_string(),
                                 Some(t) => crate::entity_json::iso8601(t.cast_unsigned()),
                             },
@@ -275,26 +246,19 @@ pub async fn users(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiE
             }
         }
         if want("blockinfo")
-            && let Some(r) = ctx
-                .db()
-                .query_opt(
-                    "SELECT removes, expires FROM view.block
-                     WHERE tenant = $1 AND actor_key = $2 AND layer = 'tenant'
-                       AND (expires IS NULL OR expires > $3)",
-                    &[&ctx.tenant.slug, &key, &now],
-                )
-                .await?
+            && let Some((removes, expires)) =
+                queries::actors::tenant_block(ctx.db(), &ctx.tenant.slug, &key, now).await?
         {
             u.insert(
                 "blockexpiry".into(),
-                match r.get::<_, Option<i64>>(1) {
+                match expires {
                     None => json!("infinite"),
                     Some(t) => json!(crate::entity_json::iso8601(t.cast_unsigned())),
                 },
             );
             u.insert(
                 "ts-blockremoves".into(),
-                match r.get::<_, Option<Vec<String>>>(0) {
+                match removes {
                     None => json!("all-but-read"),
                     Some(p) => json!(p),
                 },
@@ -318,47 +282,27 @@ async fn subsidiary_props(
     subsidiaries: bool,
     u: &mut Map<String, Value>,
 ) -> Result<(), ApiError> {
-    let Some(row) = ctx
-        .db()
-        .query_opt(
-            "SELECT kind, status, operator FROM view.actor WHERE tenant = $1 AND actor_key = $2",
-            &[&ctx.tenant.slug, &key],
-        )
-        .await?
-    else {
+    let Some(row) = queries::actors::account(ctx.db(), &ctx.tenant.slug, key).await? else {
         return Ok(());
     };
-    let kind: String = row.get(0);
-    let status: String = row.get(1);
+    let (kind, status) = (row.kind, row.status);
     if operator
         && kind == "bot"
-        && let Some(op) = row.get::<_, Option<String>>(2)
+        && let Some(op) = row.operator
         && !crate::activity::name_hidden(ctx, &op).await
-        && let Some(name) = ctx
-            .db()
-            .query_opt(
-                "SELECT name FROM view.actor WHERE tenant = $1 AND actor_key = $2",
-                &[&ctx.tenant.slug, &op],
-            )
-            .await?
-            .and_then(|r| r.get::<_, Option<String>>(0))
+        && let Some(name) = queries::actors::name(ctx.db(), &ctx.tenant.slug, &op).await?
     {
         u.insert("operator".into(), json!(name));
         u.insert("subsidiarystatus".into(), json!(status));
-        let flagged = ctx
-            .db()
-            .query_opt(
-                "SELECT 1 FROM view.membership
-                 WHERE tenant IN ($1, '') AND actor_key = $2 AND \"group\" = 'bot'
-                   AND (expires IS NULL OR expires > $3)",
-                &[
-                    &ctx.tenant.slug,
-                    &key,
-                    &i64::try_from(now_micros()).unwrap_or(i64::MAX),
-                ],
-            )
-            .await?
-            .is_some();
+        let flagged = queries::actors::memberships(
+            ctx.db(),
+            &ctx.tenant.slug,
+            key,
+            i64::try_from(now_micros()).unwrap_or(i64::MAX),
+        )
+        .await?
+        .iter()
+        .any(|(group, _)| group == "bot");
         if !flagged && status != "retired" {
             let (settings, _) =
                 triplespace_accounts::settings::load(ctx.db(), Some(&ctx.tenant.slug)).await?;
@@ -372,23 +316,14 @@ async fn subsidiary_props(
         }
     }
     if subsidiaries && kind == "registered" {
-        let rows = ctx
-            .db()
-            .query(
-                "SELECT actor_key, name, status FROM view.actor
-                 WHERE tenant = $1 AND operator = $2 AND kind = 'bot'
-                 ORDER BY lower(name)",
-                &[&ctx.tenant.slug, &key],
-            )
-            .await?;
+        let rows = queries::actors::subsidiaries(ctx.db(), &ctx.tenant.slug, key).await?;
         let mut list = Vec::new();
-        for r in &rows {
-            let sub: String = r.get(0);
+        for (sub, name, status) in rows {
             if crate::activity::name_hidden(ctx, &sub).await {
                 continue;
             }
-            if let Some(name) = r.get::<_, Option<String>>(1) {
-                list.push(json!({"name": name, "status": r.get::<_, String>(2)}));
+            if let Some(name) = name {
+                list.push(json!({"name": name, "status": status}));
             }
         }
         u.insert("subsidiaries".into(), Value::Array(list));

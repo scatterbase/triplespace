@@ -49,18 +49,12 @@ fn invalid() -> Response {
     )
 }
 
-async fn owner_name<C: tokio_postgres::GenericClient>(
+async fn owner_name<C: scatter_log_postgres::PgClient>(
     client: &C,
     tenant: &str,
     actor_key: &str,
 ) -> Result<Option<String>, tokio_postgres::Error> {
-    Ok(client
-        .query_opt(
-            "SELECT name FROM view.actor WHERE tenant = $1 AND actor_key = $2",
-            &[&tenant, &actor_key],
-        )
-        .await?
-        .map(|r| r.get(0)))
+    triplespace_projections::queries::actors::name(client, tenant, actor_key).await
 }
 
 async fn site_name<C: tokio_postgres::GenericClient>(client: &C, tenant: &Tenant) -> String {
