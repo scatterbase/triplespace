@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-08 (A137)
+- **Updated:** 2026-12-11 (A138)
 - **Author:** James Hare / Claude Opus; revision by James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -1178,5 +1178,14 @@ Replaced text: 22 §3.4 (the sentences on Git dependencies and a repository of t
 - **Source:** 0118 §4, §11
 - **Change:** extends §2, §3
 - **Summary:** A new crate rule, 13: a statement naming `view`, `log` or `private` is written in a crate the crate map marks as owning that schema, the API crates hold none, and `cargo xtask sql` checks it against a list of remaining sites that may only shrink. The crate map's entries for `triplespace-db`, `triplespace-projections` and the API crates say what each holds of 0118. Chapter text: 22 §1.2, §2.1.
+
+Replaced text: none.
+
+### A138. The log and the projection trait are on the wasm list
+
+- **Date:** 2026-12-11
+- **Source:** Direct: Claude, while building a consumer of the substrate that runs in a WebAssembly runtime, 2026-12-11; unconfirmed
+- **Change:** extends §3
+- **Summary:** `scatter-log` and `scatter-projection` join the crates the crate map marks `wasm` (rule 7), so that the record format, the Merkle tree, the `LogStore` contract with its memory backend, and the projection trait keep building for `wasm32-unknown-unknown`, for a consumer that runs the log outside a native process. Both already compiled for the target when built with the other listed crates; built alone, `scatter-log` did not, because it draws its salts from `getrandom` without asking for the JavaScript backend, which it now does on wasm targets as the other listed crates do. Nothing else changes: no format, no dependency edge and no native behaviour, and `scatter-wasm` does not bind either crate, so the browser bundle and its budget are as they were. Two calls are open for James. First, rule 7 was written for code the browser shares with the server, and neither crate is `pure`: the segments backend compiles for the target and cannot open a file there, so the claim is that the crate builds, not that every backend runs. Second, whether rule 7 should say so in general, or whether a list of its own for "builds for wasm, not for the browser" is the better shape. The chapter text is 22 §1.2 and §2.1 (`crates.toml`).
 
 Replaced text: none.

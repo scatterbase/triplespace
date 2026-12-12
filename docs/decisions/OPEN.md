@@ -21,6 +21,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0004 A27](0004-identity-clusters-and-equivalence.md#a27-clusters-in-search-on-the-site-across-properties-and-through-deletion) | 2026-11-23 | Clusters in search, on the site, across properties, and through deletion |
 | [0004 A28](0004-identity-clusters-and-equivalence.md#a28-mirror-derived-links-and-the-shared-clusters) | 2026-11-24 | Mirror-derived links and the shared clusters |
 | [0004 A29](0004-identity-clusters-and-equivalence.md#a29-inferred-links-the-two-records-retired-ids-and-what-is-left-of-the-rewrite) | 2026-11-23 | Inferred links, the two records, retired IDs and what is left of the rewrite |
+| [0005 A138](0005-crate-organization.md#a138-the-log-and-the-projection-trait-are-on-the-wasm-list) | 2026-12-11 | The log and the projection trait are on the wasm list |
 | [0008 A55](0008-namespaces-and-document-pages.md#a55-the-site-is-told-the-wikis-names-for-registered-namespaces) | 2026-12-06 | The site is told the wiki's names for registered namespaces |
 | [0009 A17](0009-keyed-entity-types-and-domain.md#a17-only-same-as-with-a-keyword-or-notation-is-refused) | 2026-11-20 | Only `same-as` with a keyword or notation is refused |
 | [0010 A49](0010-site-ui.md#a49-the-compare-form-and-the-diff-views-the-calls-made-building-them) | 2026-11-04 | The compare form and the diff views: the calls made building them |
