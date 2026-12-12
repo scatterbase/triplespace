@@ -164,10 +164,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0115 A8](0115-publishing-the-shared-crates.md#a8-the-first-breaking-release-scatter-providers-020) | 2026-11-23 | The first breaking release: `scatter-providers` 0.2.0 |
 | [0116 A4](0116-inverse-properties.md#a4-an-acl-change-queues-what-it-encloses) | 2026-12-03 | An ACL change queues what it encloses |
 | [0117 A4](0117-rollback.md#a4-rollback-from-the-diff-of-the-latest-revision) | 2026-12-06 | Rollback from the diff of the latest revision |
-| [0118 A17](0118-enforcement-below-the-handler.md#a17-the-marker-test-looks-for-ids-and-none-of-its-reads-is-unfilled) | 2026-12-10 | The marker test looks for IDs, and none of its reads is unfilled |
-| [0118 A18](0118-enforcement-below-the-handler.md#a18-lifting-a-suppression-withdraws-no-dump) | 2026-12-10 | Lifting a suppression withdraws no dump |
-| [0118 A19](0118-enforcement-below-the-handler.md#a19-the-one-viewer-as-built) | 2026-12-10 | The one viewer as built |
-| [0118 A20](0118-enforcement-below-the-handler.md#a20-the-query-layer-for-the-api-crates-and-the-check) | 2026-12-11 | The query layer for the API crates, and the check |
 
 ## Open questions
 
