@@ -119,6 +119,11 @@ struct Args {
     /// slug. Unset, nothing is sent and the queue is read by `GET /purges` alone.
     #[arg(long, env = "TRIPLESPACE_PURGE_URL")]
     purge_url: Option<String>,
+    /// How long, in seconds, the proxy or CDN in front of the instance keeps a public
+    /// answer (`cache.s_maxage`; 03 §9.6 step 3, §10.1): shorter where it cannot purge by
+    /// tag, so that a restriction reaches it sooner; longer where it can.
+    #[arg(long, env = "TRIPLESPACE_CACHE_S_MAXAGE", default_value_t = triplespace_api_action::http_cache::S_MAXAGE)]
+    cache_s_maxage: u32,
     /// The method of a purge request (`purge.method`): `POST`, or what the cache asks
     /// for, such as `PURGE`.
     #[arg(long, env = "TRIPLESPACE_PURGE_METHOD", default_value = "POST")]
@@ -555,6 +560,7 @@ async fn run() -> Result<()> {
     .map_err(|e| anyhow::anyhow!(e))?;
     app.set_mail(mail);
     app.set_dumps_dir(args.dumps_dir.clone());
+    app.set_s_maxage(args.cache_s_maxage);
     app.set_blobs(
         scatter_blob::BlobStore::filesystem(&args.blob_dir)
             .with_context(|| format!("the blob store at {}", args.blob_dir.display()))?,

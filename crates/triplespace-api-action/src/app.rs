@@ -114,6 +114,8 @@ struct Inner {
     registries: std::sync::Mutex<std::collections::HashMap<String, (i64, &'static Registry)>>,
     /// The rate-limit policy (07 §6.1): the defaults, until the server sets another.
     rate_limits: std::sync::OnceLock<scatter_actors::ratelimit::RateLimitPolicy>,
+    /// `cache.s_maxage` (03 §9.6 step 3): the default, until the server sets another.
+    s_maxage: std::sync::OnceLock<u32>,
     /// The in-process rate counters (07 §6.3).
     rates: crate::rate::Counters,
     stats: Arc<crate::rate::Stats>,
@@ -198,6 +200,7 @@ impl App {
                 blobs: std::sync::OnceLock::new(),
                 registries: std::sync::Mutex::new(std::collections::HashMap::new()),
                 rate_limits: std::sync::OnceLock::new(),
+                s_maxage: std::sync::OnceLock::new(),
                 rates: crate::rate::Counters::default(),
                 stats: Arc::default(),
             }),
@@ -216,6 +219,21 @@ impl App {
     /// after the defaults were read, changes nothing and returns `false`.
     pub fn set_rate_limits(&self, policy: scatter_actors::ratelimit::RateLimitPolicy) -> bool {
         self.inner.rate_limits.set(policy).is_ok()
+    }
+
+    /// How long a proxy keeps a public answer (`cache.s_maxage`; 03 §9.6 step 3, §10.1).
+    #[must_use]
+    pub fn s_maxage(&self) -> u32 {
+        *self
+            .inner
+            .s_maxage
+            .get_or_init(|| crate::http_cache::S_MAXAGE)
+    }
+
+    /// Sets `cache.s_maxage`, once, before the first request; a second call, or one after
+    /// the default was read, changes nothing and returns `false`.
+    pub fn set_s_maxage(&self, seconds: u32) -> bool {
+        self.inner.s_maxage.set(seconds).is_ok()
     }
 
     /// The in-process rate counters (07 §6.3).
