@@ -115,6 +115,18 @@ const OPEN: &[&str] = &[OPEN_BODY, OPEN_LABEL];
 /// Reads that return no content of a target, with the reason. Checked both ways: an entry
 /// that is live, or that names nothing served, fails the test.
 const QUIET: &[(&str, &str)] = &[
+    (
+        "GET /.well-known/tlog/{*rest}",
+        "the instance's keys: checkpoints name no target",
+    ),
+    ("GET /dumps/", "the dumps' names and sizes"),
+    ("GET /dumps/local/", "the dumps' names and sizes"),
+    ("GET /dumps/local/bundle/", "the bundles' names and sizes"),
+    (
+        "GET /entity/{id}",
+        "a redirect to the entity's data or page, by `Accept`",
+    ),
+    ("GET /healthz", "a health check"),
     ("GET /account", "the caller's own account"),
     ("GET /account/preferences", "the caller's own preferences"),
     (
@@ -415,6 +427,11 @@ struct Who {
 impl Who {
     async fn new(name: &'static str, password: Option<&'static str>, mut client: Client) -> Self {
         let csrf = client.csrf().await;
+        // The anonymous reader sends no cookie, as [`Who::ensure`] leaves it: fetching a
+        // token began a session, and a session's answers are private (03 §10.1).
+        if password.is_none() {
+            client.cookie = None;
+        }
         Self {
             name,
             password,
@@ -1063,6 +1080,38 @@ fn reads(f: &Fixtures, modules: &[Module]) -> Vec<Probe> {
             }
         }
     }
+    // The routes outside `rest.php` and `api.php`, which no contract lists.
+    let entities = [
+        f.entity.as_str(),
+        f.set_entity.as_str(),
+        f.open_entity.as_str(),
+        f.unnamed.as_str(),
+        LOADED,
+    ];
+    for id in entities {
+        for ext in ["json", "ttl"] {
+            out.push(Probe {
+                key: "GET /wiki/Special:EntityData/{file}".into(),
+                uri: format!("/wiki/Special:EntityData/{id}.{ext}"),
+            });
+        }
+        out.push(Probe {
+            key: "GET /entity/{id}".into(),
+            uri: format!("/entity/{id}"),
+        });
+    }
+    for (key, uri) in [
+        ("GET /dumps/", "/dumps/"),
+        ("GET /dumps/local/", "/dumps/local/"),
+        ("GET /dumps/local/bundle/", "/dumps/local/bundle/"),
+        ("GET /.well-known/tlog/{*rest}", "/.well-known/tlog/keys"),
+        ("GET /healthz", "/healthz"),
+    ] {
+        out.push(Probe {
+            key: key.into(),
+            uri: uri.into(),
+        });
+    }
     for m in modules.iter().filter(|m| !m.post) {
         for pick in choices(m) {
             // A choice is tried with the empty dictionary alone.
@@ -1101,6 +1150,65 @@ struct Report {
     errors: BTreeMap<String, String>,
     /// The operations of [`NAMES`] that named a fixture's ID to an outsider.
     named: BTreeSet<String>,
+    /// What each operation was answered with, for caching: by operation, the reader and
+    /// one request for each distinct answer.
+    caching: BTreeMap<String, BTreeMap<(&'static str, Caching), String>>,
+}
+
+/// One answer's caching headers (03 §10.1).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Caching {
+    status: u16,
+    /// The Action API's error code, or empty.
+    error: String,
+    sets_cookie: bool,
+    cache_control: Option<String>,
+    etag: bool,
+    vary: String,
+    /// The kinds of its `Cache-Tag`s (`tenant`, `entity`, `page`), without their IDs.
+    tags: BTreeSet<String>,
+}
+
+impl Caching {
+    fn of(got: &Got) -> Self {
+        let header = |name: &str| {
+            got.text
+                .lines()
+                .take_while(|l| l.contains(": "))
+                .find_map(|l| l.strip_prefix(name).and_then(|v| v.strip_prefix(": ")))
+                .map(str::to_string)
+        };
+        Self {
+            status: got.status,
+            error: header("mediawiki-api-error").unwrap_or_default(),
+            sets_cookie: header("set-cookie").is_some(),
+            cache_control: header("cache-control"),
+            etag: header("etag").is_some(),
+            vary: header("vary").unwrap_or_default(),
+            tags: header("cache-tag")
+                .unwrap_or_default()
+                .split(',')
+                .filter_map(|t| t.trim().split(':').next())
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+                .collect(),
+        }
+    }
+
+    fn public(&self) -> bool {
+        self.cache_control
+            .as_deref()
+            .is_some_and(|c| c.starts_with("public"))
+    }
+
+    fn failed(&self) -> bool {
+        self.status >= 400 || !self.error.is_empty()
+    }
+
+    /// Whether the answer ran: not refused by a limit, timed out or panicked.
+    fn ran(&self) -> bool {
+        !matches!(self.status, 0 | 429 | 599)
+    }
 }
 
 impl Report {
@@ -1141,6 +1249,149 @@ impl Report {
     }
 }
 
+/// Reads whose answer to an anonymous reader is private, with the reason. Every other read
+/// that answers an anonymous reader without an error is public (03 §10.1). Checked both
+/// ways: an entry answered publicly fails the test.
+const PRIVATE: &[(&str, &str)] = &[
+    ("meta=userinfo", "the caller's own"),
+    ("meta=authmanagerinfo", "a challenge is the caller's alone"),
+    ("GET /activity/stream", "a stream is not cached (03 §9.7)"),
+    (
+        "GET /updates",
+        "range reads of the update stream are not cached (03 §9.7)",
+    ),
+    (
+        "GET /updates/cursor",
+        "range reads of the update stream are not cached (03 §9.7)",
+    ),
+    (
+        "GET /updates/stream",
+        "range reads of the update stream are not cached (03 §9.7)",
+    ),
+    (
+        "GET /tenancy/acceptance",
+        "an offer is the account's it names; nothing is cached",
+    ),
+    ("GET /healthz", "a probe's answer, about this process alone"),
+    (
+        "GET /jobs",
+        "live progress; whether it may be public is 0014 Q9",
+    ),
+    (
+        "GET /jobs/{id}",
+        "live progress; whether it may be public is 0014 Q9",
+    ),
+    (
+        "GET /provider/{code}/mirror",
+        "live counters; whether they may be public is 0014 Q9",
+    ),
+    (
+        "GET /acl/tenant/{slug}",
+        "whether an ACL may be public is 0014 Q9",
+    ),
+    (
+        "GET /acl/{kind}/{id}",
+        "whether an ACL may be public is 0014 Q9",
+    ),
+    (
+        "GET /group/{name}",
+        "whether a group may be public is 0014 Q9",
+    ),
+];
+
+/// Errors that are public, with the reason. No other error is (03 §10.1).
+const PUBLIC_ERRORS: &[(&str, &str)] = &[(
+    "GET /entity/{id}/page",
+    "an absent entity's 404 is the same for every caller with no credential, and is tagged \
+     with the entity, so that creating it purges it",
+)];
+
+/// The caching rules of 03 §10.1, over every answer each outsider was sent, as each
+/// reader's problems.
+fn caching(open: &Report, private: &Report, problems: &mut Vec<String>) {
+    let mut wrong: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut said = |rule: &str, key: &str, who: &str, c: &Caching, uri: &str| {
+        wrong
+            .entry(rule.to_string())
+            .or_default()
+            .push(format!("{key} as {who}: {c:?}\n      {uri}"));
+    };
+    let listed_private = listed(PRIVATE);
+    let public_errors = listed(PUBLIC_ERRORS);
+    let mut anonymous_private: BTreeSet<String> = BTreeSet::new();
+    let mut anonymous_public: BTreeSet<String> = BTreeSet::new();
+    for (phase, r) in [("open", open), ("private", private)] {
+        for (key, answers) in &r.caching {
+            for ((who, c), uri) in answers {
+                if !c.ran() {
+                    continue;
+                }
+                if c.cache_control.is_none() {
+                    said("every answer carries Cache-Control", key, who, c, uri);
+                }
+                if c.public() && *who != "anonymous" {
+                    said("no answer to a session is public", key, who, c, uri);
+                }
+                if c.public() && c.failed() && !public_errors.contains(key) {
+                    said("no error is public", key, who, c, uri);
+                }
+                if c.public()
+                    && !(c.etag && c.tags.contains("tenant") && c.vary.contains("accept-language"))
+                {
+                    said(
+                        "a public answer has an ETag, its tenant's Cache-Tag and Vary: Accept-Language",
+                        key,
+                        who,
+                        c,
+                        uri,
+                    );
+                }
+                let stored = !c
+                    .cache_control
+                    .as_deref()
+                    .is_some_and(|cc| cc.contains("no-store"));
+                if (200..300).contains(&c.status) && stored && !c.etag {
+                    said("an answer that may be kept has an ETag", key, who, c, uri);
+                }
+                if phase == "open"
+                    && *who == "anonymous"
+                    && c.status == 200
+                    && !c.failed()
+                    && !c.sets_cookie
+                {
+                    if c.public() {
+                        anonymous_public.insert(key.clone());
+                    } else {
+                        anonymous_private.insert(key.clone());
+                        if !listed_private.contains(key) {
+                            said(
+                                "an anonymous read that did not fail is public, or listed in PRIVATE",
+                                key,
+                                who,
+                                c,
+                                uri,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (rule, lines) in wrong {
+        problems.push(format!("caching: {rule}:\n  {}", lines.join("\n  ")));
+    }
+    let stale: Vec<&String> = listed_private
+        .iter()
+        .filter(|k| anonymous_public.contains(*k) || !anonymous_private.contains(*k))
+        .collect();
+    if !stale.is_empty() {
+        problems.push(format!(
+            "caching: listed in PRIVATE, but answered an anonymous reader publicly, or never \
+             without an error: {stale:?}"
+        ));
+    }
+}
+
 /// Sends every read as each outsider, and as the insider when `control` is given, which
 /// is what makes an operation live.
 async fn read_all(
@@ -1177,6 +1428,12 @@ async fn read_all(
         }
         for who in outsiders {
             let got = ask(router, who.client.cookie.as_deref(), "GET", &p.uri, None).await;
+            report
+                .caching
+                .entry(p.key.clone())
+                .or_default()
+                .entry((who.name, Caching::of(&got)))
+                .or_insert_with(|| p.uri.clone());
             report.note(&p.key, who.name, &p.uri, marks, &got);
         }
     }
@@ -2249,5 +2506,6 @@ async fn no_operation_answers_with_a_marker_its_reader_may_not_read() {
             ));
         }
     }
+    caching(&report, &private, &mut problems);
     assert!(problems.is_empty(), "{}", problems.join("\n\n"));
 }

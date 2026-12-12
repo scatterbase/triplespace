@@ -6,7 +6,8 @@
 //! - A response no purge, erasure or moderation can change (`meta=siteinfo` alone) is
 //!   [`Class::Stable`]: it also carries `max-age`, so the web tier may reuse it without
 //!   revalidating (0057 §5).
-//! - Everything else is `private, no-cache`.
+//! - Everything else is `private, no-cache`, which [`private_unless_said`] also gives any
+//!   response that says nothing of its caching, such as an extractor's refusal.
 //!
 //! Every response carries a strong `ETag`, a hash of its body, and a request whose
 //! `If-None-Match` names it gets `304` with no body. Public responses also carry the
@@ -59,6 +60,14 @@ impl Class {
                 "public, max-age={STABLE_MAX_AGE}, s-maxage={S_MAXAGE}, stale-while-revalidate=300"
             ),
         }
+    }
+
+    /// The class of a `GET` whose answer is the same for every caller without a
+    /// credential: public for them, private for a session or a bearer.
+    #[must_use]
+    pub fn for_caller(headers: &HeaderMap, caller: &crate::auth::Caller) -> Self {
+        let credentialed = caller.has_session() || crate::auth::bearer(headers).is_some();
+        Self::Public.permitted(&Method::GET, credentialed, false, false)
     }
 
     /// The class a request permits: a response may be public only for a credential-free
@@ -170,6 +179,19 @@ pub fn names(if_none_match: &str, etag: &str) -> bool {
         .any(|t| t == "*" || t.trim_start_matches("W/") == want)
 }
 
+/// The layer under every route: a response that says nothing of its caching is
+/// `private, no-cache`, so that what no handler built, an extractor's refusal or a route
+/// that forgot, is never kept by a proxy (03 §10.1).
+pub async fn private_unless_said(mut r: Response) -> Response {
+    if !r.headers().contains_key(header::CACHE_CONTROL) {
+        r.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-cache"),
+        );
+    }
+    r
+}
+
 /// Builds the response: status, content type, body, the caching headers, and `304`
 /// instead when the client already holds this body.
 #[must_use]
@@ -177,7 +199,7 @@ pub fn respond(
     request: &HeaderMap,
     status: StatusCode,
     content_type: &'static str,
-    body: String,
+    body: impl Into<axum::body::Bytes>,
     class: Class,
     tags: &[String],
 ) -> Response {
@@ -192,12 +214,13 @@ pub fn respond_tagged(
     request: &HeaderMap,
     status: StatusCode,
     content_type: &'static str,
-    body: String,
+    body: impl Into<axum::body::Bytes>,
     class: Class,
     tags: &[String],
     version: Option<&str>,
 ) -> Response {
-    let tag = version.map_or_else(|| etag(body.as_bytes()), str::to_string);
+    let body = body.into();
+    let tag = version.map_or_else(|| etag(&body), str::to_string);
     let fresh = status == StatusCode::OK && not_modified(request, &tag);
     let mut r = if fresh {
         let mut r = Response::new(Body::empty());

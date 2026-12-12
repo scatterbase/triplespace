@@ -32,6 +32,10 @@ use crate::settings::prelude_inside;
 /// How often an idle stream looks for new events.
 const POLL: Duration = Duration::from_secs(1);
 
+/// The stream and its range reads are not cached (03 §9.7): each answer is a window onto
+/// `view.rdf_delta` as it stands.
+const NOT_CACHED: &str = "private, no-store";
+
 /// What a request subscribes to, once checked.
 struct Subscription {
     tenant: String,
@@ -153,7 +157,10 @@ pub async fn cursor(
         "graphs": updates::GRAPHS,
     });
     (
-        [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
+        [
+            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
+            (header::CACHE_CONTROL, NOT_CACHED),
+        ],
         body.to_string(),
     )
         .into_response()
@@ -224,6 +231,7 @@ pub async fn poll(
                 header::HeaderName::from_static("updates-cursor"),
                 next.to_string(),
             ),
+            (header::CACHE_CONTROL, NOT_CACHED.to_string()),
         ],
         body,
     )
@@ -279,7 +287,12 @@ pub async fn stream(
             queue.extend(page);
         }
     });
-    Sse::new(events)
+    let mut r = Sse::new(events)
         .keep_alive(KeepAlive::default())
-        .into_response()
+        .into_response();
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static(NOT_CACHED),
+    );
+    r
 }

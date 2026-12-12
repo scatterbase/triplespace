@@ -187,10 +187,22 @@ pub fn router_with(app: App, extra: Router<App>) -> Router {
         .route("/entity/{id}", get(modules::entitydata::concept_uri))
         .route(
             "/healthz",
-            get(|| async { ([(API_VERSION_HEADER, API_VERSION)], "ok") }),
+            // About this process alone, and never kept (03 §10.1).
+            get(|| async {
+                (
+                    [
+                        (API_VERSION_HEADER, API_VERSION),
+                        (axum::http::header::CACHE_CONTROL.as_str(), "no-store"),
+                    ],
+                    "ok",
+                )
+            }),
         )
         .merge(listed)
         .merge(extra)
+        .layer(axum::middleware::map_response(
+            http_cache::private_unless_said,
+        ))
         .layer(axum::middleware::from_fn_with_state(
             app.clone(),
             rate::layer,
