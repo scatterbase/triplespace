@@ -8518,3 +8518,69 @@ async fn version_etags_answer_without_building() {
     assert_eq!(p.status, StatusCode::OK, "{}", p.body);
     assert!(p.body["entities"][&q]["labels"].is_object(), "{}", p.body);
 }
+
+/// `cache.s_maxage` (0014 §5 rule 3, §6; 03 §9.6 step 3, §10.1; 0014 A43): a deployment whose proxy cannot
+/// purge by tag gives it a shorter `s-maxage`, and every public answer carries it, with
+/// `stale-while-revalidate` following it down; an answer to a session stays private. Two
+/// apps over one database: the second is set before its first request, as the server is.
+#[tokio::test]
+async fn a_deployment_sets_the_proxy_s_maxage() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, _, mut alice) = instance("smaxage").await;
+    let t = alice.csrf().await;
+    let item = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={}&token={}",
+            enc(r#"{"labels":{"en":{"language":"en","value":"Kept"}}}"#),
+            enc(&t)
+        ))
+        .await;
+    let q = item["entity"]["id"].as_str().expect("an item").to_string();
+
+    let app = App::new(
+        triplespace_db::scratch::pools(&database, 2),
+        Secret::derive(&[7u8; 32]),
+        ServerConfig {
+            mode: Mode::Production,
+            trusted_proxies: vec![],
+            dev_tenant: None,
+            farm: triplespace_cli::common::farm_at(&database).await.unwrap(),
+            auth_base: None,
+            generator: "Triplespace test".into(),
+            version: None,
+        },
+    )
+    .unwrap();
+    assert!(app.set_s_maxage(10));
+    assert!(!app.set_s_maxage(20), "set once");
+    let router = router_with(app, triplespace_api_rest::routes());
+    let mut anonymous = Client {
+        router: router.clone(),
+        cookie: None,
+    };
+    let r = get_entity(&mut anonymous, &q, None).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(
+        r.headers[header::CACHE_CONTROL],
+        "public, max-age=0, s-maxage=10, stale-while-revalidate=50"
+    );
+    // A REST answer, built by another route, is given it too.
+    let r = anonymous
+        .send("GET", "/w/rest.php/triplespace/v0/version", None, None, &[])
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(
+        r.headers[header::CACHE_CONTROL],
+        "public, max-age=0, s-maxage=10, stale-while-revalidate=50"
+    );
+    // A session's answer is private, whatever the proxy keeps.
+    let mut session = Client {
+        router,
+        cookie: alice.cookie.clone(),
+    };
+    let r = get_entity(&mut session, &q, None).await;
+    assert_eq!(r.headers[header::CACHE_CONTROL], "private, no-cache");
+}

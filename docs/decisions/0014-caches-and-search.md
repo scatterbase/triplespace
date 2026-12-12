@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-12 (A42)
+- **Updated:** 2026-12-12 (A43)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0003](0003-statement-ui.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0011](0011-logs.md), [0013](0013-postgres-storage.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -438,3 +438,10 @@ Replaced text: 19 §2.1.
 - **Source:** Direct: Claude, while auditing §2, §3 and §5 against the code (SCA-466), 2026-12-12; unconfirmed
 - **Change:** amends §3
 - **Summary:** 03 §9.3 had two consumers with different ID preferences (`prefer`) share an entity's `ETag`, as they share its L1 entry. They are sent different bodies, so a shared `ETag` would let a client holding one form revalidate into believing it holds the other; A40's `ETag` already hashes every parameter, the preference included, and the text now says so. The L1 entry is still one per version. The same audit found that `resolved_version` is a counter on each row rather than one instance-wide sequence, which is Q10, and listed the rest of §2, §3 and §5 that is not yet built on SCA-466; it added a test of the statement, property, namespace and graph rules of 03 §9.6, which were built and untested. Replaced text: 03 §9.3's sentence that two consumers with different preferences share the `ETag`.
+
+### A43. A configurable `s-maxage`
+
+- **Date:** 2026-12-12
+- **Source:** Direct: Claude, while making `s-maxage` configurable (SCA-466), 2026-12-12; unconfirmed
+- **Change:** extends §5, §6
+- **Summary:** §5's step 3 gives a proxy or CDN that cannot purge by tag a shorter `s-maxage` in configuration, but `s-maxage` was fixed at 60 seconds. It is now deployment configuration, `cache.s_maxage` (`--cache-s-maxage`, `TRIPLESPACE_CACHE_S_MAXAGE`; 23 §3.6), default 60. Claude's calls: it is a server setting beside `purge.*`, not a `site` setting, since it describes the cache in front of the server and not a wiki; it is applied once, by the layer under every route, to every public answer that carries the default `s-maxage=60`, so a handler keeps saying only whether an answer is public, and an answer with another `s-maxage` (media bytes' long one, 0039 §7) keeps it; `stale-while-revalidate` becomes five times `s-maxage`, at most the default 300 seconds, and is omitted at zero, so a shorter `s-maxage` is not undone by a proxy serving a stale copy for five minutes; `max-age` is unchanged, as `web.cache.max_ttl` (03 §9.8) bounds it whatever `s-maxage` is; the web tier's pages keep their own 60 seconds (0057). Q1 still holds: 60 is a starting value.

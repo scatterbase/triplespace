@@ -396,6 +396,7 @@ pub async fn layer(State(app): State<App>, req: Request, next: Next) -> Response
                 Ok(()) => {
                     let mut r = next.run(req).await;
                     tag_tenant(&mut r);
+                    proxy_s_maxage(&mut r, app.s_maxage());
                     r
                 }
                 Err(wait) => refused(req.uri().path(), wait),
@@ -432,6 +433,23 @@ fn tag_tenant(r: &mut Response) {
     };
     if let Ok(v) = HeaderValue::from_str(&value) {
         r.headers_mut().insert("cache-tag", v);
+    }
+}
+
+/// Gives a public answer the deployment's `s-maxage` (`cache.s_maxage`; 03 §9.6 step 3,
+/// §10.1), whichever route built it ([`crate::http_cache::with_s_maxage`]). With the purge
+/// hook and the `Cache-Tag`s, implements 0014 §5 rule 3 (A43).
+fn proxy_s_maxage(r: &mut Response, s_maxage: u32) {
+    let Some(value) = r
+        .headers()
+        .get(header::CACHE_CONTROL)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| crate::http_cache::with_s_maxage(v, s_maxage))
+    else {
+        return;
+    };
+    if let Ok(v) = HeaderValue::from_str(&value) {
+        r.headers_mut().insert(header::CACHE_CONTROL, v);
     }
 }
 

@@ -322,6 +322,10 @@ If the cache is down, the server keeps the tags and sends them again when it ans
 has been tested against a stand-in, not against any particular proxy or CDN, so check with
 yours that a purged page is really fetched again.
 
+A cache that cannot purge by tag keeps each copy for a minute, the default `s-maxage`. Set
+`TRIPLESPACE_CACHE_S_MAXAGE` to a shorter time in seconds, or `0` to have it ask the
+server every time; one that does take purges can be given a longer one.
+
 ## 5. Create the instance and the wikis
 
 Create the instance and its primary tenant, interactively with `triplespace instance setup`, or
