@@ -148,7 +148,7 @@
 {%- macro group(g) -%}
 <section class="ts-group ts-group--{{ g.shape }}" id="{{ g.pid }}" data-region="statements/{{ g.pid }}" data-shape="{{ g.shape }}"{% if g.columns %} data-columns="{{ g.columns }}"{% endif %}><div class="ts-group__property">{{ link(g.property) }}
 {%- if g.count %}<span class="ts-group__count">{{ g.count }}</span>{% endif -%}
-{%- if g.edit %}<button type="button" class="cdx-button cdx-button--action-progressive cdx-button--weight-quiet ts-edit" data-ts-edit="group" data-property="{{ g.pid }}" aria-label="{{ g.edit.label }}" hidden>{{ g.edit.text }}</button>{% endif -%}
+{%- if g.edit %}<button type="button" class="cdx-button cdx-button--action-progressive cdx-button--weight-quiet cdx-button--icon-only ts-edit" data-ts-edit="group" data-property="{{ g.pid }}" aria-label="{{ g.edit.label }}" title="{{ g.edit.label }}" hidden><svg class="ts-edit__icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="m16.77 8 1.94-2a1 1 0 000-1.41l-3.34-3.3a1 1 0 00-1.41 0L12 3.23zM1 14.25V19h4.75l9.96-9.96-4.75-4.75z"></path></svg></button>{% endif -%}
 </div><div class="ts-group__body">
 {%- set b = g.body -%}
 {%- if b.shape == "empty" or b.shape == "no-current-value" %}<p class="ts-empty">{{ b.text }}</p>
@@ -207,7 +207,7 @@
 <div class="ts-terms" data-region="terms">
 {%- if t.description %}<p class="ts-terms__description"{% if t.description[1] %} lang="{{ t.description[1] }}" dir="auto"{% endif %}>{{ t.description[0] }}</p>{% else %}<p class="ts-terms__description ts-terms__description--none">{{ t.no_description }}</p>{% endif -%}
 {%- if t.aliases %}<p class="ts-terms__aliases">{{ t.aliases.label }} <span{% if t.aliases.lang %} lang="{{ t.aliases.lang }}" dir="auto"{% endif %}>{% for a in t.aliases.list %}{% if not loop.first %} · {% endif %}{{ a }}{% endfor %}</span></p>{% endif -%}
-{%- if t.edit %}<p class="ts-edit-bar"><button type="button" class="cdx-button cdx-button--action-progressive cdx-button--weight-quiet ts-edit" data-ts-edit="terms" aria-label="{{ t.edit.label }}" hidden>{{ t.edit.text }}</button></p>{% endif -%}
+{%- if t.edit %}<p class="ts-edit-bar"><button type="button" class="cdx-button cdx-button--action-progressive cdx-button--weight-quiet cdx-button--icon-only ts-edit" data-ts-edit="terms" aria-label="{{ t.edit.label }}" title="{{ t.edit.label }}" hidden><svg class="ts-edit__icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="m16.77 8 1.94-2a1 1 0 000-1.41l-3.34-3.3a1 1 0 00-1.41 0L12 3.23zM1 14.25V19h4.75l9.96-9.96-4.75-4.75z"></path></svg></button></p>{% endif -%}
 </div>
 {%- endmacro -%}
 
