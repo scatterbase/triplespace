@@ -1513,7 +1513,7 @@ A table page's grid is assembled from the entities' cached resolved views and is
 
 ### 10.1 HTTP caching of API responses
 
-*Sources: [0014](../decisions/0014-caches-and-search.md) §6; [0056](../decisions/0056-security-model.md) §7.*
+*Sources: [0014](../decisions/0014-caches-and-search.md) §6, A41; [0056](../decisions/0056-security-model.md) §7.*
 
 For anonymous requests:
 
@@ -1526,6 +1526,8 @@ MediaWiki purges its CDN on every edit because its `s-maxage` is long. Triplespa
 For authenticated requests: `Cache-Control: private, no-cache`, with `ETag` still present so the client revalidates. Only a response with empty visibility carries public `Cache-Control`; every other response is `private, no-cache` with an `ETag`, as authenticated responses already are ([0012](../decisions/0012-api-requirements.md) §8). The proxy and the CDN therefore never hold a restricted form; L1 may, because it is inside the boundary ([0056](../decisions/0056-security-model.md) §10).
 
 Media bytes are the exception to the short `s-maxage`: a public file version is served with a long one, because any change that makes it unreadable purges its tags ([0039](../decisions/0039-files-and-media.md) §7; §9.6).
+
+**Every route says how it is cached.** A response that says nothing of its caching, such as an extractor's refusal of a malformed path, is made `private, no-cache` by a layer under every route, so that nothing a handler did not build is kept by a proxy. The update stream and its range reads are `private, no-store` (§9.7), and so is a health check. A read that answers every caller with no credential alike, and did not fail, is public; the few that stay private to such a caller (the caller's own `meta=userinfo`, a sign-in challenge, streams, and the administrative reads of [0014](../decisions/0014-caches-and-search.md) Q9) are listed, each with its reason, by the marker test, which holds these rules over every operation the server serves (09 §9.8).
 
 ### 10.2 The web tier's response cache
 

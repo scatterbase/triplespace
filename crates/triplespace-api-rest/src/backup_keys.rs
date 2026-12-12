@@ -17,6 +17,7 @@ use scatter_projection::Backend as _;
 use serde_json::{Map, Value, json};
 use triplespace_api_action::App;
 use triplespace_api_action::forwarded::Origin;
+use triplespace_api_action::http_cache::{self, Class};
 use triplespace_api_action::tenant::at_farm;
 use triplespace_api_ingest::backup_keys;
 
@@ -71,18 +72,28 @@ pub async fn get(
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
-    let (tenant, _) = match prelude(&app, &client, &origin, &headers).await {
+    let (tenant, caller) = match prelude(&app, &client, &origin, &headers).await {
         Ok(x) => x,
         Err(r) => return r,
     };
     if let Err(r) = at_farm_base(&app, &tenant) {
         return r;
     }
-    match backup_keys::current(&**client).await {
-        Ok(Some(r)) => ok(&headers, &json!({"set": set_json(&r)})),
-        Ok(None) => ok(&headers, &json!({"set": null})),
-        Err(e) => internal(&e),
-    }
+    let set = match backup_keys::current(&**client).await {
+        Ok(Some(r)) => set_json(&r),
+        Ok(None) => Value::Null,
+        Err(e) => return internal(&e),
+    };
+    // Public keys from the public `config` partition: public to a caller with no
+    // credential (03 §10.1).
+    http_cache::respond(
+        &headers,
+        StatusCode::OK,
+        "application/json; charset=utf-8",
+        json!({ "set": set }).to_string(),
+        Class::for_caller(&headers, &caller),
+        &[],
+    )
 }
 
 /// `PUT /backup-keys`: registers or replaces the set, as the instance's `owner`.

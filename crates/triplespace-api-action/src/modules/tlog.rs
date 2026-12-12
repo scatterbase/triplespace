@@ -145,7 +145,14 @@ pub async fn handle(
             for k in &keys {
                 body.extend(k.encode());
             }
-            return respond_bytes("application/cbor-seq", body, class);
+            return http_cache::respond(
+                &headers,
+                StatusCode::OK,
+                "application/cbor-seq",
+                body,
+                class,
+                &[],
+            );
         }
         Ask::Latest(n) | Ask::Checkpoint(n, _) | Ask::Segment(n, _) | Ask::Consistency(n) => n,
     };
@@ -230,14 +237,6 @@ fn respond_text(headers: &HeaderMap, text: String, class: Class) -> Response {
         class,
         &[],
     )
-}
-
-fn respond_bytes(content_type: &'static str, body: Vec<u8>, class: Class) -> Response {
-    let mut r = (StatusCode::OK, [(header::CONTENT_TYPE, content_type)], body).into_response();
-    if let Ok(v) = header::HeaderValue::from_str(&class.cache_control()) {
-        r.headers_mut().insert(header::CACHE_CONTROL, v);
-    }
-    r
 }
 
 #[cfg(test)]

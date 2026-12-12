@@ -25,7 +25,7 @@ pub async fn handle(
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
-    let (tenant, _) = match prelude_inside(&app, &client, &origin, &headers).await {
+    let (tenant, caller) = match prelude_inside(&app, &client, &origin, &headers).await {
         Ok(x) => x,
         Err(r) => return r,
     };
@@ -39,7 +39,7 @@ pub async fn handle(
         StatusCode::OK,
         "application/json; charset=utf-8",
         json!({ "sources": triplespace_projections::entity_sources::public(&sources) }).to_string(),
-        Class::Private,
+        Class::for_caller(&headers, &caller),
         &[],
     )
 }

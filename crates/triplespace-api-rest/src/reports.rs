@@ -11,6 +11,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde_json::{Value, json};
 use triplespace_api_action::App;
+use triplespace_api_action::auth::Caller;
 use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::http_cache::{self, Class};
 use triplespace_api_action::pages::Site;
@@ -30,13 +31,15 @@ fn refused(e: &ApiError) -> Response {
     error(status, &e.code, e.info.clone())
 }
 
-fn ok(headers: &HeaderMap, body: &Value) -> Response {
+/// A report is its public form for every caller allowed it, so the answer is public to a
+/// caller with no credential (03 §10.1).
+fn ok(headers: &HeaderMap, caller: &Caller, body: &Value) -> Response {
     http_cache::respond(
         headers,
         StatusCode::OK,
         "application/json; charset=utf-8",
         body.to_string(),
-        Class::Private,
+        Class::for_caller(headers, caller),
         &[],
     )
 }
@@ -76,7 +79,7 @@ pub async fn list(
             Err(e) => return internal(&e),
         }
     }
-    ok(&headers, &json!({"reports": out}))
+    ok(&headers, &caller, &json!({"reports": out}))
 }
 
 /// `GET /reports/{name}?limit=&continue=&lang=`.
@@ -154,5 +157,5 @@ pub async fn get(
     if page.more {
         body["continue"] = json!((offset + limit).to_string());
     }
-    ok(&headers, &body)
+    ok(&headers, &caller, &body)
 }
