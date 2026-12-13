@@ -201,8 +201,7 @@ pub async fn resume(
     purpose: Purpose,
 ) -> Result<ApiResponse, ApiError> {
     let state = ctx.params.required("state")?.to_string();
-    let Some(flow) = triplespace_accounts::oauth::find(ctx.db(), &ctx.tenant.slug, &state).await?
-    else {
+    let Some(flow) = crate::flows::find(&ctx.app, ctx.db(), &ctx.tenant.slug, &state).await? else {
         return Ok(fail(module, &Refusal::of("ts-oauth-state")));
     };
     if flow.purpose != purpose || flow.outcome.is_none() {
@@ -270,7 +269,7 @@ pub async fn create_preserved(
     )
     .await?;
     if matches!(c, Conclusion::LoggedIn { .. } | Conclusion::Requested) {
-        triplespace_accounts::oauth::finish(ctx.db(), &flow.state_hash).await?;
+        crate::flows::finish(&ctx.app, ctx.db(), &flow.state_hash).await?;
     }
     Ok(Some(answer(ctx, "createaccount", c)))
 }

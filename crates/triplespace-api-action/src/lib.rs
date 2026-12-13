@@ -30,6 +30,7 @@ pub mod batch;
 pub mod edit;
 pub mod entity_json;
 pub mod external;
+pub mod flows;
 pub mod forwarded;
 pub mod group_api;
 pub mod http_cache;
