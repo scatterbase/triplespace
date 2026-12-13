@@ -305,6 +305,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0067_cache_epoch",
         sql: include_str!("../migrations/0067_cache_epoch.sql"),
     },
+    Migration {
+        name: "0068_resolved_version_seq",
+        sql: include_str!("../migrations/0068_resolved_version_seq.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

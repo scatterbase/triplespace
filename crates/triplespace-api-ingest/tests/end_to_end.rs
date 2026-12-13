@@ -385,6 +385,12 @@ async fn adoption_batch_sync_and_edit_end_to_end() {
         3
     );
 
+    let q6_adopted = count(
+        &client,
+        "SELECT resolved_version FROM view.entity WHERE tenant = 'librarybase' AND id = 'Q6'",
+    )
+    .await;
+
     // 2. A streamed batch: a new item with a DOI, a create-or-add that matches Q6's DOI,
     //    an add that points at the new item, and one bad line.
     let batch = r#"{"job":{"source":"citation-batch","graph":"local"}}
@@ -423,9 +429,23 @@ async fn adoption_batch_sync_and_edit_end_to_end() {
         rows(&client, "SELECT entity_id || '|' || kind::text || '|' || lang || '|' || text FROM view.term WHERE tenant = 'librarybase' AND entity_id IN ('Q6', 'Q1001')").await,
         vec!["Q1001|1|en|A paper", "Q6|1|en|Six", "Q6|1|fr|Six"]
     );
+    // Two adds re-resolved the adopted entity: each composition drew a new version from
+    // the one sequence (0119 §5), so it moved twice past where the adoption left it.
     assert_eq!(
-        rows(&client, "SELECT resolved_kind || '|' || resolved_version::text FROM view.entity WHERE tenant = 'librarybase' AND id = 'Q6'").await,
-        vec!["materialized|3"],
+        rows(
+            &client,
+            "SELECT resolved_kind FROM view.entity WHERE tenant = 'librarybase' AND id = 'Q6'"
+        )
+        .await,
+        vec!["materialized"]
+    );
+    assert!(
+        count(
+            &client,
+            "SELECT resolved_version FROM view.entity WHERE tenant = 'librarybase' AND id = 'Q6'"
+        )
+        .await
+            >= q6_adopted + 2,
         "two adds re-resolved the adopted entity"
     );
     assert_eq!(
@@ -904,7 +924,12 @@ async fn views(client: &Client) -> BTreeMap<String, Vec<String>> {
              FROM view.activity t"
                 .to_string()
         } else {
-            format!("SELECT row_to_json(t)::text FROM view.\"{table}\" t")
+            // `resolved_version` is drawn from one sequence (0119 §5), once a composition:
+            // a block composes a key once where one record at a time composes it for each,
+            // so the versions differ and only need to be new; they are left out.
+            format!(
+                "SELECT (row_to_json(t)::jsonb - 'resolved_version')::text FROM view.\"{table}\" t"
+            )
         };
         let mut found = rows(client, &sql).await;
         if table == "activity" {

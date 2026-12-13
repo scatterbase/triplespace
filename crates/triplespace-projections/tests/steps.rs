@@ -485,17 +485,36 @@ async fn steps_two_to_five_project_and_rebuild() {
     assert_eq!(job8.get::<_, Option<String>>(2).as_deref(), Some("adopt"));
 
     // Step 4: entities, terms, identifiers.
-    let entities = sorted(&client, "SELECT tenant || '|' || id || '|' || type || '|' || page_id::text || '|' || coalesce(surrogate::text, '-') || '|' || coalesce(retention, '-') || '|' || resolved_kind || '|' || resolved_version::text || '|' || coalesce(local_revid::text, '-') FROM view.entity").await;
+    let entities = sorted(&client, "SELECT tenant || '|' || id || '|' || type || '|' || page_id::text || '|' || coalesce(surrogate::text, '-') || '|' || coalesce(retention, '-') || '|' || resolved_kind || '|' || coalesce(local_revid::text, '-') FROM view.entity").await;
     assert_eq!(
         entities,
         vec![
-            "librarybase|Q6|item|6|-|-|materialized|2|901",
-            // Resolved three times: the add, the override and the retain each re-resolve.
-            "librarybase|domain:example.org|domain|100|1|retain|materialized|3|-",
-            "|XDQ10|item|101|-|-|source|1|-",
-            "|domain:example.org|domain|100|1|-|source|1|-",
+            "librarybase|Q6|item|6|-|-|materialized|901",
+            "librarybase|domain:example.org|domain|100|1|retain|materialized|-",
+            "|XDQ10|item|101|-|-|source|-",
+            "|domain:example.org|domain|100|1|-|source|-",
         ]
     );
+    // Every composition draws its version from one sequence (0119 §5, A2): no two rows share
+    // one, and the tenant's domain, resolved three times (the add, the override and the
+    // retain each re-resolve), is past the shared row it overlays, resolved once.
+    let versions = sorted(&client, "SELECT resolved_version::text FROM view.entity").await;
+    let distinct: std::collections::BTreeSet<_> = versions.iter().collect();
+    assert_eq!(distinct.len(), versions.len(), "{versions:?}");
+    let version = |tenant: &'static str| {
+        let client = &client;
+        async move {
+            client
+                .query_one(
+                    "SELECT resolved_version FROM view.entity WHERE tenant = $1 AND id = 'domain:example.org'",
+                    &[&tenant],
+                )
+                .await
+                .unwrap()
+                .get::<_, i64>(0)
+        }
+    };
+    assert!(version("librarybase").await > version("").await);
     let shared: Option<Vec<u8>> = client
         .query_one(
             "SELECT resolved FROM view.entity WHERE tenant = '' AND id = $1",
