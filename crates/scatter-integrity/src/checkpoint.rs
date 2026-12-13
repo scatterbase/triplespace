@@ -12,6 +12,11 @@
 //! No extension lines (0006 §6). The signature name is the origin. A segment manifest in
 //! a `hashed` partition is a checkpoint whose origin is `{origin}/segment/{n}`, whose size
 //! is the segment's record count and whose root is the segment's own tree head.
+//!
+//! Not built yet: witnessing (01 §4.3; 0081 §6). Nothing reads `integrity.witnesses`,
+//! `integrity.witness_partitions` or `witness.enabled`; no checkpoint is submitted to a
+//! witness, no C2SP `cosignature/v1` (a witness's signature over a timestamp and the
+//! checkpoint) is made, stored or verified, and the server serves no tlog-witness API.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -172,12 +177,6 @@ impl SignedCheckpoint {
             });
         }
         self.note.verify(verifiers)?;
-        Ok(())
-    }
-
-    /// Adds a cosignature, as a witness would.
-    pub fn cosign(&mut self, signer: &NoteSigner) -> Result<(), CheckpointError> {
-        self.note.add_signature(signer)?;
         Ok(())
     }
 }
