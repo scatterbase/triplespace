@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-12 (A71)
+- **Updated:** 2026-12-12 (A72)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0009](0009-keyed-entity-types-and-domain.md), [0016](0016-permissions-and-access-control.md)
 
@@ -633,4 +633,13 @@ Replaced text: 01 §2.5 ("`log."instance.page_id"` is not used for entities, and
 - **Summary:** A `scatter:v0/page` record keeps the page's text in a fourth part, `text`, not in its content part, which holds the operation alone (payloads.md §9.1, as 01 §5.1 already assumed), and `scatter:v0/mirrored-page` adds `wikitext` and `html` (A24's five parts). Every part a type adds holds text and falls under the content's RevisionDelete bit, as the activity feed and the export bundle already treat it. 01 §2.3 listed a page operation "and its text" as content and named neither type among those that add parts; an architecture review found the difference. Chapter text: 01 §2.3.
 
 Replaced text: 01 §2.3 (the content row, "a page operation and its text").
+
+### A72. `view.upstream_revision` is keyed by tenant
+
+- **Date:** 2026-12-12
+- **Source:** Direct: James, design discussion of 2026-12-12
+- **Change:** corrects §4
+- **Summary:** `view.upstream_revision` leads its key and its entity index with a `tenant` column, and its `entity_id` also holds a fork's page subject, as 0054 §3 decided and 13 §3.4 and 03's schema catalogue already say. The DDL in 01 §2.6 still had neither: A25 folded the record half of 0054 §3 and not the table, and an architecture review found the difference. The table is not built. Chapter text: 01 §2.6.
+
+Replaced text: 01 §2.6 (the `view.upstream_revision` DDL: `PRIMARY KEY (provider, upstream_revid)` and the index on `(entity_id, time DESC)`).
 

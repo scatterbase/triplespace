@@ -235,19 +235,19 @@ A revision is identified by its upstream revision ID. Re-reading one the instanc
 
 **Content by default, from the API or a dump.** A `retain` backfill fetches **every upstream revision's content** as well as its metadata, so a rescued entity's whole history is diffable and exportable here and survives upstream deletion whole; `retain --history metadata` narrows it to `upstream-revision` records alone. The backfill job takes a **source**: `api`, the provider's revision API ([mediawiki-compat.md](../api/mediawiki-compat.md) §2.8, under the `upstream` rate class), which is the default and suits a modest set; or `dump:{path}`, a provider history dump the operator has on hand, which is what a mass rescue of Wikidata or another very large dataset uses. A bulk `retain` whose set exceeds `retention.api_max_entities` (`site`, default 10,000) is refused for `api` unless forced, so a million-entity rescue is not attempted one request at a time. Either source writes the same records; a `dump` job records the dump's identity as its source version ([0002](../decisions/0002-source-graphs-and-mass-ingest.md) §8.3), and revisions newer than the dump are fetched from the API to close the gap. The automatic retention of properties ([0002](../decisions/0002-source-graphs-and-mass-ingest.md) §6) uses the API, since a property's history is small.
 
-**Serving.** One table, kept apart from `view.activity` because it grows with backfilled history rather than local activity:
+**Serving.** One table, kept apart from `view.activity` because it grows with backfilled history rather than local activity. Its key leads with the tenant, since a fork's seeded history is the forking tenant's and two tenants may fork one article, and its `entity_id` also holds a fork's page subject ([0054](../decisions/0054-forking-a-mirrored-page.md) §3; [13](13-mirrored-pages.md) §3.4):
 
 ```sql
 CREATE TABLE view.upstream_revision (
-  provider text NOT NULL, upstream_revid bigint NOT NULL,
+  tenant text NOT NULL, provider text NOT NULL, upstream_revid bigint NOT NULL,
   entity_id text NOT NULL, parent_revid bigint, time timestamptz NOT NULL,
   actor_key text, comment text, tags text[] NOT NULL DEFAULT '{}',
   minor boolean, bot boolean, size integer, sha1 text, visibility smallint NOT NULL DEFAULT 0,
   observed_partition bigint, observed_offset bigint,
   partition bigint NOT NULL, "offset" bigint NOT NULL,          -- bigint since 0018 §2
-  PRIMARY KEY (provider, upstream_revid)
+  PRIMARY KEY (tenant, provider, upstream_revid)
 );
-CREATE INDEX upstream_revision_entity ON view.upstream_revision (entity_id, time DESC);
+CREATE INDEX upstream_revision_entity ON view.upstream_revision (tenant, entity_id, time DESC);
 ```
 
 [0012](../decisions/0012-api-requirements.md) §6's "served from the log instead" reads from it; those rows are `upstream-edit` activity rows with `record` present. The live fetch runs only for the interval the table does not cover.

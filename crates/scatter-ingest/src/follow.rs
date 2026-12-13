@@ -25,7 +25,8 @@
 //! Not built yet: upstream revision records (01 §2.6; 0015 §4). A change's revision
 //! ID, summary, actor and tags are not kept as a `scatter:v0/upstream-revision` record in
 //! `log/{provider}`: the follower writes the entity's state as a `put` and nothing else, and
-//! no backfill or history dump writes them either. Nor are upstream's redactions followed
+//! no backfill or history dump writes them either, and no migration creates
+//! `view.upstream_revision`, which would serve them. Nor are upstream's redactions followed
 //! (01 §5.4; 0006 §7): a source reads no deletion or suppression events, so the follower
 //! writes no erasure with reason `upstream`.
 
