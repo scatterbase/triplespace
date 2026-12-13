@@ -6,8 +6,9 @@
 //!   [`crate::Config::version`]. Without one (tests), a stub naming this crate's version.
 //! - [`Probes`]: the services' states and versions, read at startup and then on a timer by
 //!   the server, never while answering a request, so that no request can make the instance
-//!   contact its services (0077 §4). Only PostgreSQL is configured on every instance today;
-//!   a service the instance is not configured to use is not reported at all (0077 A2).
+//!   contact its services (0077 §4). PostgreSQL is configured on every instance, Valkey
+//!   where `cache.valkey_url` names one (0119 §1); a service the instance is not
+//!   configured to use is not reported at all (0077 A2).
 //! - [`Disclosure`]: the instance setting `version.services` (0077 §13).
 
 use std::sync::RwLock;
@@ -110,6 +111,8 @@ pub struct Probe {
 #[derive(Debug, Default)]
 pub struct Probes {
     postgres: RwLock<Option<Probe>>,
+    /// Valkey's, where one is configured (0119 §1).
+    valkey: RwLock<Option<Probe>>,
 }
 
 impl Probes {
@@ -126,16 +129,28 @@ impl Probes {
         }
     }
 
+    /// Records Valkey's state.
+    pub fn set_valkey(&self, probe: Probe) {
+        if let Ok(mut g) = self.valkey.write() {
+            *g = Some(probe);
+        }
+    }
+
     /// The configured services, as `{name, state, version}`: PostgreSQL, which every
-    /// instance has (0033 §1). A service is added here when the instance can be configured
-    /// to use it.
+    /// instance has (0033 §1), and Valkey once it has been probed, which it is only where
+    /// one is configured (0077 A2). A service is added here when the instance can be
+    /// configured to use it.
     #[must_use]
     pub fn services(&self) -> Vec<(&'static str, Probe)> {
         let pg = self.postgres().unwrap_or(Probe {
             connected: false,
             version: None,
         });
-        vec![("PostgreSQL", pg)]
+        let mut services = vec![("PostgreSQL", pg)];
+        if let Some(valkey) = self.valkey.read().ok().and_then(|g| g.clone()) {
+            services.push(("Valkey", valkey));
+        }
+        services
     }
 }
 
@@ -237,6 +252,13 @@ pub async fn refresh(app: &crate::App) {
         },
     };
     app.probes().set_postgres(probe);
+    if app.l1().configured() {
+        let version = app.l1().server_version().await;
+        app.probes().set_valkey(Probe {
+            connected: version.is_ok(),
+            version: version.ok().flatten(),
+        });
+    }
 }
 
 #[cfg(test)]

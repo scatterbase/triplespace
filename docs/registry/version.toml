@@ -84,11 +84,11 @@ adr = "0013"
 
 [[service]]
 name = "Valkey"
-role = "Shared cache (L1), sessions and rate limits"
+role = "Shared cache (L1), rate limits and short-lived state"
 kind = "service"
 required = false
 version = "INFO server: valkey_version, or redis_version from a Redis server"
-adr = "0014 §2"
+adr = "0119 §1"
 
 [[service]]
 name = "OpenSearch"

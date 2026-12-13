@@ -58,6 +58,8 @@ async fn fresh() -> (Client, String) {
     (client, name)
 }
 
+// Sessions are rows of `private.session` (0119 §3): this test opens, reads, refreshes and
+// ends them there, with no shared cache in the picture.
 #[tokio::test]
 #[allow(clippy::too_many_lines)]
 async fn passwords_keys_sessions_and_permissions() {

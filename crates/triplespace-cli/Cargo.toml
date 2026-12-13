@@ -19,6 +19,7 @@ default = ["mimalloc"]
 mimalloc = ["dep:mimalloc"]
 
 [dependencies]
+triplespace-cache.workspace = true
 mimalloc = { workspace = true, optional = true }
 scatter-challenge.workspace = true
 scatter-log.workspace = true

@@ -210,6 +210,14 @@ pub async fn rebuild_database(
         .rebuild_grouped(&store, &log_store, &groups, 500)
         .await
         .context("rebuild")?;
+    // Every L1 key from before the rebuild is unreachable from here (03 §9.4), and every
+    // server's L0 drops what it held.
+    triplespace_cache::epoch::bump(
+        &connect(database).await?,
+        triplespace_projections::common::L0_CHANNEL,
+    )
+    .await
+    .context("the cache epoch")?;
     Ok(progress
         .into_iter()
         .map(|(id, p)| (id, p.records, u64::try_from(p.rows).unwrap_or(u64::MAX)))

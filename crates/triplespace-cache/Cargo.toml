@@ -1,0 +1,24 @@
+[package]
+name = "triplespace-cache"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Key construction, the in-process and Valkey layers, single flight, generations, HTTP cache headers and tag purges (ADR 0014; 0119)"
+publish = false
+
+[dependencies]
+tokio-postgres.workspace = true
+redis.workspace = true
+zstd.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["time", "sync"] }
+
+[dev-dependencies]
+triplespace-db.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time", "sync", "net", "io-util"] }
+
+[lints]
+workspace = true

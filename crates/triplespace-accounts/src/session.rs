@@ -1,5 +1,7 @@
-//! Sessions in `private.session` (0024 §4; 0014 §2 as amended): the store an instance
-//! uses when it has no shared cache. The cookie value is the row's key, 32 random bytes;
+//! Sessions in `private.session` (0024 §4; 0014 §2 as amended): the one store, whether or
+//! not a Valkey is configured, so adding or removing one moves no session and an outage
+//! of it logs no one out; a tenant session's central session is a column of its row
+//! (0119 §3; 03 §9.2). The cookie value is the row's key, 32 random bytes;
 //! an anonymous session exists so that a login token can be bound to something before the
 //! login (as MediaWiki's do); a login replaces it with a fresh session, so a session ID
 //! never survives the change of identity.
@@ -18,7 +20,9 @@ pub const ANONYMOUS_LIFETIME: Duration = Duration::from_hours(1);
 /// How long a logged-in session lasts without use.
 pub const LIFETIME: Duration = Duration::from_hours(30 * 24);
 
-/// A session.
+/// A session, a row of `private.session` and nowhere else.
+///
+/// implements 0119 §3
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
     /// The cookie value.

@@ -39,6 +39,7 @@ triplespace-accounts.workspace = true
 triplespace-notify.workspace = true
 triplespace-api-ingest.workspace = true
 triplespace-db.workspace = true
+triplespace-cache.workspace = true
 triplespace-projections.workspace = true
 axum.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "fs"] }

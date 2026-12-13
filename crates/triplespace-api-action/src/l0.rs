@@ -115,6 +115,8 @@ struct Inner {
     nothing_hidden: Cache<EpochKey, ()>,
     versions: Cache<Key, Vec<Version>>,
     drawn: Cache<Key, Arc<crate::version_etag::Drawn>>,
+    /// L1, whose cache epoch the listener keeps current (03 §9.4), where one is set.
+    l1: std::sync::OnceLock<triplespace_cache::L1>,
 }
 
 impl std::fmt::Debug for L0 {
@@ -166,6 +168,7 @@ impl L0 {
                     .time_to_live(VERSION_TTL)
                     .build(),
                 drawn: cache(capacity),
+                l1: std::sync::OnceLock::new(),
             }),
         }
     }
@@ -185,6 +188,12 @@ impl L0 {
     /// the listener is still connected.
     fn unchanged_since(&self, mark: u64) -> bool {
         self.live() && self.mark() == mark
+    }
+
+    /// Keeps `l1`'s cache epoch current: read whenever the listener connects, and taken
+    /// from a rebuild's notice ([`triplespace_cache::epoch::NOTICE`]; 03 §9.4). Once.
+    pub fn follow_cache_epoch(&self, l1: triplespace_cache::L1) {
+        let _ = self.inner.l1.set(l1);
     }
 
     /// Drops every entry that can go stale, and stops serving them until [`Self::resume`].
@@ -215,6 +224,15 @@ impl L0 {
     /// Anything else drops everything.
     pub fn changed(&self, payload: &str) {
         self.inner.changes.fetch_add(1, Ordering::AcqRel);
+        // A rebuild: L1's keys move to the new epoch, and everything here goes, since a
+        // rebuild changes what any of it was read from (03 §9.4).
+        if let Some(epoch) = triplespace_cache::epoch::from_notice(payload) {
+            if let Some(l1) = self.inner.l1.get() {
+                l1.set_epoch(epoch);
+            }
+            self.drop_all();
+            return;
+        }
         let (kind, tenant) = payload.split_once(':').unwrap_or(("", ""));
         match kind {
             "cluster" | "registry" if !tenant.is_empty() => {
@@ -816,7 +834,14 @@ async fn listen_once(l0: &L0, database: &str) -> Result<(), String> {
         .batch_execute(&format!("LISTEN {L0_CHANNEL}"))
         .await
         .map_err(|e| e.to_string())?;
-    // Listening from here: what was stored before may predate a change not heard.
+    // Listening from here: what was stored before may predate a change not heard, and a
+    // rebuild may have moved the cache epoch while no notice could be heard.
+    if let Some(l1) = l0.inner.l1.get() {
+        let epoch = triplespace_cache::epoch::read(&client)
+            .await
+            .map_err(|e| e.to_string())?;
+        l1.set_epoch(epoch);
+    }
     l0.resume();
     while let Some(payload) = rx.recv().await {
         l0.changed(&payload);

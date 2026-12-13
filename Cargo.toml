@@ -40,6 +40,7 @@ members = [
     "crates/scatter-integrity",
     "crates/scatter-log-postgres",
     "crates/triplespace-db",
+    "crates/triplespace-cache",
     "crates/scatter-projection",
     "crates/triplespace-projections",
     "crates/triplespace-rdf",
@@ -106,6 +107,7 @@ scatter-blob = { path = "crates/scatter-blob" }
 scatter-integrity = { path = "crates/scatter-integrity" }
 scatter-log-postgres = { path = "crates/scatter-log-postgres" }
 triplespace-db = { path = "crates/triplespace-db" }
+triplespace-cache = { path = "crates/triplespace-cache" }
 triplespace-projections = { path = "crates/triplespace-projections" }
 triplespace-rdf = { path = "crates/triplespace-rdf" }
 scatter-projection = { path = "crates/scatter-projection" }
@@ -220,6 +222,7 @@ http-body-util = "0.1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "stream"] }
 # The web tier's response cache (0057 §5): in the process, or in a named Valkey
 moka = { version = "0.12", default-features = false, features = ["future"] }
+zstd = { version = "0.13", default-features = false }
 redis = { version = "1", default-features = false, features = ["tokio-comp", "tokio-rustls-comp", "connection-manager"] }
 # Observability (0033 §13; 0057 §11): structured logs and spans, and metrics in the
 # Prometheus text format, rendered by the binary on its admin listener
