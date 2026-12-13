@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-13 (A41)
+- **Updated:** 2026-12-13 (A42)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -456,4 +456,13 @@ Replaced text: 01 §7 ("and the REST API HTTP 409").
 - **Source:** Direct: Claude, while building the patch check of §8 in `triplespace-api-action`, 2026-12-12; unconfirmed
 - **Change:** extends §8
 - **Summary:** The calls made: (1) The parts a write touches are a statement by GUID (its qualifiers, references and rank with it), the label, the description and the aliases of each language, and a sitelink by site; any operation other than `add`, `remove` and `override`, and an `add` that replaces the entity whole or a `remove` of a link, touches everything. Wikibase's patcher compares values too; this compares only which parts were touched, so it refuses some edits Wikibase would merge. (2) A patched write goes ahead on the latest local record, the state the write module computed its operations against. (3) Where what a later record touched cannot be told, because no record of the key is at the base any more or a later record's content is erased or is not a change set, the write is an `editconflict`. (4) A record appended between the check and the write still fails the append's own base check, and the write is an `editconflict`; it is not retried. (5) `wikibase-conflict-patched` is given in the form Wikibase gives a status warning, a `messages` list under the module's name in `warnings`, with the English text "Your edit was patched into the latest version."; the form and text are from memory of Wikibase's `ApiErrorReporter` and are not checked against a capture. (6) The `entity` a patched write returns is the stored one, not Wikibase's base-plus-change (mediawiki-compat.md's quirk). Chapter text: 01 §7; 18 §1.5; mediawiki-compat.md.
+
+### A42. Bulk ingest folds the tree in order on one coordinator
+
+- **Date:** 2026-12-12
+- **Source:** Direct: James, design discussion of 2026-12-12
+- **Change:** corrects §5
+- **Summary:** A bootstrap load hashes each record's body on worker threads and folds every leaf into the partition's frontier in order on one coordinator, which gives each block its offsets first, since a leaf hashes the header and the header carries the offset and page ID. The text said each segment's leaves and root were computed independently and the partition root folded from segment roots, the only sequential step once per segment; that was never built, and an architecture review found the difference. The fold costs a header's encoding and about two hashes per record, and 0013 A82's runs on the full Wikidata dump found the threads preparing records, not the coordinator, to be the limit, so the text was corrected rather than the code; hashing segments in parallel stays open if the fold ever limits a load. Chapter text: 01 §4.1.
+
+Replaced text: 01 §4.1 ("Bulk ingest hashes in parallel").
 

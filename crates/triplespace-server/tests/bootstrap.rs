@@ -262,6 +262,19 @@ async fn assert_prefix(database: &str) -> u64 {
         level += 1;
     }
     assert_eq!(levels, expected, "the tree of {size} leaves");
+    // 0006 §5 (A42): the coordinator folds the leaves of blocks written at once into one
+    // frontier, so every interior node is H(0x01 ‖ left ‖ right) of the two below it.
+    let unfolded = one(format!(
+        "SELECT count(*) FROM log.merkle_node m
+           LEFT JOIN log.merkle_node l ON l.partition = m.partition AND l.level = m.level - 1
+                AND l.index = 2 * m.index
+           LEFT JOIN log.merkle_node r ON r.partition = m.partition AND r.level = m.level - 1
+                AND r.index = 2 * m.index + 1
+          WHERE m.partition = {MIRROR} AND m.level > 0
+            AND m.hash IS DISTINCT FROM sha256('\\x01'::bytea || l.hash || r.hash)"
+    ))
+    .await;
+    assert_eq!(unfolded, "0", "every interior node folds its children");
     let positions = rows(
         database,
         &format!("SELECT DISTINCT applied_offset FROM ops.projection_state WHERE partition = {MIRROR} AND applied_offset <> 0"),

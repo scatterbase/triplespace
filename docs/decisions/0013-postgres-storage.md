@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-11 (A116)
+- **Updated:** 2026-12-12 (A117)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0014](0014-caches-and-search.md)
 
@@ -1089,3 +1089,13 @@ Replaced text: none.
 - **Summary:** A rebuild replays every partition, the instance's and every tenant's, as one sequence by `appended_at`, so that the views it makes are those live composition made, columns that follow an entity's history included. James chose this over making both paths compute the rebuild's values, on 2026-12-11, after the rebuild-equivalence check of SCA-286's stage 2.5 found a tenant's overlay rows differing in `first_seen` (the shared row's sync time live, the tenant's edit time rebuilt) and `resolved_version` (2 live, 1 rebuilt): the instance's partitions replayed before the tenant's, so a rebuild composed each overlay once, after the upstream change, where live composition composed it at the edit and again when the change fanned out. A `resolved_version` a rebuild lowers would also let an `ETag` a client holds match changed content (0014 §3). The dependency order the rebuild used between partitions now only breaks ties between records one transaction appended to several partitions, and tenants now interleave with the instance and with each other. Chapter text: 03 §6.1.
 
 Replaced text: 03 §6.1.
+
+### A117. A bootstrap load's leaves are computed by the coordinator
+
+- **Date:** 2026-12-12
+- **Source:** Direct: James, design discussion of 2026-12-12
+- **Change:** corrects §9
+- **Summary:** A bootstrap load computes body commitments on the threads that prepare records and leaf hashes on the coordinator, as it seals each block at its offsets: a leaf hashes the header, which carries the offset and page ID, and neither is known until the coordinator gives them. The text said leaf hashes were computed where the records are prepared. Corrected with 0006 A42. Chapter text: 05 §3.8.
+
+Replaced text: 05 §3.8 (point 3, "Leaf hashes are computed where the records are prepared").
+
