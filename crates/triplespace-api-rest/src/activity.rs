@@ -337,6 +337,7 @@ async fn asked(
         accept_language: None,
         batch: std::sync::atomic::AtomicU64::new(0),
         unchanged: std::sync::Mutex::new(None),
+        conflict_patched: std::sync::atomic::AtomicBool::new(false),
         epochs: std::sync::Arc::default(),
         viewer: tokio::sync::OnceCell::new(),
         get: false,

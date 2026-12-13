@@ -637,28 +637,62 @@ async fn a_bot_logs_in_reads_and_edits() {
         "a new statement has no warning"
     );
 
-    // A stale base revision is an edit conflict (0006 §8).
-    let (_, conflict) = c
-        .call(
-            "POST",
+    // A stale base is patched where the edit touches nothing a later local record
+    // touched (0006 §8, A41): a French description on the base before the French label
+    // edit is saved, with Wikibase's warning.
+    let patched = c
+        .post(
             "action=wbsetdescription&format=json",
-            Some(&format!(
+            &format!(
                 "id=Q6&language=fr&value=nombre&baserevid={first_revid}&token={}",
                 enc(&csrf)
-            )),
+            ),
         )
         .await;
-    assert_eq!(conflict["error"]["code"], "editconflict", "{conflict}");
+    assert_eq!(patched["success"], 1, "{patched}");
+    assert_eq!(
+        patched["warnings"]["wbsetdescription"]["messages"][0]["name"], "wikibase-conflict-patched",
+        "{patched}"
+    );
+    let third_revid = patched["entity"]["lastrevid"].as_u64().unwrap();
+    assert!(third_revid > second_revid);
+    let r = c.get("action=wbgetentities&ids=Q6&format=json").await;
+    let q6 = &r["entities"]["Q6"];
+    assert_eq!(q6["labels"]["fr"]["value"], "Six", "the later label stays");
+    assert_eq!(q6["descriptions"]["fr"]["value"], "nombre");
+    // Otherwise it is an edit conflict: the French label on the base before it was set,
+    // and the French description on the base before it was set.
+    for (module, field, base) in [
+        ("wbsetlabel", "Sechs", first_revid),
+        ("wbsetdescription", "nombre entier", second_revid),
+    ] {
+        let (_, conflict) = c
+            .call(
+                "POST",
+                &format!("action={module}&format=json"),
+                Some(&format!(
+                    "id=Q6&language=fr&value={}&baserevid={base}&token={}",
+                    enc(field),
+                    enc(&csrf)
+                )),
+            )
+            .await;
+        assert_eq!(conflict["error"]["code"], "editconflict", "{conflict}");
+        assert_eq!(conflict["error"]["currentrevid"], third_revid, "{conflict}");
+    }
+    // A current base is no conflict and no patch.
     let fine = c
         .post(
             "action=wbsetdescription&format=json",
             &format!(
-                "id=Q6&language=fr&value=nombre&baserevid={second_revid}&token={}",
+                "id=Q6&language=fr&value={}&baserevid={third_revid}&token={}",
+                enc("nombre entier"),
                 enc(&csrf)
             ),
         )
         .await;
     assert_eq!(fine["success"], 1, "{fine}");
+    assert!(fine.get("warnings").is_none(), "{fine}");
     let third_revid = fine["entity"]["lastrevid"].as_u64().unwrap();
 
     // Changing and removing a statement: remove + add under the same GUID, then remove.

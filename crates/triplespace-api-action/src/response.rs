@@ -140,6 +140,9 @@ pub struct ApiResponse {
     pub body: Map<String, Value>,
     /// Warnings by module.
     pub warnings: Vec<(String, String)>,
+    /// Warnings by module in Wikibase's form: each a message object listed under the
+    /// module's `messages`.
+    pub messages: Vec<(String, Value)>,
     /// A `Set-Cookie` header to send.
     pub set_cookie: Option<String>,
     /// The error, if the request failed.
@@ -182,6 +185,12 @@ impl ApiResponse {
         self.warnings.push((module.to_string(), text.to_string()));
     }
 
+    /// Adds a warning in Wikibase's form, a message object under the module's
+    /// `messages`.
+    pub fn message(&mut self, module: &str, message: Value) {
+        self.messages.push((module.to_string(), message));
+    }
+
     /// The JSON body.
     #[must_use]
     pub fn to_value(&self) -> Value {
@@ -189,17 +198,28 @@ impl ApiResponse {
             Some(e) => e.to_value(),
             None => Value::Object(self.body.clone()),
         };
-        if !self.warnings.is_empty()
+        if !(self.warnings.is_empty() && self.messages.is_empty())
             && let Value::Object(m) = &mut out
         {
             let mut w = Map::new();
             for (module, text) in &self.warnings {
-                let entry = w.entry(module.clone()).or_insert_with(|| json!({"*": ""}));
-                if let Some(Value::String(s)) = entry.get_mut("*") {
-                    if !s.is_empty() {
-                        s.push('\n');
+                let entry = w.entry(module.clone()).or_insert_with(|| json!({}));
+                if let Value::Object(e) = entry {
+                    let star = e.entry("*").or_insert_with(|| json!(""));
+                    if let Value::String(s) = star {
+                        if !s.is_empty() {
+                            s.push('\n');
+                        }
+                        s.push_str(text);
                     }
-                    s.push_str(text);
+                }
+            }
+            for (module, message) in &self.messages {
+                let entry = w.entry(module.clone()).or_insert_with(|| json!({}));
+                if let Value::Object(e) = entry
+                    && let Value::Array(list) = e.entry("messages").or_insert_with(|| json!([]))
+                {
+                    list.push(message.clone());
                 }
             }
             m.insert("warnings".into(), Value::Object(w));

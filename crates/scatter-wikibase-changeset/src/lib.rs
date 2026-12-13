@@ -32,6 +32,7 @@ pub mod job;
 pub mod op;
 pub mod rank;
 pub mod refs;
+pub mod touch;
 pub mod validate;
 pub mod wire;
 
@@ -45,5 +46,6 @@ pub use job::{Graph, JobHeader, Mode};
 pub use op::{Link, MatchKey, Operation, Resolution, Retention, SitelinkPatch, Upstream, Via};
 pub use rank::ProviderOrder;
 pub use refs::{ReferenceDiff, ReferenceKey, ReferenceUse, ReferenceUses};
+pub use touch::{Part, Touches};
 pub use validate::{Context, NoProperties, Problem, PropertyTypes, Typed, validate, validate_all};
 pub use wire::{Batch, WireError, WireOp};

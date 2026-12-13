@@ -19,7 +19,7 @@
 use scatter_ingest::IngestError;
 use scatter_ingest::write::{Attestation, Request, write_operation};
 use scatter_projection::Backend as _;
-use scatter_wikibase_changeset::Operation;
+use scatter_wikibase_changeset::{Operation, Touches};
 use scatter_wikibase_model::entity::Entity;
 use scatter_wikibase_model::hash::Hasher;
 use scatter_wikibase_model::id::{EntityId, StatementId};
@@ -326,6 +326,53 @@ async fn base_offset(ctx: &Ctx, revid: u64) -> Result<Option<u64>, ApiError> {
         .map_err(ApiError::internal)
 }
 
+/// `editconflict`, naming the base the client gave and the current local revision.
+fn edit_conflict(baserevid: u64, current: Option<u64>) -> ApiError {
+    ApiError::new(
+        "editconflict",
+        format!("Edit conflict: the entity changed since revision {baserevid}."),
+    )
+    .with("currentrevid", json!(current))
+}
+
+/// The base offset to write with, for a base in the local partition (01 §7;
+/// implements 0006 §8 (A41)). A current base is kept. A stale one is patched: when nothing the
+/// local records after it touched is touched by `ops`, the write goes ahead on the
+/// latest local record, the one `ops` were computed against, and the response carries
+/// `wikibase-conflict-patched`; otherwise, or where what those records touched cannot
+/// be told, the write is an `editconflict`. A record appended between this check and the
+/// write still fails the append's own base check, as a conflict.
+async fn patch_base(
+    ctx: &Ctx,
+    before: &Current,
+    ops: &[Operation],
+    revid: u64,
+    base: u64,
+) -> Result<u64, ApiError> {
+    let Some(latest) = before.local_offset.filter(|latest| *latest > base) else {
+        return Ok(base);
+    };
+    let conflict = || edit_conflict(revid, before.local_revid);
+    let id = &before.resolved.entity.id;
+    let Some(theirs) = triplespace_projections::revisions::local_changes_after(
+        &ctx.client,
+        &ctx.tenant.slug,
+        id,
+        base,
+    )
+    .await
+    .map_err(ApiError::internal)?
+    else {
+        return Err(conflict());
+    };
+    if Touches::of(ops).overlaps(&Touches::of(&theirs)) {
+        return Err(conflict());
+    }
+    ctx.conflict_patched
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    Ok(latest)
+}
+
 /// Writes the operations of one edit in one unit of work.
 pub async fn commit(
     ctx: &Ctx,
@@ -360,20 +407,17 @@ pub async fn commit(
         // record; the mirror advancing is never a conflict (18 §1.5).
         (Some(revid), Some(c)) if revid >> 40 != 0 => match c.local_revid {
             None => None,
-            Some(current) => {
-                return Err(ApiError::new(
-                    "editconflict",
-                    format!("Edit conflict: the entity changed since revision {revid}."),
-                )
-                .with("currentrevid", json!(current)));
-            }
+            Some(current) => return Err(edit_conflict(revid, Some(current))),
         },
-        (Some(revid), Some(_)) => Some(base_offset(ctx, revid).await?.ok_or_else(|| {
-            ApiError::new(
-                "nosuchrevid",
-                format!("There is no revision with ID {revid}."),
-            )
-        })?),
+        (Some(revid), Some(c)) => {
+            let base = base_offset(ctx, revid).await?.ok_or_else(|| {
+                ApiError::new(
+                    "nosuchrevid",
+                    format!("There is no revision with ID {revid}."),
+                )
+            })?;
+            Some(patch_base(ctx, c, ops, revid, base).await?)
+        }
         _ => None,
     };
     let store = ctx.app.store();
@@ -400,15 +444,12 @@ pub async fn commit(
             }
             Err(IngestError::Conflict { latest, .. }) => {
                 let _ = store.rollback(cx).await;
-                let current_revid = before.and_then(|c| c.local_revid);
-                return Err(ApiError::new(
-                    "editconflict",
-                    format!(
-                        "Edit conflict: the entity changed since revision {}.",
-                        meta.baserevid.unwrap_or(0)
-                    ),
+                ctx.conflict_patched
+                    .store(false, std::sync::atomic::Ordering::Relaxed);
+                return Err(edit_conflict(
+                    meta.baserevid.unwrap_or(0),
+                    before.and_then(|c| c.local_revid),
                 )
-                .with("currentrevid", json!(current_revid))
                 .with("latestoffset", json!(latest)));
             }
             Err(IngestError::Invalid(problems)) => {
