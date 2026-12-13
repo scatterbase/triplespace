@@ -1,0 +1,97 @@
+# 0119. The shared cache in Valkey
+
+- **Status:** Proposed
+- **Date:** 2026-12-13
+- **Author:** James Hare / Claude Opus
+- **Uses:** [0014](0014-caches-and-search.md), [0033](0033-backend-stack.md), [0056](0056-security-model.md), [0057](0057-web-tier.md)
+
+## Context
+
+[0014](0014-caches-and-search.md) set out the cache layers: L0 in each process, L1 in Valkey, L2 in HTTP. It said what L1 holds and how its keys are versioned, and [0033](0033-backend-stack.md) §5 chose its client, `redis` with the tokio connection manager. Later ADRs added keys to it. None of them said how the server reaches a Valkey, what happens when one is configured and stops answering, or how an erasure's prefix deletion is driven.
+
+By 2026-12-13 no L1 had been built. The server ran on the fallbacks an instance without Valkey uses: sessions in `private.session` (0014 A14), spent challenges and the OAuth flows' handles and codes in their `private` tables, and rate-limit counters in each process. L0 lived in `triplespace-api-action`. Erasure, hiding and visibility changes bumped generations and queued cache tags in `ops.purge` for the purge hook (0056 A30, A32), but nothing deleted L1 keys, because there were none. `triplespace-web` could already keep its response cache in a Valkey (0057 §5, A16). The planned crate `triplespace-cache` did not exist.
+
+0014 Q10 was open. 03 §9.3 draws `resolved_version` from one instance-wide sequence, but the code kept a counter on each row of `view.entity`. That counter starts again when an entity goes and comes back, and it cannot version a label batch. L1 keys carry the version, so the question had to be settled before L1 could be built.
+
+Two parts of the design pulled against [22](../architecture/22-crates-and-stack.md) §6 rule 1, "one binary, one required service". Sessions moved into Valkey once one was configured, so adding or removing Valkey moved state. And nothing said whether an unreachable Valkey stops logins.
+
+### Direction
+
+James's direction, starting the work, 2026-12-13:
+
+- **"Start on the L1 ADR"**
+
+His choices among the options put to him the same day:
+
+- **Where sessions live once Valkey is configured: "Always Postgres."** One store whether or not Valkey is configured. This amends 0014 A14 and the chapters that follow it.
+- **What happens when a configured Valkey does not answer: "Degrade, never fail."**
+  - Cache reads miss and cache writes are skipped.
+  - Counters fall back to counting in process, and short-lived state falls back to its Postgres tables.
+  - Deletions wait. Requests keep working, and the outage is reported.
+- **What the first build covers: "Everything in 12.1."** The foundation, and with it every key of 03 §12.1 rather than a first slice.
+- **0014 Q10: "One sequence."** Build what 03 §9.3 already says.
+
+## Decision
+
+### 1. Connecting to Valkey (extends 0033 §12; uses 0033 §5 and 0056 §10)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §9.2; [23](../architecture/23-configuration-and-registry.md) §3.6.*
+
+### 2. When Valkey is absent or does not answer (extends 0014 §1)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §9.1, §9.8.*
+
+### 3. Sessions stay in Postgres (amends 0014 §2 and §4; amends 0025 §8; amends 0089 §9)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §9.2, §9.4, §12.1, §12.3; [07](../architecture/07-actors-and-accounts.md) §2.4.*
+
+### 4. Deleting keys is driven by the purge queue (amends 0014 §5)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §9.6.*
+
+### 5. One version sequence (settles 0014 Q10)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §9.3.*
+
+### 6. Key layout and values (extends 0014 §4)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §9.4, §12.1.*
+
+### 7. Crates (extends 0005 §2)
+
+*Current text: [22](../architecture/22-crates-and-stack.md) §2.1.*
+
+## Alternatives considered
+
+- **Sessions in Valkey when it is configured, as 0014 A14 had it.** This saves a Postgres read per request, but it costs the following:
+  - A flush, a replacement or an outage logs everyone out.
+  - Adding or removing Valkey means migrating the sessions.
+  - Revocation has two stores to reach.
+- **Refusing requests that need a counter, a challenge mark or a code while Valkey is down.** This is stricter, but an outage of an optional service would stop logins and sign-ups. Counting in process loosens a limit by the number of processes, and only for the outage.
+- **Refusing to start without a Valkey that answers,** as the web tier does (0057 A16). This catches a mistyped address at once. But a running server has to handle an outage anyway, and a restart during one would then fail. Configuration that cannot be right still stops the start (§1).
+- **Deleting keys inline, in the projection that erases.** This was 0014 §5's step 2 as written. A projection would then wait on Valkey inside its work, and a deletion missed during an outage would be lost. Driving it from the purge queue costs a short delay and loses nothing.
+- **Cluster mode.** A cluster spreads keys over slots by hash. A prefix deletion would then scan every node, and an entity's keys would scatter, unless every key carried a hash tag that put all of a tenant's keys on one node. One primary, with replicas for failover, holds what an instance needs.
+- **Keeping the counter on each row and versioning label batches another way.** Every key that carries a version would still need the row's last transaction to tell a restarted counter apart, as the `ETag` does (0014 A40).
+
+## Consequences
+
+- **The first build is the whole of 03 §12.1.** It covers:
+  - the crate, the connection, the fallbacks, the purge-queue consumer, the sequence and the key layout;
+  - every key whose value the server computes.
+  - A key whose feature is not built yet (page repositories' `fp:`, upstream fetches' `up:`, foreign files' `rf:`, scopes' and sprints' listings, data modules' `ld:`) arrives with that feature, through the same layer.
+- **`sc:` is no longer two things.** 03 §12.1 had `sc:{central session}` for sessions and `sc:{page id}:…` for scopes. With sessions in Postgres, `sc:` is the scope's alone.
+- **Versions jump.** `resolved_version` grows by any amount, not by one. Any reader that counted on consecutive values compares instead.
+- **A Valkey outage loosens limits.** For its duration, a rate limit holds per process rather than across the pool. A challenge spent in Valkey just before the outage could be spent once more during it, within its ten minutes.
+- **Nothing in Valkey needs persistence.** Sessions and every other durable thing are in Postgres. A flushed Valkey costs what an outage costs.
+- **CI needs a Valkey.** The tests of L1 run against a Valkey service, and the existing suite keeps running without one, so both paths are tested.
+
+## Open questions
+
+- **Q1. A configured Valkey's health in `siprop=triplespace`.** Whether the instance's own status, which `instance check` already reports, should also show a Valkey that is not answering to API clients, or stay an operator's concern.
+
+## References
+
+- [03](../architecture/03-storage-caches-and-search.md) §9, §12
+- [07](../architecture/07-actors-and-accounts.md) §2.4
+- [20](../architecture/20-web-tier.md) §5.3
+- [23](../architecture/23-configuration-and-registry.md) §3.6

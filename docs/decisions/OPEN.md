@@ -218,7 +218,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0014 Q6](0014-caches-and-search.md) | Proxy support for tag purges | Which reverse proxies and CDNs in the deployment stack honour `Cache-Tag`, and what `s-maxage` is safe where none does. |
 | [0014 Q8](0014-caches-and-search.md) | Label caching per language at scale | Whether `t:` keys for hundreds of languages are worth holding, or whether label batches should be cached per request language only. |
 | [0014 Q9](0014-caches-and-search.md) | Which administrative reads are public | `GET /jobs`, `/jobs/{id}`, `/provider/{code}/mirror`, `/acl/…` and `/group/{name}` answer every caller with no credential alike, but privately (A41). |
-| [0014 Q10](0014-caches-and-search.md) | One version sequence, or a counter per row | 03 §9.3 draws `resolved_version` from one instance-wide sequence; the code keeps a counter on each row of `view.entity`, which starts again when an entity is deleted and comes back (A40 hashes the row's last transaction … |
 | [0015 Q2](0015-record-format-and-partition-registry.md) | Whether `site` settings should each be a record, | or one record per settings group. |
 | [0015 Q3](0015-record-format-and-partition-registry.md) | Revision IDs beyond 2^40 upstream | No provider is near it; if one ever is, its number is re-registered with a wider split, which is a format version. |
 | [0016 Q2](0016-permissions-and-access-control.md) | `autoconfirmed` thresholds | and whether they should follow Wikimedia's defaults. |
@@ -570,6 +569,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0118 Q13](0118-enforcement-below-the-handler.md) | A `read` ACL on a statement or a property, which no emitter reads | `triplespace acl set` writes a `read` restriction on a `statement` or a `property` target and `view.acl` holds it, while nothing that gives a statement reads it: `wbgetentities`, the entity routes, `Special:EntityData`, … |
 | [0118 Q14](0118-enforcement-below-the-handler.md) | The talk page of a confidential page's subpage | A restriction with `talk` takes the page's talk page, and the page encloses its subpages, but nothing takes a subpage's talk page: `Project talk:Foo/bar` stays open while `Project:Foo` and `Project:Foo/bar` are the group… |
 | [0118 Q15](0118-enforcement-below-the-handler.md) | A list of entities and a cluster the shared view decides | An entity's chain names every graph whose record is in its view, the other members' of its cluster among them (§3). |
+| [0119 Q1](0119-the-shared-cache-in-valkey.md) | A configured Valkey's health in `siprop=triplespace` | Whether the instance's own status, which `instance check` already reports, should also show a Valkey that is not answering to API clients, or stay an operator's concern. |
 
 ## Pending registry allocations
 

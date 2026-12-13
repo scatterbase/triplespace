@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-18
-- **Updated:** 2026-11-13 (A7)
+- **Updated:** 2026-12-13 (A8)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0016](0016-permissions-and-access-control.md), [0024](0024-subsidiary-accounts.md), [0025](0025-oauth-server.md), [0034](0034-frontend-stack.md), [0046](0046-primary-tenant.md), [0079](0079-derived-issuer-codes.md), [0085](0085-settings-and-preferences.md)
 
@@ -181,3 +181,12 @@ Replaced text: 07 §2.8.
 - **Source:** Direct: James, design discussion of 2026-11-13
 - **Change:** extends §3
 - **Summary:** Confirming A3, James took its second call, the nullable `actor_key` kept beside `login` so that `logins migrate` can read what it converts, as a transition: the column is dropped by a migration once no row is keyed by an account. Chapter text: 03 §4.16.
+
+### A8. A central session's tenant sessions are found in Postgres
+
+- **Date:** 2026-12-13
+- **Source:** 0119 §3
+- **Change:** amends §9
+- **Summary:** §9 listed a central session's tenant sessions in a Valkey set, `sc:{central session}`, beside the columns of `private.session`. With sessions always in Postgres the columns alone serve logging out everywhere, and the set goes. Chapter text: 03 §12.1; 07 §2.4.
+
+Replaced text: 03 §12.1, the row for `sc:{central session}`; 07 §2.4, the sentence on the central session's Valkey set.
