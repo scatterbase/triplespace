@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-08 (A70)
+- **Updated:** 2026-12-12 (A71)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0009](0009-keyed-entity-types-and-domain.md), [0016](0016-permissions-and-access-control.md)
 
@@ -624,3 +624,13 @@ Replaced text: none in the chapters; A68's own (1) and (3), that every key of su
 - **Summary:** A65 kept, for a keyed subject and for a mirror record with no upstream page ID, a page ID from `log."instance.page_id"`, below 2^40. That range is every tenant's own (04 §5.3), and a tenant's overlay row of the entity takes its page ID, so on a tenant with a page of the same number the overlay could not be written: `view.entity` is unique on `(tenant, page_id)`. SCA-286 found it on a Librarybase adoption beside an internetdomains sync, where `domain:kernbusinessonline.com` and the adopted Q177289 both had page 177345; the tenant's edit of the Domain committed and its composition failed, and a rebuild stopped at the edit. Every page ID taken from `log."instance.page_id"` is now `8191 << 40 | n`: 8191 is the highest number whose range stays below 2^53, the registry refuses it as a provider number, and its range meets neither a tenant's pages nor a provider's. A key already written keeps the page ID its records carry, so a database that holds keyed mirror entities from before this keeps their old numbers until it is synced again. Chapter text: 01 §2.5; 03 §2.3; 04 §5.3; providers.toml.
 
 Replaced text: 01 §2.5 ("`log."instance.page_id"` is not used for entities, and a local assertion about a mirrored entity repeats the ranged ID in its own field 9"); 03 §2.3 ("`log."instance.page_id"` is never used for entities: a mirrored entity's page ID is ranged, as above."); 04 §5.3 ("The instance sequence `log."instance.page_id"` is not used for entities;").
+
+### A71. Page text is the page record's fourth part
+
+- **Date:** 2026-12-12
+- **Source:** Direct: James, design discussion of 2026-12-12
+- **Change:** corrects §1
+- **Summary:** A `scatter:v0/page` record keeps the page's text in a fourth part, `text`, not in its content part, which holds the operation alone (payloads.md §9.1, as 01 §5.1 already assumed), and `scatter:v0/mirrored-page` adds `wikitext` and `html` (A24's five parts). Every part a type adds holds text and falls under the content's RevisionDelete bit, as the activity feed and the export bundle already treat it. 01 §2.3 listed a page operation "and its text" as content and named neither type among those that add parts; an architecture review found the difference. Chapter text: 01 §2.3.
+
+Replaced text: 01 §2.3 (the content row, "a page operation and its text").
+

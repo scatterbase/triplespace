@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-13 (A42)
+- **Updated:** 2026-12-13 (A43)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -465,4 +465,13 @@ Replaced text: 01 §7 ("and the REST API HTTP 409").
 - **Summary:** A bootstrap load hashes each record's body on worker threads and folds every leaf into the partition's frontier in order on one coordinator, which gives each block its offsets first, since a leaf hashes the header and the header carries the offset and page ID. The text said each segment's leaves and root were computed independently and the partition root folded from segment roots, the only sequential step once per segment; that was never built, and an architecture review found the difference. The fold costs a header's encoding and about two hashes per record, and 0013 A82's runs on the full Wikidata dump found the threads preparing records, not the coordinator, to be the limit, so the text was corrected rather than the code; hashing segments in parallel stays open if the fold ever limits a load. Chapter text: 01 §4.1.
 
 Replaced text: 01 §4.1 ("Bulk ingest hashes in parallel").
+
+### A43. A body is the three standard parts and those its type adds
+
+- **Date:** 2026-12-12
+- **Source:** Direct: James, design discussion of 2026-12-12
+- **Change:** corrects §3
+- **Summary:** A body has the three standard parts and then those its payload type adds, and a record may leave off a trailing part its type makes optional: a page move has no `text`. What each type's parts hold is listed in payloads.md §9; nothing declares part counts to the store, which accepts any body of 3 to 256 parts. The text said a body was a fixed list and that each type declares how many parts it has; an architecture review found neither held. A payload-type registry that declares part lists to the store and names parts per type is left until a second layout of added parts has a writer. Chapter text: 01 §2.3.
+
+Replaced text: 01 §2.3 ("A body is a fixed list of parts. Each payload type declares how many parts it has and what each holds.").
 

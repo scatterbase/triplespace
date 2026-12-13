@@ -121,11 +121,11 @@ Fields 7–9 are assigned in the appending transaction, before the leaf hash is 
 
 *Sources: [0005](../decisions/0005-crate-organization.md) §4.3; [0006](../decisions/0006-log-integrity-and-erasure.md) §3; [0015](../decisions/0015-record-format-and-partition-registry.md) §1.*
 
-**A body is a fixed list of parts.** Each payload type declares how many parts it has and what each holds. Every Triplespace payload type has at least these three, in this order, and a type may declare more after them:
+**A body is a list of parts.** Every Triplespace payload type has at least these three, in this order, and a type may add more after them; a record may leave off a trailing part its type makes optional. What each type's parts hold is listed in [payloads.md](../api/payloads.md) §9, its writers and readers agree on it, and the store accepts any body of 3 to 256 parts ([0006](../decisions/0006-log-integrity-and-erasure.md) A43):
 
 | # | Part | Holds | MediaWiki's RevisionDelete bit |
 |---|---|---|---|
-| 0 | **Content** | The payload: a change set, a page operation and its text, an actor record, a log event, an upstream revision (§2.6), a configuration record ([0015](../decisions/0015-record-format-and-partition-registry.md) §3); a claim for Scatterbase | text |
+| 0 | **Content** | The payload: a change set, a page operation, an actor record, a log event, an upstream revision (§2.6), a configuration record ([0015](../decisions/0015-record-format-and-partition-registry.md) §3); a claim for Scatterbase | text |
 | 1 | **Comment** | The edit summary or comment, as one string. Its parsed form ([0001](../decisions/0001-revision-metadata-rdf.md) §6) is a projection | comment |
 | 2 | **Attestation** | Who is responsible, and how: the actor key, the job, the change tags ([0030](../decisions/0030-edit-filters.md) §5), an optional `evidence` field holding a signed remote activity ([0022](../decisions/0022-federation.md) §8), an optional client `signature` (§2.4), and the values the server fills in (§2.4) | user |
 
@@ -133,9 +133,13 @@ Fields 7–9 are assigned in the appending transaction, before the leaf hash is 
 
 The content is also, by payload type, a membership, a block, an ACL ([0023](../decisions/0023-moderation.md) §3), a filter or a filter hit ([0030](../decisions/0030-edit-filters.md) §5). The comment is not in the change-set payload. A payload type with no comment, such as an actor record, carries a null in that part; the slot still exists, so every record has the same shape.
 
-Payload types that declare more parts or fix their keys:
+**A part a type adds holds text,** and falls under the content's RevisionDelete bit: hiding a revision's text hides the content part and every part after the attestation, and an erasure names an added part by its name, such as `text` ([0015](../decisions/0015-record-format-and-partition-registry.md) A71).
 
+Payload types that add parts or fix their keys:
+
+- `scatter:v0/page` adds a fourth part, `text`, the page's complete text after the operation, so that an old revision's text can be hidden or erased without touching the operation; a move has none, nor an adopted revision whose source withheld it ([payloads.md](../api/payloads.md) §9.1);
 - the thread type adds a fourth part, the post text ([0019](../decisions/0019-discussions.md) §4);
+- `scatter:v0/mirrored-page`, in `pages/{repo}`, adds two, `wikitext` and `html` ([0053](../decisions/0053-mirrored-pages.md) §5);
 - `scatter:v0/upload`, in `pages`, has the three standard parts; its content part holds the SHA-256 of bytes kept outside the log, so erasing that part is what allows the bytes to be destroyed ([0039](../decisions/0039-files-and-media.md) §2);
 - `scatter:v0/task`, in `pages`, has the three standard parts and is keyed to a sprint's page ID; its content part names the rule and subject claimed ([0061](../decisions/0061-sprints-and-tasks.md) §5);
 - `scatter:v0/derivation`, in `derived/{source}`, has four parts, the fourth being **evidence**, the page text the statements came from, so that it can be erased on its own; it is keyed by page ID and extractor ([0071](../decisions/0071-derived-statements-from-mirrored-pages.md) §3);
