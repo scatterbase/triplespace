@@ -32,6 +32,8 @@ pub const TAG_PART: u8 = 0x04;
 pub const TAG_SIGNATURE: u8 = 0x05;
 /// Instance attestation preimage.
 pub const TAG_INSTANCE: u8 = 0x06;
+// Not built yet: `0x07`, the preimage of a recovery signature (01 §3.3; 0081 §2), which
+// nothing signs or checks until recovery keys are built.
 
 fn tagged(tag: u8, parts: &[&[u8]]) -> Hash {
     let mut h = Sha256::new();

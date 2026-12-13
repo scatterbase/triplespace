@@ -82,7 +82,9 @@ preimage   = SHA-256(0x05 ‖ SHA-256(0x03 ‖ bytes_0) ‖ SHA-256(0x03 ‖ byt
 
 The Merkle tree over headers is RFC 6962 with SHA-256: leaf `0x00 ‖ header bytes`,
 node `0x01 ‖ left ‖ right`. `0x06` is the instance attestation's signature preimage
-(0040 §3). No other tags exist.
+(0040 §3), and `0x07` a recovery signature's, `SHA-256(0x07 ‖ code ‖ entry)` over the
+tenant's issuer code and a `recovery-key`, `continuation` or `continuation-cancel` entry
+without its `signatures` (0081 §2; 01 §3.3). No other tags exist.
 
 ### 2.3 Attestation
 

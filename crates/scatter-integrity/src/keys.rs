@@ -3,6 +3,11 @@
 //! rotation, whose attestation must carry a signature by the key before it over the
 //! new record's preimage. A tenant move is a rotation naming the new instance's key and
 //! the tenant's final checkpoint.
+//!
+//! Not built yet: recovery keys and continuations (01 §4.3; 0081 §1–4). The chain
+//! follows rotations only: a `recovery-key` record, a `continuation` that a tenant's
+//! recovery keys authorize in place of the old key, and its delay and cancellation are
+//! not read.
 
 use scatter_log::record::Record;
 use scatter_log::registry::{ALG_ED25519, KeyEntry, PAYLOAD_CONFIG};
