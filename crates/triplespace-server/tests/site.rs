@@ -168,6 +168,12 @@ async fn the_web_tier_and_the_embedded_site_serve_the_same_pages() {
     // upstream edit of wikipedia.org (0092 §5), whose record is a `sync` row.
     follow_one_edit(&database, &fixtures.join("internetdomains.json")).await;
 
+    // Q6 names WDQ2, a Wikidata item the instance does not hold, whose label the label
+    // cache asks Wikidata for (0070 §4). Put in place, it is the same on every request,
+    // whether or not Wikidata can be reached; asked live, the first page drawn would lack
+    // it if Wikidata answered late, and its `ETag` would be another page's.
+    triplespace_api_ingest::labels::remember("WDQ2", &[("en", "Earth")]);
+
     // The API, trusting the web tier on loopback by address (0057 §10).
     let app = App::new(
         triplespace_db::scratch::pools(&database, 4),

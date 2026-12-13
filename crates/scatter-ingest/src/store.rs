@@ -258,6 +258,49 @@ pub trait IngestStore: Backend {
         key: &str,
     ) -> impl Future<Output = Result<Option<u64>, IngestError>> + Send;
 
+    /// Holds back every other append to a partition until the unit of work ends, so that a
+    /// base check made after it sees every record appended before its own write (0006 §8,
+    /// A45). The default does nothing, for a store whose units of work never overlap.
+    fn lock_partition(
+        &self,
+        cx: &mut Self::Cx,
+        partition: u64,
+    ) -> impl Future<Output = Result<(), IngestError>> + Send {
+        let _ = (cx, partition);
+        async { Ok(()) }
+    }
+
+    /// The offset of a key's record with a revision ID in a partition (header field 7).
+    fn offset_of_revid(
+        &self,
+        cx: &mut Self::Cx,
+        partition: u64,
+        key: &str,
+        revid: u64,
+    ) -> impl Future<Output = Result<Option<u64>, IngestError>> + Send;
+
+    /// Every graph but `local` that holds a current record for an entity, the tenant's and
+    /// the instance's, with that record's offset (`view.entity_source`).
+    fn sources_of(
+        &self,
+        cx: &mut Self::Cx,
+        tenant: &str,
+        entity_id: &EntityId,
+    ) -> impl Future<Output = Result<Vec<(String, u64)>, IngestError>> + Send;
+
+    /// Whether a statement projected onto an entity (06 §7.6) has this ID. The default
+    /// knows of none.
+    fn projected_statement(
+        &self,
+        cx: &mut Self::Cx,
+        tenant: &str,
+        entity_id: &EntityId,
+        statement: &str,
+    ) -> impl Future<Output = Result<bool, IngestError>> + Send {
+        let _ = (cx, tenant, entity_id, statement);
+        async { Ok(false) }
+    }
+
     /// The header of the newest record under a key in a partition, with its offset.
     fn latest_for_key(
         &self,

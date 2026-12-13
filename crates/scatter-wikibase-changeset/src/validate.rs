@@ -184,6 +184,13 @@ pub enum Problem {
     NoUpstream,
     /// An `override` without exactly one of `rank` and `suppress: true`.
     OverrideShape,
+    /// An `override` naming a statement no graph of its entity holds now (0006 §8, A45).
+    NoSuchStatement(StatementId),
+    /// An `overwrite` of an entity the match key found, with no base revision (0002 §8.2,
+    /// A50).
+    OverwriteNeedsBase,
+    /// A base revision the local partition holds no record of.
+    NoSuchRevision(u64),
     /// A statement under a subject it does not belong to.
     StatementSubject {
         /// The statement.
@@ -284,6 +291,11 @@ impl fmt::Display for Problem {
             Self::WrongProvider { id, code } => write!(f, "`{id}` is not a `{code}` entity"),
             Self::NoUpstream => f.write_str("`upstream` names no version"),
             Self::OverrideShape => f.write_str("`override` carries exactly one of `rank` and `suppress: true`"),
+            Self::NoSuchStatement(s) => write!(f, "statement `{s}` is not held by any graph of its entity"),
+            Self::OverwriteNeedsBase => {
+                f.write_str("`overwrite` of an entity that exists needs `baserevid`, the revision it replaces")
+            }
+            Self::NoSuchRevision(r) => write!(f, "there is no local revision {r}"),
             Self::StatementSubject { statement, subject } => {
                 write!(f, "statement `{statement}` is not about `{subject}`")
             }

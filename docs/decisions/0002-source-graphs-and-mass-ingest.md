@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-24
-- **Updated:** 2026-12-02 (A49)
+- **Updated:** 2026-12-13 (A51)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -526,3 +526,20 @@ Replaced text: 05 §3.3.
 - **Source:** 0116 §4
 - **Change:** extends §3
 - **Summary:** The statements projected onto an entity from a tenant's own statements (inverse properties, subproperties, transitive properties) are a contribution to its resolved view, the tenant's own, after the local graph and before the derived graphs; rank is the source statement's unless the local graph sets one. Chapter text: 05 §1.4; 06 §7.4.
+
+### A50. An overwrite carries `baserevid`
+
+- **Date:** 2026-12-13
+- **Source:** Direct: James, design discussion of 2026-12-13
+- **Change:** extends §8.2
+- **Summary:** `create-or-add` takes `baserevid`, the revision an `overwrite` replaces, decoded and checked as 01 §7 checks any base; an `overwrite` whose match key finds an entity and that carries none is refused, and one that finds nothing creates the entity with no base needed. §8.2 required a base revision for a wholesale replace, but the change-set format had no field for one and the batch path wrote an `overwrite` with no check; an architecture review found it. `clear` in `wbeditentity` is not a wholesale replace and needs no base. Chapter text: 01 §7; 05 §3.2; payloads.md §3.2, §3.3.
+
+Replaced text: 05 §3.2 ("`create-or-add` with `overwrite` and a base revision is that replacement").
+
+### A51. How an overwrite's base is checked
+
+- **Date:** 2026-12-13
+- **Source:** Direct: Claude, while building A50, 2026-12-13; unconfirmed
+- **Change:** extends §8.2
+- **Summary:** The `add` an `overwrite` becomes carries its `baserevid` to the write, which checks it and does not store it, as payloads.md §3.3 has for any base. A `baserevid` in a provider's range asserts only that the entity has no local record, as any base in a mirror's range does; one in the local range that names no record of the entity is refused. An `overwrite` is written alone, never in a block, so that it gets its base check. Chapter text: payloads.md §3.3.
+

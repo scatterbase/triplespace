@@ -336,7 +336,7 @@ fn edit_conflict(baserevid: u64, current: Option<u64>) -> ApiError {
 }
 
 /// The base offset to write with, for a base in the local partition (01 §7;
-/// implements 0006 §8 (A41)). A current base is kept. A stale one is patched: when nothing the
+/// 0006 §8, A41). A current base is kept. A stale one is patched: when nothing the
 /// local records after it touched is touched by `ops`, the write goes ahead on the
 /// latest local record, the one `ops` were computed against, and the response carries
 /// `wikibase-conflict-patched`; otherwise, or where what those records touched cannot
@@ -404,9 +404,13 @@ pub async fn commit(
     request.base_offset = match (meta.baserevid, before) {
         // A base in a mirror's range (18 §1.3) is what an entity with no local history
         // gives as its `lastrevid`. It asserts only that the entity still has no local
-        // record; the mirror advancing is never a conflict (18 §1.5).
+        // record, which the write checks again in its unit of work; the mirror advancing
+        // is never a conflict (18 §1.5; 0006 §8, A45).
         (Some(revid), Some(c)) if revid >> 40 != 0 => match c.local_revid {
-            None => None,
+            None => {
+                request.base_absent = true;
+                None
+            }
             Some(current) => return Err(edit_conflict(revid, Some(current))),
         },
         (Some(revid), Some(c)) => {
@@ -440,6 +444,7 @@ pub async fn commit(
                 lastrevid = written.record.header().revid;
                 written_keys.extend(written.record.header().key.clone());
                 request.base_offset = Some(written.offset());
+                request.base_absent = false;
                 records += 1;
             }
             Err(IngestError::Conflict { latest, .. }) => {

@@ -9,6 +9,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | Entry | Date | Title |
 |---|---|---|
 | [0002 A48](0002-source-graphs-and-mass-ingest.md#a48-an-edit-that-only-repeats-a-statement-writes-nothing) | 2026-11-09 | An edit that only repeats a statement writes nothing |
+| [0002 A51](0002-source-graphs-and-mass-ingest.md#a51-how-an-overwrites-base-is-checked) | 2026-12-13 | How an overwrite's base is checked |
 | [0003 A21](0003-statement-ui.md#a21-a-tenants-role-record-written-from-the-command-line) | 2026-11-30 | A tenant's role record, written from the command line |
 | [0003 A22](0003-statement-ui.md#a22-the-role-map-is-reported-in-siteinfo) | 2026-12-04 | The role map is reported in `siteinfo` |
 | [0003 A23](0003-statement-ui.md#a23-the-full-view-is-property-on-the-entitys-address-and-the-rest-of-a-large-group-stays-folded-on-the-page) | 2026-12-04 | The full view is `?property=` on the entity's address, and the rest of a large group stays folded on the page |
@@ -22,6 +23,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0004 A28](0004-identity-clusters-and-equivalence.md#a28-mirror-derived-links-and-the-shared-clusters) | 2026-11-24 | Mirror-derived links and the shared clusters |
 | [0004 A29](0004-identity-clusters-and-equivalence.md#a29-inferred-links-the-two-records-retired-ids-and-what-is-left-of-the-rewrite) | 2026-11-23 | Inferred links, the two records, retired IDs and what is left of the rewrite |
 | [0006 A41](0006-log-integrity-and-erasure.md#a41-how-a-stale-base-is-patched) | 2026-12-12 | How a stale base is patched |
+| [0006 A46](0006-log-integrity-and-erasure.md#a46-how-the-base-check-is-held-and-refused) | 2026-12-13 | How the base check is held and refused |
 | [0008 A55](0008-namespaces-and-document-pages.md#a55-the-site-is-told-the-wikis-names-for-registered-namespaces) | 2026-12-06 | The site is told the wiki's names for registered namespaces |
 | [0009 A17](0009-keyed-entity-types-and-domain.md#a17-only-same-as-with-a-keyword-or-notation-is-refused) | 2026-11-20 | Only `same-as` with a keyword or notation is refused |
 | [0010 A49](0010-site-ui.md#a49-the-compare-form-and-the-diff-views-the-calls-made-building-them) | 2026-11-04 | The compare form and the diff views: the calls made building them |

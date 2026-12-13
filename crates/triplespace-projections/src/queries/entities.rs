@@ -62,6 +62,51 @@ pub async fn held_by_tenant<C: PgClient>(
         .is_some())
 }
 
+/// Every graph but `local` that holds a current record for an entity, the tenant's and
+/// the instance's, with that record's offset (`view.entity_source`).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn sources_of<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    id: &str,
+) -> Result<Vec<(String, i64)>, Error> {
+    Ok(client
+        .query(
+            "SELECT graph, \"offset\" FROM view.entity_source
+             WHERE tenant IN ($1, '') AND entity_id = $2 AND graph <> 'local'",
+            &[&tenant, &id],
+        )
+        .await?
+        .iter()
+        .map(|r| (r.get(0), r.get(1)))
+        .collect())
+}
+
+/// Whether a statement the tenant's statements project onto an entity (06 §7.6) has this
+/// ID.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn projected_statement<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    id: &str,
+    statement: &str,
+) -> Result<bool, Error> {
+    Ok(client
+        .query_opt(
+            "SELECT 1 FROM view.projected_statement
+             WHERE tenant = $1 AND target_id = $2 AND statement_id = $3",
+            &[&tenant, &id, &statement],
+        )
+        .await?
+        .is_some())
+}
+
 /// The entity of the tenant's own whose page has this ID, deleted or not.
 ///
 /// # Errors

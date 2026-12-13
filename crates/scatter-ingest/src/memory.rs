@@ -554,6 +554,40 @@ impl IngestStore for MemoryIngest {
             .max())
     }
 
+    async fn offset_of_revid(
+        &self,
+        cx: &mut MemoryCx,
+        partition: u64,
+        key: &str,
+        revid: u64,
+    ) -> Result<Option<u64>, IngestError> {
+        let p = cx
+            .state
+            .partitions
+            .get(&partition)
+            .ok_or_else(|| store(format!("no partition {partition:#x}")))?;
+        Ok(p.live()
+            .find(|r| r.header().revid == Some(revid) && r.header().key.as_deref() == Some(key))
+            .map(|r| r.header().offset))
+    }
+
+    async fn sources_of(
+        &self,
+        cx: &mut MemoryCx,
+        tenant: &str,
+        entity_id: &EntityId,
+    ) -> Result<Vec<(String, u64)>, IngestError> {
+        Ok(cx
+            .state
+            .cursors
+            .iter()
+            .filter(|((t, id, graph), _)| {
+                (t == tenant || t.is_empty()) && id == entity_id.as_str() && graph != "local"
+            })
+            .map(|((_, _, graph), c)| (graph.clone(), c.offset))
+            .collect())
+    }
+
     async fn latest_for_key(
         &self,
         cx: &mut MemoryCx,

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-13 (A44)
+- **Updated:** 2026-12-13 (A46)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -483,4 +483,20 @@ Replaced text: 01 §2.3 ("A body is a fixed list of parts. Each payload type dec
 - **Summary:** Upstream redaction erases a hidden comment or user from the `scatter:v0/upstream-revision` record's comment or attestation part, and hidden content from the content part of an observed `put`; a `put`'s own comment and attestation are the sync job's, so they are never redacted, and since upstream cannot hide its current revision's content, a `put` is redacted only where a `full`-history mirror keeps an older one. The text named the comment and attestation parts without saying of which record, which read as the `put`'s; and it said `erase` was available in a mirror partition, which the erase route does not reach yet (A38). An architecture review found neither redaction nor mirror erasure built; the design is unchanged, and the code now says what is not built. Chapter text: 01 §5.4.
 
 Replaced text: 01 §5.4 ("`erase` is also available in a mirror partition"; "a hidden comment erases the comment part, a hidden user erases the attestation part").
+
+### A45. The base check races nothing, and an override needs its statement
+
+- **Date:** 2026-12-13
+- **Source:** Direct: James, design discussion of 2026-12-13
+- **Change:** extends §8
+- **Summary:** Every part of the base check is made in the appending transaction, after nothing else can append to the partition: a local base, a base in a mirror's range (no local record), and an `override`, which needs the statement it names still held by a graph of its entity. An architecture review found that a mirror base was checked against state read before the transaction, that nothing checked an override's statement, and that two writes with the same local base both passed when neither saw the other's uncommitted record, so 01 §7's claim that the append's own check catches a write that loses the race did not hold. Chapter text: 01 §7.
+
+Replaced text: 01 §7 ("and so is one that loses the race to a record appended after the check, which the append's own base check catches").
+
+### A46. How the base check is held and refused
+
+- **Date:** 2026-12-13
+- **Source:** Direct: Claude, while building the base checks of A45, 2026-12-13; unconfirmed
+- **Change:** extends §8
+- **Summary:** The check takes the partition's row lock, the lock an append takes, before it reads the key's newest record, and only when the write carries a base; a write without one takes it at its append as before. A graph holds an `override`'s statement when the current record of a mirror or source graph of its entity carries it, or a statement projected onto the entity has its ID; the check reads those records, not a revision number. An `override` of a statement none holds is refused as an invalid change set (`modification-failed` in the Action API). Chapter text: 01 §7.
 

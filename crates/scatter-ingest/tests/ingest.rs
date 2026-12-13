@@ -290,6 +290,121 @@ fn writes_take_ids_keys_and_project_inline() {
     });
 }
 
+/// One write in a test's unit of work.
+async fn write(
+    (store, pipeline): (&MemoryIngest, &Pipeline<MemoryIngest>),
+    cx: &mut MemoryCx,
+    request: Request,
+    o: Operation,
+) -> Result<scatter_ingest::Written, IngestError> {
+    write_operation(store, pipeline, cx, &request, &o, registry()).await
+}
+
+/// The base check per source graph (01 §7; 0006 §8, A45) and an overwrite's base (0002
+/// §8.2, A50): a base in a mirror's range asserts that the key has no local record, an
+/// override needs its statement still held, and an overwrite needs a current base.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn bases_are_checked_per_source_graph() {
+    use scatter_wikibase_changeset::Problem;
+    pollster::block_on(async {
+        let (store, pipeline) = setup();
+        let request = Request::new(TENANT, Attestation::by("librarybase:1"), NOW);
+        let mut cx = store.begin().await.unwrap();
+        let s = (&store, &pipeline);
+        let create =
+            op(json!({"op": "create", "id": "Q1", "entity": item("Q1", "One", &json!({}))}));
+        write(s, &mut cx, request.clone(), create).await.unwrap();
+
+        // A mirror base: the key must still have no local record.
+        let mut absent = request.clone();
+        absent.base_absent = true;
+        let add = op(json!({"op": "add", "id": "Q1", "labels": {"fr": "Un"}}));
+        let err = write(s, &mut cx, absent.clone(), add).await.unwrap_err();
+        assert!(
+            matches!(err, IngestError::Conflict { latest: 0, .. }),
+            "{err}"
+        );
+        let other =
+            op(json!({"op": "create", "id": "Q2", "entity": item("Q2", "Two", &json!({}))}));
+        write(s, &mut cx, absent, other).await.unwrap();
+
+        // An override: its statement must be held by a graph of its entity.
+        let mut held = string_statement("P1", "x", "string");
+        held["id"] = json!(MIRRORED_STATEMENT);
+        let put = op(
+            json!({"op": "put", "id": "XDQ1", "entity": item("XDQ1", "One", &json!({"P1": [held]})), "upstream": {"revid": 1}}),
+        );
+        write(s, &mut cx, request.clone(), put).await.unwrap();
+        let held = op(
+            json!({"op": "override", "id": "XDQ1", "statement": MIRRORED_STATEMENT, "rank": "deprecated"}),
+        );
+        write(s, &mut cx, request.clone(), held).await.unwrap();
+        let gone = "XDQ1$00000000-0000-0000-0000-000000000000";
+        let missing =
+            op(json!({"op": "override", "id": "XDQ1", "statement": gone, "rank": "deprecated"}));
+        let err = write(s, &mut cx, request.clone(), missing)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, IngestError::Invalid(p) if matches!(p.as_slice(), [Problem::NoSuchStatement(s)] if s.as_str() == gone)),
+            "{err}"
+        );
+
+        // An overwrite: Q1 is at revision 1 (offset 0); a second record makes it 3.
+        let bump = op(json!({"op": "add", "id": "Q1", "labels": {"de": "Eins"}}));
+        let bumped = write(s, &mut cx, request.clone(), bump).await.unwrap();
+        let current = bumped.record.header().revid.unwrap();
+        let overwrite = |baserevid: Option<u64>| {
+            let mut o = json!({"op": "add", "id": "Q1", "entity": item("Q1", "Replaced", &json!({})),
+                "match": {"P356": "10.1/x"}, "via": "create-or-add", "overwrite": true});
+            if let Some(b) = baserevid {
+                o["baserevid"] = json!(b);
+            }
+            op(o)
+        };
+        let err = write(s, &mut cx, request.clone(), overwrite(None))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, IngestError::Invalid(p) if matches!(p.as_slice(), [Problem::OverwriteNeedsBase])),
+            "{err}"
+        );
+        let err = write(s, &mut cx, request.clone(), overwrite(Some(1)))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, IngestError::Conflict { .. }), "stale: {err}");
+        let err = write(s, &mut cx, request.clone(), overwrite(Some(999)))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, IngestError::Invalid(p) if matches!(p.as_slice(), [Problem::NoSuchRevision(999)])),
+            "{err}"
+        );
+        let err = write(s, &mut cx, request.clone(), overwrite(Some(1 << 41)))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, IngestError::Conflict { .. }),
+            "a mirror base: {err}"
+        );
+        let w = write(s, &mut cx, request.clone(), overwrite(Some(current)))
+            .await
+            .unwrap();
+        assert!(
+            matches!(
+                operation_of(&w.record),
+                Operation::Add {
+                    overwrite: true,
+                    baserevid: None,
+                    ..
+                }
+            ),
+            "the base is checked, not stored (payloads.md §3.3)"
+        );
+    });
+}
+
 // --- bulk batches ------------------------------------------------------------------------
 
 const BATCH: &str = r#"{"job":{"source":"citation-batch","graph":"local"}}
@@ -302,6 +417,9 @@ const BATCH: &str = r#"{"job":{"source":"citation-batch","graph":"local"}}
 {"op":"override","statement":"XDQ1$2F1C0000-0000-0000-0000-000000000000","rank":"deprecated"}
 "#;
 
+/// A statement of XDQ1's mirror, which `BATCH` overrides.
+const MIRRORED_STATEMENT: &str = "XDQ1$2F1C0000-0000-0000-0000-000000000000";
+
 async fn seed_known(store: &MemoryIngest, pipeline: &Pipeline<MemoryIngest>) {
     let request = Request::new(TENANT, Attestation::by("librarybase:1"), NOW);
     let mut cx = store.begin().await.unwrap();
@@ -309,6 +427,15 @@ async fn seed_known(store: &MemoryIngest, pipeline: &Pipeline<MemoryIngest>) {
         json!({"op": "create", "id": "Q5", "entity": item("Q5", "Known", &json!({"P356": [string_statement("P356", "10.1/known", "external-id")]}))}),
     );
     write_operation(store, pipeline, &mut cx, &request, &known, registry())
+        .await
+        .unwrap();
+    // The mirrored statement the batch overrides, which must still be there (0006 §8).
+    let mut mirrored = string_statement("P1", "x", "string");
+    mirrored["id"] = json!(MIRRORED_STATEMENT);
+    let put = op(
+        json!({"op": "put", "id": "XDQ1", "entity": item("XDQ1", "One", &json!({"P1": [mirrored]})), "upstream": {"revid": 1}}),
+    );
+    write_operation(store, pipeline, &mut cx, &request, &put, registry())
         .await
         .unwrap();
     store.commit(cx).await.unwrap();

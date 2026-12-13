@@ -14,10 +14,10 @@ use scatter_log::record::{Record, global_id};
 use scatter_log::store::Draft;
 use scatter_projection::{Budget, Inline, Pipeline};
 use scatter_providers::Registry;
-use scatter_wikibase_changeset::{Graph, Operation, deterministic_statement_id_for};
+use scatter_wikibase_changeset::{Graph, Operation, Problem, deterministic_statement_id_for};
 use scatter_wikibase_ids::IdForm;
 use scatter_wikibase_model::hash::Hasher;
-use scatter_wikibase_model::id::{EntityId, Subject};
+use scatter_wikibase_model::id::{EntityId, StatementId, Subject};
 use scatter_wikibase_model::statement::Statement;
 
 use crate::IngestError;
@@ -137,6 +137,9 @@ pub struct Request {
     pub comment: Option<String>,
     /// The offset the editor last saw for the key (0006 §8); a newer record is a conflict.
     pub base_offset: Option<u64>,
+    /// The key must have no record in the partition: what a base in a mirror's range
+    /// asserts of the local partition (0006 §8, A45). Checked in the unit of work.
+    pub base_absent: bool,
     /// `appended_at`, µs since the epoch.
     pub now: u64,
     /// The inline fan-out budget.
@@ -158,6 +161,7 @@ impl Request {
             attestation,
             comment: None,
             base_offset: None,
+            base_absent: false,
             now,
             budget: Budget::default(),
             revid: None,
@@ -355,16 +359,20 @@ pub async fn write_to<S: IngestStore>(
         }
         Subject::Page(p) => p.to_string(),
     };
-    // The base-offset check (0006 §8).
-    let latest = store.latest_for_key(cx, partition, &key).await?;
-    if let (Some(base), Some((latest_offset, _))) = (request.base_offset, &latest)
-        && *latest_offset > base
+    // The base check (0006 §8, A45), and an overwrite's base (0002 §8.2, A50).
+    let base = match overwrite_base(store, cx, partition, &key, op).await? {
+        Some(base) => base,
+        None => Base::of(request),
+    };
+    check_base(store, cx, partition, &key, base).await?;
+    // An override is checked by whether its statement is still there (0006 §8, A45).
+    if let Operation::Override {
+        id: Some(id),
+        statement,
+        ..
+    } = op
     {
-        return Err(IngestError::Conflict {
-            key,
-            base,
-            latest: *latest_offset,
-        });
+        check_override(store, cx, &request.tenant, id, statement).await?;
     }
     // The page ID: a mirrored entity's, from the upstream page ID its content carries;
     // else the key's, the adoption's, or a fresh one (0015 §2, A64; 0035 §4).
@@ -413,6 +421,145 @@ pub async fn write_to<S: IngestStore>(
         record,
         inline,
     })
+}
+
+/// Whether an operation replaces an entity wholesale: an `add` with `overwrite`, which a
+/// `create-or-add` that matched becomes (0002 §8.2).
+#[must_use]
+pub fn is_overwrite(op: &Operation) -> bool {
+    matches!(
+        op,
+        Operation::Add {
+            overwrite: true,
+            ..
+        }
+    )
+}
+
+/// What a write asserts about its key's records in the partition (0006 §8).
+#[derive(Debug, Clone, Copy)]
+struct Base {
+    /// No record newer than this offset.
+    offset: Option<u64>,
+    /// No record at all.
+    absent: bool,
+}
+
+impl Base {
+    fn of(request: &Request) -> Self {
+        Self {
+            offset: request.base_offset,
+            absent: request.base_absent,
+        }
+    }
+}
+
+/// The base check of a write to a key (01 §7; implements 0006 §8 (A46)), inside the unit of
+/// work. With
+/// a base, the partition is locked first, so that no record appended after the check
+/// and before the write goes unseen; then a newer record than the base, or with
+/// `absent` any record, is a conflict. Without a base there is nothing to check.
+async fn check_base<S: IngestStore>(
+    store: &S,
+    cx: &mut S::Cx,
+    partition: u64,
+    key: &str,
+    base: Base,
+) -> Result<(), IngestError> {
+    if base.offset.is_none() && !base.absent {
+        return Ok(());
+    }
+    store.lock_partition(cx, partition).await?;
+    let Some((latest, _)) = store.latest_for_key(cx, partition, key).await? else {
+        return Ok(());
+    };
+    match base.offset {
+        Some(offset) if latest > offset => Err(IngestError::Conflict {
+            key: key.to_string(),
+            base: offset,
+            latest,
+        }),
+        None if base.absent => Err(IngestError::Conflict {
+            key: key.to_string(),
+            base: 0,
+            latest,
+        }),
+        _ => Ok(()),
+    }
+}
+
+/// The base an `overwrite` is checked with (0002 §8.2, A51): its `baserevid`, which it
+/// must carry, decoded as 01 §2.5 does. A revision in a mirror's range asserts that the
+/// entity has no local record, as any such base does (0006 §8); one in the local range
+/// names the local record it replaces. `None` for any other operation.
+async fn overwrite_base<S: IngestStore>(
+    store: &S,
+    cx: &mut S::Cx,
+    partition: u64,
+    key: &str,
+    op: &Operation,
+) -> Result<Option<Base>, IngestError> {
+    let Operation::Add {
+        overwrite: true,
+        baserevid,
+        ..
+    } = op
+    else {
+        return Ok(None);
+    };
+    let Some(revid) = *baserevid else {
+        return Err(IngestError::Invalid(vec![Problem::OverwriteNeedsBase]));
+    };
+    // Local revision IDs are below 2^40; a provider's range is above (18 §1.3).
+    if revid >> 40 != 0 {
+        return Ok(Some(Base {
+            offset: None,
+            absent: true,
+        }));
+    }
+    let offset = store
+        .offset_of_revid(cx, partition, key, revid)
+        .await?
+        .ok_or(IngestError::Invalid(vec![Problem::NoSuchRevision(revid)]))?;
+    Ok(Some(Base {
+        offset: Some(offset),
+        absent: false,
+    }))
+}
+
+/// The check of an `override` (0006 §8, A45): the statement it names must still be held
+/// by a graph of its entity, mirrored or projected, whatever revision that graph is at.
+async fn check_override<S: IngestStore>(
+    store: &S,
+    cx: &mut S::Cx,
+    tenant: &str,
+    id: &EntityId,
+    statement: &StatementId,
+) -> Result<(), IngestError> {
+    if store
+        .projected_statement(cx, tenant, id, statement.as_str())
+        .await?
+    {
+        return Ok(());
+    }
+    for (graph, offset) in store.sources_of(cx, tenant, id).await? {
+        let owner = if graph.starts_with("mirror/") {
+            ""
+        } else {
+            tenant
+        };
+        let Some(partition) = store.partition(cx, owner, &graph).await? else {
+            continue;
+        };
+        if let Some(held) = crate::sync::operation_at(store, cx, partition, offset).await?
+            && held.statements().any(|s| s.id.as_ref() == Some(statement))
+        {
+            return Ok(());
+        }
+    }
+    Err(IngestError::Invalid(vec![Problem::NoSuchStatement(
+        statement.clone(),
+    )]))
 }
 
 /// A block entry's subject, key, the page ID it brings for a key that has none, and
@@ -812,7 +959,7 @@ async fn write_entries<S: IngestStore>(
                     "a block's records are one tenant's".into(),
                 ));
             }
-            if entry.request.base_offset.is_some() {
+            if entry.request.base_offset.is_some() || entry.request.base_absent {
                 return Err(IngestError::Adapter(
                     "a block's records carry no base offset".into(),
                 ));
@@ -854,13 +1001,18 @@ async fn write_entries<S: IngestStore>(
                 "a block's records are one tenant's".into(),
             ));
         }
-        if entry.request.base_offset.is_some() {
+        if entry.request.base_offset.is_some() || entry.request.base_absent {
             return Err(IngestError::Adapter(
                 "a block's records carry no base offset".into(),
             ));
         }
         match entry.payload {
             BlockPayload::Operation(op) => {
+                if is_overwrite(op) {
+                    return Err(IngestError::Adapter(
+                        "an `overwrite` is written alone, with its base check (0002 §8.2)".into(),
+                    ));
+                }
                 if !op.is_record_shape() {
                     return Err(IngestError::Adapter(format!(
                         "`{}` is not a record shape; resolve it first",
@@ -1156,16 +1308,7 @@ pub async fn write_raw<S: IngestStore>(
             graph: raw.graph.clone(),
         })?;
     let (key, page_id) = if let Some(key) = raw.key.clone() {
-        let latest = store.latest_for_key(cx, partition, &key).await?;
-        if let (Some(base), Some((latest_offset, _))) = (request.base_offset, &latest)
-            && *latest_offset > base
-        {
-            return Err(IngestError::Conflict {
-                key,
-                base,
-                latest: *latest_offset,
-            });
-        }
+        check_base(store, cx, partition, &key, Base::of(request)).await?;
         let page_id = match store.page_id_of(cx, owner, &key).await? {
             Some(p) => p,
             None => match raw.page_id {

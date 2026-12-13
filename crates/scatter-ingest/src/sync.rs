@@ -482,7 +482,7 @@ struct Previous {
 }
 
 /// The operation recorded at an offset, if the record is there and is one.
-async fn operation_at<S: IngestStore>(
+pub(crate) async fn operation_at<S: IngestStore>(
     store: &S,
     cx: &mut S::Cx,
     partition: u64,

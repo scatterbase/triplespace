@@ -284,6 +284,7 @@ pub fn diff(
             match_key: None,
             via: None,
             overwrite: false,
+            baserevid: None,
         });
     }
     ops
