@@ -1884,6 +1884,40 @@ async fn a_bot_logs_in_reads_and_edits() {
             download_as(format!("{api}/record/{p}/0"), "application/cbor").await;
         assert_eq!(headers[header::CONTENT_TYPE], "application/cbor");
         assert_eq!(Record::decode(&cbor).unwrap().leaf(), leaf0);
+        // The CBOR form is a public answer like the JSON one (0014 §6; 03 §10.1): an
+        // `ETag` of its own, a `Vary` that keeps it apart from the JSON form, its record's
+        // tag, and a `304` for a client that holds it.
+        assert!(
+            headers[header::CACHE_CONTROL]
+                .to_str()
+                .unwrap()
+                .starts_with("public"),
+            "{headers:?}"
+        );
+        assert_eq!(headers[header::VARY], "Accept, Accept-Language");
+        assert!(
+            headers["cache-tag"]
+                .to_str()
+                .unwrap()
+                .contains(&format!("record:{p}:0")),
+            "{headers:?}"
+        );
+        let etag = headers[header::ETAG].to_str().unwrap().to_string();
+        assert_ne!(
+            Some(&headers[header::ETAG]),
+            h.get(header::ETAG),
+            "JSON and CBOR differ"
+        );
+        let (status, _, _) = send(
+            &c.router,
+            &format!("{api}/record/{p}/0"),
+            &[
+                ("accept", "application/cbor".to_string()),
+                ("if-none-match", etag),
+            ],
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_MODIFIED);
         let (status, _, body) =
             download(format!("{api}/record/{p}/0/proof?checkpoint={size}")).await;
         assert_eq!(status, StatusCode::OK);

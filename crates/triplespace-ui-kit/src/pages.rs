@@ -696,7 +696,7 @@ fn cache_tags(inputs: &[CacheInfo]) -> Result<Option<String>, ()> {
 }
 
 /// The caching headers of a page drawn from `inputs`. With the client's choice of a
-/// response's subjects (`CacheInfo::about`), this implements 0057 §6 (A17) for the
+/// response's subjects (`CacheInfo::about`), this implements 0057 §6 (A24) for the
 /// pages built so far; a Table page's rows wait on Table pages.
 pub fn caching(h: &mut HeaderMap, etag: Option<&str>, inputs: &[CacheInfo]) {
     let tags = cache_tags(inputs);
