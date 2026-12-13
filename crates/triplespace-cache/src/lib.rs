@@ -27,4 +27,4 @@ mod valkey;
 pub mod value;
 
 pub use settings::{Settings, SettingsError};
-pub use valkey::{L1, Status};
+pub use valkey::{L1, Status, Unavailable};
