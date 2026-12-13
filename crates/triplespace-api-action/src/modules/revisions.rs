@@ -470,6 +470,10 @@ fn revision_row(
     }
     if row.kind == "erased" {
         flag(&mut m, "texthidden", true);
+    }
+    // A part erased in the log (01 §5.3): its own hidden flag is set by its bit below and
+    // above, and `erased` says no one can read it, administrators included.
+    if row.kind == "erased" || row.visibility & visibility::ERASED != 0 {
         flag(&mut m, "erased", true);
     }
     // A `record` ACL that hides the text (0023 §5): the flag in place of the content, for

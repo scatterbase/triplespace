@@ -42,7 +42,8 @@ use scatter_log::header::{CONFIG_PARTITION, Header};
 use scatter_log::record::Record;
 use scatter_projection::{Applied, Backend, BoxFuture, Projection, Step};
 use scatter_wikibase_changeset::Operation;
-use scatter_wikibase_model::id::Subject;
+use scatter_wikibase_ids::{IdForm, TriplespaceId};
+use scatter_wikibase_model::id::{EntityId, Subject};
 
 use crate::backend::PgCx;
 use crate::common::{
@@ -99,6 +100,42 @@ mod visibility {
     pub const SUPPRESSED: i16 = 8;
 }
 
+/// The bits of `view.activity.visibility` for erased parts (01 §5.3; 0006 A38): a part
+/// erased in the log sets its MediaWiki bit, since it is hidden from everyone, and one of
+/// these beside it, which no ACL sets, so the API can say `erased` as well.
+pub mod erased {
+    /// The content part is erased.
+    pub const CONTENT: i16 = 16;
+    /// The comment part is erased.
+    pub const COMMENT: i16 = 32;
+    /// The attestation part is erased.
+    pub const USER: i16 = 64;
+    /// Any part is erased.
+    pub const ANY: i16 = CONTENT | COMMENT | USER;
+}
+
+/// The visibility bits of a record's erased parts: for its text (the content part, or a
+/// part its type adds such as a page record's `text`), its comment and its attestation,
+/// each erased in its body, the MediaWiki bit and the [`erased`] bit. What the log
+/// says, so a rebuild sets the same bits as the erasure did.
+#[must_use]
+pub fn erased_bits(record: &Record) -> i16 {
+    let body = record.body();
+    let mut bits = 0;
+    if crate::erasure::text_erased(record) {
+        bits |= visibility::CONTENT | erased::CONTENT;
+    }
+    for (part, hidden, gone) in [
+        (body.comment(), visibility::COMMENT, erased::COMMENT),
+        (body.attestation(), visibility::USER, erased::USER),
+    ] {
+        if part.is_erased() {
+            bits |= hidden | gone;
+        }
+    }
+    bits
+}
+
 /// The bits for the parts an adopted revision's source withheld, each restricted to
 /// `suppress` (0035 A14).
 fn withheld_bits(withheld: &[String]) -> i16 {
@@ -131,14 +168,15 @@ pub(crate) async fn own_visibility(cx: &PgCx, partition: u64, offset: u64) -> Re
         return Ok(0);
     };
     let h = record.header();
-    if h.payload_type == PAYLOAD_CHANGESET {
+    let own = if h.payload_type == PAYLOAD_CHANGESET {
         let mirror = partition_info(cx, h.partition).await?.is_mirror();
-        Ok(changeset_columns(record, mirror)?.visibility)
+        changeset_columns(record, mirror)?.visibility
     } else if h.payload_type == scatter_pages::PAYLOAD_PAGE {
-        Ok(page_columns(cx, record).await?.visibility)
+        page_columns(cx, record).await?.visibility
     } else {
-        Ok(0)
-    }
+        0
+    };
+    Ok(own | erased_bits(record))
 }
 
 fn i32_of(n: u64) -> i32 {
@@ -246,8 +284,22 @@ fn summarize(op: &Operation) -> Option<String> {
 
 fn changeset_columns(record: &Record, mirror: bool) -> Result<Columns, String> {
     let Some(op) = operation(record)? else {
+        // The header outlives the content (01 §5.3): an entity's key is its ID, so its
+        // history keeps the gap row (09 §6.6). A keyed entity's key is a surrogate, which
+        // names no entity without a lookup, and its row has no target.
+        let id = record
+            .header()
+            .key
+            .as_deref()
+            .and_then(|k| EntityId::parse(k).ok())
+            .filter(|id| id.form() != IdForm::Keyed);
         return Ok(Columns {
             kind: "erased",
+            target: Target {
+                kind: id.as_ref().map(|_| target_kind::ENTITY),
+                id: id.map(|id| id.as_str().to_string()),
+                member: None,
+            },
             ..Columns::default()
         });
     };
@@ -385,8 +437,15 @@ pub fn mirror_facts(record: &Record) -> Result<Option<MirrorFacts>, String> {
 async fn page_columns(cx: &PgCx, record: &Record) -> Result<Columns, String> {
     let page = crate::pages::PageRecord::read(record)?;
     let Some(op) = page.op else {
+        // The page ID is in the header, which outlives the content (01 §5.3), so the
+        // page's history keeps the gap row (09 §6.6).
         return Ok(Columns {
             kind: "erased",
+            target: Target {
+                kind: record.header().page_id.map(|_| target_kind::PAGE),
+                id: record.header().page_id.map(|p| p.to_string()),
+                member: None,
+            },
             ..Columns::default()
         });
     };
@@ -629,6 +688,42 @@ async fn moved_from(
         }
     }
     Ok(())
+}
+
+/// An `erase` record (01 §5.1) as `erase/erase` (16 §2.1), in the partitions whose
+/// revisions the erase route reaches, `local` and `pages` (0006 A38). Its target is the
+/// first record it names, its params the offsets and the parts erased; the reason class
+/// and the authority are left out, since only `ts-viewerasures` may see them (09 §6.6) and
+/// the row is read by everyone. An erasure in another partition, such as an account's
+/// binding, has no row: those are the administrators' (16 §2.1).
+async fn erase_columns(cx: &PgCx, record: &Record) -> Result<Option<Columns>, String> {
+    let h = record.header();
+    if !crate::erasure::reached(&partition_info(cx, h.partition).await?.name) {
+        return Ok(None);
+    }
+    let Some(erase) = crate::erasure::Erase::read(record)? else {
+        return Ok(Some(Columns {
+            kind: "erased",
+            ..Columns::default()
+        }));
+    };
+    let offsets = erase.offsets();
+    let target = offsets.first().map_or_else(Target::default, |o| Target {
+        kind: Some(target_kind::RECORD),
+        id: Some(format!("{}:{o}", h.partition)),
+        member: None,
+    });
+    Ok(Some(Columns {
+        kind: "log",
+        target,
+        log_type: Some("erase".into()),
+        log_action: Some("erase".into()),
+        params: Some(serde_json::json!({
+            "offsets": offsets,
+            "parts": erase.part_names(),
+        })),
+        ..Columns::default()
+    }))
 }
 
 fn logevent_columns(record: &Record) -> Result<Columns, String> {
@@ -1131,7 +1226,7 @@ async fn previous_size(
 
 /// Applies one record: its row in `view.activity`.
 #[allow(clippy::too_many_lines)]
-async fn apply_record(cx: &PgCx, record: &Record) -> Result<Applied, String> {
+pub(crate) async fn apply_record(cx: &PgCx, record: &Record) -> Result<Applied, String> {
     let h = record.header();
     let info = partition_info(cx, h.partition).await?;
     if h.payload_type == PAYLOAD_CHANGESET
@@ -1161,9 +1256,15 @@ async fn apply_record(cx: &PgCx, record: &Record) -> Result<Applied, String> {
             Some(c) => c,
             None => return Ok(Applied::rows(0)),
         }
+    } else if h.payload_type == crate::erasure::PAYLOAD {
+        match erase_columns(cx, record).await? {
+            Some(c) => c,
+            None => return Ok(Applied::rows(0)),
+        }
     } else {
         logevent_columns(record)?
     };
+    columns.visibility |= erased_bits(record);
     if h.payload_type == scatter_pages::PAYLOAD_PAGE
         && let (Some(size), Some(revid)) = (columns.size, h.revid)
     {
@@ -1355,7 +1456,8 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ActivityProjection {
                 || header.payload_type == crate::actors::payload::ACL
                 || header.payload_type == crate::actors::payload::MEMBERSHIP
                 || header.payload_type == crate::actors::payload::BLOCK
-                || header.payload_type == crate::actors::payload::ACTOR)
+                || header.payload_type == crate::actors::payload::ACTOR
+                || header.payload_type == crate::erasure::PAYLOAD)
     }
 
     /// A change-set's row is made from the record alone, and a page revision's from the

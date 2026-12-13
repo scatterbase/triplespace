@@ -22,6 +22,7 @@ pub mod badges;
 pub mod common;
 pub mod entities;
 pub mod entity_sources;
+pub mod erasure;
 pub mod feed;
 pub mod fetch_queue;
 pub mod generation;

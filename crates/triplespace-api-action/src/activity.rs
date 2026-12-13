@@ -32,6 +32,9 @@ pub mod visibility {
     pub const USER: i16 = 4;
     /// Suppressed: hidden from administrators too.
     pub const SUPPRESSED: i16 = 8;
+    /// A part is erased in the log, which no one may read (01 §5.3; 0006 A38): the
+    /// bits of `triplespace_projections::activity::erased`, set beside the part's own.
+    pub const ERASED: i16 = triplespace_projections::activity::erased::ANY;
 }
 
 /// What the caller may see: the request's one viewer ([`Ctx::viewer`]), with its groups
@@ -354,7 +357,7 @@ pub fn mw_row(
             }
         }
     }
-    if row.kind == "erased" {
+    if row.kind == "erased" || row.visibility & visibility::ERASED != 0 {
         flag(&mut m, "erased", true);
     }
     // Triplespace's own fields, under the `ts` prefix MediaWiki clients ignore.

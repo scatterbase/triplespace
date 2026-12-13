@@ -12,7 +12,6 @@ log-event contentmodel/change
 log-event convert/convert
 log-event delete/event
 log-event delete/statement
-log-event erase/erase
 log-event import/interwiki
 log-event import/upload
 log-event job/fail
@@ -160,7 +159,6 @@ permission reupload-shared
 permission ts-backup-keys
 permission ts-convert
 permission ts-createtenant
-permission ts-erase
 permission ts-expunge
 permission ts-keys
 permission ts-link

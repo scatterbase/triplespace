@@ -348,6 +348,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for AddressingProjection {
             || header.payload_type == payload::ACL
             || header.payload_type == payload::ACTOR
             || header.payload_type == PAYLOAD_LOGEVENT
+            || header.payload_type == triplespace_projections::erasure::PAYLOAD
     }
 
     fn apply<'a>(
@@ -364,6 +365,9 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for AddressingProjection {
             }
             if h.payload_type == payload::ACL {
                 return purge(cx, &tenant, record).await;
+            }
+            if h.payload_type == triplespace_projections::erasure::PAYLOAD {
+                return erased(cx, record).await;
             }
             if h.payload_type == PAYLOAD_LOGEVENT {
                 return job_done(cx, &tenant, record).await;
@@ -637,6 +641,36 @@ async fn job_done(cx: &PgCx, tenant: &str, record: &Record) -> Result<Applied, S
 mod scatter_threads_payload {
     pub const THREAD: &str = triplespace_projections::threads::PAYLOAD;
     pub const PAGE: &str = triplespace_projections::pages::PAYLOAD;
+}
+
+/// What an `erase` record takes out of inboxes (03 §9.6 item 5; 0006 A38): every row
+/// delivered for a record it names, whichever part it erased, as a `record` ACL that hides
+/// any part does. A record erased by key is left to the rows' own check when the inbox
+/// is read, as a restriction on a namespace is.
+async fn erased(cx: &PgCx, record: &Record) -> Result<Applied, String> {
+    let Some(erase) = triplespace_projections::erasure::Erase::read(record)? else {
+        return Ok(Applied::rows(0));
+    };
+    let offsets: Vec<i64> = erase
+        .offsets()
+        .into_iter()
+        .filter_map(|o| i64::try_from(o).ok())
+        .collect();
+    if offsets.is_empty() {
+        return Ok(Applied::rows(0));
+    }
+    let rows = cx
+        .conn()
+        .execute(
+            "DELETE FROM private.inbox WHERE partition = $1 AND \"offset\" = ANY($2)",
+            &[
+                &triplespace_db::ids::partition_to_db(record.header().partition),
+                &offsets,
+            ],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    Ok(Applied::rows(usize::try_from(rows).unwrap_or(0)))
 }
 
 /// What an ACL record takes out of inboxes (16 §5.2; 03 §9.6 item 5): a `record` ACL

@@ -6294,6 +6294,182 @@
         }
       }
     },
+    "/record/{partition}/{offset}/erase": {
+      "post": {
+        "operationId": "eraseRecord",
+        "summary": "Erase parts of a revision",
+        "description": "Appends an `erase` record to the partition and erases the parts it names in the revision at `offset`, in one unit of work, re-deriving the revision's views as a rebuild would (architecture 01 §5.1–5.3; ADR 0006 A38). Reaches the tenant's `local` (change sets: `content`, `comment`, `attestation`, all three by default) and `pages` (page revisions: `text`, `comment`, `attestation`, likewise) partitions. Needs `ts-erase`; a request made with a session cookie carries its CSRF token as `token` in the body. The reason class and authority are shown only to `ts-viewerasures` (architecture 09 §6.6).",
+        "parameters": [
+          {
+            "name": "partition",
+            "in": "path",
+            "required": true,
+            "description": "The partition ID, 64 bits, in decimal.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "offset",
+            "in": "path",
+            "required": true,
+            "description": "The revision's offset in the partition.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason",
+                  "authority"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "legal",
+                      "privacy",
+                      "upstream",
+                      "operational"
+                    ],
+                    "description": "The reason class."
+                  },
+                  "authority": {
+                    "type": "string",
+                    "description": "A reference to what the erasure answers: a ticket, a notice."
+                  },
+                  "parts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "content",
+                        "text",
+                        "comment",
+                        "attestation"
+                      ]
+                    },
+                    "description": "The parts to erase; every erasable part where absent. A page record's `content` is refused."
+                  },
+                  "comment": {
+                    "type": "string",
+                    "description": "The public reason, held in the `erase` record's comment part."
+                  },
+                  "token": {
+                    "type": "string",
+                    "description": "The CSRF token, where the request carries a session cookie."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The `erase` record and the parts erased.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "erase",
+                    "erased"
+                  ],
+                  "properties": {
+                    "erase": {
+                      "type": "object",
+                      "properties": {
+                        "partition": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "erased": {
+                      "type": "object",
+                      "properties": {
+                        "partition": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        },
+                        "parts": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`missingparam`, `ts-erase-partition` (not the tenant's `local` or `pages`), `ts-erase-not-revision`, `ts-erase-structural` (a page record's `content`), `ts-erase-part` or `ts-erase-reason`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks `ts-erase`, or the CSRF token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`ts-no-record`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ts-erase-current`: the text of a page's latest revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/record/{partition}/{offset}/proof": {
       "get": {
         "operationId": "getRecordProof",
