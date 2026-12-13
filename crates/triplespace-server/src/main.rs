@@ -124,6 +124,22 @@ struct Args {
     /// tag, so that a restriction reaches it sooner; longer where it can.
     #[arg(long, env = "TRIPLESPACE_CACHE_S_MAXAGE", default_value_t = triplespace_api_action::http_cache::S_MAXAGE)]
     cache_s_maxage: u32,
+    /// The Valkey that holds L1 (`cache.valkey_url`; 03 §9.2): `redis://host:port/db`, or
+    /// `rediss://` for TLS, which a Valkey not at an internal address needs. One endpoint,
+    /// not a cluster. Unset, there is no L1.
+    #[arg(long, env = "TRIPLESPACE_CACHE_VALKEY_URL")]
+    cache_valkey_url: Option<String>,
+    /// A file holding that Valkey's password (`cache.valkey_password_file`).
+    #[arg(long, env = "TRIPLESPACE_CACHE_VALKEY_PASSWORD_FILE")]
+    cache_valkey_password_file: Option<PathBuf>,
+    /// The one authority a `rediss://` Valkey's certificate is verified against
+    /// (`cache.valkey_ca_file`), for a private one.
+    #[arg(long, env = "TRIPLESPACE_CACHE_VALKEY_CA_FILE")]
+    cache_valkey_ca_file: Option<PathBuf>,
+    /// How long a Valkey command may take before Valkey counts as not answering
+    /// (`cache.valkey_timeout`; 03 §9.8): `250ms`, `1s`.
+    #[arg(long, env = "TRIPLESPACE_CACHE_VALKEY_TIMEOUT", default_value = "250ms", value_parser = triplespace_cache::settings::parse_timeout)]
+    cache_valkey_timeout: std::time::Duration,
     /// The method of a purge request (`purge.method`): `POST`, or what the cache asks
     /// for, such as `PURGE`.
     #[arg(long, env = "TRIPLESPACE_PURGE_METHOD", default_value = "POST")]
@@ -239,6 +255,32 @@ fn mail_transport(
         )?,
     };
     Ok((transport, settings))
+}
+
+/// L1 from the settings (0119 §1; 03 §9.2). Configuration that cannot be right stops the
+/// start in any mode; a deployment requirement it fails stops a `production` start and is
+/// a warning in `development`; whether the Valkey answers is not checked here (03 §9.8).
+///
+/// implements 0119 §1
+fn l1(args: &Args, mode: Mode) -> Result<triplespace_cache::L1> {
+    let settings = triplespace_cache::Settings {
+        url: args.cache_valkey_url.clone(),
+        password_file: args.cache_valkey_password_file.clone(),
+        ca_file: args.cache_valkey_ca_file.clone(),
+        timeout: args.cache_valkey_timeout,
+    };
+    let Some(checked) = settings.check().map_err(|e| anyhow::anyhow!(e))? else {
+        return Ok(triplespace_cache::L1::absent());
+    };
+    if let Some(first) = checked.failures.first() {
+        if mode == Mode::Production {
+            bail!("{first}; --mode development starts anyway");
+        }
+        for f in &checked.failures {
+            eprintln!("warning: {f}");
+        }
+    }
+    triplespace_cache::L1::new(&checked).map_err(|e| anyhow::anyhow!(e))
 }
 
 /// The delivery worker (16 §5.7): a pass over due rows whenever a row is staged
@@ -535,6 +577,14 @@ async fn run() -> Result<()> {
     }
     let farm = triplespace_cli::common::farm_of(&client).await?;
     let auth_base = auth_base(&client, &farm, args.auth_base.as_deref()).await?;
+    let l1 = l1(&args, mode)?;
+    if l1.configured() {
+        l1.set_epoch(
+            triplespace_cache::epoch::read(&client)
+                .await
+                .context("the cache epoch")?,
+        );
+    }
     drop(client);
     let (transport, mail) = mail_transport(&args, mode)?;
     let pools = pools(&args).await?;
@@ -561,6 +611,16 @@ async fn run() -> Result<()> {
     app.set_mail(mail);
     app.set_dumps_dir(args.dumps_dir.clone());
     app.set_s_maxage(args.cache_s_maxage);
+    if l1.configured() {
+        // A Valkey that does not answer does not stop the start (03 §9.8): it is said, and
+        // the handle finds it once it answers.
+        if l1.probe().await {
+            eprintln!("cache: L1 in Valkey, epoch {}", l1.epoch());
+        } else {
+            eprintln!("cache: the Valkey does not answer; L1 is absent until it does (03 §9.8)");
+        }
+    }
+    app.set_l1(l1);
     app.set_blobs(
         scatter_blob::BlobStore::filesystem(&args.blob_dir)
             .with_context(|| format!("the blob store at {}", args.blob_dir.display()))?,

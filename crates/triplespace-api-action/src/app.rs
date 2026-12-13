@@ -116,6 +116,8 @@ struct Inner {
     rate_limits: std::sync::OnceLock<scatter_actors::ratelimit::RateLimitPolicy>,
     /// `cache.s_maxage` (03 §9.6 step 3): the default, until the server sets another.
     s_maxage: std::sync::OnceLock<u32>,
+    /// L1 (0119 §1): absent, until the server sets one.
+    l1: std::sync::OnceLock<triplespace_cache::L1>,
     /// The in-process rate counters (07 §6.3).
     rates: crate::rate::Counters,
     stats: Arc<crate::rate::Stats>,
@@ -201,6 +203,7 @@ impl App {
                 registries: std::sync::Mutex::new(std::collections::HashMap::new()),
                 rate_limits: std::sync::OnceLock::new(),
                 s_maxage: std::sync::OnceLock::new(),
+                l1: std::sync::OnceLock::new(),
                 rates: crate::rate::Counters::default(),
                 stats: Arc::default(),
             }),
@@ -234,6 +237,21 @@ impl App {
     /// the default was read, changes nothing and returns `false`.
     pub fn set_s_maxage(&self, seconds: u32) -> bool {
         self.inner.s_maxage.set(seconds).is_ok()
+    }
+
+    /// L1, the shared cache in Valkey (0119 §1; 03 §9.2): absent unless the server set one.
+    #[must_use]
+    pub fn l1(&self) -> &triplespace_cache::L1 {
+        static ABSENT: std::sync::LazyLock<triplespace_cache::L1> =
+            std::sync::LazyLock::new(triplespace_cache::L1::absent);
+        self.inner.l1.get().unwrap_or(&ABSENT)
+    }
+
+    /// Sets L1, once, before the first request, and has L0's listener keep its cache epoch
+    /// current (03 §9.4). A second call is refused and returns false.
+    pub fn set_l1(&self, l1: triplespace_cache::L1) -> bool {
+        self.inner.l0.follow_cache_epoch(l1.clone());
+        self.inner.l1.set(l1).is_ok()
     }
 
     /// The in-process rate counters (07 §6.3).

@@ -3933,7 +3933,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -4363,6 +4363,7 @@ dependencies = [
  "toml",
  "triplespace-accounts",
  "triplespace-api-ingest",
+ "triplespace-cache",
  "triplespace-db",
  "triplespace-notify",
  "triplespace-projections",
@@ -4451,6 +4452,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "triplespace-cache"
+version = "0.1.0"
+dependencies = [
+ "redis",
+ "thiserror",
+ "tokio",
+ "tokio-postgres",
+ "triplespace-db",
+ "zstd",
+]
+
+[[package]]
 name = "triplespace-cli"
 version = "0.1.0"
 dependencies = [
@@ -4489,6 +4502,7 @@ dependencies = [
  "tokio-postgres",
  "triplespace-accounts",
  "triplespace-api-ingest",
+ "triplespace-cache",
  "triplespace-db",
  "triplespace-notify",
  "triplespace-projections",
@@ -4646,6 +4660,7 @@ dependencies = [
  "triplespace-api-action",
  "triplespace-api-ingest",
  "triplespace-api-rest",
+ "triplespace-cache",
  "triplespace-cli",
  "triplespace-client",
  "triplespace-db",
@@ -5520,3 +5535,31 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zstd"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b04655dc7bf4abd8ebe23dac6bef20fceea52a29ad19e37a4101b3951d7e8b45"
+dependencies = [
+ "zstd-safe",
+]
+
+[[package]]
+name = "zstd-safe"
+version = "7.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df2575690b2a3eccad509fe7898cdde32a5afca06a06449ff4dcfb318c7b7281"
+dependencies = [
+ "zstd-sys",
+]
+
+[[package]]
+name = "zstd-sys"
+version = "2.2.0+zstd.1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3f4089cda6dda4dc43c43dd9f8964140064fd2f752f3da46c3a483c3c175160"
+dependencies = [
+ "cc",
+ "pkg-config",
+]

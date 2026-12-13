@@ -1116,6 +1116,7 @@ async fn siteinfo(ctx: &mut Ctx, query: &mut Map<String, Value>) -> Result<(), A
                     "rate_limits": [],
                     "grants": scatter_actors::grant::GrantRegistry::default_registry().grants().iter().map(|g| g.name.clone()).collect::<Vec<_>>(),
                     "api_version": crate::API_VERSION,
+                    "cache": cache_status(ctx.app.l1()),
                     "build": {
                         "version": ctx.app.build().build()["version"],
                         "commit": ctx.app.build().build()["commit"],
@@ -2336,6 +2337,19 @@ pub fn paraminfo_modules(requested: &[String]) -> Vec<Value> {
         out.push(module);
     }
     out
+}
+
+/// `cache` in `siprop=triplespace` (0119 A1; 03 §9.8): whether a Valkey is configured
+/// and, if so, whether it answered the last command this process sent. Sends nothing to
+/// Valkey: it says how the answer it is part of was served, and is no availability probe.
+fn cache_status(l1: &triplespace_cache::L1) -> serde_json::Value {
+    match l1.status() {
+        triplespace_cache::Status::Absent => json!({"backend": "none"}),
+        status => json!({
+            "backend": "valkey",
+            "answering": status == triplespace_cache::Status::Answering,
+        }),
+    }
 }
 
 #[cfg(test)]

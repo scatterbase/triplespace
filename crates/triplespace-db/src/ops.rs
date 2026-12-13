@@ -63,6 +63,9 @@ pub const OPS_TABLES: &[(&str, Backup)] = &[
     // A cursor is meaningful against its epoch alone (03 §4.11): starting again from 0
     // would let a cursor from before the restore pass as current.
     ("tenant_epoch", Backup::Carried),
+    // Part of every L1 key (03 §9.4): starting again from 0 could meet entries a Valkey
+    // still holds from before; the restore's rebuild bumps it past them.
+    ("cache_epoch", Backup::Carried),
     // The restore's own migrations write it.
     ("migration", Backup::Left),
     // The rebuild writes positions and has no queued fan-out left over.
