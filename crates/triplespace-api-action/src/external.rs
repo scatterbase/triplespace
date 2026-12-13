@@ -732,7 +732,8 @@ pub async fn create_bound(
     };
     let approval = crate::modules::account::Policy::load_for(scope.db, tenant).await?;
     if !caller.noratelimit {
-        let made = challenge::count(
+        let made = crate::shared::count(
+            scope.app,
             scope.db,
             tenant,
             challenge::CREATEACCOUNT,
@@ -801,7 +802,14 @@ pub async fn create_bound(
             }
             return Err(ApiError::internal(e));
         }
-        challenge::record(scope.db, tenant, challenge::CREATEACCOUNT, caller.address).await?;
+        crate::shared::record(
+            scope.app,
+            scope.db,
+            tenant,
+            challenge::CREATEACCOUNT,
+            caller.address,
+        )
+        .await?;
         return Ok(Conclusion::Requested);
     }
     let mut cx = scatter_projection::Backend::begin(store).await?;
@@ -842,7 +850,14 @@ pub async fn create_bound(
             };
         }
     };
-    challenge::record(scope.db, tenant, challenge::CREATEACCOUNT, caller.address).await?;
+    crate::shared::record(
+        scope.app,
+        scope.db,
+        tenant,
+        challenge::CREATEACCOUNT,
+        caller.address,
+    )
+    .await?;
     log_in(scope, &actor_key, caller.session, false).await
 }
 

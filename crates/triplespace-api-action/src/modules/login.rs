@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use triplespace_accounts::login::{LoginError, bot_login, password_login};
 use triplespace_accounts::oauth::Purpose;
 use triplespace_accounts::requests::{self, Outcome};
-use triplespace_accounts::{challenge, session};
+use triplespace_accounts::session;
 
 use crate::api::Ctx;
 use crate::auth::{clear_cookie, set_cookie};
@@ -177,8 +177,14 @@ pub async fn clientlogin(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
                 }}))),
                 None => {
                     let address = super::account::address(ctx);
-                    challenge::record_badlogin(ctx.db(), &ctx.tenant.slug, &address, &username)
-                        .await?;
+                    crate::shared::record_badlogin(
+                        &ctx.app,
+                        ctx.db(),
+                        &ctx.tenant.slug,
+                        &address,
+                        &username,
+                    )
+                    .await?;
                     Ok(ApiResponse::ok(json!({"clientlogin": {
                         "status": "FAIL",
                         "message": "Incorrect username or password entered. Please try again.",

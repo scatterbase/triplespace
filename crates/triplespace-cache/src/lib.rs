@@ -14,15 +14,17 @@
 //! - [`epoch`]: the instance-wide cache epoch in `ops.cache_epoch`, which a projection
 //!   rebuild bumps (03 §9.4).
 //!
-//! The keys themselves (03 §12.1), the counters and short-lived state (03 §12.3) and the
-//! purge queue's consumer (03 §9.6 step 2) are built on [`L1`] by later changes. L0 stays
-//! in `triplespace-api-action` for now.
+//! - [`state`]: the counters and short-lived marks of 03 §12.3, which are not caches.
+//!
+//! The keys themselves (03 §12.1) and the purge queue's consumer (03 §9.6 step 2) are
+//! built on [`L1`] by later changes. L0 stays in `triplespace-api-action` for now.
 
 #![forbid(unsafe_code)]
 
 pub mod epoch;
 pub mod key;
 pub mod settings;
+pub mod state;
 mod valkey;
 pub mod value;
 
