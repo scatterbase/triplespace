@@ -344,6 +344,13 @@ impl Outcome {
         }
     }
 
+    fn from_json_opt(v: &Value) -> Option<Self> {
+        if v.is_null() {
+            return None;
+        }
+        Self::from_json(v)
+    }
+
     fn from_json(v: &Value) -> Option<Self> {
         if let Some(code) = v["error"].as_str() {
             return Some(Self::Error(code.to_string()));
@@ -378,6 +385,49 @@ pub struct Flow {
     pub returnto: Option<String>,
     /// What the provider answered, once it has.
     pub outcome: Option<Outcome>,
+}
+
+impl Flow {
+    /// The flow as a JSON object, as a shared cache holds it (`oauthc:{state hash}`;
+    /// 03 §4.16): its columns of `private.oauth_flow` but the expiry, which is the key's
+    /// TTL.
+    #[must_use]
+    pub fn to_json(&self) -> Value {
+        json!({
+            "state_hash": self.state_hash,
+            "tenant": self.tenant,
+            "session": self.session,
+            "issuer": self.issuer,
+            "purpose": self.purpose.as_str(),
+            "door": self.door.as_str(),
+            "verifier": self.verifier,
+            "name": self.name,
+            "returnto": self.returnto,
+            "outcome": self.outcome.as_ref().map(Outcome::to_json),
+        })
+    }
+
+    /// A flow from [`Flow::to_json`], `None` for anything else.
+    #[must_use]
+    pub fn from_json(v: &Value) -> Option<Self> {
+        let text = |k: &str| v[k].as_str().map(str::to_string);
+        Some(Self {
+            state_hash: text("state_hash")?,
+            tenant: text("tenant")?,
+            session: text("session")?,
+            issuer: text("issuer")?,
+            purpose: Purpose::parse(v["purpose"].as_str()?)?,
+            door: if v["door"].as_str()? == "action" {
+                Door::Action
+            } else {
+                Door::Site
+            },
+            verifier: text("verifier")?,
+            name: text("name"),
+            returnto: text("returnto"),
+            outcome: Outcome::from_json_opt(&v["outcome"]),
+        })
+    }
 }
 
 /// A flow about to begin.
@@ -437,8 +487,8 @@ pub fn authorize_url(
     u.to_string()
 }
 
-/// Begins a flow: stores its handle and returns the `state` and the URL to send the
-/// person to.
+/// Begins a flow in `private`: stores its handle and returns the `state` and the URL to
+/// send the person to.
 ///
 /// # Errors
 ///
@@ -449,9 +499,45 @@ pub async fn begin<C: GenericClient>(
     endpoints: &OAuthEndpoints,
     credential: &Client,
 ) -> Result<(String, String), AccountsError> {
-    sweep(client).await?;
+    let (state, flow) = prepare(flow)?;
+    store(client, &flow).await?;
+    let url = authorize_url(endpoints, credential, &state, &flow.verifier);
+    Ok((state, url))
+}
+
+/// A new flow and its `state`, stored nowhere yet: its verifier drawn, no outcome.
+///
+/// # Errors
+///
+/// If the random source fails.
+pub fn prepare(flow: NewFlow<'_>) -> Result<(String, Flow), AccountsError> {
     let state = random_token(32)?;
     let verifier = random_token(48)?;
+    Ok((
+        state.clone(),
+        Flow {
+            state_hash: state_hash(&state),
+            tenant: flow.tenant.to_string(),
+            session: flow.session.to_string(),
+            issuer: flow.issuer.to_string(),
+            purpose: flow.purpose,
+            door: flow.door,
+            verifier,
+            name: flow.name.map(str::to_string),
+            returnto: flow.returnto.map(str::to_string),
+            outcome: None,
+        },
+    ))
+}
+
+/// Stores a prepared flow in `private` for [`FLOW_LIFETIME`], sweeping expired flows
+/// first.
+///
+/// # Errors
+///
+/// If the store fails.
+pub async fn store<C: GenericClient>(client: &C, flow: &Flow) -> Result<(), AccountsError> {
+    sweep(client).await?;
     let expires = SystemTime::now() + FLOW_LIFETIME;
     client
         .execute(
@@ -459,21 +545,20 @@ pub async fn begin<C: GenericClient>(
                (state_hash, tenant, session, issuer, purpose, door, verifier, name, returnto, expires)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
             &[
-                &state_hash(&state),
+                &flow.state_hash,
                 &flow.tenant,
                 &flow.session,
                 &flow.issuer,
                 &flow.purpose.as_str(),
                 &flow.door.as_str(),
-                &verifier,
+                &flow.verifier,
                 &flow.name,
                 &flow.returnto,
                 &expires,
             ],
         )
         .await?;
-    let url = authorize_url(endpoints, credential, &state, &verifier);
-    Ok((state, url))
+    Ok(())
 }
 
 fn flow_of(r: &tokio_postgres::Row) -> Option<Flow> {

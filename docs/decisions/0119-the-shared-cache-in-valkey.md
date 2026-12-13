@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-13
-- **Updated:** 2026-12-13 (A3)
+- **Updated:** 2026-12-13 (A4)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0014](0014-caches-and-search.md), [0033](0033-backend-stack.md), [0056](0056-security-model.md), [0057](0057-web-tier.md)
 
@@ -124,3 +124,10 @@ His answers to the draft, reviewing it the same day:
 - **Source:** Direct: Claude, while building the shared counters, 2026-12-13; unconfirmed
 - **Change:** extends §2
 - **Summary:** While a configured Valkey does not answer, the `createaccount` and `badlogin` counters fall back to `private.rate_event`, as on an instance without Valkey (07 §6.3), not to per-process counts, so an outage resets none of the counters that guard account creation and logins; the `rl:` counters fall back to per-process counts as §2 says. Counts made in `private` during an outage are not added to Valkey's once it answers. A challenge Valkey has not seen is looked for in `private.challenge_spent` before it is accepted. Each Valkey counter's window starts at its first act and is its TTL, where `private.rate_event` counts a sliding window. `read` and `createaccount` keys carry the tenant (`rl:read:{tenant}:{key}`), and `ch:{tenant}:badu:` is keyed by the account's lower-cased name, since the account named may not exist. An authenticated caller's reads reach Valkey once the process has counted a quarter of the limit. Chapter text: 03 §9.8, §12.3.
+
+### A4. How an external-login flow is kept in Valkey
+
+- **Date:** 2026-12-13
+- **Source:** Direct: Claude, while building the external-login flows in Valkey, 2026-12-13; unconfirmed
+- **Change:** extends §2
+- **Summary:** A flow is the JSON of its `private.oauth_flow` row under `oauthc:{state hash}`, the ten minutes as its TTL. It is read from Valkey and, on a miss or while Valkey does not answer, from `private`, and an outcome or a pending identity is written where the flow is kept, over the Valkey key with its TTL kept. A session's pending identity is found in Valkey through `oauthc:pending:{tenant}:{session}`, whose value is the flow's state hash; keeping a new one drops the flow the key named before, as `private` drops the session's other pending flows. Finishing a flow deletes it from both; one Valkey could not delete lasts until its TTL with its outcome set, so its callback is refused. Chapter text: 03 §4.16.

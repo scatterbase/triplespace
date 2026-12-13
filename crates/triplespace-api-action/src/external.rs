@@ -211,7 +211,8 @@ pub async fn start(
         }
         Err(e) => return Err(e.into()),
     };
-    let (_, url) = oauth::begin(
+    let (_, url) = crate::flows::begin(
+        scope.app,
         scope.db,
         NewFlow {
             tenant: &scope.tenant.slug,
@@ -243,7 +244,8 @@ pub async fn answer(
     code: Option<&str>,
     error: Option<&str>,
 ) -> Result<Result<Flow, Refusal>, ApiError> {
-    let Some(mut flow) = oauth::find(scope.db, &scope.tenant.slug, state).await? else {
+    let Some(mut flow) = crate::flows::find(scope.app, scope.db, &scope.tenant.slug, state).await?
+    else {
         return Ok(Err(Refusal::of("ts-oauth-state")));
     };
     if flow.issuer != issuer || flow.outcome.is_some() {
@@ -254,8 +256,8 @@ pub async fn answer(
         (Some(_), _) | (None, None) => Outcome::Error("ts-oauth-failed".into()),
         (None, Some(code)) => identify(scope, &flow, code).await?,
     };
-    oauth::set_outcome(scope.db, &flow.state_hash, &outcome).await?;
     flow.outcome = Some(outcome);
+    crate::flows::set_outcome(scope.app, scope.db, &flow).await?;
     Ok(Ok(flow))
 }
 
@@ -359,7 +361,7 @@ pub async fn conclude(
     let (subject, username) = match &flow.outcome {
         Some(Outcome::Identity { subject, username }) => (subject.clone(), username.clone()),
         Some(Outcome::Error(code)) => {
-            oauth::finish(scope.db, &flow.state_hash).await?;
+            crate::flows::finish(scope.app, scope.db, &flow.state_hash).await?;
             let code = match code.as_str() {
                 "ts-oauth-denied" => "ts-oauth-denied",
                 _ => "ts-oauth-failed",
@@ -432,7 +434,7 @@ pub async fn conclude(
             }
         }
     };
-    oauth::finish(scope.db, &flow.state_hash).await?;
+    crate::flows::finish(scope.app, scope.db, &flow.state_hash).await?;
     Ok(conclusion)
 }
 
@@ -505,7 +507,7 @@ async fn unbound_login(
 ) -> Result<Conclusion, ApiError> {
     let tenant = scope.tenant.slug.as_str();
     if let Some(o) = requests::outcome_external(scope.db, tenant, &flow.issuer, subject).await? {
-        oauth::finish(scope.db, &flow.state_hash).await?;
+        crate::flows::finish(scope.app, scope.db, &flow.state_hash).await?;
         return Ok(Conclusion::Request(o));
     }
     let policy = LoginPolicy::load(scope.db, tenant).await?;
@@ -513,13 +515,13 @@ async fn unbound_login(
         match vouch(scope, &flow.issuer, subject, username, caller.session).await? {
             Vouched::NoUser => {}
             Vouched::Done(c) => {
-                oauth::finish(scope.db, &flow.state_hash).await?;
+                crate::flows::finish(scope.app, scope.db, &flow.state_hash).await?;
                 return Ok(c);
             }
         }
     }
     let session = caller.session.unwrap_or(flow.session.as_str());
-    oauth::keep_pending(scope.db, flow, session).await?;
+    crate::flows::keep_pending(scope.app, scope.db, flow, session).await?;
     Ok(Conclusion::Pending {
         username: username.to_string(),
         issuer: flow.issuer.clone(),
@@ -868,7 +870,9 @@ pub async fn create_bound(
 ///
 /// If the store fails.
 pub async fn pending(scope: Scope<'_>, session: &str) -> Result<Option<(Flow, Value)>, ApiError> {
-    let Some(flow) = oauth::pending(scope.db, &scope.tenant.slug, session).await? else {
+    let Some(flow) =
+        crate::flows::pending(scope.app, scope.db, &scope.tenant.slug, session).await?
+    else {
         return Ok(None);
     };
     let Some(Outcome::Identity { username, .. }) = &flow.outcome else {

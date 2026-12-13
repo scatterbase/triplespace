@@ -36,6 +36,21 @@ pub fn badlogin_account(tenant: &str, account: &str) -> String {
     format!("ch:{tenant}:badu:{account}")
 }
 
+/// An external-login flow by the hash of its `state`: `oauthc:{state hash}` (03 §4.16;
+/// 0088 §5).
+#[must_use]
+pub fn login_flow(state_hash: &str) -> String {
+    format!("oauthc:{state_hash}")
+}
+
+/// The flow a session keeps as its pending identity (0088 §6), by tenant and session:
+/// `oauthc:pending:{tenant}:{session}`, whose value is the flow's state hash. A state
+/// hash is hexadecimal, so no flow's key begins `oauthc:pending:`.
+#[must_use]
+pub fn pending_flow(tenant: &str, session: &str) -> String {
+    format!("oauthc:pending:{tenant}:{session}")
+}
+
 /// Counts one act under `key` and returns the count with the time left in its window. The
 /// window starts at the first act and lasts `window`, the key's TTL; a key found with no
 /// TTL (written by hand, say) is given one, so no counter outlives its window.
@@ -115,9 +130,72 @@ impl L1 {
     }
 }
 
+impl L1 {
+    /// The body stored under `key`, or `None` where it has none or the body is unreadable.
+    /// Unlike [`L1::get`], a Valkey that does not answer is told apart from a miss, so that
+    /// the caller can look in Postgres instead (03 §9.8).
+    ///
+    /// # Errors
+    /// [`Unavailable`] where Valkey is absent or does not answer.
+    pub async fn fetch(&self, key: &str) -> Result<Option<Vec<u8>>, Unavailable> {
+        let stored: Option<Vec<u8>> = self.command(redis::cmd("GET").arg(key).clone()).await?;
+        Ok(stored.as_deref().and_then(crate::value::decode))
+    }
+
+    /// Stores `body` under `key` for `ttl`, as [`L1::set`] does, but answers whether it
+    /// was stored.
+    ///
+    /// # Errors
+    /// [`Unavailable`] where Valkey is absent or does not answer, or the body cannot be
+    /// kept ([`crate::value::MAX_STORED`]).
+    pub async fn put(&self, key: &str, body: &[u8], ttl: Duration) -> Result<(), Unavailable> {
+        let ms = u64::try_from(ttl.as_millis()).unwrap_or(u64::MAX).max(1);
+        let stored = crate::value::encode(body).ok_or(Unavailable)?;
+        self.command::<()>(
+            redis::cmd("SET")
+                .arg(key)
+                .arg(stored)
+                .arg("PX")
+                .arg(ms)
+                .clone(),
+        )
+        .await
+    }
+
+    /// Replaces the body under `key`, keeping its TTL, where it has one. Returns whether
+    /// it did: `false` where `key` was not there.
+    ///
+    /// # Errors
+    /// [`Unavailable`] where Valkey is absent or does not answer, or the body cannot be
+    /// kept.
+    pub async fn replace(&self, key: &str, body: &[u8]) -> Result<bool, Unavailable> {
+        let stored = crate::value::encode(body).ok_or(Unavailable)?;
+        let set: Option<String> = self
+            .command(
+                redis::cmd("SET")
+                    .arg(key)
+                    .arg(stored)
+                    .arg("XX")
+                    .arg("KEEPTTL")
+                    .clone(),
+            )
+            .await?;
+        Ok(set.is_some())
+    }
+
+    /// The time `key` has left, `None` where it is not there or has no TTL.
+    ///
+    /// # Errors
+    /// [`Unavailable`] where Valkey is absent or does not answer.
+    pub async fn left(&self, key: &str) -> Result<Option<Duration>, Unavailable> {
+        let ms: i64 = self.command(redis::cmd("PTTL").arg(key).clone()).await?;
+        Ok(u64::try_from(ms).ok().map(Duration::from_millis))
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{badlogin_account, badlogin_address, rate, spent};
+    use super::{badlogin_account, badlogin_address, login_flow, pending_flow, rate, spent};
 
     // 03 §12.3: the counters and marks carry neither the epoch nor the tenant prefix.
     #[test]
@@ -129,5 +207,7 @@ mod tests {
             "ch:wiki:bad:192.0.2.7"
         );
         assert_eq!(badlogin_account("wiki", "alice"), "ch:wiki:badu:alice");
+        assert_eq!(login_flow("ab12"), "oauthc:ab12");
+        assert_eq!(pending_flow("wiki", "s1"), "oauthc:pending:wiki:s1");
     }
 }

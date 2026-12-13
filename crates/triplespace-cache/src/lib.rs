@@ -14,7 +14,8 @@
 //! - [`epoch`]: the instance-wide cache epoch in `ops.cache_epoch`, which a projection
 //!   rebuild bumps (03 §9.4).
 //!
-//! - [`state`]: the counters and short-lived marks of 03 §12.3, which are not caches.
+//! - [`state`]: the counters, short-lived marks and external-login flows of 03 §12.3
+//!   and §4.16, which are not caches.
 //!
 //! The keys themselves (03 §12.1) and the purge queue's consumer (03 §9.6 step 2) are
 //! built on [`L1`] by later changes. L0 stays in `triplespace-api-action` for now.

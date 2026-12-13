@@ -398,6 +398,19 @@ async fn external_identity_providers() {
         fake.clone(),
     )
     .unwrap();
+    // 0119 §2; 03 §4.16: with a Valkey, every flow below is kept there, not in `private`.
+    let valkey = std::env::var("TRIPLESPACE_TEST_VALKEY_URL").ok();
+    if let Some(url) = &valkey {
+        let l1 = triplespace_cache::L1::new(&triplespace_cache::settings::Checked {
+            url: url.clone(),
+            password: None,
+            ca: None,
+            timeout: triplespace_cache::settings::DEFAULT_TIMEOUT,
+            failures: vec![],
+        })
+        .unwrap();
+        assert!(app.set_l1(l1));
+    }
     let router = router_with(app.clone(), triplespace_api_rest::routes());
     let db = pool.accounts.get().await.unwrap();
 
@@ -1034,4 +1047,14 @@ async fn external_identity_providers() {
             .unwrap()
             .is_none()
     );
+
+    // 03 §4.16: with a Valkey that answers, no flow was written to `private`.
+    if valkey.is_some() {
+        let flows: i64 = db
+            .query_one("SELECT count(*) FROM private.oauth_flow", &[])
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(flows, 0, "every flow was kept in Valkey");
+    }
 }
