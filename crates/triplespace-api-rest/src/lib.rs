@@ -54,6 +54,9 @@
 //!   shows it, the checkpoint that first covers it, and inclusion proofs, one or a range's
 //!   with their shared nodes once (0012 §5; 17 §1.1).
 //!
+//! - `POST /record/{partition}/{offset}/erase` ([`erase`]): erases parts of a revision of
+//!   the tenant's `local` or `pages` partition, with `ts-erase` (0006 A38).
+//!
 //! - `POST /export` ([`export`]): the `records` export of selected pages and local
 //!   entities, with their proofs (0047 §8; 21 §4.2).
 //!   `GET /export/{id}` ([`export_job`]): an export over `export.sync_revisions`, run as
@@ -81,6 +84,7 @@ pub mod diff;
 pub mod email;
 mod entity_route;
 pub mod entity_sources;
+pub mod erase;
 pub mod export;
 pub mod export_job;
 pub mod groups;
@@ -235,6 +239,7 @@ rest_operations! {
     get "/record/{partition}/{offset}/checkpoint" => record::checkpoint;
     get "/record/{partition}/{offset}/proof" => record::proof;
     get "/record/proofs" => record::proofs;
+    post "/record/{partition}/{offset}/erase" => erase::post;
     post "/export" => export::post;
     get "/export/{id}" => export_job::get;
     get "/jobs" => jobs::list;

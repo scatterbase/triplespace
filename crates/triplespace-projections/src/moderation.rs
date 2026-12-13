@@ -326,7 +326,7 @@ async fn purge(
 }
 
 /// Bumps the page or entity a record was written to, and returns its tag.
-async fn bump_record_subject(
+pub(crate) async fn bump_record_subject(
     cx: &PgCx,
     tenant: &str,
     partition: u64,

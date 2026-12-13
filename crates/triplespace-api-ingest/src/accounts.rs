@@ -21,7 +21,6 @@ use scatter_actors::key::ActorKey;
 use scatter_ingest::store::{IngestStore as _, Sequence};
 use scatter_ingest::write::append_projected;
 use scatter_log::body::Body;
-use scatter_log::body::{ATTESTATION, COMMENT, CONTENT};
 use scatter_log::cbor::Value;
 use scatter_log::store::Draft;
 use scatter_projection::{Budget, Pipeline};
@@ -921,37 +920,15 @@ pub async fn erase_binding(
     authority: &str,
     now: u64,
 ) -> Result<(), CreateError> {
-    let content = serde_json::json!({
-        "targets": {"offsets": [b.offset]},
-        "reason": "privacy",
-        "authority": authority,
-    });
-    let d = Draft {
-        appended_at: now,
-        payload_type: PAYLOAD_ERASE.into(),
-        key: None,
-        revid: None,
-        logid: None,
-        page_id: None,
-        body: Body::core(
-            &Value::from_json(&content),
-            &Value::Null,
-            &Value::map(vec![(Value::text("actor"), Value::text(actor))]),
-        )
-        .map_err(store_error)?,
+    let erase = triplespace_projections::erasure::Erase {
+        targets: triplespace_projections::erasure::Targets::Offsets(vec![b.offset]),
+        parts: None,
+        reason: "privacy".into(),
+        authority: authority.into(),
     };
-    let (erase, _) = append_projected(store, pipeline, cx, b.partition, d, Budget::NONE)
+    crate::erasure::append_erase(store, pipeline, cx, b.partition, &erase, None, actor, now)
         .await
         .map_err(store_error)?;
-    scatter_log_postgres::log::erase_parts(
-        cx.conn(),
-        b.partition,
-        b.offset,
-        &[CONTENT, COMMENT, ATTESTATION],
-        Some(erase.header().offset),
-    )
-    .await
-    .map_err(store_error)?;
     Ok(())
 }
 

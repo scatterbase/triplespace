@@ -380,7 +380,7 @@ Checkpoints are stored beside their partition. They are not log records, since a
 
 ### 5.1 The `erase` record
 
-*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §7; [0015](../decisions/0015-record-format-and-partition-registry.md) §1.*
+*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §7, A38; [0015](../decisions/0015-record-format-and-partition-registry.md) §1.*
 
 **Erasure is a record.** An `erase` record is appended to the same partition as its targets. It names its targets in one of two ways:
 
@@ -388,6 +388,8 @@ Checkpoints are stored beside their partition. They are not log records, since a
 - a key, meaning every record in the partition with that key, for erasing a whole entity.
 
 It also names the **parts** it erases in a `parts` field, any subset of the payload type's parts (`content`, `comment` and `attestation`, plus any the type adds) and all of them by default, a reason class and a reference to the authority for the erasure. The reason classes are `legal`, `privacy`, `upstream` (§5.4) and `operational`, extensible in `site` configuration ([0016](../decisions/0016-permissions-and-access-control.md) §6). Its own attestation records who erased. **Who** may erase is the `ts-erase` permission ([0016](../decisions/0016-permissions-and-access-control.md) §2; [09](09-security-and-moderation.md)).
+
+**Asking for one.** `POST /record/{partition}/{offset}/erase` erases one revision of a tenant's `local` or `pages` partition, with `ts-erase`; the body names `reason`, `authority`, optionally `parts` and a public `comment`, which the `erase` record's comment part holds. A page record's `content` part is its operation, the create, edit or move that sets its title and model, and is refused (`ts-erase-structural`): erasing it would take the page or its title with it. Its text is erased as its `text` part, and with no parts named a page record loses `text`, `comment` and `attestation`, written out in the `erase` record. The text of a page's latest revision is refused (`ts-erase-current`), as MediaWiki refuses to delete a current revision: the page is edited first. Erasing by key, and other partitions and payload types, come later.
 
 ### 5.2 Effect on storage
 
@@ -409,13 +411,13 @@ UPDATE log.record SET body = $rewritten_body, erased = erased | $parts_mask, era
 
 ### 5.3 Effect on projections, and what remains
 
-*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §7; [0012](../decisions/0012-api-requirements.md) §2.1; [0015](../decisions/0015-record-format-and-partition-registry.md) §1, §2.*
+*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §7, A38; [0012](../decisions/0012-api-requirements.md) §2.1; [0015](../decisions/0015-record-format-and-partition-registry.md) §1, §2.*
 
 Projections replay the `erase` record and remove everything derived from the erased parts: resolved and source-graph triples, metadata-graph revision nodes, content hashes in the version cursor, and search entries. Rebuilding from the log excludes erased bodies automatically. What each erasure removes:
 
 | Part erased | Effect | Action API flags ([0012](../decisions/0012-api-requirements.md) §4) |
 |---|---|---|
-| Content | The change, page text, event parameters or record body are gone | `texthidden`, `erased` |
+| Content (a page record's `text`) | The change, page text, event parameters or record body are gone | `texthidden`, `erased` |
 | Comment | The summary disappears from history, recent changes, diffs and the metadata graph | `commenthidden`, `erased` |
 | Attestation | The actor and job are removed. The record stays in the entity's history and keeps its IDs (§2.5), attributed to no one | `userhidden`, `erased` |
 
@@ -425,7 +427,9 @@ Hiding ([0001](../decisions/0001-revision-metadata-rdf.md) §4) is a projection-
 
 **This follows MediaWiki's precedent.** Revision deletion and suppression keep the revision's row (its ID, page and timestamp) and hide its content, summary or username. Erasure keeps the same kind of trace, and goes further in one respect. MediaWiki keeps an unsalted SHA-1 of deleted text in its database, which could confirm a guess at that text. An erased record's commitment is salted, so it cannot.
 
-**Later records.** Change sets are deltas, so erasing a record can leave later records that refer to what it created. Replay skips erased records, and projections apply the remaining ones as best they can. To remove an entity entirely, erase by key.
+**Later records.** Change sets are deltas, so erasing a record can leave later records that refer to what it created. Replay skips a change set whose content is erased and folds the remaining ones: every later state of the entity in that partition is re-folded without it, and its graph state, composition and RDF follow. To remove an entity entirely, erase by key.
+
+**Who re-derives.** The writer brings the targets' views to what a rebuild derives from the erased log, in the unit of work that appends the `erase` record: the activity rows, a page's stored text, an entity's states. The `erase` record's own projections are its `erase/erase` activity row and the notifications it removes, so a rebuild from the log needs nothing more. An erased activity row keeps its target; its visibility carries an erased bit for each part (16 content, 32 comment, 64 attestation) beside MediaWiki's hidden bits, and the Action API's `erased` flag follows them. The purges an erasure starts are [03](03-storage-caches-and-search.md) §9.6's.
 
 ### 5.4 Mirror partitions and upstream redaction
 

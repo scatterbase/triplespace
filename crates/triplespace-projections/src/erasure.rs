@@ -1,0 +1,331 @@
+//! Erasure (01 §5; 0006 §7, A16): the `erase` record's content, and what an erasure
+//! changes in the views besides the record itself.
+//!
+//! A rebuild needs nothing here: it replays each target already erased in the log, and
+//! the projections derive from an erased body what they derive on any replay (an erased
+//! change set is left out of the fold, an erased page record writes no text, an activity
+//! row carries the erased parts' bits). An erasure made while the views stand must bring
+//! them to that same state, and [`rederive`] does, in the writer's unit of work: the
+//! targets' activity rows, their stored revision states, the entity's later states and its
+//! composition, and the layers of 03 §9.6 that hold a public form of the target. The
+//! `erase` record's own projections are its `erase/erase` row (`crate::activity`) and
+//! the inbox rows of its targets (`triplespace-notify`).
+//!
+//! The erase route reaches the revisions of a tenant's `local` and `pages` partitions
+//! ([`reached`]). A page record's text is its `text` part, which may be erased but on the
+//! page's latest revision, since the page's text, links and categories are drawn from it,
+//! and MediaWiki refuses to hide it too ([`current_page_revision`]). A page record's
+//! `content` part is its operation, the title and content model it sets, without which a
+//! rebuild would lose the page or its move, so it is not erased.
+
+use scatter_log::body::{ATTESTATION, COMMENT, CONTENT};
+use scatter_log::record::Record;
+use scatter_log_postgres::PgClient;
+use scatter_wikibase_ids::{IdForm, TriplespaceId};
+use scatter_wikibase_model::id::EntityId;
+use serde_json::{Value as Json, json};
+
+use crate::backend::PgCx;
+use crate::common::{PAYLOAD_CHANGESET, content, to_jsonb};
+
+/// The payload type of an `erase` record (payloads.md §6).
+pub const PAYLOAD: &str = "scatter:v0/erase";
+
+/// The reason classes every instance has (01 §5.1); `site` configuration may add more.
+pub const REASONS: [&str; 4] = ["legal", "privacy", "upstream", "operational"];
+
+/// The partitions whose revisions the erase route reaches (0006 A38).
+#[must_use]
+pub fn reached(partition_name: &str) -> bool {
+    matches!(partition_name, "local" | "pages")
+}
+
+/// What an `erase` record names: offsets in its partition, or a key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Targets {
+    /// These offsets.
+    Offsets(Vec<u64>),
+    /// Every record with this key.
+    Key(String),
+}
+
+/// An `erase` record's content (payloads.md §6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Erase {
+    /// What it erases.
+    pub targets: Targets,
+    /// The parts it erases by name; every part where absent.
+    pub parts: Option<Vec<String>>,
+    /// The reason class.
+    pub reason: String,
+    /// The reference to the authority for the erasure.
+    pub authority: String,
+}
+
+impl Erase {
+    /// The content of an `erase` record; `None` when that content is itself erased.
+    ///
+    /// # Errors
+    ///
+    /// A content that is not an `erase` record's.
+    pub fn read(record: &Record) -> Result<Option<Self>, String> {
+        let Some(v) = content(record)? else {
+            return Ok(None);
+        };
+        Self::from_json(&to_jsonb(&v)).map(Some)
+    }
+
+    /// The content from its JSON (payloads.md §6).
+    ///
+    /// # Errors
+    ///
+    /// A field missing or of the wrong kind.
+    pub fn from_json(j: &Json) -> Result<Self, String> {
+        let bad = |what: &str| format!("an erase record's content: {what}");
+        let t = j.get("targets").ok_or_else(|| bad("no targets"))?;
+        let targets = if let Some(o) = t.get("offsets") {
+            Targets::Offsets(
+                o.as_array()
+                    .ok_or_else(|| bad("offsets is not a list"))?
+                    .iter()
+                    .map(|n| n.as_u64().ok_or_else(|| bad("an offset is not a number")))
+                    .collect::<Result<_, _>>()?,
+            )
+        } else if let Some(k) = t.get("key").and_then(Json::as_str) {
+            Targets::Key(k.to_string())
+        } else {
+            return Err(bad("targets names neither offsets nor a key"));
+        };
+        let parts = match j.get("parts") {
+            None | Some(Json::Null) => None,
+            Some(p) => Some(
+                p.as_array()
+                    .ok_or_else(|| bad("parts is not a list"))?
+                    .iter()
+                    .map(|n| {
+                        n.as_str()
+                            .map(String::from)
+                            .ok_or_else(|| bad("a part is not text"))
+                    })
+                    .collect::<Result<_, _>>()?,
+            ),
+        };
+        let text = |name: &str| {
+            j.get(name)
+                .and_then(Json::as_str)
+                .map(String::from)
+                .ok_or_else(|| bad(&format!("no {name}")))
+        };
+        Ok(Self {
+            targets,
+            parts,
+            reason: text("reason")?,
+            authority: text("authority")?,
+        })
+    }
+
+    /// The content as JSON, as it is written.
+    #[must_use]
+    pub fn to_json(&self) -> Json {
+        let targets = match &self.targets {
+            Targets::Offsets(o) => json!({"offsets": o}),
+            Targets::Key(k) => json!({"key": k}),
+        };
+        let mut j = json!({"targets": targets, "reason": self.reason, "authority": self.authority});
+        if let Some(p) = &self.parts {
+            j["parts"] = json!(p);
+        }
+        j
+    }
+
+    /// The offsets it names; empty for a key.
+    #[must_use]
+    pub fn offsets(&self) -> Vec<u64> {
+        match &self.targets {
+            Targets::Offsets(o) => o.clone(),
+            Targets::Key(_) => Vec::new(),
+        }
+    }
+
+    /// The parts it erases, by name, every core part where none are named.
+    #[must_use]
+    pub fn part_names(&self) -> Vec<String> {
+        self.parts.clone().unwrap_or_else(|| {
+            ["content", "comment", "attestation"]
+                .map(String::from)
+                .to_vec()
+        })
+    }
+}
+
+/// The index of a part by its name: `content`, `comment`, `attestation`, or a page
+/// record's `text` (payloads.md §9.1).
+#[must_use]
+pub fn part_index(name: &str) -> Option<usize> {
+    match name {
+        "content" => Some(CONTENT),
+        "comment" => Some(COMMENT),
+        "attestation" => Some(ATTESTATION),
+        "text" => Some(scatter_pages::TEXT_PART),
+        _ => None,
+    }
+}
+
+/// Whether a record's text is gone: its content part, or a part its type adds, such as a
+/// page record's `text`, which hold what the revision said (01 §5.3).
+#[must_use]
+pub fn text_erased(record: &Record) -> bool {
+    record
+        .body()
+        .parts()
+        .iter()
+        .enumerate()
+        .any(|(i, p)| (i == CONTENT || i > ATTESTATION) && p.is_erased())
+}
+
+/// Whether the page record at `offset` of the `pages` partition is its page's latest
+/// revision, whose content an erasure leaves alone (module docs).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn current_page_revision(
+    cx: &PgCx,
+    tenant: &str,
+    page_id: u64,
+    offset: u64,
+) -> Result<bool, String> {
+    let row = cx
+        .query_opt(
+            "SELECT latest_offset FROM view.page WHERE tenant = $1 AND page_id = $2",
+            &[&tenant, &i64::try_from(page_id).map_err(|e| e.to_string())?],
+        )
+        .await
+        .map_err(|e| crate::common::describe(&e))?;
+    Ok(row
+        .and_then(|r| r.get::<_, Option<i64>>(0))
+        .is_some_and(|o| u64::try_from(o).ok() == Some(offset)))
+}
+
+/// What [`rederive`] changed.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Rederived {
+    /// The `Cache-Tag`s queued for the proxy.
+    pub tags: Vec<String>,
+    /// The entities whose composition was queued.
+    pub recomposed: Vec<String>,
+}
+
+/// Brings the views to what a rebuild would derive from the targets at `offsets` of
+/// `partition`, which an `erase` record at `erase_offset` has just erased in the log
+/// (module docs). For each target: its activity row again from the erased record; with
+/// its content erased, a change set's entity folded again and recomposed; with its text
+/// erased, a page record's stored text deleted; and, whatever part went, the generation of its page or entity
+/// bumped with the tag queued (03 §9.6 items 1 and 3), and an entity's public form queued
+/// for the update stream (item 6).
+///
+/// # Errors
+///
+/// The database's, or a target that does not decode.
+pub async fn rederive(
+    cx: &mut PgCx,
+    tenant: &str,
+    partition: u64,
+    offsets: &[u64],
+    erase_offset: u64,
+) -> Result<Rederived, String> {
+    let mut out = Rederived::default();
+    let p = scatter_log_postgres::ids::partition_to_db(partition);
+    for &offset in offsets {
+        let slot = scatter_log_postgres::log::read(&*cx, partition, offset)
+            .await
+            .map_err(|e| e.to_string())?;
+        let Some(record) = slot.record() else {
+            continue;
+        };
+        crate::activity::apply_record(cx, record).await?;
+        let o = i64::try_from(offset).map_err(|e| e.to_string())?;
+        let content_gone = text_erased(record);
+        if content_gone && record.header().payload_type == PAYLOAD_CHANGESET {
+            if let Some(id) = entity_of(record) {
+                crate::revision_state::refold(cx, tenant, partition, &id).await?;
+                let id = id.as_str().to_string();
+                crate::inverse::queue(cx, tenant, std::slice::from_ref(&id)).await?;
+                out.recomposed.push(id);
+            }
+        } else if content_gone {
+            cx.execute(
+                "DELETE FROM view.entity_revision WHERE partition = $1 AND \"offset\" = $2",
+                &[&p, &o],
+            )
+            .await
+            .map_err(|e| crate::common::describe(&e))?;
+        }
+        if let Some(tag) =
+            crate::moderation::bump_record_subject(cx, tenant, partition, offset).await?
+        {
+            if let Some(id) = tag.strip_prefix("entity:") {
+                crate::rdf_work::queue(cx, tenant, &[id]).await?;
+            }
+            cx.execute(
+                "INSERT INTO ops.purge (tenant, tag, reason, partition, \"offset\")
+                 VALUES ($1, $2, 'erase', $3, $4)",
+                &[
+                    &tenant,
+                    &tag,
+                    &p,
+                    &i64::try_from(erase_offset).map_err(|e| e.to_string())?,
+                ],
+            )
+            .await
+            .map_err(|e| crate::common::describe(&e))?;
+            if !out.tags.contains(&tag) {
+                out.tags.push(tag);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The entity a change set's header names: its key, where that is an entity ID and not a
+/// keyed entity's surrogate.
+fn entity_of(record: &Record) -> Option<EntityId> {
+    record
+        .header()
+        .key
+        .as_deref()
+        .and_then(|k| EntityId::parse(k).ok())
+        .filter(|id| id.form() != IdForm::Keyed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// payloads.md §6: the content round-trips as the examples write it, and a record that
+    /// names no parts erases every core part.
+    #[test]
+    fn the_content_reads_as_payloads_md_writes_it() {
+        let e = Erase::from_json(&json!({
+            "targets": {"offsets": [41, 42]}, "parts": ["attestation"],
+            "reason": "privacy", "authority": "ticket:4411"
+        }))
+        .unwrap();
+        assert_eq!(e.offsets(), [41, 42]);
+        assert_eq!(e.part_names(), ["attestation"]);
+        let k = Erase::from_json(&json!({
+            "targets": {"key": "local:42"}, "reason": "privacy", "authority": "vanish"
+        }))
+        .unwrap();
+        assert!(k.offsets().is_empty());
+        assert_eq!(k.part_names(), ["content", "comment", "attestation"]);
+        assert_eq!(
+            k.to_json(),
+            json!({"targets": {"key": "local:42"}, "reason": "privacy", "authority": "vanish"})
+        );
+        assert_eq!(part_index("comment"), Some(COMMENT));
+        assert_eq!(part_index("text"), Some(scatter_pages::TEXT_PART));
+        assert_eq!(part_index("body"), None);
+        assert!(reached("local") && reached("pages") && !reached("actors"));
+    }
+}

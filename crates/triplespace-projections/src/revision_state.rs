@@ -197,6 +197,89 @@ async fn apply_record(cx: &PgCx, record: &Record) -> Result<Applied, String> {
     Ok(Applied::rows(usize::try_from(rows).unwrap_or(0)))
 }
 
+/// Folds an entity's local states again from the records that remain (01 §5.3; 0006
+/// A16): after an erasure removes a change set's content, every state after it is the
+/// fold without it, as a rebuild would write them. Rewrites the entity's rows of
+/// `view.entity_revision` in the partition and its `view.graph_state` row, which goes
+/// when no record remains. Returns the rows written.
+///
+/// # Errors
+///
+/// The database's, or a record that does not decode.
+pub async fn refold(
+    cx: &PgCx,
+    tenant: &str,
+    partition: u64,
+    id: &scatter_wikibase_model::id::EntityId,
+) -> Result<u64, String> {
+    let info = partition_info(cx, partition).await?;
+    let Some(graph) = delta_graph(&info.name) else {
+        return Ok(0);
+    };
+    let entity_id = id.as_str().to_string();
+    let p = scatter_log_postgres::ids::partition_to_db(partition);
+    let mut rows = cx
+        .execute(
+            "DELETE FROM view.entity_revision WHERE tenant = $1 AND entity_id = $2 AND partition = $3",
+            &[&tenant, &entity_id, &p],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    let mut state = LocalState::new();
+    let mut last = None;
+    for r in crate::revisions::local_revisions(cx, tenant, id).await? {
+        state.apply(&r.operation, Some(r.offset()));
+        last = Some(r.offset());
+        if let Some(revid) = r.header.revid {
+            rows += cx
+                .execute(
+                    "INSERT INTO view.entity_revision (tenant, revid, entity_id, partition, \"offset\", state)
+                     VALUES ($1, $2, $3, $4, $5, $6)
+                     ON CONFLICT (tenant, revid) DO UPDATE SET
+                       entity_id = EXCLUDED.entity_id, partition = EXCLUDED.partition,
+                       \"offset\" = EXCLUDED.\"offset\", state = EXCLUDED.state",
+                    &[
+                        &tenant,
+                        &i64::try_from(revid).map_err(|e| e.to_string())?,
+                        &entity_id,
+                        &p,
+                        &i64::try_from(r.offset()).map_err(|e| e.to_string())?,
+                        &encode(&state),
+                    ],
+                )
+                .await
+                .map_err(|e| sql(&e))?;
+        }
+    }
+    rows += match last {
+        Some(offset) => cx
+            .execute(
+                "INSERT INTO view.graph_state (tenant, entity_id, graph, state, \"offset\", version)
+                 VALUES ($1, $2, $3, $4, $5, 1)
+                 ON CONFLICT (tenant, entity_id, graph) DO UPDATE SET
+                   state = EXCLUDED.state, \"offset\" = EXCLUDED.\"offset\",
+                   version = view.graph_state.version + 1",
+                &[
+                    &tenant,
+                    &entity_id,
+                    &graph,
+                    &encode(&state),
+                    &i64::try_from(offset).map_err(|e| e.to_string())?,
+                ],
+            )
+            .await
+            .map_err(|e| sql(&e))?,
+        None => cx
+            .execute(
+                "DELETE FROM view.graph_state WHERE tenant = $1 AND entity_id = $2 AND graph = $3",
+                &[&tenant, &entity_id, &graph],
+            )
+            .await
+            .map_err(|e| sql(&e))?,
+    };
+    Ok(rows)
+}
+
 /// [`apply_record`] for a block (0013 A95): the keys' states read in one statement, each
 /// key's records folded onto its state in order, and the states and the revisions' rows
 /// written in one statement a table. A key with no state yet is seeded from its earlier
