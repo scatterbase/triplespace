@@ -1,4 +1,4 @@
-//! Writing an erasure (01 §5; 0006 §7, A16): the `erase` record appended to its targets'
+//! Writing an erasure (01 §5; 0006 §7, A38): the `erase` record appended to its targets'
 //! partition, the targets' parts rewritten as `[null, leaf]` in the same unit of work, and
 //! the views brought to what a rebuild would derive from them
 //! ([`triplespace_projections::erasure::rederive`]).
@@ -16,11 +16,14 @@ use scatter_log::body::{ATTESTATION, Body, COMMENT, CONTENT};
 use scatter_log::cbor::Value;
 use scatter_log::store::{Draft, StoreError};
 use scatter_projection::{Budget, Pipeline};
+use scatter_wikibase_model::id::EntityId;
 use triplespace_projections::PgCx;
-use triplespace_projections::common::{PAYLOAD_CHANGESET, partition_info};
+use triplespace_projections::common::{
+    PAYLOAD_CHANGESET, header_key_for, partition_info, partition_of,
+};
 use triplespace_projections::erasure::{
-    Erase, PAYLOAD, REASONS, Rederived, Targets, current_page_revision, part_index, reached,
-    rederive,
+    Erase, PAYLOAD, REASONS, Rederived, Targets, clear_page, current_page_revision, part_index,
+    reached, rederive,
 };
 
 use crate::PgIngest;
@@ -56,6 +59,16 @@ pub enum EraseError {
     /// Nothing named.
     #[error("an erasure names at least one offset and one part")]
     Empty,
+    /// No entity or page to erase, or none with revisions in the tenant's partitions.
+    #[error("there is no such entity or page here, or it has no revisions")]
+    NoSubject,
+    /// A keyed entity, whose records are filed under its surrogate.
+    #[error("erasing a keyed entity by subject is not supported yet")]
+    Keyed,
+    /// Some parts but not only comments and attestations, which would leave a subject
+    /// standing without its content or text.
+    #[error("by subject, name no parts to erase everything, or only comment and attestation")]
+    SubjectParts,
     /// The store's or a projection's.
     #[error("{0}")]
     Store(String),
@@ -169,49 +182,59 @@ pub async fn check(
     Ok(erase)
 }
 
-/// Appends `erase` to `partition`, attested by `actor` with `comment` as its public
-/// reason, and erases the parts it names in each record it names by offset, recording the
-/// `erase` record as what erased them (01 §5.2). The views are the caller's.
+/// An `erase` record to append, and what it erases.
+#[derive(Debug, Clone, Copy)]
+pub struct Append<'a> {
+    /// The targets' partition, which the `erase` record goes into.
+    pub partition: u64,
+    /// Its content.
+    pub erase: &'a Erase,
+    /// Each target's offset, with the parts erased in it.
+    pub targets: &'a [(u64, Vec<usize>)],
+    /// Header field 9: the page whose revisions it takes, when it takes a page's (0006 A39).
+    pub page_id: Option<u64>,
+    /// Its public reason, which its comment part holds.
+    pub comment: Option<&'a str>,
+    /// Who erases, which its attestation holds.
+    pub actor: &'a str,
+    /// Microseconds since the epoch.
+    pub now: u64,
+}
+
+/// Appends an `erase` record and erases its targets' parts, recording the `erase` record
+/// as what erased them (01 §5.2). The record carries no key, even when it names one: a
+/// key's newest record is what an edit's base offset is checked against (0006 §8), which
+/// an erasure must not move (0006 A39). The views are the caller's.
 ///
 /// # Errors
 ///
-/// A part it does not name, or the store's.
-#[allow(clippy::too_many_arguments)]
+/// The store's.
 pub async fn append_erase(
     store: &PgIngest,
     pipeline: &Pipeline<PgIngest>,
     cx: &mut PgCx,
-    partition: u64,
-    erase: &Erase,
-    comment: Option<&str>,
-    actor: &str,
-    now: u64,
+    a: Append<'_>,
 ) -> Result<u64, EraseError> {
-    let parts = indices(erase)?;
-    let key = match &erase.targets {
-        Targets::Key(k) => Some(k.clone()),
-        Targets::Offsets(_) => None,
-    };
     let d = Draft {
-        appended_at: now,
+        appended_at: a.now,
         payload_type: PAYLOAD.into(),
-        key,
+        key: None,
         revid: None,
         logid: None,
-        page_id: None,
+        page_id: a.page_id,
         body: Body::core(
-            &Value::from_json(&erase.to_json()),
-            &comment.map_or(Value::Null, Value::text),
-            &Value::map(vec![(Value::text("actor"), Value::text(actor))]),
+            &Value::from_json(&a.erase.to_json()),
+            &a.comment.map_or(Value::Null, Value::text),
+            &Value::map(vec![(Value::text("actor"), Value::text(a.actor))]),
         )
         .map_err(store_error)?,
     };
-    let (record, _) = append_projected(store, pipeline, cx, partition, d, Budget::NONE)
+    let (record, _) = append_projected(store, pipeline, cx, a.partition, d, Budget::NONE)
         .await
         .map_err(store_error)?;
     let at = record.header().offset;
-    for offset in erase.offsets() {
-        scatter_log_postgres::log::erase_parts(cx.conn(), partition, offset, &parts, Some(at))
+    for (offset, parts) in a.targets {
+        scatter_log_postgres::log::erase_parts(cx.conn(), a.partition, *offset, parts, Some(at))
             .await
             .map_err(store_error)?;
     }
@@ -238,7 +261,27 @@ pub async fn erase(
     now: u64,
 ) -> Result<Erased, EraseError> {
     let erase = check(cx, tenant, partition, erase).await?;
-    let offset = append_erase(store, pipeline, cx, partition, &erase, comment, actor, now).await?;
+    let parts = indices(&erase)?;
+    let targets: Vec<(u64, Vec<usize>)> = erase
+        .offsets()
+        .into_iter()
+        .map(|o| (o, parts.clone()))
+        .collect();
+    let offset = append_erase(
+        store,
+        pipeline,
+        cx,
+        Append {
+            partition,
+            erase: &erase,
+            targets: &targets,
+            page_id: None,
+            comment,
+            actor,
+            now,
+        },
+    )
+    .await?;
     let rederived = rederive(cx, tenant, partition, &erase.offsets(), offset)
         .await
         .map_err(EraseError::Store)?;
@@ -247,4 +290,223 @@ pub async fn erase(
         parts: erase.part_names(),
         rederived,
     })
+}
+
+/// What an erasure by subject takes (0006 A39): every revision of one entity or page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Subject {
+    /// A local entity: every change set under its key in the tenant's `local` partition.
+    Entity(EntityId),
+    /// A page, by page ID: every revision of it in the tenant's `pages` partition, its
+    /// first, which carries no key, included.
+    Page(u64),
+}
+
+/// What an erasure by subject asks for.
+#[derive(Debug, Clone)]
+pub struct Asked<'a> {
+    /// The parts, by name: every part where `None`; else only `comment` and `attestation`.
+    pub parts: Option<Vec<String>>,
+    /// The reason class.
+    pub reason: String,
+    /// The reference to what the erasure answers.
+    pub authority: String,
+    /// The public reason.
+    pub comment: Option<&'a str>,
+    /// Who erases.
+    pub actor: &'a str,
+    /// Microseconds since the epoch.
+    pub now: u64,
+}
+
+/// The parts an erasure by subject may name short of every part: the history's summaries
+/// and authors, which leave the entity or page standing (0006 A39).
+const KEPT_STANDING: [&str; 2] = ["comment", "attestation"];
+
+/// Erases every revision of `subject` in `tenant` (0006 A39): with no parts named, all of
+/// each, so that the entity or page is gone as a rebuild would leave it; or only their
+/// comments, attestations or both, which leave it standing. Appends one `erase` record,
+/// naming an entity by its key and a page's revisions by offset, erases the targets, and
+/// brings the views to what a rebuild would derive, in the caller's unit of work.
+///
+/// # Errors
+///
+/// The refusal, or the store's or a projection's error; the caller rolls back.
+pub async fn erase_subject(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    cx: &mut PgCx,
+    tenant: &str,
+    subject: &Subject,
+    asked: &Asked<'_>,
+) -> Result<Erased, EraseError> {
+    if !REASONS.contains(&asked.reason.as_str()) {
+        return Err(EraseError::Reason(asked.reason.clone()));
+    }
+    let names = subject_parts(subject, asked.parts.as_deref())?;
+    let indices: Vec<usize> = names.iter().filter_map(|n| part_index(n)).collect();
+    let graph = match subject {
+        Subject::Entity(_) => "local",
+        Subject::Page(_) => "pages",
+    };
+    let partition = partition_of(cx, tenant, graph)
+        .await
+        .map_err(store_error)?
+        .ok_or(EraseError::NoSubject)?;
+    let (targets, how) = subject_targets(cx, tenant, partition, subject, &indices).await?;
+    if targets.is_empty() {
+        return Err(EraseError::NoSubject);
+    }
+    let page_id = match subject {
+        Subject::Page(page) => Some(*page),
+        Subject::Entity(_) => None,
+    };
+    let erase = Erase {
+        targets: how,
+        parts: Some(names.clone()),
+        reason: asked.reason.clone(),
+        authority: asked.authority.clone(),
+    };
+    let offset = append_erase(
+        store,
+        pipeline,
+        cx,
+        Append {
+            partition,
+            erase: &erase,
+            targets: &targets,
+            page_id,
+            comment: asked.comment,
+            actor: asked.actor,
+            now: asked.now,
+        },
+    )
+    .await?;
+    let offsets: Vec<u64> = targets.iter().map(|(o, _)| *o).collect();
+    let rederived = rederive(cx, tenant, partition, &offsets, offset)
+        .await
+        .map_err(EraseError::Store)?;
+    if let Some(page) = page_id
+        && indices.contains(&CONTENT)
+    {
+        clear_page(cx, tenant, page)
+            .await
+            .map_err(EraseError::Store)?;
+    }
+    Ok(Erased {
+        offset,
+        parts: names,
+        rederived,
+    })
+}
+
+/// The parts an erasure by subject takes, by name, in the payload's order: every part
+/// where none are named; else those named, which must be only `comment` and
+/// `attestation` short of every part.
+fn subject_parts(subject: &Subject, wanted: Option<&[String]>) -> Result<Vec<String>, EraseError> {
+    let every: &[&str] = match subject {
+        Subject::Entity(_) => &["content", "comment", "attestation"],
+        Subject::Page(_) => &["content", "text", "comment", "attestation"],
+    };
+    let Some(wanted) = wanted else {
+        return Ok(every.iter().map(|n| (*n).to_string()).collect());
+    };
+    if let Some(bad) = wanted.iter().find(|n| !every.contains(&n.as_str())) {
+        return Err(EraseError::Part(bad.clone()));
+    }
+    let chosen: Vec<String> = every
+        .iter()
+        .filter(|n| wanted.iter().any(|w| w == *n))
+        .map(|n| (*n).to_string())
+        .collect();
+    if chosen.is_empty() {
+        return Err(EraseError::Empty);
+    }
+    if chosen.len() < every.len() && chosen.iter().any(|n| !KEPT_STANDING.contains(&n.as_str())) {
+        return Err(EraseError::SubjectParts);
+    }
+    Ok(chosen)
+}
+
+/// The records an erasure by subject takes, each with the parts of `indices` it holds,
+/// and how the `erase` record names them: an entity's change sets under its key, by the
+/// key; a page's revisions, from its history and its key, each checked against its header
+/// since its first carries no key, by offset.
+async fn subject_targets(
+    cx: &PgCx,
+    tenant: &str,
+    partition: u64,
+    subject: &Subject,
+    indices: &[usize],
+) -> Result<(Vec<(u64, Vec<usize>)>, Targets), EraseError> {
+    match subject {
+        Subject::Entity(id) => {
+            if triplespace_projections::erasure::keyed(id) {
+                return Err(EraseError::Keyed);
+            }
+            let key = header_key_for(cx, id)
+                .await
+                .map_err(store_error)?
+                .ok_or(EraseError::NoSubject)?;
+            let records = scatter_log_postgres::log::read_by_key(cx, partition, &key)
+                .await
+                .map_err(store_error)?;
+            let targets = held(
+                records
+                    .iter()
+                    .filter(|(_, r)| r.header().payload_type == PAYLOAD_CHANGESET)
+                    .map(|(o, r)| (*o, r)),
+                indices,
+            );
+            Ok((targets, Targets::Key(key)))
+        }
+        Subject::Page(page) => {
+            let mut offsets: Vec<u64> =
+                triplespace_projections::queries::activity::page_revisions(cx, tenant, *page)
+                    .await
+                    .map_err(store_error)?
+                    .into_iter()
+                    .filter(|r| r.partition == partition)
+                    .map(|r| r.offset)
+                    .collect();
+            offsets.extend(
+                scatter_log_postgres::log::read_by_key(cx, partition, &page.to_string())
+                    .await
+                    .map_err(store_error)?
+                    .into_iter()
+                    .map(|(o, _)| o),
+            );
+            offsets.sort_unstable();
+            offsets.dedup();
+            let mut records = Vec::new();
+            for offset in offsets {
+                let slot = scatter_log_postgres::log::read(cx, partition, offset)
+                    .await
+                    .map_err(store_error)?;
+                if let Some(record) = slot.record()
+                    && record.header().payload_type == scatter_pages::PAYLOAD_PAGE
+                    && record.header().page_id == Some(*page)
+                {
+                    records.push((offset, record.clone()));
+                }
+            }
+            let targets = held(records.iter().map(|(o, r)| (*o, r)), indices);
+            let offsets = targets.iter().map(|(o, _)| *o).collect();
+            Ok((targets, Targets::Offsets(offsets)))
+        }
+    }
+}
+
+/// Each record with the parts of `indices` it holds: an imported revision whose source
+/// withheld its text has no text part to erase.
+fn held<'r>(
+    records: impl Iterator<Item = (u64, &'r scatter_log::record::Record)>,
+    indices: &[usize],
+) -> Vec<(u64, Vec<usize>)> {
+    records
+        .map(|(o, r)| {
+            let n = r.body().parts().len();
+            (o, indices.iter().copied().filter(|&p| p < n).collect())
+        })
+        .collect()
 }

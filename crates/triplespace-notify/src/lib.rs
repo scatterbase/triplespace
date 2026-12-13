@@ -651,8 +651,8 @@ async fn erased(cx: &PgCx, record: &Record) -> Result<Applied, String> {
     let Some(erase) = triplespace_projections::erasure::Erase::read(record)? else {
         return Ok(Applied::rows(0));
     };
-    let offsets: Vec<i64> = erase
-        .offsets()
+    let offsets: Vec<i64> = triplespace_projections::erasure::targets(cx.conn(), record, &erase)
+        .await?
         .into_iter()
         .filter_map(|o| i64::try_from(o).ok())
         .collect();

@@ -926,9 +926,29 @@ pub async fn erase_binding(
         reason: "privacy".into(),
         authority: authority.into(),
     };
-    crate::erasure::append_erase(store, pipeline, cx, b.partition, &erase, None, actor, now)
-        .await
-        .map_err(store_error)?;
+    crate::erasure::append_erase(
+        store,
+        pipeline,
+        cx,
+        crate::erasure::Append {
+            partition: b.partition,
+            erase: &erase,
+            targets: &[(
+                b.offset,
+                vec![
+                    scatter_log::body::CONTENT,
+                    scatter_log::body::COMMENT,
+                    scatter_log::body::ATTESTATION,
+                ],
+            )],
+            page_id: None,
+            comment: None,
+            actor,
+            now,
+        },
+    )
+    .await
+    .map_err(store_error)?;
     Ok(())
 }
 

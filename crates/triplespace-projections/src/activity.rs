@@ -707,21 +707,43 @@ async fn erase_columns(cx: &PgCx, record: &Record) -> Result<Option<Columns>, St
             ..Columns::default()
         }));
     };
+    // By subject (0006 A39) the row is the entity's, by its key, or the page's, by the
+    // page ID in the header; by offset, the first target record's.
     let offsets = erase.offsets();
-    let target = offsets.first().map_or_else(Target::default, |o| Target {
-        kind: Some(target_kind::RECORD),
-        id: Some(format!("{}:{o}", h.partition)),
-        member: None,
-    });
+    let (target, named) = match &erase.targets {
+        crate::erasure::Targets::Key(k) => (
+            Target {
+                kind: Some(target_kind::ENTITY),
+                id: Some(k.clone()),
+                member: None,
+            },
+            serde_json::json!({"key": k}),
+        ),
+        crate::erasure::Targets::Offsets(_) => {
+            let target = match (h.page_id, offsets.first()) {
+                (Some(page), _) => Target {
+                    kind: Some(target_kind::PAGE),
+                    id: Some(page.to_string()),
+                    member: None,
+                },
+                (None, Some(o)) => Target {
+                    kind: Some(target_kind::RECORD),
+                    id: Some(format!("{}:{o}", h.partition)),
+                    member: None,
+                },
+                (None, None) => Target::default(),
+            };
+            (target, serde_json::json!({"offsets": offsets}))
+        }
+    };
+    let mut params = named;
+    params["parts"] = serde_json::json!(erase.part_names());
     Ok(Some(Columns {
         kind: "log",
         target,
         log_type: Some("erase".into()),
         log_action: Some("erase".into()),
-        params: Some(serde_json::json!({
-            "offsets": offsets,
-            "parts": erase.part_names(),
-        })),
+        params: Some(params),
         ..Columns::default()
     }))
 }

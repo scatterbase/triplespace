@@ -5,6 +5,80 @@
 
 use super::*;
 
+/// Runs the projection worker until no queued work is left: composition, resolution and
+/// RDF follow an erasure there.
+async fn drain(database: &str) {
+    triplespace_cli::worker::run(triplespace_cli::worker::WorkerCommand::Run(
+        triplespace_cli::worker::Run {
+            at: triplespace_cli::worker::At {
+                database: database.to_string(),
+            },
+            workers: 1,
+            until_idle: true,
+            idle_ms: 10,
+        },
+    ))
+    .await
+    .expect("the worker runs until idle");
+}
+
+/// The tenant's rows in every view an erasure of local revisions reaches, one string per
+/// row, so a rebuild can be compared with what the erasure wrote (01 §5.3).
+async fn views(database: &str) -> Vec<Vec<String>> {
+    const QUERIES: [&str; 12] = [
+        "SELECT concat_ws('|', p.name, \"offset\", kind, target_kind, target_id, actor_key, comment,
+                visibility, log_type, log_action)
+         FROM view.activity a JOIN log.partition p USING (partition)
+         WHERE a.tenant = $1 AND p.name IN ('local', 'pages') ORDER BY 1",
+        "SELECT concat_ws('|', entity_id, revid, \"offset\", md5(state))
+         FROM view.entity_revision WHERE tenant = $1 ORDER BY 1",
+        "SELECT concat_ws('|', entity_id, \"offset\", md5(state))
+         FROM view.graph_state WHERE tenant = $1 ORDER BY 1",
+        "SELECT concat_ws('|', entity_id, graph, \"offset\", upstream_version, encode(content_hash, 'hex'), size)
+         FROM view.entity_source WHERE tenant = $1 ORDER BY 1",
+        "SELECT concat_ws('|', id, page_id, local_offset, local_revid, md5(coalesce(resolved, ''::bytea)))
+         FROM view.entity WHERE tenant = $1 ORDER BY 1",
+        "SELECT concat_ws('|', entity_id, kind, lang, ordinal, text)
+         FROM view.term WHERE tenant = $1 ORDER BY 1",
+        "SELECT concat_ws('|', page_id, ns, title, content_model, latest_offset, latest_revid, is_redirect)
+         FROM view.page WHERE tenant = $1 AND NOT reserved ORDER BY 1",
+        "SELECT concat_ws('|', page_id, target_page_id) FROM view.redirect WHERE tenant = $1 ORDER BY 1",
+        "SELECT concat_ws('|', page_id, md5(row(t.*)::text)) FROM view.page_text t WHERE tenant = $1 ORDER BY 1",
+        "SELECT concat_ws('|', from_page, target_kind, target_id, from_render)
+         FROM view.page_link WHERE tenant = $1 ORDER BY 1",
+        "SELECT concat_ws('|', page_id, category, from_render)
+         FROM view.page_category WHERE tenant = $1 ORDER BY 1",
+        "SELECT concat_ws('|', entity_id) FROM view.identifier WHERE tenant = $1 ORDER BY 1",
+    ];
+    let db = direct(database).await;
+    let mut out = Vec::new();
+    for q in QUERIES {
+        out.push(
+            db.query(q, &[&TENANT])
+                .await
+                .unwrap_or_else(|e| panic!("{q}: {e}"))
+                .iter()
+                .map(|r| r.get::<_, String>(0))
+                .collect(),
+        );
+    }
+    out
+}
+
+/// Rebuilds the database from its log and asserts that every view an erasure reaches
+/// comes out as the erasure left it (01 §5.3: a rebuild needs nothing more).
+async fn rebuilds_alike(database: &str) {
+    let before = views(database).await;
+    let farm = triplespace_cli::common::farm_at(database).await.unwrap();
+    triplespace_cli::status::rebuild_database(database, &farm)
+        .await
+        .expect("the rebuild");
+    let after = views(database).await;
+    for (i, (b, a)) in before.iter().zip(&after).enumerate() {
+        assert_eq!(a, b, "view {i}: a rebuild derives what the erasure wrote");
+    }
+}
+
 /// The record of a revision, as `rvprop=record` names it.
 async fn record_of(c: &mut Client, revid: u64) -> (u64, u64) {
     let r = c
@@ -243,37 +317,17 @@ async fn an_erasure_leaves_the_revision_and_takes_its_parts() {
     );
 
     // What the erasures wrote is what a rebuild derives from the log (01 §5.3): the page
-    // keeps its title and all three revisions, and the pages partition's activity rows
-    // are the same.
-    let rows = || async {
-        direct(&database)
-            .await
-            .query(
-                "SELECT concat_ws('|', \"offset\", kind, target_id, actor_key, comment, visibility)
-                 FROM view.activity a JOIN log.partition p USING (partition)
-                 WHERE a.tenant = $1 AND p.name = 'pages' ORDER BY \"offset\"",
-                &[&TENANT],
-            )
-            .await
-            .unwrap()
-            .iter()
-            .map(|r| r.get::<_, String>(0))
-            .collect::<Vec<_>>()
-    };
-    let before = (rows().await, history(&mut alice).await);
-    let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
-    triplespace_cli::status::rebuild_database(&database, &farm)
-        .await
-        .expect("the rebuild");
-    let after = (rows().await, history(&mut alice).await);
-    assert_eq!(after, before, "a rebuild derives the same views");
+    // keeps its title and all three revisions.
+    let before = history(&mut alice).await;
+    rebuilds_alike(&database).await;
+    let after = history(&mut alice).await;
+    assert_eq!(after, before, "a rebuild keeps the history");
     assert_eq!(
-        after.1["query"]["pages"][0]["revisions"]
+        after["query"]["pages"][0]["revisions"]
             .as_array()
             .map(Vec::len),
         Some(3),
-        "{}",
-        after.1
+        "{after}"
     );
 }
 
@@ -319,18 +373,7 @@ async fn an_erased_change_set_leaves_the_later_states() {
         r.body["erased"]["parts"],
         json!(["content", "comment", "attestation"])
     );
-    triplespace_cli::worker::run(triplespace_cli::worker::WorkerCommand::Run(
-        triplespace_cli::worker::Run {
-            at: triplespace_cli::worker::At {
-                database: database.clone(),
-            },
-            workers: 1,
-            until_idle: true,
-            idle_ms: 10,
-        },
-    ))
-    .await
-    .expect("the worker runs until idle");
+    drain(&database).await;
 
     let got = alice.api(&format!("action=wbgetentities&ids={q}")).await;
     let entity = &got["entities"][&q];
@@ -368,43 +411,307 @@ async fn an_erased_change_set_leaves_the_later_states() {
         .get(0);
     assert_eq!(tags, 1, "the entity's tag is queued");
 
-    // What the erasure wrote is what a rebuild derives from the log (01 §5.3): the local
-    // partition's activity rows, stored states and graph state, rebuilt, are the same.
-    let snapshot =
-        || async {
-            let db = direct(&database).await;
-            let rows = |sql: &'static str| {
-                let db = &db;
-                async move {
-                    db.query(sql, &[&TENANT])
-                        .await
-                        .unwrap()
-                        .iter()
-                        .map(|r| r.get::<_, String>(0))
-                        .collect::<Vec<_>>()
-                }
-            };
-            (
-            rows("SELECT concat_ws('|', \"offset\", kind, target_id, actor_key, comment, visibility)
-                  FROM view.activity a JOIN log.partition p USING (partition)
-                  WHERE a.tenant = $1 AND p.name = 'local' ORDER BY \"offset\"")
-            .await,
-            rows("SELECT concat_ws('|', revid, \"offset\", encode(state, 'escape'))
-                  FROM view.entity_revision WHERE tenant = $1 ORDER BY revid")
-            .await,
-            rows("SELECT concat_ws('|', entity_id, \"offset\", encode(state, 'escape'))
-                  FROM view.graph_state WHERE tenant = $1 ORDER BY entity_id")
-            .await,
-        )
-        };
-    let before = snapshot().await;
-    assert!(
-        before.0.iter().any(|r| r.contains("erased")),
-        "the erased row is there to compare: {before:?}"
+    // What the erasure wrote is what a rebuild derives from the log (01 §5.3).
+    rebuilds_alike(&database).await;
+}
+
+/// 0006 §7 (A38); 01 §5.3: erasing the content of an entity's newest change set takes the
+/// entity back to the state before it, and the version cursor with it: the local graph's
+/// `entity_source` row names the change set before, with that one's content hash, as a
+/// rebuild derives it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_erased_newest_change_set_moves_the_cursor_back() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("erasenewest").await;
+    grant(&app, "Alice", "suppress").await;
+    let t = alice.csrf().await;
+    let at = alice.csrf().await;
+    let q = item(&mut alice, "Fine", &enc(&t)).await;
+    set_label(&mut alice, &t, &q, "Newest libel").await;
+    let newest =
+        alice.api(&format!("action=wbgetentities&ids={q}")).await["entities"][&q]["lastrevid"]
+            .as_u64()
+            .unwrap();
+    let record = record_of(&mut alice, newest).await;
+    let r = erase(
+        &mut alice,
+        record,
+        json!({"parts": ["content"], "reason": "legal", "authority": "notice:3", "token": at}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    drain(&database).await;
+
+    let got = alice.api(&format!("action=wbgetentities&ids={q}")).await;
+    assert_eq!(
+        got["entities"][&q]["labels"]["en"]["value"], "Fine",
+        "{got}"
     );
-    let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
-    triplespace_cli::status::rebuild_database(&database, &farm)
+    assert!(!got.to_string().contains("Newest libel"), "{got}");
+    let cursor: i64 = direct(&database)
         .await
-        .expect("the rebuild");
-    assert_eq!(snapshot().await, before, "a rebuild derives the same views");
+        .query_one(
+            "SELECT \"offset\" FROM view.entity_source
+             WHERE tenant = $1 AND entity_id = $2 AND graph = 'local'",
+            &[&TENANT, &q],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert!(
+        u64::try_from(cursor).unwrap() < record.1,
+        "the cursor names the change set before the erased one"
+    );
+    rebuilds_alike(&database).await;
+}
+
+/// The `erase` route of an entity or a page, by subject.
+async fn erase_subject(c: &mut Client, path: &str, body: Value) -> Reply {
+    c.rest("POST", &format!("{path}/erase"), Some(body)).await
+}
+
+/// 0006 A39; 01 §5.1, §5.3: `POST /entity/{id}/erase` takes every change set of the
+/// entity. Naming only comments leaves it standing with its summaries gone; naming
+/// content without the rest is refused; naming nothing takes it all, so that the entity is
+/// gone from every view, as a rebuild leaves it, while another entity stays. The `erase`
+/// record names the key, carries none, and is the entity's log event.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn an_entity_erased_by_key_is_gone() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("erasekey").await;
+    let t = alice.csrf().await;
+    let q = item(&mut alice, "Libellous item", &enc(&t)).await;
+    let desc = alice
+        .api_post(&format!(
+            "action=wbsetdescription&id={q}&language=en&value=Defamatory&summary={}&token={}",
+            enc("a doxxing summary"),
+            enc(&t)
+        ))
+        .await;
+    assert!(desc.get("error").is_none(), "{desc}");
+    let kept = item(&mut alice, "Kept item", &enc(&t)).await;
+    let path = format!("/entity/{q}");
+    let body = |parts: Option<Value>, token: &str| {
+        let mut b = json!({"reason": "privacy", "authority": "ticket:12", "token": token});
+        if let Some(p) = parts {
+            b["parts"] = p;
+        }
+        b
+    };
+
+    let mut bob = account(&alice.router, "Bob", "bob-password-1234").await;
+    let bt = bob.csrf().await;
+    let r = erase_subject(&mut bob, &path, body(None, &bt)).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    grant(&app, "Alice", "suppress").await;
+    let at = alice.csrf().await;
+    let r = erase_subject(&mut alice, "/entity/Q999", body(None, &at)).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    let r = erase_subject(&mut alice, &path, body(Some(json!(["content"])), &at)).await;
+    assert_eq!(r.body["code"], "ts-erase-subject-parts", "{}", r.body);
+
+    let hist_url =
+        format!("action=query&prop=revisions&titles=Item:{q}&rvprop=ids|comment|flags&rvlimit=10");
+    let before = alice.api(&hist_url).await;
+    assert!(
+        before.to_string().contains("doxxing"),
+        "seen first: {before}"
+    );
+
+    // Summaries alone: the entity stands.
+    let r = erase_subject(&mut alice, &path, body(Some(json!(["comment"])), &at)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["erased"]["parts"], json!(["comment"]));
+    let got = alice.api(&format!("action=wbgetentities&ids={q}")).await;
+    assert_eq!(
+        got["entities"][&q]["descriptions"]["en"]["value"], "Defamatory",
+        "{got}"
+    );
+    let hist = alice.api(&hist_url).await;
+    assert!(!hist.to_string().contains("doxxing"), "{hist}");
+    // The entity is still edited at its latest revision: the `erase` record carries no
+    // key, so it is no newer record for an edit's base to conflict with.
+    let base = got["entities"][&q]["lastrevid"].as_u64().unwrap();
+    let edit = alice
+        .api_post(&format!(
+            "action=wbsetdescription&id={q}&language=en&value=Still&baserevid={base}&token={}",
+            enc(&t)
+        ))
+        .await;
+    assert!(edit.get("error").is_none(), "{edit}");
+
+    // Everything: the entity is gone.
+    let r = erase_subject(&mut alice, &path, body(None, &at)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.body["erased"]["parts"],
+        json!(["content", "comment", "attestation"])
+    );
+    drain(&database).await;
+    let got = alice
+        .api(&format!("action=wbgetentities&ids={q}|{kept}"))
+        .await;
+    assert!(got["entities"][&q].get("missing").is_some(), "{got}");
+    assert_eq!(
+        got["entities"][&kept]["labels"]["en"]["value"], "Kept item",
+        "{got}"
+    );
+    let found = alice
+        .api("action=wbsearchentities&search=Libellous&language=en&type=item")
+        .await;
+    assert!(!found.to_string().contains(&q), "{found}");
+    let db = direct(&database).await;
+    let keyless: i64 = db
+        .query_one(
+            "SELECT count(*) FROM log.record WHERE payload_type = 'scatter:v0/erase' AND key IS NULL",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(keyless, 2, "neither `erase` record is filed under the key");
+    let log = alice.api("action=query&list=logevents&letype=erase").await;
+    assert_eq!(
+        log["query"]["logevents"].as_array().map(Vec::len),
+        Some(2),
+        "{log}"
+    );
+    let r = erase_subject(&mut alice, &path, body(None, &at)).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "gone: {}", r.body);
+    rebuilds_alike(&database).await;
+}
+
+/// 0006 A39; 01 §5.1, §5.3: `POST /page/{id}/erase` takes every revision of the page, its
+/// creation, which carries no key, included. Naming text without content is refused;
+/// naming nothing takes the page: its title, links, categories and search text go, a
+/// redirect to it no longer resolves, its title may be created again under a new page ID,
+/// and a rebuild leaves the same.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_page_erased_by_key_is_gone() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("erasepage").await;
+    grant(&app, "Alice", "suppress").await;
+    let t = enc(&alice.csrf().await);
+    let at = alice.csrf().await;
+    let mut page = 0;
+    for text in [
+        "A libel. [[Project:Target]] [[Category:Libels]]",
+        "A worse libel. [[Project:Target]] [[Category:Libels]]",
+    ] {
+        let e = alice
+            .api_post(&format!(
+                "action=edit&title=Project:Gone&text={}&summary=libel&token={t}",
+                enc(text)
+            ))
+            .await;
+        page = e["edit"]["pageid"].as_u64().expect("a page");
+    }
+    for (title, text) in [
+        ("Project:Pointer", "#REDIRECT [[Project:Gone]]"),
+        ("Project:Stays", "Unrelated."),
+    ] {
+        let e = alice
+            .api_post(&format!(
+                "action=edit&title={title}&text={}&token={t}",
+                enc(text)
+            ))
+            .await;
+        assert!(e.get("error").is_none(), "{e}");
+    }
+    let path = format!("/page/{page}");
+    let seen = (
+        alice
+            .api("action=query&list=categorymembers&cmtitle=Category:Libels")
+            .await,
+        alice
+            .api("action=query&list=search&srsearch=libel&srnamespace=4")
+            .await,
+    );
+    assert!(
+        seen.0.to_string().contains("Gone") && seen.1.to_string().contains("Gone"),
+        "seen first: {seen:?}"
+    );
+    let r = erase_subject(
+        &mut alice,
+        &path,
+        json!({"parts": ["text"], "reason": "legal", "authority": "court:1", "token": at}),
+    )
+    .await;
+    assert_eq!(r.body["code"], "ts-erase-subject-parts", "{}", r.body);
+
+    let r = erase_subject(
+        &mut alice,
+        &path,
+        json!({"reason": "legal", "authority": "court:1", "comment": "a court order", "token": at}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.body["erased"]["parts"],
+        json!(["content", "text", "comment", "attestation"])
+    );
+    let gone = alice
+        .api("action=query&titles=Project:Gone&prop=info|categories|links")
+        .await;
+    assert_eq!(gone["query"]["pages"][0]["missing"], true, "{gone}");
+    let members = alice
+        .api("action=query&list=categorymembers&cmtitle=Category:Libels")
+        .await;
+    assert!(!members.to_string().contains("Gone"), "{members}");
+    let found = alice
+        .api("action=query&list=search&srsearch=libel&srnamespace=4")
+        .await;
+    assert!(!found.to_string().contains("Gone"), "{found}");
+    let stays = alice
+        .api("action=query&titles=Project:Stays&prop=info")
+        .await;
+    assert!(
+        stays["query"]["pages"][0].get("missing").is_none(),
+        "{stays}"
+    );
+    let db = direct(&database).await;
+    let broken: Option<i64> = db
+        .query_one(
+            "SELECT r.target_page_id FROM view.redirect r JOIN view.page p USING (tenant, page_id)
+             WHERE r.tenant = $1 AND p.title = 'Pointer'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(broken, None, "the redirect no longer resolves");
+    let log = alice
+        .api("action=query&list=logevents&letype=erase&leprop=ids|type|comment|details")
+        .await;
+    assert!(log.to_string().contains("a court order"), "{log}");
+    rebuilds_alike(&database).await;
+
+    // The title is free again, under a new page ID.
+    let e = alice
+        .api_post(&format!(
+            "action=edit&title=Project:Gone&text={}&token={t}",
+            enc("A fresh page.")
+        ))
+        .await;
+    let again = e["edit"]["pageid"].as_u64().expect("a page");
+    assert_ne!(again, page, "a page ID is never reused");
+    let r = erase_subject(
+        &mut alice,
+        &path,
+        json!({"reason": "legal", "authority": "court:1", "token": at}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "gone: {}", r.body);
+    rebuilds_alike(&database).await;
 }

@@ -853,6 +853,32 @@ async fn apply_run(cx: &PgCx, records: &[Record]) -> Result<Applied, String> {
     Ok(Applied::rows(usize::try_from(rows).unwrap_or(usize::MAX)))
 }
 
+/// Takes the rows a page's records derived, once an erasure has taken the content of every
+/// one of them (0006 A39; `crate::erasure::clear_page`): its row (a reservation, which is
+/// moderation's, stays), its redirect, its search text, its links and categories, the
+/// refresh job's included since they too were drawn from its text, and its stored texts;
+/// redirects to it no longer resolve, as a rebuild would leave them with no page there.
+pub(crate) async fn clear(cx: &PgCx, tenant: &str, page_id: u64) -> Result<(), String> {
+    let id = i64::try_from(page_id).map_err(|e| e.to_string())?;
+    for q in [
+        "DELETE FROM view.page_link WHERE tenant = $1 AND from_page = $2",
+        "DELETE FROM view.page_category WHERE tenant = $1 AND page_id = $2",
+        "DELETE FROM view.redirect WHERE tenant = $1 AND page_id = $2",
+        "UPDATE view.redirect SET target_page_id = NULL WHERE tenant = $1 AND target_page_id = $2",
+        "DELETE FROM view.page_text WHERE tenant = $1 AND page_id = $2",
+        "DELETE FROM view.page WHERE tenant = $1 AND page_id = $2 AND NOT reserved",
+    ] {
+        cx.execute(q, &[&tenant, &id]).await.map_err(|e| sql(&e))?;
+    }
+    cx.execute(
+        "DELETE FROM view.entity_revision WHERE tenant = $1 AND entity_id = $2",
+        &[&tenant, &page_id.to_string()],
+    )
+    .await
+    .map_err(|e| sql(&e))?;
+    Ok(())
+}
+
 async fn current_title(cx: &PgCx, tenant: &str, page_id: i64) -> Result<(i32, String), String> {
     let row = cx
         .query_one(
