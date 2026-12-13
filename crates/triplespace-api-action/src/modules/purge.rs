@@ -148,14 +148,15 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     // Counted before any target is looked at, so a refusal says nothing about them.
     let named = titles.len() + pageids.len();
     let slug = ctx.tenant.slug.as_str();
-    if let Err(wait) = rate::charge(
+    let charged = rate::charge(
         &ctx.app,
         rate::PARSE,
         slug,
         &ctx.caller,
         ctx.origin.client,
         named,
-    ) {
+    );
+    if let Err(wait) = charged.await {
         return Err(ApiError::new(
             "ratelimited",
             "You've exceeded your rate limit. Please wait some time and try again.",

@@ -14,9 +14,14 @@
 //! one lookup and one count (0057 §4). Visibility, ACLs and redaction run in each
 //! sub-request's handler as they would over HTTP; only who is asking is shared.
 //!
-//! The counters are in process, which is what an instance without a shared cache has
-//! (07 §6.3). The shared `rl:` counters, and with them the lazy counting of
-//! authenticated reads, come with the shared cache layer (0014 §4).
+//! The counters are the `rl:{class}:{key}` keys in Valkey where one is configured and
+//! answers, and in process otherwise, which is what an instance without a shared cache has
+//! (07 §6.3; 03 §9.8). [`hit`] chooses. An authenticated caller's reads are counted
+//! lazily: in process first, and in Valkey only once the process has counted a quarter of
+//! the limit (0024 A16; 0119 A3), so most of a signed-in reader's requests cost no round
+//! trip.
+// not built yet (0024 A16): a response served from L0 or L1 left uncounted, which waits on
+// the read path consulting L1 before its handler runs (0119 §6).
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
@@ -29,6 +34,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use scatter_actors::ratelimit::Limit;
+use triplespace_cache::state;
 
 use crate::app::App;
 use crate::auth::Caller;
@@ -250,11 +256,65 @@ pub fn read_key(tenant: &str, caller: &Caller, client: Option<IpAddr>) -> Option
 /// The class of expansions a client asks for directly, and of purges (07 §6.2).
 pub const PARSE: &str = "parse";
 
+/// The share of the `read` limit an authenticated caller's reads are counted in process
+/// before each is also counted in Valkey: a quarter (0024 A16; 0119 A3).
+const LAZY_SHARE: u64 = 4;
+
+/// Counts one act of `class` by `key` under `limit`, or refuses it with the seconds until
+/// the window ends: in the shared counter `rl:{class}:{key}` where Valkey is configured
+/// and answers, in process otherwise (07 §6.3; 03 §9.8). A concurrency limit
+/// (`window_secs` 0) is not a rate and is not counted (0119 §2).
+pub async fn hit(app: &App, class: &str, key: &str, limit: Limit) -> Result<(), u64> {
+    if limit.window_secs == 0 {
+        return Ok(());
+    }
+    if let Some(over) = shared(app, class, key, limit).await {
+        return over;
+    }
+    app.rates().hit(class, key, limit)
+}
+
+/// Counts one act in the shared counter: `None` where Valkey is absent or did not answer,
+/// so that nothing was counted there.
+async fn shared(app: &App, class: &str, key: &str, limit: Limit) -> Option<Result<(), u64>> {
+    let l1 = app.l1();
+    if !l1.configured() {
+        return None;
+    }
+    let counted = l1
+        .hit(
+            &state::rate(class, key),
+            Duration::from_secs(limit.window_secs),
+        )
+        .await
+        .ok()?;
+    Some(if counted.count > limit.count {
+        Err(counted.left.as_secs().max(1))
+    } else {
+        Ok(())
+    })
+}
+
+/// Counts one read (07 §6.3). An anonymous caller's is counted as any act is ([`hit`]). An
+/// authenticated caller's is counted in process, and also in Valkey once this process
+/// has counted a quarter of the limit (0024 A16); a Valkey that does not answer leaves
+/// the process's count to stand alone.
+async fn read(app: &App, caller: &Caller, key: &str, limit: Limit) -> Result<(), u64> {
+    if caller.identity.actor_key.is_none() {
+        return hit(app, READ, key, limit).await;
+    }
+    app.rates().hit(READ, key, limit)?;
+    if limit.window_secs == 0 || app.rates().count(READ, key) <= limit.count / LAZY_SHARE {
+        return Ok(());
+    }
+    shared(app, READ, key, limit).await.unwrap_or(Ok(()))
+}
+
 /// Counts `acts` acts of `class` by a caller on a tenant, under the limit of the caller's
 /// groups, or refuses them all with the seconds until the caller's window ends; what was
 /// counted before the refusal stays counted. A caller no row limits, and an anonymous
 /// one with no address behind it, is not counted.
-pub fn charge(
+pub async fn charge(
     app: &App,
     class: &str,
     tenant: &str,
@@ -268,7 +328,10 @@ pub fn charge(
     let Some(key) = read_key(tenant, caller, client) else {
         return Ok(());
     };
-    (0..acts).try_for_each(|_| app.rates().hit(class, &key, limit))
+    for _ in 0..acts {
+        hit(app, class, &key, limit).await?;
+    }
+    Ok(())
 }
 
 /// Resolves the request's tenant and caller, leaving both in the scope, and counts one
@@ -298,7 +361,7 @@ async fn admit(app: &App, origin: &Origin, headers: &HeaderMap, writes: bool) ->
     let Some(key) = read_key(&tenant.slug, &caller, origin.client) else {
         return Ok(());
     };
-    app.rates().hit(READ, &key, limit)
+    read(app, &caller, &key, limit).await
 }
 
 /// A person whose block says `autoblock` is writing from an address: the address is

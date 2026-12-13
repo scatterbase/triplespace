@@ -284,3 +284,63 @@ async fn a_valkey_over_tls_is_verified_against_its_authority() {
     .unwrap();
     assert!(!untrusted.probe().await);
 }
+
+/// A key prefix no other test uses, for the keys of 03 §12.3, which carry no epoch.
+fn own_prefix() -> String {
+    format!(
+        "t{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+// 03 §12.3; 07 §6.3: a counter counts within a window that starts at its first act and is
+// its TTL, and starts again once the window ends.
+#[tokio::test]
+async fn a_counter_counts_within_its_window() {
+    use triplespace_cache::state;
+    let Some(l1) = valkey() else { return };
+    let k = state::rate("read", &own_prefix());
+    assert_eq!(l1.count(&k).await.unwrap(), 0);
+    let first = l1.hit(&k, Duration::from_millis(300)).await.unwrap();
+    assert_eq!(first.count, 1);
+    assert!(first.left <= Duration::from_millis(300) && first.left > Duration::ZERO);
+    let second = l1.hit(&k, Duration::from_millis(300)).await.unwrap();
+    assert_eq!(second.count, 2);
+    assert!(second.left <= first.left);
+    assert_eq!(l1.count(&k).await.unwrap(), 2);
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(l1.count(&k).await.unwrap(), 0);
+    assert_eq!(l1.hit(&k, Duration::from_mins(1)).await.unwrap().count, 1);
+}
+
+// 0087 §3; 03 §12.3: a challenge is marked spent once; the second mark is refused, and
+// the mark lasts until the challenge's expiry.
+#[tokio::test]
+async fn a_mark_is_set_once() {
+    use triplespace_cache::state;
+    let Some(l1) = valkey() else { return };
+    let k = state::spent(&own_prefix(), "mac");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    let until = u64::try_from(now).unwrap() + 60_000;
+    assert!(l1.mark(&k, until).await.unwrap());
+    assert!(!l1.mark(&k, until).await.unwrap());
+    let ttl: i64 = l1
+        .command(redis::cmd("PTTL").arg(&k).clone())
+        .await
+        .unwrap();
+    assert!(ttl > 0 && ttl <= 60_000, "{ttl}");
+}
+
+// 03 §9.8: with no Valkey, every counter and mark answers `Unavailable`, for the caller
+// to fall back.
+#[tokio::test]
+async fn without_valkey_counters_are_unavailable() {
+    let l1 = L1::absent();
+    assert!(l1.hit("rl:read:x", Duration::from_mins(1)).await.is_err());
+    assert!(l1.count("rl:read:x").await.is_err());
+    assert!(l1.mark("ch:x:y", u64::MAX).await.is_err());
+}

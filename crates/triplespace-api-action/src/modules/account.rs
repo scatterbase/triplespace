@@ -208,7 +208,8 @@ pub async fn fresh(
     trigger: Trigger,
 ) -> Result<Challenge, ApiError> {
     let binding = binding(ctx).await?;
-    let bits = challenge::difficulty(
+    let bits = crate::shared::difficulty(
+        &ctx.app,
         ctx.accounts().await?,
         &ctx.tenant.slug,
         &address(ctx),
@@ -251,7 +252,8 @@ pub async fn redeem(ctx: &mut Ctx, trigger: Trigger) -> Result<Result<(), Unsolv
     let binding = binding(ctx).await?;
     let id = ctx.params.get("tschallengeid").map(str::to_owned);
     let solution = ctx.params.get("tschallengesolution").map(str::to_owned);
-    Ok(challenge::redeem(
+    Ok(crate::shared::redeem(
+        &ctx.app,
         ctx.accounts().await?,
         ctx.app.secret(),
         &binding,
@@ -396,7 +398,8 @@ pub async fn createaccount(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let address = address(ctx);
     let tenant = ctx.tenant.slug.clone();
     if !ctx.caller.effective.holds("noratelimit") {
-        let made = challenge::count(
+        let made = crate::shared::count(
+            &ctx.app,
             ctx.accounts().await?,
             &tenant,
             challenge::CREATEACCOUNT,
@@ -530,7 +533,8 @@ pub async fn createaccount(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             }
             return Err(ApiError::internal(e));
         }
-        challenge::record(
+        crate::shared::record(
+            &ctx.app,
             ctx.accounts().await?,
             &tenant,
             challenge::CREATEACCOUNT,
@@ -600,7 +604,8 @@ pub async fn createaccount(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             };
         }
     }
-    challenge::record(
+    crate::shared::record(
+        &ctx.app,
         ctx.accounts().await?,
         &tenant,
         challenge::CREATEACCOUNT,
@@ -691,7 +696,8 @@ pub async fn authmanagerinfo(
             }));
             if policy.guards(ctx, Trigger::BadLogin) {
                 let a = address(ctx);
-                let failed = challenge::count(
+                let failed = crate::shared::count(
+                    &ctx.app,
                     ctx.accounts().await?,
                     &ctx.tenant.slug,
                     challenge::BADLOGIN_ADDRESS,
@@ -739,7 +745,15 @@ pub async fn guard_login(ctx: &mut Ctx, username: &str) -> Result<Option<ApiResp
         return Ok(None);
     }
     let a = address(ctx);
-    if !challenge::badlogin_applies(ctx.accounts().await?, &ctx.tenant.slug, &a, username).await? {
+    if !crate::shared::badlogin_applies(
+        &ctx.app,
+        ctx.accounts().await?,
+        &ctx.tenant.slug,
+        &a,
+        username,
+    )
+    .await?
+    {
         return Ok(None);
     }
     match redeem(ctx, Trigger::BadLogin).await? {

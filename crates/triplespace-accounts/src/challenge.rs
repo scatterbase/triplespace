@@ -1,7 +1,9 @@
 //! Challenges and the counts they rise with (0087 §2–4, A1; 07 §2.6, §6.3): issuing a
 //! challenge to a session, checking a solution and spending it, the address key, and the
 //! `createaccount` and `badlogin` counts, kept in `private` where there is no shared
-//! cache.
+//! cache or it does not answer. Where one answers, `triplespace-api-action` keeps the
+//! spent challenges and the counts in Valkey instead (03 §12.3, §9.8), using [`check`] and
+//! the limits here.
 //!
 //! The work itself, the string and its MAC are `scatter-challenge`'s. The MAC key is
 //! derived from the instance secret with its own domain separator, as the token key is.
@@ -98,9 +100,46 @@ pub enum Unsolved {
     Spent,
 }
 
+/// A challenge whose solution passed the checks of 0087 §3, not yet spent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Solved {
+    /// The challenge's MAC, what spending it records.
+    pub mac: String,
+    /// Its expiry, seconds since the epoch: how long the record of its spending lasts.
+    pub expires: u64,
+}
+
+/// Checks a presented challenge and solution for an act, spending nothing.
+///
+/// # Errors
+///
+/// [`Unsolved`] for a solution that is missing or not accepted.
+pub fn check(
+    secret: &Secret,
+    binding: &str,
+    tenant: &str,
+    trigger: Trigger,
+    challenge: Option<&str>,
+    solution: Option<&str>,
+) -> Result<Solved, Unsolved> {
+    let (Some(challenge), Some(solution)) = (
+        challenge.filter(|s| !s.is_empty()),
+        solution.filter(|s| !s.is_empty()),
+    ) else {
+        return Err(Unsolved::Missing);
+    };
+    let c = Challenge::parse(challenge).map_err(Unsolved::Refused)?;
+    c.check(&key(secret), binding, now_secs(), tenant, trigger, solution)
+        .map_err(Unsolved::Refused)?;
+    Ok(Solved {
+        mac: c.mac().to_string(),
+        expires: c.expires,
+    })
+}
+
 /// Checks a presented challenge and solution for an act and, if they pass, spends the
-/// challenge, so that it is accepted once on every replica (0087 §3). A failure spends
-/// nothing.
+/// challenge in `private`, so that it is accepted once on every replica (0087 §3). A
+/// failure spends nothing.
 ///
 /// # Errors
 ///
@@ -115,39 +154,65 @@ pub async fn redeem<C: GenericClient>(
     challenge: Option<&str>,
     solution: Option<&str>,
 ) -> Result<Result<(), Unsolved>, AccountsError> {
-    let (Some(challenge), Some(solution)) = (
-        challenge.filter(|s| !s.is_empty()),
-        solution.filter(|s| !s.is_empty()),
-    ) else {
-        return Ok(Err(Unsolved::Missing));
+    let solved = match check(secret, binding, tenant, trigger, challenge, solution) {
+        Ok(solved) => solved,
+        Err(unsolved) => return Ok(Err(unsolved)),
     };
-    let c = match Challenge::parse(challenge) {
-        Ok(c) => c,
-        Err(r) => return Ok(Err(Unsolved::Refused(r))),
-    };
-    if let Err(r) = c.check(&key(secret), binding, now_secs(), tenant, trigger, solution) {
-        return Ok(Err(Unsolved::Refused(r)));
-    }
+    Ok(if spend(client, tenant, &solved).await? {
+        Ok(())
+    } else {
+        Err(Unsolved::Spent)
+    })
+}
+
+/// Records a solved challenge as spent in `private`, sweeping the expired records first.
+/// Returns whether this call spent it: `false` where it was spent before.
+///
+/// # Errors
+///
+/// If the store fails.
+pub async fn spend<C: GenericClient>(
+    client: &C,
+    tenant: &str,
+    solved: &Solved,
+) -> Result<bool, AccountsError> {
     client
         .execute(
             "DELETE FROM private.challenge_spent WHERE expires < now()",
             &[],
         )
         .await?;
-    let expires = i64::try_from(c.expires).unwrap_or(i64::MAX);
+    let expires = i64::try_from(solved.expires).unwrap_or(i64::MAX);
     let fresh = client
         .execute(
             "INSERT INTO private.challenge_spent (tenant, mac, expires)
              VALUES ($1, $2, to_timestamp($3::bigint))
              ON CONFLICT DO NOTHING",
-            &[&tenant, &c.mac(), &expires],
+            &[&tenant, &solved.mac, &expires],
         )
         .await?;
-    Ok(if fresh == 1 {
-        Ok(())
-    } else {
-        Err(Unsolved::Spent)
-    })
+    Ok(fresh == 1)
+}
+
+/// Whether a challenge was recorded as spent in `private` and has not expired: what a
+/// challenge spent while Valkey did not answer leaves behind (03 §9.8).
+///
+/// # Errors
+///
+/// If the store fails.
+pub async fn spent_in_private<C: GenericClient>(
+    client: &C,
+    tenant: &str,
+    mac: &str,
+) -> Result<bool, AccountsError> {
+    Ok(client
+        .query_opt(
+            "SELECT 1 FROM private.challenge_spent
+             WHERE tenant = $1 AND mac = $2 AND expires >= now()",
+            &[&tenant, &mac],
+        )
+        .await?
+        .is_some())
 }
 
 /// Counts an act under a class and key, and sweeps what has left the longest window.
@@ -215,11 +280,17 @@ pub async fn difficulty<C: GenericClient>(
     max_bits: u8,
 ) -> Result<u8, AccountsError> {
     let created = count(client, tenant, CREATEACCOUNT, address, CREATEACCOUNT_WINDOW).await?;
+    Ok(difficulty_for(created, bits, max_bits))
+}
+
+/// The difficulty after `created` accounts from an address key in the last day: the base
+/// plus one bit each, up to the ceiling (0087 §4).
+#[must_use]
+pub fn difficulty_for(created: i64, bits: u8, max_bits: u8) -> u8 {
     let rise = u8::try_from(created.clamp(0, 32)).unwrap_or(32);
-    Ok(bits
-        .saturating_add(rise)
+    bits.saturating_add(rise)
         .min(max_bits.max(bits))
-        .min(scatter_challenge::MAX_BITS))
+        .min(scatter_challenge::MAX_BITS)
 }
 
 /// Whether a `password` login from an address key, for a name, needs a challenge: the
