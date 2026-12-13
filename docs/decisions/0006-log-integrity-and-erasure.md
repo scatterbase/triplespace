@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-13 (A43)
+- **Updated:** 2026-12-13 (A44)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -474,4 +474,13 @@ Replaced text: 01 §4.1 ("Bulk ingest hashes in parallel").
 - **Summary:** A body has the three standard parts and then those its payload type adds, and a record may leave off a trailing part its type makes optional: a page move has no `text`. What each type's parts hold is listed in payloads.md §9; nothing declares part counts to the store, which accepts any body of 3 to 256 parts. The text said a body was a fixed list and that each type declares how many parts it has; an architecture review found neither held. A payload-type registry that declares part lists to the store and names parts per type is left until a second layout of added parts has a writer. Chapter text: 01 §2.3.
 
 Replaced text: 01 §2.3 ("A body is a fixed list of parts. Each payload type declares how many parts it has and what each holds.").
+
+### A44. Which records upstream redaction erases
+
+- **Date:** 2026-12-12
+- **Source:** Direct: James, design discussion of 2026-12-12
+- **Change:** corrects §7
+- **Summary:** Upstream redaction erases a hidden comment or user from the `scatter:v0/upstream-revision` record's comment or attestation part, and hidden content from the content part of an observed `put`; a `put`'s own comment and attestation are the sync job's, so they are never redacted, and since upstream cannot hide its current revision's content, a `put` is redacted only where a `full`-history mirror keeps an older one. The text named the comment and attestation parts without saying of which record, which read as the `put`'s; and it said `erase` was available in a mirror partition, which the erase route does not reach yet (A38). An architecture review found neither redaction nor mirror erasure built; the design is unchanged, and the code now says what is not built. Chapter text: 01 §5.4.
+
+Replaced text: 01 §5.4 ("`erase` is also available in a mirror partition"; "a hidden comment erases the comment part, a hidden user erases the attestation part").
 

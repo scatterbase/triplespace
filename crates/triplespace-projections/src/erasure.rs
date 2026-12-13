@@ -40,7 +40,8 @@ pub const PAYLOAD: &str = "scatter:v0/erase";
 /// The reason classes every instance has (01 §5.1); `site` configuration may add more.
 pub const REASONS: [&str; 4] = ["legal", "privacy", "upstream", "operational"];
 
-/// The partitions whose revisions the erase route reaches (0006 A38).
+/// The partitions whose revisions the erase route reaches (0006 A38). Mirror partitions,
+/// where a takedown or an upstream redaction would erase (01 §5.4), are not reached yet.
 #[must_use]
 pub fn reached(partition_name: &str) -> bool {
     matches!(partition_name, "local" | "pages")

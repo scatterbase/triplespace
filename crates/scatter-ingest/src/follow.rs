@@ -21,6 +21,10 @@
 //! beside the next day's batches, a window at a time, and the closed day's job is finished
 //! once it is done (A8), so that following never waits for a whole day's compaction. A run
 //! that stops when caught up leaves the rest to the next run (A9).
+//!
+//! Not built yet: following upstream's redactions (01 §5.4; 0006 §7). A source reads no
+//! deletion or suppression events, so the follower writes no erasure with reason
+//! `upstream`.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
