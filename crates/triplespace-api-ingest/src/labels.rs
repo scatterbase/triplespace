@@ -51,8 +51,22 @@ type Entry = (Instant, BTreeMap<String, String>);
 #[derive(Default)]
 struct Cache {
     entries: HashMap<Key, Entry>,
+    /// Labels a test has put in place of upstream's, by stored ID, in every chain.
+    pinned: HashMap<String, BTreeMap<String, String>>,
     /// One client per API endpoint, so that requests share connections.
     wikis: HashMap<String, Wiki>,
+}
+
+impl Cache {
+    /// The labels held for a key: those a test put in place, else an unexpired entry.
+    fn held(&self, key: &Key, ttl: Duration) -> Option<&BTreeMap<String, String>> {
+        self.pinned.get(&key.1).or_else(|| {
+            self.entries
+                .get(key)
+                .filter(|(at, _)| at.elapsed() < ttl)
+                .map(|(_, labels)| labels)
+        })
+    }
 }
 
 static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Mutex::default);
@@ -104,8 +118,8 @@ pub async fn labels<C: GenericClient>(
             };
             let scope = if p.source { tenant } else { "" };
             let key: Key = (scope.to_string(), id.as_str().to_string(), joined.clone());
-            match c.entries.get(&key) {
-                Some((at, labels)) if at.elapsed() < ttl => {
+            match c.held(&key, ttl) {
+                Some(labels) => {
                     out.insert(id.as_str().to_string(), labels.clone());
                 }
                 _ if asking < MAX_FETCH => {
@@ -413,10 +427,27 @@ pub fn forget_titles(ids: &[EntityId]) {
     }
 }
 
-/// Forgets every cached label and title: for tests, which share the process's cache.
+/// Forgets every cached label and title, and every label [`remember`] put in place: for
+/// tests, which share the process's cache.
 #[doc(hidden)]
 pub fn forget() {
-    cache().entries.clear();
+    let mut c = cache();
+    c.entries.clear();
+    c.pinned.clear();
+}
+
+/// Puts an entity's labels, by language, in place of its wiki's, in every chain and
+/// until [`forget`]: for tests, so that a page naming a foreign entity is drawn the same
+/// whether or not its wiki can be reached.
+#[doc(hidden)]
+pub fn remember(id: &str, labels: &[(&str, &str)]) {
+    cache().pinned.insert(
+        id.to_string(),
+        labels
+            .iter()
+            .map(|(lang, value)| ((*lang).to_string(), (*value).to_string()))
+            .collect(),
+    );
 }
 
 #[cfg(test)]
