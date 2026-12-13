@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-13 (A39)
+- **Updated:** 2026-12-13 (A41)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -440,3 +440,20 @@ Replaced text: 01 §5.3 ("Later records": "Replay skips erased records, and proj
 - **Summary:** A38 erased one revision at a time and left by key for later. The calls made: (1) `POST /entity/{id}/erase` erases every change set of an entity in the tenant's `local` partition (for a foreign entity, the tenant's own revisions of it), and `POST /page/{id}/erase` every revision of a page in its `pages` partition; the page's talk page, and its moderation log events, are erasures of their own. A subject the caller may not read is absent, as on every route; a keyed entity, filed under its surrogate, is refused for now (`ts-erase-keyed`). (2) With no parts named, every part of every revision goes, the page's `content` included, so that the subject is gone, as a rebuild leaves it; a subset may name only `comment` and `attestation`, which leave it standing (`ts-erase-subject-parts` otherwise). A revision without one of the parts, an imported one whose source withheld its text, loses those it has. (3) An entity's change sets are found by its key and the `erase` record names the key; a page's first record carries no key (later ones carry the page ID), so a page's revisions are found by page ID, from its history and its key, each checked against its header, and the `erase` record names them by offset, with the page ID in its header field 9. (4) The `erase` record carries no key, whatever it names: an edit's base offset is checked against the newest record under the key, of any payload type (§8), so a keyed `erase` record would make the next edit of an entity whose comments were erased conflict. A key target means every record under the key before the `erase` record. (5) The `erase/erase` activity row is the entity's, by key, or the page's, by the header's page ID; by offset it stays the first target record's. (6) With everything erased, a page's rows go with it: its row (a reservation, which is moderation's, stays), its redirect, its search text, its links and categories, the refresh job's included, and its stored texts; redirects to it no longer resolve; its title may be created again, under a new page ID, since erasure frees no ID. An entity is folded to nothing, its graph state and version cursor removed, and its resolved rows follow its composition. (7) Re-deriving an entity after its change sets lose their content now also sets its version cursor (`view.entity_source`) back to the newest change set left, with that one's content hash, or removes it: A38's writer left the cursor on the erased record, which a rebuild does not, and kept the erased content's hash, which §7 has erasure remove. Each entity is re-derived once per erasure, and each `Cache-Tag` queued once. Chapter text: 01 §5.1, §5.3; payloads.md §6.
 
 Replaced text: payloads.md §6 ("In any partition, keyed by the erased key when erasing by key, otherwise `null`"; "`{key}` for every record with that key"); 01 §5.1 ("Erasing by key, and other partitions and payload types, come later.").
+
+### A40. A REST write answers 409 only where it carries a base
+
+- **Date:** 2026-12-12
+- **Source:** Direct: James, design discussion of 2026-12-12
+- **Change:** corrects §8
+- **Summary:** A REST write that carries a base answers a refused stale base with HTTP 409; no REST write takes a base yet, so none answers it. A21 said the REST API answers HTTP 409 as if REST entity writes took a base, and an architecture review found no route that could. The rule and the Action API's behaviour are unchanged. Chapter text: 01 §7.
+
+Replaced text: 01 §7 ("and the REST API HTTP 409").
+
+### A41. How a stale base is patched
+
+- **Date:** 2026-12-12
+- **Source:** Direct: Claude, while building the patch check of §8 in `triplespace-api-action`, 2026-12-12; unconfirmed
+- **Change:** extends §8
+- **Summary:** The calls made: (1) The parts a write touches are a statement by GUID (its qualifiers, references and rank with it), the label, the description and the aliases of each language, and a sitelink by site; any operation other than `add`, `remove` and `override`, and an `add` that replaces the entity whole or a `remove` of a link, touches everything. Wikibase's patcher compares values too; this compares only which parts were touched, so it refuses some edits Wikibase would merge. (2) A patched write goes ahead on the latest local record, the state the write module computed its operations against. (3) Where what a later record touched cannot be told, because no record of the key is at the base any more or a later record's content is erased or is not a change set, the write is an `editconflict`. (4) A record appended between the check and the write still fails the append's own base check, and the write is an `editconflict`; it is not retried. (5) `wikibase-conflict-patched` is given in the form Wikibase gives a status warning, a `messages` list under the module's name in `warnings`, with the English text "Your edit was patched into the latest version."; the form and text are from memory of Wikibase's `ApiErrorReporter` and are not checked against a capture. (6) The `entity` a patched write returns is the stored one, not Wikibase's base-plus-change (mediawiki-compat.md's quirk). Chapter text: 01 §7; 18 §1.5; mediawiki-compat.md.
+

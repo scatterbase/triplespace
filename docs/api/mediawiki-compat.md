@@ -366,7 +366,7 @@ paraminfo records parameters. It does not record response shapes. The following 
 - `returnto`, `returntoquery` and `returntoanchor` (used for temporary-account redirects)
 
 **`baserevid` and conflict handling.** `baserevid` names the revision the client based its edit on.
-- If the entity has changed since then, Wikibase tries to **patch** the client's change onto the latest revision. On success the edit is saved with warning `wikibase-conflict-patched`.
+- If the entity has changed since then, Wikibase tries to **patch** the client's change onto the latest revision. On success the edit is saved with warning `wikibase-conflict-patched`, given as a status warning: `{"warnings": {"wbsetlabel": {"messages": [{"name": "wikibase-conflict-patched", "parameters": [], "html": {"*": "Your edit was patched into the latest version."}}]}}}`, under the module's name.
 - A patch that cannot be applied fails with an edit-conflict error.
 - A `baserevid` that does not exist fails with `nosuchrevid`.
 - **Quirk:** when `wbeditentity` patches around a conflict, the `entity` in its response is built from the *base* revision plus the submitted change. It is not the stored entity, so labels, aliases and statements added in between are missing from the response. Clients must re-fetch.

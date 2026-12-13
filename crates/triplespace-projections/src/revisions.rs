@@ -102,6 +102,41 @@ pub async fn local_revisions<C: Partitions>(
     Ok(out)
 }
 
+/// The operations of the subject's local records after `base`, in offset order: what a
+/// write on a stale base is patched around (0006 §8). `None` where that cannot be told,
+/// and the write must be refused: no record of the key is at `base` any more (a
+/// compaction replaced it), or a record after it no longer says what it did (erased, or
+/// not a change set).
+pub async fn local_changes_after<C: Partitions>(
+    client: &C,
+    tenant: &str,
+    id: &EntityId,
+    base: u64,
+) -> Result<Option<Vec<Operation>>, String> {
+    let Some(partition) = partition_of(client, tenant, "local").await? else {
+        return Ok(None);
+    };
+    let Some(key) = header_key_for(client, id).await? else {
+        return Ok(None);
+    };
+    let records = log::read_by_key(client, partition, &key)
+        .await
+        .map_err(|e| e.to_string())?;
+    if !records.iter().any(|(offset, _)| *offset == base) {
+        return Ok(None);
+    }
+    let mut out = Vec::new();
+    for (_, record) in records.iter().filter(|(offset, _)| *offset > base) {
+        let Some(op) = revision_of(record)? else {
+            return Ok(None);
+        };
+        if entity_subject(&op).as_ref() == Some(id) {
+            out.push(op);
+        }
+    }
+    Ok(Some(out))
+}
+
 /// The local revision at an offset of the tenant's local partition: the record, read
 /// alone. `None` when there is no change-set record about `id` there.
 async fn revision_at<C: Partitions>(

@@ -54,6 +54,9 @@ pub struct Ctx {
     /// asked for was already so (18 §1.5): the response warns with it under the
     /// action's name ([`Ctx::unchanged`]).
     pub unchanged: std::sync::Mutex<Option<String>>,
+    /// Whether the write was patched around a stale base (0006 §8): the response warns
+    /// with `wikibase-conflict-patched` under the action's name.
+    pub conflict_patched: std::sync::atomic::AtomicBool,
     /// The L0 epochs the request has read ([`Ctx::reader`]; 0014 A39).
     pub epochs: std::sync::Arc<crate::l0::Epochs>,
     /// The caller as this request's one viewer, built on first use ([`Ctx::viewer`]).
@@ -168,6 +171,35 @@ fn with_unchanged(ctx: &Ctx, response: &mut ApiResponse) {
     if let (Some(why), None) = (why, &response.error) {
         let action = ctx.params.get("action").unwrap_or("help").to_string();
         response.warn(&action, &format!("{why} Nothing was written."));
+    }
+}
+
+/// What a write tells its answer beside its body: that it wrote nothing, that it was
+/// patched around a stale base, and the batch it joined.
+fn with_write_notes(ctx: &Ctx, response: &mut ApiResponse) {
+    with_unchanged(ctx, response);
+    with_conflict_patched(ctx, response);
+    with_batch(ctx, response);
+}
+
+/// Adds `wikibase-conflict-patched` to the answer of a write patched around a stale base
+/// (0006 §8), in the form Wikibase gives a status warning: a `messages` list under the
+/// action's name.
+fn with_conflict_patched(ctx: &Ctx, response: &mut ApiResponse) {
+    if ctx
+        .conflict_patched
+        .load(std::sync::atomic::Ordering::Relaxed)
+        && response.error.is_none()
+    {
+        let action = ctx.params.get("action").unwrap_or("help").to_string();
+        response.message(
+            &action,
+            serde_json::json!({
+                "name": "wikibase-conflict-patched",
+                "parameters": [],
+                "html": {"*": "Your edit was patched into the latest version."},
+            }),
+        );
     }
 }
 
@@ -317,6 +349,7 @@ pub async fn handle(
         accept_language: accept_language(&headers),
         batch: std::sync::atomic::AtomicU64::new(0),
         unchanged: std::sync::Mutex::new(None),
+        conflict_patched: std::sync::atomic::AtomicBool::new(false),
         epochs: std::sync::Arc::default(),
         viewer: tokio::sync::OnceCell::new(),
         get: method == Method::GET,
@@ -330,8 +363,7 @@ pub async fn handle(
         Err(e) => ApiResponse::err(e),
     };
     response.warnings.append(&mut ctx.warnings);
-    with_unchanged(&ctx, &mut response);
-    with_batch(&ctx, &mut response);
+    with_write_notes(&ctx, &mut response);
     if response.set_cookie.is_none() {
         response.set_cookie = ctx.set_cookie.take();
     }
