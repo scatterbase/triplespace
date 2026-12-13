@@ -281,13 +281,13 @@ async fn shared(app: &App, class: &str, key: &str, limit: Limit) -> Option<Resul
     if !l1.configured() {
         return None;
     }
-    let counted = l1
-        .hit(
-            &state::rate(class, key),
-            Duration::from_secs(limit.window_secs),
-        )
-        .await
-        .ok()?;
+    // Boxed: the command's future is large, and this one is held by every request's.
+    let counted = Box::pin(l1.hit(
+        &state::rate(class, key),
+        Duration::from_secs(limit.window_secs),
+    ))
+    .await
+    .ok()?;
     Some(if counted.count > limit.count {
         Err(counted.left.as_secs().max(1))
     } else {
@@ -453,9 +453,11 @@ pub async fn layer(State(app): State<App>, req: Request, next: Next) -> Response
         .cloned()
         .unwrap_or_default();
     let writes = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+    // `admit` is boxed here and in [`page`]: with its Valkey round trips its future is
+    // large, and an embedded page nests a request's future inside another's.
     REQUEST
         .scope(Scope::new(&app, false), async move {
-            match admit(&app, &origin, req.headers(), writes).await {
+            match Box::pin(admit(&app, &origin, req.headers(), writes)).await {
                 Ok(()) => {
                     let mut r = next.run(req).await;
                     tag_tenant(&mut r);
@@ -532,7 +534,7 @@ pub async fn page(State(app): State<App>, req: Request, next: Next) -> Response 
     let writes = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
     REQUEST
         .scope(Scope::new(&app, true), async move {
-            match admit(&app, &origin, req.headers(), writes).await {
+            match Box::pin(admit(&app, &origin, req.headers(), writes)).await {
                 Ok(()) => next.run(req).await,
                 Err(wait) => refused(req.uri().path(), wait),
             }

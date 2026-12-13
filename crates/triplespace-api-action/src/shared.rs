@@ -60,7 +60,7 @@ pub async fn count<C: GenericClient>(
     window: u64,
 ) -> Result<i64, AccountsError> {
     if let Some((k, _)) = shared_key(tenant, class, key)
-        && let Ok(n) = app.l1().count(&k).await
+        && let Ok(n) = Box::pin(app.l1().count(&k)).await
     {
         return Ok(i64::try_from(n).unwrap_or(i64::MAX));
     }
@@ -81,7 +81,9 @@ pub async fn record<C: GenericClient>(
     key: &str,
 ) -> Result<(), AccountsError> {
     if let Some((k, window)) = shared_key(tenant, class, key)
-        && app.l1().hit(&k, Duration::from_secs(window)).await.is_ok()
+        && Box::pin(app.l1().hit(&k, Duration::from_secs(window)))
+            .await
+            .is_ok()
     {
         return Ok(());
     }
@@ -201,11 +203,9 @@ pub async fn redeem<C: GenericClient>(
         Err(unsolved) => return Ok(Err(unsolved)),
     };
     let until_ms = solved.expires.saturating_mul(1000);
-    let fresh = match app
-        .l1()
-        .mark(&state::spent(tenant, &solved.mac), until_ms)
-        .await
-    {
+    let key = state::spent(tenant, &solved.mac);
+    let mark = app.l1().mark(&key, until_ms);
+    let fresh = match Box::pin(mark).await {
         Ok(true) => !challenge::spent_in_private(client, tenant, &solved.mac).await?,
         Ok(false) => false,
         Err(_) => challenge::spend(client, tenant, &solved).await?,
