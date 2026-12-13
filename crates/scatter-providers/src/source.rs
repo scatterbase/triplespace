@@ -17,8 +17,9 @@ use crate::registry::{ActorModel, Deletion, EntityType, Provider, Registry, Sync
 
 /// The first provider number an entity source may take: 2^12 (0078 §4).
 pub const FIRST_SOURCE_NUMBER: u32 = 1 << 12;
-/// One past the last: 2^13.
-pub const END_SOURCE_NUMBER: u32 = 1 << 13;
+/// One past the last: 2^13 − 1, the number of the instance's page range, which no source
+/// takes (0078 §4, A11; 0015 A70).
+pub const END_SOURCE_NUMBER: u32 = crate::INSTANCE_PAGE_RANGE;
 
 /// The most characters in a source's name.
 const NAME_MAX: usize = 32;
@@ -534,6 +535,12 @@ mod tests {
         assert_eq!(
             EntitySource::next_number([FIRST_SOURCE_NUMBER, FIRST_SOURCE_NUMBER + 1]),
             Some(FIRST_SOURCE_NUMBER + 2)
+        );
+        // 8191 is the instance's page range: a tenant's 4095 sources take every number
+        // below it, and a 4096th takes none (0078 §4, A11).
+        assert_eq!(
+            EntitySource::next_number(FIRST_SOURCE_NUMBER..crate::INSTANCE_PAGE_RANGE),
+            None
         );
     }
 

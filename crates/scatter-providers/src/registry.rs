@@ -319,6 +319,17 @@ pub enum RegistryError {
     /// The number of the instance's page range is never assigned (0015 A70).
     #[error("provider `{0}` has number {INSTANCE_PAGE_RANGE}, the range of the page IDs the instance mints", INSTANCE_PAGE_RANGE = crate::INSTANCE_PAGE_RANGE)]
     NumberReserved(String),
+    /// A registry provider's number is below 2^12; those above are the tenants' sources'
+    /// (0015 §5, A73; 0078 §4).
+    #[error(
+        "provider `{slug}` has number {number}, not below 4096: numbers from 4096 are the tenants' entity sources'"
+    )]
+    NumberRange {
+        /// The provider's slug.
+        slug: String,
+        /// The number.
+        number: u32,
+    },
     /// Two entries share a code, slug or number.
     #[error("providers `{a}` and `{b}` share the {what} `{value}`")]
     Duplicate {
@@ -542,6 +553,9 @@ impl RawProvider {
         }
         if number == crate::INSTANCE_PAGE_RANGE {
             return Err(RegistryError::NumberReserved(slug));
+        }
+        if number >= crate::FIRST_SOURCE_NUMBER {
+            return Err(RegistryError::NumberRange { slug, number });
         }
         let issuer = p.issuer.unwrap_or_else(|| slug.clone());
         let grammar_err = |source| RegistryError::Grammar {
@@ -1015,6 +1029,13 @@ mod tests {
         assert!(matches!(
             Registry::parse(&one("").replace("number = 99", "number = 0")),
             Err(RegistryError::NumberZero(_))
+        ));
+        // A registry number is below 2^12; from there they are the tenants' sources'
+        // (0015 §5, A73).
+        assert!(Registry::parse(&one("").replace("number = 99", "number = 4095")).is_ok());
+        assert!(matches!(
+            Registry::parse(&one("").replace("number = 99", "number = 4096")),
+            Err(RegistryError::NumberRange { number: 4096, .. })
         ));
         assert!(matches!(
             Registry::parse(&one("").replace("number = 99", "number = 8191")),

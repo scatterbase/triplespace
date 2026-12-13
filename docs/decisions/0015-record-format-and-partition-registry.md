@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-12 (A72)
+- **Updated:** 2026-12-13 (A73)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0009](0009-keyed-entity-types-and-domain.md), [0016](0016-permissions-and-access-control.md)
 
@@ -642,4 +642,11 @@ Replaced text: 01 §2.3 (the content row, "a page operation and its text").
 - **Summary:** `view.upstream_revision` leads its key and its entity index with a `tenant` column, and its `entity_id` also holds a fork's page subject, as 0054 §3 decided and 13 §3.4 and 03's schema catalogue already say. The DDL in 01 §2.6 still had neither: A25 folded the record half of 0054 §3 and not the table, and an architecture review found the difference. The table is not built. Chapter text: 01 §2.6.
 
 Replaced text: 01 §2.6 (the `view.upstream_revision` DDL: `PRIMARY KEY (provider, upstream_revid)` and the index on `(entity_id, time DESC)`).
+
+### A73. The provider ranges are enforced
+
+- **Date:** 2026-12-13
+- **Source:** Direct: James, design discussion of 2026-12-13
+- **Change:** extends §2, §5
+- **Summary:** The registry refuses a provider number of 2^12 or more, as well as 0 and 8191, and the writer refuses a provider number above 2^13 − 1, so that no ranged revision ID reaches 2^53. §2 and §5 stated both bounds and nothing held them: the registry accepted any number but 0 and 8191, and a ranged ID could take a provider number up to 2^23 − 1. An architecture review found it. Chapter text: 01 §2.5; 05 §6.4; providers.toml.
 

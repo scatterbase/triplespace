@@ -1,6 +1,7 @@
 //! Provider-ranged revision IDs (ADR 0015 §2).
 //!
-//! The revision-ID space is 63 bits, partitioned by provider number:
+//! Every ID a client sees is below 2^53 (01 §2.5), so the space is 53 bits, partitioned by
+//! provider number:
 //! `revid = provider_number << 40 | n`. Provider number 0 is the instance itself, so local
 //! revision IDs are the plain per-tenant sequence. For a provider that publishes revision
 //! IDs, `n` is the upstream revision ID; for one that does not, `n` is the mirror record's
@@ -12,8 +13,9 @@ use crate::REVID_N_BITS;
 /// The largest `n` a provider-ranged revision ID can carry: 2^40 − 1.
 pub const MAX_N: u64 = (1 << REVID_N_BITS) - 1;
 
-/// The largest provider number the 63-bit space admits: 2^23 − 1.
-pub const MAX_PROVIDER_NUMBER: u32 = (1 << (63 - REVID_N_BITS)) - 1;
+/// The largest provider number whose range stays below 2^53: 2^13 − 1, the instance's page
+/// range (0015 §2, A73).
+pub const MAX_PROVIDER_NUMBER: u32 = (1 << (53 - REVID_N_BITS)) - 1;
 
 /// A revision ID could not be formed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -22,7 +24,7 @@ pub enum RevidError {
     /// re-registered with a wider split, which is a format version.
     #[error("revision number {0} does not fit in {REVID_N_BITS} bits")]
     NTooLarge(u64),
-    /// The provider number does not fit in the remaining 23 bits.
+    /// The provider number does not fit in the remaining 13 bits.
     #[error("provider number {0} exceeds {MAX_PROVIDER_NUMBER}")]
     ProviderTooLarge(u32),
 }
@@ -54,7 +56,7 @@ pub fn provider_revid(provider_number: u32, n: u64) -> Result<u64, RevidError> {
 #[must_use]
 pub fn split_revid(revid: u64) -> (u32, u64) {
     let number = revid >> REVID_N_BITS;
-    // The space is 63 bits, so the high part fits in 23 bits.
+    // Any u64 shifted down 40 bits fits in 24.
     let number = u32::try_from(number).unwrap_or(u32::MAX);
     (number, revid & MAX_N)
 }
@@ -74,12 +76,22 @@ mod tests {
         ] {
             let r = provider_revid(p, n).unwrap();
             assert_eq!(split_revid(r), (p, n));
-            assert!(r < (1 << 63), "stays in 63 bits");
+            assert!(r < (1 << 53), "below 2^53 (01 §2.5)");
         }
     }
 
+    /// Every ranged ID is below 2^53, so that a JavaScript `Number` holds it (0015 §2, A73).
     #[test]
     fn limits() {
+        assert_eq!(MAX_PROVIDER_NUMBER, crate::INSTANCE_PAGE_RANGE);
+        assert_eq!(
+            provider_revid(MAX_PROVIDER_NUMBER, MAX_N),
+            Ok((1 << 53) - 1)
+        );
+        assert_eq!(
+            provider_revid(1 << 13, 0),
+            Err(RevidError::ProviderTooLarge(1 << 13))
+        );
         assert_eq!(
             provider_revid(1, MAX_N + 1),
             Err(RevidError::NTooLarge(MAX_N + 1))
