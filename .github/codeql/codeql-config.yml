@@ -11,3 +11,12 @@ paths-ignore:
   - ui/**/*.test.*
   - docs/samples
   - node_modules
+
+# rust/unsafe-deserialization (new in CodeQL's Rust pack 0.1.47) flags every serde_json parse of
+# a request body. It is written for deserializers that build arbitrary types or run code, which
+# serde does not: the routes parse into `serde_json::Value` or a fixed struct, under axum's body
+# limit, and validate each field after. Every JSON route would carry the alert, with nothing to
+# fix. Revisit if a deserializer that can instantiate types from input is ever added.
+query-filters:
+  - exclude:
+      id: rust/unsafe-deserialization
