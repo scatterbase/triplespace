@@ -4,7 +4,7 @@
 //! new record's preimage. A tenant move is a rotation naming the new instance's key and
 //! the tenant's final checkpoint.
 //!
-//! Not built yet: recovery keys and continuations (01 §4.3; 0081 §1–4). The chain
+//! Recovery keys and continuations (01 §4.3; 0081 §1–4) are not built yet. The chain
 //! follows rotations only: a `recovery-key` record, a `continuation` that a tenant's
 //! recovery keys authorize in place of the old key, and its delay and cancellation are
 //! not read.

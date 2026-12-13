@@ -22,6 +22,11 @@
 //! part is, its leaf kept so that every proof still verifies, and a whole record is
 //! written as its leaf alone, as a compacted one is. Each is listed in `withheld.cbor`, so
 //! that `verify` accounts for it, and what the list does not name still fails (0006 A30).
+//!
+//! The authority extract (01 §8.5; 0006 §9.5) is not built yet. A bundle of a tenant's
+//! partitions does not carry the instance records its instance attestations cite as their
+//! authority, nor their inclusion proofs, so `verify` checks such an attestation's
+//! signature but cannot check the record it names.
 
 use std::collections::BTreeMap;
 use std::fs;

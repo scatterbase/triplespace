@@ -40,8 +40,8 @@ pub const PAYLOAD: &str = "scatter:v0/erase";
 /// The reason classes every instance has (01 §5.1); `site` configuration may add more.
 pub const REASONS: [&str; 4] = ["legal", "privacy", "upstream", "operational"];
 
-/// The partitions whose revisions the erase route reaches (0006 A38). Mirror partitions,
-/// where a takedown or an upstream redaction would erase (01 §5.4), are not reached yet.
+/// The partitions whose revisions the erase route reaches (0006 A38). Erasing in a mirror
+/// partition, for a takedown or an upstream redaction (01 §5.4), is not supported yet.
 #[must_use]
 pub fn reached(partition_name: &str) -> bool {
     matches!(partition_name, "local" | "pages")
@@ -273,9 +273,9 @@ pub struct Rederived {
 /// bumped with the tag queued (03 §9.6 items 1 and 3), and an entity's public form queued
 /// for the update stream (item 6).
 ///
-/// Not built yet: the erasure worker's `VACUUM` of the affected child table after an
-/// `erase` (01 §5.2; 0013 §3), and, for a `packed` partition, its fragment candidates and
-/// the candidate and full sweeps (0058 §6), since no partition is packed yet.
+/// The erasure worker's `VACUUM` of the affected child table after an `erase` (01 §5.2;
+/// 0013 §3) is not built yet, nor, for a `packed` partition, are its fragment candidates
+/// and the candidate and full sweeps (0058 §6), since no partition is packed yet.
 ///
 /// # Errors
 ///
