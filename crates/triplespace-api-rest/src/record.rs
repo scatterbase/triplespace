@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 
 use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use deadpool_postgres::Object;
@@ -277,24 +277,17 @@ pub async fn get(
         }
         Shown::Record { record, withheld } => {
             if wants_cbor(&headers) {
+                // An `ETag` and `304` as every public answer has, and the `Vary` that
+                // keeps its JSON form apart from it (03 §10.1).
                 let class = Class::Public.permitted(&method, o.credentialed, false, false);
-                let mut r = (
+                return http_cache::respond(
+                    &headers,
                     StatusCode::OK,
-                    [(header::CONTENT_TYPE, "application/cbor")],
+                    "application/cbor",
                     record.encode(),
-                )
-                    .into_response();
-                if let Ok(v) = header::HeaderValue::from_str(&class.cache_control()) {
-                    r.headers_mut().insert(header::CACHE_CONTROL, v);
-                }
-                r.headers_mut()
-                    .insert(header::VARY, header::HeaderValue::from_static("Accept"));
-                if class != Class::Private
-                    && let Ok(v) = header::HeaderValue::from_str(&record_tag(partition, offset))
-                {
-                    r.headers_mut().insert("cache-tag", v);
-                }
-                return r;
+                    class,
+                    &[record_tag(partition, offset)],
+                );
             }
             respond(
                 &method,
