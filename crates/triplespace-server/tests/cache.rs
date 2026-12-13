@@ -166,6 +166,18 @@ async fn the_cache_reported_and_the_epoch_followed() {
         ["PostgreSQL connected", "Valkey unreachable"]
     );
 
+    // 0119 A5: a new database's cache epoch starts from the clock, so a database made
+    // afresh beside a Valkey that kept running never meets the keys of the one before.
+    let (client, connection) = tokio_postgres::connect(&database, NoTls).await.unwrap();
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    let start = triplespace_cache::epoch::read(&client).await.unwrap();
+    assert!(
+        start > 1_700_000_000_000_000,
+        "microseconds since 1970: {start}"
+    );
+
     // 03 §9.4: a rebuild's notice moves L1's epoch, and the listener reads it on connect.
     down.l0().changed("cache-epoch:5");
     assert_eq!(down.l1().epoch(), 5);
@@ -175,13 +187,13 @@ async fn the_cache_reported_and_the_epoch_followed() {
     ));
     let mut read = false;
     for _ in 0..50 {
-        if down.l1().epoch() == 0 {
+        if down.l1().epoch() == start {
             read = true;
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
-    assert!(read, "the listener reads the epoch, 0, when it connects");
+    assert!(read, "the listener reads the epoch when it connects");
 
     // 03 §9.4: a rebuild bumps the epoch and every listening server takes it.
     let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
@@ -190,13 +202,13 @@ async fn the_cache_reported_and_the_epoch_followed() {
         .unwrap();
     let mut heard = false;
     for _ in 0..50 {
-        if down.l1().epoch() == 1 {
+        if down.l1().epoch() == start + 1 {
             heard = true;
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
-    assert!(heard, "the rebuild's notice moves the epoch to 1");
+    assert!(heard, "the rebuild's notice moves the epoch on by one");
 
     // With a Valkey that answers: reported answering, and listed connected with its
     // version.

@@ -246,6 +246,8 @@ async fn counters_and_challenges_follow_valkey() {
     let db = connect(&database).await;
     let l1 = valkey(&url);
     assert!(l1.probe().await, "the test Valkey answers");
+    // At the database's cache epoch, as the server takes it at start.
+    l1.set_epoch(triplespace_cache::epoch::read(&db).await.unwrap());
 
     // 07 §6.3; 03 §12.3: with a Valkey that answers, an anonymous read is counted in
     // `rl:read:{tenant}:{address key}`, and not in process.

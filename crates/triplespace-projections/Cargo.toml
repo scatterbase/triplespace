@@ -34,13 +34,13 @@ deadpool-postgres.workspace = true
 # `try_join!` only: the projections send independent statements of one record together,
 # which tokio-postgres pipelines on the one connection.
 tokio = { workspace = true, features = ["macros"] }
+serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 ed25519-dalek.workspace = true
-serde.workspace = true
 toml.workspace = true
 
 [lints]

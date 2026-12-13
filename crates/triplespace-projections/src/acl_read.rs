@@ -713,7 +713,9 @@ pub fn entity_namespace(id: &str) -> Option<i32> {
 /// none (the audit of 2026-12-08, R20 and §5). Made only here: from the entity as read
 /// ([`Held::of`]), from the tables ([`Held::read`]), or for a record of one graph that is
 /// decided by itself ([`Held::record`]).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// It is kept with an entity's composition in L1 (`e:`; 03 §12.1), which is what
+/// deriving `serde` is for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Held {
     entity_type: Option<String>,
     graphs: BTreeSet<String>,

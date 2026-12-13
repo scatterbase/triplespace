@@ -127,21 +127,23 @@ pub async fn entity_json_drawn(
     // An entity under a restriction the caller does not satisfy is absent, and a deleted
     // one is missing to those outside its group (09 §5.3, §6.2); a private tenant's
     // entities are absent for everyone outside it (09 §4.7).
-    match edit::current_read(ctx, id).await? {
-        Some(current) => {
+    // The composition comes from L1 where it holds it (03 §12.1); who may read it and how
+    // its values are served are decided here on every read.
+    match crate::entity_cache::composed(ctx, id).await? {
+        Some(composed) => {
             // Every graph that contributes to what is served decides (09 §9.2): the
             // view is fused from all of them.
-            let held = crate::pages::Held::of(&current);
+            let held = composed.held.clone();
             if !crate::pages::entity_readable(ctx, id.as_str(), &held).await? {
                 return Ok((missing(), Vec::new(), None));
             }
-            let (rewrite, tags) = preferred(ctx, id, &current).await?;
+            let (rewrite, tags) = preferred(ctx, id, &composed.entity).await?;
             let drawn = crate::version_etag::Drawn {
-                values: entity_json::value_ids(&current.resolved.entity),
+                values: entity_json::value_ids(&composed.entity),
                 held,
             };
             Ok((
-                entity_json::present_preferring(&current, registry, &ctx.tenant.base, &rewrite),
+                entity_json::present_composed(&composed, registry, &ctx.tenant.base, &rewrite),
                 tags,
                 Some((id.as_str().to_string(), drawn)),
             ))
@@ -195,18 +197,13 @@ pub async fn entity_json_drawn(
 async fn preferred(
     ctx: &Ctx,
     id: &EntityId,
-    current: &read::Current,
+    entity: &scatter_wikibase_model::entity::Entity,
 ) -> Result<(std::collections::BTreeMap<String, String>, Vec<String>), ApiError> {
     let prefer = ctx.params.list("prefer");
-    let (map, tags) = entity_json::preferred_map(
-        &ctx.reader(),
-        &ctx.tenant.slug,
-        id,
-        &current.resolved.entity,
-        &prefer,
-    )
-    .await
-    .map_err(ApiError::internal)?;
+    let (map, tags) =
+        entity_json::preferred_map(&ctx.reader(), &ctx.tenant.slug, id, entity, &prefer)
+            .await
+            .map_err(ApiError::internal)?;
     Ok((map, tags))
 }
 

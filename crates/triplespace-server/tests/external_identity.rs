@@ -409,6 +409,9 @@ async fn external_identity_providers() {
             failures: vec![],
         })
         .unwrap();
+        // At the database's cache epoch, as the server takes it at start.
+        let db = pool.accounts.get().await.unwrap();
+        l1.set_epoch(triplespace_cache::epoch::read(&**db).await.unwrap());
         assert!(app.set_l1(l1));
     }
     let router = router_with(app.clone(), triplespace_api_rest::routes());

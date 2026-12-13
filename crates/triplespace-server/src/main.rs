@@ -656,6 +656,14 @@ async fn run() -> Result<()> {
             hook,
         ));
     }
+    // L1's consumer of the same queue (03 §9.6 step 2): the keys an erasure or a
+    // restriction left behind are deleted from Valkey rather than left to their TTL.
+    if app.l1().configured() {
+        tokio::spawn(triplespace_api_action::l1_purge::run_forever(
+            app.pool().clone(),
+            app.l1().clone(),
+        ));
+    }
     // L0 serves what can go stale only while it hears the projections' changes (03 §9.2;
     // 0014 A38).
     tokio::spawn(triplespace_api_action::l0::listen(

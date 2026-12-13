@@ -486,6 +486,8 @@ async fn an_entity_erased_by_key_is_gone() {
         return;
     }
     let (database, app, mut alice) = instance("erasekey").await;
+    // 03 §9.6 step 2: with a Valkey, the entity is kept in L1 and its keys go with it.
+    let l1 = super::l1::with_l1(&app, &database).await;
     let t = alice.csrf().await;
     let q = item(&mut alice, "Libellous item", &enc(&t)).await;
     let desc = alice
@@ -548,6 +550,15 @@ async fn an_entity_erased_by_key_is_gone() {
     assert!(edit.get("error").is_none(), "{edit}");
 
     // Everything: the entity is gone.
+    let kept_key = match &l1 {
+        Some(l1) => {
+            alice.api(&format!("action=wbgetentities&ids={q}")).await;
+            let k = super::l1::e_key(l1, &database, &q).await;
+            assert!(l1.get(&k).await.is_some(), "kept in L1 before the erasure");
+            Some(k)
+        }
+        None => None,
+    };
     let r = erase_subject(&mut alice, &path, body(None, &at)).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
@@ -585,6 +596,13 @@ async fn an_entity_erased_by_key_is_gone() {
     );
     let r = erase_subject(&mut alice, &path, body(None, &at)).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "gone: {}", r.body);
+    if let (Some(l1), Some(k)) = (&l1, &kept_key) {
+        super::l1::purge_l1(&app, l1).await;
+        assert!(
+            l1.get(k).await.is_none(),
+            "the erasure's purge deleted its key"
+        );
+    }
     rebuilds_alike(&database).await;
 }
 

@@ -4,7 +4,7 @@
 //! flush. A body over [`MAX_STORED`] after compression is not kept. With [`crate::key`]'s
 //! layout and [`crate::L1::set`], which writes no key without its TTL:
 //!
-//! implements 0119 §6
+//! implements 0119 §6 (A5)
 
 /// Bodies longer than this are compressed.
 pub const COMPRESS_OVER: usize = 1024;
