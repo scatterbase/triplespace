@@ -2,6 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-13
+- **Updated:** 2026-12-13 (A1)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0014](0014-caches-and-search.md), [0033](0033-backend-stack.md), [0056](0056-security-model.md), [0057](0057-web-tier.md)
 
@@ -30,6 +31,11 @@ His choices among the options put to him the same day:
   - Deletions wait. Requests keep working, and the outage is reported.
 - **What the first build covers: "Everything in 12.1."** The foundation, and with it every key of 03 §12.1 rather than a first slice.
 - **0014 Q10: "One sequence."** Build what 03 §9.3 already says.
+
+His answers to the draft, reviewing it the same day:
+
+- **"I confirm your choices"**, to the seven calls the draft made: the settings `cache.valkey_url`, `cache.valkey_password_file`, `cache.valkey_ca_file` and `cache.valkey_timeout`; one endpoint and no cluster mode; L1's deletions as a consumer of the purge queue; the key layout; the value format; the reads that fall back to `private` after an outage; and the crate.
+- **"An instance's public status can show a Valkey that isn't answering if the site is configured to use one; I am not aware that that API is meant to be an availability tool"**, to Q1 (A1).
 
 ## Decision
 
@@ -87,7 +93,7 @@ His choices among the options put to him the same day:
 
 ## Open questions
 
-- **Q1. A configured Valkey's health in `siprop=triplespace`.** Whether the instance's own status, which `instance check` already reports, should also show a Valkey that is not answering to API clients, or stay an operator's concern.
+- **Q1. A configured Valkey's health in `siprop=triplespace`.** *Settled by A1.*
 
 ## References
 
@@ -95,3 +101,12 @@ His choices among the options put to him the same day:
 - [07](../architecture/07-actors-and-accounts.md) §2.4
 - [20](../architecture/20-web-tier.md) §5.3
 - [23](../architecture/23-configuration-and-registry.md) §3.6
+
+## Amendment log
+
+### A1. The public status says whether a configured Valkey answers
+
+- **Date:** 2026-12-13
+- **Source:** Direct: James, 2026-12-13, settling Q1
+- **Change:** extends §2
+- **Summary:** Where a Valkey is configured, `siprop=triplespace` reports `cache: {backend: "valkey", answering}`, `answering` being what the serving process last saw of it; without one, `cache: {backend: "none"}`. It is not an availability tool: the answer sends nothing to Valkey and only says how the response was served. Chapter text: 03 §9.8.

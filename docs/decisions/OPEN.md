@@ -569,7 +569,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0118 Q13](0118-enforcement-below-the-handler.md) | A `read` ACL on a statement or a property, which no emitter reads | `triplespace acl set` writes a `read` restriction on a `statement` or a `property` target and `view.acl` holds it, while nothing that gives a statement reads it: `wbgetentities`, the entity routes, `Special:EntityData`, … |
 | [0118 Q14](0118-enforcement-below-the-handler.md) | The talk page of a confidential page's subpage | A restriction with `talk` takes the page's talk page, and the page encloses its subpages, but nothing takes a subpage's talk page: `Project talk:Foo/bar` stays open while `Project:Foo` and `Project:Foo/bar` are the group… |
 | [0118 Q15](0118-enforcement-below-the-handler.md) | A list of entities and a cluster the shared view decides | An entity's chain names every graph whose record is in its view, the other members' of its cluster among them (§3). |
-| [0119 Q1](0119-the-shared-cache-in-valkey.md) | A configured Valkey's health in `siprop=triplespace` | Whether the instance's own status, which `instance check` already reports, should also show a Valkey that is not answering to API clients, or stay an operator's concern. |
 
 ## Pending registry allocations
 

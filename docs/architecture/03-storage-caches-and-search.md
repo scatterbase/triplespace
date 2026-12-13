@@ -1519,7 +1519,7 @@ A table page's grid is assembled from the entities' cached resolved views and is
 
 ### 9.8 When Valkey is absent or does not answer
 
-*Sources: [0119](../decisions/0119-the-shared-cache-in-valkey.md) §2.*
+*Sources: [0119](../decisions/0119-the-shared-cache-in-valkey.md) §2, A1.*
 
 Valkey is never required ([22](22-crates-and-stack.md) §4.1 rule 1), and a configured Valkey that does not answer is treated as one that is not configured. No request fails because L1 is down.
 
@@ -1528,7 +1528,7 @@ Valkey is never required ([22](22-crates-and-stack.md) §4.1 rule 1), and a conf
 - **Short-lived state goes to Postgres.** Spent challenges, the OAuth flows' request handles and authorization and device codes, external-login flows, and the auth host's requests and login codes are written to their `private` tables (§4.16) while Valkey does not answer. A read of any of them looks in Valkey and, on a miss, in the `private` table, so a flow begun during the outage can be finished after it. A flow begun in Valkey just before the outage is begun again; a challenge spent in Valkey just before it could be spent once more during it, within its ten minutes.
 - **Deletions wait.** L1's deletions follow the purge queue and advance only once Valkey has answered (§9.6 step 2), so an outage delays them and loses none; the generation bump has already made every old key unreachable.
 - **No added latency.** A command that fails or exceeds `cache.valkey_timeout` marks Valkey down in the process; until a probe succeeds, at intervals doubling from one second to thirty, calls fail at once without being sent, so an outage costs a request nothing after the first.
-- **Reported.** The server logs when Valkey stops and starts answering, and `instance check` reports a configured Valkey that does not answer.
+- **Reported.** The server logs when Valkey stops and starts answering, and `instance check` reports a configured Valkey that does not answer. Where one is configured, `siprop=triplespace` reports `cache: {backend: "valkey", answering}`, `answering` being what the serving process last saw of it; without one, `cache: {backend: "none"}`. The answer sends nothing to Valkey and is no availability probe: it says how the answer it is part of was served (0119 A1).
 - **Starting.** A Valkey that does not answer at the start does not stop it; configuration that cannot be right does (§9.2).
 - **Nothing in Valkey is the only copy.** Sessions and every other durable thing are in Postgres, so a flushed or replaced Valkey costs what an outage costs, and Valkey needs no persistence. One that persists is held to [20](20-web-tier.md) §5.3 line 3.
 
