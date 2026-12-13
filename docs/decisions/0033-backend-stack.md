@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-10 (A39)
+- **Updated:** 2026-12-13 (A40)
 - **Author:** James Hare / Claude
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0011](0011-logs.md), [0012](0012-api-requirements.md), [0013](0013-postgres-storage.md), [0014](0014-caches-and-search.md), [0015](0015-record-format-and-partition-registry.md), [0019](0019-discussions.md), [0021](0021-notifications.md), [0022](0022-federation.md), [0025](0025-oauth-server.md), [0027](0027-preferences-and-portability.md), [0030](0030-edit-filters.md), [0032](0032-sparql-update-stream.md), [0034](0034-frontend-stack.md)
 
@@ -441,3 +441,10 @@ Replaced text: 22 §4.6, 11 §1.2.
 - **Source:** Direct: Claude, while building the advisories workflow, 2026-12-10; unconfirmed
 - **Change:** extends §16
 - **Summary:** James asked for an automated process that checks Rust advisories and proposes pull requests for those with a simple fix; the choices below are Claude's, for him to confirm. `.github/workflows/advisories.yml` runs `tools/advisory_fix.py` daily. It takes cargo-deny's view with `deny.toml` (the check CI enforces, so ignores and the yanked and unmaintained policies are the same), over the workspace and the fuzz workspace, which CI's cargo-deny never sees. **Simple means lockfile-only:** `cargo update` of the affected version, or failing that of the packages that depend on it, within the ranges the manifests already allow, after which no advisory names the crate and `cargo deny check` reports nothing it did not before. Each such crate gets its own branch, `advisories/<workspace>-<crate>`, recomputed from `main` on every run, and its own pull request, whose CI is the verdict; the workflow does not build or test. A pull request whose advisory no longer applies is closed. A crate without a simple fix (a manifest change, a major release, no fixed release) is listed in one issue, kept current and closed when empty, rather than left to fail CI unannounced. Pushes made with the default token start no workflow, so CI gains `workflow_dispatch` and the script starts it on each branch it pushes unless the secret `ADVISORIES_TOKEN` is set. This overlaps Dependabot's security updates where those are switched on (A28), which cover vulnerabilities only, and the root workspace only. Chapter text: 22 §3.4.
+
+### A40. The server's Valkey settings
+
+- **Date:** 2026-12-13
+- **Source:** 0119 §1
+- **Change:** extends §12
+- **Summary:** The server reaches L1 through the deployment settings `cache.valkey_url`, `cache.valkey_password_file`, `cache.valkey_ca_file` and `cache.valkey_timeout`, checked as the web tier's are; configuration that cannot be right stops the start, and a Valkey that does not answer does not. One endpoint, not a cluster. Chapter text: 03 §9.2; 23 §3.6.

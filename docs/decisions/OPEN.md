@@ -218,7 +218,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0014 Q6](0014-caches-and-search.md) | Proxy support for tag purges | Which reverse proxies and CDNs in the deployment stack honour `Cache-Tag`, and what `s-maxage` is safe where none does. |
 | [0014 Q8](0014-caches-and-search.md) | Label caching per language at scale | Whether `t:` keys for hundreds of languages are worth holding, or whether label batches should be cached per request language only. |
 | [0014 Q9](0014-caches-and-search.md) | Which administrative reads are public | `GET /jobs`, `/jobs/{id}`, `/provider/{code}/mirror`, `/acl/…` and `/group/{name}` answer every caller with no credential alike, but privately (A41). |
-| [0014 Q10](0014-caches-and-search.md) | One version sequence, or a counter per row | 03 §9.3 draws `resolved_version` from one instance-wide sequence; the code keeps a counter on each row of `view.entity`, which starts again when an entity is deleted and comes back (A40 hashes the row's last transaction … |
 | [0015 Q2](0015-record-format-and-partition-registry.md) | Whether `site` settings should each be a record, | or one record per settings group. |
 | [0015 Q3](0015-record-format-and-partition-registry.md) | Revision IDs beyond 2^40 upstream | No provider is near it; if one ever is, its number is re-registered with a wider split, which is a format version. |
 | [0016 Q2](0016-permissions-and-access-control.md) | `autoconfirmed` thresholds | and whether they should follow Wikimedia's defaults. |

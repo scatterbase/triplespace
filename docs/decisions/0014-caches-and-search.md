@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-12 (A43)
+- **Updated:** 2026-12-13 (A47)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0003](0003-statement-ui.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0011](0011-logs.md), [0013](0013-postgres-storage.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -85,7 +85,7 @@ MediaWiki's search is CirrusSearch, which Wikimedia now runs on OpenSearch after
 - **Q7. Suggest ranking for keyed types.** *Settled by A34.*
 - **Q8. Label caching per language at scale.** Whether `t:` keys for hundreds of languages are worth holding, or whether label batches should be cached per request language only.
 - **Q9. Which administrative reads are public.** `GET /jobs`, `/jobs/{id}`, `/provider/{code}/mirror`, `/acl/…` and `/group/{name}` answer every caller with no credential alike, but privately (A41). Jobs and mirrors carry live progress, which a proxy would hold a minute stale; an ACL and a group name their members, and no purge follows a change of membership. Whether each should be public, as 03 §10.1 makes every other such read, or stay private as a stated exception.
-- **Q10. One version sequence, or a counter per row.** 03 §9.3 draws `resolved_version` from one instance-wide sequence; the code keeps a counter on each row of `view.entity`, which starts again when an entity is deleted and comes back (A40 hashes the row's last transaction for that reason). Nothing reads the difference yet, but a label batch's version, the largest of its entities' versions (03 §9.3), needs the sequence: with a counter per row, one entity's change can leave the largest where it was. Whether to draw versions from a sequence before label batches are cached, or to version a batch some other way.
+- **Q10. One version sequence, or a counter per row.** *Settled by [0119](0119-the-shared-cache-in-valkey.md) §5.*
 
 ## References
 
@@ -445,3 +445,35 @@ Replaced text: 19 §2.1.
 - **Source:** Direct: Claude, while making `s-maxage` configurable (SCA-466), 2026-12-12; unconfirmed
 - **Change:** extends §5, §6
 - **Summary:** §5's step 3 gives a proxy or CDN that cannot purge by tag a shorter `s-maxage` in configuration, but `s-maxage` was fixed at 60 seconds. It is now deployment configuration, `cache.s_maxage` (`--cache-s-maxage`, `TRIPLESPACE_CACHE_S_MAXAGE`; 23 §3.6), default 60. Claude's calls: it is a server setting beside `purge.*`, not a `site` setting, since it describes the cache in front of the server and not a wiki; it is applied once, by the layer under every route, to every public answer that carries the default `s-maxage=60`, so a handler keeps saying only whether an answer is public, and an answer with another `s-maxage` (media bytes' long one, 0039 §7) keeps it; `stale-while-revalidate` becomes five times `s-maxage`, at most the default 300 seconds, and is omitted at zero, so a shorter `s-maxage` is not undone by a proxy serving a stale copy for five minutes; `max-age` is unchanged, as `web.cache.max_ttl` (03 §9.8) bounds it whatever `s-maxage` is; the web tier's pages keep their own 60 seconds (0057). Q1 still holds: 60 is a starting value.
+
+### A44. A configured Valkey that does not answer is treated as absent
+
+- **Date:** 2026-12-13
+- **Source:** 0119 §2
+- **Change:** extends §1
+- **Summary:** §1's fifth principle runs a small instance with no shared cache; a configured Valkey that stops answering is now treated the same way, and no request fails because of it. Caches miss, counters count in process, short-lived state goes to its `private` tables, L1's deletions wait in the purge queue, and the server marks Valkey down per process so an outage adds no latency. Chapter text: 03 §9.1, §9.8.
+
+### A45. Sessions stay in Postgres
+
+- **Date:** 2026-12-13
+- **Source:** 0119 §3
+- **Change:** amends §2, §4
+- **Summary:** A14 let Valkey hold sessions as `s:{session}` when it was present. Sessions now live in `private.session` whether or not Valkey is configured, so adding or removing Valkey moves nothing and an outage or a flush logs no one out; `s:` and `sc:{central session}` leave the L1 keys. Chapter text: 03 §9.2, §12.1, §12.3; 07 §2.4.
+
+Replaced text: 03 §9.2, the sentence on where session state lives; 03 §9.4, `s:` in the list of keys without `{vis}`; 03 §12.1, the rows for `s:` and `sc:{central session}`; 03 §12.3, the sentence on sessions; 07 §2.4, the sentences on session state and the central session's Valkey set.
+
+### A46. L1's deletions are driven by the purge queue
+
+- **Date:** 2026-12-13
+- **Source:** 0119 §4
+- **Change:** amends §5
+- **Summary:** §5's step 2 had the projection that erases delete L1 keys by prefix. L1 is now a consumer of the purge queue the projection already writes, keeping its own position in `ops.purge_hook`; it maps each tag to its key prefixes, scans once per batch, and advances only once the scan finishes, so an outage delays a deletion and loses none. Chapter text: 03 §9.6.
+
+Replaced text: 03 §9.6, step 2.
+
+### A47. Key layout and values
+
+- **Date:** 2026-12-13
+- **Source:** 0119 §6
+- **Change:** extends §4
+- **Summary:** A key is `c{epoch}:{tenant}:{key}`, the tenant segment empty for a shared value. A value is a one-byte format and a body, zstd-compressed over 1 KiB; an unknown format is a miss, a body over 4 MiB compressed is not kept, and every key is written with its TTL ceiling. Chapter text: 03 §9.4.

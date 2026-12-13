@@ -402,7 +402,7 @@ These share the dotted form but are fields of the record named, not `site` setti
 
 ### 3.6 Deployment configuration
 
-*Sources: [0033](../decisions/0033-backend-stack.md) §12; [0034](../decisions/0034-frontend-stack.md) §8; [0042](../decisions/0042-template-expansion-and-parsoid.md) §2; [0089](../decisions/0089-the-auth-host-and-instance-logins.md) §1; [0097](../decisions/0097-versioning-and-skins.md) §8; [0100](../decisions/0100-email-addresses-and-verification-codes.md) §5, A2.*
+*Sources: [0033](../decisions/0033-backend-stack.md) §12; [0034](../decisions/0034-frontend-stack.md) §8; [0042](../decisions/0042-template-expansion-and-parsoid.md) §2; [0089](../decisions/0089-the-auth-host-and-instance-logins.md) §1; [0097](../decisions/0097-versioning-and-skins.md) §8; [0100](../decisions/0100-email-addresses-and-verification-codes.md) §5, A2; [0119](../decisions/0119-the-shared-cache-in-valkey.md) §1.*
 
 Deployment configuration is read by `figment` (§5.1), never from a log record, as the Postgres and OpenSearch addresses are; the credentials of an `enterprise` page-repository source are deployment configuration too ([0053](../decisions/0053-mirrored-pages.md) §1).
 
@@ -430,6 +430,10 @@ Deployment configuration is read by `figment` (§5.1), never from a log record, 
 | `dumps.replica` | database URL | unset: the primary | The read replica `triplespace dump` takes its snapshot from (`TRIPLESPACE_REPLICA_URL`) | [0032](../decisions/0032-sparql-update-stream.md) A12 |
 | `notifications.fediverse_interval` | duration | five minutes | Bundling interval for fediverse delivery; deployment configuration, as every pool size and interval is (§3.1) | [0021](../decisions/0021-notifications.md) §5 |
 | `cache.s_maxage` | seconds | 60 | The `s-maxage` of every public API answer: lower it for a proxy or CDN that cannot purge by tag, raise it for one that can (`TRIPLESPACE_CACHE_S_MAXAGE`; [03](03-storage-caches-and-search.md) §10.1) | [0014](../decisions/0014-caches-and-search.md) A43 |
+| `cache.valkey_url` | `redis://` or `rediss://` URL | unset: no L1 | The Valkey that holds L1 and the keys of [03](03-storage-caches-and-search.md) §12.3; one endpoint, not a cluster; a logical database in the URL separates instances that share one ([03](03-storage-caches-and-search.md) §9.2) | [0119](../decisions/0119-the-shared-cache-in-valkey.md) §1 |
+| `cache.valkey_password_file` | a file | — | The Valkey's `AUTH` password, read as every secret is; in `production`, required unless the URL names a literal internal address | [0119](../decisions/0119-the-shared-cache-in-valkey.md) §1 |
+| `cache.valkey_ca_file` | a file | unset: the system's roots | The one authority a `rediss://` Valkey's certificate is verified against, for a private one | [0119](../decisions/0119-the-shared-cache-in-valkey.md) §1 |
+| `cache.valkey_timeout` | duration | 250 ms | How long a Valkey command may take before Valkey counts as not answering and the fallbacks of [03](03-storage-caches-and-search.md) §9.8 take over | [0119](../decisions/0119-the-shared-cache-in-valkey.md) §1 |
 | `purge.url` | URL | unset: nothing is sent | Where the purge queue is sent: the purge address of the caching proxy or CDN in front of the instance, `{tenant}` standing for a tenant's slug ([03](03-storage-caches-and-search.md) §9.6) | [0056](../decisions/0056-security-model.md) A32 |
 | `purge.method` | an HTTP method | `POST` | The method of a purge request, such as `PURGE` for a cache that takes one | [0056](../decisions/0056-security-model.md) A32 |
 | `purge.tags_header` | a header name | unset: the JSON body `{"tags": [...]}` | The header that carries a purge's tags, space-separated, with no body | [0056](../decisions/0056-security-model.md) A32 |

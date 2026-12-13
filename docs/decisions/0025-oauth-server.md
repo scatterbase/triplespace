@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-10-09 (A6)
+- **Updated:** 2026-12-13 (A7)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0018](0018-tenants.md), [0028](0028-tenancy-policy.md), [0030](0030-edit-filters.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -143,3 +143,12 @@ Replaced text: §1 of this ADR; §3 of this ADR; §8 of this ADR.
 - **Date:** 2026-10-09
 - **Source:** 0050 §14
 - **Change:** relocates §1–§12
+
+### A7. Sessions stay in Postgres
+
+- **Date:** 2026-12-13
+- **Source:** 0119 §3
+- **Change:** amends §8
+- **Summary:** §8 had sessions in Valkey where a shared cache is configured. They now live in `private.session` always; the OAuth flows' handles and codes stay in Valkey where it answers, and in `private` otherwise. Chapter text: 03 §9.2, §12.3; 07 §2.4.
+
+Replaced text: 03 §9.2 and 07 §2.4, the sentences on where session state lives.

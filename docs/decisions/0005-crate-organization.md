@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-08 (A137)
+- **Updated:** 2026-12-13 (A138)
 - **Author:** James Hare / Claude Opus; revision by James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -1178,5 +1178,14 @@ Replaced text: 22 §3.4 (the sentences on Git dependencies and a repository of t
 - **Source:** 0118 §4, §11
 - **Change:** extends §2, §3
 - **Summary:** A new crate rule, 13: a statement naming `view`, `log` or `private` is written in a crate the crate map marks as owning that schema, the API crates hold none, and `cargo xtask sql` checks it against a list of remaining sites that may only shrink. The crate map's entries for `triplespace-db`, `triplespace-projections` and the API crates say what each holds of 0118. Chapter text: 22 §1.2, §2.1.
+
+Replaced text: none.
+
+### A138. `triplespace-cache` holds the Valkey layer
+
+- **Date:** 2026-12-13
+- **Source:** 0119 §7
+- **Change:** extends §2
+- **Summary:** The crate map's `triplespace-cache` gains the Valkey connection and its checks, the fallbacks while it does not answer, L1's consumer of the purge queue and the key layout, and depends on `redis`, `moka` and `zstd`. Chapter text: 22 §2.1.
 
 Replaced text: none.
