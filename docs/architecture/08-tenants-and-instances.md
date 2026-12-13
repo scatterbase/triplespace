@@ -104,7 +104,7 @@ The instance key is registered in the instance `config` partition (§2.2), which
 
 ### 2.5 Configuration by scope
 
-*Sources: [0018](../decisions/0018-tenants.md) §3; [0046](../decisions/0046-primary-tenant.md) §2; [0082](../decisions/0082-source-form-and-the-shared-view.md) §5, §5.2; [0083](../decisions/0083-write-path-in-three-tiers.md) §3.*
+*Sources: [0018](../decisions/0018-tenants.md) §3; [0046](../decisions/0046-primary-tenant.md) §2; [0082](../decisions/0082-source-form-and-the-shared-view.md) §5, §5.2; [0083](../decisions/0083-write-path-in-three-tiers.md) §3; [0014](../decisions/0014-caches-and-search.md) A39.*
 
 The config kinds of [0015](../decisions/0015-record-format-and-partition-registry.md) §3 split by scope:
 
@@ -117,7 +117,7 @@ The `tenant` record carries no primary flag; the role is the `primary` record's 
 
 **The instance `reconcile` record is the policy record** under which every shared row of `view` (`tenant = ''`, [03](03-storage-caches-and-search.md) §7) is computed: `reconcile:default` in the instance `config` holds the provider order among registry providers, the tier-2 link properties, the normalizer overrides, the identifier properties that drive tier-3 inference ([04](04-entities-and-identifiers.md) §4.3), the role bindings the constraint checker and the adapters read (the `role` kind has an instance-scope record beside the tenant ones, [06](06-statements-and-properties.md)), and the languages that populate shared `view.term` (`entities.term_languages` at instance scope). Every shared row names the policy record it was computed under in its `policy` column; only `default` exists, and resolution profiles, a shared view computed once per distinct policy record with tenants bound to one, can be added later by adding records and rebuilding, with no change to the log. **A tenant's `reconcile` narrows; it does not reorder.** It may hide a provider from its own view and API, restrict its own display languages, switch tier-3 inference off for itself, and add link properties and an order for the tenant's own entity sources (§4.1), whose graphs are read per tenant anyway. It may not reorder shared providers, change a shared normalizer, rebind a shared role or add inference properties; a tenant-scope write that tries is refused with **`ts-instance-policy`**, and the tenancy presets (§5.1) say so. A tenant whose role bindings differ from the instance's gets overlay rows for everything the difference touches, which on a Wikidata mirror is everything, so in practice a tenant on a farm does not rebind the constraint roles.
 
-A tenant's configuration records project to `view.registry`; the tenant's `read` ACL records on a namespace or tenant target project to `view.tenant`, which holds the tenant's visibility epoch ([03](03-storage-caches-and-search.md) §4.6, §9.4; [09](09-security-and-moderation.md) §5.1) and a counter of its live `statement` and `property` read ACLs, which composition consults before it looks any up ([09](09-security-and-moderation.md) §4.4).
+A tenant's configuration records project to `view.registry`; the tenant's `read` ACL records on a namespace or tenant target move on the tenant's visibility epoch in `ops.visibility_epoch` ([03](03-storage-caches-and-search.md) §4.6, §9.4; [09](09-security-and-moderation.md) §5.1) and project to `view.tenant`, which holds a counter of its live `statement` and `property` read ACLs, which composition consults before it looks any up ([09](09-security-and-moderation.md) §4.4).
 
 ## 3. Identity per tenant, and farm identity
 
