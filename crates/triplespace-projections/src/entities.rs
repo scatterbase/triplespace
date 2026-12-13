@@ -553,20 +553,20 @@ impl EntityProjection {
         id: &EntityId,
         current: Option<&Record>,
     ) -> Result<u64, String> {
-        self.resolve_subject_times(cx, tenant, id, current, 1).await
+        self.resolve_subject_at(cx, tenant, id, current).await
     }
 
-    /// [`Self::resolve_subject`], counted as `times` resolutions: the rows are the
-    /// subject's state as it stands, and `resolved_version` moves by `times`, as it does
-    /// when the subject is resolved once for each of `times` records (0013 A93).
+    /// [`Self::resolve_subject`]: the rows are the subject's state as it stands, with a new
+    /// `resolved_version` drawn from `view.resolved_version_seq`, once however many records
+    /// of a block it folds (03 §9.3). The block and shared upserts below draw the same way:
+    /// implements 0119 §5 (A2).
     #[allow(clippy::too_many_lines)]
-    async fn resolve_subject_times(
+    async fn resolve_subject_at(
         &self,
         cx: &PgCx,
         tenant: &str,
         id: &EntityId,
         current: Option<&Record>,
-        times: i64,
     ) -> Result<u64, String> {
         let own = self.parts(cx, tenant, id, current).await?;
         let Fused {
@@ -659,13 +659,14 @@ impl EntityProjection {
                 "INSERT INTO view.entity (tenant, id, type, page_id, surrogate, cluster_id, canonical_id, retention,
                                           first_seen, local_offset, local_revid, resolved_version, generation,
                                           resolved_kind, resolved, resolved_size, deleted)
-                 VALUES ($1, $2, $3, $4, $5, $14, COALESCE($15, $2), $6, $7, $8, $9, $13, 0, $10, $11, $12, false)
+                 VALUES ($1, $2, $3, $4, $5, $13, COALESCE($14, $2), $6, $7, $8, $9,
+                         nextval('view.resolved_version_seq'), 0, $10, $11, $12, false)
                  ON CONFLICT (tenant, id) DO UPDATE SET
                    type = EXCLUDED.type, page_id = EXCLUDED.page_id, surrogate = EXCLUDED.surrogate,
                    cluster_id = EXCLUDED.cluster_id, canonical_id = EXCLUDED.canonical_id,
                    retention = EXCLUDED.retention, first_seen = LEAST(view.entity.first_seen, EXCLUDED.first_seen),
                    local_offset = EXCLUDED.local_offset, local_revid = EXCLUDED.local_revid,
-                   resolved_version = view.entity.resolved_version + $13,
+                   resolved_version = EXCLUDED.resolved_version,
                    resolved_kind = EXCLUDED.resolved_kind, resolved = EXCLUDED.resolved, resolved_size = EXCLUDED.resolved_size",
                 &[
                     &tenant,
@@ -680,7 +681,6 @@ impl EntityProjection {
                     &kind,
                     &blob,
                     &size,
-                    &times,
                     &cluster_id,
                     &canonical_id,
                 ],
@@ -907,10 +907,7 @@ impl EntityProjection {
         match (group.last(), whole) {
             (Some(last), true) if group.len() > 1 => {
                 if let Some(id) = operation(last)?.as_deref().and_then(entity_subject) {
-                    let times = i64::try_from(group.len()).map_err(|e| e.to_string())?;
-                    n += self
-                        .resolve_subject_times(cx, tenant, &id, Some(last), times)
-                        .await?;
+                    n += self.resolve_subject_at(cx, tenant, &id, Some(last)).await?;
                     n += self.resolve_members(cx, tenant, &id, Some(last)).await?;
                 }
             }
@@ -1044,8 +1041,8 @@ impl EntityProjection {
             .map(|r| (r.get(0), (r.get(1), r.get(2))))
             .collect();
         // What each entity taken is resolved from: its last record, its state, when it
-        // was first seen, and how many records the block has of it.
-        let mut taken: Vec<(&EntityId, &Record, Vec<u8>, std::time::SystemTime, i64)> = Vec::new();
+        // was first seen.
+        let mut taken: Vec<(&EntityId, &Record, Vec<u8>, std::time::SystemTime)> = Vec::new();
         let mut rest: Vec<&Record> = Vec::new();
         for (id, group) in &groups {
             let last = group.last().expect("a group has a record");
@@ -1060,18 +1057,16 @@ impl EntityProjection {
             };
             match (candidates.contains(&id.as_str()), first_seen, state) {
                 (true, Some(first_seen), Some(state)) => {
-                    let times = i64::try_from(group.len()).map_err(|e| e.to_string())?;
-                    taken.push((id, last, state, first_seen, times));
+                    taken.push((id, last, state, first_seen));
                 }
                 _ => rest.extend(group.iter().copied()),
             }
         }
-        let resolve_one = |(id, last, state, first_seen, times): (
+        let resolve_one = |(id, last, state, first_seen): (
             &EntityId,
             &'r Record,
             Vec<u8>,
             std::time::SystemTime,
-            i64,
         )|
          -> Result<Result<LocalRows, &'r Record>, String> {
             let state = crate::revision_state::decode(&state)?;
@@ -1137,7 +1132,6 @@ impl EntityProjection {
                     .map(i64::try_from)
                     .transpose()
                     .map_err(|e| e.to_string())?,
-                times,
                 kind,
                 blob,
                 size: i32::try_from(json.len()).unwrap_or(i32::MAX),
@@ -1284,8 +1278,6 @@ struct LocalRows {
     first_seen: std::time::SystemTime,
     local_offset: i64,
     local_revid: Option<i64>,
-    /// How many records the block has of the entity: how far `resolved_version` moves.
-    times: i64,
     kind: &'static str,
     blob: Option<Vec<u8>>,
     size: i32,
@@ -1312,7 +1304,6 @@ async fn write_local_rows(cx: &PgCx, tenant: &str, rows: &[LocalRows]) -> Result
     let first: Vec<std::time::SystemTime> = rows.iter().map(|r| r.first_seen).collect();
     let offsets: Vec<i64> = rows.iter().map(|r| r.local_offset).collect();
     let revids: Vec<Option<i64>> = rows.iter().map(|r| r.local_revid).collect();
-    let times: Vec<i64> = rows.iter().map(|r| r.times).collect();
     let kinds: Vec<&str> = rows.iter().map(|r| r.kind).collect();
     let blobs: Vec<Option<&[u8]>> = rows.iter().map(|r| r.blob.as_deref()).collect();
     let sizes: Vec<i32> = rows.iter().map(|r| r.size).collect();
@@ -1342,18 +1333,18 @@ async fn write_local_rows(cx: &PgCx, tenant: &str, rows: &[LocalRows]) -> Result
                                       first_seen, local_offset, local_revid, resolved_version, generation,
                                       resolved_kind, resolved, resolved_size, deleted)
              SELECT $1, t.id, t.type, t.page_id, NULL, NULL, t.id, t.retention, t.first_seen, t.local_offset,
-                    t.local_revid, t.times, 0, t.kind, t.resolved, t.size, false
+                    t.local_revid, nextval('view.resolved_version_seq'), 0, t.kind, t.resolved, t.size, false
              FROM unnest($2::text[], $3::text[], $4::bigint[], $5::text[], $6::timestamptz[], $7::bigint[],
-                         $8::bigint[], $9::bigint[], $10::text[], $11::bytea[], $12::int[])
-                  AS t(id, type, page_id, retention, first_seen, local_offset, local_revid, times, kind, resolved, size)
+                         $8::bigint[], $9::text[], $10::bytea[], $11::int[])
+                  AS t(id, type, page_id, retention, first_seen, local_offset, local_revid, kind, resolved, size)
              ON CONFLICT (tenant, id) DO UPDATE SET
                type = EXCLUDED.type, page_id = EXCLUDED.page_id, surrogate = EXCLUDED.surrogate,
                retention = EXCLUDED.retention, first_seen = LEAST(view.entity.first_seen, EXCLUDED.first_seen),
                local_offset = EXCLUDED.local_offset, local_revid = EXCLUDED.local_revid,
-               resolved_version = view.entity.resolved_version + EXCLUDED.resolved_version,
+               resolved_version = EXCLUDED.resolved_version,
                resolved_kind = EXCLUDED.resolved_kind, resolved = EXCLUDED.resolved, resolved_size = EXCLUDED.resolved_size",
             &[
-                &tenant, &ids, &types, &pages, &retentions, &first, &offsets, &revids, &times, &kinds,
+                &tenant, &ids, &types, &pages, &retentions, &first, &offsets, &revids, &kinds,
                 &blobs, &sizes,
             ],
         )
@@ -1579,15 +1570,15 @@ async fn write_shared_rows(cx: &PgCx, rows: &[SharedRows]) -> Result<u64, String
             "INSERT INTO view.entity (tenant, id, type, page_id, surrogate, cluster_id, canonical_id, retention,
                                       first_seen, local_offset, local_revid, resolved_version, generation,
                                       resolved_kind, resolved, resolved_size, deleted)
-             SELECT '', t.id, t.type, t.page_id, NULL, NULL, t.id, NULL, t.first_seen, NULL, NULL, 1, 0,
-                    t.kind, t.resolved, t.size, false
+             SELECT '', t.id, t.type, t.page_id, NULL, NULL, t.id, NULL, t.first_seen, NULL, NULL,
+                    nextval('view.resolved_version_seq'), 0, t.kind, t.resolved, t.size, false
              FROM unnest($1::text[], $2::text[], $3::bigint[], $4::timestamptz[], $5::text[], $6::bytea[], $7::int[])
                   AS t(id, type, page_id, first_seen, kind, resolved, size)
              ON CONFLICT (tenant, id) DO UPDATE SET
                type = EXCLUDED.type, page_id = EXCLUDED.page_id, surrogate = EXCLUDED.surrogate,
                retention = EXCLUDED.retention, first_seen = LEAST(view.entity.first_seen, EXCLUDED.first_seen),
                local_offset = EXCLUDED.local_offset, local_revid = EXCLUDED.local_revid,
-               resolved_version = view.entity.resolved_version + 1,
+               resolved_version = EXCLUDED.resolved_version,
                resolved_kind = EXCLUDED.resolved_kind, resolved = EXCLUDED.resolved, resolved_size = EXCLUDED.resolved_size",
             &[&ids, &types, &pages, &first, &kinds, &blobs, &sizes],
         )
@@ -1765,10 +1756,10 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for EntityProjection {
 
     /// The projection recomputes its subject's rows from the entity sources and the
     /// graph state, which in a block already stand at the key's last record (0013 A89).
-    /// The rows come out as they do one record at a time all the same, but for two
-    /// columns of `view.entity` that follow the key's history rather than its state:
-    /// `resolved_version`, which starts again when the entity goes and comes back, and
-    /// `first_seen`, the earliest time its records carry. So a key repeats only where
+    /// The rows come out as they do one record at a time all the same, but for
+    /// `first_seen`, which follows the key's history rather than its state: the earliest
+    /// time its records carry; and `resolved_version`, drawn once for the key rather than
+    /// once a record, which only needs to be new (0119 A2). So a key repeats only where
     /// neither can differ: a local entity, every record of it in the block appended at
     /// one time, the first a whole state (a `create`, or an `adopt` with a state), so
     /// that the entity is there from the first record on, and the rest whole states or

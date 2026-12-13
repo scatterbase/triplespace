@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-13
-- **Updated:** 2026-12-13 (A1)
+- **Updated:** 2026-12-13 (A2)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0014](0014-caches-and-search.md), [0033](0033-backend-stack.md), [0056](0056-security-model.md), [0057](0057-web-tier.md)
 
@@ -110,3 +110,10 @@ His answers to the draft, reviewing it the same day:
 - **Source:** Direct: James, 2026-12-13, settling Q1
 - **Change:** extends §2
 - **Summary:** Where a Valkey is configured, `siprop=triplespace` reports `cache: {backend: "valkey", answering}`, `answering` being what the serving process last saw of it; without one, `cache: {backend: "none"}`. It is not an availability tool: the answer sends nothing to Valkey and only says how the response was served. Chapter text: 03 §9.8.
+
+### A2. A composition draws one version, however many records it folds
+
+- **Date:** 2026-12-13
+- **Source:** Direct: Claude, while building the version sequence, 2026-12-13; unconfirmed
+- **Change:** extends §5
+- **Summary:** A block of records that composes a key once draws one value from `view.resolved_version_seq`, not one per record, which retires 0013 A93's rule that a block moves `resolved_version` by the number of records it folds: a version only needs to be new. The `ETag` still hashes the transaction that last wrote the row (0014 A40), no longer because the counter starts again. Existing rows keep their values, and the sequence starts past the largest. Chapter text: 03 §7, §9.3.

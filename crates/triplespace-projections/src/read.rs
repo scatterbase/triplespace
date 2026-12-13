@@ -15,9 +15,9 @@ use scatter_wikibase_ids::TriplespaceId as _;
 
 /// One row's version of an entity (03 §9.3): the view it is in (the tenant's, or the
 /// shared view's, `""`, for a mirrored entity), its `resolved_version`, its `generation`,
-/// and the transaction that last wrote the row (`xmin`). `resolved_version` starts again
-/// when an entity goes and comes back; the writing transaction does not, so the triple
-/// never names two states.
+/// and the transaction that last wrote the row (`xmin`). `resolved_version` is drawn from
+/// one sequence and never repeats for an entity (0119 §5); the writing transaction is kept
+/// beside it, as it was while a per-row counter could start again (0014 A40).
 pub type Version = (String, i64, i32, i64);
 
 /// The versions of each of `ids` on `tenant`, from `view.entity`: the tenant's row and the
