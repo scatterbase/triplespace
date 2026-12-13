@@ -278,15 +278,18 @@ A record's **stored form** is how `scatter-log-postgres` keeps the body in `log.
 
 ### 3.1 Canonical CBOR
 
-*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §2.*
+*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §2, A47.*
 
 Record headers, record bodies and payloads are stored in the **core deterministic encoding of CBOR** ([RFC 8949](https://www.rfc-editor.org/rfc/rfc8949) §4.2.1). The encoding rules are:
 
 - the shortest form for every integer and length;
 - definite lengths only;
 - map keys sorted by their encoded bytes, with no duplicates;
-- only the CBOR tags listed in the payload type's schema;
+- no floats where an integer will do, and every float in the shortest width that round-trips (half, single or double), with NaN as `f97e00`;
+- no tags, no `undefined`, and no simple values but `false`, `true` and `null`;
 - arrays and maps nested at most 128 deep.
+
+These are [payloads.md](../api/payloads.md) §1's rules, and its test vectors check them. A packed body's fragment reference is a tag ([03](03-storage-caches-and-search.md) §3.3), and it can be one only because the encoding has none: it is never part of a canonical item, and the logical bytes are rebuilt before anything is decoded or hashed.
 
 The stored bytes are the preimage, so no separate canonicalization step exists. The decoder is strict: it re-encodes every item it reads and rejects the item if the bytes differ. A payload that decodes but is not canonical is therefore a verification failure, not a variant.
 

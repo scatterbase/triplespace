@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-13 (A46)
+- **Updated:** 2026-12-13 (A47)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -500,3 +500,11 @@ Replaced text: 01 §7 ("and so is one that loses the race to a record appended a
 - **Change:** extends §8
 - **Summary:** The check takes the partition's row lock, the lock an append takes, before it reads the key's newest record, and only when the write carries a base; a write without one takes it at its append as before. A graph holds an `override`'s statement when the current record of a mirror or source graph of its entity carries it, or a statement projected onto the entity has its ID; the check reads those records, not a revision number. An `override` of a statement none holds is refused as an invalid change set (`modification-failed` in the Action API). Chapter text: 01 §7.
 
+### A47. Canonical CBOR has no tags
+
+- **Date:** 2026-12-13
+- **Source:** Direct: James, design discussion of 2026-12-13
+- **Change:** corrects §2
+- **Summary:** Canonical CBOR allows no tags, no `undefined` and no simple values but `false`, `true` and `null`, and it writes floats in the shortest width that round-trips, with NaN as `f97e00`, as payloads.md §1 and the codec already had it. The chapter said that a payload type's schema could list tags it allowed, which no schema did, and it left out the float and simple-value rules. A packed body's fragment reference relies on there being no tags. An architecture review found it. Chapter text: 01 §3.1.
+
+Replaced text: 01 §3.1 ("only the CBOR tags listed in the payload type's schema").
