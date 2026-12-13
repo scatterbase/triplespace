@@ -4,8 +4,8 @@
 # slug         Lower-case name used in graph names (mirror/{slug}) and in the API.
 # number       Provider number for the revision-ID range: revid = number << 40 | n (0015 §2).
 #              0 is the instance itself and is never assigned; nor is 8191, the range of the page IDs the
-#              instance mints (0015 A70). 4194304–8388607 (2^22 to 2^23 − 1) are
-#              never assigned here either: each tenant assigns them to its entity sources (0078 §4).
+#              instance mints (0015 A70). A number is below 4096 (2^12), and the parser refuses any
+#              other: 4096–8190 are each tenant's to assign to its entity sources (0078 §4, A11).
 # issuer       The issuer (issuers.toml) that the provider's revisions attribute actors to,
 #              or the provider itself for providers without individual actors (0007 §6).
 # revision_ids true if the provider publishes revision IDs; then n is the upstream revision ID,
