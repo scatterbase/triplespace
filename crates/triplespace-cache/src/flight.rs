@@ -43,14 +43,20 @@ impl<V: Clone> Flights<V> {
         Fut: Future<Output = Result<V, E>>,
     {
         let cell = {
-            let mut inflight = self.inflight.lock().unwrap_or_else(|p| p.into_inner());
+            let mut inflight = self
+                .inflight
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             inflight.entry(key.to_string()).or_default().clone()
         };
         let answer = cell.get_or_try_init(compute).await.cloned();
         // Forget the key once the answer is in, or once it failed with no one else
         // waiting, unless another flight has replaced it. Callers join under this lock,
         // so the count of holders is exact here.
-        let mut inflight = self.inflight.lock().unwrap_or_else(|p| p.into_inner());
+        let mut inflight = self
+            .inflight
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if inflight.get(key).is_some_and(|c| Arc::ptr_eq(c, &cell))
             && (cell.initialized() || Arc::strong_count(&cell) == 2)
         {
@@ -141,7 +147,7 @@ mod tests {
             tokio::spawn(async move {
                 flights
                     .run("k", || async {
-                        tokio::time::sleep(Duration::from_secs(60)).await;
+                        tokio::time::sleep(Duration::from_mins(1)).await;
                         Ok::<_, ()>(1)
                     })
                     .await
