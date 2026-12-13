@@ -1,4 +1,4 @@
-//! Erasure (01 §5; 0006 §7, A16): the `erase` record's content, and what an erasure
+//! Erasure (01 §5; 0006 §7, A38): the `erase` record's content, and what an erasure
 //! changes in the views besides the record itself.
 //!
 //! A rebuild needs nothing here: it replays each target already erased in the log, and
@@ -16,7 +16,13 @@
 //! page's latest revision, since the page's text, links and categories are drawn from it,
 //! and MediaWiki refuses to hide it too ([`current_page_revision`]). A page record's
 //! `content` part is its operation, the title and content model it sets, without which a
-//! rebuild would lose the page or its move, so it is not erased.
+//! rebuild would lose the page or its move, so it is not erased on its own.
+//!
+//! By subject (0006 A39), an erasure takes every revision of an entity or a page: the
+//! entity's by its key, which the `erase` record names; the page's by page ID, as offsets,
+//! since a page's first record carries no key, with the page ID in the `erase` record's
+//! header. With everything erased the subject is gone, as a rebuild would leave it:
+//! [`rederive`] folds the entity to nothing, and [`clear_page`] takes the page's rows.
 
 use scatter_log::body::{ATTESTATION, COMMENT, CONTENT};
 use scatter_log::record::Record;
@@ -158,6 +164,47 @@ impl Erase {
     }
 }
 
+/// The offsets the `erase` record `record` erased in its partition: those it names, or
+/// for a key every record under it before the `erase` record, which is what the writer
+/// erased; later records under the key are not its.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn targets<C: PgClient>(
+    client: &C,
+    record: &Record,
+    erase: &Erase,
+) -> Result<Vec<u64>, String> {
+    match &erase.targets {
+        Targets::Offsets(o) => Ok(o.clone()),
+        Targets::Key(k) => {
+            let h = record.header();
+            Ok(
+                scatter_log_postgres::log::read_by_key(client, h.partition, k)
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .map(|(o, _)| o)
+                    .filter(|&o| o < h.offset)
+                    .collect(),
+            )
+        }
+    }
+}
+
+/// Takes the rows a page's records derive, once every one of them has lost its content,
+/// as a rebuild leaves a page none of whose records it applies (0006 A39): its row, its
+/// redirect, its search text, its links and categories; redirects to it no longer resolve.
+/// Its stored texts went with its records ([`rederive`]).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn clear_page(cx: &PgCx, tenant: &str, page_id: u64) -> Result<(), String> {
+    crate::pages::clear(cx, tenant, page_id).await
+}
+
 /// The index of a part by its name: `content`, `comment`, `attestation`, or a page
 /// record's `text` (payloads.md §9.1).
 #[must_use]
@@ -219,7 +266,8 @@ pub struct Rederived {
 /// Brings the views to what a rebuild would derive from the targets at `offsets` of
 /// `partition`, which an `erase` record at `erase_offset` has just erased in the log
 /// (module docs). For each target: its activity row again from the erased record; with
-/// its content erased, a change set's entity folded again and recomposed; with its text
+/// its content erased, a change set's entity folded again, its version cursor set back
+/// and recomposed; with its text
 /// erased, a page record's stored text deleted; and, whatever part went, the generation of its page or entity
 /// bumped with the tag queued (03 §9.6 items 1 and 3), and an entity's public form queued
 /// for the update stream (item 6).
@@ -235,6 +283,7 @@ pub async fn rederive(
     erase_offset: u64,
 ) -> Result<Rederived, String> {
     let mut out = Rederived::default();
+    let mut refold = Vec::new();
     let p = scatter_log_postgres::ids::partition_to_db(partition);
     for &offset in offsets {
         let slot = scatter_log_postgres::log::read(&*cx, partition, offset)
@@ -247,11 +296,10 @@ pub async fn rederive(
         let o = i64::try_from(offset).map_err(|e| e.to_string())?;
         let content_gone = text_erased(record);
         if content_gone && record.header().payload_type == PAYLOAD_CHANGESET {
-            if let Some(id) = entity_of(record) {
-                crate::revision_state::refold(cx, tenant, partition, &id).await?;
-                let id = id.as_str().to_string();
-                crate::inverse::queue(cx, tenant, std::slice::from_ref(&id)).await?;
-                out.recomposed.push(id);
+            if let Some(id) = entity_of(record)
+                && !refold.contains(&id)
+            {
+                refold.push(id);
             }
         } else if content_gone {
             cx.execute(
@@ -263,6 +311,7 @@ pub async fn rederive(
         }
         if let Some(tag) =
             crate::moderation::bump_record_subject(cx, tenant, partition, offset).await?
+            && !out.tags.contains(&tag)
         {
             if let Some(id) = tag.strip_prefix("entity:") {
                 crate::rdf_work::queue(cx, tenant, &[id]).await?;
@@ -279,12 +328,27 @@ pub async fn rederive(
             )
             .await
             .map_err(|e| crate::common::describe(&e))?;
-            if !out.tags.contains(&tag) {
-                out.tags.push(tag);
-            }
+            out.tags.push(tag);
         }
     }
+    // Each entity whose change sets lost their content, once however many did: its states
+    // and graph state folded again, its cursor moved to the newest change set left, and
+    // its composition queued, from which its resolved rows follow.
+    for id in refold {
+        crate::revision_state::refold(cx, tenant, partition, &id).await?;
+        crate::sources::reset_cursor(cx, partition, &id).await?;
+        let id = id.as_str().to_string();
+        crate::inverse::queue(cx, tenant, std::slice::from_ref(&id)).await?;
+        out.recomposed.push(id);
+    }
     Ok(out)
+}
+
+/// Whether `id` is a keyed entity's, whose records are filed under a surrogate rather
+/// than the ID (0009 §7), which erasure by subject does not reach yet.
+#[must_use]
+pub fn keyed(id: &EntityId) -> bool {
+    id.form() == IdForm::Keyed
 }
 
 /// The entity a change set's header names: its key, where that is an entity ID and not a

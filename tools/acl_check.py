@@ -18,7 +18,8 @@ Two halves, both run by default:
   the activity stream (live, replayed, opened before a restriction, held by a caller who
   then leaves the group), statements projected from a confidential entity, rollback as an
   oracle,
-  deletion fallout, erasure (refused without `ts-erase`, erased parts reaching no one),
+  deletion fallout, erasure (refused without `ts-erase`, erased parts reaching no one, a
+  page or an entity by subject),
   a bot of a member, the owner outside `suppress`, a revision whose text is
   hidden through every route that reads a text or a state by revision, and what a reader
   without credentials was served before a restriction, a hidden revision, a deletion or a
@@ -2124,6 +2125,28 @@ def erasure(x):
     log = anon.api(action="query", list="logevents", letype="erase", lelimit=50)
     must("the erasure is a log event", log, "\"erase\"")
     absent("the erasure's authority is ts-viewerasures'", log, ["acl-ticket-77"])
+    # By subject (0006 A39): a page and an entity, every revision, refused without
+    # `ts-erase`; with it, the page is gone for everyone and its text with it.
+    a.edit("Project:Erasable whole", "Erasable whole libel")
+    page = a.page_id("Project:Erasable whole")
+    q = a.new_item("Erasable whole item", "Erasable whole description")
+    must("before the erasure, anyone finds the page's text",
+         anon.api(action="query", list="search", srsearch="Erasable whole libel", srnamespace=4),
+         "Erasable whole")
+    for path in (f"/page/{page}/erase", f"/entity/{q}/erase"):
+        deny(f"anonymous erases {path}", anon.rest("POST", path, body))
+        deny(f"sysop outside suppress erases {path}", b.rest("POST", path, {**body, "token": b.token()}))
+    with suppressor(a):
+        must("owner in suppress erases a page by subject",
+             a.rest("POST", f"/page/{page}/erase", {**body, "token": a.token()}), "\"page\"")
+        must("owner in suppress erases an entity by subject",
+             a.rest("POST", f"/entity/{q}/erase", {**body, "token": a.token()}), "\"entity\"")
+    for who in (anon, b, a):
+        must(f"the page erased by subject is gone ({who.name})",
+             who.api(action="query", titles="Project:Erasable whole", prop="info"), "\"missing\"")
+        absent(f"its text reaches no one ({who.name})",
+               who.api(action="query", list="search", srsearch="Erasable whole libel", srnamespace=4),
+               ["Erasable whole"])
 
 
 def moves(x):

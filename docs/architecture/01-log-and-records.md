@@ -380,7 +380,7 @@ Checkpoints are stored beside their partition. They are not log records, since a
 
 ### 5.1 The `erase` record
 
-*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §7, A38; [0015](../decisions/0015-record-format-and-partition-registry.md) §1.*
+*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §7, A38, A39; [0015](../decisions/0015-record-format-and-partition-registry.md) §1.*
 
 **Erasure is a record.** An `erase` record is appended to the same partition as its targets. It names its targets in one of two ways:
 
@@ -389,7 +389,9 @@ Checkpoints are stored beside their partition. They are not log records, since a
 
 It also names the **parts** it erases in a `parts` field, any subset of the payload type's parts (`content`, `comment` and `attestation`, plus any the type adds) and all of them by default, a reason class and a reference to the authority for the erasure. The reason classes are `legal`, `privacy`, `upstream` (§5.4) and `operational`, extensible in `site` configuration ([0016](../decisions/0016-permissions-and-access-control.md) §6). Its own attestation records who erased. **Who** may erase is the `ts-erase` permission ([0016](../decisions/0016-permissions-and-access-control.md) §2; [09](09-security-and-moderation.md)).
 
-**Asking for one.** `POST /record/{partition}/{offset}/erase` erases one revision of a tenant's `local` or `pages` partition, with `ts-erase`; the body names `reason`, `authority`, optionally `parts` and a public `comment`, which the `erase` record's comment part holds. A page record's `content` part is its operation, the create, edit or move that sets its title and model, and is refused (`ts-erase-structural`): erasing it would take the page or its title with it. Its text is erased as its `text` part, and with no parts named a page record loses `text`, `comment` and `attestation`, written out in the `erase` record. The text of a page's latest revision is refused (`ts-erase-current`), as MediaWiki refuses to delete a current revision: the page is edited first. Erasing by key, and other partitions and payload types, come later.
+**Asking for one.** `POST /record/{partition}/{offset}/erase` erases one revision of a tenant's `local` or `pages` partition, with `ts-erase`; the body names `reason`, `authority`, optionally `parts` and a public `comment`, which the `erase` record's comment part holds. A page record's `content` part is its operation, the create, edit or move that sets its title and model, and is refused (`ts-erase-structural`): erasing it would take the page or its title with it. Its text is erased as its `text` part, and with no parts named a page record loses `text`, `comment` and `attestation`, written out in the `erase` record. The text of a page's latest revision is refused (`ts-erase-current`), as MediaWiki refuses to delete a current revision: the page is edited first. Other partitions and payload types come later.
+
+**By subject.** `POST /entity/{id}/erase` erases every change set of an entity in the tenant's `local` partition, and `POST /page/{id}/erase` every revision of a page in its `pages` partition; a talk page and a page's moderation log events are erasures of their own, and a subject the caller may not read is absent. With no parts named, every part of every revision goes, a page's `content` included, and the subject is gone (§5.3); `parts` may otherwise name only `comment` and `attestation`, which leave it standing. An entity's `erase` record names its key; a page's first record carries no key, so its revisions are found by page ID and named by offset, with the page ID in the `erase` record's header. The `erase` record itself carries no key, whatever it names, since an edit's base offset is checked against the newest record under its key ([0006](../decisions/0006-log-integrity-and-erasure.md) §8). A keyed entity is not erased by subject yet.
 
 ### 5.2 Effect on storage
 
@@ -411,7 +413,7 @@ UPDATE log.record SET body = $rewritten_body, erased = erased | $parts_mask, era
 
 ### 5.3 Effect on projections, and what remains
 
-*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §7, A38; [0012](../decisions/0012-api-requirements.md) §2.1; [0015](../decisions/0015-record-format-and-partition-registry.md) §1, §2.*
+*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §7, A38, A39; [0012](../decisions/0012-api-requirements.md) §2.1; [0015](../decisions/0015-record-format-and-partition-registry.md) §1, §2.*
 
 Projections replay the `erase` record and remove everything derived from the erased parts: resolved and source-graph triples, metadata-graph revision nodes, content hashes in the version cursor, and search entries. Rebuilding from the log excludes erased bodies automatically. What each erasure removes:
 
@@ -429,7 +431,7 @@ Hiding ([0001](../decisions/0001-revision-metadata-rdf.md) §4) is a projection-
 
 **Later records.** Change sets are deltas, so erasing a record can leave later records that refer to what it created. Replay skips a change set whose content is erased and folds the remaining ones: every later state of the entity in that partition is re-folded without it, and its graph state, composition and RDF follow. To remove an entity entirely, erase by key.
 
-**Who re-derives.** The writer brings the targets' views to what a rebuild derives from the erased log, in the unit of work that appends the `erase` record: the activity rows, a page's stored text, an entity's states. The `erase` record's own projections are its `erase/erase` activity row and the notifications it removes, so a rebuild from the log needs nothing more. An erased activity row keeps its target; its visibility carries an erased bit for each part (16 content, 32 comment, 64 attestation) beside MediaWiki's hidden bits, and the Action API's `erased` flag follows them. The purges an erasure starts are [03](03-storage-caches-and-search.md) §9.6's.
+**Who re-derives.** The writer brings the targets' views to what a rebuild derives from the erased log, in the unit of work that appends the `erase` record: the activity rows, a page's stored text, an entity's states and its version cursor, set back to the newest change set left, with that one's content hash. A subject erased whole is gone: a page's row, redirect, search text, links, categories and stored texts go, redirects to it no longer resolve, and its title may be created again under a new page ID; an entity is folded to nothing and its resolved rows follow. The `erase` record's own projections are its `erase/erase` activity row and the notifications it removes, so a rebuild from the log needs nothing more. An erased activity row keeps its target; its visibility carries an erased bit for each part (16 content, 32 comment, 64 attestation) beside MediaWiki's hidden bits, and the Action API's `erased` flag follows them. The purges an erasure starts are [03](03-storage-caches-and-search.md) §9.6's.
 
 ### 5.4 Mirror partitions and upstream redaction
 

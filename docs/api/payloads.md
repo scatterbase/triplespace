@@ -380,8 +380,9 @@ The comment part carries the reason the job was started with.
 
 ## 6. `scatter:v0/erase`
 
-In any partition, keyed by the erased key when erasing by key, otherwise `null` (0006 §7;
-0015 §1).
+In any partition, with no key, whatever it names: an edit's base offset is checked against
+the newest record under a key (0006 §7, §8, A39; 0015 §1). Erasing a page's revisions, it
+carries the page ID (header field 9).
 
 ```json
 {"targets": {"offsets": [41, 42]}, "parts": ["attestation"], "reason": "privacy", "authority": "ticket:4411"}
@@ -391,7 +392,7 @@ In any partition, keyed by the erased key when erasing by key, otherwise `null` 
 
 | Field | Meaning |
 |---|---|
-| `targets` | `{offsets: […]}` in this partition, or `{key}` for every record with that key |
+| `targets` | `{offsets: […]}` in this partition, or `{key}` for every record with that key before this one |
 | `parts` | The parts erased: `content`, `comment`, `attestation`, and any a type adds (`text`, `wikitext`, `html`); absent means all |
 | `reason` | `legal`, `privacy`, `upstream`, `operational`, or a class `site` configuration adds |
 | `authority` | A reference, as text: a ticket, a notice, an upstream log ID, or for an instance act the authority record `{partition}:{offset}` |

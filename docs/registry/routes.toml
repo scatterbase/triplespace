@@ -304,6 +304,11 @@ purpose = "The provenance response of [0003](../decisions/0003-statement-ui.md) 
 sources = "[0012](../decisions/0012-api-requirements.md) §5; [0031](../decisions/0031-property-constraints.md) §6; [0116](../decisions/0116-inverse-properties.md) §7"
 
 [[route]]
+routes = ["POST /entity/{id}/erase"]
+purpose = "Erases every change set of the entity in the tenant's `local` partition, with `ts-erase`: with no `parts`, all of each, so that the entity is gone ([01](01-log-and-records.md) §5.3); with `parts` naming only `comment` and `attestation`, those. `reason`, `authority` and `comment` as for one revision; an entity the caller may not read is absent"
+sources = "[0006](../decisions/0006-log-integrity-and-erasure.md) A39"
+
+[[route]]
 routes = ["GET /entity/{id}/referrers"]
 purpose = "Entities referring to this one, with their roles, paged, from `view.entity_ref` ([17](17-federation-and-publication.md) §5.3)"
 sources = "[0012](../decisions/0012-api-requirements.md) §5, A100"
@@ -555,6 +560,11 @@ purpose = "Copies the fork's files ([13](13-mirrored-pages.md))"
 sources = "[0054](../decisions/0054-forking-a-mirrored-page.md) §11"
 
 [[route]]
+routes = ["POST /page/{id}/erase"]
+purpose = "Erases every revision of the page, its first included, with `ts-erase`: with no `parts`, all of each, so that the page is gone and its title free ([01](01-log-and-records.md) §5.3); with `parts` naming only `comment` and `attestation`, those. A page the caller may not read is absent"
+sources = "[0006](../decisions/0006-log-integrity-and-erasure.md) A39"
+
+[[route]]
 routes = ["GET /page/{id}/history"]
 purpose = "A page's history as activity rows; composite for a talk page ID: the rows of every thread attached to it, home or listing, plus the attach, detach and move events, in one sequence ordered by time ([0019](../decisions/0019-discussions.md) §7, [14](14-discussions.md))"
 sources = "[0012](../decisions/0012-api-requirements.md) §5; [0019](../decisions/0019-discussions.md) §9"
@@ -696,7 +706,7 @@ sources = "[0012](../decisions/0012-api-requirements.md) §5"
 
 [[route]]
 routes = ["POST /record/{partition}/{offset}/erase"]
-purpose = "Erases parts of a revision of the tenant's `local` or `pages` partition, with `ts-erase`: `reason` (a reason class), `authority`, `parts` (every part where absent) and `comment`, the public reason. Appends the `erase` record ([01](01-log-and-records.md) §5); the content of a page's latest revision is refused (`ts-erase-current`)"
+purpose = "Erases parts of a revision of the tenant's `local` or `pages` partition, with `ts-erase`: `reason` (a reason class), `authority`, `parts` (every part where absent) and `comment`, the public reason. Appends the `erase` record ([01](01-log-and-records.md) §5); a page record's `content` is refused (`ts-erase-structural`), and so is the text of a page's latest revision (`ts-erase-current`)"
 sources = "[0006](../decisions/0006-log-integrity-and-erasure.md) A38"
 
 [[route]]

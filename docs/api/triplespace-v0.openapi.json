@@ -1597,6 +1597,153 @@
         }
       }
     },
+    "/entity/{id}/erase": {
+      "post": {
+        "operationId": "eraseEntity",
+        "summary": "Erase an entity's revisions",
+        "description": "Erases every change set of the entity in the tenant's `local` partition, in one unit of work, with one `erase` record that names the entity's key (architecture 01 §5.1, §5.3; ADR 0006 A39). With no `parts` the entity is gone from every view, as a rebuild leaves it; its ID is not freed. Needs `ts-erase`; a request made with a session cookie carries its CSRF token as `token` in the body.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The entity ID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason",
+                  "authority"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "legal",
+                      "privacy",
+                      "upstream",
+                      "operational"
+                    ],
+                    "description": "The reason class."
+                  },
+                  "authority": {
+                    "type": "string",
+                    "description": "A reference to what the erasure answers: a ticket, a notice."
+                  },
+                  "parts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "comment",
+                        "attestation"
+                      ]
+                    },
+                    "description": "Absent: every part of every revision, so that the subject is gone. Else only `comment` and `attestation`, which leave it standing."
+                  },
+                  "comment": {
+                    "type": "string",
+                    "description": "The public reason, held in the `erase` record's comment part."
+                  },
+                  "token": {
+                    "type": "string",
+                    "description": "The CSRF token, where the request carries a session cookie."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The `erase` record and what it erased.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "erase",
+                    "erased"
+                  ],
+                  "properties": {
+                    "erase": {
+                      "type": "object",
+                      "properties": {
+                        "offset": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "erased": {
+                      "type": "object",
+                      "properties": {
+                        "entity": {
+                          "type": "string"
+                        },
+                        "parts": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`missingparam`, `ts-erase-part`, `ts-erase-reason`, `ts-erase-subject-parts` (parts other than only `comment` and `attestation`) or `ts-erase-keyed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks `ts-erase`, or the CSRF token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such subject the caller may read, or one with no revisions in the tenant's partition (`ts-erase-no-revisions`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/entity/{id}/referrers": {
       "get": {
         "operationId": "getEntityReferrers",
@@ -3890,6 +4037,154 @@
           },
           "410": {
             "description": "`ts-page-deleted`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/page/{id}/erase": {
+      "post": {
+        "operationId": "erasePage",
+        "summary": "Erase a page's revisions",
+        "description": "Erases every revision of the page in the tenant's `pages` partition, its first included, in one unit of work, with one `erase` record that names them by offset (architecture 01 §5.1, §5.3; ADR 0006 A39). With no `parts` the page is gone, as a rebuild leaves it: its title, links, categories and search text go, redirects to it no longer resolve, and its title may be created again under a new page ID. Needs `ts-erase`; a request made with a session cookie carries its CSRF token as `token` in the body.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The page ID.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason",
+                  "authority"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "legal",
+                      "privacy",
+                      "upstream",
+                      "operational"
+                    ],
+                    "description": "The reason class."
+                  },
+                  "authority": {
+                    "type": "string",
+                    "description": "A reference to what the erasure answers: a ticket, a notice."
+                  },
+                  "parts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "comment",
+                        "attestation"
+                      ]
+                    },
+                    "description": "Absent: every part of every revision, so that the subject is gone. Else only `comment` and `attestation`, which leave it standing."
+                  },
+                  "comment": {
+                    "type": "string",
+                    "description": "The public reason, held in the `erase` record's comment part."
+                  },
+                  "token": {
+                    "type": "string",
+                    "description": "The CSRF token, where the request carries a session cookie."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The `erase` record and what it erased.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "erase",
+                    "erased"
+                  ],
+                  "properties": {
+                    "erase": {
+                      "type": "object",
+                      "properties": {
+                        "offset": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "erased": {
+                      "type": "object",
+                      "properties": {
+                        "page": {
+                          "type": "integer"
+                        },
+                        "parts": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`missingparam`, `ts-erase-part`, `ts-erase-reason`, `ts-erase-subject-parts` (parts other than only `comment` and `attestation`) or `ts-erase-keyed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks `ts-erase`, or the CSRF token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such subject the caller may read, or one with no revisions in the tenant's partition (`ts-erase-no-revisions`).",
             "content": {
               "application/json": {
                 "schema": {

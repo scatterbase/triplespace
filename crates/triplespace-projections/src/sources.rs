@@ -199,6 +199,39 @@ impl EntitySourceProjection {
     }
 }
 
+/// Sets `id`'s cursor in `partition` to what its records leave it at, erased ones read as
+/// absent (01 §5.3): an erasure calls it once it has taken a change set's content, since
+/// a rebuild would leave the cursor at the newest change set that still has one, with
+/// that one's content hash. Each record sets or removes the row alone, so the newest
+/// change set about the entity with its content decides it; with none, there is no row.
+///
+/// # Errors
+///
+/// The database's, or a record that does not decode.
+pub(crate) async fn reset_cursor(cx: &PgCx, partition: u64, id: &EntityId) -> Result<(), String> {
+    let info = partition_info(cx, partition).await?;
+    EntitySourceProjection::delete(cx, &info.tenant, id, &info.name).await?;
+    let Some(key) = crate::common::header_key_for(cx, id).await? else {
+        return Ok(());
+    };
+    let records = scatter_log_postgres::log::read_by_key(cx, partition, &key)
+        .await
+        .map_err(|e| e.to_string())?;
+    for (_, record) in records.iter().rev() {
+        if record.header().payload_type != PAYLOAD_CHANGESET {
+            continue;
+        }
+        let Some(op) = operation(record)? else {
+            continue;
+        };
+        if entity_subject(&op).as_ref() == Some(id) {
+            EntitySourceProjection::apply_record(cx, record).await?;
+            break;
+        }
+    }
+    Ok(())
+}
+
 /// The size a record contributes: the operation's own `size` for a `put`, else the
 /// content part's length.
 fn content_size(record: &Record, declared: Option<u64>) -> i32 {
