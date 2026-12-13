@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-07
-- **Updated:** 2026-11-13 (A13)
+- **Updated:** 2026-12-12 (A14)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0039](0039-files-and-media.md), [0081](0081-recovery-keys-and-continuations.md)
 
@@ -181,3 +181,13 @@ Replaced text: 08 §6.7.
 - **Source:** Direct: Claude, fixing what a review of the backup and restore found, 2026-11-13; unconfirmed
 - **Change:** extends §1, §4
 - **Summary:** The calls made: (1) **`bundle.cbor` states each partition's size and root** as the bundle holds it, `size` and `root` beside its name, and opening a bundle holds the files to them, for `verify` and a restore alike: a bundle that lost a partition's last segment file, the end of one, or the partition's whole directory was otherwise a shorter log that read whole, unless a checkpoint happened to lie past the cut; a bundle from before this entry states neither and opens as before; (2) **the carried sections state each table file's length and SHA-256**, `digests` in `carried/manifest.cbor`: the carried tables are in the clear, and nothing else said a file was whole; the sealed files need none, their last chunk saying that it is the last (A8 (2)); (3) **no table is held whole**: a backup writes each carried and sealed table as its `COPY` arrives, sealing a chunk at a time, and syncs the file; a restore reads and loads each a piece at a time, in one unit of work for all of them; before, each table was held in memory two or three times over and sent to the database as one message, which fails near 1 GiB, and `job_queue` carries uploads; the sealed format is unchanged; (4) **a restore reads every carried and sealed file through before it touches the database**, so that a file cut short or changed, or shares that do not open the backup, are found then and not after the log is loaded and the projections rebuilt; (5) **a restore moves `private.login_id` past every login the log holds**: the sequence was set from `private.login`, which a restore without the sealed sections leaves empty, so that the next login was minted as 1 and its record keyed `login:1`, a key the restored `logins` partition already held; (6) a backup records the migrations the database's own `ops.migration` holds, with the checksums it holds them under, not the list the backing-up binary has (0033 A31), so that a backup of a database a newer binary migrated says so, and an older binary refuses to restore it (A11 (5)) before making anything in the database.
+
+### A14. Blobs wait for upload records, not for the blob store
+
+- **Date:** 2026-12-12
+- **Source:** Direct: James, design discussion of 2026-12-12
+- **Change:** corrects §1
+- **Summary:** A bundle leaves file bytes out, and `--blobs include|list|omit` is not taken, until upload records exist: the blob store (`scatter-blob`) is built, but `scatter-files`, whose upload records name the blobs a bundle would carry, is not. 01 §8.2's account of what is built said file bytes waited for the blob store, and named no state for `--blobs`; an architecture review found the export command has no `--blobs` flag. Chapter text: 01 §8.2.
+
+Replaced text: 01 §8.2 ("file bytes are not included until the blob store exists").
+
