@@ -167,6 +167,9 @@ pub enum Scope {
 }
 
 /// `triplespace export`'s arguments.
+///
+/// `--blobs include|list|omit` (01 §8.2; 0039 §14) is not built yet: it waits for upload
+/// records to name the blobs a bundle would carry.
 #[derive(Debug, clap::Args)]
 pub struct Export {
     /// The Postgres URL.

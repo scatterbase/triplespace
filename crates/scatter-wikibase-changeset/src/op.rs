@@ -378,6 +378,11 @@ pub enum Operation {
         suppress: Option<bool>,
     },
     /// Sets the retention policy of an entity; on the wire, of several.
+    ///
+    /// The backfill a `retain` starts (01 §2.6; 0002 §5) is not built yet. Writing one
+    /// records the policy and nothing else: no revision's content is fetched as a `put`, there is
+    /// no `--history` choice and no `api` or `dump:{path}` source, and
+    /// `retention.api_max_entities` is not read.
     Retain {
         /// The entity, in a record.
         #[serde(default, skip_serializing_if = "Option::is_none")]

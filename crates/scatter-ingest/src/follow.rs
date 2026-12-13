@@ -21,6 +21,14 @@
 //! beside the next day's batches, a window at a time, and the closed day's job is finished
 //! once it is done (A8), so that following never waits for a whole day's compaction. A run
 //! that stops when caught up leaves the rest to the next run (A9).
+//!
+//! Upstream revision records (01 §2.6; 0015 §4) are not built yet. A change's revision ID,
+//! summary, actor and tags are not kept as a `scatter:v0/upstream-revision` record in
+//! `log/{provider}`: the follower writes the entity's state as a `put` and nothing else, no
+//! backfill or history dump writes them either, and no migration creates
+//! `view.upstream_revision`, which would serve them. Following upstream's redactions
+//! (01 §5.4; 0006 §7) is not built either: a source reads no deletion or suppression
+//! events, so the follower writes no erasure with reason `upstream`.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;

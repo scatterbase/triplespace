@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-04
-- **Updated:** 2026-10-09 (A2)
+- **Updated:** 2026-12-12 (A3)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0015](0015-record-format-and-partition-registry.md), [0018](0018-tenants.md), [0033](0033-backend-stack.md), [0039](0039-files-and-media.md), [0056](0056-security-model.md), [Record and payload shapes](../api/payloads.md)
 
@@ -143,3 +143,13 @@ Replaced text: §8 of this ADR.
 - **Date:** 2026-10-09
 - **Source:** 0050 §14
 - **Change:** relocates §1–§12
+
+### A3. The erasure worker's `VACUUM` is part of the design, not something that runs
+
+- **Date:** 2026-12-12
+- **Source:** Direct: James, design discussion of 2026-12-12
+- **Change:** corrects §6
+- **Summary:** The erasure worker runs its candidate sweep before the `VACUUM` it runs after an `erase`; neither is built, and erasure so far re-derives its views in the unit of work that appends the `erase` record (0006 A38). The text said the sweep ran before the `VACUUM` the worker "already runs", which read as describing something built; an architecture review found no erasure worker, fragment tables or sweeps. The design is unchanged, and the erasure code now says what is not built. Chapter text: 01 §5.2.
+
+Replaced text: 01 §5.2 ("before the `VACUUM` it already runs").
+
