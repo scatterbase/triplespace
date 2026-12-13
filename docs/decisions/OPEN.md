@@ -172,6 +172,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0119 A2](0119-the-shared-cache-in-valkey.md#a2-a-composition-draws-one-version-however-many-records-it-folds) | 2026-12-13 | A composition draws one version, however many records it folds |
 | [0119 A3](0119-the-shared-cache-in-valkey.md#a3-how-the-counters-and-spent-challenges-fall-back-and-how-they-are-keyed) | 2026-12-13 | How the counters and spent challenges fall back, and how they are keyed |
 | [0119 A4](0119-the-shared-cache-in-valkey.md#a4-how-an-external-login-flow-is-kept-in-valkey) | 2026-12-13 | How an external-login flow is kept in Valkey |
+| [0119 A5](0119-the-shared-cache-in-valkey.md#a5-the-entity-key-its-epoch-and-l1s-place-in-the-purge-queue) | 2026-12-13 | The entity key, its epoch, and L1's place in the purge queue |
 
 ## Open questions
 

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-13
-- **Updated:** 2026-12-13 (A4)
+- **Updated:** 2026-12-13 (A5)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0014](0014-caches-and-search.md), [0033](0033-backend-stack.md), [0056](0056-security-model.md), [0057](0057-web-tier.md)
 
@@ -131,3 +131,10 @@ His answers to the draft, reviewing it the same day:
 - **Source:** Direct: Claude, while building the external-login flows in Valkey, 2026-12-13; unconfirmed
 - **Change:** extends §2
 - **Summary:** A flow is the JSON of its `private.oauth_flow` row under `oauthc:{state hash}`, the ten minutes as its TTL. It is read from Valkey and, on a miss or while Valkey does not answer, from `private`, and an outcome or a pending identity is written where the flow is kept, over the Valkey key with its TTL kept. A session's pending identity is found in Valkey through `oauthc:pending:{tenant}:{session}`, whose value is the flow's state hash; keeping a new one drops the flow the key named before, as `private` drops the session's other pending flows. Finishing a flow deletes it from both; one Valkey could not delete lasts until its TTL with its outcome set, so its callback is refused. Chapter text: 03 §4.16.
+
+### A5. The entity key, its epoch, and L1's place in the purge queue
+
+- **Date:** 2026-12-13
+- **Source:** Direct: Claude, while building the `e:` key and L1's purge consumer, 2026-12-13; unconfirmed
+- **Change:** extends §4, §6
+- **Summary:** `e:` keeps the entity's composition rather than its served JSON: the resolved entity in source form with its derived terms, its page fields, its cluster's canonical member and how it is held. Who may read it, the rewrite to the consumer's preferred form and the filtering by `props` and `languages` run on every read, so one entry serves every reader and is keyed as the public form, `-{visibility epoch}`. Its key always carries the tenant, and its `{gen}` and `{ver}` name the tenant's row and the shared view's (`{tenant}.{shared}`, either empty where there is no row), since what is served is composed from both and a tenant's composition can differ from the shared view's; a mirrored entity is therefore kept once per tenant that reads it, not once for all (03 §9.4's sharing waits on knowing which reads are tenant-independent). It is written on a miss by the read that composed it, not by the composer, which does not reach L1. The cache epoch starts from the clock, in microseconds since 1970 when the database is made, since a database made afresh beside a Valkey that kept running draws its versions from 1 again and would otherwise meet the old keys (migration 0069). L1's position in the purge queue is the row `valkey:l1` of `ops.purge_hook`, starting at the queue's end; a `blob:` tag deletes nothing yet, since no `fi:` key is written. Single flight and the lock key between servers (03 §9.4) are not built. Chapter text: 03 §9.4, §9.6, §12.1.

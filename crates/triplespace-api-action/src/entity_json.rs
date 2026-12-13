@@ -85,14 +85,71 @@ pub fn present_preferring(
     base: &str,
     rewrite: &BTreeMap<String, String>,
 ) -> Value {
-    let (mut entity, page) = served(current);
+    present_composed(&Composed::of(current), registry, base, rewrite)
+}
+
+/// What an entity's served JSON is built from, and what L1 keeps of an entity under its
+/// `e:` key (03 §12.1): the resolved entity in source form, with its derived terms, the
+/// page fields, the cluster's canonical member, and how it is held, which decides who may
+/// read it. Who may read it and the rewrite to the consumer's preferred form are worked
+/// out on every read, so one entry serves every reader (0119 A5).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Composed {
+    /// The resolved entity, in source form, its derived terms added.
+    pub entity: Entity,
+    /// The page ID.
+    pub page_id: u64,
+    /// The latest revision ID.
+    pub lastrevid: Option<u64>,
+    /// When the latest record was appended, µs since the epoch.
+    pub modified: u64,
+    /// The canonical member of its cluster, where it is in one (04 §4).
+    pub canonical: Option<String>,
+    /// How it is held: what its `read` chain is worked out from (09 §9.2).
+    pub held: crate::pages::Held,
+}
+
+impl Composed {
+    /// What is served of an entity as read.
+    #[must_use]
+    pub fn of(current: &Current) -> Self {
+        let mut entity = current.resolved.entity.clone();
+        add_derived_terms(&mut entity);
+        Self {
+            entity,
+            page_id: current.page_id,
+            lastrevid: current.lastrevid,
+            modified: current.modified,
+            canonical: current.cluster.as_ref().map(|m| m.canonical.clone()),
+            held: crate::pages::Held::of(current),
+        }
+    }
+}
+
+/// The served JSON of a composed entity, as [`present_preferring`] builds it.
+#[must_use]
+pub fn present_composed(
+    composed: &Composed,
+    registry: &Registry,
+    base: &str,
+    rewrite: &BTreeMap<String, String>,
+) -> Value {
+    let mut entity = composed.entity.clone();
+    let (ns, title) = title_of(&entity.id, &entity.entity_type);
+    let page = PageInfo {
+        pageid: Some(composed.page_id),
+        ns: Some(ns),
+        title: Some(title),
+        lastrevid: composed.lastrevid,
+        modified: Some(iso8601(composed.modified)),
+    };
     rewrite_values(&mut entity, rewrite);
     let text = entity.to_wikibase_json(&hasher_for(&entity.id, registry, base), Some(&page));
     let mut v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-    if let Some(m) = &current.cluster
-        && m.canonical != entity.id.as_str()
+    if let Some(canonical) = &composed.canonical
+        && canonical != entity.id.as_str()
     {
-        v["canonical"] = json!(m.canonical);
+        v["canonical"] = json!(canonical);
     }
     v
 }

@@ -52,9 +52,41 @@ pub fn matches(pattern: &str, key: &str) -> bool {
     go(pattern.as_bytes(), key.as_bytes())
 }
 
+/// The keys of §12.1 that begin with a page's ID, which a `page:{id}` tag deletes.
+const PAGE_KEYS: [&str; 6] = ["p", "css", "th", "tp", "sc", "sp"];
+
+/// The patterns of the keys a purge-queue tag deletes, under `epoch` and every tenant
+/// segment (03 §9.6 step 2): `entity:{id}` the ID's `e:`, `t:` and `prov:` keys;
+/// `page:{id}` every key that begins with the page's ID; `record:{partition}:{offset}` the
+/// record's `d:` keys; `file:{tenant}:{page id}` the file's `fi:` keys. Any other tag, a
+/// tenant's, a namespace's or a set's, deletes nothing, since its visibility epoch or the
+/// generations it bumped have already made every entry under it unreachable.
+#[must_use]
+pub fn purge_patterns(epoch: i64, tag: &str) -> Vec<String> {
+    let under = |rest: String| format!("c{epoch}:*:{rest}:*");
+    let Some((kind, rest)) = tag.split_once(':') else {
+        return Vec::new();
+    };
+    let id = escape(rest);
+    match kind {
+        "entity" => vec![
+            under(format!("e:{id}")),
+            under(format!("t:*:{id}")),
+            under(format!("prov:{id}")),
+        ],
+        "page" => PAGE_KEYS
+            .iter()
+            .map(|k| under(format!("{k}:{id}")))
+            .collect(),
+        "record" => vec![under(format!("d:{id}"))],
+        "file" => vec![under(format!("fi:{id}"))],
+        _ => Vec::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{cached, escape, every_tenant, matches};
+    use super::{cached, escape, every_tenant, matches, purge_patterns};
 
     // 0119 §6: the epoch, then the tenant, empty for a shared value, then the key.
     #[test]
@@ -81,5 +113,28 @@ mod tests {
         let p = every_tenant(1, "sug:en:item:Q*");
         assert!(matches(&p, "c1::sug:en:item:Q*x"));
         assert!(!matches(&p, "c1::sug:en:item:Qx"));
+    }
+
+    // 03 §9.6 step 2: each tag deletes its keys under the current epoch and every tenant
+    // segment, and nothing beyond them; a tenant's or a namespace's tag deletes nothing.
+    #[test]
+    fn purge_tags_match_their_keys() {
+        let deletes = |tag: &str, key: &str| purge_patterns(7, tag).iter().any(|p| matches(p, key));
+        assert!(deletes("entity:Q42", "c7:lb:e:Q42:0:-3:17"));
+        assert!(deletes("entity:Q42", "c7::e:Q42:0:-:17"));
+        assert!(deletes("entity:Q42", "c7:lb:t:en:Q42:0:-3:17"));
+        assert!(deletes("entity:Q42", "c7:lb:prov:Q42:1:-3:17"));
+        assert!(!deletes("entity:Q42", "c7:lb:e:Q420:0:-3:17"));
+        assert!(!deletes("entity:Q42", "c6:lb:e:Q42:0:-3:17"));
+        assert!(deletes("page:17", "c7:lb:p:17:0:-3:5:1:1:en"));
+        assert!(deletes("page:17", "c7:lb:tp:17:0:-3:99"));
+        assert!(!deletes("page:17", "c7:lb:p:170:0:-3:5:1:1:en"));
+        assert!(deletes("record:12:345", "c7:lb:d:12:345:0:-3"));
+        assert!(!deletes("record:12:345", "c7:lb:d:12:3456:0:-3"));
+        assert!(deletes("file:lb:17", "c7:lb:fi:lb:17:0:-3"));
+        assert!(purge_patterns(7, "tenant:lb").is_empty());
+        assert!(purge_patterns(7, "ns:4").is_empty());
+        // An ID's glob metacharacters match only themselves.
+        assert!(!deletes("entity:Q*", "c7:lb:e:Q42:0:-3:17"));
     }
 }

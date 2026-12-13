@@ -146,16 +146,18 @@ async fn a_bump_moves_the_epoch_and_is_announced() {
         }
     });
     triplespace_db::migrator().apply(&mut client).await.unwrap();
-    assert_eq!(epoch::read(&client).await.unwrap(), 0);
+    // 0119 A5: it starts from the clock, in microseconds since 1970.
+    let start = epoch::read(&client).await.unwrap();
+    assert!(start > 1_700_000_000_000_000, "{start}");
     client.batch_execute("LISTEN ts_test_l0").await.unwrap();
-    assert_eq!(epoch::bump(&client, "ts_test_l0").await.unwrap(), 1);
-    assert_eq!(epoch::bump(&client, "ts_test_l0").await.unwrap(), 2);
-    assert_eq!(epoch::read(&client).await.unwrap(), 2);
+    assert_eq!(epoch::bump(&client, "ts_test_l0").await.unwrap(), start + 1);
+    assert_eq!(epoch::bump(&client, "ts_test_l0").await.unwrap(), start + 2);
+    assert_eq!(epoch::read(&client).await.unwrap(), start + 2);
     let heard = tokio::time::timeout(Duration::from_secs(5), rx.recv())
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(epoch::from_notice(&heard), Some(1));
+    assert_eq!(epoch::from_notice(&heard), Some(start + 1));
 }
 
 /// A TCP proxy to `target` on `listener`, until the task is aborted, which drops every
