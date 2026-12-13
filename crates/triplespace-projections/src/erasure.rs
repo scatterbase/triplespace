@@ -272,6 +272,10 @@ pub struct Rederived {
 /// bumped with the tag queued (03 §9.6 items 1 and 3), and an entity's public form queued
 /// for the update stream (item 6).
 ///
+/// Not built yet: the erasure worker's `VACUUM` of the affected child table after an
+/// `erase` (01 §5.2; 0013 §3), and, for a `packed` partition, its fragment candidates and
+/// the candidate and full sweeps (0058 §6), since no partition is packed yet.
+///
 /// # Errors
 ///
 /// The database's, or a target that does not decode.
