@@ -667,6 +667,51 @@ impl IngestStore for PgIngest {
         max.map(from_db).transpose().map_err(store)
     }
 
+    async fn lock_partition(&self, cx: &mut PgCx, partition: u64) -> Result<(), IngestError> {
+        Ok(log::lock_partition(cx, partition).await?)
+    }
+
+    async fn offset_of_revid(
+        &self,
+        cx: &mut PgCx,
+        partition: u64,
+        key: &str,
+        revid: u64,
+    ) -> Result<Option<u64>, IngestError> {
+        Ok(log::offset_of_revid(cx, partition, key, revid).await?)
+    }
+
+    async fn sources_of(
+        &self,
+        cx: &mut PgCx,
+        tenant: &str,
+        entity_id: &EntityId,
+    ) -> Result<Vec<(String, u64)>, IngestError> {
+        triplespace_projections::queries::entities::sources_of(cx, tenant, entity_id.as_str())
+            .await
+            .map_err(db)?
+            .into_iter()
+            .map(|(graph, offset)| Ok((graph, from_db(offset).map_err(store)?)))
+            .collect()
+    }
+
+    async fn projected_statement(
+        &self,
+        cx: &mut PgCx,
+        tenant: &str,
+        entity_id: &EntityId,
+        statement: &str,
+    ) -> Result<bool, IngestError> {
+        triplespace_projections::queries::entities::projected_statement(
+            cx,
+            tenant,
+            entity_id.as_str(),
+            statement,
+        )
+        .await
+        .map_err(db)
+    }
+
     async fn latest_for_key(
         &self,
         cx: &mut PgCx,

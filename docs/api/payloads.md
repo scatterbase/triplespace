@@ -230,9 +230,10 @@ Every operation has `op` and a subject, `id` (an entity) or `page` (a page ID):
   never a record: the server resolves it and appends what happened, a `create` when
   nothing matched or an `add` keyed by the matched entity when something did, each
   carrying `match` and `via: "create-or-add"` so the log says what was asked as well as
-  what was done. With `overwrite: true` and a base revision, the matched entity's state is
-  replaced: the record is an `add` carrying the whole `entity` and `overwrite: true`,
-  which a projection applies as a replacement.
+  what was done. With `overwrite: true` and `baserevid`, the revision it replaces, the
+  matched entity's state is replaced: the record is an `add` carrying the whole `entity`
+  and `overwrite: true`, which a projection applies as a replacement. An `overwrite` that
+  matches an entity and carries no `baserevid` is refused (0002 §8.2, A50).
 - **`adopt`** is 0035 §3 exactly; `source_time` is the source's own string.
 - **`add`** merges: a term per language (`labels`/`descriptions` as `{lang: value}`,
   `aliases` as `{lang: [values]}`), statements under `claims` in Wikibase's statement
@@ -268,7 +269,9 @@ Every operation has `op` and a subject, `id` (an entity) or `page` (a page ID):
 
 A local write's `baserevid` (0006 §8) is a request field, checked against the newest
 record for the key before the append; it is **not** content and is not stored. The
-record's own place in history is its offset and header field 7.
+record's own place in history is its offset and header field 7. A `create-or-add` with
+`overwrite` carries its own `baserevid` in the operation, since a batch has no request
+field per line; it is checked the same way and is not stored either (0002 A50).
 
 ### 3.4 Keyed subjects and `scatter:v0/keyed-surrogate`
 

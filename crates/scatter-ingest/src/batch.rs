@@ -175,7 +175,19 @@ async fn write_ops<S: IngestStore>(
     let mut from = 0;
     while from < ops.len() {
         let graph = &graphs[from];
-        let to = from + graphs[from..].iter().take_while(|g| *g == graph).count();
+        // An overwrite is written alone, through its base check (0002 §8.2, A50).
+        if crate::write::is_overwrite(ops[from]) {
+            crate::write::write_to(store, pipeline, cx, request, ops[from], graph, registry)
+                .await?;
+            from += 1;
+            continue;
+        }
+        let to = from
+            + graphs[from..]
+                .iter()
+                .zip(&ops[from..])
+                .take_while(|(g, op)| *g == graph && !crate::write::is_overwrite(op))
+                .count();
         let owner = match graph {
             Graph::Mirror(_) => "",
             Graph::Local | Graph::Pages | Graph::Source(_) => request.tenant.as_str(),

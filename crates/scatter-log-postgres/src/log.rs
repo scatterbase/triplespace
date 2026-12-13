@@ -271,6 +271,41 @@ async fn fill_log_ids<'d, C: PgClient>(
     Ok(())
 }
 
+/// Locks a partition's row until the transaction ends, as an append does: a check made
+/// after it sees every record appended before its own write (0006 §8, A46).
+///
+/// # Errors
+///
+/// No such partition, or the database fails.
+pub async fn lock_partition<C: PgClient>(client: &C, partition: u64) -> Result<(), StoreError> {
+    partition_row(client, partition, true).await.map(|_| ())
+}
+
+/// The offset of a key's record with a revision ID (header field 7), read through the
+/// `(key, "offset")` index.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn offset_of_revid<C: PgClient>(
+    client: &C,
+    partition: u64,
+    key: &str,
+    revid: u64,
+) -> Result<Option<u64>, StoreError> {
+    let Ok(revid) = i64::try_from(revid) else {
+        return Ok(None);
+    };
+    let row = client
+        .query_opt(
+            "SELECT \"offset\" FROM log.record WHERE partition = $1 AND key = $2 AND revid = $3",
+            &[&partition_to_db(partition), &key, &revid],
+        )
+        .await
+        .map_err(|e| storage_error(&e))?;
+    row.map(|r| from_db(r.get(0))).transpose()
+}
+
 async fn partition_row<C: PgClient>(
     client: &C,
     partition: u64,

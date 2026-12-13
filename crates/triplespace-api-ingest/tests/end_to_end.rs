@@ -3194,3 +3194,66 @@ async fn lock_time_of_an_edit_inline_and_split() {
         );
     }
 }
+
+/// A base check races no write (01 §7; 0006 §8, A45): a write whose base is current when
+/// it starts, made while another unit of work has appended to the same key and not yet
+/// committed, waits for that unit and then sees its record, so it is a conflict, for a
+/// local base and for a mirror base alike.
+#[tokio::test]
+async fn a_base_check_sees_the_write_it_raced() {
+    if skipped() {
+        return;
+    }
+    let (client, backend) = fresh().await;
+    let client = seed(client).await;
+    let store = PgIngest::new(backend);
+    let p = pipeline();
+    let registry = Registry::default_registry();
+    let log_store = PgLog::new(client);
+    p.catch_up(&store, &log_store, CONFIG_PARTITION, 10)
+        .await
+        .unwrap();
+    let request = Request::new(TENANT, Attestation::by("librarybase:7"), NOW);
+    let op = |v: serde_json::Value| -> Operation { serde_json::from_value(v).unwrap() };
+    let create = op(json!({"op": "create", "id": "Q1", "entity": item("Q1", "One", &json!({}))}));
+    let mut cx = store.begin().await.unwrap();
+    let w = write_operation(&store, &p, &mut cx, &request, &create, registry)
+        .await
+        .unwrap();
+    store.commit(cx).await.unwrap();
+
+    let mut local = request.clone();
+    local.base_offset = Some(w.offset());
+    let mut mirror = request.clone();
+    mirror.base_absent = true;
+    for (based, first_op, second_op) in [
+        (
+            local,
+            op(json!({"op": "add", "id": "Q1", "labels": {"fr": "Un"}})),
+            op(json!({"op": "add", "id": "Q1", "labels": {"de": "Eins"}})),
+        ),
+        (
+            mirror,
+            op(json!({"op": "add", "id": "Q2", "labels": {"fr": "Deux"}})),
+            op(json!({"op": "add", "id": "Q2", "labels": {"de": "Zwei"}})),
+        ),
+    ] {
+        let mut first = store.begin().await.unwrap();
+        write_operation(&store, &p, &mut first, &request, &first_op, registry)
+            .await
+            .unwrap();
+        let commit_first = async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            store.commit(first).await.unwrap();
+        };
+        let second = async {
+            let mut cx = store.begin().await.unwrap();
+            let result = write_operation(&store, &p, &mut cx, &based, &second_op, registry).await;
+            store.rollback(cx).await.unwrap();
+            result
+        };
+        let ((), result) = tokio::join!(commit_first, second);
+        let err = result.expect_err("the second write is a conflict");
+        assert!(matches!(err, IngestError::Conflict { .. }), "{err}");
+    }
+}

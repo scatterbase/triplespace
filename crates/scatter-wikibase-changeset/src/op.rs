@@ -257,6 +257,10 @@ pub enum Operation {
         /// Replace the matched entity's state rather than merging; needs a base revision.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         overwrite: bool,
+        /// The revision the replacement is based on, as `baserevid` is (01 §2.5): required
+        /// for `overwrite` when the match key finds an entity (0002 §8.2, A50).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        baserevid: Option<u64>,
     },
     /// Writes one revision of a source wiki's entity as a local record under the source's
     /// ID (0035 §3, A12): its whole state, or the redirect it became, or, when the source
@@ -328,6 +332,10 @@ pub enum Operation {
         /// The state replaces the entity's (needs a base revision).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         overwrite: bool,
+        /// The base revision of an `overwrite`, from its `create-or-add` (0002 §8.2, A50):
+        /// checked as the record is written, never stored in it (payloads.md §3.3).
+        #[serde(default, skip_serializing)]
+        baserevid: Option<u64>,
     },
     /// Retracts local assertions.
     Remove {
@@ -604,6 +612,7 @@ impl Operation {
             match_key,
             entity,
             overwrite,
+            baserevid,
             ..
         } = self
         else {
@@ -631,6 +640,7 @@ impl Operation {
                     match_key: Some(match_key),
                     via: Some(Via::CreateOrAdd),
                     overwrite: true,
+                    baserevid,
                 };
             }
             return Self::Add {
@@ -659,6 +669,7 @@ impl Operation {
                 match_key: Some(match_key),
                 via: Some(Via::CreateOrAdd),
                 overwrite: false,
+                baserevid: None,
             };
         }
         let id = minted.expect("one of the two");
