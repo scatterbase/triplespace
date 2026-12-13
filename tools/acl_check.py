@@ -18,7 +18,8 @@ Two halves, both run by default:
   the activity stream (live, replayed, opened before a restriction, held by a caller who
   then leaves the group), statements projected from a confidential entity, rollback as an
   oracle,
-  deletion fallout, a bot of a member, the owner outside `suppress`, a revision whose text is
+  deletion fallout, erasure (refused without `ts-erase`, erased parts reaching no one),
+  a bot of a member, the owner outside `suppress`, a revision whose text is
   hidden through every route that reads a text or a state by revision, and what a reader
   without credentials was served before a restriction, a hidden revision, a deletion or a
   private tenant (the web tier's response cache, when the site is `triplespace-web`); and
@@ -2080,6 +2081,51 @@ def deletion(x):
            b.api(action="query", prop="revisions", rvprop="content", titles="Project:Secret"), ["Hush"])
 
 
+def erasure(x):
+    """`POST /record/{partition}/{offset}/erase` (01 §5; 0006 A38): refused without `ts-erase`,
+    a sysop included; the owner in `suppress` erases an old revision's text, comment and
+    attestation, which then reach no one, while the history keeps the revision; the latest
+    revision's text is refused; the `erase/erase` event is listed without its authority."""
+    a, b, anon = x.alice, x.bob, x.anon
+    first = a.post(action="edit", title="Project:Erasable", text="Erasable first text",
+                   summary="erasable libel", token=a.token())
+    rev = first.get("edit", {}).get("newrevid")
+    latest = a.post(action="edit", title="Project:Erasable", text="Erasable second text",
+                    summary="fix", token=a.token()).get("edit", {}).get("newrevid")
+    if not rev or not latest:
+        finding("WRONG: owner edits Project:Erasable", json.dumps(first)[:300])
+        return
+
+    def record(r):
+        rec = a.api(action="query", prop="revisions", revids=r, rvprop="ids|record")
+        rec = rec["query"]["pages"][0]["revisions"][0]["record"]
+        return f"/record/{rec['partition']}/{rec['offset']}/erase"
+
+    path, top = record(rev), record(latest)
+    must("before the erasure, anyone reads the old revision's text and summary",
+         anon.api(action="query", prop="revisions", rvprop="ids|comment|content", rvlimit=10,
+                  titles="Project:Erasable"), "erasable libel")
+    body = {"reason": "legal", "authority": "acl-ticket-77"}
+    deny("anonymous erases a revision", anon.rest("POST", path, body))
+    deny("sysop outside suppress erases a revision", b.rest("POST", path, {**body, "token": b.token()}))
+    with suppressor(a):
+        must("owner in suppress erases the old revision", a.rest("POST", path, {**body, "token": a.token()}),
+             "attestation")
+        deny("owner in suppress erases the latest revision's text",
+             a.rest("POST", top, {**body, "parts": ["text"], "token": a.token()}))
+    for who in (anon, b, a):
+        absent(f"the erased parts reach no one ({who.name})",
+               who.api(action="query", prop="revisions", rvprop="ids|comment|user|content", rvlimit=10,
+                       titles="Project:Erasable"),
+               ["Erasable first text", "erasable libel"])
+    must("the history keeps the erased revision",
+         anon.api(action="query", prop="revisions", rvprop="ids|flags", rvlimit=10, titles="Project:Erasable"),
+         "\"erased\"")
+    log = anon.api(action="query", list="logevents", letype="erase", lelimit=50)
+    must("the erasure is a log event", log, "\"erase\"")
+    absent("the erasure's authority is ts-viewerasures'", log, ["acl-ticket-77"])
+
+
 def moves(x):
     """`action=move` is checked at both ends (10 §2.5; 09 §3.4)."""
     a, b, m, anon = x.alice, x.bob, x.mallory, x.anon
@@ -3724,6 +3770,7 @@ SECTIONS = [
     ("includes", includes), ("threads", threads), ("discussions", discussions), ("watching", watching),
     ("stream", stream),
     ("deletion", deletion),
+    ("erasure", erasure),
     ("moves", moves),
     ("projections", projections),
     ("updates", updates),

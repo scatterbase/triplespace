@@ -1,4 +1,4 @@
-//! Erasure through `POST /record/{partition}/{offset}/erase` (01 §5; 0006 §7, A16; 03
+//! Erasure through `POST /record/{partition}/{offset}/erase` (01 §5; 0006 §7, A38; 03
 //! §9.6): the parts go from the log, the history keeps the revision with its flags, the
 //! stored text goes, a change set's later states are folded without it, the caches are
 //! told, and the erasure is a log event.
