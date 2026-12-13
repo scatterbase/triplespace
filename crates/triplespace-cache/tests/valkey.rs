@@ -337,12 +337,51 @@ async fn a_mark_is_set_once() {
     assert!(ttl > 0 && ttl <= 60_000, "{ttl}");
 }
 
-// 03 §9.8: with no Valkey, every counter and mark answers `Unavailable`, for the caller
-// to fall back.
+// 03 §9.4, §12.3: the lock key between servers is held by one holder at a time, is
+// released by its holder, and once expired and taken by another is not released by the
+// first.
+#[tokio::test]
+async fn a_lock_is_held_by_one_holder() {
+    use triplespace_cache::state;
+    let Some(l1) = valkey() else { return };
+    let e = own_epoch(&l1);
+    let k = state::lock(&key::cached(e, Some("lb"), "e:Q42:0.:-0:1."));
+    assert!(k.starts_with("lock:c"), "{k}");
+
+    let held = l1
+        .lock(&k, Duration::from_mins(1))
+        .await
+        .unwrap()
+        .expect("free");
+    assert!(l1.lock(&k, Duration::from_mins(1)).await.unwrap().is_none());
+    l1.unlock(held).await;
+    let again = l1
+        .lock(&k, Duration::from_millis(50))
+        .await
+        .unwrap()
+        .expect("released");
+
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    let other = l1
+        .lock(&k, Duration::from_mins(1))
+        .await
+        .unwrap()
+        .expect("expired");
+    l1.unlock(again).await;
+    assert!(
+        l1.lock(&k, Duration::from_mins(1)).await.unwrap().is_none(),
+        "a lapsed holder does not release another's lock"
+    );
+    l1.unlock(other).await;
+}
+
+// 03 §9.8: with no Valkey, every counter, mark and lock answers `Unavailable`, for the
+// caller to fall back.
 #[tokio::test]
 async fn without_valkey_counters_are_unavailable() {
     let l1 = L1::absent();
     assert!(l1.hit("rl:read:x", Duration::from_mins(1)).await.is_err());
     assert!(l1.count("rl:read:x").await.is_err());
     assert!(l1.mark("ch:x:y", u64::MAX).await.is_err());
+    assert!(l1.lock("lock:x", Duration::from_mins(1)).await.is_err());
 }

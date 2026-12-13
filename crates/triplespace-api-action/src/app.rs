@@ -118,6 +118,8 @@ struct Inner {
     s_maxage: std::sync::OnceLock<u32>,
     /// L1 (0119 §1): absent, until the server sets one.
     l1: std::sync::OnceLock<triplespace_cache::L1>,
+    /// The entities being composed for L1 in this process (03 §9.4): single flight.
+    entity_flights: triplespace_cache::Flights<Option<crate::entity_json::Composed>>,
     /// The in-process rate counters (07 §6.3).
     rates: crate::rate::Counters,
     stats: Arc<crate::rate::Stats>,
@@ -204,6 +206,7 @@ impl App {
                 rate_limits: std::sync::OnceLock::new(),
                 s_maxage: std::sync::OnceLock::new(),
                 l1: std::sync::OnceLock::new(),
+                entity_flights: triplespace_cache::Flights::default(),
                 rates: crate::rate::Counters::default(),
                 stats: Arc::default(),
             }),
@@ -252,6 +255,14 @@ impl App {
     pub fn set_l1(&self, l1: triplespace_cache::L1) -> bool {
         self.inner.l0.follow_cache_epoch(l1.clone());
         self.inner.l1.set(l1).is_ok()
+    }
+
+    /// The entities being composed for L1 in this process, by key (03 §9.4).
+    #[must_use]
+    pub(crate) fn entity_flights(
+        &self,
+    ) -> &triplespace_cache::Flights<Option<crate::entity_json::Composed>> {
+        &self.inner.entity_flights
     }
 
     /// The in-process rate counters (07 §6.3).

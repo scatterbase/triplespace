@@ -15,8 +15,12 @@
 //!   ([`crate::l1_purge`]).
 //! - **Written on a miss** by the read that composed it, for [`TTL`]; a read with no
 //!   Valkey, or one that does not answer, composes as before (03 §9.8).
-// not built yet (03 §9.4): single flight within a process and the lock key between
-// servers, which a large entity's first reads after a write would want.
+//! - **Composed once.** Concurrent misses for one key in a process share one composition
+//!   (single flight), and the one composing takes the lock key `lock:{key}` for
+//!   [`LOCK_TTL`], so that a server that finds it held waits for the entry the holder
+//!   writes, rather than compose the same entity at once (03 §9.4). It waits no longer
+//!   than the lock lasts, then composes; without Valkey the lock is skipped and single
+//!   flight still holds (03 §9.8). implements 0119 §6 (A6).
 
 use std::time::Duration;
 
@@ -29,6 +33,15 @@ use crate::response::ApiError;
 
 /// The `e:` key's TTL ceiling (03 §12.1).
 pub const TTL: Duration = Duration::from_hours(24);
+
+/// How long the lock on composing an entry lasts, and so the longest a server waits for
+/// another's entry before it composes the entity itself (03 §9.4).
+pub const LOCK_TTL: Duration = Duration::from_secs(5);
+
+/// The first wait between looks for the entry another server is composing; each doubles,
+/// up to [`LAST_LOOK`].
+const FIRST_LOOK: Duration = Duration::from_millis(10);
+const LAST_LOOK: Duration = Duration::from_millis(250);
 
 /// The `e:` key of an entity on `tenant` under `cache_epoch`, from its rows' versions and
 /// the tenant's visibility epoch; `None` where neither the tenant nor the shared view has
@@ -108,16 +121,55 @@ pub async fn composed(ctx: &Ctx, id: &EntityId) -> Result<Option<Composed>, ApiE
         return compose(ctx, id).await;
     };
     // Boxed: a Valkey command's future is large, and this one is held by every read's.
-    if let Some(body) = Box::pin(l1.get(&k)).await
-        && let Ok(kept) = serde_json::from_slice::<Composed>(&body)
-    {
+    if let Some(kept) = Box::pin(kept(l1, &k)).await {
         return Ok(Some(kept));
     }
+    Box::pin(ctx.app.entity_flights().run(&k, || fill(ctx, id, &k))).await
+}
+
+/// The entry under `k`, where L1 has a readable one.
+async fn kept(l1: &triplespace_cache::L1, k: &str) -> Option<Composed> {
+    serde_json::from_slice(&l1.get(k).await?).ok()
+}
+
+/// The entity's composition for a key L1 missed, composed under the lock between servers
+/// or taken from the entry its holder writes (03 §9.4).
+async fn fill(ctx: &Ctx, id: &EntityId, k: &str) -> Result<Option<Composed>, ApiError> {
+    let l1 = ctx.app.l1();
+    let lock_key = triplespace_cache::state::lock(k);
+    match l1.lock(&lock_key, LOCK_TTL).await {
+        Ok(Some(lock)) => {
+            // Another server may have written it between the miss and the lock.
+            let answer = match kept(l1, k).await {
+                Some(c) => Ok(Some(c)),
+                None => compose_and_keep(ctx, id, k).await,
+            };
+            l1.unlock(lock).await;
+            answer
+        }
+        Ok(None) => {
+            let until = tokio::time::Instant::now() + LOCK_TTL;
+            let mut wait = FIRST_LOOK;
+            while tokio::time::Instant::now() < until {
+                tokio::time::sleep(wait).await;
+                if let Some(c) = kept(l1, k).await {
+                    return Ok(Some(c));
+                }
+                wait = (wait * 2).min(LAST_LOOK);
+            }
+            compose_and_keep(ctx, id, k).await
+        }
+        Err(_) => compose_and_keep(ctx, id, k).await,
+    }
+}
+
+/// The entity composed from the graphs, and kept under `k`.
+async fn compose_and_keep(ctx: &Ctx, id: &EntityId, k: &str) -> Result<Option<Composed>, ApiError> {
     let composed = compose(ctx, id).await?;
     if let Some(c) = &composed
         && let Ok(body) = serde_json::to_vec(c)
     {
-        let _ = Box::pin(l1.set(&k, &body, TTL)).await;
+        let _ = ctx.app.l1().set(k, &body, TTL).await;
     }
     Ok(composed)
 }

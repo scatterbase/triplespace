@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-13
-- **Updated:** 2026-12-13 (A5)
+- **Updated:** 2026-12-13 (A6)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0014](0014-caches-and-search.md), [0033](0033-backend-stack.md), [0056](0056-security-model.md), [0057](0057-web-tier.md)
 
@@ -138,3 +138,10 @@ His answers to the draft, reviewing it the same day:
 - **Source:** Direct: Claude, while building the `e:` key and L1's purge consumer, 2026-12-13; confirmed by James, 2026-12-13
 - **Change:** extends §4, §6
 - **Summary:** `e:` keeps the entity's composition rather than its served JSON: the resolved entity in source form with its derived terms, its page fields, its cluster's canonical member and how it is held. Who may read it, the rewrite to the consumer's preferred form and the filtering by `props` and `languages` run on every read, so one entry serves every reader and is keyed as the public form, `-{visibility epoch}`. Its key always carries the tenant, and its `{gen}` and `{ver}` name the tenant's row and the shared view's (`{tenant}.{shared}`, either empty where there is no row), since what is served is composed from both and a tenant's composition can differ from the shared view's; a mirrored entity is therefore kept once per tenant that reads it, not once for all (03 §9.4's sharing waits on knowing which reads are tenant-independent). It is written on a miss by the read that composed it, not by the composer, which does not reach L1. The cache epoch starts from the clock, in microseconds since 1970 when the database is made, since a database made afresh beside a Valkey that kept running draws its versions from 1 again and would otherwise meet the old keys (migration 0069). L1's position in the purge queue is the row `valkey:l1` of `ops.purge_hook`, starting at the queue's end; a `blob:` tag deletes nothing yet, since no `fi:` key is written. Single flight and the lock key between servers (03 §9.4) are not built. Chapter text: 03 §9.4, §9.6, §12.1.
+
+### A6. Single flight and the lock key
+
+- **Date:** 2026-12-13
+- **Source:** Direct: Claude, while building single flight and the lock key for `e:`, 2026-12-13; unconfirmed
+- **Change:** extends §6
+- **Summary:** Single flight is per process and per key: the first request to miss computes, the rest wait for its answer, and the key is forgotten once answered, so a later request looks in L1 again. A computation that fails, or whose request is cancelled, is not handed on: the next waiter computes. The lock key between servers is `lock:{key}`, a key of 03 §12.3 without the epoch or tenant prefix, so no purge pattern finds it; its value is a token of its holder, and it is released by a compare-and-delete, so a holder whose lock lapsed does not release another's. It lasts five seconds. The holder looks for the entry once more after taking it, then composes and writes it; a server that finds it held looks for the entry at intervals doubling from 10 to 250 milliseconds while the lock lasts, then composes itself. It is taken on every `e:` miss rather than only a large entity's, since the size is not known before composing and one round trip is small beside a composition. Single flight applies where L1 is configured, whether or not it answers; with no Valkey configured a read composes as before, with neither. Chapter text: 03 §9.4, §12.3.
