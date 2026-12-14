@@ -78,7 +78,12 @@ pub async fn page(
     if hidden.every_page() {
         return Err(ApiError::permission_denied("read this wiki's reports"));
     }
-    if report.backing == Backing::Projection {
+    // Asked on the caller's connection: only the first build, once a tenant, takes another.
+    if report.backing == Backing::Projection
+        && !reports::is_on(db, tenant)
+            .await
+            .map_err(ApiError::internal)?
+    {
         reports::ensure_built(app.pool(), tenant)
             .await
             .map_err(ApiError::internal)?;

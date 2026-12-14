@@ -786,6 +786,23 @@ pub async fn rebuild_in<C: crate::common::Partitions>(c: &C, tenant: &str) -> Re
     Ok(total)
 }
 
+/// Whether a tenant's reports are on. A request that holds a connection asks this on it
+/// before [`ensure_built`], which takes one of its own: a request that holds one connection
+/// and waits for another deadlocks once as many are in flight as the pool has connections.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn is_on<C: PgClient>(c: &C, tenant: &str) -> Result<bool, String> {
+    Ok(c.query_opt(
+        "SELECT 1 FROM view.report_state WHERE tenant = $1 LIMIT 1",
+        &[&tenant],
+    )
+    .await
+    .map_err(|e| sql(&e))?
+    .is_some())
+}
+
 /// Turns a tenant's reports on, building them, unless they are on already. The state rows
 /// are committed before the build reads `view`, so a page written meanwhile either is in
 /// the build or queues its work, and none is lost between the two.
@@ -795,15 +812,7 @@ pub async fn rebuild_in<C: crate::common::Partitions>(c: &C, tenant: &str) -> Re
 /// The database's.
 pub async fn ensure_built(pool: &Pool, tenant: &str) -> Result<bool, String> {
     let conn = pool.get().await.map_err(|e| e.to_string())?;
-    let on = conn
-        .query_opt(
-            "SELECT 1 FROM view.report_state WHERE tenant = $1 LIMIT 1",
-            &[&tenant],
-        )
-        .await
-        .map_err(|e| sql(&e))?
-        .is_some();
-    if on {
+    if is_on(&**conn, tenant).await? {
         return Ok(false);
     }
     for r in projection_reports() {

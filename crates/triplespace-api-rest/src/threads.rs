@@ -123,7 +123,21 @@ async fn thread_gate(
     at: Timestamp,
 ) -> Result<Vec<scatter_actors::Acl>, Response> {
     let client = app.pool().get().await.map_err(|e| internal(&e))?;
-    let chain = thread_chain(&*client, tenant, id)
+    thread_gate_on(&client, tenant, who, id, at).await
+}
+
+/// [`thread_gate`] on a connection the caller already holds. A handler that holds one must
+/// use this: taking a second from the pool while holding the first deadlocks once as many
+/// such requests are in flight as the pool has connections, since the pool waits for a
+/// connection without limit.
+async fn thread_gate_on(
+    client: &deadpool_postgres::Object,
+    tenant: &str,
+    who: &Effective,
+    id: u64,
+    at: Timestamp,
+) -> Result<Vec<scatter_actors::Acl>, Response> {
+    let chain = thread_chain(&**client, tenant, id)
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(|| not_found(id))?;
@@ -1054,7 +1068,7 @@ pub async fn get(
         Err(r) => return r,
     };
     let at = Timestamp(triplespace_api_action::edit::now_micros());
-    let chain = match thread_gate(&app, &tenant.slug, &caller.effective, id, at).await {
+    let chain = match thread_gate_on(&client, &tenant.slug, &caller.effective, id, at).await {
         Ok(c) => c,
         Err(r) => return r,
     };
