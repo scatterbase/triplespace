@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Client compatibility (test plan §1.3–1.5): a database loaded from the Librarybase sample
 # fixture, the API on its own, a bot account with a key, and then the three client checks —
-# WikibaseIntegrator (api_check.py --wbi-login), Pywikibot (pwb_check.py) and
+# WikibaseIntegrator (wbi_check.py), Pywikibot (pwb_check.py) and
 # WikidataIntegrator (wdi_check.py) — each as a hard pass/fail. First, before any client
 # writes, every entity the fixture adopted is compared with the fixture itself
 # (api_check.py --compare-dump): content, page ID, lastrevid and every revision's history.
@@ -88,6 +88,7 @@ login="$($python -c 'import json,sys; print(json.load(open(sys.argv[1]))["login"
 TRIPLESPACE_WBI_SECRET="$($python -c 'import json,sys; print(json.load(open(sys.argv[1]))["secret"])' "$work/key.json")"
 export TRIPLESPACE_WBI_SECRET
 item_floor="$(psql "$url" -Atc "SELECT last_value FROM log.\"$tenant.item_id\"")"
+property_floor="$(psql "$url" -Atc "SELECT last_value FROM log.\"$tenant.property_id\"")"
 # The item the checks edit: the lowest-numbered one the fixture holds, unless ITEM says.
 item="${ITEM:-$(psql "$url" -Atc "SELECT id FROM view.entity WHERE tenant = '$tenant' AND type = 'item' ORDER BY length(id), id LIMIT 1")}"
 echo "login $login; item $item; item floor $item_floor"
@@ -127,12 +128,13 @@ for c in $checks; do
 	dump) run "Adopted as the fixture has it (api_check.py --compare-dump)" "$python" "$here/api_check.py" \
 		--api "$api" --tenant $tenant --db "$url" --sample "$(psql "$url" -Atc "SELECT count(*) FROM view.entity WHERE tenant = '$tenant'")" \
 		--compare-dump "$fixture" ;;
-	wbi) run "WikibaseIntegrator (api_check.py)" "$python" "$here/api_check.py" --api "$api" --tenant $tenant \
-		--db "$url" --ids "$item" --sample 10 --wbi-login "$login" --wbi-create-property ;;
+	wbi) run "WikibaseIntegrator (wbi_check.py)" "$python" "$here/wbi_check.py" --api "$api" \
+		--login "$login" --item "$item" --item-floor "$item_floor" --property-floor "$property_floor" \
+		--create-properties ;;
 	pwb) run "Pywikibot (pwb_check.py)" "$python" "$here/pwb_check.py" --api "$api" --tenant $tenant \
-		--login "$login" --other-login "$other" --item "$item" --item-floor "$item_floor" ;;
+		--login "$login" --other-login "$other" --item "$item" --item-floor "$item_floor" --create-properties ;;
 	wdi) run "WikidataIntegrator (wdi_check.py)" "$python" "$here/wdi_check.py" --api "$api" \
-		--login "$login" --item "$item" --item-floor "$item_floor" ;;
+		--login "$login" --item "$item" --item-floor "$item_floor" --create-properties ;;
 	*)
 		echo "unknown check $c (dump, wbi, pwb, wdi)"
 		exit 2
