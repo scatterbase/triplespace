@@ -313,7 +313,8 @@ the full-history dump, `tools/README.md`) and the internetdomains fixture. Befor
 writes, its `dump` step compares every adopted entity with the fixture itself
 (`api_check.py --compare-dump`): content, page ID, `lastrevid` and every revision's history, the
 offline form of §1.3's `--compare`. Then it runs all three client checks; any failure fails the
-run. CI's *Client compatibility* job runs it on every push with the clients
+run. CI's *Client compatibility* jobs run it on every push, one job per client (`CHECKS`, with
+`dump` in WikibaseIntegrator's), with the clients
 pinned in `tools/requirements-compat.txt`. Bumping a pin is a deliberate change whose result goes in
 the results log below and in `docs/clients.md`.
 

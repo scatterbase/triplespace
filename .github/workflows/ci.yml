@@ -231,15 +231,31 @@ jobs:
       - name: Catalogues checked
         if: always()
         run: python3 tools/probe_report.py --strict "$RUNNER_TEMP/probe.txt"
-      # For the Catalogues exercised job, which reads this job's probe file with the clients'.
+      # For the Catalogues exercised job, which reads this job's probe file with the others'.
       - uses: actions/upload-artifact@v7
         with:
           name: probe-e2e
           path: ${{ runner.temp }}/probe.txt
           retention-days: 7
 
+  # One job per client, so that a failure names its client and the three run side by side.
+  # Each sets up its own server (tools/client_compat.sh, CHECKS); the comparison of the adopted
+  # entities with the fixture rides with WikibaseIntegrator, whose script (api_check.py) does it.
   clients:
-    name: Client compatibility (WikibaseIntegrator, Pywikibot, WikidataIntegrator)
+    name: Client compatibility (${{ matrix.client }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - client: WikibaseIntegrator
+            checks: dump wbi
+            key: wbi
+          - client: Pywikibot
+            checks: pwb
+            key: pwb
+          - client: WikidataIntegrator
+            checks: wdi
+            key: wdi
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -261,10 +277,10 @@ jobs:
         with:
           toolchain: 1.95.0
       - uses: Swatinem/rust-cache@v2
-      # No ui/dist: the client checks run the server with its site off, the battery reads
-      # the pages' HTML, not their assets, and triplespace-ui builds without it.
+      # No ui/dist: the client checks run the server with its site off, and triplespace-ui
+      # builds without it.
       - name: Binaries
-        run: cargo build -p triplespace-cli -p triplespace-server -p triplespace-web
+        run: cargo build -p triplespace-cli -p triplespace-server
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -274,16 +290,64 @@ jobs:
       # change recorded in the test plan's log.
       - name: Clients
         run: pip install -r tools/requirements-compat.txt
-      # A database loaded from the Librarybase sample fixture, the API, a bot key, and the
-      # three checks; any failing check fails the job, WikidataIntegrator included.
-      # The CLI and both servers report what they use from the catalogues to one file (0107 §1),
+      # A database loaded from the Librarybase sample fixture, the API, a bot key, and this
+      # client's check; a failing check fails the job, WikidataIntegrator included.
+      # The CLI and the server report what they use from the catalogues to one file (0107 §1),
       # which the last step compares with them.
       - name: Checks
         env:
           TRIPLESPACE_PROBE: ${{ runner.temp }}/probe.txt
+          CHECKS: ${{ matrix.checks }}
         run: tools/client_compat.sh
-      # The permission model's attack battery against a second fresh server (09 §4–§5): every
-      # leak, escalation or false denial is a finding, and any finding fails the job.
+      # The permissions, settings and log events the run used, against permissions.toml,
+      # groups.toml, settings.toml and log-events.toml (0107; 24 §11), on the job's summary page:
+      # anything unlisted, or nothing observed at all, fails the job.
+      - name: Catalogues checked
+        if: always()
+        run: python3 tools/probe_report.py --strict "$RUNNER_TEMP/probe.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: probe-clients-${{ matrix.key }}
+          path: ${{ runner.temp }}/probe.txt
+          retention-days: 7
+
+  permissions:
+    name: Permission model (direct and through the web tier)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TRIPLESPACE_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.95.0
+      - uses: Swatinem/rust-cache@v2
+      # No ui/dist: the battery reads the pages' HTML, not their assets, and triplespace-ui
+      # builds without it.
+      - name: Binaries
+        run: cargo build -p triplespace-cli -p triplespace-server -p triplespace-web
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/requirements-compat.txt
+      # acl_check.py needs `requests`, which requirements-compat.txt pins with the clients.
+      - name: Python packages
+        run: pip install -r tools/requirements-compat.txt
+      # The permission model's attack battery against a fresh server (09 §4–§5): every leak,
+      # escalation or false denial is a finding, and any finding fails the job.
       - name: Permission model
         env:
           TRIPLESPACE_PROBE: ${{ runner.temp }}/probe.txt
@@ -296,26 +360,23 @@ jobs:
           TRIPLESPACE_PROBE: ${{ runner.temp }}/probe.txt
           WEB: "1"
         run: tools/acl_check.sh
-      # The permissions, settings and log events the runs used, against permissions.toml,
-      # groups.toml, settings.toml and log-events.toml (0107; 24 §11), on the job's summary page:
-      # anything unlisted, or nothing observed at all, fails the job.
       - name: Catalogues checked
         if: always()
         run: python3 tools/probe_report.py --strict "$RUNNER_TEMP/probe.txt"
       - uses: actions/upload-artifact@v7
         with:
-          name: probe-clients
+          name: probe-permissions
           path: ${{ runner.temp }}/probe.txt
           retention-days: 7
 
-  # The ratchet (0107 A2; 22 §4.9): what neither job above exercised, from both probe files
+  # The ratchet (0107 A2; 22 §4.9): what no job above exercised, from all their probe files
   # together, must be exactly what tools/probe_baseline.txt lists. A new route, module,
   # permission, setting, log event or tenancy switch is exercised through a running server, or
   # added to the baseline where a reviewer sees it; an entry that becomes exercised leaves it.
   catalogues:
     name: Catalogues exercised
     runs-on: ubuntu-latest
-    needs: [e2e, clients]
+    needs: [e2e, clients, permissions]
     permissions:
       contents: read
       actions: read
@@ -325,12 +386,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download "${{ github.run_id }}" --name probe-e2e --dir "$RUNNER_TEMP/e2e"
-          gh run download "${{ github.run_id }}" --name probe-clients --dir "$RUNNER_TEMP/clients"
+          gh run download "${{ github.run_id }}" --pattern 'probe-*' --dir "$RUNNER_TEMP/probes"
       - name: Ratchet
         run: >-
           python3 tools/probe_report.py --strict --ratchet tools/probe_baseline.txt
-          "$RUNNER_TEMP/e2e/probe.txt" "$RUNNER_TEMP/clients/probe.txt"
+          "$RUNNER_TEMP"/probes/probe-*/probe.txt
 
   # Every crate without `publish = false` is packaged and built from its package, and checked
   # by cargo-semver-checks against its latest version on crates.io, so that a path-only

@@ -3,7 +3,7 @@
 What the common Wikibase client libraries need from a server, what Triplespace does about it,
 and what a user of each library has to know. The reference for the API itself is
 [`api/mediawiki-compat.md`](api/mediawiki-compat.md); this page is about the clients. Each
-claim below is checked by `tools/client_compat.sh` in CI (job *Client compatibility*) against a
+claim below is checked by `tools/client_compat.sh` in CI (one *Client compatibility* job per client) against a
 server loaded from the Librarybase sample fixture, with the client versions pinned in
 `tools/requirements-compat.txt`.
 
