@@ -2196,6 +2196,17 @@ pub(super) async fn loaded_source(database: &str) {
         ),
     )
     .unwrap();
+    // A source's load runs as an account of its tenant (01 §1.4; 08 §8.1).
+    let owner: String = triplespace_cli::common::connect(database)
+        .await
+        .unwrap()
+        .query_one(
+            "SELECT actor_key FROM view.membership WHERE tenant = $1 AND \"group\" = 'owner' ORDER BY actor_key LIMIT 1",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
     sync::run(sync::Sync {
         job_id: None,
         database: database.to_string(),
@@ -2212,6 +2223,7 @@ pub(super) async fn loaded_source(database: &str) {
         writers: sync::WRITERS,
         no_gap_check: true,
         keep_stream: false,
+        subsidiary: Some(owner),
     })
     .await
     .expect("the load");

@@ -108,14 +108,14 @@ Actor records are projected to `view.actor`, whose columns, including `operator`
 
 ### 1.5 Providers without individual actors
 
-*Sources: [0007](../decisions/0007-actor-identity.md) §6; [0024](../decisions/0024-subsidiary-accounts.md) §1, §6.*
+*Sources: [0007](../decisions/0007-actor-identity.md) §6, A30; [0024](../decisions/0024-subsidiary-accounts.md) §1, §6.*
 
 OpenAlex publishes no per-change attribution. Its changes are attributed to:
 
 - the provider as a whole, an agent of type `prov:Organization` whose IRI comes from the provider registry;
 - the import job that brought the change in ([0002](../decisions/0002-source-graphs-and-mass-ingest.md) §8.3; [05](05-providers-and-ingest.md)), which is a `prov:Activity`.
 
-Such a provider has one actor record, of kind `provider` (§1.3), in its `actors/{provider}` graph (§1.6), written when the provider is registered; its agent type is `prov:Organization`. Every attestation, OpenAlex's mirror records included, names an actor key.
+Such a provider has one actor record, of kind `provider` (§1.3), in its `actors/{provider}` graph (§1.6), written when the provider is registered; its agent type is `prov:Organization`. Every attestation names an actor key, but OpenAlex's mirror records do not name the provider's: as for every load whose source names no editor, each record's attestation names the actor of the job that wrote it, and the provider is the partition's ([01](01-log-and-records.md) §1.4; [0007](../decisions/0007-actor-identity.md) A30).
 
 **The job's own actor is separate.** A job records who ran it on this instance. That is a local actor, a bot account. It is not the upstream actor. A local bot account is a `prov:SoftwareAgent` with `prov:actedOnBehalfOf` pointing at its operator's local account. Every bot account is a **subsidiary** of a primary account (§4.1), the operator is an attribute of its actor record, and a job's actor is always such a subsidiary, so "the account that ran a job" ([0002](../decisions/0002-source-graphs-and-mass-ingest.md) §8.3, [0011](../decisions/0011-logs.md) §6.3) is always a subsidiary, and its operator is always known (§4.6).
 

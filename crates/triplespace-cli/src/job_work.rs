@@ -64,6 +64,8 @@ impl Work for SyncWork {
             let mut args: sync::Sync = params(job)?;
             args.database.clone_from(&self.database);
             args.job_id = Some(job.job_id);
+            // The job runs as the actor the queue recorded for it (01 §1.4).
+            args.subsidiary = Some(job.actor.clone());
             on_thread(move || sync::run(args))
                 .await?
                 .map_err(|e| failed(&e))?;
@@ -91,6 +93,8 @@ impl Work for FollowWork {
             args.database.clone_from(&self.database);
             args.key_file.clone_from(&self.key_file);
             args.once = true;
+            // The follower runs as the actor the queue recorded for it (01 §1.4).
+            args.subsidiary = Some(job.actor.clone());
             let wait = follow::interval(&args).await.map_err(|e| failed(&e))?;
             let provider = args
                 .provider

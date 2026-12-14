@@ -209,7 +209,16 @@ async fn an_adoption_and_a_sync_run_through_the_queue() {
         "2"
     );
 
-    // The sync of an instance mirror: an instance job, its actor the farm's operator.
+    // The sync of an instance mirror: an instance job, run as the primary tenant's account
+    // named, which attests its job and its records (01 §1.4; 0046 §4, A13), where the operator would
+    // by default.
+    let owner = one(
+        &database,
+        &format!(
+            "SELECT actor_key FROM view.membership WHERE tenant = '{TENANT}' AND \"group\" = 'owner' ORDER BY actor_key LIMIT 1"
+        ),
+    )
+    .await;
     start(StartKind::Sync(sync::Sync {
         job_id: None,
         database: database.clone(),
@@ -226,6 +235,7 @@ async fn an_adoption_and_a_sync_run_through_the_queue() {
         writers: sync::WRITERS,
         no_gap_check: true,
         keep_stream: false,
+        subsidiary: Some(owner.clone()),
     }))
     .await;
     let synced = queued(&database).await;
@@ -247,6 +257,18 @@ async fn an_adoption_and_a_sync_run_through_the_queue() {
             Some("finished".into()),
             Some("internetdomains".into())
         ]]
+    );
+    assert_eq!(
+        rows(
+            &database,
+            &format!(
+                "SELECT DISTINCT actor_key FROM view.activity WHERE tenant = '' AND job_id = {synced}
+                 UNION SELECT actor_key FROM view.job WHERE tenant = '' AND job_id = {synced}"
+            )
+        )
+        .await,
+        vec![vec![Some(owner.clone())]],
+        "the queued sync ran as the account it was queued under"
     );
 
     // A dump that is gone when the runner comes to it: the job fails, under its ID, with
@@ -390,6 +412,7 @@ async fn a_follower_runs_a_pass_at_a_time() {
         key_file: key_file.clone(),
         anonymous: true,
         api: Some(quiet_wiki().await.0),
+        subsidiary: None,
     }))
     .await;
     let row = queued(&database).await;
@@ -506,6 +529,7 @@ async fn a_followers_failed_pass_is_tried_again() {
         key_file: key_file.clone(),
         anonymous: true,
         api: Some(broken_wiki().await),
+        subsidiary: None,
     }))
     .await;
     let row = queued(&database).await;
@@ -605,6 +629,7 @@ async fn a_follower_logs_in_from_the_accounts_login() {
         key_file: key_file.clone(),
         anonymous: false,
         api: Some(api),
+        subsidiary: None,
     }))
     .await;
     let row = queued(&database).await;

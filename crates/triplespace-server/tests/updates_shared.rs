@@ -228,6 +228,7 @@ async fn mirror(database: &str, dir: &Path, version: &str, dump: String, first: 
         writers: sync::WRITERS,
         no_gap_check: true,
         keep_stream: keep,
+        subsidiary: None,
     })
     .await
     .expect("sync");

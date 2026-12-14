@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-11-21 (A12)
+- **Updated:** 2026-12-13 (A14)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0010](0010-site-ui.md), [0039](0039-files-and-media.md), [0047](0047-special-pages.md)
 
@@ -191,3 +191,20 @@ Replaced text: 08 §7.5.
 - **Summary:** §2 had offsets 1 and 2 of the instance `config` be the primary tenant's `tenant:` record and the first `primary` record, but a `config` partition registers itself with `graph:config` at offset 1 (0015 §3), the instance's own partitions are registered before their first records, and the `farm` record carries the code derived from the founding record; `instance create` has written them in that order since multi-tenant round 1 (0018 A33). The order is stated by role: offset 0 the founding record; then `graph:config`; the `farm` record; the `graph:` records of the instance's own partitions; the settings and tenancy records; then the primary tenant's `tenant:` record and the first `primary` record. Every record after offset 0 that `instance create` writes is attested by `instance:{farm code}` with the founding record as authority, since no account of the primary tenant exists yet, so a single-tenant instance still needs no authority record and no `ts-prerogative` path before its first entity. The verifier checks offset 0 alone (0006 A37). Chapter text: 08 §7.2; 01 §2.4.
 
 Replaced text: 08 §7.2 ("offset 0 is the founding record (§2.2), and offsets 1 and 2, the `tenant:` and `primary` records, are attested by `instance:{farm code}` with the founding record as authority"); 01 §2.4 ("Offsets 1 and 2 of the instance `config`, the primary tenant's `tenant:` record and the first `primary` record, are attested by `instance:{farm code}` with the founding record as authority ([08] §7.2).").
+
+### A13. A load's records are attested by the job's actor
+
+- **Date:** 2026-12-13
+- **Source:** Direct: James, design discussion of 2026-12-13
+- **Change:** amends §4
+- **Summary:** A record a load or a follower writes into an instance partition is attested by the upstream actor where the source names one, and otherwise by the job's actor; since no load names upstream's editors yet, that is every such record today. A mirror sync or follow run from the shell, or queued with no account named, is the instance's job and is attested by the operator, `instance:{farm code}`; one queued under, or run naming, an account of the primary tenant is attested by that account. An entity source's load or follower writes into the tenant's partition and runs as an account of that tenant, named with `--subsidiary` and refused without one. Asked whether to fix the code, which attested every load as the operator, or the docs, James chose the code; asked who attests a record that names no upstream actor, he chose the job's actor over a provider actor, whose key form is undefined and which numeric issuers lack (0007 A30); asked what a shell run attests as, the operator for mirrors and an account for sources; and the check at append that refuses a disallowed attestor goes into a change of its own. §1.4 also takes in the instance as attestor of what `instance create` and the provisioner write (A10, A12), which it had not listed. Chapter text: 01 §1.4.
+
+Replaced text: 01 §1.4.
+
+### A14. How a load names its account
+
+- **Date:** 2026-12-13
+- **Source:** Direct: Claude, while building the job's actor for loads, 2026-12-13; unconfirmed
+- **Change:** extends §4
+- **Summary:** The account is named with `--subsidiary`, the flag `adopt` already takes for the same purpose, rather than a new `--as`, on `sync`, `follow` and their `job start` forms. A tenant run's account must be an active account of that tenant and an instance run's an active account of the primary tenant, or the operator; another key, an inactive account, or the operator on a tenant run is refused before anything is written. A queued load or follower runs as the actor its queue row records, which `job start` sets from `--subsidiary`, and for a tenant job without one from the tenant's owner, as it already does for an adoption: so a queued source load runs as the owner where a shell run must name an account. Chapter text: 01 §1.4.
+

@@ -161,6 +161,7 @@ async fn the_web_tier_and_the_embedded_site_serve_the_same_pages() {
         writers: sync::WRITERS,
         no_gap_check: true,
         keep_stream: false,
+        subsidiary: None,
     })
     .await
     .expect("sync");

@@ -141,6 +141,7 @@ async fn sync_into(database: &str, load: &Load) -> anyhow::Result<()> {
         writers: load.writers,
         no_gap_check: true,
         keep_stream: false,
+        subsidiary: None,
     })
     .await
 }

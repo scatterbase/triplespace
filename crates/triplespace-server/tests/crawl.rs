@@ -14,6 +14,21 @@ use triplespace_cli::{fetch, follow, instance, source, sync};
 
 const DB: &str = "tscrawl_test";
 const TENANT: &str = "reader";
+
+/// The tenant owner's actor key: a source's load runs as an account of its tenant
+/// (01 §1.4; 08 §8.1).
+async fn owner_key(database: &str) -> String {
+    triplespace_cli::common::connect(database)
+        .await
+        .unwrap()
+        .query_one(
+            "SELECT actor_key FROM view.membership WHERE tenant = $1 AND \"group\" = 'owner' ORDER BY actor_key LIMIT 1",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0)
+}
 const HOST: &str = "reader.example";
 
 fn admin_config() -> Option<Config> {
@@ -204,6 +219,7 @@ async fn a_crawl_queues_what_the_wiki_lists_and_what_it_no_longer_does() {
     }))
     .await
     .expect("source add");
+    let owner = owner_key(&database).await;
     let follow_args = || follow::Follow {
         database: database.clone(),
         provider: None,
@@ -216,6 +232,7 @@ async fn a_crawl_queues_what_the_wiki_lists_and_what_it_no_longer_does() {
         key_file: key_file.clone(),
         anonymous: true,
         api: None,
+        subsidiary: Some(owner.clone()),
     };
     let held = || {
         strings(
@@ -269,6 +286,7 @@ async fn a_crawl_queues_what_the_wiki_lists_and_what_it_no_longer_does() {
         writers: 1,
         no_gap_check: false,
         keep_stream: false,
+        subsidiary: Some(owner.clone()),
     };
     // Q3 is not listed: one more than a threshold of none.
     let refused = sync::run(crawl(0)).await.unwrap_err();

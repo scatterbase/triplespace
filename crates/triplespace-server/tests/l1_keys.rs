@@ -159,6 +159,7 @@ async fn a_mirrored_entity_is_kept_once_and_its_terms_and_provenance_beside_it()
         writers: sync::WRITERS,
         no_gap_check: true,
         keep_stream: false,
+        subsidiary: None,
     })
     .await
     .expect("sync");

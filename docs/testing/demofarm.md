@@ -500,8 +500,13 @@ curl -s "$R?action=wbgetentities&ids=LBQ1|LBP1&format=json" | jq .
 
 ## Phase 4: a foreign wiki with a local prefix (OpenCredit as `opencredit:`)
 
+A source's load runs as one of its tenant's accounts ([01](../architecture/01-log-and-records.md) §1.4), here
+`reader`'s owner:
+
 ```sh
-/usr/bin/time -l triplespace sync --tenant reader --source opencredit \
+READER=$(psql "$TRIPLESPACE_DATABASE_URL" -Atc \
+    "SELECT actor_key FROM view.membership WHERE tenant = 'reader' AND \"group\" = 'owner' LIMIT 1")
+/usr/bin/time -l triplespace sync --tenant reader --source opencredit --subsidiary "$READER" \
     --dump $DATA/creditunionswiki-20261004.xml --version 20261004 \
     --rejects oc-rejects.tsv 2> sync-oc.stderr | tee sync-oc.out
 ```
@@ -569,8 +574,8 @@ dump's newest revision). The source must be at `all`, so that new items are foll
 
 ```sh
 triplespace settings set --tenant reader 'entities.mirror' '{"opencredit": {"item": "all", "property": "all"}}'
-triplespace follow --tenant reader --source opencredit --once 2> follow1.stderr | tee follow1.out
-triplespace follow --tenant reader --source opencredit --once 2> follow2.stderr | tee follow2.out
+triplespace follow --tenant reader --source opencredit --subsidiary "$READER" --once 2> follow1.stderr | tee follow1.out
+triplespace follow --tenant reader --source opencredit --subsidiary "$READER" --once 2> follow2.stderr | tee follow2.out
 curl -s "http://reader.demofarm.test:8080/rest.php/triplespace/v0/provider/opencredit/mirror" | jq .
 ```
 
