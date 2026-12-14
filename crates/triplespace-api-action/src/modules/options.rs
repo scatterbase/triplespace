@@ -66,25 +66,33 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             }
         }
     }
-    let mut client = ctx
-        .app
-        .accounts_pool()
-        .get()
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
-    let tx = client.transaction().await?;
-    if reset {
-        preferences::reset_all(&*tx, &actor).await?;
+    // An action of the accounts service, which runs on that pool's connection
+    // (`api::connection_for`): its writes are one transaction on it, not on a second
+    // connection from the same pool.
+    if !ctx.client.begin().await? {
+        return Err(ApiError::internal(
+            "a unit of work is already open on the connection",
+        ));
     }
-    for (key, value) in &writes {
-        match value {
-            Some(v) => preferences::set(&*tx, &actor, key, v).await?,
-            None => {
-                preferences::reset(&*tx, &actor, key).await?;
+    let client: &tokio_postgres::Client = &ctx.client;
+    let written = async {
+        if reset {
+            preferences::reset_all(client, &actor).await?;
+        }
+        for (key, value) in &writes {
+            match value {
+                Some(v) => preferences::set(client, &actor, key, v).await?,
+                None => {
+                    preferences::reset(client, &actor, key).await?;
+                }
             }
         }
+        Ok::<(), ApiError>(())
     }
-    tx.commit().await?;
+    .await;
+    let ended = ctx.client.finish(written.is_ok()).await;
+    written?;
+    ended?;
     response.body.insert("options".into(), json!("success"));
     Ok(response)
 }

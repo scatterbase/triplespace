@@ -210,7 +210,7 @@ pub async fn post(
     Path((partition, offset)): Path<(u64, u64)>,
     body: Bytes,
 ) -> Response {
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -281,7 +281,7 @@ pub async fn entity(
     Path(id_text): Path<String>,
     body: Bytes,
 ) -> Response {
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -337,7 +337,7 @@ pub async fn page(
     Path(page_id): Path<u64>,
     body: Bytes,
 ) -> Response {
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };

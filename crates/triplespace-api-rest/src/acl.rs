@@ -60,7 +60,9 @@ async fn context_on(
     origin: Origin,
     headers: &HeaderMap,
 ) -> Result<Ctx, Response> {
-    let client = pool.get().await.map_err(|e| internal(&e))?;
+    let client = triplespace_api_action::lease::get(pool)
+        .await
+        .map_err(|e| internal(&e))?;
     let (tenant, caller) = prelude(app, &client, &origin, headers).await?;
     Ok(Ctx {
         accounts: tokio::sync::OnceCell::new(),

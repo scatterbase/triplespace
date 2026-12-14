@@ -131,7 +131,7 @@ pub async fn handle(
         Err(e) => return error(StatusCode::BAD_REQUEST, "bad-parameter", e),
     };
     let after = q.get("continue").cloned().unwrap_or_default();
-    let pooled = match app.pool().get().await {
+    let pooled = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };

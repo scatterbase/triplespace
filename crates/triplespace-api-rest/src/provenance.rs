@@ -377,7 +377,7 @@ pub async fn handle(
     let internal = |e: &dyn std::fmt::Display| {
         error(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())
     };
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };

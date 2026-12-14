@@ -41,9 +41,7 @@ fn plain(status: StatusCode, text: String) -> Response {
 }
 
 async fn context(app: App, origin: Origin, headers: &HeaderMap) -> Result<Ctx, Response> {
-    let client = app
-        .pool()
-        .get()
+    let client = crate::lease::get(app.pool())
         .await
         .map_err(|e| plain(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let tenant = match tenant::resolve(&app, &**client, &origin, headers).await {

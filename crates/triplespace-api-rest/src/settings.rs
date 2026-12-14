@@ -143,7 +143,7 @@ pub async fn schema(
     headers: HeaderMap,
     Query(q): Query<BTreeMap<String, String>>,
 ) -> Response {
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -278,7 +278,7 @@ pub async fn get(
     headers: HeaderMap,
     Query(q): Query<BTreeMap<String, String>>,
 ) -> Response {
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -386,7 +386,7 @@ pub async fn patch(
     Query(q): Query<BTreeMap<String, String>>,
     body: Bytes,
 ) -> Response {
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -434,7 +434,7 @@ pub async fn patch(
     let now = triplespace_api_action::edit::now_micros();
     // The checks of a login change read logins and OAuth clients through the accounts
     // service (0013 §4, A101); the save itself is the public API's.
-    let accounts = match app.accounts_pool().get().await {
+    let accounts = match triplespace_api_action::lease::get(app.accounts_pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };

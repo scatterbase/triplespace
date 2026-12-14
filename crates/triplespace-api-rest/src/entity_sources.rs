@@ -21,7 +21,7 @@ pub async fn handle(
     Extension(origin): Extension<Origin>,
     headers: HeaderMap,
 ) -> Response {
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };

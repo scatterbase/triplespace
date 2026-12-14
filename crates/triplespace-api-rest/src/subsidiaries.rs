@@ -184,7 +184,7 @@ pub async fn list(
     Extension(origin): Extension<Origin>,
     headers: HeaderMap,
 ) -> Response {
-    let client = match app.accounts_pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.accounts_pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -235,7 +235,7 @@ pub async fn create(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let client = match app.accounts_pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.accounts_pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -303,7 +303,7 @@ async fn change(
     body: &Bytes,
     what: &str,
 ) -> Response {
-    let client = match app.accounts_pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.accounts_pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -409,7 +409,7 @@ pub async fn keys_list(
     headers: HeaderMap,
     Path(name): Path<String>,
 ) -> Response {
-    let client = match app.accounts_pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.accounts_pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -440,7 +440,7 @@ pub async fn keys_issue(
     Path(name): Path<String>,
     body: Bytes,
 ) -> Response {
-    let client = match app.accounts_pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.accounts_pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -521,7 +521,7 @@ pub async fn keys_revoke(
     Path(name): Path<String>,
     Query(q): Query<BTreeMap<String, String>>,
 ) -> Response {
-    let client = match app.accounts_pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.accounts_pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };

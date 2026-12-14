@@ -88,6 +88,8 @@ pub struct App {
 
 struct Inner {
     pools: Pools,
+    /// Held by [`App::catch_up_async`]: one at a time.
+    catch_up: tokio::sync::Mutex<()>,
     store: PgIngest,
     /// The write store over the accounts service's pool: writes to the accounts partition.
     accounts_store: PgIngest,
@@ -190,6 +192,7 @@ impl App {
         Ok(Self {
             inner: Arc::new(Inner {
                 pools,
+                catch_up: tokio::sync::Mutex::new(()),
                 store,
                 accounts_store,
                 notify_store,
@@ -356,6 +359,11 @@ impl App {
     /// The store's or a projection's error.
     pub async fn catch_up_async(&self) -> Result<u64, String> {
         // Addressing writes inboxes in `private`: the notifier's pool (0013 §4, A99).
+        // One catch-up at a time: each replays everything behind, so a second at once
+        // would only repeat the first. It also bounds the connections they take: this
+        // one reads the log in a transaction of its own while the catch-up's units of
+        // work take theirs, from the same pool.
+        let _one = self.inner.catch_up.lock().await;
         let mut client = self.notify_pool().get().await.map_err(|e| e.to_string())?;
         let behind = triplespace_projections::queries::addressing::behind(&**client)
             .await
@@ -410,7 +418,9 @@ impl App {
     /// The store's, reading what is behind or clearing what has passed; a partition's
     /// failure is noted, not returned.
     pub async fn compose_behind(&self) -> Result<usize, String> {
-        let client = self.pool().get().await.map_err(|e| e.to_string())?;
+        let client = crate::lease::get(self.pool())
+            .await
+            .map_err(|e| e.to_string())?;
         // The accounts partition is composed by the role that writes it (0013 A99).
         triplespace_api_ingest::composition::compose_behind(&client, |name| {
             if name == "accounts" {
@@ -431,7 +441,9 @@ impl App {
     pub async fn stalled(
         &self,
     ) -> Result<Vec<triplespace_api_ingest::composition::Stalled>, String> {
-        let client = self.pool().get().await.map_err(|e| e.to_string())?;
+        let client = crate::lease::get(self.pool())
+            .await
+            .map_err(|e| e.to_string())?;
         triplespace_api_ingest::composition::stalled(&client)
             .await
             .map_err(|e| e.to_string())

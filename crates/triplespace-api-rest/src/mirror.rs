@@ -34,7 +34,7 @@ pub const QUEUED_CAP: u64 = 10_000;
 /// are kept under (`""` for a registry provider) and its kind.
 async fn target(
     app: &App,
-    client: &deadpool_postgres::Client,
+    client: &triplespace_api_action::lease::Conn,
     tenant: &str,
     code: &str,
 ) -> Result<Option<(&'static scatter_providers::Provider, String, &'static str)>, Response> {
@@ -103,7 +103,7 @@ pub async fn handle(
     headers: HeaderMap,
     Path(code): Path<String>,
 ) -> Response {
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };

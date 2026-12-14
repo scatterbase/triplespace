@@ -30,7 +30,6 @@ use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::Response;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
-use deadpool_postgres::Object;
 use scatter_log::body::{ATTESTATION, COMMENT, CONTENT};
 use scatter_log::cbor::Value as Cbor;
 use scatter_log::record::Record;
@@ -40,6 +39,7 @@ use triplespace_api_action::App;
 use triplespace_api_action::auth::bearer;
 use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::http_cache::{self, Class};
+use triplespace_api_action::lease::Conn;
 use triplespace_projections::feed::iso8601;
 use triplespace_rdf::bundle::{
     Offsets, PartitionRef, PartitionRow, Reader, Shown, published, redact,
@@ -53,7 +53,7 @@ pub const MAX_RANGE: u64 = 1000;
 
 /// A published partition, resolved for the caller.
 struct Opened {
-    client: Object,
+    client: Conn,
     tenant: String,
     reader: Reader,
     row: PartitionRow,
@@ -84,7 +84,9 @@ async fn open(
     headers: &HeaderMap,
     partition: u64,
 ) -> Result<Opened, Response> {
-    let client = app.pool().get().await.map_err(|e| internal(&e))?;
+    let client = triplespace_api_action::lease::get(app.pool())
+        .await
+        .map_err(|e| internal(&e))?;
     let (tenant, caller) = prelude(app, &client, origin, headers).await?;
     let credentialed = caller.has_session() || bearer(headers).is_some();
     let Ok(reader) = Reader::new(&**client, &tenant.slug, caller.effective.clone()).await else {

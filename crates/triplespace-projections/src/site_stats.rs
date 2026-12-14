@@ -150,7 +150,11 @@ pub async fn rebuild_in<C: crate::common::Partitions>(
 ///
 /// The database's.
 pub async fn read(pool: &Pool, tenant: &str, max_age: Duration) -> Result<SiteStats, String> {
-    let mut conn = pool.get().await.map_err(|e| e.to_string())?;
+    // The request's connection ([`triplespace_db::lease`]), and the count a transaction
+    // on it rather than on a second connection from the pool.
+    let conn = triplespace_db::lease::get(pool)
+        .await
+        .map_err(|e| e.to_string())?;
     let fresh = conn
         .query_opt(
             &format!(
@@ -165,19 +169,30 @@ pub async fn read(pool: &Pool, tenant: &str, max_age: Duration) -> Result<SiteSt
     if let (Some(stats), Some(true)) = (held, fresh.as_ref().map(|r| r.get::<_, bool>(8))) {
         return Ok(stats);
     }
-    let tx = conn.transaction().await.map_err(|e| sql(&e))?;
-    let mine: bool = tx
-        .query_one(
-            "SELECT pg_try_advisory_xact_lock(hashtextextended('site_stats:' || $1, 0))",
-            &[&tenant],
-        )
-        .await
-        .map_err(|e| sql(&e))?
-        .get(0);
-    if !mine {
+    // A unit of work open on the connection already: the row as it stands, as when
+    // another count is running.
+    if !conn.begin().await.map_err(|e| sql(&e))? {
         return Ok(held.unwrap_or_default());
     }
-    let stats = rebuild_in(&*tx, tenant).await?;
-    tx.commit().await.map_err(|e| sql(&e))?;
-    Ok(stats)
+    let counted = async {
+        let mine: bool = conn
+            .query_one(
+                "SELECT pg_try_advisory_xact_lock(hashtextextended('site_stats:' || $1, 0))",
+                &[&tenant],
+            )
+            .await
+            .map_err(|e| sql(&e))?
+            .get(0);
+        if !mine {
+            return Ok(None);
+        }
+        rebuild_in(&**conn, tenant).await.map(Some)
+    }
+    .await;
+    // Rolled back where nothing was counted: the lock was all it took.
+    let commit = matches!(counted, Ok(Some(_)));
+    let ended = conn.finish(commit).await.map_err(|e| sql(&e));
+    let counted = counted?;
+    ended?;
+    Ok(counted.unwrap_or_else(|| held.unwrap_or_default()))
 }

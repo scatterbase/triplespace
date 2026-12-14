@@ -150,6 +150,19 @@ pub fn router(app: App) -> Router {
     router_with(app, Router::new())
 }
 
+/// One connection per pool for each request ([`triplespace_db::lease`]), for the REST API's
+/// handlers too.
+pub use triplespace_db::lease;
+
+/// Every request in a lease scope of its own, outside every other layer, so that the
+/// connections the layers take are the request's too.
+async fn lease_scope(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    lease::scoped(next.run(req)).await
+}
+
 /// The router with more routes merged in (the REST API's), all behind the same layers.
 ///
 /// Every route runs behind [`forwarded::layer`], which works out the client behind
@@ -218,5 +231,6 @@ pub fn router_with(app: App, extra: Router<App>) -> Router {
             app.clone(),
             forwarded::layer,
         ))
+        .layer(axum::middleware::from_fn(lease_scope))
         .with_state(app)
 }

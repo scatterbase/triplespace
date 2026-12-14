@@ -235,7 +235,7 @@ pub async fn disclosure(db: &tokio_postgres::Client) -> Result<Disclosure, tokio
 /// Reads PostgreSQL's version over the pool and records it. Called by the server at
 /// startup and on a timer, never from a request handler.
 pub async fn refresh(app: &crate::App) {
-    let probe = match app.pool().get().await {
+    let probe = match crate::lease::get(app.pool()).await {
         Ok(client) => match client.query_one("SHOW server_version", &[]).await {
             Ok(row) => Probe {
                 connected: true,

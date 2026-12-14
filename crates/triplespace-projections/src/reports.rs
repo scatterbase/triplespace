@@ -735,6 +735,19 @@ const BUILD_WITH: &str = concat!(
 ///
 /// The database's.
 pub async fn rebuild(pool: &Pool, tenant: &str) -> Result<u64, String> {
+    // On the request's connection ([`triplespace_db::lease`]) where no unit of work is
+    // open on it; otherwise on one of its own.
+    let conn = triplespace_db::lease::get(pool)
+        .await
+        .map_err(|e| e.to_string())?;
+    if conn.begin().await.map_err(|e| sql(&e))? {
+        let built = rebuild_in(&conn, tenant).await;
+        let ended = conn.finish(built.is_ok()).await.map_err(|e| sql(&e));
+        let n = built?;
+        ended?;
+        return Ok(n);
+    }
+    drop(conn);
     let mut conn = pool.get().await.map_err(|e| e.to_string())?;
     let tx = conn.transaction().await.map_err(|e| sql(&e))?;
     let n = rebuild_in(&*tx, tenant).await?;
@@ -811,7 +824,9 @@ pub async fn is_on<C: PgClient>(c: &C, tenant: &str) -> Result<bool, String> {
 ///
 /// The database's.
 pub async fn ensure_built(pool: &Pool, tenant: &str) -> Result<bool, String> {
-    let conn = pool.get().await.map_err(|e| e.to_string())?;
+    let conn = triplespace_db::lease::get(pool)
+        .await
+        .map_err(|e| e.to_string())?;
     if is_on(&**conn, tenant).await? {
         return Ok(false);
     }

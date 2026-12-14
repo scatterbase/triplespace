@@ -343,7 +343,7 @@ async fn admit(app: &App, origin: &Origin, headers: &HeaderMap, writes: bool) ->
     {
         *held = origin.client;
     }
-    let Ok(client) = app.pool().get().await else {
+    let Ok(client) = crate::lease::get(app.pool()).await else {
         return Ok(());
     };
     let Ok(Some(tenant)) = crate::tenant::resolve(app, &**client, origin, headers).await else {

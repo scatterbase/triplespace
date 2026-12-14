@@ -5,7 +5,7 @@ use axum::body::Bytes;
 use axum::extract::{Extension, RawQuery, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use deadpool_postgres::Object;
+use triplespace_db::lease::Conn;
 
 use crate::app::App;
 use crate::auth::Caller;
@@ -23,10 +23,10 @@ pub struct Ctx {
     /// A pooled connection; writes open their own unit of work through the store. The
     /// public API's pool, or the accounts service's for an action of
     /// [`ACCOUNTS_ACTIONS`] (0013 §4, A99).
-    pub client: Object,
+    pub client: Conn,
     /// A connection of the accounts service's pool, opened when a public action first
     /// needs one ([`Ctx::accounts`]).
-    pub accounts: tokio::sync::OnceCell<Object>,
+    pub accounts: tokio::sync::OnceCell<Conn>,
     /// The tenant the host named.
     pub tenant: Tenant,
     /// Where the request came from: the client address behind trusted proxies.
@@ -81,7 +81,7 @@ impl Ctx {
     /// The pooled connection, answering what L0 holds from it ([`crate::l0::Reader`]):
     /// for reads, never for a write's own unit of work.
     #[must_use]
-    pub fn reader(&self) -> crate::l0::Reader<'_, Object> {
+    pub fn reader(&self) -> crate::l0::Reader<'_, Conn> {
         self.app.l0().reader_in(&self.client, &self.epochs)
     }
 
@@ -111,7 +111,8 @@ impl Ctx {
 
     /// A connection of the accounts service (0013 §4, A99), for what reads or writes
     /// `private` on an account's behalf: a session, a token, the watch set, preferences.
-    /// Opened on first use and kept for the request.
+    /// Opened on first use and kept for the request; for an action of [`ACCOUNTS_ACTIONS`],
+    /// which runs on that pool, the same connection ([`crate::lease`]).
     ///
     /// # Errors
     ///
@@ -120,9 +121,7 @@ impl Ctx {
         let object = self
             .accounts
             .get_or_try_init(|| async {
-                self.app
-                    .accounts_pool()
-                    .get()
+                crate::lease::get(self.app.accounts_pool())
                     .await
                     .map_err(ApiError::internal)
             })
@@ -296,7 +295,7 @@ pub async fn handle(
     RawQuery(query): RawQuery,
     body: Bytes,
 ) -> Response {
-    let client = match app.pool().get().await {
+    let client = match crate::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return ApiResponse::err(ApiError::internal(e)).into_response(),
     };
@@ -409,10 +408,12 @@ fn accept_language(headers: &HeaderMap) -> Option<String> {
 /// The connection an action runs on: the accounts service's pool for an action of
 /// [`ACCOUNTS_ACTIONS`], which reads and writes `private`, and the accounts partition, in the
 /// same transaction as its records (0013 §4, A99); the public API's `client` otherwise.
-async fn connection_for(app: &App, params: &Params, client: Object) -> Result<Object, ApiError> {
+async fn connection_for(app: &App, params: &Params, client: Conn) -> Result<Conn, ApiError> {
     if ACCOUNTS_ACTIONS.contains(&params.get("action").unwrap_or_default()) {
         drop(client);
-        app.accounts_pool().get().await.map_err(ApiError::internal)
+        crate::lease::get(app.accounts_pool())
+            .await
+            .map_err(ApiError::internal)
     } else {
         Ok(client)
     }

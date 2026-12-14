@@ -14,12 +14,14 @@
 //!   partition's exclusion;
 //! - [`pool`]: `deadpool-postgres` pools from a URL, and [`pool::bounded`], which cancels a
 //!   query that runs too long or whose caller has gone;
+//! - [`lease`]: one connection per pool for each request, which its units of work share;
 //! - [`routing`]: read-your-writes across replicas by LSN (0013 §7);
 //! - [`projection_state`]: `ops.projection_state`, how far each projection has replayed.
 //!
 //! Tests run against a real database named by `TRIPLESPACE_TEST_DATABASE_URL`.
 
 pub mod grants;
+pub mod lease;
 pub mod migrate;
 pub mod ops;
 pub mod pool;

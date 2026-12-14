@@ -417,7 +417,7 @@ pub async fn change(
     headers: HeaderMap,
     Path((id_text, partition, offset)): Path<(String, u64, u64)>,
 ) -> Response {
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -472,7 +472,7 @@ pub async fn compare(
     Path(id_text): Path<String>,
     Query(q): Query<BTreeMap<String, String>>,
 ) -> Response {
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };

@@ -112,7 +112,7 @@ pub async fn handle(
     let Some(asked) = ask(&rest) else {
         return not_found("no such log resource");
     };
-    let client = match app.pool().get().await {
+    let client = match crate::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
