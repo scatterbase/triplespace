@@ -14,20 +14,24 @@
 //! - [`epoch`]: the instance-wide cache epoch in `ops.cache_epoch`, which a projection
 //!   rebuild bumps (03 §9.4).
 //!
-//! - [`state`]: the counters, short-lived marks and external-login flows of 03 §12.3
-//!   and §4.16, which are not caches.
+//! - [`flight`]: single flight within a process (03 §9.4);
+//! - [`state`]: the counters, short-lived marks, external-login flows and the lock key
+//!   between servers of 03 §12.3, §4.16 and §9.4, which are not caches.
 //!
 //! The keys themselves (03 §12.1) and the purge queue's consumer (03 §9.6 step 2) are
-//! built on [`L1`] by later changes. L0 stays in `triplespace-api-action` for now.
+//! built on [`L1`] in `triplespace-api-action`, and so is L0 for now.
 
 #![forbid(unsafe_code)]
 
 pub mod epoch;
+pub mod flight;
 pub mod key;
 pub mod settings;
 pub mod state;
 mod valkey;
 pub mod value;
 
+pub use flight::Flights;
 pub use settings::{Settings, SettingsError};
+pub use state::Lock;
 pub use valkey::{L1, Status, Unavailable};

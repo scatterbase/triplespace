@@ -51,6 +51,85 @@ pub fn pending_flow(tenant: &str, session: &str) -> String {
     format!("oauthc:pending:{tenant}:{session}")
 }
 
+/// The lock on computing the cache key `cached` between servers: `lock:{cached}` (03 §9.4,
+/// §12.3). It is not itself a cache key, so it begins with neither prefix, and a purge's
+/// patterns, which begin `c{epoch}:`, never find it; it outlives nothing but its TTL.
+#[must_use]
+pub fn lock(cached: &str) -> String {
+    format!("lock:{cached}")
+}
+
+/// Releases a lock only where it is still the holder's: a lock that expired and was taken
+/// by another server is left to that one.
+const UNLOCK: &str = "if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('DEL', KEYS[1])
+end
+return 0";
+
+/// A lock this process holds in Valkey ([`L1::lock`]), until [`L1::unlock`] or its TTL.
+#[derive(Debug)]
+#[must_use = "a lock is released with L1::unlock, or else lasts its TTL"]
+pub struct Lock {
+    key: String,
+    token: String,
+}
+
+/// A token no other holder of a lock has: this process, a count within it, and the time.
+fn token() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!("{}.{n}.{nanos}", std::process::id())
+}
+
+impl L1 {
+    /// Takes the lock `key` ([`lock`]) for `ttl`, unless another holder has it. Returns
+    /// the lock, or `None` where it is held.
+    ///
+    /// # Errors
+    /// [`Unavailable`] where Valkey is absent or does not answer: the caller goes on
+    /// without the lock (03 §9.8).
+    pub async fn lock(&self, key: &str, ttl: Duration) -> Result<Option<Lock>, Unavailable> {
+        if !self.configured() {
+            return Err(Unavailable);
+        }
+        let ms = u64::try_from(ttl.as_millis()).unwrap_or(u64::MAX).max(1);
+        let token = token();
+        let set: Option<String> = self
+            .command(
+                redis::cmd("SET")
+                    .arg(key)
+                    .arg(&token)
+                    .arg("NX")
+                    .arg("PX")
+                    .arg(ms)
+                    .clone(),
+            )
+            .await?;
+        Ok(set.map(|_| Lock {
+            key: key.to_string(),
+            token,
+        }))
+    }
+
+    /// Releases `lock` where it is still this holder's. A Valkey that does not answer
+    /// leaves it to its TTL.
+    pub async fn unlock(&self, lock: Lock) {
+        let _: Result<i64, _> = self
+            .command(
+                redis::cmd("EVAL")
+                    .arg(UNLOCK)
+                    .arg(1)
+                    .arg(&lock.key)
+                    .arg(&lock.token)
+                    .clone(),
+            )
+            .await;
+    }
+}
+
 /// Counts one act under `key` and returns the count with the time left in its window. The
 /// window starts at the first act and lasts `window`, the key's TTL; a key found with no
 /// TTL (written by hand, say) is given one, so no counter outlives its window.
