@@ -30,6 +30,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
+use futures_util::StreamExt as _;
 use scatter_log_postgres::sequences::Sequence;
 
 type Dict = BTreeMap<&'static str, String>;
@@ -1392,6 +1393,11 @@ fn caching(open: &Report, private: &Report, problems: &mut Vec<String>) {
     }
 }
 
+/// How many probes [`read_all`] has in flight at once. The reads are independent of each
+/// other; sent one at a time, with every event stream read until it falls quiet, they made
+/// this the slowest test in the workspace. The server's pools are sized for this many.
+const READS_AT_ONCE: usize = 4;
+
 /// Sends every read as each outsider, and as the insider when `control` is given, which
 /// is what makes an operation live.
 async fn read_all(
@@ -1406,9 +1412,26 @@ async fn read_all(
     // those operations, for deciding where a read that is not live belongs.
     let show = std::env::var("MARKER_SHOW").unwrap_or_default();
     let show: Vec<&str> = show.split('|').collect();
-    for p in probes {
-        if let Some(inside) = control {
-            let got = ask(router, inside.client.cookie.as_deref(), "GET", &p.uri, None).await;
+    // The probes are sent several at a time and their answers read in order, so the report
+    // is the one a run in sequence makes. A probe's readers are still asked one after
+    // another, the insider first.
+    let answers = futures_util::stream::iter(probes.iter().map(|p| async move {
+        let inside = match control {
+            Some(inside) => {
+                Some(ask(router, inside.client.cookie.as_deref(), "GET", &p.uri, None).await)
+            }
+            None => None,
+        };
+        let mut outside = Vec::with_capacity(outsiders.len());
+        for who in outsiders {
+            outside.push(ask(router, who.client.cookie.as_deref(), "GET", &p.uri, None).await);
+        }
+        (p, inside, outside)
+    }))
+    .buffered(READS_AT_ONCE);
+    let mut answers = std::pin::pin!(answers);
+    while let Some((p, inside, outside)) = answers.next().await {
+        if let Some(got) = inside {
             report.requests += 1;
             if show.iter().any(|k| *k == p.key) {
                 let n = got.text.chars().count();
@@ -1426,8 +1449,7 @@ async fn read_all(
                 });
             }
         }
-        for who in outsiders {
-            let got = ask(router, who.client.cookie.as_deref(), "GET", &p.uri, None).await;
+        for (who, got) in outsiders.iter().zip(outside) {
             report
                 .caching
                 .entry(p.key.clone())
@@ -2309,7 +2331,10 @@ async fn no_operation_answers_with_a_marker_its_reader_may_not_read() {
     // server's first request: a probe refused for being one of many proves nothing, and
     // the report counts any that is. Alice's session is the database's, and holds.
     let app = App::new(
-        triplespace_db::scratch::pools(&database, 4),
+        // Room for every probe [`read_all`] has in flight to hold several connections at
+        // once: a handler that waits for a second connection while holding one deadlocks a
+        // pool it can exhaust, and some still do (`prop=deletedrevisions`).
+        triplespace_db::scratch::pools(&database, 16),
         Secret::derive(&[7u8; 32]),
         ServerConfig {
             mode: Mode::Production,
