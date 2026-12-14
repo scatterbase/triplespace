@@ -17,6 +17,7 @@
 pub mod acl_read;
 pub mod activity;
 pub mod actors;
+pub mod attestors;
 pub mod backend;
 pub mod badges;
 pub mod common;

@@ -104,6 +104,20 @@ pub async fn by_issuer<C: GenericClient>(
     Ok(row.and_then(|r| TenantEntry::from_config(r.get(0), &r.get(1))))
 }
 
+/// Every tenant's slug and issuer code, deleted and erased ones included.
+pub async fn issuers<C: GenericClient>(
+    client: &C,
+) -> Result<Vec<(String, String)>, tokio_postgres::Error> {
+    let rows = client
+        .query(
+            "SELECT code, config->>'issuer' FROM view.registry
+             WHERE tenant = '' AND kind = 'tenant' AND config->>'issuer' IS NOT NULL",
+            &[],
+        )
+        .await?;
+    Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
+}
+
 /// A tenant's issuer code, by slug.
 pub async fn issuer_of<C: GenericClient>(
     client: &C,

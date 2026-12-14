@@ -388,7 +388,13 @@ impl Provisioner {
             d.logid = Some(
                 sequences::next(client, sequences::INSTANCE, &sequences::Sequence::Log).await?,
             );
-            log::append(client, request.authority.partition, d).await?;
+            log::append(
+                client,
+                request.authority.partition,
+                d,
+                &*crate::common::rules(),
+            )
+            .await?;
             Ok(())
         })
         .await

@@ -361,6 +361,11 @@ async fn name_tombstones() {
         fake.clone(),
     )
     .unwrap();
+    // The server holds the instance key, as `triplespace-server` does: strict names' renames
+    // are the instance's act (08 §8.1).
+    app.set_instance_key(
+        triplespace_cli::common::signing_key(&dir.join("triplespace.key")).unwrap(),
+    );
     let router = router_with(app.clone(), triplespace_api_rest::routes());
     let db = pool.accounts.get().await.unwrap();
     let registry = scatter_actors::issuer::IssuerRegistry::default_registry();

@@ -21,6 +21,12 @@ pub async fn farm_of(client: &Client) -> Result<Farm> {
         .context("this database holds no instance (no `farm` record); run `instance create` first")
 }
 
+/// The attestor rules the command line's appends are judged by (01 §1.4; 0046 A15).
+#[must_use]
+pub fn rules() -> std::sync::Arc<dyn scatter_log_postgres::check::AppendPolicy> {
+    triplespace_projections::attestors::Rules::shared()
+}
+
 /// The farm of the database at `database`, over a connection of its own.
 pub async fn farm_at(database: &str) -> Result<Farm> {
     farm_of(&connect(database).await?).await

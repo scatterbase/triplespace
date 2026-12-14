@@ -361,6 +361,11 @@ async fn strict_names() {
         fake.clone(),
     )
     .unwrap();
+    // The server holds the instance key, as `triplespace-server` does: strict names' renames
+    // are the instance's act (08 §8.1).
+    app.set_instance_key(
+        triplespace_cli::common::signing_key(&dir.join("triplespace.key")).unwrap(),
+    );
     let router = router_with(app.clone(), triplespace_api_rest::routes());
     let db = pool.accounts.get().await.unwrap();
     let registry = scatter_actors::issuer::IssuerRegistry::default_registry();
@@ -694,13 +699,18 @@ async fn strict_names() {
         scatter_log::cbor::Value::text("renameuser: renamed by the provider")
     );
     let attestation = record.body().attestation().value().unwrap().unwrap();
+    // An instance act: the operator, citing its `instance/act` authority record, signed by
+    // the instance key (08 §8.1; 0040 A13).
     assert_eq!(
-        attestation,
-        scatter_log::cbor::Value::map(vec![(
-            scatter_log::cbor::Value::text("actor"),
-            scatter_log::cbor::Value::text(&farm.operator().to_string())
-        )]),
-        "an instance act"
+        attestation
+            .get("actor")
+            .and_then(scatter_log::cbor::Value::as_text),
+        Some(farm.operator().to_string().as_str()),
+        "an instance act: {attestation:?}"
+    );
+    assert!(
+        attestation.get("authority").is_some() && attestation.get("signature").is_some(),
+        "an instance act: {attestation:?}"
     );
     let username: Option<String> = db
         .query_one(

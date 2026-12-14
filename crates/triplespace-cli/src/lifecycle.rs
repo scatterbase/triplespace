@@ -275,7 +275,7 @@ impl Provisioner {
             t,
             provision(&self.key, farm, &request.authority),
         )?;
-        log::append(client, CONFIG_PARTITION, d).await?;
+        log::append(client, CONFIG_PARTITION, d, &*crate::common::rules()).await?;
         Ok(())
     }
 
@@ -299,7 +299,7 @@ impl Provisioner {
             t,
             provision(&self.key, farm, &request.authority),
         )?;
-        log::append(client, CONFIG_PARTITION, d).await?;
+        log::append(client, CONFIG_PARTITION, d, &*crate::common::rules()).await?;
         Ok(())
     }
 
@@ -368,7 +368,7 @@ impl Provisioner {
             d.logid = Some(
                 sequences::next(client, sequences::INSTANCE, &sequences::Sequence::Log).await?,
             );
-            log::append(client, instance_log, d).await?;
+            log::append(client, instance_log, d, &*crate::common::rules()).await?;
             delete_rows(client, &["view", "ops"], slug, &partitions).await?;
             client
                 .execute(

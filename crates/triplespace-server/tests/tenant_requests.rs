@@ -444,19 +444,27 @@ async fn tenant_lifecycle() {
             .get(0);
         scatter_log_postgres::ids::partition_from_db(id)
     };
+    // One of `beta`'s own actors: the freeze refuses it, which the attestor check would not.
+    let beta_actor = format!("{}:1", common::issuer_of(&db, "beta").await.unwrap());
     let try_append = || async {
         let c = common::connect(&database).await.unwrap();
         let d = common::draft(
             "scatter:v0/other",
             "probe",
             &serde_json::json!({"probe": true}),
-            &alpha_owner,
+            &beta_actor,
             None,
             common::now(),
         )
         .unwrap();
         tenant::transaction(&c, async {
-            Ok(scatter_log_postgres::log::append(&c, beta_local, d).await?)
+            Ok(scatter_log_postgres::log::append(
+                &c,
+                beta_local,
+                d,
+                &*triplespace_projections::attestors::Rules::shared(),
+            )
+            .await?)
         })
         .await
     };

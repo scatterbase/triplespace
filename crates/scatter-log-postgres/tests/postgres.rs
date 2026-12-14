@@ -751,6 +751,92 @@ async fn record_partitions_vacuum_after_a_hundredth() {
 
 // 0006 A24; 0013 A57: every record of a tenant's `local`, `pages`, `log` and `actors`
 // takes a log ID at append; a record that brings its own keeps it; a mirror's takes none.
+/// Refuses every record of the partition named `name`, and says what it was shown.
+#[derive(Debug)]
+struct RefuseNamed(&'static str);
+
+impl scatter_log_postgres::check::AppendPolicy for RefuseNamed {
+    fn check<'a>(
+        &'a self,
+        _: &'a Client,
+        appending: scatter_log_postgres::check::Appending<'a>,
+    ) -> scatter_log_postgres::check::PolicyFuture<'a> {
+        let refuse = appending.name == self.0;
+        let shown = format!(
+            "{:?}/{} at {}",
+            appending.tenant, appending.name, appending.offset
+        );
+        Box::pin(async move {
+            if refuse {
+                Err(format!("no records here ({shown})"))
+            } else {
+                Ok(())
+            }
+        })
+    }
+}
+
+// 01 §1.4 (0046 A15): the append family judges each record with the policy it is passed
+// before writing it; a refused record is not written and takes no offset.
+#[tokio::test]
+async fn a_refused_append_writes_nothing() {
+    use scatter_log::store::StoreError;
+    if skipped() {
+        return;
+    }
+    let mut client = fresh().await;
+    sequences::create(&client, "acme", &[]).await.unwrap();
+    let tx = client.transaction().await.unwrap();
+    let info = |tenant: Option<&str>, name: &str| {
+        let mut i = scatter_log_postgres::partition::PartitionInfo::unnamed(0);
+        i.tenant = tenant.map(str::to_string);
+        i.name = name.into();
+        i
+    };
+    let segments = Segments::new(2).unwrap();
+    log::create_partition(&tx, 21, segments, &info(Some("acme"), "pages"))
+        .await
+        .unwrap();
+    log::create_partition(&tx, 22, segments, &info(Some("acme"), "local"))
+        .await
+        .unwrap();
+    let policy = RefuseNamed("pages");
+    let err = log::append(&tx, 21, draft(0), &policy).await.unwrap_err();
+    let StoreError::Refused(why) = err else {
+        panic!("{err:?}")
+    };
+    assert_eq!(
+        why,
+        "partition `pages` offset 0: no records here (Some(\"acme\")/pages at 0)"
+    );
+    log::append(&tx, 22, draft(3), &policy).await.unwrap();
+    // Through the store, with the policy it was given.
+    let mut store = PgLog::new(&tx).with_policy(std::sync::Arc::new(RefuseNamed("local")));
+    let err = store.append(22, draft(4)).await.unwrap_err();
+    assert!(
+        matches!(&err, StoreError::Refused(w) if w.starts_with("partition `local` offset 1:")),
+        "{err:?}"
+    );
+    let count = |p: i64| {
+        let tx = &tx;
+        async move {
+            tx.query_one(
+                "SELECT count(*) FROM log.record WHERE partition = $1",
+                &[&p],
+            )
+            .await
+            .unwrap()
+            .get::<_, i64>(0)
+        }
+    };
+    assert_eq!(count(21).await, 0, "nothing of the refused appends");
+    assert_eq!(count(22).await, 1);
+    let a = log::append(&tx, 21, draft(5), &scatter_log_postgres::check::Unchecked)
+        .await
+        .unwrap();
+    assert_eq!(a.offset, 0, "the refused offset was never taken");
+}
+
 #[tokio::test]
 async fn a_tenant_partition_record_takes_a_log_id_at_append() {
     if skipped() {
@@ -775,9 +861,13 @@ async fn a_tenant_partition_record_takes_a_log_id_at_append() {
     let mut own = draft(2);
     own.logid = Some(9_000);
     for d in [draft(0), draft(1), own] {
-        log::append(&tx, 11, d).await.unwrap();
+        log::append(&tx, 11, d, &scatter_log_postgres::check::Unchecked)
+            .await
+            .unwrap();
     }
-    log::append(&tx, 12, draft(3)).await.unwrap();
+    log::append(&tx, 12, draft(3), &scatter_log_postgres::check::Unchecked)
+        .await
+        .unwrap();
     let logids = |p: i64| {
         let tx = &tx;
         async move {
@@ -876,8 +966,22 @@ async fn a_written_head_names_the_last_sealed_segment() {
     .await
     .unwrap();
     for n in 0..3 {
-        log::append(&client, 31, draft(n)).await.unwrap();
-        log::append(&client, 32, draft(n)).await.unwrap();
+        log::append(
+            &client,
+            31,
+            draft(n),
+            &scatter_log_postgres::check::Unchecked,
+        )
+        .await
+        .unwrap();
+        log::append(
+            &client,
+            32,
+            draft(n),
+            &scatter_log_postgres::check::Unchecked,
+        )
+        .await
+        .unwrap();
     }
     let (head, sealed) = log::written_head(&client, 31).await.unwrap();
     assert_eq!(head.size, 3);

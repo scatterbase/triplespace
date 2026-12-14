@@ -206,6 +206,7 @@ pub async fn open_graph(
             t,
             attest,
         )?,
+        &*crate::common::rules(),
     )
     .await?;
     Ok(partition)
@@ -255,7 +256,7 @@ async fn write(
         instance_record(
             "farm",
             &serde_json::json!({"kind": "farm", "slug": farm.slug, "code": farm.code, "base": farm.base}),
-        )?,
+        )?, &*crate::common::rules()
     )
     .await?;
 
@@ -272,6 +273,7 @@ async fn write(
             client,
             CONFIG_PARTITION,
             instance_record(&format!("setting:{}", def.key), &def.to_json())?,
+            &*crate::common::rules(),
         )
         .await?;
     }
@@ -284,6 +286,7 @@ async fn write(
                 &format!("tenancy:{switch}"),
                 &serde_json::json!({"kind": "tenancy", "value": value}),
             )?,
+            &*crate::common::rules(),
         )
         .await?;
     }
@@ -312,6 +315,7 @@ async fn write(
             "primary",
             &serde_json::json!({"kind": "primary", "slug": args.tenant}),
         )?,
+        &*crate::common::rules(),
     )
     .await?;
 
