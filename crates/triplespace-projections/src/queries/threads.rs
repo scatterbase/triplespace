@@ -199,3 +199,55 @@ pub async fn homed<C: PgClient>(
         })
         .collect())
 }
+
+/// What a thread's `th:` key names (03 §12.1): its page's generation and latest revision
+/// ID. `None` for a page ID with no thread written.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn thread_version<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    thread: u64,
+) -> Result<Option<(i32, u64)>, Error> {
+    Ok(client
+        .query_opt(
+            "SELECT generation, latest_revid FROM view.page
+             WHERE tenant = $1 AND page_id = $2 AND latest_revid IS NOT NULL",
+            &[&tenant, &db(thread)],
+        )
+        .await?
+        .map(|r| (r.get(0), un(r.get(1)))))
+}
+
+/// What a talk page's `tp:` key names (03 §12.1): its page's generation and its **listing
+/// version**, a short digest of every thread attached to it, local and foreign, with the
+/// latest record of each, whether it is home and when it was pinned, so that a thread
+/// written, attached, detached, moved, deleted or pinned moves it. `None` for a page ID
+/// with no page.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn listing_version<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    talk_page: u64,
+) -> Result<Option<(i32, String)>, Error> {
+    Ok(client
+        .query_opt(
+            "SELECT p.generation,
+               (SELECT left(md5(COALESCE(string_agg(
+                  a.thread_id || ':' || COALESCE(t.latest_offset, -1) || ':' || t.generation
+                    || ':' || t.deleted || ':' || a.home || ':' || COALESCE(a.pinned::text, ''),
+                  ',' ORDER BY a.thread_id), '')), 16)
+                FROM view.thread_attachment a
+                JOIN view.page t ON t.tenant = a.tenant AND t.page_id = a.thread_id
+                WHERE a.tenant = p.tenant AND a.talk_page_id = p.page_id)
+             FROM view.page p WHERE p.tenant = $1 AND p.page_id = $2",
+            &[&tenant, &db(talk_page)],
+        )
+        .await?
+        .map(|r| (r.get(0), r.get(1))))
+}

@@ -1,7 +1,9 @@
 //! The keys of L1 beyond `e:`'s own test (03 §9.4, §12.1; 0119 §6, A8), on a mirrored
 //! entity: its `e:` entry is the shared view's, kept once under the shared key for every
 //! tenant with no row of its own; its labels in the languages `view.term` does not hold come through `t:`; its
-//! provenance through `prov:`. In each case what the key holds is what is served. Needs
+//! provenance through `prov:`; the change view of the record that loaded it through `d:`;
+//! a suggestion naming it through `sug:` (0119 A9). In each case what the key holds is
+//! what is served. Needs
 //! `TRIPLESPACE_TEST_DATABASE_URL` and `TRIPLESPACE_TEST_VALKEY_URL`; vacuous without
 //! either.
 
@@ -238,6 +240,38 @@ async fn a_mirrored_entity_is_kept_once_and_its_terms_and_provenance_beside_it()
     assert_eq!(p.len(), 1, "{p:?}");
     tamper(&l1, &p[0], |v| v["kept"] = json!(true)).await;
     assert_eq!(get(&api, &prov).await["kept"], true);
+
+    // 03 §12.1: the change view of the load's record through `d:`, the tenant's, keyed by
+    // the record (0119 A9).
+    let row = db
+        .query_one(
+            "SELECT p.partition, s.\"offset\" FROM view.entity_source s
+             JOIN view.partition p ON p.tenant = s.tenant AND p.name = s.graph
+             WHERE s.entity_id = $1 AND s.graph = 'mirror/internetdomains'",
+            &[&id],
+        )
+        .await
+        .unwrap();
+    let (partition, offset): (i64, i64) = (row.get(0), row.get(1));
+    let partition = scatter_log_postgres::ids::partition_from_db(partition);
+    let change = format!("/w/rest.php/triplespace/v0/entity/{id}/changes/{partition}/{offset}");
+    let body = get(&api, &change).await;
+    assert_eq!(body["entity"], id.as_str(), "{body}");
+    let d = keys(&l1, &format!("c{epoch}:{TENANT}:d:{partition}:{offset}:*")).await;
+    assert_eq!(d.len(), 1, "{d:?}");
+    tamper(&l1, &d[0], |v| v["kept"] = json!(true)).await;
+    assert_eq!(get(&api, &change).await["kept"], true);
+
+    // 03 §12.1: a suggestion list through `sug:`, keyed by the reader's index, here the
+    // public form's (0119 A9).
+    let suggest = "/w/rest.php/triplespace/v0/suggest?q=Wikiped&language=en";
+    let body = get(&api, suggest).await;
+    assert_eq!(body["q"], "Wikiped", "{body}");
+    let sug = keys(&l1, &format!("c{epoch}:{TENANT}:sug:*")).await;
+    assert_eq!(sug.len(), 1, "{sug:?}");
+    assert!(sug[0].contains(":-"), "{sug:?}");
+    tamper(&l1, &sug[0], |v| v["body"]["kept"] = json!(true)).await;
+    assert_eq!(get(&api, suggest).await["kept"], true);
 
     // 03 §9.6 step 2: a purge of the entity's tag deletes its keys of every family,
     // shared or the tenant's.

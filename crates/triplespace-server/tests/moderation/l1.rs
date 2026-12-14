@@ -188,3 +188,272 @@ async fn a_read_waits_for_the_server_composing_it() {
     let served = reader.await.unwrap();
     assert_eq!(served["entities"][&q]["lastrevid"], 424_242, "{served}");
 }
+
+/// The one key of L1 matching `pattern`.
+async fn only_key(l1: &L1, pattern: &str) -> String {
+    let found = l1.keys_matching(pattern).await.unwrap();
+    assert_eq!(found.len(), 1, "{pattern}: {found:?}");
+    found[0].clone()
+}
+
+/// Changes the JSON kept under `key` with `f`.
+async fn tamper(l1: &L1, key: &str, f: impl FnOnce(&mut Value)) {
+    let mut v: Value = serde_json::from_slice(&l1.get(key).await.expect("kept")).unwrap();
+    f(&mut v);
+    assert!(
+        l1.set(
+            key,
+            &serde_json::to_vec(&v).unwrap(),
+            std::time::Duration::from_mins(1)
+        )
+        .await
+    );
+}
+
+/// `d:` (03 §12.1; 0119 A9): a change's diff is kept once per record and served from
+/// there, and its author is hidden after the cache, so an `actor` ACL, which moves no key,
+/// hides the author of a diff already kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_diff_is_kept_per_record_and_its_author_hidden_after() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("l1diff").await;
+    let Some(l1) = with_l1(&app, &database).await else {
+        eprintln!("TRIPLESPACE_TEST_VALKEY_URL is not set; skipping");
+        return;
+    };
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let t = alice.csrf().await;
+    let q = item(&mut alice, "Diffed item", &enc(&t)).await;
+    let db = direct(&database).await;
+    let row = db
+        .query_one(
+            "SELECT partition, \"offset\", actor_key FROM view.activity
+             WHERE tenant = $1 AND target_id = $2 ORDER BY \"offset\" DESC LIMIT 1",
+            &[&TENANT, &q],
+        )
+        .await
+        .unwrap();
+    let (partition, offset, actor): (i64, i64, String) = (row.get(0), row.get(1), row.get(2));
+    let partition = scatter_log_postgres::ids::partition_from_db(partition);
+    let path = format!("/entity/{q}/changes/{partition}/{offset}");
+    let first = anon.rest("GET", &path, None).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    assert_eq!(first.body["revision"]["actor"], actor.as_str());
+    let e = l1.epoch();
+    let key = only_key(&l1, &format!("c{e}:{TENANT}:d:{partition}:{offset}:*")).await;
+    tamper(&l1, &key, |v| v["kept"] = json!(true)).await;
+    assert_eq!(anon.rest("GET", &path, None).await.body["kept"], true);
+
+    // The author's name hidden by the suppression group: the key is the same, and what it
+    // holds is served without the author.
+    common::write_acl(
+        &db,
+        TENANT,
+        &format!("acl:actor:{actor}"),
+        "suppress",
+        "moderation",
+        None,
+    )
+    .await;
+    let hidden = anon.rest("GET", &path, None).await.body;
+    assert_eq!(hidden["kept"], true, "{hidden}");
+    assert_eq!(hidden["revision"]["actor"], Value::Null, "{hidden}");
+    assert_eq!(hidden["revision"]["userhidden"], true, "{hidden}");
+
+    // 03 §9.6 step 2: a purge of the record's tag deletes its `d:` keys.
+    db.execute(
+        "INSERT INTO ops.purge (tenant, tag, reason) VALUES ($1, $2, 'erase')",
+        &[&TENANT, &format!("record:{partition}:{offset}")],
+    )
+    .await
+    .unwrap();
+    purge_l1(&app, &l1).await;
+    assert!(
+        l1.keys_matching(&format!("c{e}:{TENANT}:d:{partition}:{offset}:*"))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+/// `th:` and `tp:` (03 §9.4, §12.1; 0119 A9): a thread and its talk page's listing are kept
+/// for their visibility set and served from there to every reader who satisfies it; a
+/// reply moves both keys; a post whose text a `record` ACL hides from the set's reader is
+/// answered to each reader for itself, the entry holding only that it is; a thread
+/// restricted to a group is kept under that group's segment, and not served to anyone
+/// outside it.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_thread_and_its_listing_are_kept_for_their_visibility_set() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("l1thread").await;
+    let Some(l1) = with_l1(&app, &database).await else {
+        eprintln!("TRIPLESPACE_TEST_VALKEY_URL is not set; skipping");
+        return;
+    };
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    grant(&app, "Alice", "board").await;
+    let at = alice.csrf().await;
+    let t = enc(&at);
+    let r = alice
+        .api_post(&format!(
+            "action=edit&title=Project:Porch&text=Open.&token={t}"
+        ))
+        .await;
+    let page = r["edit"]["pageid"].as_u64().expect("a page");
+    let r = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(
+                json!({"target": {"kind": "page", "id": page}, "subject": "Kept subject",
+                "text": "First post.", "token": at}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let thread = r.body["thread"].as_u64().unwrap();
+    let first_post = r.body["revid"].as_u64().unwrap();
+    let e = l1.epoch();
+
+    // Read once by anyone, the thread is kept for the empty set; read again, by a reader
+    // in more groups too, it is served from there.
+    let read = anon.rest("GET", &format!("/thread/{thread}"), None).await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+    let talk = read.body["home"]["talk_page_id"].as_u64().unwrap();
+    let th = only_key(&l1, &format!("c{e}:{TENANT}:th:{thread}:*")).await;
+    assert!(th.contains(":-"), "the public form's segment: {th}");
+    tamper(&l1, &th, |v| v["subject"] = json!("From L1")).await;
+    for who in [&mut anon, &mut alice] {
+        let got = who
+            .rest("GET", &format!("/thread/{thread}"), None)
+            .await
+            .body;
+        assert_eq!(got["subject"], "From L1", "{got}");
+    }
+    let listing = format!("/page/{talk}/threads");
+    let got = anon.rest("GET", &listing, None).await;
+    assert_eq!(got.status, StatusCode::OK, "{}", got.body);
+    assert_eq!(got.body["threads"][0]["id"], thread, "{}", got.body);
+    let tp = only_key(&l1, &format!("c{e}:{TENANT}:tp:{talk}:*")).await;
+    tamper(&l1, &tp, |v| v[0]["subject"] = json!("Listed from L1")).await;
+    let got = alice.rest("GET", &listing, None).await.body;
+    assert_eq!(got["threads"][0]["subject"], "Listed from L1", "{got}");
+
+    // A reply moves the thread's revision and the page's listing version, so both are
+    // read afresh under new keys.
+    let r = alice
+        .rest(
+            "POST",
+            &format!("/thread/{thread}/post"),
+            Some(json!({"inReplyTo": first_post, "text": "A reply.", "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let reply = r.body["revid"].as_u64().unwrap();
+    let got = anon
+        .rest("GET", &format!("/thread/{thread}"), None)
+        .await
+        .body;
+    assert_eq!(got["subject"], "Kept subject", "{got}");
+    let got = anon.rest("GET", &listing, None).await.body;
+    assert_eq!(got["threads"][0]["subject"], "Kept subject", "{got}");
+    assert_eq!(got["threads"][0]["posts"], 2, "{got}");
+
+    // The reply's text hidden from all but the board: the set's reader is refused it, so
+    // the entry says only that, and each reader is answered for itself.
+    let db = direct(&database).await;
+    let pages: i64 = db
+        .query_one(
+            "SELECT partition FROM log.partition WHERE tenant = $1 AND name = 'pages'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let pages = scatter_log_postgres::ids::partition_from_db(pages);
+    let reply_offset: i64 = db
+        .query_one(
+            "SELECT latest_offset FROM view.post WHERE tenant = $1 AND revid = $2",
+            &[&TENANT, &i64::try_from(reply).unwrap()],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    common::write_acl(
+        &db,
+        TENANT,
+        &format!("acl:record:{pages}:{reply_offset}"),
+        "board",
+        "moderation",
+        Some(json!({"parts": ["text"]})),
+    )
+    .await;
+    let note = |body: &Value| {
+        body["posts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == reply)
+            .cloned()
+            .unwrap()
+    };
+    let seen = anon
+        .rest("GET", &format!("/thread/{thread}"), None)
+        .await
+        .body;
+    assert_eq!(note(&seen)["content"], Value::Null, "{seen}");
+    let seen = alice
+        .rest("GET", &format!("/thread/{thread}"), None)
+        .await
+        .body;
+    assert_eq!(
+        note(&seen)["content"],
+        "A reply.",
+        "the board sees it: {seen}"
+    );
+    let kept: Vec<String> = l1
+        .keys_matching(&format!("c{e}:{TENANT}:th:{thread}:*"))
+        .await
+        .unwrap();
+    let mut inexact = false;
+    for k in &kept {
+        inexact |= l1.get(k).await.as_deref() == Some(b"null".as_slice());
+    }
+    assert!(inexact, "{kept:?}");
+
+    // The talk page restricted to the board: the listing is kept under the board's
+    // segment, served to the board and to no one else.
+    common::write_acl(
+        &db,
+        TENANT,
+        &format!("acl:page:{talk}"),
+        "board",
+        "confidential",
+        None,
+    )
+    .await;
+    let got = alice.rest("GET", &listing, None).await;
+    assert_eq!(got.status, StatusCode::OK, "{}", got.body);
+    let restricted: Vec<String> = l1
+        .keys_matching(&format!("c{e}:{TENANT}:tp:{talk}:*:v*"))
+        .await
+        .unwrap();
+    assert_eq!(restricted.len(), 1, "{restricted:?}");
+    assert_eq!(
+        anon.rest("GET", &listing, None).await.status,
+        StatusCode::NOT_FOUND
+    );
+}

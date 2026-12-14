@@ -10,6 +10,9 @@
 //! omitted); erased text is `texthidden` and `erased`. A post that actors other than its
 //! author edited names them in `editedBy`, `null` for one hidden from the viewer. Whether
 //! the viewer may read the thread at all is the caller's gate.
+//!
+//! [`kept_body`] and [`kept_listing`] keep a thread and a talk page's listing in L1, under
+//! `th:` and `tp:`, for their visibility set (03 §9.4, §12.1; 0119 A9).
 
 use std::collections::{HashMap, HashSet};
 
@@ -38,6 +41,29 @@ pub async fn body<C: PgClient + triplespace_projections::common::Partitions>(
     upto: Option<u64>,
     at: Timestamp,
 ) -> Result<Option<Value>, String> {
+    Ok(body_refusing(client, tenant, who, hidden, id, upto, at)
+        .await?
+        .map(|(body, _)| body))
+}
+
+/// [`body`], and whether anything within the thread was refused the viewer: a post's text,
+/// author or editor that a `record` ACL hides from them, a listing left out, or an imported
+/// post's names left out for an `actor` ACL. Where nothing was, every viewer who reads in
+/// at least the groups this one does sees the same body (the `th:` key, 03 §9.4).
+///
+/// # Errors
+///
+/// A database or record failure.
+#[allow(clippy::too_many_lines)]
+pub async fn body_refusing<C: PgClient + triplespace_projections::common::Partitions>(
+    client: &C,
+    tenant: &str,
+    who: &Effective,
+    hidden: &Hidden,
+    id: u64,
+    upto: Option<u64>,
+    at: Timestamp,
+) -> Result<Option<(Value, bool)>, String> {
     let Some(partition) = partition_of(client, tenant, "pages").await? else {
         return Ok(None);
     };
@@ -100,7 +126,8 @@ pub async fn body<C: PgClient + triplespace_projections::common::Partitions>(
     )
     .await?;
     let statuses = Statuses::embedded();
-    let mut attachments = attachments_json(client, tenant, &thread, &appended, hidden).await?;
+    let (mut attachments, left_out) =
+        attachments_json(client, tenant, &thread, &appended, hidden).await?;
     let home = attachments.remove(0);
     // An imported post's fields name its author (0090 §9), so they follow the author's
     // name where an `actor` ACL hides it (09 §6.3). Asked only where a post was imported.
@@ -122,7 +149,14 @@ pub async fn body<C: PgClient + triplespace_projections::common::Partitions>(
         )
         .await?
     };
-    Ok(Some(json!({
+    let refused = left_out
+        || !nameless.is_empty()
+        || shown.values().any(|sh| {
+            (sh.text.hidden && !sh.text.visible)
+                || (sh.user.hidden && !sh.user.visible)
+                || sh.edited_by.iter().any(Option::is_none)
+        });
+    let body = json!({
         "id": id,
         "title": thread.title,
         "subject": thread.subject,
@@ -132,7 +166,8 @@ pub async fn body<C: PgClient + triplespace_projections::common::Partitions>(
         "listings": attachments,
         "posts": notes(&thread, &texts, &appended, &shown, &imported, &nameless),
         "base": last_offset,
-    })))
+    });
+    Ok(Some((body, refused)))
 }
 
 /// A thread target as JSON: `{kind: "page"|"actor", id}`.
@@ -210,15 +245,17 @@ async fn page_title<C: PgClient>(
 /// a hidden user's talk page is named after them (09 §6.3). Where a listing has no talk
 /// page yet, the page it is on decides. The home is never left out: whoever reads the
 /// thread reads its home, which encloses it (09 §4.4). `hidden` is the index of the
-/// request's one viewer, read through L0 by whoever built it (09 §9.2).
+/// request's one viewer, read through L0 by whoever built it (09 §9.2). Also whether one
+/// was left out.
 async fn attachments_json<C: triplespace_projections::common::Partitions>(
     client: &C,
     tenant: &str,
     thread: &Thread,
     appended: &HashMap<u64, u64>,
     hidden: &Hidden,
-) -> Result<Vec<Value>, String> {
+) -> Result<(Vec<Value>, bool), String> {
     let mut attachments = Vec::new();
+    let mut left_out = false;
     for (k, a) in thread.attachments().enumerate() {
         let talk = page_title(client, tenant, a.talk).await;
         if k > 0 && !hidden.is_empty() {
@@ -231,6 +268,7 @@ async fn attachments_json<C: triplespace_projections::common::Partitions>(
                 _ => false,
             };
             if absent {
+                left_out = true;
                 continue;
             }
         }
@@ -242,7 +280,7 @@ async fn attachments_json<C: triplespace_projections::common::Partitions>(
             "pinned": a.pinned.and_then(|t| u64::try_from(t).ok()).map(iso8601),
         }));
     }
-    Ok(attachments)
+    Ok((attachments, left_out))
 }
 
 /// What the viewer may see of each post, from the `record` ACLs of the thread's records.
@@ -404,4 +442,182 @@ fn notes(
         }
     }
     out
+}
+
+/// The `th:` key's TTL ceiling (03 §12.1).
+pub const TTL: std::time::Duration = std::time::Duration::from_hours(24);
+
+/// The latest body of thread `id` for a viewer who reads it, `chain` being its enclosure
+/// chain: from L1 where it holds the thread's latest revision for the thread's visibility
+/// set, else computed for that set's reader and kept there ([`crate::l1_vis`]). Where the
+/// set's reader was refused something within the thread, or the thread is restricted to
+/// nobody, it is computed for this viewer alone, as [`body`] computes it.
+///
+/// The key is `c{epoch}:{tenant}:th:{pageid}:{gen}:{vis}:{revid}` (03 §12.1). Its `{vis}`
+/// is taken with the tenant's L0 epoch in place of its visibility epoch: a listing's talk
+/// page and an imported post's author are hidden by ACLs that bump nothing the key names,
+/// and the L0 epoch moves on every ACL written on the tenant (03 §12.2; 0119 A9).
+///
+/// # Errors
+///
+/// A database or record failure.
+#[allow(clippy::too_many_arguments)]
+pub async fn kept_body(
+    app: &crate::App,
+    client: &tokio_postgres::Client,
+    tenant: &str,
+    who: &Effective,
+    hidden: &Hidden,
+    id: u64,
+    chain: &[scatter_actors::Acl],
+    at: Timestamp,
+) -> Result<Option<Value>, String> {
+    let l1 = app.l1();
+    let own = || body(client, tenant, who, hidden, id, None, at);
+    if !l1.configured() {
+        return own().await;
+    }
+    let set = scatter_actors::acl::visibility(chain, at);
+    let l0_epoch = app.l0().reader(client).l0_epoch(tenant).await?;
+    let (Some(vis), Some(reader)) = (
+        crate::l1_vis::segment(&set, Some(l0_epoch)),
+        crate::l1_vis::reader(&set),
+    ) else {
+        return own().await;
+    };
+    let Some((generation, revid)) =
+        triplespace_projections::queries::threads::thread_version(client, tenant, id)
+            .await
+            .map_err(|e| e.to_string())?
+    else {
+        return own().await;
+    };
+    let key = triplespace_cache::key::cached(
+        l1.epoch(),
+        Some(tenant),
+        &format!("th:{id}:{generation}:{vis}:{revid}"),
+    );
+    let for_set = || async {
+        let viewer = crate::pages::viewer_of(app, client, tenant, &reader).await?;
+        Ok::<_, String>(
+            body_refusing(client, tenant, &reader, &viewer.hidden, id, None, at)
+                .await?
+                .map(|(b, refused)| if refused { crate::l1_vis::INEXACT } else { b }),
+        )
+    };
+    match crate::l1_entry::through(l1, app.json_flights(), &key, TTL, for_set).await? {
+        Some(b) if b != crate::l1_vis::INEXACT => Ok(Some(b)),
+        _ => own().await,
+    }
+}
+
+/// The threads attached to talk page or board `talk_page` that `who` may read, as
+/// `GET /page/{id}/threads` lists them (each without its posts), pinned first in the order
+/// they were pinned, then by last activity; and whether a thread was left out for them. A
+/// thread deleted for its deletion group stays for that group, marked (0023 §4).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn listing<C: PgClient + Partitions>(
+    client: &C,
+    tenant: &str,
+    who: &Effective,
+    talk_page: u64,
+    at: Timestamp,
+) -> Result<(Vec<Value>, bool), String> {
+    let rows = triplespace_projections::queries::threads::listed(client, tenant, talk_page)
+        .await
+        .map_err(|e| e.to_string())?;
+    let statuses = Statuses::embedded();
+    let mut threads = Vec::with_capacity(rows.len());
+    let mut left_out = false;
+    for r in rows {
+        let Some(chain) =
+            triplespace_projections::acl_read::thread_chain(client, tenant, r.thread).await?
+        else {
+            continue;
+        };
+        if scatter_actors::read_decision(who, &chain, at) != scatter_actors::ReadDecision::Readable
+        {
+            left_out = true;
+            continue;
+        }
+        let category = statuses
+            .get(&r.status)
+            .map_or("open", |s| match s.category {
+                Category::Open => "open",
+                Category::Closed => "closed",
+            });
+        threads.push(json!({
+            "id": r.thread,
+            "title": r.title,
+            "subject": r.subject,
+            "status": r.status,
+            "category": category,
+            "home": r.home,
+            "pinned": r.pinned,
+            "last_post": r.last_post,
+            "posts": r.posts,
+            "deleted": triplespace_projections::acl_read::removed(&chain, at),
+        }));
+    }
+    Ok((threads, left_out))
+}
+
+/// [`listing`] for a viewer who reads the talk page, `chain` being its enclosure chain: from
+/// L1 where it holds the page's listing version for the page's visibility set, else computed
+/// for that set's reader and kept there, as [`kept_body`] keeps a thread. The key is
+/// `c{epoch}:{tenant}:tp:{pageid}:{gen}:{vis}:{listing}` (03 §12.1), `{vis}` taken with the
+/// tenant's L0 epoch, since each thread listed is decided by its own chain (0119 A9).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn kept_listing(
+    app: &crate::App,
+    client: &tokio_postgres::Client,
+    tenant: &str,
+    who: &Effective,
+    talk_page: u64,
+    chain: &[scatter_actors::Acl],
+    at: Timestamp,
+) -> Result<Vec<Value>, String> {
+    let l1 = app.l1();
+    let own = || async { Ok::<_, String>(listing(client, tenant, who, talk_page, at).await?.0) };
+    if !l1.configured() {
+        return own().await;
+    }
+    let set = scatter_actors::acl::visibility(chain, at);
+    let l0_epoch = app.l0().reader(client).l0_epoch(tenant).await?;
+    let (Some(vis), Some(reader)) = (
+        crate::l1_vis::segment(&set, Some(l0_epoch)),
+        crate::l1_vis::reader(&set),
+    ) else {
+        return own().await;
+    };
+    let Some((generation, version)) =
+        triplespace_projections::queries::threads::listing_version(client, tenant, talk_page)
+            .await
+            .map_err(|e| e.to_string())?
+    else {
+        return own().await;
+    };
+    let key = triplespace_cache::key::cached(
+        l1.epoch(),
+        Some(tenant),
+        &format!("tp:{talk_page}:{generation}:{vis}:{version}"),
+    );
+    let for_set = || async {
+        let (threads, refused) = listing(client, tenant, &reader, talk_page, at).await?;
+        Ok::<_, String>(Some(if refused {
+            crate::l1_vis::INEXACT
+        } else {
+            Value::Array(threads)
+        }))
+    };
+    match crate::l1_entry::through(l1, app.json_flights(), &key, TTL, for_set).await? {
+        Some(Value::Array(threads)) => Ok(threads),
+        _ => own().await,
+    }
 }

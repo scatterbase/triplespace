@@ -28,8 +28,9 @@
 //!   than the lock lasts, then composes; without Valkey the lock is skipped and single
 //!   flight still holds (03 §9.8).
 //!
-//! implements 0119 §6 (A8), with [`crate::term_cache`], [`crate::l1_entry`] and the REST
-//! provenance route.
+//! implements 0119 §6 (A9), with [`crate::term_cache`], [`crate::l1_entry`],
+//! [`crate::l1_vis`], the threads' keys in [`crate::thread_view`], and the REST provenance,
+//! change and suggestion routes.
 
 use std::time::Duration;
 
@@ -128,6 +129,38 @@ pub fn tenant_key(
         k.push_str(&key::escape(suffix));
     }
     key::cached(cache_epoch, Some(tenant), &k)
+}
+
+/// The `d:` key of a record of an entity's history (03 §12.1):
+/// `c{epoch}:{tenant}:d:{partition}:{offset}:{gen}:-{vis}`, `{gen}` naming the tenant's row and
+/// the shared view's, `{tenant}.{shared}`, as [`versions_on`] does. A record never changes,
+/// so the key names no version; the generation moves on a hiding or an erasure (03 §9.6),
+/// and the purge of `record:{partition}:{offset}` finds it.
+#[must_use]
+pub fn record_key(
+    cache_epoch: i64,
+    tenant: &str,
+    partition: u64,
+    offset: u64,
+    versions: &[triplespace_projections::read::Version],
+    visibility_epoch: i64,
+) -> String {
+    let gen_of = |t: &str| {
+        versions
+            .iter()
+            .find(|v| v.0 == t)
+            .map(|v| v.2.to_string())
+            .unwrap_or_default()
+    };
+    key::cached(
+        cache_epoch,
+        Some(tenant),
+        &format!(
+            "d:{partition}:{offset}:{}.{}:-{visibility_epoch}",
+            gen_of(tenant),
+            gen_of("")
+        ),
+    )
 }
 
 /// The `{gen}:-{vis}:{ver}` of a tenant's key about an entity (03 §9.4): `{gen}` and

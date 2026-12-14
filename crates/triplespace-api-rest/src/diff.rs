@@ -24,6 +24,10 @@
 //! [`triplespace_projections::revisions`]: the fold of the subject's local records,
 //! which `view.entity_revision` replaces when 0083's tier-1 state lands.
 //!
+//! A change's answer is kept in L1 under `d:` (03 §12.1; 0119 A9): the part every reader
+//! shares, once per record, with the revision's content hiding, hidden parts and hidden
+//! author worked out on every read, after the entry.
+//!
 //! What is not here yet: the effect block of 18 §5.1 (what the resolved view, the
 //! truthy triples and upstream saw), the checkpoint that includes the record, and
 //! `action=compare`'s JSON view. The response says so with `effect: null`.
@@ -57,10 +61,9 @@ const CONTENT_HIDDEN: i16 = 1;
 const COMMENT_HIDDEN: i16 = 2;
 const USER_HIDDEN: i16 = 4;
 
-/// A revision's own facts, as the response carries them: without the summary or the actor
-/// where `visibility` hides that part (09 §6.3).
-fn revision_json(r: &LocalRevision, partition: u64, visibility: i16) -> Value {
-    let mut v = json!({
+/// A revision's own facts, as the response carries them before [`hide_parts`].
+fn revision_json(r: &LocalRevision, partition: u64) -> Value {
+    json!({
         "partition": partition,
         "offset": r.offset(),
         "revid": r.revid(),
@@ -69,7 +72,12 @@ fn revision_json(r: &LocalRevision, partition: u64, visibility: i16) -> Value {
         "comment": r.comment,
         "tags": r.tags,
         "op": r.operation.name(),
-    });
+    })
+}
+
+/// A revision's facts without the summary or the actor where `visibility` hides that part
+/// (09 §6.3).
+fn hide_parts(v: &mut Value, visibility: i16) {
     if visibility & COMMENT_HIDDEN != 0 {
         v["comment"] = Value::Null;
         v["commenthidden"] = json!(true);
@@ -78,6 +86,11 @@ fn revision_json(r: &LocalRevision, partition: u64, visibility: i16) -> Value {
         v["actor"] = Value::Null;
         v["userhidden"] = json!(true);
     }
+}
+
+/// [`hide_parts`], by value.
+fn hidden_from(mut v: Value, visibility: i16) -> Value {
+    hide_parts(&mut v, visibility);
     v
 }
 
@@ -102,11 +115,11 @@ async fn visibility_of(
 async fn hide_authors<const N: usize>(
     client: &tokio_postgres::Client,
     r: &entity_route::Resolved,
-    revisions: [(&LocalRevision, i16); N],
+    revisions: [(Option<&str>, i16); N],
 ) -> Result<[i16; N], String> {
     let authors: Vec<String> = revisions
         .iter()
-        .filter_map(|(rev, _)| rev.actor.clone())
+        .filter_map(|(actor, _)| actor.map(str::to_string))
         .collect();
     let hidden = triplespace_projections::acl_read::hidden_actors(
         client,
@@ -116,8 +129,8 @@ async fn hide_authors<const N: usize>(
         scatter_actors::Timestamp(triplespace_api_action::edit::now_micros()),
     )
     .await?;
-    Ok(revisions.map(|(rev, bits)| {
-        if rev.actor.as_ref().is_some_and(|a| hidden.contains(a)) {
+    Ok(revisions.map(|(actor, bits)| {
+        if actor.is_some_and(|a| hidden.contains(a)) {
             bits | USER_HIDDEN
         } else {
             bits
@@ -239,45 +252,36 @@ fn respond(
     )
 }
 
-/// `GET /entity/{id}/changes/{partition}/{offset}`.
+/// The `d:` key's TTL ceiling (03 §12.1).
+const TTL: std::time::Duration = std::time::Duration::from_hours(24);
+
+/// The part of a change's answer that is the same for every reader of it: the body before
+/// its revision's hidden parts and hidden author are taken out. `None` for a record that is
+/// not a change of `id`.
 #[allow(clippy::too_many_lines)]
-pub async fn change(
-    State(app): State<App>,
-    Extension(origin): Extension<Origin>,
-    method: Method,
-    headers: HeaderMap,
-    Path((id_text, partition, offset)): Path<(String, u64, u64)>,
-) -> Response {
-    let client = match app.pool().get().await {
-        Ok(c) => c,
-        Err(e) => return internal(&e),
-    };
-    let r = match entity_route::resolve(&app, &client, &origin, &headers, &id_text).await {
-        Ok(r) => r,
-        Err(r) => return r,
-    };
-    let not_found = || {
-        error(
-            StatusCode::NOT_FOUND,
-            "change-not-found",
-            format!("no record {partition}:{offset} of {}", r.id.as_str()),
-        )
-    };
-    let facts = match row_facts(&client, &r.tenant.slug, partition, offset).await {
-        Ok(Some(f)) => f,
+async fn change_body(
+    client: &tokio_postgres::Client,
+    tenant: &str,
+    id: &scatter_wikibase_model::id::EntityId,
+    partition: u64,
+    offset: u64,
+) -> Result<Option<Value>, String> {
+    let facts = match row_facts(client, tenant, partition, offset)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        Some(f) => f,
         // A load's record, which has no row, is answered from the record (0012 A99).
-        Ok(None) => match loaded_facts(&client, &r.tenant.slug, partition, offset).await {
-            Ok(Some(f)) => f,
-            Ok(None) => return not_found(),
-            Err(e) => return internal(&e),
+        None => match loaded_facts(client, tenant, partition, offset).await? {
+            Some(f) => f,
+            None => return Ok(None),
         },
-        Err(e) => return internal(&e),
     };
-    if facts.target_id.as_deref() != Some(r.id.as_str()) {
-        return not_found();
+    if facts.target_id.as_deref() != Some(id.as_str()) {
+        return Ok(None);
     }
     let mut body = Map::new();
-    body.insert("entity".into(), json!(r.id.as_str()));
+    body.insert("entity".into(), json!(id.as_str()));
     body.insert("source".into(), json!(facts.source));
     body.insert("kind".into(), json!(facts.kind));
     body.insert(
@@ -293,36 +297,13 @@ pub async fn change(
         json!({"partition": partition, "offset": offset, "checkpoint": null}),
     );
     if facts.source == "local" {
-        let change = match revisions::local_change_at(&client, &r.tenant.slug, &r.id, offset).await
-        {
-            Ok(Some(c)) => c,
-            Ok(None) => return not_found(),
-            Err(e) => return internal(&e),
+        let Some(change) = revisions::local_change_at(client, tenant, id, offset).await? else {
+            return Ok(None);
         };
-        // The diff shows the state on both sides, so the previous revision's hidden
-        // content hides it as the record's own does.
-        let own = match visibility_of(&client, &r.tenant.slug, change.revision.revid()).await {
-            Ok(v) => v,
-            Err(e) => return internal(&e),
-        };
-        let before = match &change.previous {
-            Some(p) => match visibility_of(&client, &r.tenant.slug, p.revid()).await {
-                Ok(v) => v,
-                Err(e) => return internal(&e),
-            },
-            None => 0,
-        };
-        if (own | before) & CONTENT_HIDDEN != 0 {
-            return content_hidden(r.id.as_str());
-        }
         let diff = Diff::between(change.before.entity.as_ref(), change.after.entity.as_ref());
-        let [own] = match hide_authors(&client, &r, [(&change.revision, own)]).await {
-            Ok(b) => b,
-            Err(e) => return internal(&e),
-        };
         body.insert(
             "revision".into(),
-            revision_json(&change.revision, partition, own),
+            revision_json(&change.revision, partition),
         );
         body.insert(
             "previous".into(),
@@ -343,23 +324,19 @@ pub async fn change(
         body.insert("changes".into(), Value::Null);
     } else {
         // A mirror record: the `put`'s upstream versions and the stored summary.
-        let slot = match log::read(&client, partition, offset).await {
-            Ok(s) => s,
-            Err(e) => return internal(&e),
-        };
-        let record = match slot {
+        let record = match log::read(client, partition, offset)
+            .await
+            .map_err(|e| e.to_string())?
+        {
             Slot::Record(rec) => rec,
-            Slot::Compacted { .. } => return not_found(),
+            Slot::Compacted { .. } => return Ok(None),
         };
         // The route is a change set's diff: a log event about the entity (a protection, a
         // deletion) has a row here and is no change set, and its content is no operation.
         if record.header().payload_type != PAYLOAD_CHANGESET {
-            return not_found();
+            return Ok(None);
         }
-        let op = match operation(&record) {
-            Ok(op) => op.map(std::sync::Arc::unwrap_or_clone),
-            Err(e) => return internal(&e),
-        };
+        let op = operation(&record)?.map(std::sync::Arc::unwrap_or_clone);
         let (upstream, prev) = match &op {
             Some(Operation::Put {
                 upstream,
@@ -390,16 +367,103 @@ pub async fn change(
             body.insert("after".into(), entity.to_value(Form::Storage));
         }
     }
-    respond(
-        &headers,
-        &method,
-        r.credentialed,
-        r.id.as_str(),
-        &Value::Object(body),
-    )
+    Ok(Some(Value::Object(body)))
+}
+
+/// [`change_body`], from L1 where it holds the record under the entity's current
+/// generations, else read and kept there for [`TTL`] (03 §12.1). The entry is keyed as the
+/// public form, as `e:` is (0119 A5): whether the reader may read the entity is decided
+/// before it is looked for, and the revision's hidden parts and author after.
+async fn kept_change(
+    app: &App,
+    client: &tokio_postgres::Client,
+    tenant: &str,
+    id: &scatter_wikibase_model::id::EntityId,
+    partition: u64,
+    offset: u64,
+) -> Result<Option<Value>, String> {
+    let l1 = app.l1();
+    let read = || change_body(client, tenant, id, partition, offset);
+    if !l1.configured() {
+        return read().await;
+    }
+    let versions =
+        triplespace_projections::read::versions(client, tenant, &[id.as_str().to_string()]).await?;
+    let Some(rows) = versions.get(id.as_str()) else {
+        return read().await;
+    };
+    let vis = triplespace_api_action::entity_cache::visibility_epoch(client, tenant).await?;
+    let key = triplespace_api_action::entity_cache::record_key(
+        l1.epoch(),
+        tenant,
+        partition,
+        offset,
+        rows,
+        vis,
+    );
+    triplespace_api_action::l1_entry::through(l1, app.json_flights(), &key, TTL, read).await
+}
+
+/// A revision's ID, as a change's body holds it.
+fn revid_in(v: &Value) -> Option<u64> {
+    v.get("revid").and_then(Value::as_u64)
+}
+
+/// `GET /entity/{id}/changes/{partition}/{offset}`.
+pub async fn change(
+    State(app): State<App>,
+    Extension(origin): Extension<Origin>,
+    method: Method,
+    headers: HeaderMap,
+    Path((id_text, partition, offset)): Path<(String, u64, u64)>,
+) -> Response {
+    let client = match app.pool().get().await {
+        Ok(c) => c,
+        Err(e) => return internal(&e),
+    };
+    let r = match entity_route::resolve(&app, &client, &origin, &headers, &id_text).await {
+        Ok(r) => r,
+        Err(r) => return r,
+    };
+    let mut body = match kept_change(&app, &client, &r.tenant.slug, &r.id, partition, offset).await
+    {
+        Ok(Some(b)) => b,
+        Ok(None) => {
+            return error(
+                StatusCode::NOT_FOUND,
+                "change-not-found",
+                format!("no record {partition}:{offset} of {}", r.id.as_str()),
+            );
+        }
+        Err(e) => return internal(&e),
+    };
+    if body["source"] == "local" {
+        // The diff shows the state on both sides, so the previous revision's hidden
+        // content hides it as the record's own does.
+        let own = match visibility_of(&client, &r.tenant.slug, revid_in(&body["revision"])).await {
+            Ok(v) => v,
+            Err(e) => return internal(&e),
+        };
+        let before = match visibility_of(&client, &r.tenant.slug, revid_in(&body["previous"])).await
+        {
+            Ok(v) => v,
+            Err(e) => return internal(&e),
+        };
+        if (own | before) & CONTENT_HIDDEN != 0 {
+            return content_hidden(r.id.as_str());
+        }
+        let actor = body["revision"]["actor"].as_str().map(str::to_string);
+        let [own] = match hide_authors(&client, &r, [(actor.as_deref(), own)]).await {
+            Ok(b) => b,
+            Err(e) => return internal(&e),
+        };
+        hide_parts(&mut body["revision"], own);
+    }
+    respond(&headers, &method, r.credentialed, r.id.as_str(), &body)
 }
 
 /// `GET /entity/{id}/compare?source=local&from={revid}&to={revid}`.
+#[allow(clippy::too_many_lines)]
 pub async fn compare(
     State(app): State<App>,
     Extension(origin): Extension<Origin>,
@@ -490,17 +554,25 @@ pub async fn compare(
         return content_hidden(r.id.as_str());
     }
     let diff = Diff::between(before.entity.as_ref(), after.entity.as_ref());
-    let [from_bits, to_bits] =
-        match hide_authors(&client, &r, [(&from_rev, from_bits), (&to_rev, to_bits)]).await {
-            Ok(b) => b,
-            Err(e) => return internal(&e),
-        };
+    let [from_bits, to_bits] = match hide_authors(
+        &client,
+        &r,
+        [
+            (from_rev.actor.as_deref(), from_bits),
+            (to_rev.actor.as_deref(), to_bits),
+        ],
+    )
+    .await
+    {
+        Ok(b) => b,
+        Err(e) => return internal(&e),
+    };
     let partition = from_rev.header.partition;
     let body = json!({
         "entity": r.id.as_str(),
         "source": "local",
-        "from": revision_json(&from_rev, partition, from_bits),
-        "to": revision_json(&to_rev, partition, to_bits),
+        "from": hidden_from(revision_json(&from_rev, partition), from_bits),
+        "to": hidden_from(revision_json(&to_rev, partition), to_bits),
         "diff": diff,
         "state": state_json(&before, &after),
     });
