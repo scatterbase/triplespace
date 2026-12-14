@@ -120,6 +120,8 @@ struct Inner {
     l1: std::sync::OnceLock<triplespace_cache::L1>,
     /// The entities being composed for L1 in this process (03 §9.4): single flight.
     entity_flights: triplespace_cache::Flights<Option<crate::entity_json::Composed>>,
+    /// The answers kept in L1 as JSON being computed in this process (03 §9.4).
+    json_flights: triplespace_cache::Flights<Option<serde_json::Value>>,
     /// The in-process rate counters (07 §6.3).
     rates: crate::rate::Counters,
     stats: Arc<crate::rate::Stats>,
@@ -207,6 +209,7 @@ impl App {
                 s_maxage: std::sync::OnceLock::new(),
                 l1: std::sync::OnceLock::new(),
                 entity_flights: triplespace_cache::Flights::default(),
+                json_flights: triplespace_cache::Flights::default(),
                 rates: crate::rate::Counters::default(),
                 stats: Arc::default(),
             }),
@@ -263,6 +266,13 @@ impl App {
         &self,
     ) -> &triplespace_cache::Flights<Option<crate::entity_json::Composed>> {
         &self.inner.entity_flights
+    }
+
+    /// The answers kept in L1 as JSON being computed in this process, by key (03 §9.4):
+    /// the families of key other than `e:` (`prov:`, …).
+    #[must_use]
+    pub fn json_flights(&self) -> &triplespace_cache::Flights<Option<serde_json::Value>> {
+        &self.inner.json_flights
     }
 
     /// The in-process rate counters (07 §6.3).

@@ -318,6 +318,54 @@ pub(crate) async fn assemble(
     Ok((body, current))
 }
 
+/// The `prov:` key's TTL ceiling (03 §12.1).
+const TTL: std::time::Duration = std::time::Duration::from_hours(24);
+
+/// The provenance response through L1's `prov:` key (03 §12.1): from Valkey where it
+/// holds the entity at its versions, else assembled and kept. The key is the tenant's,
+/// `prov:{id}:{gen}:-{vis}:{ver}:{standing}`, since what an entity was minted by, what is
+/// projected onto it and the tenant's providers are the tenant's; `{standing}` is a hash
+/// of what the serving tables say beside the state (each graph's sync time, upstream
+/// version and job) and of the tenant's table of names, which can change with no new
+/// version (0119 A8). What is kept is the public form: whether the caller may read the
+/// entity was decided before.
+async fn kept(
+    app: &App,
+    client: &tokio_postgres::Client,
+    tenant: &Tenant,
+    id: &EntityId,
+) -> Result<Value, String> {
+    let l1 = app.l1();
+    let assembled = || async { Ok::<_, String>(Some(assemble(app, client, tenant, id).await?.0)) };
+    if !l1.configured() {
+        return Ok(assembled().await?.unwrap_or(Value::Null));
+    }
+    let slug = &tenant.slug;
+    let versions = read::versions(client, slug, &[id.as_str().to_string()]).await?;
+    let Some(rows) = versions.get(id.as_str()) else {
+        return Ok(assembled().await?.unwrap_or(Value::Null));
+    };
+    let vis = triplespace_api_action::entity_cache::visibility_epoch(client, slug).await?;
+    let standing = read::standing(client, slug, id).await?;
+    let (frontier, _) = app.registry_stamped(client, slug).await?;
+    let mut hasher = std::hash::DefaultHasher::new();
+    std::hash::Hash::hash(&format!("{frontier:?}|{standing:?}"), &mut hasher);
+    let key = triplespace_api_action::entity_cache::tenant_key(
+        l1.epoch(),
+        slug,
+        "prov",
+        id.as_str(),
+        rows,
+        vis,
+        &format!("{:x}", std::hash::Hasher::finish(&hasher)),
+    );
+    Ok(
+        triplespace_api_action::l1_entry::through(l1, app.json_flights(), &key, TTL, assembled)
+            .await?
+            .unwrap_or(Value::Null),
+    )
+}
+
 /// The handler.
 pub async fn handle(
     State(app): State<App>,
@@ -341,8 +389,8 @@ pub async fn handle(
         Err(r) => return r,
     };
     let (tenant, id, credentialed) = (r.tenant, r.id, r.credentialed);
-    let body = match assemble(&app, &client, &tenant, &id).await {
-        Ok((body, _)) => body.to_string(),
+    let body = match kept(&app, &client, &tenant, &id).await {
+        Ok(body) => body.to_string(),
         Err(e) => return internal(&e),
     };
     let class = Class::Public.permitted(&method, credentialed, false, false);
