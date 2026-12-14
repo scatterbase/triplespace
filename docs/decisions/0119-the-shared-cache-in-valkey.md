@@ -1,8 +1,8 @@
 # 0119. The shared cache in Valkey
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-13
-- **Updated:** 2026-12-13 (A6)
+- **Updated:** 2026-12-14 (A7)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0014](0014-caches-and-search.md), [0033](0033-backend-stack.md), [0056](0056-security-model.md), [0057](0057-web-tier.md)
 
@@ -145,3 +145,12 @@ His answers to the draft, reviewing it the same day:
 - **Source:** Direct: Claude, while building single flight and the lock key for `e:`, 2026-12-13; unconfirmed
 - **Change:** extends §6
 - **Summary:** Single flight is per process and per key: the first request to miss computes, the rest wait for its answer, and the key is forgotten once answered, so a later request looks in L1 again. A computation that fails, or whose request is cancelled, is not handed on: the next waiter computes. The lock key between servers is `lock:{key}`, a key of 03 §12.3 without the epoch or tenant prefix, so no purge pattern finds it; its value is a token of its holder, and it is released by a compare-and-delete, so a holder whose lock lapsed does not release another's. It lasts five seconds. The holder looks for the entry once more after taking it, then composes and writes it; a server that finds it held looks for the entry at intervals doubling from 10 to 250 milliseconds while the lock lasts, then composes itself. It is taken on every `e:` miss rather than only a large entity's, since the size is not known before composing and one round trip is small beside a composition. Single flight applies where L1 is configured, whether or not it answers; with no Valkey configured a read composes as before, with neither. Chapter text: 03 §9.4, §12.3.
+
+### A7. The fallbacks of features not yet built go with those features
+
+- **Date:** 2026-12-14
+- **Source:** Direct: James, 2026-12-14, choosing how to close §2 once everything L1 itself owns was built
+- **Change:** amends §2
+- **Summary:** §2's fallbacks are built for everything that exists: reads miss and writes drop, single flight holds and the lock is skipped, the `rl:`, `createaccount` and `badlogin` counters and spent challenges and external-login flows fall back, deletions wait, calls fail at once while Valkey is marked down, and the outage is logged and reported in `siprop=triplespace`. Four lines name features not built: the OAuth server's request handles and authorization and device codes, the auth host's requests and login codes, the edit-filter throttles, and `instance check`'s report of a Valkey that does not answer. Each is now part of its own feature's text and is built with it, as 0025 §8, 0089 §5, 0030 §11 and 0056 §10 hold it, rather than holding §2 open. Chapter text: 03 §4.13, §4.16; 20 §5.3.
+
+Replaced text: §2 of this ADR, as 03 §4.13, §4.16 and 20 §5.3 stood.

@@ -10,6 +10,12 @@
 //!
 //! Nothing here sends anything to Valkey on its own: the handle connects at its first
 //! command, and the server's start-up probe is the first.
+//!
+//! implements 0119 §2 (A7): with the fallbacks built on this handle, each beside what it
+//! keeps: the rate counters (`triplespace-api-action`'s `rate`), the `createaccount` and
+//! `badlogin` counters and spent challenges (`triplespace-accounts`' `challenge`), the
+//! external-login flows (`flows`), single flight and the lock key (`entity_cache`), and
+//! the purge queue's consumer (`l1_purge`).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
