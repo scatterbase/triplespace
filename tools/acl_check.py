@@ -3242,8 +3242,11 @@ def lag(x):
             f.write("[\n" + ",\n".join(json.dumps({
                 "type": "item", "id": upstream, "labels": {"en": {"language": "en", "value": label}},
                 "descriptions": {}, "aliases": {}, "claims": {}, "sitelinks": {}}) for upstream, label in labels.items()) + "\n]\n")
-        cli("sync", "--tenant", ARGS.tenant, "--source", source, "--dump", dump, "--version", f"v{stamp}",
-            "--no-gap-check", check=True)
+        # A source's load runs as one of its tenant's accounts (01 §1.4): the owner here.
+        owner_key = sql(f"""SELECT actor_key FROM view.membership
+                            WHERE tenant = '{ARGS.tenant}' AND "group" = 'owner' ORDER BY actor_key LIMIT 1""")[0][0]
+        cli("sync", "--tenant", ARGS.tenant, "--source", source, "--subsidiary", owner_key, "--dump", dump,
+            "--version", f"v{stamp}", "--no-gap-check", check=True)
     cli("worker", "run", "--until-idle", "--idle-ms", "50", check=True)
     rows = sql(f"""SELECT s.entity_id, p.partition, s."offset" FROM view.entity_source s
                    JOIN view.partition p ON p.tenant = s.tenant AND p.name = s.graph
