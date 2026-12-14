@@ -8,15 +8,6 @@ use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
 
-/// The binary's path: nextest's, where the test was run from an archive and the binary is
-/// not where it was built; otherwise Cargo's, as built.
-macro_rules! bin_exe {
-    ($name:literal) => {
-        std::env::var_os(concat!("NEXTEST_BIN_EXE_", $name))
-            .unwrap_or_else(|| env!(concat!("CARGO_BIN_EXE_", $name)).into())
-    };
-}
-
 fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0")
         .unwrap()
@@ -54,7 +45,7 @@ fn api(version: Option<&'static str>) -> u16 {
 /// The web tier in front of the API at `api_port`; its admin listener's port.
 fn web(api_port: u16) -> (Child, u16) {
     let (port, admin) = (free_port(), free_port());
-    let mut child = Command::new(bin_exe!("triplespace-web"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_triplespace-web"))
         .args([
             "--api",
             &format!("http://127.0.0.1:{api_port}"),

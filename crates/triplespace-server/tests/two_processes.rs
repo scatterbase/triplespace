@@ -20,15 +20,6 @@ use triplespace_api_ingest::import::ImportRequest;
 use triplespace_api_ingest::jobs;
 use triplespace_cli::{instance, tenant};
 
-/// The binary's path: nextest's, where the test was run from an archive and the binary is
-/// not where it was built; otherwise Cargo's, as built.
-macro_rules! bin_exe {
-    ($name:literal) => {
-        std::env::var_os(concat!("NEXTEST_BIN_EXE_", $name))
-            .unwrap_or_else(|| env!(concat!("CARGO_BIN_EXE_", $name)).into())
-    };
-}
-
 const DB: &str = "tstwoprocs_test";
 const TENANTS: [(&str, &str); 2] = [("wiki", "wiki.example"), ("other", "other.example")];
 const AUTH: &str = "auth.example";
@@ -176,7 +167,7 @@ impl Server {
             .local_addr()
             .unwrap()
             .port();
-        let mut child = Command::new(bin_exe!("triplespace-server"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_triplespace-server"))
             .args(["--database", database])
             .arg("--key-file")
             .arg(key_file)

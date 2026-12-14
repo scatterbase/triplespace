@@ -28,42 +28,30 @@ jobs:
   # test does not hide a lint failure. Lint compiles in check mode and shares no artifacts with
   # the build, so it loses nothing by running apart.
   #
-  # The tests are compiled once, by `test-build`, into a nextest archive; `test` runs that
-  # archive in parallel shards, each with its own Postgres and Valkey; doc tests, which
-  # nextest does not run, compile and run in `doctests` alongside them. `test-result` carries
-  # the old job's name, "Build and test", so a required check on that name still applies.
-  test-build:
-    name: Build tests
+  # The tests run in parallel shards, each of which builds the tests from the shared Rust cache
+  # and runs its quarter, with its own Postgres and Valkey. Building in every shard costs less
+  # than building once and moving the test binaries between jobs: each of the server's
+  # integration-test binaries links the whole server, and packing, uploading and downloading
+  # them took longer than the build. `build` builds every target, examples and benches included,
+  # and runs the doc tests, which nextest does not run. `test-result` carries the old job's
+  # name, "Build and test", so a required check on that name still applies.
+  build:
+    name: Build and doc tests
     runs-on: ubuntu-latest
-    env:
-      # Line tables keep file and line in a backtrace; full debug info makes every one of the
-      # workspace's test binaries several times larger to link, store and upload.
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.95.0
       - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-nextest
-      # Every target, examples and benches included, still has to build; the archive below
-      # reuses these artifacts.
       - name: Build
         run: cargo build --workspace --all-targets
-      - name: Archive the tests
-        run: cargo nextest archive --workspace --archive-file nextest-archive.tar.zst
-      - uses: actions/upload-artifact@v7
-        with:
-          name: nextest-archive
-          path: nextest-archive.tar.zst
-          retention-days: 1
+      - name: Doc tests
+        run: cargo test --workspace --doc
 
   test:
     name: Test (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    needs: test-build
     strategy:
       # One failing shard does not cancel the others, so a run reports every failure.
       fail-fast: false
@@ -96,16 +84,19 @@ jobs:
     env:
       TRIPLESPACE_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
       TRIPLESPACE_TEST_VALKEY_URL: redis://localhost:6379/
+      # Line tables keep file and line in a backtrace; full debug info makes each of the
+      # workspace's test binaries several times larger to link.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
-      # The tests read fixtures from the tree (docs/samples, tests/fixtures); the checkout is
-      # at the same path as in test-build, so paths compiled into the binaries still hold.
       - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.95.0
+      # The four shards build the same thing, so they share one cache.
+      - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
-      - uses: actions/download-artifact@v7
-        with:
-          name: nextest-archive
       # The response cache's third run (0057 A20): a Valkey over TLS, with a throwaway
       # authority. A service container cannot be given the certificate, so it is run here.
       - name: A Valkey over TLS
@@ -118,36 +109,23 @@ jobs:
             --tls-ca-cert-file /tls/ca.crt
           echo "TRIPLESPACE_TEST_VALKEY_TLS_URL=rediss://localhost:6380/" >> "$GITHUB_ENV"
           echo "TRIPLESPACE_TEST_VALKEY_CA_FILE=$RUNNER_TEMP/valkey-tls/ca.crt" >> "$GITHUB_ENV"
+      - name: Build
+        run: cargo nextest run --workspace --no-run
       # `slice` deals the tests out round-robin, so the shards get even counts; a failure
       # does not stop the shard's other tests.
       - name: Test
-        run: >-
-          cargo nextest run --archive-file nextest-archive.tar.zst --workspace-remap .
-          --partition slice:${{ matrix.shard }}/4 --no-fail-fast
-
-  doctests:
-    name: Doc tests
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: 1.95.0
-      - uses: Swatinem/rust-cache@v2
-      - name: Doc tests
-        run: cargo test --workspace --doc
+        run: cargo nextest run --workspace --partition slice:${{ matrix.shard }}/4 --no-fail-fast
 
   test-result:
     name: Build and test
     runs-on: ubuntu-latest
-    needs: [test-build, test, doctests]
+    needs: [build, test]
     if: always()
     steps:
-      - name: Every shard and the doc tests passed
+      - name: Every shard, the build and the doc tests passed
         run: |
-          [ "${{ needs.test-build.result }}" = success ] &&
-          [ "${{ needs.test.result }}" = success ] &&
-          [ "${{ needs.doctests.result }}" = success ]
+          [ "${{ needs.build.result }}" = success ] &&
+          [ "${{ needs.test.result }}" = success ]
 
   lint:
     name: Lint
