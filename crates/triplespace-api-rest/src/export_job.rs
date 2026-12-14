@@ -345,7 +345,9 @@ async fn run(app: &App, job: &Claimed, now: fn() -> u64) -> Result<Outcome, Inge
     let blobs = app
         .blobs()
         .ok_or_else(|| failed("this server keeps no blob store for an export's file"))?;
-    let client = app.pool().get().await.map_err(failed)?;
+    let client = triplespace_api_action::lease::get(app.pool())
+        .await
+        .map_err(failed)?;
     let client: &tokio_postgres::Client = &client;
     let tenant = job.tenant.as_str();
     let (base, effective) = submitter(client, tenant, &job.actor).await?;
@@ -457,7 +459,7 @@ pub async fn get(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };

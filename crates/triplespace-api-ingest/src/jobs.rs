@@ -959,9 +959,13 @@ pub async fn run_claimed(
     // the work where it stands: the unit of work it was in is rolled back with its
     // connection, and what it had committed is the run's that took the claim to go on
     // from, as after a runner's death. A dump's files are written on a thread that is
-    // not stopped; it finishes them, and records nothing.
+    // not stopped; it finishes them, and records nothing. The work takes its connections
+    // as a request does, one per pool that its units of work share
+    // (`triplespace_db::lease`).
     let result = tokio::select! {
-        result = Box::pin(run_kind(store, pipeline, runner, &claimed, now)) => result,
+        result = Box::pin(triplespace_db::lease::scoped(run_kind(
+            store, pipeline, runner, &claimed, now,
+        ))) => result,
         () = stopping.notified() => Err(store_err("stopped: the claim was lost")),
     };
     let _ = stop.send(true);

@@ -73,7 +73,7 @@ pub async fn get(
     headers: HeaderMap,
     Query(query): Query<BTreeMap<String, String>>,
 ) -> Response {
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -84,7 +84,7 @@ pub async fn get(
     let Some(code) = query.get("code") else {
         return invalid();
     };
-    let accounts = match app.accounts_pool().get().await {
+    let accounts = match triplespace_api_action::lease::get(app.accounts_pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -116,7 +116,7 @@ pub async fn post(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };

@@ -120,7 +120,9 @@ async fn thread_gate(
     id: u64,
     at: Timestamp,
 ) -> Result<Vec<scatter_actors::Acl>, Response> {
-    let client = app.pool().get().await.map_err(|e| internal(&e))?;
+    let client = triplespace_api_action::lease::get(app.pool())
+        .await
+        .map_err(|e| internal(&e))?;
     thread_gate_on(&client, tenant, who, id, at).await
 }
 
@@ -129,7 +131,7 @@ async fn thread_gate(
 /// such requests are in flight as the pool has connections, since the pool waits for a
 /// connection without limit.
 async fn thread_gate_on(
-    client: &deadpool_postgres::Object,
+    client: &triplespace_api_action::lease::Conn,
     tenant: &str,
     who: &Effective,
     id: u64,
@@ -155,7 +157,9 @@ async fn page_gate(
     page: u64,
     at: Timestamp,
 ) -> Result<(), Response> {
-    let client = app.pool().get().await.map_err(|e| internal(&e))?;
+    let client = triplespace_api_action::lease::get(app.pool())
+        .await
+        .map_err(|e| internal(&e))?;
     let chain = page_chain(&*client, tenant, page)
         .await
         .map_err(|e| internal(&e))?;
@@ -182,7 +186,9 @@ async fn listing_gate(
     target: &Target,
     at: Timestamp,
 ) -> Result<(), Response> {
-    let client = app.pool().get().await.map_err(|e| internal(&e))?;
+    let client = triplespace_api_action::lease::get(app.pool())
+        .await
+        .map_err(|e| internal(&e))?;
     let chain = listing_chain(&*client, tenant, target)
         .await
         .map_err(|e| internal(&e))?;
@@ -224,7 +230,9 @@ async fn write_rights(
     op: &ThreadOp,
     at: Timestamp,
 ) -> Result<(), Response> {
-    let client = app.pool().get().await.map_err(|e| internal(&e))?;
+    let client = triplespace_api_action::lease::get(app.pool())
+        .await
+        .map_err(|e| internal(&e))?;
     let own = match op {
         ThreadOp::Create { .. } | ThreadOp::Post { .. } | ThreadOp::Edit { .. } => "edit",
         _ => "move",
@@ -372,7 +380,9 @@ async fn begin_write(
     body: &Bytes,
     right: &str,
 ) -> Result<(Tenant, String, Body, Effective, String), Response> {
-    let client = app.pool().get().await.map_err(|e| internal(&e))?;
+    let client = triplespace_api_action::lease::get(app.pool())
+        .await
+        .map_err(|e| internal(&e))?;
     let (tenant, caller) = prelude(app, &client, origin, headers).await?;
     // A scoped group's right is checked on the thread's chain (09 §3.4).
     if caller.require_somewhere(right).is_err() {
@@ -408,7 +418,7 @@ async fn begin_write(
 /// resolves them (14 §1.6, §3.5, §4.2).
 async fn limits(app: &App, tenant: &str) -> Limits {
     let mut l = Limits::default();
-    let Ok(client) = app.pool().get().await else {
+    let Ok(client) = triplespace_api_action::lease::get(app.pool()).await else {
         return l;
     };
     if let Ok((s, _)) = triplespace_accounts::settings::load(&**client, Some(tenant)).await {
@@ -435,7 +445,7 @@ async fn limits(app: &App, tenant: &str) -> Limits {
 /// The names a wikitext post's pre-save transform signs with: the writer's, and the
 /// tenant's local User and User talk namespaces (11 §1.5; 14 §1.6).
 async fn signer(app: &App, tenant: &str, name: &str) -> Option<PostSigner> {
-    let client = app.pool().get().await.ok()?;
+    let client = triplespace_api_action::lease::get(app.pool()).await.ok()?;
     let site = triplespace_api_action::pages::Site::load_for(&client, tenant)
         .await
         .ok()?;
@@ -657,7 +667,7 @@ async fn save(
     }
     // The record is committed; the writer's watch on the thread follows it (16 §4.3).
     if let Some(auto) = auto
-        && let Ok(client) = app.accounts_pool().get().await
+        && let Ok(client) = triplespace_api_action::lease::get(app.accounts_pool()).await
         && let Err(e) = after_write_with(
             &client,
             &tenant.slug,
@@ -699,7 +709,7 @@ async fn save(
 }
 
 async fn title_of(app: &App, tenant: &str, thread: u64) -> Option<String> {
-    let client = app.pool().get().await.ok()?;
+    let client = triplespace_api_action::lease::get(app.pool()).await.ok()?;
     queries::pages::named(&**client, tenant, thread)
         .await
         .ok()
@@ -730,7 +740,9 @@ async fn actor_by_name(
     else {
         return Ok(());
     };
-    let client = app.pool().get().await.map_err(|e| internal(&e))?;
+    let client = triplespace_api_action::lease::get(app.pool())
+        .await
+        .map_err(|e| internal(&e))?;
     let key = queries::actors::key_of_account(&**client, tenant, &name)
         .await
         .map_err(|e| internal(&e))?;
@@ -885,7 +897,7 @@ pub async fn edit(
         return r;
     }
     let author = async {
-        let client = app.pool().get().await.ok()?;
+        let client = triplespace_api_action::lease::get(app.pool()).await.ok()?;
         queries::threads::post_author(&**client, &tenant.slug, id, revid)
             .await
             .ok()
@@ -894,7 +906,7 @@ pub async fn edit(
     .await;
     // `ts-editpost` from a scoped group holds on the threads its scope encloses (09 §3.4).
     let scope = if who.needs_scope("ts-editpost") {
-        match app.pool().get().await {
+        match triplespace_api_action::lease::get(app.pool()).await {
             Ok(client) => page_scope(&*client, &tenant.slug, id)
                 .await
                 .unwrap_or_default(),
@@ -1057,7 +1069,7 @@ pub async fn get(
     Path(id): Path<u64>,
     axum::extract::Query(q): axum::extract::Query<std::collections::BTreeMap<String, String>>,
 ) -> Response {
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -1109,7 +1121,7 @@ pub async fn get(
 /// Whether the viewer may read a talk page or board: a deleted one answers 410, one they
 /// may not read answers as missing.
 async fn talk_gate(
-    client: &deadpool_postgres::Object,
+    client: &triplespace_api_action::lease::Conn,
     tenant: &str,
     who: &Effective,
     id: u64,
@@ -1152,7 +1164,7 @@ pub async fn list(
     }
     let with_html = posts == Some("html");
     let with_posts = with_html || matches!(posts, Some("1" | "true"));
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -1249,7 +1261,7 @@ pub async fn list(
 /// thread's listings and its posts' links are filtered with.
 async fn viewer_hidden(
     app: &App,
-    client: &deadpool_postgres::Object,
+    client: &triplespace_api_action::lease::Conn,
     tenant: &str,
     who: &Effective,
 ) -> Result<Hidden, Response> {
@@ -1264,7 +1276,7 @@ async fn viewer_hidden(
 #[allow(clippy::too_many_arguments)]
 async fn thread_with_posts(
     app: &App,
-    client: &deadpool_postgres::Object,
+    client: &triplespace_api_action::lease::Conn,
     tenant: &str,
     who: &Effective,
     hidden: &Hidden,
@@ -1300,7 +1312,7 @@ pub async fn history(
     axum::extract::Query(q): axum::extract::Query<std::collections::BTreeMap<String, String>>,
 ) -> Response {
     {
-        let client = match app.pool().get().await {
+        let client = match triplespace_api_action::lease::get(app.pool()).await {
             Ok(c) => c,
             Err(e) => return internal(&e),
         };

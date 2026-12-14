@@ -140,7 +140,7 @@ pub async fn get(
     headers: HeaderMap,
     Query(q): Query<BTreeMap<String, String>>,
 ) -> Response {
-    let client = match app.accounts_pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.accounts_pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -177,7 +177,7 @@ pub async fn patch(
     headers: HeaderMap,
     body_bytes: Bytes,
 ) -> Response {
-    let mut client = match app.accounts_pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.accounts_pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -221,18 +221,30 @@ pub async fn patch(
             return refuse(&PrefError::Unknown(key.clone()));
         }
     }
+    // One transaction on the request's connection ([`triplespace_api_action::lease`]).
     let result: Result<(), triplespace_accounts::AccountsError> = async {
-        let tx = client.transaction().await?;
-        if change.reset_all {
-            preferences::reset_all(&*tx, &actor).await?;
+        if !client.begin().await? {
+            return Err(triplespace_accounts::AccountsError::Invalid(
+                "a unit of work is already open on the connection".into(),
+            ));
         }
-        for key in &change.reset {
-            preferences::reset(&*tx, &actor, key).await?;
+        let tx: &tokio_postgres::Client = &client;
+        let written = async {
+            if change.reset_all {
+                preferences::reset_all(tx, &actor).await?;
+            }
+            for key in &change.reset {
+                preferences::reset(tx, &actor, key).await?;
+            }
+            for (key, v) in &change.set {
+                preferences::set(tx, &actor, key, v).await?;
+            }
+            Ok::<(), triplespace_accounts::AccountsError>(())
         }
-        for (key, v) in &change.set {
-            preferences::set(&*tx, &actor, key, v).await?;
-        }
-        tx.commit().await?;
+        .await;
+        let ended = client.finish(written.is_ok()).await;
+        written?;
+        ended?;
         Ok(())
     }
     .await;
@@ -253,7 +265,7 @@ pub async fn delete(
     Path(key): Path<String>,
     Query(q): Query<BTreeMap<String, String>>,
 ) -> Response {
-    let client = match app.accounts_pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.accounts_pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };

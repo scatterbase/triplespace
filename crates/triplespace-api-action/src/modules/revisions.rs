@@ -273,7 +273,9 @@ pub async fn deleted(
     let ctx = Ctx {
         accounts: tokio::sync::OnceCell::new(),
         params: as_rv,
-        client: ctx.app.pool().get().await.map_err(ApiError::internal)?,
+        client: crate::lease::get(ctx.app.pool())
+            .await
+            .map_err(ApiError::internal)?,
         app: ctx.app.clone(),
         tenant: ctx.tenant.clone(),
         origin: ctx.origin.clone(),

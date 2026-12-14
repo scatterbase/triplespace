@@ -370,7 +370,7 @@ pub async fn handle(
             );
         }
     };
-    let pooled = match app.pool().get().await {
+    let pooled = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };

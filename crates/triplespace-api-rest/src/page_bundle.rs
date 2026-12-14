@@ -120,7 +120,7 @@ pub async fn handle(
     Path(id_text): Path<String>,
     Query(q): Query<BTreeMap<String, String>>,
 ) -> Response {
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -234,7 +234,7 @@ pub async fn handle(
 /// ID asked for's by default; the site asks for local, 04 §4.12; 18 §1.6), and the cache
 /// tags of the entities its values name.
 async fn served_entity(
-    client: &deadpool_postgres::Object,
+    client: &triplespace_api_action::lease::Conn,
     r: &entity_route::Resolved,
     current: Option<&read::Current>,
     registry: &scatter_providers::Registry,
@@ -287,7 +287,7 @@ fn badged_ids(entity: &scatter_wikibase_model::entity::Entity) -> Vec<EntityId> 
 /// others (implements 0114 §2 (A2)).
 async fn class_badges(
     app: &App,
-    client: &deadpool_postgres::Object,
+    client: &triplespace_api_action::lease::Conn,
     tenant: &str,
     providers: &scatter_providers::Registry,
     current: Option<&read::Current>,

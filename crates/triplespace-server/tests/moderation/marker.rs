@@ -1395,8 +1395,9 @@ fn caching(open: &Report, private: &Report, problems: &mut Vec<String>) {
 
 /// How many probes [`read_all`] has in flight at once. The reads are independent of each
 /// other; sent one at a time, with every event stream read until it falls quiet, they made
-/// this the slowest test in the workspace. The server's pools are sized for this many.
-const READS_AT_ONCE: usize = 4;
+/// this the slowest test in the workspace. Twice the server's pools, which they must
+/// share without waiting on themselves.
+const READS_AT_ONCE: usize = 8;
 
 /// Sends every read as each outsider, and as the insider when `control` is given, which
 /// is what makes an operation live.
@@ -2343,10 +2344,10 @@ async fn no_operation_answers_with_a_marker_its_reader_may_not_read() {
     // server's first request: a probe refused for being one of many proves nothing, and
     // the report counts any that is. Alice's session is the database's, and holds.
     let app = App::new(
-        // Room for every probe [`read_all`] has in flight to hold several connections at
-        // once: a handler that waits for a second connection while holding one deadlocks a
-        // pool it can exhaust, and some still do (`prop=deletedrevisions`).
-        triplespace_db::scratch::pools(&database, 16),
+        // Fewer connections than probes in flight ([`READS_AT_ONCE`]), so that a handler
+        // that takes a second connection from a pool while holding one, rather than its
+        // request's ([`triplespace_db::lease`]), deadlocks this test rather than a server.
+        triplespace_db::scratch::pools(&database, 4),
         Secret::derive(&[7u8; 32]),
         ServerConfig {
             mode: Mode::Production,

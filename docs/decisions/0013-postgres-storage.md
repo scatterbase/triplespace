@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-12 (A117)
+- **Updated:** 2026-12-14 (A118)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0014](0014-caches-and-search.md)
 
@@ -1098,4 +1098,13 @@ Replaced text: 03 §6.1.
 - **Summary:** A bootstrap load computes body commitments on the threads that prepare records and leaf hashes on the coordinator, as it seals each block at its offsets: a leaf hashes the header, which carries the offset and page ID, and neither is known until the coordinator gives them. The text said leaf hashes were computed where the records are prepared. Corrected with 0006 A42. Chapter text: 05 §3.8.
 
 Replaced text: 05 §3.8 (point 3, "Leaf hashes are computed where the records are prepared").
+
+### A118. A request holds one connection to each pool
+
+- **Date:** 2026-12-14
+- **Source:** Direct: Claude, while building the pool deadlock audit, 2026-12-14; unconfirmed
+- **Change:** extends §4
+- **Summary:** A request is given the same connection every time it asks one part's pool for one, until it ends, and a unit of work it opens runs on that connection, so reads made while the unit is open read inside its transaction; a unit opened while another is open on the connection takes a connection of its own. Job runs hold their connections the same way. Before this, a write opened its unit of work on a second connection from the pool the request already held one of, and several reads did the same (`prop=deletedrevisions`, a report's first build, the site statistics); with as many requests in flight as the pool has connections, each held one and waited for another, and the server stopped answering. The notifier's catch-up after a write still reads on a connection of its own, one catch-up at a time, so it holds at most one more. A pool now waits at most 30 seconds for a connection and fails the request rather than hang; the figure is a constant, not a setting, and is open to change. Chapter text: 03 §1.2.
+
+Replaced text: 03 §1.2 ("a public action that needs the accounts service for one step ... takes a second connection for it").
 

@@ -71,7 +71,9 @@ async fn subscription(
     headers: &HeaderMap,
     q: &BTreeMap<String, String>,
 ) -> Result<Subscription, Response> {
-    let client = app.pool().get().await.map_err(|e| internal(&e))?;
+    let client = triplespace_api_action::lease::get(app.pool())
+        .await
+        .map_err(|e| internal(&e))?;
     let (tenant, _caller) = prelude_inside(app, &client, origin, headers).await?;
     let graphs = graphs_of(q)?;
     let head = updates::head(&**client, &tenant.slug)
@@ -186,7 +188,7 @@ pub async fn poll(
         .and_then(|s| s.parse().ok())
         .unwrap_or(1000)
         .clamp(1, 10_000);
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
@@ -276,7 +278,7 @@ pub async fn stream(
                     .data(event.request(&sub.base, &sub.graphs));
                 return Some((Ok::<_, Infallible>(sse), (app, sub, seq, queue)));
             }
-            let client = app.pool().get().await.ok()?;
+            let client = triplespace_api_action::lease::get(app.pool()).await.ok()?;
             let page = updates::events(&**client, &sub.tenant, &sub.base, &sub.graphs, seq, 500)
                 .await
                 .ok()?;

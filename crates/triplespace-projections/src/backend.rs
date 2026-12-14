@@ -1,5 +1,6 @@
 //! `scatter-projection`'s [`Backend`] over Postgres: a unit of work is a pooled
-//! connection with an open transaction, positions are `ops.projection_state`, and the
+//! connection with an open transaction (inside a request, the request's own connection,
+//! [`triplespace_db::lease`]), positions are `ops.projection_state`, and the
 //! work queue is `ops.projection_work`, leased with `FOR UPDATE SKIP LOCKED`, a tenant's
 //! work for a consumer held by a transaction-scoped advisory lock, attempts counted on
 //! the row (migration `0024_work_attempts`).
@@ -28,33 +29,39 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
-use deadpool_postgres::{ClientWrapper, Object, Pool};
+use deadpool_postgres::{ClientWrapper, Pool};
 use scatter_log_postgres::ids::{partition_to_db, to_db};
 use scatter_log_postgres::{Frontiers, PgClient};
 use scatter_projection::{Backend, ProjectionError, QueueLag, Queued, Stored, Work};
+use triplespace_db::lease::{self, Conn};
 use triplespace_db::projection_state;
 
 use crate::common::{PartitionInfo, Partitions};
 
-/// A unit of work's connection. One whose unit of work was neither committed nor rolled
-/// back, because an error returned past it or its future was dropped, is still inside
-/// `BEGIN`: handed back to the pool, the next unit of work would run inside the abandoned
-/// one, and commit its writes with its own. Such a connection is taken out of the pool
-/// and closed instead, which rolls the transaction back.
+/// A unit of work's connection: the request's lease of it, inside a request
+/// ([`triplespace_db::lease`]), or one of its own. One whose unit of work was neither
+/// committed nor rolled back, because an error returned past it or its future was
+/// dropped, is still inside `BEGIN`: handed back to the pool, the next unit of work would
+/// run inside the abandoned one, and commit its writes with its own. Such a connection is
+/// closed instead, which rolls the transaction back: at once if it is the unit's own,
+/// when the request lets go of it if it is a lease.
 #[derive(Debug)]
-struct Held(Option<Object>);
+struct Held(Option<Conn>);
 
 impl Held {
-    /// Hands the connection back to the pool: the unit of work has ended.
+    /// The unit of work has ended: the connection goes back to the pool, or stays the
+    /// request's.
     fn release(mut self) {
-        drop(self.0.take());
+        if let Some(conn) = self.0.take() {
+            conn.end_unit();
+        }
     }
 }
 
 impl std::ops::Deref for Held {
-    type Target = Object;
+    type Target = ClientWrapper;
 
-    fn deref(&self) -> &Object {
+    fn deref(&self) -> &ClientWrapper {
         self.0.as_ref().expect("held until released")
     }
 }
@@ -62,7 +69,7 @@ impl std::ops::Deref for Held {
 impl Drop for Held {
     fn drop(&mut self) {
         if let Some(conn) = self.0.take() {
-            drop(Object::take(conn));
+            conn.abandon();
         }
     }
 }
@@ -225,7 +232,13 @@ impl Backend for PgBackend {
     type Cx = PgCx;
 
     async fn begin(&self) -> Result<PgCx, ProjectionError> {
-        let conn = Held(Some(self.pool.get().await.map_err(backend)?));
+        // The request's connection, unless a unit of work is open on it already: one
+        // opened inside another takes a connection of its own.
+        let mut conn = lease::get(&self.pool).await.map_err(backend)?;
+        if !conn.begin_unit() {
+            conn = Conn::from(self.pool.get().await.map_err(backend)?);
+        }
+        let conn = Held(Some(conn));
         conn.batch_execute("BEGIN").await.map_err(pg)?;
         Ok(PgCx {
             conn,

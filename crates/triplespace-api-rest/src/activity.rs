@@ -294,7 +294,7 @@ async fn asked(
     let internal = |e: &dyn std::fmt::Display| {
         error(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())
     };
-    let client = match app.pool().get().await {
+    let client = match triplespace_api_action::lease::get(app.pool()).await {
         Ok(c) => c,
         Err(e) => return Err(internal(&e)),
     };
@@ -523,7 +523,9 @@ async fn next_change(
         }
         // Every row read is sent: what the filters passed over is passed too.
         sub.sent.clone_from(&sub.marks);
-        let client = sub.app.pool().get().await.ok()?;
+        let client = triplespace_api_action::lease::get(sub.app.pool())
+            .await
+            .ok()?;
         let (mut rows, mut next) = feed::since(
             &**client,
             &sub.tenant.slug,

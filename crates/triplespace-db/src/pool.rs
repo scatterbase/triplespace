@@ -46,8 +46,13 @@ pub fn tls() -> Result<MakeRustlsConnect, rustls::Error> {
     Ok(MakeRustlsConnect::new(config))
 }
 
+/// How long a request waits for a connection before failing: a pool that has run out
+/// answers with errors rather than holding every request that asks.
+pub const WAIT: Duration = Duration::from_secs(30);
+
 /// A pool of at most `size` connections to `url`, each verified with a fast check when
-/// recycled; over TLS when the URL says `sslmode=require` ([`wants_tls`]).
+/// recycled; over TLS when the URL says `sslmode=require` ([`wants_tls`]). A caller waits
+/// at most [`WAIT`] for a connection.
 pub fn pool(url: &str, size: usize) -> Result<Pool, PoolError> {
     let config: tokio_postgres::Config = url.parse()?;
     let manager_config = ManagerConfig {
@@ -60,6 +65,8 @@ pub fn pool(url: &str, size: usize) -> Result<Pool, PoolError> {
     };
     Pool::builder(manager)
         .max_size(size)
+        .wait_timeout(Some(WAIT))
+        .runtime(deadpool_postgres::Runtime::Tokio1)
         .build()
         .map_err(|e| PoolError::Build(e.to_string()))
 }

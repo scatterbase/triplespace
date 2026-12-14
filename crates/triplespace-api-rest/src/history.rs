@@ -37,7 +37,7 @@ pub async fn handle(
 ) -> Response {
     // Does the entity exist for this viewer? The same answer as `/provenance` gives.
     let (id, members) = {
-        let client = match app.pool().get().await {
+        let client = match triplespace_api_action::lease::get(app.pool()).await {
             Ok(c) => c,
             Err(e) => return entity_route::internal(&e),
         };

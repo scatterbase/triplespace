@@ -336,7 +336,8 @@ uncached_partitions!(
     tokio_postgres::Client,
     tokio_postgres::Transaction<'_>,
     deadpool_postgres::ClientWrapper,
-    deadpool_postgres::Object
+    deadpool_postgres::Object,
+    triplespace_db::lease::Conn
 );
 
 /// The tenant and name of a partition.

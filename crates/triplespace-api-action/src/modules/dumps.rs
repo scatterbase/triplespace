@@ -77,9 +77,7 @@ async fn tenant_dir(app: &App, origin: &Origin, headers: &HeaderMap) -> Result<D
     let Some(root) = app.dumps_dir() else {
         return Err(not_found());
     };
-    let client = app
-        .pool()
-        .get()
+    let client = crate::lease::get(app.pool())
         .await
         .map_err(|e| plain(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
     let tenant = match tenant::resolve(app, &**client, origin, headers).await {
