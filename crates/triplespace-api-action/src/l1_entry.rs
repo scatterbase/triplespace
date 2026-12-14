@@ -115,3 +115,19 @@ where
     }
     Ok(value)
 }
+
+/// A tenant's key of 03 §12.1 under the instance's cache epoch, from its segments in order,
+/// each escaped so that a segment holding `:` or `*` stays one segment
+/// (`c{epoch}:{tenant}:{family}:…`).
+#[must_use]
+pub fn key(l1: &L1, tenant: &str, segments: &[&str]) -> String {
+    let (family, rest) = segments
+        .split_first()
+        .map_or(("", &[][..]), |(f, r)| (*f, r));
+    let mut k = family.to_string();
+    for s in rest {
+        k.push(':');
+        k.push_str(&triplespace_cache::key::escape(s));
+    }
+    triplespace_cache::key::cached(l1.epoch(), Some(tenant), &k)
+}

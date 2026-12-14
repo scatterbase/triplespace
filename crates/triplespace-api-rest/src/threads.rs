@@ -51,9 +51,7 @@ use scatter_actors::acl::{Denied, Target as AclTarget, check_on};
 use scatter_actors::evaluate::Effective;
 use scatter_actors::{ReadDecision, Timestamp, read_decision};
 use scatter_ingest::{Attestation, Request};
-use scatter_threads::{
-    Category, Invalid, Limits, Range, Statuses, Target, ThreadOp, WIKITEXT, Writer,
-};
+use scatter_threads::{Invalid, Limits, Range, Target, ThreadOp, WIKITEXT, Writer};
 use serde_json::{Map, Value, json};
 use triplespace_api_action::App;
 use triplespace_api_action::auth::{Caller, bearer};
@@ -1062,13 +1060,14 @@ pub async fn get(
         Ok(h) => h,
         Err(r) => return r,
     };
-    let mut body = match triplespace_api_action::thread_view::body(
-        &*client,
+    let mut body = match triplespace_api_action::thread_view::kept_body(
+        &app,
+        &client,
         &tenant.slug,
         &caller.effective,
         &hidden,
         id,
-        None,
+        &chain,
         at,
     )
     .await
@@ -1101,12 +1100,12 @@ async fn talk_gate(
     who: &Effective,
     id: u64,
     at: Timestamp,
-) -> Result<(), Response> {
+) -> Result<Vec<scatter_actors::Acl>, Response> {
     let page = page_chain(&**client, tenant, id)
         .await
         .map_err(|e| internal(&e))?;
     match read_decision(who, &page, at) {
-        ReadDecision::Readable => Ok(()),
+        ReadDecision::Readable => Ok(page),
         ReadDecision::Removed { .. } => Err(error(
             StatusCode::GONE,
             "ts-page-deleted",
@@ -1151,9 +1150,10 @@ pub async fn list(
         return not_found(id);
     }
     let at = Timestamp(triplespace_api_action::edit::now_micros());
-    if let Err(r) = talk_gate(&client, &tenant.slug, &caller.effective, id, at).await {
-        return r;
-    }
+    let talk_chain = match talk_gate(&client, &tenant.slug, &caller.effective, id, at).await {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
     let target = queries::threads::talk_target(&**client, &tenant.slug, id).await;
     let target = match target {
         Ok(Some((1, page))) => page.parse().map(Target::Page).ok(),
@@ -1171,48 +1171,39 @@ pub async fn list(
         Ok(h) => h,
         Err(r) => return r,
     };
-    let rows = match queries::threads::listed(&**client, &tenant.slug, id).await {
-        Ok(r) => r,
+    let listed = triplespace_api_action::thread_view::kept_listing(
+        &app,
+        &client,
+        &tenant.slug,
+        &caller.effective,
+        id,
+        &talk_chain,
+        at,
+    )
+    .await;
+    let listed = match listed {
+        Ok(l) => l,
         Err(e) => return internal(&e),
     };
-    let statuses = Statuses::embedded();
-    // A thread the viewer may not read leaves the listing; a deleted one stays for its
-    // deletion group, marked (0023 §4).
-    let mut threads: Vec<Value> = Vec::with_capacity(rows.len());
-    for r in rows {
-        let thread = r.thread;
-        let chain = match thread_chain(&*client, &tenant.slug, thread).await {
-            Ok(Some(c)) => c,
-            Ok(None) => continue,
-            Err(e) => return internal(&e),
-        };
-        if read_decision(&caller.effective, &chain, at) != ReadDecision::Readable {
-            continue;
-        }
-        let status = r.status;
-        let category = statuses.get(&status).map_or("open", |s| match s.category {
-            Category::Open => "open",
-            Category::Closed => "closed",
-        });
-        let mut entry = json!({
-            "id": thread,
-            "title": r.title,
-            "subject": r.subject,
-            "status": status,
-            "category": category,
-            "home": r.home,
-            "pinned": r.pinned,
-            "last_post": r.last_post,
-            "posts": r.posts,
-            "deleted": removed(&chain, at),
-        });
+    let mut threads: Vec<Value> = Vec::with_capacity(listed.len());
+    for mut entry in listed {
         if with_posts {
+            let Some(thread) = entry["id"].as_u64() else {
+                continue;
+            };
+            let chain = match thread_chain(&*client, &tenant.slug, thread).await {
+                Ok(Some(c)) => c,
+                Ok(None) => continue,
+                Err(e) => return internal(&e),
+            };
             match thread_with_posts(
+                &app,
                 &client,
                 &tenant.slug,
                 &caller.effective,
                 &hidden,
                 thread,
+                &chain,
                 at,
                 with_html,
             )
@@ -1256,19 +1247,23 @@ async fn viewer_hidden(
 
 /// A thread with its posts, as `GET /thread/{id}` gives it, rendered and named for `html`;
 /// `None` for a thread with no records.
+#[allow(clippy::too_many_arguments)]
 async fn thread_with_posts(
+    app: &App,
     client: &deadpool_postgres::Object,
     tenant: &str,
     who: &Effective,
     hidden: &Hidden,
     thread: u64,
+    chain: &[scatter_actors::Acl],
     at: Timestamp,
     html: bool,
 ) -> Result<Option<Value>, Response> {
-    let body =
-        triplespace_api_action::thread_view::body(&**client, tenant, who, hidden, thread, None, at)
-            .await
-            .map_err(|e| internal(&e))?;
+    let body = triplespace_api_action::thread_view::kept_body(
+        app, client, tenant, who, hidden, thread, chain, at,
+    )
+    .await
+    .map_err(|e| internal(&e))?;
     let Some(mut body) = body else {
         return Ok(None);
     };

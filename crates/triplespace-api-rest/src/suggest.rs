@@ -182,6 +182,152 @@ fn entity_entry(h: &EntityHit, registry: &scatter_providers::Registry) -> Value 
     entry
 }
 
+/// The `sug:` key's TTL ceiling (03 §12.1).
+const TTL: std::time::Duration = std::time::Duration::from_mins(1);
+
+/// The suggestion list `compute` gives, from L1 where it holds the list for this text,
+/// language chain, limit and reader's index, else computed and kept there for [`TTL`]
+/// (03 §12.1). The key is `c{epoch}:{tenant}:sug:{lang}:{kinds}:{vis}:{q}`: `{lang}` the
+/// chain joined with `|`, `{kinds}` every kind at the route's limit (`all.{limit}`), and
+/// `{vis}` the reader's index, since a list across many targets leaves out what the index
+/// hides and has no one visibility set ([`triplespace_api_action::l1_vis::of_index`];
+/// 0119 A9).
+#[allow(clippy::too_many_arguments)]
+async fn kept_suggestions<F, Fut>(
+    app: &App,
+    client: &tokio_postgres::Client,
+    tenant: &str,
+    hidden: &Hidden,
+    q: &str,
+    chain: &[String],
+    limit: u32,
+    compute: F,
+) -> Result<Option<Value>, Response>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<Option<Value>, Response>>,
+{
+    let l1 = app.l1();
+    if !l1.configured() {
+        return compute().await;
+    }
+    let vis = triplespace_api_action::entity_cache::visibility_epoch(client, tenant)
+        .await
+        .map_err(|e| internal(&e))?;
+    let key = triplespace_api_action::l1_entry::key(
+        l1,
+        tenant,
+        &[
+            "sug",
+            &chain.join("|"),
+            &format!("all.{limit}"),
+            &triplespace_api_action::l1_vis::of_index(hidden, vis),
+            q,
+        ],
+    );
+    triplespace_api_action::l1_entry::through(l1, app.json_flights(), &key, TTL, compute).await
+}
+
+/// The suggestions for `q` along `chain`, at most `limit` a group, for a reader whose
+/// index is `hidden`: the body, and the `Cache-Tag`s of the entities it names.
+#[allow(clippy::too_many_arguments)]
+async fn suggestions(
+    app: &App,
+    client: &tokio_postgres::Client,
+    tenant: &str,
+    registry: &scatter_providers::Registry,
+    site: &Site,
+    hidden: &Hidden,
+    q: &str,
+    chain: &[String],
+    limit: u32,
+) -> Result<(Value, Vec<String>), Response> {
+    let mut tags: Vec<String> = Vec::new();
+    let mut body = json!({"q": q, "language": chain, "groups": []});
+
+    // The lookups, bounded and cancelled with the request (0014 A32): the entity the text
+    // names, the pages whose titles begin with it, and each kind's entities.
+    let found = search::bounded(client, app.pools(), async {
+        let db = |e: tokio_postgres::Error| ApiError::internal(e);
+        let named = named_entity(client, tenant, registry, hidden, q)
+            .await
+            .map_err(db)?;
+        let (pages, _) =
+            search::page_title_hits(client, tenant, site, hidden, q, Some(Vec::new()), limit, 0)
+                .await
+                .map_err(db)?;
+        let mut entities = Vec::new();
+        for kind in KINDS {
+            let (hits, _) = search::entity_hits(
+                client,
+                tenant,
+                hidden,
+                chain,
+                q,
+                &[kind.to_string()],
+                limit,
+                0,
+            )
+            .await
+            .map_err(db)?;
+            entities.push((kind, hits));
+        }
+        Ok((named, pages, entities))
+    })
+    .await;
+    let (named, pages, entities) = match found {
+        Ok(f) => f,
+        Err(e) if e.code == search::TIMEOUT_CODE => {
+            return Err(error(StatusCode::SERVICE_UNAVAILABLE, &e.code, e.info));
+        }
+        Err(e) => return Err(internal(&e.info)),
+    };
+
+    // Go to: the entity the text names, else the page it is the exact title of.
+    if let Some((id, entity_type)) = named {
+        let title = scatter_wikibase_model::id::EntityId::parse(&id).map_or_else(
+            |_| id.clone(),
+            |e| {
+                entity_json::title_of(
+                    &e,
+                    &scatter_wikibase_model::entity::EntityType::parse(&entity_type),
+                )
+                .1
+            },
+        );
+        tags.push(format!("entity:{id}"));
+        body["goto"] = json!({"kind": "entity", "id": id, "title": title});
+    } else if let Some(p) = pages.iter().find(|p| search::names_page(site, q, p)) {
+        body["goto"] = json!({
+            "kind": "page",
+            "title": site.prefixed(p.ns, &p.title),
+            "ns": p.ns,
+            "pageid": p.page_id,
+        });
+    }
+
+    let mut groups: Vec<Value> = Vec::new();
+    for (kind, hits) in entities {
+        if hits.is_empty() {
+            continue;
+        }
+        tags.extend(hits.iter().map(|h| format!("entity:{}", h.id)));
+        let hits: Vec<Value> = hits.iter().map(|h| entity_entry(h, registry)).collect();
+        groups.push(json!({"kind": kind, "hits": hits}));
+    }
+    if !pages.is_empty() {
+        let hits: Vec<Value> = pages
+            .iter()
+            .map(|p| json!({"title": site.prefixed(p.ns, &p.title), "ns": p.ns, "pageid": p.page_id}))
+            .collect();
+        groups.push(json!({"kind": "page", "hits": hits}));
+    }
+    body["groups"] = Value::Array(groups);
+    tags.sort();
+    tags.dedup();
+    Ok((body, tags))
+}
+
 /// The handler.
 #[allow(clippy::too_many_lines)]
 pub async fn handle(
@@ -274,97 +420,46 @@ pub async fn handle(
         Err(e) => return internal(&e),
     };
 
-    let mut tags: Vec<String> = Vec::new();
-    let mut body = json!({"q": q, "language": chain, "groups": []});
-
-    // The lookups, bounded and cancelled with the request (0014 A32): the entity the text
-    // names, the pages whose titles begin with it, and each kind's entities.
-    let found = search::bounded(client, app.pools(), async {
-        let db = |e: tokio_postgres::Error| ApiError::internal(e);
-        let named = named_entity(client, &tenant.slug, registry, &hidden, &q)
-            .await
-            .map_err(db)?;
-        let (pages, _) = search::page_title_hits(
+    let compute = || async {
+        let (body, tags) = suggestions(
+            &app,
             client,
             &tenant.slug,
+            registry,
             &site,
             &hidden,
             &q,
-            Some(Vec::new()),
+            &chain,
             limit,
-            0,
         )
-        .await
-        .map_err(db)?;
-        let mut entities = Vec::new();
-        for kind in KINDS {
-            let (hits, _) = search::entity_hits(
-                client,
-                &tenant.slug,
-                &hidden,
-                &chain,
-                &q,
-                &[kind.to_string()],
-                limit,
-                0,
-            )
-            .await
-            .map_err(db)?;
-            entities.push((kind, hits));
-        }
-        Ok((named, pages, entities))
-    })
-    .await;
-    let (named, pages, entities) = match found {
-        Ok(f) => f,
-        Err(e) if e.code == search::TIMEOUT_CODE => {
-            return error(StatusCode::SERVICE_UNAVAILABLE, &e.code, e.info);
-        }
-        Err(e) => return internal(&e.info),
+        .await?;
+        Ok::<_, Response>(Some(json!({"body": body, "tags": tags})))
     };
-
-    // Go to: the entity the text names, else the page it is the exact title of.
-    if let Some((id, entity_type)) = named {
-        let title = scatter_wikibase_model::id::EntityId::parse(&id).map_or_else(
-            |_| id.clone(),
-            |e| {
-                entity_json::title_of(
-                    &e,
-                    &scatter_wikibase_model::entity::EntityType::parse(&entity_type),
-                )
-                .1
-            },
-        );
-        tags.push(format!("entity:{id}"));
-        body["goto"] = json!({"kind": "entity", "id": id, "title": title});
-    } else if let Some(p) = pages.iter().find(|p| search::names_page(&site, &q, p)) {
-        body["goto"] = json!({
-            "kind": "page",
-            "title": site.prefixed(p.ns, &p.title),
-            "ns": p.ns,
-            "pageid": p.page_id,
-        });
-    }
-
-    let mut groups: Vec<Value> = Vec::new();
-    for (kind, hits) in entities {
-        if hits.is_empty() {
-            continue;
-        }
-        tags.extend(hits.iter().map(|h| format!("entity:{}", h.id)));
-        let hits: Vec<Value> = hits.iter().map(|h| entity_entry(h, registry)).collect();
-        groups.push(json!({"kind": kind, "hits": hits}));
-    }
-    if !pages.is_empty() {
-        let hits: Vec<Value> = pages
-            .iter()
-            .map(|p| json!({"title": site.prefixed(p.ns, &p.title), "ns": p.ns, "pageid": p.page_id}))
-            .collect();
-        groups.push(json!({"kind": "page", "hits": hits}));
-    }
-    body["groups"] = Value::Array(groups);
-    tags.sort();
-    tags.dedup();
+    let kept = match kept_suggestions(
+        &app,
+        client,
+        &tenant.slug,
+        &hidden,
+        &q,
+        &chain,
+        limit,
+        compute,
+    )
+    .await
+    {
+        Ok(Some(k)) => k,
+        Ok(None) => return internal(&"a suggestion list was not computed"),
+        Err(r) => return r,
+    };
+    let body = kept["body"].clone();
+    let tags: Vec<String> = kept["tags"]
+        .as_array()
+        .map(|t| {
+            t.iter()
+                .filter_map(|t| t.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
 
     let credentialed = caller.has_session() || bearer(&headers).is_some();
     let class = Class::Public.permitted(&method, credentialed, false, false);
