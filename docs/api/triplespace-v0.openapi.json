@@ -10616,6 +10616,8 @@
           "license",
           "build",
           "services",
+          "hash_mismatches",
+          "hash_mismatches_by_type",
           "queues",
           "stalled",
           "components_listed",
@@ -10780,6 +10782,19 @@
                 }
               }
             }
+          },
+          "hash_mismatches": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Upstream snak and reference hashes kept because the recomputation differed, over every finished job of the instance and its tenants (0006 §2)"
+          },
+          "hash_mismatches_by_type": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "`hash_mismatches` by value type"
           },
           "queues": {
             "type": "array",

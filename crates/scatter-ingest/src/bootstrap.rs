@@ -358,11 +358,22 @@ where
         let mut block = Vec::with_capacity(batch);
         for prepared in items(prepare) {
             writer.progress().await?;
-            if let Some(entry) = tally.take(&mut job, prepared?) {
-                block.push(entry);
-                if block.len() >= batch {
-                    writer.dispatch(std::mem::take(&mut block)).await?;
+            match tally.take(&mut job, prepared?) {
+                Ok(Some(entry)) => {
+                    block.push(entry);
+                    if block.len() >= batch {
+                        writer.dispatch(std::mem::take(&mut block)).await?;
+                    }
                 }
+                Ok(None) => {}
+                // In fail mode (0006 A48): the blocks dispatched commit, the one being
+                // filled is dropped, and the job fails.
+                Err(e @ IngestError::HashMismatch { .. }) => {
+                    writer.finish().await?;
+                    let cx = store.begin().await?;
+                    return Err(job.abort(store, pipeline, cx, e, now).await);
+                }
+                Err(e) => return Err(e),
             }
         }
         writer.dispatch(block).await?;
@@ -373,7 +384,13 @@ where
         let mut block = Vec::with_capacity(batch);
         let mut blocks = 0u64;
         for prepared in items(prepare) {
-            if let Some(entry) = tally.take(&mut job, prepared?) {
+            let taken = match tally.take(&mut job, prepared?) {
+                Err(e @ IngestError::HashMismatch { .. }) => {
+                    return Err(job.abort(store, pipeline, cx, e, now).await);
+                }
+                taken => taken?,
+            };
+            if let Some(entry) = taken {
                 block.push(entry);
                 if block.len() >= batch {
                     write_block(
@@ -433,8 +450,9 @@ struct Tally {
 type Entry = (Draft, Hash, bool);
 
 impl Tally {
-    /// Counts one prepared item into the job, returning the record to write, if any.
-    fn take(&mut self, job: &mut Job, prepared: Prepared) -> Option<Entry> {
+    /// Counts one prepared item into the job, returning the record to write, if any; in
+    /// fail mode a hash mismatch is an error, and the record is not returned (0006 A48).
+    fn take(&mut self, job: &mut Job, prepared: Prepared) -> Result<Option<Entry>, IngestError> {
         match prepared {
             Prepared::Record {
                 draft,
@@ -442,15 +460,13 @@ impl Tally {
                 mismatches,
                 created,
             } => {
-                for (kind, n) in mismatches.by_kind() {
-                    job.mismatch(kind, *n);
-                }
+                job.reconciled(draft.key.as_deref().unwrap_or_default(), &mismatches)?;
                 if created {
                     self.counts.created += 1;
                 } else {
                     self.counts.other += 1;
                 }
-                Some((draft, commitment, created))
+                Ok(Some((draft, commitment, created)))
             }
             Prepared::Rejected {
                 upstream_id,
@@ -463,11 +479,11 @@ impl Tally {
                     match_key: None,
                     reason: format!("{upstream_id}: {reason}"),
                 });
-                None
+                Ok(None)
             }
             Prepared::Unchanged => {
                 self.counts.unchanged += 1;
-                None
+                Ok(None)
             }
         }
     }

@@ -148,3 +148,32 @@ pub async fn rejects<C: PgClient>(
         .map(|r| (r.get(0), r.get(1), r.get(2)))
         .collect())
 }
+
+/// Upstream hashes kept because the recomputation differed, by value type, summed over
+/// every finished job of the instance and its tenants (0006 §2): `siprop=triplespace`'s
+/// and `GET /version`'s `hash_mismatches`. A nonzero count means the emulation of
+/// Wikibase's hashing has drifted, or upstream's has changed.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn hash_mismatches<C: PgClient>(
+    client: &C,
+) -> Result<std::collections::BTreeMap<String, u64>, Error> {
+    let rows = client
+        .query(
+            "SELECT e.key, sum((e.value)::bigint)::bigint FROM view.job j,
+                    jsonb_each_text(j.counts->'hash_mismatches') AS e
+             WHERE jsonb_typeof(j.counts->'hash_mismatches') = 'object'
+             GROUP BY e.key",
+            &[],
+        )
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let n: i64 = r.get(1);
+            (r.get::<_, String>(0), u64::try_from(n).unwrap_or(0))
+        })
+        .collect())
+}

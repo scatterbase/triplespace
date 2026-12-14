@@ -1172,6 +1172,13 @@ async fn siteinfo(ctx: &mut Ctx, query: &mut Map<String, Value>) -> Result<(), A
                     skins["available"] = json!(available);
                 }
                 t["skins"] = skins;
+                // Upstream hashes kept because the recomputation differed, summed over every
+                // job of the instance (0006 §2, A48): nonzero means the emulation of
+                // Wikibase's hashing has drifted, and the breakdown says for which types.
+                let mismatches =
+                    triplespace_projections::queries::jobs::hash_mismatches(ctx.db()).await?;
+                t["hash_mismatches"] = json!(mismatches.values().sum::<u64>());
+                t["hash_mismatches_by_type"] = json!(mismatches);
                 // What `Special:Export` offers (0047 §8.1): `addns` where
                 // `export.from_namespaces` is on, history where `export.history` is.
                 t["export"] = json!({

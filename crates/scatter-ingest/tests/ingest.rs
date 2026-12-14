@@ -1263,6 +1263,7 @@ fn adoption(frozen: bool) -> Adoption {
         ],
         property_types: BTreeMap::new(),
         job_id: None,
+        fail_on_hash_mismatch: false,
     }
 }
 
@@ -3637,5 +3638,187 @@ fn a_provider_without_page_ids_computes_or_takes_offsets() {
             ]
         );
         assert_eq!(many, one);
+    });
+}
+
+// --- the hash guard's fail mode and adoption (0006 §2, A48) ------------------------------
+
+/// A domain whose one snak carries a hash the recomputation does not give.
+fn mismatched_domain() -> SyncItem {
+    let mut domain = entity(json!({"type": "domain", "id": "domain:example.org",
+        "labels": {"en": {"language": "en", "value": "example.org"}},
+        "claims": {"P1": [{"mainsnak": {"snaktype": "value", "property": "P1", "hash": "0000000000000000000000000000000000000000",
+            "datavalue": {"value": "a", "type": "string"}, "datatype": "string"}, "type": "statement", "rank": "normal"}]}}));
+    domain.id = EntityId::parse("domain:example.org").unwrap();
+    SyncItem::State {
+        entity: Box::new(domain),
+        upstream: Upstream::revision(30, None),
+        upstream_id: Some("Q9".into()),
+        upstream_aliases: Vec::new(),
+    }
+}
+
+/// 0006 §2: with `ingest.hash_mismatch = fail`, the first mismatch fails the sync; the
+/// units before it stay, and nothing of its own is written.
+#[test]
+fn a_sync_in_fail_mode_stops_at_the_first_hash_mismatch() {
+    pollster::block_on(async {
+        let (store, pipeline) = setup();
+        let mut header = sync_header(Mode::Upsert);
+        header.fail_on_hash_mismatch = true;
+        let items = vec![
+            xd_state("XDQ1", "One", 10),
+            mismatched_domain(),
+            xd_state("XDQ2", "Two", 20),
+        ];
+        let err = run_sync(
+            &store,
+            &pipeline,
+            header,
+            Attestation::by("instance:scatter"),
+            items,
+            100,
+            registry(),
+            NOW,
+            1,
+        )
+        .await
+        .unwrap_err();
+        match &err {
+            IngestError::HashMismatch { entity, kinds } => {
+                assert_eq!(entity, "domain:example.org");
+                assert_eq!(kinds.get("string"), Some(&1));
+            }
+            other => panic!("{other:?}"),
+        }
+        let ops = store.operations(MIRROR_XD);
+        assert_eq!(
+            ops.len(),
+            1,
+            "the unit before the mismatch stays, and no other"
+        );
+        let actions: Vec<String> = events(&store, INSTANCE_LOG)
+            .into_iter()
+            .map(|(action, _)| action)
+            .collect();
+        assert_eq!(actions, ["start", "fail"], "the job ends failed");
+
+        // The same items with the default policy keep the hash and finish.
+        let (store, pipeline) = setup();
+        let out = run_sync(
+            &store,
+            &pipeline,
+            sync_header(Mode::Upsert),
+            Attestation::by("instance:scatter"),
+            vec![
+                xd_state("XDQ1", "One", 10),
+                mismatched_domain(),
+                xd_state("XDQ2", "Two", 20),
+            ],
+            100,
+            registry(),
+            NOW,
+            1,
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.counts.created, 3);
+    });
+}
+
+/// An item whose two string statements carry upstream hashes: the first as Wikibase
+/// computes it, the second not.
+fn hashed_item(id: &str) -> Entity {
+    let mut e = entity(item(
+        id,
+        "Six",
+        &json!({"P1": [string_statement("P1", "a", "string"), string_statement("P1", "b", "string")]}),
+    ));
+    let hasher = scatter_wikibase_model::Hasher::local();
+    let statements = e.statements.values_mut().next().unwrap();
+    let right = hasher.snak(&statements[0].mainsnak);
+    statements[0].mainsnak.hash = Some(right);
+    statements[1].mainsnak.hash = Some("0000000000000000000000000000000000000000".into());
+    e
+}
+
+/// 0006 §2, A48: an adoption runs the guard. A hash that matches is dropped, one that
+/// differs is kept and counted, and in fail mode it fails the adoption.
+#[test]
+fn an_adoption_runs_the_hash_guard() {
+    pollster::block_on(async {
+        let (store, pipeline) = setup();
+        let mut six = adopted("Q6", "Six", 41_877, 12);
+        six.entity = Some(hashed_item("Q6"));
+        let out = run_adoption(
+            &store,
+            &pipeline,
+            TENANT,
+            Attestation::by("librarybase:2"),
+            adoption(true),
+            vec![six.clone()],
+            registry(),
+            NOW,
+            10,
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.counts.adopted, 1);
+        let local = store.records(LOCAL);
+        let Operation::Adopt {
+            entity: Some(stored),
+            ..
+        } = operation_of(&local[0])
+        else {
+            panic!("an adopt with an entity");
+        };
+        let hashes: Vec<Option<String>> = stored
+            .all_statements()
+            .map(|s| s.mainsnak.hash.clone())
+            .collect();
+        assert_eq!(
+            hashes,
+            [
+                None,
+                Some("0000000000000000000000000000000000000000".into())
+            ],
+            "the matching hash is dropped, the differing one kept"
+        );
+        let finish = store
+            .records(TENANT_LOG)
+            .into_iter()
+            .rev()
+            .find(|r| params_of(r).get("counts").is_some())
+            .map(|r| params_of(&r))
+            .unwrap();
+        assert_eq!(finish["hash_mismatches"]["string"], 1);
+
+        // In fail mode the adoption fails, and the revision is not written.
+        let (store, pipeline) = setup();
+        let mut failing = adoption(true);
+        failing.fail_on_hash_mismatch = true;
+        let err = run_adoption(
+            &store,
+            &pipeline,
+            TENANT,
+            Attestation::by("librarybase:2"),
+            failing,
+            vec![six],
+            registry(),
+            NOW,
+            10,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(&err, IngestError::HashMismatch { entity, .. } if entity == "Q6"),
+            "{err}"
+        );
+        assert!(store.records(LOCAL).is_empty());
+        let actions: Vec<String> = events(&store, TENANT_LOG)
+            .into_iter()
+            .map(|(action, _)| action)
+            .collect();
+        assert_eq!(actions.last().map(String::as_str), Some("fail"));
     });
 }

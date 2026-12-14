@@ -400,6 +400,36 @@ pub async fn run(args: Sync) -> Result<()> {
     Box::pin(run_sync(args)).await
 }
 
+/// The job line of a dump's sync into `slug`'s mirror, or `tenant`'s source of that name,
+/// with the policy on hash mismatches its owner sets (0006 A48).
+async fn sync_header(
+    client: &tokio_postgres::Client,
+    args: &Sync,
+    slug: &str,
+    tenant: &str,
+    version: &str,
+) -> Result<JobHeader> {
+    let mode = if args.snapshot {
+        Mode::Snapshot
+    } else {
+        Mode::Upsert
+    };
+    let mut header = if tenant.is_empty() {
+        JobHeader::mirror(slug, version, mode)
+    } else {
+        JobHeader::source(slug, version, mode)
+    };
+    header.job_id = args.job_id;
+    header.fail_on_hash_mismatch =
+        triplespace_api_ingest::settings::fails_on_hash_mismatch(client, tenant).await?;
+    header.adapter_version = Some(format!(
+        "{} {}",
+        scatter_adapter_wikibase::NAME,
+        scatter_adapter_wikibase::VERSION
+    ));
+    Ok(header)
+}
+
 async fn run_sync(args: Sync) -> Result<()> {
     let client = connect(&args.database).await?;
     let (registry, provider, tenant) = target(&client, &args).await?;
@@ -425,22 +455,7 @@ async fn run_sync(args: Sync) -> Result<()> {
             .map(|f| f.to_string_lossy().into_owned())
             .unwrap_or_default()
     });
-    let mode = if args.snapshot {
-        Mode::Snapshot
-    } else {
-        Mode::Upsert
-    };
-    let mut header = if tenant.is_empty() {
-        JobHeader::mirror(slug, &version, mode)
-    } else {
-        JobHeader::source(slug, &version, mode)
-    };
-    header.job_id = args.job_id;
-    header.adapter_version = Some(format!(
-        "{} {}",
-        scatter_adapter_wikibase::NAME,
-        scatter_adapter_wikibase::VERSION
-    ));
+    let header = sync_header(&client, &args, slug, &tenant, &version).await?;
     let attestation = Attestation::by(&farm.operator().to_string());
     let bootstrap = bootstraps(&client, &args, provider, &tenant).await?;
     stream_off(&client, &args, &tenant).await?;

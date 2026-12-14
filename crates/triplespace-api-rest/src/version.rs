@@ -396,6 +396,9 @@ pub struct Request<'a> {
     /// The partitions whose composition has stopped at a record (03 §6.2; 0083 A11), of
     /// the same tenants as `queues`; `error` is empty unless the caller holds `ts-config`.
     pub stalled: Vec<triplespace_api_ingest::composition::Stalled>,
+    /// Upstream hashes kept because the recomputation differed, by value type, over every
+    /// job of the instance (0006 §2, A48).
+    pub hash_mismatches: std::collections::BTreeMap<String, u64>,
 }
 
 /// The partitions whose composition has stopped (0083 A11), as `GET /version` lists
@@ -443,6 +446,11 @@ pub fn body(app: &App, req: &Request<'_>) -> Value {
     );
     o.insert("build".into(), build);
     o.insert("services".into(), json!(services(app, req.disclosure)));
+    o.insert(
+        "hash_mismatches".into(),
+        json!(req.hash_mismatches.values().sum::<u64>()),
+    );
+    o.insert("hash_mismatches_by_type".into(), json!(req.hash_mismatches));
     o.insert(
         "queues".into(),
         json!(
@@ -627,6 +635,11 @@ pub async fn handle(
             .collect(),
         Err(e) => return internal(&e),
     };
+    let hash_mismatches =
+        match triplespace_projections::queries::jobs::hash_mismatches(&**client).await {
+            Ok(m) => m,
+            Err(e) => return internal(&e),
+        };
     let req = Request {
         tenant: &tenant,
         at_farm,
@@ -636,6 +649,7 @@ pub async fn handle(
         providers,
         queues,
         stalled,
+        hash_mismatches,
     };
     let body = body(&app, &req).to_string();
     let credentialed = caller.has_session() || bearer(&headers).is_some();

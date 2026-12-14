@@ -241,6 +241,8 @@ pub struct ProviderFollower<'a> {
     /// How long to wait before polling again once caught up, and where to say so; `None`
     /// polls again at once, for a run that stops when caught up (0092 A9).
     wait: Option<Wait>,
+    /// `ingest.hash_mismatch` is `fail`, as read with the last batch (0006 A48).
+    fail_on_hash_mismatch: bool,
 }
 
 /// Why a follower could not start.
@@ -409,6 +411,7 @@ impl<'a> ProviderFollower<'a> {
             now,
             late: stored.late,
             stale: stored.stale,
+            fail_on_hash_mismatch: false,
             state: stored.state.clone(),
             retry: stored
                 .rc_retry
@@ -817,6 +820,11 @@ impl ChangeSource<PgIngest> for ProviderFollower<'_> {
             ));
             tokio::time::sleep(interval).await;
         }
+        // The policy the batch is written under, read as it is (0006 A48): the instance's
+        // for a registry provider, the tenant's for its source.
+        self.fail_on_hash_mismatch = crate::settings::fails_on_hash_mismatch(self.db, &self.tenant)
+            .await
+            .map_err(|e| IngestError::Store(e.to_string()))?;
         let now = (self.now)();
         let upstream = |e: &dyn std::fmt::Display| IngestError::Store(format!("upstream: {e}"));
         let query = self.poller.query(now, true);
@@ -909,6 +917,10 @@ impl ChangeSource<PgIngest> for ProviderFollower<'_> {
 
     async fn state(&mut self) -> Result<FollowState, IngestError> {
         Ok(self.state.clone())
+    }
+
+    fn fails_on_hash_mismatch(&self) -> bool {
+        self.fail_on_hash_mismatch
     }
 
     fn saver(&self) -> Saver {

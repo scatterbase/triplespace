@@ -342,3 +342,21 @@ async fn no_login_method(
     }
     Ok(())
 }
+
+/// Whether a job of `tenant` (`""` for the instance) fails on a hash mismatch rather than
+/// keeping upstream's hash: `ingest.hash_mismatch` is `fail` (0006 §2, A48). A registry
+/// mirror's sync is the instance's job and reads the instance's value; an entity source's
+/// sync and an adoption read their tenant's.
+///
+/// # Errors
+///
+/// When the configuration cannot be read.
+pub async fn fails_on_hash_mismatch<C: tokio_postgres::GenericClient>(
+    client: &C,
+    tenant: &str,
+) -> Result<bool, tokio_postgres::Error> {
+    let (settings, _) = load(client, (!tenant.is_empty()).then_some(tenant)).await?;
+    Ok(settings
+        .value("ingest.hash_mismatch")
+        .is_some_and(|v| v.as_str() == Some("fail")))
+}

@@ -343,7 +343,7 @@ impl BlockUnit {
         source_version: &str,
         hasher: &Hasher,
         counts: &mut Counts,
-    ) -> Result<(Vec<Operation>, Vec<HashMismatches>), IngestError> {
+    ) -> Result<(Vec<Operation>, Vec<(EntityId, HashMismatches)>), IngestError> {
         let ids: Vec<EntityId> = self
             .items
             .iter()
@@ -384,7 +384,7 @@ impl BlockUnit {
                 return Ok(Decided::Other(item));
             };
             let mut entity = *entity;
-            let mismatches = hasher.reconcile(&mut entity);
+            let mismatches = (entity.id.clone(), hasher.reconcile(&mut entity));
             let cursor = cursors.get(&entity.id);
             let prev = match cursor.and_then(|c| records.get(&c.offset)) {
                 Some(record) => as_previous(operation_in(record)?),
@@ -463,10 +463,10 @@ impl BlockUnit {
 
 /// What [`BlockUnit::decide`] makes of one item on a worker thread.
 enum Decided {
-    /// A state already recorded, with its hash mismatches.
-    Unchanged(HashMismatches),
-    /// A state's `put`, with its hash mismatches.
-    Put(Box<Operation>, HashMismatches),
+    /// A state already recorded, with its entity's hash mismatches.
+    Unchanged((EntityId, HashMismatches)),
+    /// A state's `put`, with its entity's hash mismatches.
+    Put(Box<Operation>, (EntityId, HashMismatches)),
     /// A deletion or a redirect, decided afterwards on the unit's connection.
     Other(SyncItem),
 }
@@ -853,6 +853,8 @@ async fn sync_job<S: IngestStore, H: BeforeCommit<S> + Send>(
         job.interrupt_earlier(store, pipeline, &mut cx, now).await?;
         job
     };
+    // A follower's open job takes the policy its batch is run under now.
+    job.header.fail_on_hash_mismatch = header.fail_on_hash_mismatch;
     let mut request = Request::new(tenant, job.record_attestation(), now);
     request.budget = Budget::NONE;
     let mut counts = Counts::default();
@@ -949,10 +951,13 @@ async fn sync_job<S: IngestStore, H: BeforeCommit<S> + Send>(
                             &mut counts,
                         )
                         .await?;
-                    for m in &mismatches {
-                        for (kind, n) in m.by_kind() {
-                            job.mismatch(kind, *n);
-                        }
+                    // In fail mode the first mismatch ends the job, and nothing of the
+                    // unit is written (0006 §2, A48).
+                    let failed = mismatches
+                        .iter()
+                        .find_map(|(id, m)| job.reconciled(id.as_str(), m).err());
+                    if let Some(e) = failed {
+                        return Err(job.abort(store, pipeline, cx, e, now).await);
                     }
                     crate::write::write_block(
                         store, pipeline, &mut cx, &request, partition, &ops, &graph, registry,
@@ -975,8 +980,8 @@ async fn sync_job<S: IngestStore, H: BeforeCommit<S> + Send>(
                 } => {
                     let mut entity = *entity;
                     let mismatches = hasher.reconcile(&mut entity);
-                    for (kind, n) in mismatches.by_kind() {
-                        job.mismatch(kind, *n);
+                    if let Err(e) = job.reconciled(entity.id.as_str(), &mismatches) {
+                        return Err(job.abort(store, pipeline, cx, e, now).await);
                     }
                     upstream_aliases.sort();
                     upstream_aliases.dedup();

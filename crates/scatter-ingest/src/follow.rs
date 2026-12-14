@@ -88,6 +88,13 @@ pub trait ChangeSource<S: IngestStore> {
 
     /// The saver, which writes in the follower's units of work while the source reads on.
     fn saver(&self) -> Self::Saver;
+
+    /// Whether the batch [`Self::next`] last returned is written under a job that fails on
+    /// a hash mismatch rather than keeping upstream's hash (0006 §2, A48): the policy as
+    /// it stood when the batch was read. Keeps them by default.
+    fn fails_on_hash_mismatch(&self) -> bool {
+        false
+    }
 }
 
 /// Saves a follower's position and jobs in a unit of work of the store `S` (0092 A10).
@@ -557,6 +564,8 @@ pub async fn run_follow<S: IngestStore, C: ChangeSource<S>>(
         }
         let closing_then = closing.clone();
         let writes = !items.is_empty();
+        // Read before the next batch is read beside this one's write.
+        let fail_on_hash_mismatch = source.fails_on_hash_mismatch();
         // Boxed: with the read ahead and the compaction beside it, the three would make a
         // large future.
         let write = Box::pin(async {
@@ -587,11 +596,13 @@ pub async fn run_follow<S: IngestStore, C: ChangeSource<S>>(
                 saved: None,
                 store: std::marker::PhantomData,
             };
+            let mut header = day_header(tenant, slug, today);
+            header.fail_on_hash_mismatch = fail_on_hash_mismatch;
             let (o, j) = sync_batch(
                 store,
                 pipeline,
                 tenant,
-                day_header(tenant, slug, today),
+                header,
                 attestation.clone(),
                 handle,
                 items,
