@@ -263,6 +263,53 @@ impl Job {
         }
     }
 
+    /// Counts a reconciled entity's hash mismatches by value type; when the job fails on a
+    /// mismatch ([`JobHeader::fail_on_hash_mismatch`]), any mismatch is an error naming the
+    /// entity, which the caller ends the job with ([`Self::abort`]) before writing it
+    /// (0006 §2, A48).
+    pub fn reconciled(
+        &mut self,
+        entity: &str,
+        mismatches: &scatter_wikibase_model::hash::HashMismatches,
+    ) -> Result<(), IngestError> {
+        for (kind, n) in mismatches.by_kind() {
+            self.mismatch(kind, *n);
+        }
+        if self.header.fail_on_hash_mismatch && !mismatches.is_empty() {
+            return Err(IngestError::HashMismatch {
+                entity: entity.to_string(),
+                kinds: mismatches.by_kind().clone(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Ends the job as failed with `error`, discarding the unit of work `cx` it was writing:
+    /// the fail record is written in a unit of its own. Returns `error`, or the store's
+    /// error if the fail record could not be written.
+    pub async fn abort<S: IngestStore>(
+        &self,
+        store: &S,
+        pipeline: &Pipeline<S>,
+        cx: S::Cx,
+        error: IngestError,
+        now: u64,
+    ) -> IngestError {
+        let failed = async {
+            store.rollback(cx).await?;
+            let mut cx = store.begin().await?;
+            self.fail(store, pipeline, &mut cx, &error.to_string(), now)
+                .await?;
+            store.commit(cx).await?;
+            Ok::<(), IngestError>(())
+        }
+        .await;
+        match failed {
+            Ok(()) => error,
+            Err(e) => e,
+        }
+    }
+
     /// Names another partition the job writes, of graph `graph`, for its finish record.
     pub fn wrote(&mut self, partition: u64, graph: &str) {
         self.written.insert(partition, graph.to_string());

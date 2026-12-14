@@ -687,7 +687,7 @@ async fn a_dump_runs_through_the_queue() {
         eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
         return;
     };
-    let (app, _api) = app(&database, &key_file).await;
+    let (app, api) = app(&database, &key_file).await;
     let now = triplespace_cli::common::now;
     let dumps = std::env::temp_dir().join(format!("tsjobs-dumps-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dumps);
@@ -754,6 +754,36 @@ async fn a_dump_runs_through_the_queue() {
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].get::<_, String>(0), "adopt");
     let _ = std::fs::remove_dir_all(&dumps);
+
+    // The hash guard's total (0006 §2, A48): every finished job's mismatches, by value
+    // type, in `siprop=triplespace` and `GET /version`. The dump found none; say it had.
+    let mut anyone = Client {
+        router: api,
+        cookie: None,
+    };
+    let si = anyone
+        .api("action=query&meta=siteinfo&siprop=triplespace")
+        .await;
+    assert_eq!(si["query"]["triplespace"]["hash_mismatches"], 0, "{si}");
+    client
+        .execute(
+            "UPDATE view.job SET counts = counts || '{\"hash_mismatches\": {\"time\": 2, \"reference\": 1}}'
+             WHERE tenant = $1 AND job_id = $2",
+            &[&TENANT, &i64::try_from(id).unwrap()],
+        )
+        .await
+        .unwrap();
+    let si = anyone
+        .api("action=query&meta=siteinfo&siprop=triplespace")
+        .await;
+    assert_eq!(si["query"]["triplespace"]["hash_mismatches"], 3, "{si}");
+    assert_eq!(
+        si["query"]["triplespace"]["hash_mismatches_by_type"],
+        serde_json::json!({"reference": 1, "time": 2})
+    );
+    let version = anyone.rest("/version").await.json();
+    assert_eq!(version["hash_mismatches"], 3, "{version}");
+    assert_eq!(version["hash_mismatches_by_type"]["time"], 2);
 }
 
 /// A job whose file is not XML: an import of it fails as soon as it runs.

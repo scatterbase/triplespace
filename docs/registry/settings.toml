@@ -819,8 +819,9 @@ group = "exchange"
 type = "choice"
 choices = ["keep", "fail"]
 default = "keep"
+scope_note = "`site`, per job: the instance record for a registry provider's sync, the tenant's for its entity sources' syncs and its adoption"
 meaning = "Whether a snak or reference hash that differs from upstream's is kept or aborts the job"
-source = "[0006](../decisions/0006-log-integrity-and-erasure.md) §2"
+source = "[0006](../decisions/0006-log-integrity-and-erasure.md) §2, A48"
 
 [[setting]]
 key = "integrity.witness_partitions"

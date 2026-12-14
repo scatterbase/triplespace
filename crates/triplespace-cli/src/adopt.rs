@@ -255,6 +255,11 @@ pub async fn run(args: Adopt) -> Result<()> {
         accounts,
         property_types: survey.property_types.clone(),
         job_id: args.job_id,
+        fail_on_hash_mismatch: triplespace_api_ingest::settings::fails_on_hash_mismatch(
+            &client,
+            &args.tenant,
+        )
+        .await?,
     };
     if survey.property_types.is_empty() {
         eprintln!(

@@ -180,6 +180,8 @@ impl From<AdoptedPage> for AdoptedItem {
 }
 
 /// An adoption.
+// Each flag is a separate answer of the operator's or the dump's, not states of one thing.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone)]
 pub struct Adoption {
     /// The source's base URL.
@@ -210,6 +212,9 @@ pub struct Adoption {
     /// The job ID a queue minted at submission (0104 §4), under which the start record is
     /// written; `None` mints one at the start.
     pub job_id: Option<u64>,
+    /// Whether a hash that differs from the source's fails the adoption rather than being
+    /// kept (0006 §2, A48): the tenant's `ingest.hash_mismatch`.
+    pub fail_on_hash_mismatch: bool,
 }
 
 /// What an adoption produced.
@@ -332,6 +337,7 @@ pub async fn run_adoption<S: IngestStore>(
     header.mode = Some(Mode::Adopt);
     header.adapter_version.clone_from(&adoption.adapter_version);
     header.job_id = adoption.job_id;
+    header.fail_on_hash_mismatch = adoption.fail_on_hash_mismatch;
     header.params.insert(
         "floors".into(),
         serde_json::to_value(&adoption.floors).map_err(|e| e.to_string())?,
@@ -383,6 +389,9 @@ pub async fn run_adoption<S: IngestStore>(
         strict_properties: false,
     };
     let job_attestation = job.record_attestation();
+    // An adopted entity's IDs are the source's own, so its hashes are computed as a local
+    // entity's are.
+    let hasher = scatter_wikibase_model::hash::Hasher::local();
     let mut counts = Counts::default();
     let mut rejects = Vec::new();
     let mut cx = store.begin().await?;
@@ -438,9 +447,17 @@ pub async fn run_adoption<S: IngestStore>(
             }
         };
         let id: EntityId = adopted.id.clone();
+        // The hash guard, as for a mirror (0006 §2, A48): the source's hashes come from
+        // Wikibase's own code, so each is recomputed and dropped where it matches. Its
+        // mismatches count, or fail the job, once the revision is to be written.
+        let mut entity = adopted.entity;
+        let mismatches = entity
+            .as_mut()
+            .map(|e| hasher.reconcile(e))
+            .unwrap_or_default();
         let op = Operation::Adopt {
             id: id.clone(),
-            entity: adopted.entity,
+            entity,
             redirect: adopted.redirect,
             source_revid: adopted.source_revid,
             source_parentid: adopted.source_parentid,
@@ -545,6 +562,9 @@ pub async fn run_adoption<S: IngestStore>(
                 .await?,
             ),
         };
+        if let Err(e) = job.reconciled(id.as_str(), &mismatches) {
+            return Err(job.abort(store, pipeline, cx, e, now).await);
+        }
         let mut request = Request::new(tenant, job_attestation.as_actor(actor.as_deref()), now);
         request.budget = Budget::NONE;
         if adoption.history {

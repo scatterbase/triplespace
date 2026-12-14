@@ -115,6 +115,15 @@ pub enum IngestError {
     /// An adapter's output could not be used.
     #[error("adapter: {0}")]
     Adapter(String),
+    /// An upstream hash differs from the recomputation, and the job fails on a mismatch
+    /// rather than keep upstream's (0006 §2, A48).
+    #[error("`{entity}`: upstream's hashes differ from the recomputation ({}), and this job fails on a mismatch", .kinds.iter().map(|(k, n)| format!("{k}: {n}")).collect::<Vec<_>>().join(", "))]
+    HashMismatch {
+        /// The entity.
+        entity: String,
+        /// The mismatches by value type.
+        kinds: std::collections::BTreeMap<String, u64>,
+    },
     /// Another load of the same source and graph holds the load lock (0011 A37).
     #[error("another load of `{source_name}` into `{graph}` is running")]
     LoadRunning {

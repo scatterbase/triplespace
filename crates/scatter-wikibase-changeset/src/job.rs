@@ -138,6 +138,11 @@ pub struct JobHeader {
     /// the job line: it is neither written nor read with it.
     #[serde(skip)]
     pub job_id: Option<u64>,
+    /// Whether a snak or reference hash that differs from upstream's fails the job rather
+    /// than being kept (0006 §2, A48): the instance's policy, which whoever starts the
+    /// job sets. Not part of the job line.
+    #[serde(skip)]
+    pub fail_on_hash_mismatch: bool,
 }
 
 impl JobHeader {
@@ -154,6 +159,7 @@ impl JobHeader {
             adapter_version: None,
             params: BTreeMap::new(),
             job_id: None,
+            fail_on_hash_mismatch: false,
         }
     }
 
@@ -170,6 +176,7 @@ impl JobHeader {
             adapter_version: None,
             params: BTreeMap::new(),
             job_id: None,
+            fail_on_hash_mismatch: false,
         }
     }
 

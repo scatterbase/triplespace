@@ -414,7 +414,6 @@ setting fork.max_revisions
 setting fork.refollow
 setting fork.refollow_after
 setting fork.talk
-setting ingest.hash_mismatch
 setting integrity.witness_partitions
 setting integrity.witnesses
 setting jobs.max_attempts
