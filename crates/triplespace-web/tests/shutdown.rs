@@ -8,6 +8,15 @@ use std::net::{TcpListener, TcpStream};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+/// The binary's path: nextest's, where the test was run from an archive and the binary is
+/// not where it was built; otherwise Cargo's, as built.
+macro_rules! bin_exe {
+    ($name:literal) => {
+        std::env::var_os(concat!("NEXTEST_BIN_EXE_", $name))
+            .unwrap_or_else(|| env!(concat!("CARGO_BIN_EXE_", $name)).into())
+    };
+}
+
 /// A port nothing listens on now.
 fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0")
@@ -22,7 +31,7 @@ fn free_port() -> u16 {
 fn sigterm_stops_the_web_tier_cleanly() {
     let port = free_port();
     // The API need not answer: the tier connects to it only to draw a page.
-    let mut child = Command::new(env!("CARGO_BIN_EXE_triplespace-web"))
+    let mut child = Command::new(bin_exe!("triplespace-web"))
         .args([
             "--api",
             "http://127.0.0.1:9",

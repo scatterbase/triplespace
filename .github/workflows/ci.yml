@@ -118,11 +118,12 @@ jobs:
             --tls-ca-cert-file /tls/ca.crt
           echo "TRIPLESPACE_TEST_VALKEY_TLS_URL=rediss://localhost:6380/" >> "$GITHUB_ENV"
           echo "TRIPLESPACE_TEST_VALKEY_CA_FILE=$RUNNER_TEMP/valkey-tls/ca.crt" >> "$GITHUB_ENV"
-      # `slice` deals the tests out round-robin, so the shards get even counts.
+      # `slice` deals the tests out round-robin, so the shards get even counts; a failure
+      # does not stop the shard's other tests.
       - name: Test
         run: >-
           cargo nextest run --archive-file nextest-archive.tar.zst --workspace-remap .
-          --partition slice:${{ matrix.shard }}/4
+          --partition slice:${{ matrix.shard }}/4 --no-fail-fast
 
   doctests:
     name: Doc tests

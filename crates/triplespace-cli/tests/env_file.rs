@@ -5,6 +5,15 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+/// The binary's path: nextest's, where the test was run from an archive and the binary is
+/// not where it was built; otherwise Cargo's, as built.
+macro_rules! bin_exe {
+    ($name:literal) => {
+        std::env::var_os(concat!("NEXTEST_BIN_EXE_", $name))
+            .unwrap_or_else(|| env!(concat!("CARGO_BIN_EXE_", $name)).into())
+    };
+}
+
 const NOT_A_URL: &str = "from-the-env-file";
 
 fn scratch(name: &str) -> PathBuf {
@@ -19,7 +28,7 @@ fn scratch(name: &str) -> PathBuf {
 
 /// `triplespace status` in `dir`, with none of the variables under test inherited.
 fn status(dir: &Path, envs: &[(&str, &str)], args: &[&str]) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_triplespace"));
+    let mut cmd = Command::new(bin_exe!("triplespace"));
     cmd.current_dir(dir)
         .arg("status")
         .args(args)
