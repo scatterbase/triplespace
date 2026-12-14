@@ -255,7 +255,7 @@ mod tests {
         // 03 §7, §9.4: a tenant with no row of its own reads the shared row, kept once
         // for every such tenant under the shared key, composed under the shared view.
         assert_eq!(
-            entry_of(3, "lb", "WDQ1", &[shared.clone()], 4),
+            entry_of(3, "lb", "WDQ1", std::slice::from_ref(&shared), 4),
             Some(Entry {
                 key: "c3::e:WDQ1:1:-:20".to_string(),
                 view: String::new()

@@ -93,7 +93,7 @@ pub async fn shared_terms<R: Partitions>(
         }
     }
     let found = Box::pin(l1.get_many(&keys)).await;
-    let mut missing: BTreeMap<&str, ()> = BTreeMap::new();
+    let mut missing: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
     for ((id, lang), body) in at.iter().zip(found) {
         match body.and_then(|b| serde_json::from_slice::<Terms>(&b).ok()) {
             Some(t) => {
@@ -102,7 +102,7 @@ pub async fn shared_terms<R: Partitions>(
                     .insert((*lang).to_string(), t);
             }
             None => {
-                missing.insert(id, ());
+                missing.insert(id);
             }
         }
     }
@@ -110,7 +110,7 @@ pub async fn shared_terms<R: Partitions>(
     // every language asked of it kept.
     for (id, langs) in asked {
         let unkept = !l1.configured() || !versions.contains_key(id.as_str());
-        if !unkept && !missing.contains_key(id.as_str()) {
+        if !unkept && !missing.contains(id.as_str()) {
             continue;
         }
         let Some(composed) = crate::entity_cache::composed_in(app, db, reader, "", id).await?
