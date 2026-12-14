@@ -19,7 +19,7 @@ use triplespace_api_ingest::PgIngest;
 use triplespace_projections::PgCx;
 use triplespace_projections::actors::payload;
 
-use crate::common::{connect, draft, farm_of, now, store};
+use crate::common::{connect, draft, farm_of, now, open_instance_act, store};
 
 /// Reads a secret: the file named, else the environment variable, else an error.
 pub fn secret_from(file: Option<&Path>, env_var: &str) -> Result<String> {
@@ -89,6 +89,10 @@ pub struct PasswordSet {
     /// A file holding the password (else `TRIPLESPACE_PASSWORD`).
     #[arg(long)]
     pub password_file: Option<PathBuf>,
+    /// The instance signing key, which signs the operator's act on the tenant (08 §8.3):
+    /// the instance's current key.
+    #[arg(long, env = "TRIPLESPACE_KEY_FILE", default_value = "triplespace.key")]
+    pub key_file: PathBuf,
 }
 
 /// Sets an account's password (0089 §3): the hash in `private.password`, keyed by the
@@ -151,6 +155,19 @@ pub async fn run_password_set(args: PasswordSet) -> Result<()> {
     let farm = farm_of(&client).await?;
     let (store, pipeline) = store(&args.database, &farm)?;
     let mut cx = store.begin().await?;
+    // The login and binding it may write are the operator's act on the tenant.
+    open_instance_act(
+        &client,
+        &store,
+        &pipeline,
+        &mut cx,
+        &farm,
+        &args.key_file,
+        &args.tenant,
+        "password set",
+        "",
+    )
+    .await?;
     let fresh = set_password(
         &store,
         &pipeline,

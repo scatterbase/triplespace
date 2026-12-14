@@ -347,7 +347,8 @@ impl Provisioner {
             &created.entry.slug,
             &created.owner.to_string(),
             login,
-            &farm.operator().to_string(),
+            // The owner's own binding, which the account attests (01 §1.4; 0046 A15).
+            &created.owner.to_string(),
             t,
         )
         .await?;

@@ -621,6 +621,7 @@ async fn run() -> Result<()> {
         }
     }
     app.set_l1(l1);
+    app.set_instance_key(key.clone());
     app.set_blobs(
         scatter_blob::BlobStore::filesystem(&args.blob_dir)
             .with_context(|| format!("the blob store at {}", args.blob_dir.display()))?,

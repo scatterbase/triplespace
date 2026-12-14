@@ -59,10 +59,11 @@ async fn fresh_database(name: &str) -> String {
 /// 10, thousands of hashes rather than millions. The default of 20 bits, one more for each
 /// account from the same address (0087 §4), costs a debug build about five seconds per
 /// account and double for the next; what is under test here is not proof-of-work.
-async fn cheap_challenge(database: &str) {
+async fn cheap_challenge(database: &str, key_file: &std::path::Path) {
     for (key, value) in [("challenge.bits", "8"), ("challenge.max_bits", "10")] {
         settings::run(settings::Settings::Set(settings::Set {
             at: settings::Where {
+                key_file: key_file.to_path_buf(),
                 database: database.to_string(),
                 tenant: Some(TENANT.into()),
                 instance: false,
@@ -215,7 +216,7 @@ async fn threads_over_rest() {
     })
     .await
     .expect("instance create");
-    cheap_challenge(&database).await;
+    cheap_challenge(&database, &dir.join("triplespace.key")).await;
     let app = App::new(
         triplespace_db::scratch::pools(&database, 4),
         Secret::derive(&[7u8; 32]),
@@ -892,7 +893,7 @@ async fn signed_in_at(tag: &str) -> (Client, String, u64, String) {
     })
     .await
     .expect("instance create");
-    cheap_challenge(&database).await;
+    cheap_challenge(&database, &dir.join("triplespace.key")).await;
     let app = App::new(
         triplespace_db::scratch::pools(&database, 4),
         Secret::derive(&[7u8; 32]),
@@ -1259,6 +1260,10 @@ async fn a_talk_page_in_one_read() {
     assert_eq!(resolved["category"], "closed", "{si}");
     settings::run(settings::Settings::Set(settings::Set {
         at: settings::Where {
+            // signed_in_at("oneread")'s instance key.
+            key_file: std::env::temp_dir()
+                .join(format!("tsthreads-oneread-{}", std::process::id()))
+                .join("triplespace.key"),
             database: database.clone(),
             tenant: None,
             instance: true,

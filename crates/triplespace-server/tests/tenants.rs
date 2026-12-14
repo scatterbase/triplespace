@@ -608,4 +608,153 @@ async fn two_tenants_on_one_instance() {
             .collect();
         assert_eq!(actors, [format!("{}:1", t.issuer)], "{}", t.slug);
     }
+
+    operator_act_on_a_tenant(&database, &db, &key_file, &dir, &beta).await;
+}
+
+/// The command line's act on a tenant is an instance act (08 §8.1, §8.3, §8.4; 0040 A10,
+/// A11): an `instance/act` authority record in the instance `log`, attested by the
+/// operator with the reason as its comment, and the tenant's record attested by the
+/// instance, signed by the instance key, citing it. The value is the tenant's own. A key
+/// file that is not the instance's current key is refused, and nothing is written.
+async fn operator_act_on_a_tenant(
+    database: &str,
+    db: &tokio_postgres::Client,
+    key_file: &std::path::Path,
+    dir: &std::path::Path,
+    beta: &triplespace_projections::tenants::TenantEntry,
+) {
+    use triplespace_cli::settings;
+    use triplespace_projections::common::attestation;
+    let set = |key_file: std::path::PathBuf, value: &str| {
+        settings::run(settings::Settings::Set(settings::Set {
+            at: settings::Where {
+                database: database.to_string(),
+                tenant: Some(beta.slug.clone()),
+                instance: false,
+                key_file,
+            },
+            key: "challenge.bits".into(),
+            value: value.into(),
+            default: false,
+            lock: false,
+            tenancy: false,
+            summary: Some("Cheaper sign-ups".into()),
+        }))
+    };
+    let row = || async {
+        let r = db
+            .query_one(
+                "SELECT \"offset\", actor, instance_act FROM view.registry
+                 WHERE tenant = $1 AND kind = 'site' AND code = 'challenge.bits'",
+                &[&beta.slug],
+            )
+            .await
+            .unwrap();
+        (
+            r.get::<_, i64>(0),
+            r.get::<_, Option<String>>(1),
+            r.get::<_, bool>(2),
+        )
+    };
+
+    set(key_file.to_path_buf(), "9")
+        .await
+        .expect("settings set");
+    let farm = triplespace_cli::common::farm_of(db).await.unwrap();
+    let instance = format!("instance:{}", farm.code);
+    let (offset, actor, instance_act) = row().await;
+    assert_eq!(actor.as_deref(), Some(instance.as_str()));
+    assert!(
+        !instance_act,
+        "an operator's act sets the tenant's own value"
+    );
+
+    // The tenant's record: an instance attestation that verifies against the instance key.
+    let config = partition_of(db, &beta.slug, "config").await;
+    let written = record(database, config, u64::try_from(offset).unwrap()).await;
+    let key = triplespace_cli::common::signing_key(key_file).unwrap();
+    let public = key.verifying_key().to_bytes();
+    let key_id = scatter_log::registry::key_id(&public);
+    let att = Attestation::of(&written).unwrap();
+    assert!(matches!(att, Attestation::Instance { .. }), "{att:?}");
+    assert_eq!(
+        att.verify(&written, |k: &str| (k == key_id).then_some(public)),
+        Ok(true)
+    );
+    let fields = attestation(&written).unwrap();
+    assert!(matches!(
+        fields.get("binding"),
+        Some(scatter_log::cbor::Value::Bool(false))
+    ));
+    let authority = fields.get("authority").unwrap();
+    let (a_partition, a_offset) = (
+        authority.get("partition").and_then(|v| v.as_u64()).unwrap(),
+        authority.get("offset").and_then(|v| v.as_u64()).unwrap(),
+    );
+
+    // Its authority: the `instance/act` record in the instance `log`, by the operator.
+    let log: i64 = db
+        .query_one(
+            "SELECT partition FROM log.partition WHERE tenant IS NULL AND name = 'log'",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        a_partition,
+        scatter_log_postgres::ids::partition_from_db(log)
+    );
+    let act = record(database, a_partition, a_offset).await;
+    assert_eq!(
+        authority.get("leaf").and_then(|v| v.as_bytes()),
+        Some(act.leaf().as_slice())
+    );
+    assert_eq!(
+        act.header().key.as_deref(),
+        Some(format!("act:{}", beta.slug).as_str())
+    );
+    let by = attestation(&act).unwrap();
+    assert_eq!(
+        by.get("actor").and_then(|v| v.as_text()),
+        Some(farm.operator().to_string().as_str())
+    );
+    assert!(by.get("authority").is_none());
+    let event = act.body().content().value().unwrap().unwrap();
+    assert_eq!(
+        event.get("type").and_then(|v| v.as_text()),
+        Some("instance")
+    );
+    assert_eq!(event.get("action").and_then(|v| v.as_text()), Some("act"));
+    let params = event.get("params").unwrap();
+    assert_eq!(
+        params.get("tenant").and_then(|v| v.as_text()),
+        Some(beta.slug.as_str())
+    );
+    assert_eq!(
+        params.get("command").and_then(|v| v.as_text()),
+        Some("settings")
+    );
+    let reason = act.body().comment().value().unwrap().unwrap();
+    assert_eq!(reason.as_text(), Some("Cheaper sign-ups"));
+
+    // Another key is refused before anything is written, authority record included.
+    let other = dir.join("other.key");
+    let _ = triplespace_cli::common::signing_key(&other).unwrap();
+    let err = set(other, "10").await.unwrap_err();
+    assert!(
+        format!("{err:#}").contains("not the instance's current key"),
+        "{err:#}"
+    );
+    assert_eq!(row().await.0, offset);
+    let last: i64 = db
+        .query_one(
+            "SELECT max(\"offset\") FROM log.record WHERE partition = $1",
+            &[&log],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(u64::try_from(last).unwrap(), a_offset);
 }

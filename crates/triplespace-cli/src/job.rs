@@ -256,6 +256,8 @@ async fn paused(database: &str, paused: bool) -> Result<()> {
             database: database.to_string(),
             tenant: None,
             instance: true,
+            // An instance setting: no act on a tenant, so the key is not read.
+            key_file: PathBuf::from("triplespace.key"),
         },
         key: "jobs.paused".into(),
         value: paused.to_string(),

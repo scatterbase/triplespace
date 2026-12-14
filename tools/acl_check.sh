@@ -36,6 +36,8 @@ api="http://127.0.0.1:$port"
 tenant=librarybase
 fixture="${FIXTURE:-$root/docs/samples/librarybase/dump/librarybase-sample.xml.gz}"
 work="$(mktemp -d)"
+# The instance key, which signs the command line's changes to the tenant (08 §8.1).
+export TRIPLESPACE_KEY_FILE="$work/k.key"
 pids=()
 cleanup() {
 	status=$?

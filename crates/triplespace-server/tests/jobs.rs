@@ -294,6 +294,7 @@ async fn a_large_import_runs_through_the_queue() {
     // Ten pages run while the caller waits; this file's 39 do not (0104 §4).
     settings::run(settings::Settings::Set(settings::Set {
         at: settings::Where {
+            key_file: key_file.clone(),
             database: database.clone(),
             tenant: Some(TENANT.into()),
             instance: false,
@@ -664,6 +665,7 @@ async fn a_large_import_runs_through_the_queue() {
     // Paused: nothing is claimed.
     settings::run(settings::Settings::Set(settings::Set {
         at: settings::Where {
+            key_file: key_file.clone(),
             database: database.clone(),
             tenant: None,
             instance: true,
@@ -1024,6 +1026,7 @@ async fn claims_are_one_per_partition_and_capped() {
     assert_eq!(claimed.resumes, Some(again));
     settings::run(settings::Settings::Set(settings::Set {
         at: settings::Where {
+            key_file: key_file.clone(),
             database: database.clone(),
             tenant: None,
             instance: true,

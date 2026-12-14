@@ -208,6 +208,7 @@ async fn the_follower_keeps_to_the_set_and_walks_the_closure_to_its_depth() {
     source::run(source::SourceCommand::Add(source::Add {
         which: source::Which {
             at: source::At {
+                key_file: key_file.clone(),
                 database: database.clone(),
                 tenant: TENANT.into(),
             },
@@ -228,6 +229,7 @@ async fn the_follower_keeps_to_the_set_and_walks_the_closure_to_its_depth() {
     .expect("source add");
     let set = |key: &str, value: &str| settings::Set {
         at: settings::Where {
+            key_file: key_file.clone(),
             database: database.clone(),
             tenant: Some(TENANT.into()),
             instance: false,

@@ -234,6 +234,7 @@ async fn a_source_is_declared_loaded_and_read_on_its_tenant() {
 
     // 1. The declaration: numbered, with its partition (0078 §1, §6.4).
     let at = || source::At {
+        key_file: key_file.clone(),
         database: database.clone(),
         tenant: TENANT.into(),
     };
@@ -1347,6 +1348,7 @@ async fn policy_records(database: &str, dir: &std::path::Path) {
         std::fs::write(&file, record.to_string()).unwrap();
         reconcile::run(reconcile::ReconcileCommand::Set(reconcile::Set {
             at: reconcile::At {
+                key_file: dir.join("triplespace.key"),
                 database: database.to_string(),
                 tenant: Some(TENANT.into()),
             },

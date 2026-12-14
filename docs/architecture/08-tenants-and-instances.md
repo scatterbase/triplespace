@@ -454,7 +454,7 @@ Moving the primary tenant away, deleting it, or freezing it for a move is refuse
 
 ### 8.1 Instance acts, prerogatives and provisions
 
-*Sources: [0040](../decisions/0040-instance-prerogatives.md) §1; [0018](../decisions/0018-tenants.md) §4.*
+*Sources: [0040](../decisions/0040-instance-prerogatives.md) §1, A10; [0018](../decisions/0018-tenants.md) §4.*
 
 An **instance act** is anything the instance does to a tenant's data on its own authority rather than the tenant's. It takes one of two forms, and the first is preferred:
 
@@ -463,15 +463,17 @@ An **instance act** is anything the instance does to a tenant's data on its own 
 
 An instance act is a **prerogative** when it is **binding**: the tenant cannot refuse, undo or lower it (§8.5). It is a **provision** when it is not: the instance writes a starting value, and the tenant may change it like any of its own records. Templates written into a new tenant under `config.template = defaults` (§5.3) are provisions; locked templates are prerogatives.
 
-**The rule.** Every record in a tenant's partitions is attested either by one of that tenant's actors, or by the instance under §8.3. Nothing else. The tenant whose partition it is, and every tenant on the instance including the primary one, is a **guest** of the instance for this purpose: a prerogative on the primary tenant is attested by the instance like any other.
+**The rule.** Every record in a tenant's partitions is attested either by one of that tenant's actors, or by the instance under §8.3. Nothing else. The tenant whose partition it is, and every tenant on the instance including the primary one, is a **guest** of the instance for this purpose: a prerogative on the primary tenant is attested by the instance like any other. A record whose attestation names no actor because its source hid the user (an adopted or forked revision's hidden author, [13](13-mirrored-pages.md) §3) is allowed in a tenant's partitions or a mirror only when it names the job that wrote it ([0040](../decisions/0040-instance-prerogatives.md) A10).
+
+**An operator's change to a tenant from the command line is a written instance act.** `member`, `group` and `acl`, `role`, `source`, `reconcile` and `settings` on a tenant, and `password set`, file an `instance/act` authority record (§8.4) and write the tenant's records under §8.3 as provisions, signed by the instance key the command is given (`--key-file`, the instance's current key, without which nothing is written). The tenant may change them like its own; a `site` setting written so is the tenant's own value, unlike a template's ([0085](../decisions/0085-settings-and-preferences.md) §2.1). An act that would change nothing writes nothing, its authority record included ([0040](../decisions/0040-instance-prerogatives.md) A10, A11).
 
 ### 8.2 The instance as an actor
 
-*Sources: [0040](../decisions/0040-instance-prerogatives.md) §2; [0079](../decisions/0079-derived-issuer-codes.md) §4.*
+*Sources: [0040](../decisions/0040-instance-prerogatives.md) §2, A10; [0079](../decisions/0079-derived-issuer-codes.md) §4.*
 
 The instance is an actor of a reserved issuer, **`instance`**, with actor model `provider-only` ([0007](../decisions/0007-actor-identity.md) §1, §6): changes are attributed to the instance as a whole, as OpenAlex's are to OpenAlex. Its actor key is `instance:{farm code}` (§1.2); its IRI is `{farm base}/instance/operator` ([0046](../decisions/0046-primary-tenant.md) §7); and its display name is the message "{instance name} operator" (by default the site name of the primary tenant).
 
-**The person who acted is not the actor.** Every instance act has an **authority record** (§8.4) attested by the operator who carried it out, an actor of the primary tenant. That attestation is visible only to `ts-viewoperator` ([0040](../decisions/0040-instance-prerogatives.md) §9, in [09](09-security-and-moderation.md)). A guest's history, logs, RDF, feeds and notifications show the instance operator, as Wikimedia shows office actions under a role account. The reason is the one James gave: these are exceptional acts outside editorial scope, and the people who carry them out, often in response to legal notices, should not become the target of the guest community's disagreement with them.
+**The person who acted is not the actor.** Every instance act has an **authority record** (§8.4) attested by the operator who carried it out, an actor of the primary tenant, or by the instance itself for an act from the command line, which has no account to act as (§8.4). That attestation is visible only to `ts-viewoperator` ([0040](../decisions/0040-instance-prerogatives.md) §9, in [09](09-security-and-moderation.md)). A guest's history, logs, RDF, feeds and notifications show the instance operator, as Wikimedia shows office actions under a role account. The reason is the one James gave: these are exceptional acts outside editorial scope, and the people who carry them out, often in response to legal notices, should not become the target of the guest community's disagreement with them.
 
 **The operator actor edits nothing editorial.** It cannot be logged into, holds no group memberships on any tenant, and appears only on records written under §8.3.
 
@@ -499,7 +501,7 @@ A written instance act carries, in the attestation part of the record appended t
 
 ### 8.4 Authority records
 
-*Sources: [0040](../decisions/0040-instance-prerogatives.md) §4; [0111](../decisions/0111-creating-a-tenant-by-request.md) §4.*
+*Sources: [0040](../decisions/0040-instance-prerogatives.md) §4, A10, A11; [0111](../decisions/0111-creating-a-tenant-by-request.md) §4.*
 
 **Every written act has an authority record**, a record in an **instance partition** (§2.1) that says what the instance decided and why. It is attested by the operator who acted, and its comment part holds the public reason. The authority is whatever record already expresses the decision:
 
@@ -512,10 +514,11 @@ A written instance act carries, in the attestation part of the record appended t
 | Global filter `block` and `degroup` | The global filter record, in the instance `log` (§8.6), with the hit's coordinates in the guest record's content |
 | Expunge | The `expunge` record in the instance `log` ([0039](../decisions/0039-files-and-media.md) §10) |
 | Reclamation, tenant deletion, and any other scheduled or bulk act | The **job record** in the instance `log` |
+| An operator's change to a tenant from the command line (§8.1), and the renames strict names make when a provider changes a username ([0102](../decisions/0102-strict-names-from-the-provider.md) §3) | An **`instance/act`** log event in the instance `log`, keyed `act:{tenant}` (`act` for one over several tenants, as `logins migrate` is), naming the tenant and the command, with the public reason in its comment ([0040](../decisions/0040-instance-prerogatives.md) A11) |
 
 **Jobs that act on the instance's authority record in the instance `log`.** [0011](../decisions/0011-logs.md) §6.3 puts every job record in the local log. A job that writes instance acts into guests (a reclamation run, the propagation of an expunge, the erasure of a deleted tenant, a cascade of renames) records its start, finish and counts in the instance `log`, keyed by job ID, and that job record is the authority its writes cite. Mirror syncs are unchanged in this respect; their job records also go to the instance `log` ([01](01-log-and-records.md) §1.4).
 
-**Operators act from the primary tenant.** An authority record is attested by an actor of the primary tenant, or by a farm account acting through a global group at the farm base ([0028](../decisions/0028-tenancy-policy.md) §3), and only with an instance right ([0040](../decisions/0040-instance-prerogatives.md) §9, in [09](09-security-and-moderation.md)). "The primary tenant" means the tenant that held the role when the authority record was appended, as the history of the `primary` record shows (§7.1), and `verify` checks it so; an authority record attested by an operator of a former primary tenant stays valid after a transfer.
+**Operators act from the primary tenant.** An authority record is attested by an actor of the primary tenant, or by a farm account acting through a global group at the farm base ([0028](../decisions/0028-tenancy-policy.md) §3), and only with an instance right ([0040](../decisions/0040-instance-prerogatives.md) §9, in [09](09-security-and-moderation.md)). The exception is the shell: an `instance/act` filed from the command line, or by the server for strict names, is attested by the instance with no authority of its own, since whoever holds the database and the instance key already holds every right ([0040](../decisions/0040-instance-prerogatives.md) A10). "The primary tenant" means the tenant that held the role when the authority record was appended, as the history of the `primary` record shows (§7.1), and `verify` checks it so; an authority record attested by an operator of a former primary tenant stays valid after a transfer.
 
 ### 8.5 Binding
 

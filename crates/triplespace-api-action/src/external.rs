@@ -455,6 +455,29 @@ async fn follow_provider_name(
     let store = scope.app.accounts_store();
     let operator = scope.app.config().farm.operator().to_string();
     let mut cx = scatter_projection::Backend::begin(store).await?;
+    // The renames are the instance's act on each tenant (08 §8.1): its authority record
+    // names the login, and the instance key signs the renames (0040 A10, A11).
+    if let Some(key) = scope.app.instance_key() {
+        match triplespace_api_ingest::instance_act::file(
+            store,
+            scope.app.pipeline(),
+            &mut cx,
+            key,
+            &operator,
+            "",
+            &format!("strict names: login {login} follows its {issuer} username"),
+            "",
+            crate::edit::now_micros(),
+        )
+        .await
+        {
+            Ok(act) => act.open(&mut cx),
+            Err(e) => {
+                let _ = scatter_projection::Backend::rollback(store, cx).await;
+                return Err(ApiError::internal(e));
+            }
+        }
+    }
     let done = rename_to_derived(
         store,
         scope.app.pipeline(),

@@ -67,6 +67,12 @@ impl Drop for Held {
     }
 }
 
+/// How an open instance act attests a draft appended in a unit of work (08 §8.3): the
+/// ingest store applies it to every draft it appends ([`PgCx::act_as`]).
+pub type Attester = std::sync::Arc<
+    dyn Fn(scatter_log::store::Draft) -> Result<scatter_log::store::Draft, String> + Send + Sync,
+>;
+
 /// A unit of work: a connection inside `BEGIN … COMMIT`, with the state the transaction
 /// accumulates (see the module docs).
 #[derive(Debug)]
@@ -82,6 +88,18 @@ pub struct PgCx {
     /// The partitions with records whose composition waits for this unit of work to
     /// commit (03 §6.2), where the store composes after commit.
     deferred: Vec<u64>,
+    /// The instance act this unit of work writes as part of, where one is open.
+    attester: Option<AttesterSlot>,
+}
+
+/// [`Attester`], shown by its presence alone.
+#[derive(Clone)]
+struct AttesterSlot(Attester);
+
+impl std::fmt::Debug for AttesterSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Attester")
+    }
 }
 
 #[derive(Debug, Default)]
@@ -114,6 +132,34 @@ impl PgCx {
     /// The connection and the frontiers, for an append (the two borrows are disjoint).
     pub fn for_append(&mut self) -> (&ClientWrapper, &mut Frontiers) {
         (&self.conn, &mut self.frontiers)
+    }
+
+    /// Makes every draft appended in this unit of work after this pass through
+    /// `attester`, or stops that with `None`: an instance act's records are attested by
+    /// the instance (08 §8.3; 0040 A10, A11). It ends with the unit of work.
+    pub fn act_as(&mut self, attester: Option<Attester>) {
+        self.attester = attester.map(AttesterSlot);
+    }
+
+    /// `draft` as the open act attests it, or as it is with none open ([`Self::act_as`]).
+    ///
+    /// # Errors
+    ///
+    /// The attester's.
+    pub fn attested(
+        &self,
+        draft: scatter_log::store::Draft,
+    ) -> Result<scatter_log::store::Draft, String> {
+        match &self.attester {
+            Some(AttesterSlot(f)) => f(draft),
+            None => Ok(draft),
+        }
+    }
+
+    /// Whether an instance act is open ([`Self::act_as`]).
+    #[must_use]
+    pub fn acting(&self) -> bool {
+        self.attester.is_some()
     }
 }
 
@@ -233,6 +279,7 @@ impl Backend for PgBackend {
             partitions: Mutex::new(PartitionCache::default()),
             frontiers: Frontiers::new(),
             deferred: Vec::new(),
+            attester: None,
         })
     }
 

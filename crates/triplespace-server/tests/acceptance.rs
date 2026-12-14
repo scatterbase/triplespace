@@ -1197,6 +1197,7 @@ async fn a_bot_logs_in_reads_and_edits() {
         triplespace_cli::role::run(triplespace_cli::role::RoleCommand::Set(
             triplespace_cli::role::Set {
                 at: triplespace_cli::role::At {
+                    key_file: key_file.clone(),
                     database: database.clone(),
                     tenant: TENANT.into(),
                 },
@@ -2026,7 +2027,7 @@ async fn a_bot_logs_in_reads_and_edits() {
     // contributions, the adoption and the mirror sync are jobs, and the REST feed
     // carries the same rows in the shape of 16 §3.1.
     let rc = c
-        .get("action=query&list=recentchanges&rcprop=title|ids|user|comment|flags|tags|timestamp|sizes&rclimit=50&format=json&formatversion=2")
+        .get("action=query&list=recentchanges&rcprop=title|ids|user|comment|flags|tags|timestamp|sizes&rclimit=100&format=json&formatversion=2")
         .await;
     let rows = rc["query"]["recentchanges"].as_array().unwrap();
     assert!(rows.len() >= 6, "{rc}");

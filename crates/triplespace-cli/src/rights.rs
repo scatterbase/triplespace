@@ -24,7 +24,7 @@ use triplespace_api_ingest::acl::{AclWrite, write as write_acl};
 use triplespace_api_ingest::groups::write as write_group;
 use triplespace_api_ingest::membership::{Change, Writer, change};
 
-use crate::common::{connect, farm_of, now, store};
+use crate::common::{connect, farm_of, now, open_instance_act, store};
 
 /// Where a command acts.
 #[derive(Debug, Args)]
@@ -38,6 +38,10 @@ pub struct Tenant {
     /// The reason, for the record's comment.
     #[arg(long, default_value = "")]
     pub reason: String,
+    /// The instance signing key, which signs the operator's act on the tenant (08 §8.3):
+    /// the instance's current key.
+    #[arg(long, env = "TRIPLESPACE_KEY_FILE", default_value = "triplespace.key")]
+    pub key_file: std::path::PathBuf,
 }
 
 /// The membership commands.
@@ -189,6 +193,22 @@ pub async fn run_member(cmd: Member) -> Result<()> {
     };
     let (store, pipeline) = store(&args.at.database, &farm)?;
     let mut cx = store.begin().await?;
+    open_instance_act(
+        &client,
+        &store,
+        &pipeline,
+        &mut cx,
+        &farm,
+        &args.at.key_file,
+        &args.at.tenant,
+        if adding {
+            "member add"
+        } else {
+            "member remove"
+        },
+        &args.at.reason,
+    )
+    .await?;
     match change(
         &store,
         &pipeline,
@@ -248,6 +268,22 @@ pub async fn run_group(cmd: GroupCommand) -> Result<()> {
     let registry = triplespace_accounts::groups::registry(&client, &at.tenant).await?;
     let (store, pipeline) = store(&at.database, &farm)?;
     let mut cx = store.begin().await?;
+    open_instance_act(
+        &client,
+        &store,
+        &pipeline,
+        &mut cx,
+        &farm,
+        &at.key_file,
+        &at.tenant,
+        if group.is_some() {
+            "group set"
+        } else {
+            "group unset"
+        },
+        &at.reason,
+    )
+    .await?;
     let out = write_group(
         &store,
         &pipeline,
@@ -352,6 +388,22 @@ pub async fn run_acl(cmd: AclCommand) -> Result<()> {
     let suppress = triplespace_accounts::groups::suppress_group(&client, &at.tenant).await?;
     let (store, pipeline) = store(&at.database, &farm)?;
     let mut cx = store.begin().await?;
+    open_instance_act(
+        &client,
+        &store,
+        &pipeline,
+        &mut cx,
+        &farm,
+        &at.key_file,
+        &at.tenant,
+        if acl.is_some() {
+            "acl set"
+        } else {
+            "acl unset"
+        },
+        &at.reason,
+    )
+    .await?;
     let out = write_acl(
         &store,
         &pipeline,

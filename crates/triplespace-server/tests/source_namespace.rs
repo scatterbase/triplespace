@@ -262,6 +262,7 @@ async fn wiki() -> (String, Asked) {
 
 async fn declare(
     database: &str,
+    key_file: &std::path::Path,
     name: &str,
     api: Option<&str>,
     namespace: Option<&str>,
@@ -270,6 +271,7 @@ async fn declare(
     source::run(source::SourceCommand::Add(source::Add {
         which: source::Which {
             at: source::At {
+                key_file: key_file.to_path_buf(),
                 database: database.into(),
                 tenant: TENANT.into(),
             },
@@ -306,6 +308,7 @@ async fn a_sources_namespace_resolves_and_mints() {
     // Declaring: the first namespace is 3000, the next 3002; the source's name is an alias.
     declare(
         &database,
+        &key_file,
         "mhc",
         Some(&api),
         Some("Miraheze Communities"),
@@ -313,8 +316,10 @@ async fn a_sources_namespace_resolves_and_mints() {
     )
     .await
     .expect("mhc");
-    declare(&database, "oc", None, None, &[]).await.expect("oc");
-    let refused = declare(&database, "itm", None, Some("Item"), &[]).await;
+    declare(&database, &key_file, "oc", None, None, &[])
+        .await
+        .expect("oc");
+    let refused = declare(&database, &key_file, "itm", None, Some("Item"), &[]).await;
     assert!(
         refused
             .as_ref()
@@ -322,9 +327,16 @@ async fn a_sources_namespace_resolves_and_mints() {
         "{refused:?}"
     );
     // A later record may rename the namespace and keeps its number.
-    declare(&database, "oc", None, Some("Open Credit"), &["OC"])
-        .await
-        .expect("oc renamed");
+    declare(
+        &database,
+        &key_file,
+        "oc",
+        None,
+        Some("Open Credit"),
+        &["OC"],
+    )
+    .await
+    .expect("oc renamed");
 
     let site = site(&database, &key_file).await;
     let mut reader = Browser {

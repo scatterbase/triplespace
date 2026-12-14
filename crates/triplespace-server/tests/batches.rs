@@ -86,6 +86,7 @@ async fn setup(name: &str) -> Option<(String, PathBuf)> {
     for (key, value) in [("challenge.bits", "8"), ("challenge.max_bits", "10")] {
         settings::run(settings::Settings::Set(settings::Set {
             at: settings::Where {
+                key_file: key_file.clone(),
                 database: database.clone(),
                 tenant: Some(TENANT.into()),
                 instance: false,

@@ -88,6 +88,41 @@ pub async fn load_actor(
     }
 }
 
+/// Opens an operator's act on `tenant` (08 §8.1, §8.3, §8.4; 0040 A10): files its
+/// authority record, an `instance/act` log event in the instance `log` naming `command`
+/// with `reason` as its public reason, in `cx`, and opens the act on `cx`: what the
+/// operator writes in it after this is attested by the instance, signed by the key at
+/// `key_file`, citing that record. Only the tenant's own actors attest in its partitions
+/// otherwise (08 §8.1). An empty `tenant` is an act on every tenant it writes to.
+#[allow(clippy::too_many_arguments)]
+pub async fn open_instance_act(
+    client: &Client,
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    cx: &mut triplespace_projections::PgCx,
+    farm: &Farm,
+    key_file: &std::path::Path,
+    tenant: &str,
+    command: &str,
+    reason: &str,
+) -> Result<()> {
+    let key = crate::tenant::current_key(client, key_file).await?;
+    let act = triplespace_api_ingest::instance_act::file(
+        store,
+        pipeline,
+        cx,
+        &key,
+        &farm.operator().to_string(),
+        tenant,
+        command,
+        reason,
+        now(),
+    )
+    .await?;
+    act.open(cx);
+    Ok(())
+}
+
 /// Microseconds since the epoch, now.
 pub fn now() -> u64 {
     u64::try_from(

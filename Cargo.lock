@@ -4326,6 +4326,7 @@ dependencies = [
  "axum",
  "base64",
  "deadpool-postgres",
+ "ed25519-dalek",
  "moka",
  "mwdump",
  "percent-encoding",

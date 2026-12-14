@@ -234,9 +234,10 @@ async fn drain(database: &str) {
     .expect("the worker runs until idle");
 }
 
-async fn bind(database: &str, name: &str, properties: &[&str]) {
+async fn bind(database: &str, key_file: &std::path::Path, name: &str, properties: &[&str]) {
     role::run(role::RoleCommand::Set(role::Set {
         at: role::At {
+            key_file: key_file.to_path_buf(),
             database: database.to_string(),
             tenant: TENANT.into(),
         },
@@ -382,7 +383,7 @@ async fn a_statement_projects_its_inverse_onto_the_entity_it_names() {
         "the role is the switch (0116 §1)"
     );
     // 0116 §5 rule 3: binding the role reaches the statements already written.
-    bind(&database, "inverse-property", &[&inverse]).await;
+    bind(&database, &key_file, "inverse-property", &[&inverse]).await;
     drain(&database).await;
     let unreferenced = page_claims(&mut owner).await;
     assert_eq!(
@@ -396,8 +397,14 @@ async fn a_statement_projects_its_inverse_onto_the_entity_it_names() {
         "no role, no added reference (0116 §3): {unreferenced}"
     );
     // And so does binding the roles the added reference is built from.
-    bind(&database, "inferred-from", &[&from]).await;
-    bind(&database, "inferred-from-statement", &[&from_statement]).await;
+    bind(&database, &key_file, "inferred-from", &[&from]).await;
+    bind(
+        &database,
+        &key_file,
+        "inferred-from-statement",
+        &[&from_statement],
+    )
+    .await;
     drain(&database).await;
 
     // 0116 §2 rule 7: the remote page was never written about; the item's statement makes
@@ -762,6 +769,7 @@ async fn a_statement_projects_its_inverse_onto_the_entity_it_names() {
     assert_eq!(count(&database, rows).await, 1);
     role::run(role::RoleCommand::Unset(role::Unset {
         at: role::At {
+            key_file: key_file.to_path_buf(),
             database: database.clone(),
             tenant: TENANT.into(),
         },
@@ -776,7 +784,7 @@ async fn a_statement_projects_its_inverse_onto_the_entity_it_names() {
         count(&database, "SELECT count(*) FROM view.projection_rule").await,
         0
     );
-    bind(&database, "inverse-property", &[&inverse]).await;
+    bind(&database, &key_file, "inverse-property", &[&inverse]).await;
     drain(&database).await;
     assert_eq!(count(&database, rows).await, 1);
     let on_whole = read(&mut owner, &whole).await;
@@ -891,7 +899,12 @@ async fn new_claim(who: &mut Browser, csrf: &str, entity: &str, p: &str, value: 
 
 /// *part of* and *has part*, declared inverses of each other's direction (*part of*
 /// names *has part*), with the role bound: a *part of* statement projects *has part*.
-async fn part_of_and_has_part(database: &str, who: &mut Browser, csrf: &str) -> (String, String) {
+async fn part_of_and_has_part(
+    database: &str,
+    key_file: &std::path::Path,
+    who: &mut Browser,
+    csrf: &str,
+) -> (String, String) {
     let part_of = new_property(who, csrf, "part of", "wikibase-item").await;
     let has_part = new_property(who, csrf, "has part", "wikibase-item").await;
     let inverse = new_property(who, csrf, "inverse property", "wikibase-property").await;
@@ -903,7 +916,7 @@ async fn part_of_and_has_part(database: &str, who: &mut Browser, csrf: &str) -> 
         entity_value("property", &has_part),
     )
     .await;
-    bind(database, "inverse-property", &[&inverse]).await;
+    bind(database, key_file, "inverse-property", &[&inverse]).await;
     drain(database).await;
     (part_of, has_part)
 }
@@ -941,7 +954,7 @@ async fn a_read_restriction_on_the_source_withdraws_what_it_projects_until_it_is
         router: site.clone(),
         cookie: None,
     };
-    let (part_of, has_part) = part_of_and_has_part(&database, &mut owner, &csrf).await;
+    let (part_of, has_part) = part_of_and_has_part(&database, &key_file, &mut owner, &csrf).await;
     let whole = new_item(&mut owner, &csrf, "A scrapbook").await;
     let part = new_item(&mut owner, &csrf, "A page of the scrapbook").await;
     new_claim(
@@ -1266,7 +1279,7 @@ async fn a_bulk_load_projects_its_statements_and_keeps_the_rest_of_its_block() {
     // The properties come first, so that the role is bound when the items are loaded.
     write_dump(&dir.join("properties.xml"), &properties);
     adopt_dump(&database, dir.join("properties.xml"), "properties").await;
-    bind(&database, "inverse-property", &["P4"]).await;
+    bind(&database, &key_file, "inverse-property", &["P4"]).await;
     drain(&database).await;
     assert!(
         count(&database, "SELECT count(*) FROM view.projection_rule").await > 0,
@@ -1343,7 +1356,7 @@ async fn a_key_queued_by_each_of_its_sources_is_claimed_whole() {
     };
     let site = site(&database, &key_file).await;
     let (mut owner, csrf) = owner_of(&site).await;
-    let (part_of, has_part) = part_of_and_has_part(&database, &mut owner, &csrf).await;
+    let (part_of, has_part) = part_of_and_has_part(&database, &key_file, &mut owner, &csrf).await;
     let whole = new_item(&mut owner, &csrf, "A scrapbook").await;
     let mut parts = Vec::new();
     for n in 1..=PARTS {

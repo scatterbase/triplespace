@@ -10,7 +10,7 @@ use scatter_projection::Backend as _;
 use scatter_wikibase_model::id::EntityId;
 use triplespace_api_ingest::roles::write;
 
-use crate::common::{connect, farm_of, now, store};
+use crate::common::{connect, farm_of, now, open_instance_act, store};
 use crate::rights::operator;
 
 /// The `role` commands.
@@ -33,6 +33,10 @@ pub struct At {
     /// The tenant slug.
     #[arg(long)]
     pub tenant: String,
+    /// The instance signing key, which signs the operator's act on the tenant (08 §8.3):
+    /// the instance's current key.
+    #[arg(long, env = "TRIPLESPACE_KEY_FILE", default_value = "triplespace.key")]
+    pub key_file: std::path::PathBuf,
 }
 
 /// `role show`.
@@ -140,6 +144,22 @@ async fn write_record(
     let farm = farm_of(&client).await?;
     let (store, pipeline) = store(&at.database, &farm)?;
     let mut cx = store.begin().await?;
+    open_instance_act(
+        &client,
+        &store,
+        &pipeline,
+        &mut cx,
+        &farm,
+        &at.key_file,
+        &at.tenant,
+        if properties.is_some() {
+            "role set"
+        } else {
+            "role unset"
+        },
+        reason,
+    )
+    .await?;
     let out = write(
         &store,
         &pipeline,

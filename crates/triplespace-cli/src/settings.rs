@@ -21,9 +21,10 @@ use clap::{Args, Subcommand};
 use serde_json::Value;
 use triplespace_accounts::settings::plan::Target;
 use triplespace_accounts::settings::{Patch, Scope, load};
-use triplespace_api_ingest::settings::{SaveError, save};
+use triplespace_api_ingest::settings::{SaveError, save_in};
 
-use crate::common::{connect, farm_of, now, store};
+use crate::common::{connect, farm_of, now, open_instance_act, store};
+use scatter_projection::Backend as _;
 
 /// The settings commands.
 #[derive(Debug, Subcommand)]
@@ -48,6 +49,10 @@ pub struct Where {
     /// The instance's own settings rather than a tenant's.
     #[arg(long)]
     pub instance: bool,
+    /// The instance signing key, which signs the operator's act on a tenant (08 §8.3):
+    /// the instance's current key. Not read for the instance's own settings.
+    #[arg(long, env = "TRIPLESPACE_KEY_FILE", default_value = "triplespace.key")]
+    pub key_file: std::path::PathBuf,
 }
 
 /// `settings get`.
@@ -183,11 +188,28 @@ async fn write(at: &Where, instance: bool, patch: &Patch) -> Result<()> {
     } else {
         Target::Tenant
     };
+    let mut cx = store.begin().await?;
+    // On a tenant, an instance act; the instance's own settings are the operator's.
+    if !instance {
+        open_instance_act(
+            &client,
+            &store,
+            &pipeline,
+            &mut cx,
+            &farm,
+            &at.key_file,
+            &slug,
+            "settings",
+            patch.summary.as_deref().unwrap_or_default(),
+        )
+        .await?;
+    }
     let all = |_: &str| true;
-    match save(
+    let result = save_in(
         &store,
         None,
         &pipeline,
+        &mut cx,
         Some(&slug),
         target,
         patch,
@@ -195,8 +217,15 @@ async fn write(at: &Where, instance: bool, patch: &Patch) -> Result<()> {
         &all,
         now(),
     )
-    .await
-    {
+    .await;
+    // A save that changes nothing keeps nothing, the act's authority record included.
+    match &result {
+        Ok(saved) if !saved.records.is_empty() => store.commit(cx).await?,
+        _ => {
+            let _ = store.rollback(cx).await;
+        }
+    }
+    match result {
         Ok(saved) => {
             if saved.changes.is_empty() {
                 println!("no change");

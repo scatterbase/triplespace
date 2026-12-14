@@ -625,7 +625,8 @@ pub async fn owner_password(
         &created.owner.to_string(),
         &created.owner_name,
         text,
-        &farm.operator().to_string(),
+        // The owner's own login and binding, which the account attests (01 §1.4; 0046 A15).
+        &created.owner.to_string(),
         t,
     )
     .await?;

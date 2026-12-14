@@ -522,6 +522,7 @@ async fn tenant_lifecycle() {
     triplespace_cli::settings::run(triplespace_cli::settings::Settings::Set(
         triplespace_cli::settings::Set {
             at: triplespace_cli::settings::Where {
+                key_file: key_file.clone(),
                 database: database.clone(),
                 tenant: None,
                 instance: true,

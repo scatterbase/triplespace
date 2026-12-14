@@ -109,6 +109,9 @@ struct Inner {
     dumps_dir: std::sync::OnceLock<std::path::PathBuf>,
     /// The blob store, set once by the server where it keeps one.
     blobs: std::sync::OnceLock<scatter_blob::BlobStore>,
+    /// The instance key, set once by the server: it signs the instance acts the server
+    /// writes itself (08 §8.3).
+    instance_key: std::sync::OnceLock<ed25519_dalek::SigningKey>,
     /// Each tenant's table of names (0078 §3), leaked for the adapters' `'static`
     /// borrows and rebuilt when the tenant's `entity-source` records move.
     registries: std::sync::Mutex<std::collections::HashMap<String, (i64, &'static Registry)>>,
@@ -204,6 +207,7 @@ impl App {
                 mail: std::sync::OnceLock::new(),
                 dumps_dir: std::sync::OnceLock::new(),
                 blobs: std::sync::OnceLock::new(),
+                instance_key: std::sync::OnceLock::new(),
                 registries: std::sync::Mutex::new(std::collections::HashMap::new()),
                 rate_limits: std::sync::OnceLock::new(),
                 s_maxage: std::sync::OnceLock::new(),
@@ -524,6 +528,18 @@ impl App {
     /// A second call changes nothing.
     pub fn set_blobs(&self, blobs: scatter_blob::BlobStore) {
         let _ = self.inner.blobs.set(blobs);
+    }
+
+    /// Gives the server the instance key, which signs the instance acts it writes itself
+    /// (08 §8.3; 0040 A10, A11). The first key given stays.
+    pub fn set_instance_key(&self, key: ed25519_dalek::SigningKey) {
+        let _ = self.inner.instance_key.set(key);
+    }
+
+    /// The instance key, where the server has given it one.
+    #[must_use]
+    pub fn instance_key(&self) -> Option<&ed25519_dalek::SigningKey> {
+        self.inner.instance_key.get()
     }
 
     /// The blob store, if this server keeps one.

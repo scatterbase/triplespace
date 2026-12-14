@@ -25,6 +25,8 @@ tenant=librarybase
 fixtures="$root/crates/triplespace-server/tests/fixtures"
 out="$root/crates/triplespace-ui/tests/corpus"
 work="$(mktemp -d)"
+# The instance key, which signs the command line's changes to the tenant (08 §8.1).
+export TRIPLESPACE_KEY_FILE="$work/k.key"
 pids=()
 cleanup() {
 	status=$?

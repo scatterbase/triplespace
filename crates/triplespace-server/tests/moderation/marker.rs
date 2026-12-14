@@ -2122,6 +2122,7 @@ async fn open_threads(
 async fn set_setting(database: &str, key: &str, value: &str) {
     settings::run(settings::Settings::Set(settings::Set {
         at: settings::Where {
+            key_file: super::key_file(database),
             database: database.to_string(),
             tenant: Some(TENANT.into()),
             instance: false,
@@ -2184,6 +2185,7 @@ pub(super) async fn loaded_source(database: &str) {
     source::run(source::SourceCommand::Add(source::Add {
         which: source::Which {
             at: source::At {
+                key_file: super::key_file(database),
                 database: database.to_string(),
                 tenant: TENANT.into(),
             },

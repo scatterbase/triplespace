@@ -67,9 +67,10 @@ fn dump_xml() -> Vec<u8> {
     out
 }
 
-async fn set_setting(database: &str, key: &str, value: &str) {
+async fn set_setting(database: &str, key_file: &Path, key: &str, value: &str) {
     settings::run(settings::Settings::Set(settings::Set {
         at: settings::Where {
+            key_file: key_file.to_path_buf(),
             database: database.to_string(),
             tenant: Some(TENANT.into()),
             instance: false,
@@ -114,7 +115,7 @@ async fn setup(name: &str) -> Option<(String, PathBuf, PathBuf)> {
     .await
     .expect("instance create");
     for (key, value) in [("challenge.bits", "8"), ("challenge.max_bits", "10")] {
-        set_setting(&database, key, value).await;
+        set_setting(&database, &key_file, key, value).await;
     }
     Some((database, key_file, dir))
 }
@@ -466,7 +467,7 @@ async fn a_large_export_runs_as_a_job() {
     assert_eq!(whole.headers["x-export-missing"], "1");
 
     // Over the limit: an anonymous caller is refused, as before.
-    set_setting(&database, "export.sync_revisions", "1").await;
+    set_setting(&database, &key_file, "export.sync_revisions", "1").await;
     let refused = anon.export(&selection).await;
     assert_eq!(refused.status, StatusCode::PAYLOAD_TOO_LARGE);
     let refusal = refused.json();
@@ -640,7 +641,7 @@ async fn a_large_export_runs_as_a_job() {
     assert_eq!(alice.fetch(job).await.status, StatusCode::NOT_FOUND);
     // A file past its keeping is gone to a fetch even where no sweep has met it.
     assert_eq!(owner.fetch(later).await.status, StatusCode::OK);
-    set_setting(&database, "export.keep_days", "2").await;
+    set_setting(&database, &key_file, "export.keep_days", "2").await;
     assert_eq!(owner.fetch(later).await.status, StatusCode::OK);
     backdate(&file_of(&blobs, later, "export.xml"), 3);
     assert_eq!(owner.fetch(later).await.status, StatusCode::GONE);
@@ -667,7 +668,7 @@ async fn an_export_job_that_cannot_run_fails() {
     assert_eq!(imported["error"], Value::Null, "{imported}");
     let mut alice = Client::new(&api);
     alice.register("Alice").await;
-    set_setting(&database, "export.sync_revisions", "1").await;
+    set_setting(&database, &key_file, "export.sync_revisions", "1").await;
     let selection = json!({"pages": ["Project:Home", "Project:Scope"], "history": true});
     // The site queues it: the form of a signed-in reader carries their token, and the
     // page that answers names the job.
@@ -801,7 +802,7 @@ async fn an_export_whose_runner_died_runs_again() {
     owner.login("Owner").await;
     let imported = owner.import(&dump_xml()).await;
     assert_eq!(imported["error"], Value::Null, "{imported}");
-    set_setting(&database, "export.sync_revisions", "1").await;
+    set_setting(&database, &key_file, "export.sync_revisions", "1").await;
     let selection = json!({"pages": ["Project:Home", "Project:Scope"], "history": true});
     let runner =
         jobs::Runner::new("runner dead").with_work(jobs::Kind::Export, export_work(app.clone()));
@@ -912,7 +913,7 @@ async fn concurrent_queued_exports_all_answer() {
     owner.login("Owner").await;
     let imported = owner.import(&dump_xml()).await;
     assert_eq!(imported["error"], Value::Null, "{imported}");
-    set_setting(&database, "export.sync_revisions", "1").await;
+    set_setting(&database, &key_file, "export.sync_revisions", "1").await;
     let body = json!({
         "pages": ["Project:Home", "Project:Scope"],
         "history": true,

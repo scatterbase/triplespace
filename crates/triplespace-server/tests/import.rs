@@ -823,6 +823,7 @@ async fn action_import_takes_an_upload_and_shows_the_census_first() {
     );
     settings::run(settings::Settings::Set(settings::Set {
         at: settings::Where {
+            key_file: key_file.clone(),
             database: database.clone(),
             tenant: Some(TENANT.into()),
             instance: false,
