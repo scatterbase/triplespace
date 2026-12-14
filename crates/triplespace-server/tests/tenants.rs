@@ -617,6 +617,7 @@ async fn two_tenants_on_one_instance() {
 /// operator with the reason as its comment, and the tenant's record attested by the
 /// instance, signed by the instance key, citing it. The value is the tenant's own. A key
 /// file that is not the instance's current key is refused, and nothing is written.
+#[allow(clippy::too_many_lines)]
 async fn operator_act_on_a_tenant(
     database: &str,
     db: &tokio_postgres::Client,
@@ -689,8 +690,14 @@ async fn operator_act_on_a_tenant(
     ));
     let authority = fields.get("authority").unwrap();
     let (a_partition, a_offset) = (
-        authority.get("partition").and_then(|v| v.as_u64()).unwrap(),
-        authority.get("offset").and_then(|v| v.as_u64()).unwrap(),
+        authority
+            .get("partition")
+            .and_then(scatter_log::cbor::Value::as_u64)
+            .unwrap(),
+        authority
+            .get("offset")
+            .and_then(scatter_log::cbor::Value::as_u64)
+            .unwrap(),
     );
 
     // Its authority: the `instance/act` record in the instance `log`, by the operator.
@@ -708,7 +715,9 @@ async fn operator_act_on_a_tenant(
     );
     let act = record(database, a_partition, a_offset).await;
     assert_eq!(
-        authority.get("leaf").and_then(|v| v.as_bytes()),
+        authority
+            .get("leaf")
+            .and_then(scatter_log::cbor::Value::as_bytes),
         Some(act.leaf().as_slice())
     );
     assert_eq!(
@@ -717,23 +726,34 @@ async fn operator_act_on_a_tenant(
     );
     let by = attestation(&act).unwrap();
     assert_eq!(
-        by.get("actor").and_then(|v| v.as_text()),
+        by.get("actor").and_then(scatter_log::cbor::Value::as_text),
         Some(farm.operator().to_string().as_str())
     );
     assert!(by.get("authority").is_none());
     let event = act.body().content().value().unwrap().unwrap();
     assert_eq!(
-        event.get("type").and_then(|v| v.as_text()),
+        event
+            .get("type")
+            .and_then(scatter_log::cbor::Value::as_text),
         Some("instance")
     );
-    assert_eq!(event.get("action").and_then(|v| v.as_text()), Some("act"));
+    assert_eq!(
+        event
+            .get("action")
+            .and_then(scatter_log::cbor::Value::as_text),
+        Some("act")
+    );
     let params = event.get("params").unwrap();
     assert_eq!(
-        params.get("tenant").and_then(|v| v.as_text()),
+        params
+            .get("tenant")
+            .and_then(scatter_log::cbor::Value::as_text),
         Some(beta.slug.as_str())
     );
     assert_eq!(
-        params.get("command").and_then(|v| v.as_text()),
+        params
+            .get("command")
+            .and_then(scatter_log::cbor::Value::as_text),
         Some("settings")
     );
     let reason = act.body().comment().value().unwrap().unwrap();

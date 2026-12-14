@@ -769,7 +769,7 @@ async fn a_statement_projects_its_inverse_onto_the_entity_it_names() {
     assert_eq!(count(&database, rows).await, 1);
     role::run(role::RoleCommand::Unset(role::Unset {
         at: role::At {
-            key_file: key_file.to_path_buf(),
+            key_file: key_file.clone(),
             database: database.clone(),
             tenant: TENANT.into(),
         },

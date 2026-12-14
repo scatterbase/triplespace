@@ -4,7 +4,7 @@
 //! attested by the instance, signed by the instance key and citing that authority, as a
 //! provision the tenant may change (`binding: false`).
 //!
-//! The writer files the authority with [`file`] and opens the act on its unit of work
+//! The writer files the authority with [`file()`] and opens the act on its unit of work
 //! ([`InstanceAct::open`]); every record appended in it after that whose attestation
 //! names the operator and no authority is attested by the instance
 //! ([`InstanceAct::attest`]), so the shared write paths need not know they are part of

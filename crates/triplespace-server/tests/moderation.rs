@@ -72,7 +72,7 @@ async fn cheap_challenge(database: &str) {
     for (key, value) in [("challenge.bits", "8"), ("challenge.max_bits", "10")] {
         settings::run(settings::Settings::Set(settings::Set {
             at: settings::Where {
-                key_file: key_file(&database),
+                key_file: key_file(database),
                 database: database.to_string(),
                 tenant: Some(TENANT.into()),
                 instance: false,

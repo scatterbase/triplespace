@@ -51,8 +51,10 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for RegistryProjection {
             // tenant's own value (0040 A11).
             let actor = attested(record).actor;
             let authority = attestation(record).and_then(|a| {
-                a.get("authority")
-                    .map(|x| x.get("partition").and_then(|v| v.as_u64()))
+                a.get("authority").map(|x| {
+                    x.get("partition")
+                        .and_then(scatter_log::cbor::Value::as_u64)
+                })
             });
             let instance_act = match authority {
                 None => false,
