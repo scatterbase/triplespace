@@ -22,7 +22,10 @@ What is exercised, roughly in the order Pywikibot itself needs it:
   property  PropertyPage.get() and its datatype
   search    site.search_entities by label
   write     editLabels, addClaim, addQualifier, removeQualifier, addSources, removeSources,
-            removeClaims, a new item above the counter floor,
+            removeClaims, a statement of every datatype of compat_values.py (with
+            --create-properties, a property of each the tenant lacks, through
+            PropertyPage), each datavalue compared with what the server answers and read
+            back as the value Pywikibot built, a new item above the counter floor,
             and an edit against a stale baserevid, which must be refused
   pages     Page.save, action=compare, a stale save refused, action=parse, Page.purge,
             Page.move with its redirect, and site.rollbackpage of an edit a second account
@@ -38,6 +41,8 @@ import sys
 import tempfile
 import time
 import traceback
+
+import compat_values as cv
 
 os.environ.setdefault("PYWIKIBOT_NO_USER_CONFIG", "1")
 
@@ -56,6 +61,18 @@ class Family(family.WikibaseFamily):
 
     def interface(self, code):
         return 'DataSite'
+
+    # WikibaseFamily defines none of these: without them WbTime and Coordinate fail with
+    # "DataSite instance has no attribute 'calendarmodel'". Wikibase writes Wikidata's URIs
+    # on any installation, as DefaultWikibaseFamily does.
+    def calendarmodel(self, code):
+        return 'http://www.wikidata.org/entity/Q1985727'
+
+    def default_globe(self, code):
+        return 'earth'
+
+    def globes(self, code):
+        return {{'earth': 'http://www.wikidata.org/entity/Q2'}}
 """
 
 
@@ -71,6 +88,8 @@ def main():
     ap.add_argument("--other-login", metavar="NAME@LABEL",
                     help="a second bot-password login, whose edit the rollback step rolls back "
                          "(secret in TRIPLESPACE_OTHER_SECRET)")
+    ap.add_argument("--create-properties", action="store_true",
+                    help="create a property of each datatype of compat_values.py the tenant lacks")
     ap.add_argument("--no-write", action="store_true")
     a = ap.parse_args()
 
@@ -330,6 +349,96 @@ def main():
             raise
         raise RuntimeError("edit with a stale baserevid was accepted")
     step("write: stale baserevid is refused", stale_baserevid, skip=skip_w)
+
+    def find_typed_properties():
+        def datatype_of(pid):
+            try:
+                p = pywikibot.PropertyPage(repo, pid)
+                p.get()
+            except pywikibot.exceptions.NoPageError:
+                return None
+            return p.type
+        state["props"] = cv.find_properties(datatype_of)
+        lacking = [d for d in cv.DATATYPES if d not in state["props"]]
+        return f"{state['props']}" + (f"; none of {lacking}" if lacking else "")
+    step("read: PropertyPage.type, one property per datatype", find_typed_properties)
+    props = state.get("props", {})
+
+    def missing_properties():
+        made = {}
+        for d in cv.DATATYPES:
+            if d not in props:
+                p = pywikibot.PropertyPage(repo, datatype=d)
+                p.editEntity({"labels": {"en": f"pwb {d} {stamp}"}}, summary="pwb_check: new property")
+                made[d] = props[d] = p.getID()
+        return f"created {made}" if made else "none lacking"
+    step("write: a property of each datatype the tenant lacks (PropertyPage)", missing_properties,
+         skip=skip_w or not a.create_properties or "props" not in state)
+
+    def target(d):
+        return {
+            "string": lambda: cv.text(stamp, d),
+            "external-id": lambda: cv.text(stamp, d),
+            "url": lambda: cv.text(stamp, d),
+            "wikibase-item": lambda: pywikibot.ItemPage(repo, a.item),
+            "monolingualtext": lambda: pywikibot.WbMonolingualText(cv.text(stamp, d), cv.LANGUAGE),
+            "time": lambda: pywikibot.WbTime(2001, 1, 15, precision=11, site=repo),
+            "quantity": lambda: pywikibot.WbQuantity(cv.QUANTITY, site=repo),
+            "globe-coordinate": lambda: pywikibot.Coordinate(cv.LATITUDE, cv.LONGITUDE, precision=cv.COORD_PRECISION,
+                                                             globe="earth", site=repo),
+        }[d]()
+
+    def typed_statements():
+        item.get(force=True)
+        before = cv.entity(a.api, a.item)
+        sent, targets, refused = {}, {}, {}
+        for d in cv.DATATYPES:
+            if d not in props:
+                continue
+            claim = pywikibot.Claim(repo, props[d])
+            try:
+                targets[d] = target(d)
+                claim.setTarget(targets[d])
+                item.addClaim(claim, summary=f"pwb_check: {d} claim")
+            except Exception as e:  # noqa: BLE001
+                # One datatype refused does not hide the others.
+                refused[d] = " ".join(str(e).split())[:200]
+                continue
+            sent[d] = claim.toJSON()["mainsnak"]["datavalue"]
+        added = cv.new_claims(before, cv.entity(a.api, a.item))
+        fresh = pywikibot.ItemPage(repo, a.item)
+        fresh.get()
+        problems = [f"{d}: refused: {why}" for d, why in refused.items()]
+        for d, s in sent.items():
+            got = added.get(props[d])
+            if not got:
+                problems.append(f"{d}: no new statement on {props[d]}")
+                continue
+            diff = cv.compare(s, got["mainsnak"].get("datavalue"))
+            if diff:
+                problems.append(f"{d}: {diff}")
+            mine = next((c for c in fresh.claims.get(props[d], []) if c.snak == got["id"]), None)
+            if mine is None:
+                problems.append(f"{d}: Pywikibot does not read back {got['id']}")
+            elif mine.getTarget() != targets[d]:
+                problems.append(f"{d}: Pywikibot reads {mine.getTarget()!r}, built {targets[d]!r}")
+        state["typed"] = [c for d in sent for c in fresh.claims.get(props[d], [])
+                          if props[d] in added and c.snak == added[props[d]]["id"]]
+        if problems:
+            raise RuntimeError("; ".join(problems))
+        return f"{len(sent)} datatypes: {', '.join(sent)}; each datavalue as sent, and read back as built"
+    step("write: addClaim of every datatype", typed_statements, skip=skip_w or not props)
+
+    def remove_typed():
+        ids = {c.snak for c in state["typed"]}
+        item.get(force=True)
+        mine = [c for cs in item.claims.values() for c in cs if c.snak in ids]
+        item.removeClaims(mine, summary="pwb_check: remove typed claims")
+        left = [c["id"] for cs in cv.entity(a.api, a.item).get("claims", {}).values() for c in cs if c["id"] in ids]
+        if left:
+            raise RuntimeError(f"still present: {left}")
+        return f"{len(ids)} removed in one removeClaims"
+    step("write: removeClaims of those", remove_typed, skip=skip_w or not state.get("typed"))
 
     def new_item():
         new = pywikibot.ItemPage(repo)

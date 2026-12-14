@@ -276,12 +276,12 @@ triplespace subsidiary key --tenant librarybase --name "James bot" --label test 
 **WikibaseIntegrator** (the script does steps 1–3 and reads every write back):
 
 ```sh
-tools/api_check.py --db "$TRIPLESPACE_DATABASE_URL" --ids Q1 \
-    --wbi-login "James bot@test" --wbi-secret "$SECRET" --wbi-create-property
+tools/wbi_check.py --login "James bot@test" --secret "$SECRET" --item Q1 --create-properties \
+    --item-floor "$ITEM_FLOOR" --property-floor "$PROPERTY_FLOOR"   # the counters' last_value before the run
 ```
 
-1. Edit a label, add a statement and remove a statement on an adopted item, passing `baserevid`; a
-   stale `baserevid` must be refused (`editconflict`, 0006 §8).
+1. Edit a label, description and alias, add a statement of every datatype and remove them, on an
+   adopted item, passing `baserevid`; a stale `baserevid` must be refused (`editconflict`, 0006 §8).
 2. Create a new item. Its ID must be above the item counter floor, never a reused number.
 3. Create a new property, likewise above the property floor. (These writes are permanent.)
 4. Open `/wiki/Item:Q<n>` in the browser: tabs, `uselang=de`, the term editor and the group editor.
@@ -672,3 +672,5 @@ by `--rebuild yes|no`. Rows before 2026-11-09 were typed by hand.
 | 2.5 rebuild equivalence (tools/rebuild_check.py) |  | 46m06s | 1.32 GB | 3.80 GB |  |  |  | no: view.entity 2 changed (first_seen, resolved_version) | 2026-12-11, `e973a892+`, **exit 1**, after the row above; queue drained before each dump. `rebuild` 45m12s. Every other table equal, the reference counts as totals (the 558,957 queued reference-count items the rebuild left were drained before the second dump). The two rows are the overlays of 2.4's edits (`domain:kernbusinessonline.com`, `XDQ19500`), and both columns follow the entity's history, not its state: live, each overlay was composed at the edit, taking the shared row's `first_seen` (its 2.2 sync time), and again when the snapshot updated the shared row (`resolved_version` 2); `rebuild` replays the instance's partitions before the tenant's, so it composes each overlay once, at the edit, with the edit's time (`first_seen` 28 min later, `resolved_version` 1). Which is right waits on James |
 | 2.5 internetdomains snapshot, on 0013 A116 | `domainswiki-20261006-synthetic.xml` (sha256 `88d76c06…`) | 3m10s | 381 MB | 3.73 GB | 1 | 8,307 | 0 |  | 2026-12-11, `36ef95c3+` (the SCA-286 replay-order change, uncommitted), 2.2 and 2.4 as run-sca684.sh in a fresh database (run-sca286-check.sh); --snapshot --threshold 10. 2.4's two `wbeditentity` edits succeeded with 0 composition errors; the snapshot: created 1, updated 2, cleared 1, unchanged 312,924 |
 | 2.5 rebuild equivalence, on 0013 A116 |  | 48m01s | 1.32 GB | 4.02 GB |  |  |  | yes | 2026-12-11, `36ef95c3+`, after the row above; queue drained before each dump. `rebuild` 47m01s, replaying every partition as one sequence in append order (0013 A116). All 45 tables equal, the reference counts as totals, including the two overlay rows that differed on main: `first_seen` and `resolved_version` now follow the live history |
+| 1.5 client_compat.sh, every datatype | `librarybase-sample.xml.gz` (sha256 `03bf7744…`), 254 entities | 1m30s | 144 MB |  | 295 revisions | 0 | 0 |  | 2026-12-14, `b3a1138a+`, **exit 1**, Mac, Postgres 18: WBI through wbi_check.py (WBI's own API) 13/13; all three clients write string, external-id, url, wikibase-item, monolingualtext, time, quantity and globe-coordinate, each creating the quantity and coordinate properties. WDI 15/15. Pywikibot 32/33: its addClaim sends an item value without `id` (`entity-type` + `numeric-id`), which wbsetclaim refuses with invalid-claim; its other seven datatypes pass. `dump` 254/254 |
+| 1.5 client_compat.sh, every datatype | `librarybase-sample.xml.gz` (sha256 `03bf7744…`), 254 entities | 1m30s | 144 MB |  | 295 revisions | 0 | 0 |  | 2026-12-14, `b3a1138a+`, Mac, Postgres 18, after the server accepts an entity value given by `numeric-id` alone: `dump` 254/254; WBI through wbi_check.py (WBI's own API) 13/13; Pywikibot 33/33; WDI 15/15. All three write string, external-id, url, wikibase-item, monolingualtext, time, quantity and globe-coordinate, each creating the quantity and coordinate properties through its client |

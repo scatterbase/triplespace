@@ -9,11 +9,17 @@ server loaded from the Librarybase sample fixture, with the client versions pinn
 
 ## Support matrix
 
-| Client | Version checked | Login | Read | Search | Edit with `baserevid` | New entity above the floor | Check |
-|---|---|---|---|---|---|---|---|
-| [WikibaseIntegrator](https://github.com/LeMyst/WikibaseIntegrator) | 0.14.2 | bot password | ✓ | ✓ | ✓ (stale → `editconflict`) | ✓ item and property | `tools/api_check.py --wbi-login` |
-| [Pywikibot](https://www.mediawiki.org/wiki/Manual:Pywikibot) | 11.10.0 | bot password | ✓ | ✓ | ✓ (stale → `editconflict`) | ✓ item | `tools/pwb_check.py` |
-| [WikidataIntegrator](https://github.com/SuLab/WikidataIntegrator) | 0.9.30 | bot password | ✓ | ✓ | `delete_statement` ✓; `write()` sends none (see below) | ✓ item | `tools/wdi_check.py` |
+| Client | Version checked | Login | Read | Search | Edit with `baserevid` | Datatypes written | New entity above the floor | Check |
+|---|---|---|---|---|---|---|---|---|
+| [WikibaseIntegrator](https://github.com/LeMyst/WikibaseIntegrator) | 0.15.0 | bot password | ✓ | ✓ | ✓ when given (`write(baserevid=…)`, `remove_claims`; stale → `editconflict`); `write()` alone sends none (see below) | all eight | ✓ item and property | `tools/wbi_check.py` |
+| [Pywikibot](https://www.mediawiki.org/wiki/Manual:Pywikibot) | 11.10.0 | bot password | ✓ | ✓ | ✓ (stale → `editconflict`) | all eight | ✓ item and property | `tools/pwb_check.py` |
+| [WikidataIntegrator](https://github.com/SuLab/WikidataIntegrator) | 0.9.30 | bot password | ✓ | ✓ | `delete_statement` ✓; `write()` sends none (see below) | all eight | ✓ item and property | `tools/wdi_check.py` |
+
+"Datatypes written" are the eight of `tools/compat_values.py`: string, external ID, URL, item,
+monolingual text, time, quantity and globe coordinate. Each check writes a statement of each
+through its client, compares the datavalue the client sent with the one the server answers, and
+reads it back through the client. The sample fixture has properties of the first six; each check
+creates the quantity and coordinate properties itself, through its client.
 
 "Bot password" is the credential `triplespace subsidiary key` issues (0024 §4): `lgname` is
 `{subsidiary}@{label}`, `lgpassword` is the secret. The same secret as `Authorization: Bearer
@@ -54,6 +60,13 @@ as well as by the CI job.
   property is missing fails to load in both. A partial dump therefore needs every property
   page it refers to — `tools/dump_slice.py --all-properties`, or `--defined-only` to drop the
   items it cannot type.
+- **Entity values by `numeric-id`.** Pywikibot's `addClaim` sends an item value in the older
+  form, `{"entity-type": "item", "numeric-id": 1}` with no `id`, as do the `wbcreateclaim` and
+  `wbsetclaimvalue` examples of the reference. Wikibase reads it as the local `Q1` (`P` for a
+  property, `L` for a lexeme), and so does Triplespace (`scatter-wikibase-model`'s
+  `EntityIdWire`); the value is stored and served with its `id`. Where both are given, `id` is
+  the value. Until 2026-12-14 the server refused it with `invalid-claim`, so no Pywikibot bot
+  could add an item-valued statement; only writing every datatype through each client found it.
 - **`editconflict`.** A write whose `baserevid` is not the entity's latest is refused with
   `editconflict` and `currentrevid` (0006 §8), which is what all three libraries' retry and
   conflict handling expects.
@@ -61,11 +74,21 @@ as well as by the CI job.
 ## What a user of each library has to know
 
 **WikibaseIntegrator** — nothing beyond `MEDIAWIKI_API_URL`; `wbi_login.Login` with the bot
-password works unchanged.
+password works unchanged. `item.write()` sends no `baserevid` unless it is given one, so a bot
+that does not pass `baserevid=item.lastrevid` overwrites a concurrent edit without an
+`editconflict`; with it, a stale write raises `MWApiError` with `code == "editconflict"`. WBI
+leaves a mainsnak's `hash` out of its JSON of an entity; everything else it reads equals the
+server's.
 
 **Pywikibot** — a family file is needed, as for any third-party Wikibase; `tools/pwb_check.py`
 writes a minimal one (`WikibaseFamily`, one code, `/w` script path, `http` or `https`) and can
-be copied. Two cache notes:
+be copied. A family derived from `WikibaseFamily`, as a third-party Wikibase's is, defines no
+calendar model or globes, so building a `WbTime` or a `Coordinate` fails with
+`DataSite instance has no attribute 'calendarmodel'`; the family needs `calendarmodel`,
+`default_globe` and `globes`, returning Wikidata's URIs as Wikibase itself does (the one
+`pwb_check.py` writes has them), or derive from `DefaultWikibaseFamily`.
+
+Two cache notes:
 
 - Pywikibot caches `paraminfo` and `siteinfo` on disk for **30 days** under its `apicache`
   directory. After a server upgrade that changes either, clear that directory (or set

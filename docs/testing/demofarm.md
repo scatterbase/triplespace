@@ -428,7 +428,7 @@ SECRET=$(jq -r .secret creditunions-key.json)
 tools/pwb_check.py --api $CU --tenant creditunions --login "Harej bot 2@test" --secret "$SECRET" --item Q8 --item-floor 5095
 tools/wdi_check.py --api $CU --login "Harej bot 2@test" --secret "$SECRET" --item Q8 --item-floor 5095
 SECRET=$(jq -r .secret library-key.json)
-tools/api_check.py --api $LB --tenant library --ids Q1 --wbi-login "Harej bot 2@test" --wbi-secret "$SECRET" --wbi-create-property
+tools/wbi_check.py --api $LB --login "Harej bot 2@test" --secret "$SECRET" --item Q1 --create-properties
 ```
 
 - **Comparison.** `--compare` needs network access to the source wiki. Expect content equal for

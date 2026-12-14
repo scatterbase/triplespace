@@ -18,6 +18,11 @@ in ways this script records:
     to 2; a WDI user must do the same (or point `sparql_endpoint_url` somewhere that
     answers) until 0059 lands. The clean steps also pass `core_props=set()`; one step
     uses WDI's default discovery against `<api>/sparql` and records what happens.
+A statement of every datatype of compat_values.py is written in one write() (with
+--create-properties, a property of each the tenant lacks first, through write(entity_type=
+'property')), each datavalue compared with what the server answers and read back through a
+WDItemEngine, then each removed with delete_statement. WDI has no call that reads a
+property's datatype, so the properties are found with a plain wbgetentities.
 Every step runs on its own and reports PASS, FAIL (with the exception), INFO or SKIP;
 the exit status is the number of failures. Writes are permanent; --no-write skips them.
 """
@@ -30,6 +35,8 @@ import time
 import traceback
 import urllib.parse
 import urllib.request
+
+import compat_values as cv
 
 
 def api_get(base, **params):
@@ -51,6 +58,8 @@ def main():
     ap.add_argument("--item", default="Q1")
     ap.add_argument("--property", help="a string-typed property (default: first found)")
     ap.add_argument("--item-floor", type=int, default=0)
+    ap.add_argument("--create-properties", action="store_true",
+                    help="create a property of each datatype of compat_values.py the tenant lacks")
     ap.add_argument("--no-write", action="store_true")
     a = ap.parse_args()
 
@@ -231,6 +240,87 @@ def main():
         return True
     step("write: delete_statement with the current revision", delete_current,
          skip=skip_w or "claim" not in state)
+
+    def find_typed_properties():
+        def datatype_of(pid):
+            p = entity(a.api, pid)
+            return None if "missing" in p else p.get("datatype")
+        state["props"] = cv.find_properties(datatype_of)
+        lacking = [d for d in cv.DATATYPES if d not in state["props"]]
+        return f"{state['props']}" + (f"; none of {lacking}" if lacking else "")
+    step("read: one property per datatype (wbgetentities)", find_typed_properties)
+    props = state.get("props", {})
+
+    def missing_properties():
+        made = {}
+        for d in cv.DATATYPES:
+            if d not in props:
+                p = engine(new_item=True, data=[])
+                p.set_label(f"wdi {d} {stamp}", lang="en")
+                p.write(lg, edit_summary="wdi_check: new property", entity_type="property", property_datatype=d)
+                made[d] = props[d] = p.wd_item_id
+        return f"created {made}" if made else "none lacking"
+    step("write: a property of each datatype the tenant lacks (write(entity_type='property'))",
+         missing_properties, skip=skip_w or not a.create_properties or "props" not in state)
+
+    def value(d, pid):
+        t = lambda: cv.text(stamp, d)  # noqa: E731
+        return {
+            "string": lambda: wdi_core.WDString(value=t(), prop_nr=pid),
+            "external-id": lambda: wdi_core.WDExternalID(value=t(), prop_nr=pid),
+            "url": lambda: wdi_core.WDUrl(value=t(), prop_nr=pid),
+            "wikibase-item": lambda: wdi_core.WDItemID(value=a.item, prop_nr=pid),
+            "monolingualtext": lambda: wdi_core.WDMonolingualText(value=t(), language=cv.LANGUAGE, prop_nr=pid),
+            "time": lambda: wdi_core.WDTime(time=cv.TIME, precision=11, prop_nr=pid),
+            "quantity": lambda: wdi_core.WDQuantity(value=cv.QUANTITY, prop_nr=pid),
+            "globe-coordinate": lambda: wdi_core.WDGlobeCoordinate(latitude=cv.LATITUDE, longitude=cv.LONGITUDE,
+                                                                   precision=cv.COORD_PRECISION, prop_nr=pid),
+        }[d]()
+
+    def typed_statements():
+        before = entity(a.api, a.item)
+        data, sent = [], {}
+        for d in cv.DATATYPES:
+            if d in props:
+                v = value(d, props[d])
+                data.append(v)
+                sent[d] = v.json_representation["datavalue"]
+        item = engine(wd_item_id=a.item, data=data, append_value=[props[d] for d in sent])
+        item.write(lg, edit_summary="wdi_check: a statement of every datatype")
+        added = cv.new_claims(before, entity(a.api, a.item))
+        reread = {s.id: s for s in engine(wd_item_id=a.item).statements}
+        problems = []
+        for d, s in sent.items():
+            got = added.get(props[d])
+            if not got:
+                problems.append(f"{d}: no new statement on {props[d]}")
+                continue
+            diff = cv.compare(s, got["mainsnak"].get("datavalue"))
+            if diff:
+                problems.append(f"{d}: {diff}")
+            mine = reread.get(got["id"])
+            if mine is None:
+                problems.append(f"{d}: WDI does not read back {got['id']}")
+            else:
+                diff = cv.compare(mine.json_representation.get("datavalue"), got["mainsnak"].get("datavalue"))
+                if diff:
+                    problems.append(f"{d}: WDI reads it back as {diff}")
+        state["typed"] = [added[props[d]]["id"] for d in sent if props[d] in added]
+        if problems:
+            raise RuntimeError("; ".join(problems))
+        return f"{len(sent)} datatypes: {', '.join(sent)}; each datavalue as sent, and read back through WDI"
+    step("write: a statement of every datatype in one write()", typed_statements, skip=skip_w or not props)
+
+    def remove_typed():
+        for claim in state["typed"]:
+            wdi_core.WDItemEngine.delete_statement(claim, entity(a.api, a.item)["lastrevid"], lg,
+                                                   mediawiki_api_url=api_url)
+        ids = set(state["typed"])
+        left = [c["id"] for cs in entity(a.api, a.item).get("claims", {}).values() for c in cs if c["id"] in ids]
+        if left:
+            raise RuntimeError(f"still present: {left}")
+        return f"{len(ids)} removed"
+    step("write: delete_statement of each", remove_typed, skip=skip_w or not state.get("typed"))
 
     def new_item():
         item = engine(new_item=True, data=[wdi_core.WDString(value=f"wdi {stamp}", prop_nr=prop)] if prop else [])

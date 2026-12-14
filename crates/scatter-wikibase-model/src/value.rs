@@ -373,15 +373,50 @@ struct Wire<'a> {
 }
 
 /// The entity-value wire shape, with the derived `numeric-id` accepted and dropped.
+///
+/// `id` may be absent where `numeric-id` is given, the older form Wikibase still accepts and
+/// Pywikibot still writes (`{"entity-type": "item", "numeric-id": 1}`, and the examples of
+/// `wbcreateclaim` and `wbsetclaimvalue`): the ID is then the entity type's prefix and the
+/// number, a local ID, as Wikibase reads it. Where both are given, `id` is the value.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EntityIdWire {
     #[serde(rename = "entity-type")]
     entity_type: String,
     #[serde(rename = "numeric-id", default)]
-    #[allow(dead_code)]
     numeric_id: Option<u64>,
-    id: EntityId,
+    #[serde(default)]
+    id: Option<EntityId>,
+}
+
+impl EntityIdWire {
+    /// The ID the value names: `id`, or else the type's prefix and `numeric-id`.
+    fn into_value(self) -> Result<EntityIdValue, String> {
+        let id = match (self.id, self.numeric_id) {
+            (Some(id), _) => id,
+            (None, Some(n)) => {
+                let prefix = match self.entity_type.as_str() {
+                    "item" => "Q",
+                    "property" => "P",
+                    "lexeme" => "L",
+                    other => {
+                        return Err(format!(
+                            "an entity value of type {other:?} needs an \"id\": only items, \
+                             properties and lexemes are named by \"numeric-id\" alone"
+                        ));
+                    }
+                };
+                EntityId::parse(&format!("{prefix}{n}")).map_err(|e| e.to_string())?
+            }
+            (None, None) => {
+                return Err("an entity value needs an \"id\" or a \"numeric-id\"".into());
+            }
+        };
+        Ok(EntityIdValue {
+            entity_type: self.entity_type,
+            id,
+        })
+    }
 }
 
 impl<'de> Deserialize<'de> for DataValue {
@@ -400,10 +435,7 @@ impl<'de> Deserialize<'de> for DataValue {
             },
             "wikibase-entityid" => {
                 let w: EntityIdWire = serde_json::from_value(v).map_err(conv)?;
-                Self::EntityId(EntityIdValue {
-                    entity_type: w.entity_type,
-                    id: w.id,
-                })
+                Self::EntityId(w.into_value().map_err(D::Error::custom)?)
             }
             "globecoordinate" => Self::GlobeCoordinate(serde_json::from_value(v).map_err(conv)?),
             "quantity" => Self::Quantity(serde_json::from_value(v).map_err(conv)?),
@@ -507,6 +539,45 @@ mod tests {
             json!({"value": {"entity-type": "domain", "id": "domain:doi.org"}, "type": "wikibase-entityid"}),
             "a keyed ID has no numeric-id (0009 §3)"
         );
+    }
+
+    #[test]
+    fn entity_value_by_numeric_id_alone() {
+        // The older form Wikibase accepts and Pywikibot's addClaim writes: no `id`.
+        for (entity_type, n, id) in [
+            ("item", 1, "Q1"),
+            ("property", 31, "P31"),
+            ("lexeme", 7, "L7"),
+        ] {
+            let v: DataValue = serde_json::from_value(json!({
+                "value": {"entity-type": entity_type, "numeric-id": n}, "type": "wikibase-entityid"
+            }))
+            .unwrap();
+            assert_eq!(v.entity_id().unwrap().as_str(), id);
+            assert_eq!(
+                v.to_wire(false),
+                json!({"value": {"entity-type": entity_type, "id": id}, "type": "wikibase-entityid"}),
+                "stored with its id, as if the client had sent it"
+            );
+        }
+        // Both given: `id` is the value, as in Wikibase.
+        let both: DataValue = serde_json::from_value(json!({
+            "value": {"entity-type": "item", "numeric-id": 9, "id": "Q3"}, "type": "wikibase-entityid"
+        }))
+        .unwrap();
+        assert_eq!(both.entity_id().unwrap().as_str(), "Q3");
+        // A form or sense has no numeric ID, and neither field is no value at all.
+        for value in [
+            json!({"entity-type": "form", "numeric-id": 1}),
+            json!({"entity-type": "item"}),
+        ] {
+            let err = serde_json::from_value::<DataValue>(
+                json!({"value": value, "type": "wikibase-entityid"}),
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(err.contains("\"id\""), "{err}");
+        }
     }
 
     #[test]
