@@ -10,6 +10,7 @@ description = "The MediaWiki Action API surface: the Wikibase modules a bot clie
 publish = false
 
 [dependencies]
+ed25519-dalek.workspace = true
 scatter-blob.workspace = true
 scatter-actors.workspace = true
 scatter-challenge.workspace = true

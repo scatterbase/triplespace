@@ -537,6 +537,7 @@ impl IngestStore for PgIngest {
         partition: u64,
         draft: Draft,
     ) -> Result<Appended, IngestError> {
+        let draft = cx.attested(draft).map_err(IngestError::Store)?;
         let (conn, frontiers) = cx.for_append();
         Ok(log::append_with(conn, partition, draft, frontiers).await?)
     }
@@ -547,6 +548,7 @@ impl IngestStore for PgIngest {
         partition: u64,
         draft: Draft,
     ) -> Result<(Appended, Record), IngestError> {
+        let draft = cx.attested(draft).map_err(IngestError::Store)?;
         let (conn, frontiers) = cx.for_append();
         Ok(log::append_sealed_with(conn, partition, draft, frontiers).await?)
     }
@@ -610,6 +612,24 @@ impl IngestStore for PgIngest {
         partition: u64,
         drafts: Vec<(Draft, scatter_log::hash::Hash)>,
     ) -> Result<Vec<Record>, IngestError> {
+        let drafts = if cx.acting() {
+            drafts
+                .into_iter()
+                .map(|(d, h)| {
+                    let before = d.body.commitment();
+                    let d = cx.attested(d).map_err(IngestError::Store)?;
+                    // The hash is the body's commitment: a draft re-attested has a new one.
+                    let h = if d.body.commitment() == before {
+                        h
+                    } else {
+                        d.body.commitment()
+                    };
+                    Ok((d, h))
+                })
+                .collect::<Result<Vec<_>, IngestError>>()?
+        } else {
+            drafts
+        };
         let (conn, frontiers) = cx.for_append();
         Ok(log::append_many(conn, partition, drafts, frontiers).await?)
     }

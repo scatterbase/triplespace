@@ -11,7 +11,7 @@ use scatter_providers::{EntitySource, SourceType};
 use triplespace_api_ingest::sources::write;
 use triplespace_projections::entity_sources::{declared, declared_one};
 
-use crate::common::{connect, farm_of, now, store};
+use crate::common::{connect, farm_of, now, open_instance_act, store};
 use crate::rights::operator;
 
 /// The `source` commands.
@@ -36,6 +36,10 @@ pub struct At {
     /// The tenant slug.
     #[arg(long)]
     pub tenant: String,
+    /// The instance signing key, which signs the operator's act on the tenant (08 §8.3):
+    /// the instance's current key.
+    #[arg(long, env = "TRIPLESPACE_KEY_FILE", default_value = "triplespace.key")]
+    pub key_file: std::path::PathBuf,
 }
 
 /// A source on a tenant.
@@ -185,6 +189,22 @@ async fn write_source(which: &Which, source: Option<EntitySource>) -> Result<Opt
         .with_context(|| format!("no tenant `{}`", which.at.tenant))?;
     let (store, pipeline) = store(&which.at.database, &farm)?;
     let mut cx = store.begin().await?;
+    open_instance_act(
+        &client,
+        &store,
+        &pipeline,
+        &mut cx,
+        &farm,
+        &which.at.key_file,
+        &which.at.tenant,
+        if source.is_some() {
+            "source add"
+        } else {
+            "source retire"
+        },
+        &which.reason,
+    )
+    .await?;
     let out = write(
         &store,
         &pipeline,

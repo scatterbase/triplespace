@@ -211,7 +211,8 @@ async fn redeem(
     else {
         return Ok(Err(invalid()));
     };
-    let operator = app.config().farm.operator().to_string();
+    // The invited account's own login and binding, which it attests (01 §1.4; 0046 A15).
+    let attested_by = open.actor_key.clone();
     let now = triplespace_api_action::edit::now_micros();
     let login = triplespace_api_ingest::accounts::create_login(
         app.accounts_store(),
@@ -219,7 +220,7 @@ async fn redeem(
         cx,
         &tenant.slug,
         &name,
-        &operator,
+        &attested_by,
         now,
     )
     .await
@@ -231,7 +232,7 @@ async fn redeem(
         &tenant.slug,
         &open.actor_key,
         login,
-        &operator,
+        &attested_by,
         now,
     )
     .await

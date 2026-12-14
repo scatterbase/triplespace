@@ -91,9 +91,10 @@ fn expected(host: &str, tenant: Option<&str>, name: &str) -> String {
 }
 
 /// Appends a record to the tenant's `config` partition, so that it has grown.
-async fn grow(database: &str, value: &str) {
+async fn grow(database: &str, key_file: &std::path::Path, value: &str) {
     settings::run(settings::Settings::Set(settings::Set {
         at: settings::Where {
+            key_file: key_file.to_path_buf(),
             database: database.to_string(),
             tenant: Some(TENANT.into()),
             instance: false,
@@ -255,7 +256,7 @@ async fn origin_is_fixed_at_creation_not_at_first_checkpoint() {
         "UPDATE log.partition SET origin = NULL WHERE tenant = 'wiki' AND name = 'config'",
     )
     .await;
-    grow(&database, "8").await;
+    grow(&database, &key_file, "8").await;
     // `config` grew, and the `log` partition with it, by the setting's log event.
     let done = checkpoint(&args).await.unwrap();
     assert!(done.checkpoints >= 1, "{done:?}: `config` grew");
@@ -280,7 +281,7 @@ async fn origin_is_fixed_at_creation_not_at_first_checkpoint() {
            (SELECT partition FROM log.partition WHERE tenant = 'wiki' AND name = 'config')",
     )
     .await;
-    grow(&database, "9").await;
+    grow(&database, &key_file, "9").await;
     let done = checkpoint(&args).await.unwrap();
     assert!(done.checkpoints >= 1, "{done:?}");
     let config: Vec<_> = signed(&database)

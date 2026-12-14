@@ -289,11 +289,12 @@ async fn subscribe(
 
 /// Lowers the tenant's registration challenge, as `tools/acl_check.sh` does; what is
 /// under test here is not proof-of-work.
-async fn cheap_challenge(database: &str) {
+async fn cheap_challenge(database: &str, key_file: &std::path::Path) {
     use triplespace_cli::settings;
     for (key, value) in [("challenge.bits", "8"), ("challenge.max_bits", "10")] {
         settings::run(settings::Settings::Set(settings::Set {
             at: settings::Where {
+                key_file: key_file.to_path_buf(),
                 database: database.to_string(),
                 tenant: Some(TENANT.into()),
                 instance: false,
@@ -389,7 +390,7 @@ struct Wiki {
 impl Wiki {
     async fn new(name: &str) -> Option<Self> {
         let (database, key_file) = setup_in(name).await?;
-        cheap_challenge(&database).await;
+        cheap_challenge(&database, &key_file).await;
         let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
         let signing = triplespace_cli::common::signing_key(&key_file).unwrap();
         let app = App::new(

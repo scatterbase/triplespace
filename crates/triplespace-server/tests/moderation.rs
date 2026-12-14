@@ -72,6 +72,7 @@ async fn cheap_challenge(database: &str) {
     for (key, value) in [("challenge.bits", "8"), ("challenge.max_bits", "10")] {
         settings::run(settings::Settings::Set(settings::Set {
             at: settings::Where {
+                key_file: key_file(database),
                 database: database.to_string(),
                 tenant: Some(TENANT.into()),
                 instance: false,
@@ -201,6 +202,22 @@ impl Client {
     }
 }
 
+/// Each instance's key file, by database: the command line's acts on its tenant are
+/// signed with it (08 §8.3).
+static KEY_FILES: std::sync::Mutex<Vec<(String, std::path::PathBuf)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// The key file of the instance at `database`.
+fn key_file(database: &str) -> std::path::PathBuf {
+    KEY_FILES
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(d, _)| d == database)
+        .map(|(_, k)| k.clone())
+        .expect("an instance made here")
+}
+
 /// A fresh instance (database `{DB}_{name}`) with Alice, its owner, logged in.
 async fn instance(name: &str) -> (String, App, Client) {
     instance_with(name, None).await
@@ -213,6 +230,10 @@ async fn instance_with(name: &str, adopt: Option<String>) -> (String, App, Clien
     std::fs::create_dir_all(&dir).unwrap();
     let pw = dir.join("owner.pw");
     std::fs::write(&pw, "owner-secret-1234\n").unwrap();
+    KEY_FILES
+        .lock()
+        .unwrap()
+        .push((database.clone(), dir.join("triplespace.key")));
     instance::run(instance::Create {
         database: database.clone(),
         key_file: dir.join("triplespace.key"),
@@ -2907,6 +2928,7 @@ async fn delegated_administration() {
     triplespace_cli::rights::run_member(triplespace_cli::rights::Member::Add(
         triplespace_cli::rights::MemberArgs {
             at: triplespace_cli::rights::Tenant {
+                key_file: key_file(&database),
                 database: database.clone(),
                 tenant: TENANT.into(),
                 reason: "Second owner".into(),

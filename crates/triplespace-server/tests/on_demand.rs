@@ -170,6 +170,7 @@ async fn a_read_queues_what_is_not_held_and_labels_come_from_the_cache() {
     source::run(source::SourceCommand::Add(source::Add {
         which: source::Which {
             at: source::At {
+                key_file: key_file.clone(),
                 database: database.clone(),
                 tenant: TENANT.into(),
             },
@@ -247,6 +248,7 @@ async fn a_read_queues_what_is_not_held_and_labels_come_from_the_cache() {
     // A type turned off is not queued by a read; its labels are still shown.
     settings::run(settings::Settings::Set(settings::Set {
         at: settings::Where {
+            key_file: key_file.clone(),
             database: database.clone(),
             tenant: Some(TENANT.into()),
             instance: false,

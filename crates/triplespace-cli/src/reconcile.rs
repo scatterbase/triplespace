@@ -11,7 +11,7 @@ use clap::{Args, Subcommand};
 use scatter_projection::Backend as _;
 use triplespace_api_ingest::reconcile::write;
 
-use crate::common::{connect, farm_of, now, store};
+use crate::common::{connect, farm_of, now, open_instance_act, store};
 use crate::rights::operator;
 
 /// The `reconcile` commands.
@@ -34,6 +34,10 @@ pub struct At {
     /// The tenant slug; the instance's record without it.
     #[arg(long)]
     pub tenant: Option<String>,
+    /// The instance signing key, which signs the operator's act on a tenant (08 §8.3):
+    /// the instance's current key. Not read for the instance's record.
+    #[arg(long, env = "TRIPLESPACE_KEY_FILE", default_value = "triplespace.key")]
+    pub key_file: std::path::PathBuf,
 }
 
 /// `reconcile set`.
@@ -112,6 +116,25 @@ async fn write_record(at: &At, record: Option<serde_json::Value>, reason: &str) 
     let farm = farm_of(&client).await?;
     let (store, pipeline) = store(&at.database, &farm)?;
     let mut cx = store.begin().await?;
+    // On a tenant, an instance act; the instance's own record is the operator's.
+    if let Some(tenant) = at.tenant.as_deref() {
+        open_instance_act(
+            &client,
+            &store,
+            &pipeline,
+            &mut cx,
+            &farm,
+            &at.key_file,
+            tenant,
+            if record.is_some() {
+                "reconcile set"
+            } else {
+                "reconcile unset"
+            },
+            reason,
+        )
+        .await?;
+    }
     let out = write(
         &store,
         &pipeline,

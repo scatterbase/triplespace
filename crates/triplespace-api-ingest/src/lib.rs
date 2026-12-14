@@ -34,6 +34,7 @@ pub mod fetch;
 pub mod follow;
 pub mod groups;
 pub mod import;
+pub mod instance_act;
 pub mod jobs;
 pub mod labels;
 pub mod membership;

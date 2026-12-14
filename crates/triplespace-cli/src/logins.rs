@@ -32,7 +32,7 @@ use scatter_projection::Backend as _;
 use triplespace_accounts::{bindings, logins, password};
 use triplespace_api_ingest::accounts::{bind_account, bind_external, create_login, erase_binding};
 
-use crate::common::{connect, draft_attested, farm_of, now, signing_key, store};
+use crate::common::{connect, draft_attested, farm_of, now, open_instance_act, signing_key, store};
 use crate::tenant::{instance_founding, open_partition, project, provision};
 
 /// `logins …`.
@@ -261,6 +261,20 @@ pub async fn run_migration(database: &str, key_file: &std::path::Path) -> Result
     let (store, pipeline) = store(database, &farm)?;
     let operator = farm.operator().to_string();
     let mut cx = store.begin().await?;
+    // Logins and bindings for accounts of any tenant: one operator's act (0040 A10, A11).
+    let client = connect(database).await?;
+    open_instance_act(
+        &client,
+        &store,
+        &pipeline,
+        &mut cx,
+        &farm,
+        key_file,
+        "",
+        "logins migrate",
+        "",
+    )
+    .await?;
     for (actor_key, _) in password::unmigrated(cx.conn()).await? {
         let Some((tenant, name)) = account_name(cx.conn(), &actor_key).await? else {
             done.skipped.push(format!("{actor_key}: no account row"));
@@ -415,6 +429,11 @@ pub async fn run_migration(database: &str, key_file: &std::path::Path) -> Result
             from = next;
         }
     }
-    store.commit(cx).await.context("commit")?;
+    // A migration with nothing to move keeps nothing, the act's authority record included.
+    if done.logins + done.hashes_moved + done.identities + done.erased == 0 {
+        let _ = store.rollback(cx).await;
+    } else {
+        store.commit(cx).await.context("commit")?;
+    }
     Ok(done)
 }

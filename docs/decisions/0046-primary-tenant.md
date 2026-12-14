@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-13 (A14)
+- **Updated:** 2026-12-13 (A15)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0010](0010-site-ui.md), [0039](0039-files-and-media.md), [0047](0047-special-pages.md)
 
@@ -208,3 +208,11 @@ Replaced text: 01 §1.4.
 - **Change:** extends §4
 - **Summary:** The account is named with `--subsidiary`, the flag `adopt` already takes for the same purpose, rather than a new `--as`, on `sync`, `follow` and their `job start` forms. A tenant run's account must be an active account of that tenant and an instance run's an active account of the primary tenant, or the operator; another key, an inactive account, or the operator on a tenant run is refused before anything is written. A queued load or follower runs as the actor its queue row records, which `job start` sets from `--subsidiary`, and for a tenant job without one from the tenant's owner, as it already does for an adoption: so a queued source load runs as the owner where a shell run must name an account. Chapter text: 01 §1.4.
 
+### A15. Who else attests in instance partitions, and the check at append
+
+- **Date:** 2026-12-13
+- **Source:** Direct: James, design discussion of 2026-12-13
+- **Change:** extends §4
+- **Summary:** Four more attestors are allowed in instance partitions, besides those §4 names. A tenant's actor attests the `scatter:v0/keyed-surrogate` mappings its edits commit to the instance `log`, its own login and binding records in `logins`, and, as an owner of a tenant offered the primary role, the acceptance it files in the instance `log`; the instance with no authority record attests what an operator does from the command line there, the `instance/act` authority records of 0040 A10 among them. A login the operator creates from the shell is an instance act, attested by the instance with an authority record. An invited account attests the login and binding its acceptance writes, and a new tenant's owner the login and binding `tenant create --owner-password` or the provisioner writes for it, where the operator attested all of these before. These rules, with 0040 §1's for a tenant's partitions, are to be checked at append in `scatter-log-postgres`'s append family, the policy passed in as data; the check is a separate change. Chapter text: 01 §1.4.
+
+Replaced text: 01 §1.4.

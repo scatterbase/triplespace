@@ -45,9 +45,22 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for RegistryProjection {
             let tenant = tenant_of(cx, h.partition).await?;
             // Who wrote it, and whether it is an instance act (08 §8.3): an attestation
             // naming an authority record is one, and a tenant's `site` record that is
-            // one is not the tenant's own value (0085 §2.1).
+            // one is not the tenant's own value (0085 §2.1): a template or a lock, whose
+            // authority is in the instance `config`. An operator's act on the tenant
+            // cites an `instance/act` record in the instance `log` instead, and sets the
+            // tenant's own value (0040 A11).
             let actor = attested(record).actor;
-            let instance_act = attestation(record).is_some_and(|a| a.get("authority").is_some());
+            let authority = attestation(record).and_then(|a| {
+                a.get("authority").map(|x| {
+                    x.get("partition")
+                        .and_then(scatter_log::cbor::Value::as_u64)
+                })
+            });
+            let instance_act = match authority {
+                None => false,
+                Some(p) if kind == "site" => p == Some(scatter_log::header::CONFIG_PARTITION),
+                Some(_) => true,
+            };
             let rows = match content(record)? {
                 None => cx
                     .execute(

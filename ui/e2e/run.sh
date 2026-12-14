@@ -23,6 +23,8 @@ api_port=$((edge + 80))
 wiki_port=$((edge + 90))
 url="${admin%/*}/$db"
 work="${E2E_WORK:-$(mktemp -d)}"
+# The instance key, which signs the command line's changes to the tenant (08 §8.1).
+export TRIPLESPACE_KEY_FILE="$work/k.key"
 mkdir -p "$work"
 pids=()
 cleanup() {

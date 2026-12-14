@@ -2099,14 +2099,14 @@ async fn a_records_export_of_librarybase_pages_verifies() {
     // over `export.sync_revisions` is refused, counted after the cap.
     let with_history =
         serde_json::json!({"format": "records", "pages": ["Project:Home"], "history": true});
-    set_setting(&database, "export.max_history", "5").await;
+    set_setting(&database, &key_file, "export.max_history", "5").await;
     let (status, _, bytes) = export(with_history.clone()).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(records_in(&bytes), 5);
-    set_setting(&database, "export.sync_revisions", "5").await;
+    set_setting(&database, &key_file, "export.sync_revisions", "5").await;
     let (status, _, _) = export(with_history.clone()).await;
     assert_eq!(status, StatusCode::OK, "at the limit");
-    set_setting(&database, "export.sync_revisions", "4").await;
+    set_setting(&database, &key_file, "export.sync_revisions", "4").await;
     let (status, _, bytes) = export(with_history).await;
     let refusal = String::from_utf8_lossy(&bytes).into_owned();
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{refusal}");
@@ -2121,10 +2121,11 @@ async fn a_records_export_of_librarybase_pages_verifies() {
 }
 
 /// Sets a setting of the tenant.
-async fn set_setting(database: &str, key: &str, value: &str) {
+async fn set_setting(database: &str, key_file: &std::path::Path, key: &str, value: &str) {
     use triplespace_cli::settings;
     settings::run(settings::Settings::Set(settings::Set {
         at: settings::Where {
+            key_file: key_file.to_path_buf(),
             database: database.to_string(),
             tenant: Some(TENANT.into()),
             instance: false,
@@ -2501,7 +2502,7 @@ async fn an_xml_export_of_librarybase_pages_round_trips() {
     let (_, _, bytes) = export(with_history.clone()).await;
     let (_, uncapped) = read(&bytes);
     assert_eq!(uncapped[0].revisions.len(), 18);
-    set_setting(&database, "export.max_history", "5").await;
+    set_setting(&database, &key_file, "export.max_history", "5").await;
     let (status, _, bytes) = export(with_history.clone()).await;
     assert_eq!(status, StatusCode::OK);
     let (_, capped) = read(&bytes);
@@ -2514,11 +2515,11 @@ async fn an_xml_export_of_librarybase_pages_round_trips() {
         capped[0].revisions[0].parent_id,
         Some(uncapped[0].revisions[12].id)
     );
-    set_setting(&database, "export.sync_revisions", "5").await;
+    set_setting(&database, &key_file, "export.sync_revisions", "5").await;
     let (status, _, at_limit) = export(with_history.clone()).await;
     assert_eq!(status, StatusCode::OK, "at the limit");
     assert_eq!(at_limit, bytes, "the same document");
-    set_setting(&database, "export.sync_revisions", "4").await;
+    set_setting(&database, &key_file, "export.sync_revisions", "4").await;
     let (status, _, bytes) = export(with_history).await;
     let refusal = String::from_utf8_lossy(&bytes).into_owned();
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{refusal}");

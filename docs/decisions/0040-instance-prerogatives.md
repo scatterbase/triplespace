@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-11-16 (A9)
+- **Updated:** 2026-12-13 (A11)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0023](0023-moderation.md), [0025](0025-oauth-server.md), [0026](0026-sitelinks.md), [0046](0046-primary-tenant.md)
 
@@ -169,3 +169,19 @@ Replaced text: 08 §8.6.
 - **Summary:** Tenant creation was the one written instance act whose authority record, the `tenant:` record attested by the operator, was written partway through the work. Its authority is now the `tenant/request` record the operator files in the instance `log` before anything is done; the `tenant:` record is attested by the instance with the request as authority, and remains the authority of the provisions written into the new tenant. Template provisions and locked templates keep their own rows. Chapter text: 08 §8.4.
 
 Replaced text: 08 §8.4.
+
+### A10. An operator's change to a tenant from the shell is an instance act
+
+- **Date:** 2026-12-13
+- **Source:** Direct: James, design discussion of 2026-12-13
+- **Change:** extends §1; amends §2, §4
+- **Summary:** What an operator changes in a tenant from the command line is a written instance act: an authority record in the instance `log`, and the tenant's records attested by the instance under §3, signed by the instance key, where the operator's plain attestation stood before, outside §1's rule. The authority record is attested by the instance with no authority of its own, since the shell has no account to act as; this is the exception to §4's rule that an operator of the primary tenant attests it, and §2's statement of who attests authority records says so. A record whose attestation names no actor because its source hid the user is allowed in a tenant's partitions or a mirror only when it names the job that wrote it. Chapter text: 08 §8.1, §8.2, §8.4.
+
+Replaced text: 08 §8.2, §8.4.
+
+### A11. One `instance/act` event, and acts opened on the unit of work
+
+- **Date:** 2026-12-13
+- **Source:** Direct: Claude, while building instance acts for shell changes to tenants, 2026-12-13; unconfirmed
+- **Change:** extends §4, §6
+- **Summary:** The authority record of a shell act is one new log event, `instance/act`, keyed `act:{tenant}` (`act` for `logins migrate`, which acts on every tenant it writes to), naming the tenant and the command, with the `--reason` or summary as its comment: most of these commands (`role`, `source`, `reconcile`, `password set`) have no log event of their own to serve. The act is opened on the unit of work: while it is open, every record the ingest store appends whose attestation names the operator and no authority is attested by the instance citing it, so the shared write paths are unchanged; the act ends with the unit of work. Each command reads the key from `--key-file` (`TRIPLESPACE_KEY_FILE`, `triplespace.key`) and refuses one that is missing or not the instance's current key before writing; `settings` on the instance and `reconcile` without a tenant read none. A `settings` change or `logins migrate` that writes nothing keeps nothing, the authority record included. A tenant `site` record attested by the instance is not the tenant's own value (0085 §2.1) only where its authority is in the instance `config`, a template or a lock; one citing an `instance/act` is. The server holds the instance key and files an `instance/act` for the renames strict names make (0102 §3). Chapter text: 08 §8.1, §8.4; 01 §1.4.

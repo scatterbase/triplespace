@@ -201,6 +201,7 @@ async fn a_crawl_queues_what_the_wiki_lists_and_what_it_no_longer_does() {
     source::run(source::SourceCommand::Add(source::Add {
         which: source::Which {
             at: source::At {
+                key_file: key_file.clone(),
                 database: database.clone(),
                 tenant: TENANT.into(),
             },

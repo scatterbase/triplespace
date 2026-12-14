@@ -185,6 +185,7 @@ async fn queued_entities_are_fetched_by_the_followers_poll() {
     source::run(source::SourceCommand::Add(source::Add {
         which: source::Which {
             at: source::At {
+                key_file: key_file.clone(),
                 database: database.clone(),
                 tenant: TENANT.into(),
             },

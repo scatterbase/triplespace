@@ -548,6 +548,7 @@ async fn settings_and_preferences() {
 
     // The command line writes through the same validator.
     let at = || settings::Where {
+        key_file: dir.join("triplespace.key"),
         database: database.clone(),
         tenant: None,
         instance: false,

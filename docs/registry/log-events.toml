@@ -143,6 +143,13 @@ visible_to = "Everyone who may read the farm base's log"
 sources = "0111 §2, §4, §10, A3"
 
 [[event]]
+events = ["instance/act"]
+from = "The authority record of an operator's act on a tenant from the command line, in the instance `log`, attested by the operator, with the public reason in the comment part; the records the act writes cite it and carry the instance attestation ([08](08-tenants-and-instances.md) §8.4). The server files one when strict names rename a login's accounts"
+parameters = "`tenant`, the slug acted on (empty for an act on every tenant it writes to), and `command`, the command that acted"
+visible_to = "Everyone who may read the farm base's log"
+sources = "0040 A10, A11"
+
+[[event]]
 events = ["primary/offer", "primary/withdraw"]
 from = "An offer of the primary role in the instance `log`, by a member of `owner` on the primary tenant, naming the tenant offered, and its withdrawal, whose target is the offer ([08](08-tenants-and-instances.md) §7.5)"
 parameters = "`primary/offer`: `tenant`, the slug offered, and `expires`, in microseconds since the epoch; `primary/withdraw`: none"

@@ -112,8 +112,14 @@ pub async fn save<R: Rights + Sync + ?Sized>(
     }
 }
 
+/// [`save`] in a unit of work the caller holds and commits: the CLI's, which opens an
+/// instance act in it first (0040 A10, A11).
+///
+/// # Errors
+///
+/// As [`save`]'s; the caller rolls back.
 #[allow(clippy::too_many_arguments)]
-async fn save_in<R: Rights + Sync + ?Sized>(
+pub async fn save_in<R: Rights + Sync + ?Sized>(
     store: &PgIngest,
     accounts: Option<&tokio_postgres::Client>,
     pipeline: &Pipeline<PgIngest>,
