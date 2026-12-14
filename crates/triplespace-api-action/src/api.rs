@@ -112,8 +112,7 @@ impl Ctx {
     /// A connection of the accounts service (0013 §4, A99), for what reads or writes
     /// `private` on an account's behalf: a session, a token, the watch set, preferences.
     /// Opened on first use and kept for the request; for an action of [`ACCOUNTS_ACTIONS`],
-    /// which runs on that pool ([`connection_for`]), the same connection
-    /// ([`crate::lease`]).
+    /// which runs on that pool, the same connection ([`crate::lease`]).
     ///
     /// # Errors
     ///
