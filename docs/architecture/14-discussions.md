@@ -22,7 +22,7 @@ Deleting a thread is not an operation: it is a `read` ACL on its page ID, writte
 
 ### 1.2 Operations
 
-*Sources: [0019](../decisions/0019-discussions.md) §1; [0049](../decisions/0049-boards.md) §6; [0067](../decisions/0067-proposals.md) §3; [0069](../decisions/0069-synchronized-talk-pages.md) §4.*
+*Sources: [0019](../decisions/0019-discussions.md) §1; [0049](../decisions/0049-boards.md) §6; [0067](../decisions/0067-proposals.md) §3; [0069](../decisions/0069-synchronized-talk-pages.md) §4; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §3.*
 
 Each record carries one operation:
 
@@ -36,6 +36,7 @@ Each record carries one operation:
 | `attach` | Lists the thread on a further talk page or board (§3.6) | — | Required |
 | `detach` | Removes a listing (§3.6) | — | Required |
 | `pin`, `unpin` | Pins or unpins the thread on one of its attachments (§4) | — | Required |
+| `anchor` | Sets or clears the anchor of one of its attachments: the part of that page's subject the thread is about (§1.7) | — | Required |
 | `propose` | Makes the thread a proposal, or re-compiles one: kind, upstream target, base and payload (§5.3) | — | Required |
 | `submit` | Records that the proposal was exported or pushed, with the upstream revision IDs (§5.3) | — | Required |
 | `withdraw` | The proposer takes the proposal back (§5.3) | — | Required |
@@ -44,7 +45,7 @@ Each record carries one operation:
 
 ### 1.3 Talk pages are composite; attachment is by identifier
 
-*Sources: [0019](../decisions/0019-discussions.md) §2; [0049](../decisions/0049-boards.md) §5.*
+*Sources: [0019](../decisions/0019-discussions.md) §2; [0049](../decisions/0049-boards.md) §5; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §2.*
 
 **A thread has exactly one home, and may have listings** (§3.5). The home is the attachment `create` sets and `move` changes; listings are further talk pages and boards the thread appears on. What the home alone decides and what every attachment shares is §3.7. A board (§3.1) is a `page` target whose talk page is itself. A target is named by identifier, never by title, so that a thread follows its subject through a rename or a move and the record's key is never content ([0006](../decisions/0006-log-integrity-and-erasure.md) §3):
 
@@ -56,6 +57,8 @@ Each record carries one operation:
 `User talk` attaches to the actor rather than to the user page because MediaWiki lets a user's talk page exist when the user page does not. The creation rule is that of 0008 §6: the account must be local, registered and not vanished.
 
 **Talk namespaces are `pages` namespaces whose model is `triplespace-talk`,** a model whose source is *composite* ([0041](../decisions/0041-content-models.md) §4; [10](10-pages-and-content-models.md) §4.4). The talk page for a target is the ordered set of threads currently attached to it. It has no stored text and no records of its own. A talk title resolves through its subject: `Item talk:Q42` resolves `Item:Q42` with the title resolver of 0008 §3, following aliases and clusters, so `Item talk:WDQ123` redirects to `Item talk:Q456` exactly as the subject does; `User talk:Example` resolves the username to the actor key. The talk page of a subject that does not exist does not exist either.
+
+**A reader sees a subject's talk page on the subject's own page**, as its Discussion section, and viewing the talk title takes them there ([0120](../decisions/0120-discussion-on-the-subjects-page.md) §2; [19](19-site-ui.md) §6.1). The talk page is unchanged as data and to the API: it keeps its title, its page ID, its composite history and its revisions, so links to it, `prop=info`, `prop=revisions`, `action=parse` and watching it work as before. A user talk page and a board, whose subject has no page of its own to draw them on, are still read as pages.
 
 **A talk page has a page ID** so that `prop=info`, `action=watch` and the activity row's `target` can name it. It is minted from the page-ID sequence by the first `create`, `move` or `attach` record that attaches a thread to that target, and that record carries it **in its attestation map** (§1.5), never in its content part: the ID is a value the server fills at append, and a server-filled value never enters a part the client signed over as submitted ([0015](../decisions/0015-record-format-and-partition-registry.md) §1; [01](01-log-and-records.md)), so the client's signature covers the content and comment parts as it sent them and the attestation carries what the server added. A rebuild reads the ID from the attestation map rather than deriving it. The appending transaction takes the same lock that allocates offsets ([0013](../decisions/0013-postgres-storage.md) §2), so two threads created at once on a fresh target agree on it.
 
@@ -75,7 +78,7 @@ The title says what the thread is about and when it began, it can be typed, and 
 
 ### 1.5 The record: four parts
 
-*Sources: [0019](../decisions/0019-discussions.md) §4; [0049](../decisions/0049-boards.md) §6; [0069](../decisions/0069-synchronized-talk-pages.md) §4; [0067](../decisions/0067-proposals.md) §3; [0090](../decisions/0090-converting-talk-pages-comment-by-comment.md) §3, §8.*
+*Sources: [0019](../decisions/0019-discussions.md) §4; [0049](../decisions/0049-boards.md) §6; [0069](../decisions/0069-synchronized-talk-pages.md) §4; [0067](../decisions/0067-proposals.md) §3; [0090](../decisions/0090-converting-talk-pages-comment-by-comment.md) §3, §8; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §3.*
 
 The payload type `scatter:v0/thread` is in the `pages` partition's list ([registry](../registry/graphs.toml)). It declares **four** body parts. The first three keep the meaning and index that [0015](../decisions/0015-record-format-and-partition-registry.md) §1 gives every Triplespace payload type; the fourth is this type's own:
 
@@ -106,9 +109,10 @@ The payload type `scatter:v0/thread` is in the `pages` partition's list ([regist
 | `collapse` | `post` (optional) | `{first, last}`: the revision IDs of the first and last posts of a range of this thread that the post collapses beneath its text (§2.4) |
 | `uncollapse` | `post` (optional) | The revision ID of a collapsing post whose collapse this post undoes (§2.4) |
 | `also` | `create` (optional) | Further targets listed at creation, each a `target` (§3.6); their talk page IDs are in the attestation map |
-| `target` | `attach`, `detach`, `pin`, `unpin` | The target (a `page` target only, for `attach` and `detach`); for `pin` and `unpin`, the attachment pinned or unpinned, any attachment, `actor` included (§4) |
+| `target` | `attach`, `detach`, `pin`, `unpin`, `anchor` | The target (a `page` target only, for `attach` and `detach`); for `pin`, `unpin` and `anchor`, the attachment pinned, unpinned or anchored, any attachment, `actor` included (§4, §1.7) |
 | `pinned` | `create` (optional) | `true` pins the thread on its home from the start, as an import does for front matter (§4; [0069](../decisions/0069-synchronized-talk-pages.md) §7) |
 | `keep` | `move` (optional) | `true` keeps the old home as a listing, with its pin if it had one (§3.6) |
+| `anchor` | `create`, `move`, `attach` and each entry of `also` (optional); `anchor` | `{kind, key}`: the part of the attachment's page the thread is about (§1.7); on the `anchor` operation, the anchor of the attachment its `target` names, and null clears it |
 
 The fields of `propose`, `submit` and `withdraw` are in §5.3. `imported_from` on `post` and `heading` are written only by imports; a `post` from an editor that carries either is refused ([0090](../decisions/0090-converting-talk-pages-comment-by-comment.md) §8). The rule is general: a field that applies only to an import, `imported_from` or `heading`, is refused on an original `create` or `post` and accepted on an imported one ([0019](../decisions/0019-discussions.md) A26). The media type is not such a field: an original post's is the tenant's `thread.markup`, and one that names the other is refused with `ts-bad-media-type` (§1.6; [0019](../decisions/0019-discussions.md) A28). `collapse` and `uncollapse` may be carried by any post (§2.4).
 
@@ -144,6 +148,30 @@ The markdown renderer, in `scatter-pages`, is `comrak`, with its wikilinks exten
 **A markdown post's wiki links are shown as a wikitext post's are** (0019 A34): an entity mentioned without text of its own shows its label as the wikitext renderer writes it, a link with text keeps it, and a link to a page that does not exist, or that the viewer may not read (09 §5.3), carries the class `new`, the title MediaWiki gives a missing page and the address that creates it.
 
 **A size limit** on the text part is site configuration.
+
+### 1.7 Anchors: a thread about part of what it is attached to
+
+*Sources: [0120](../decisions/0120-discussion-on-the-subjects-page.md) §3.*
+
+**Each attachment of a thread may carry an anchor**, naming the one part of that page's subject the thread is about, as each attachment may carry a pin (§4.1). On its home's subject, or on the subject of a page it is listed on, the anchor may name a statement, a property's values, a label, description or aliases in one language, a sitelink, a lexeme's form or sense, or a section of a document page. On any talk page or board it may name **a post of another thread attached there**, so that a thread can discuss one comment. The anchor says what the thread is about there; it changes nothing about where the thread lives, who may post in it or what encloses it (§3.7). An attachment with no anchor is about the subject as a whole, as every thread was before.
+
+The anchor is `{kind, key}` in the content part (§1.5), chosen and signed by the client, with the vocabulary of the history's **what changed** filter and of **History of this value** ([19](19-site-ui.md) §3.3, §3.7), so a part has one name wherever it is named:
+
+| `kind` | `key` | On |
+|---|---|---|
+| `statement` | The statement ID | An entity's talk page |
+| `statements` | The property ID: the property's values as a group | An entity's talk page |
+| `labels`, `descriptions`, `aliases` | A language code | An entity's talk page |
+| `sitelinks` | A site ID | An item's talk page |
+| `form`, `sense` | The form or sense ID | A lexeme's talk page |
+| `section` | The section's anchor, as the page's rendering gives its heading | A document page's talk page |
+| `post` | The post's revision ID, in a thread attached to the same page, not this one | Any talk page or board |
+
+A section is the finest part of a document page an anchor names, and a post the finest part of a discussion: there are no anchors to a paragraph or a quoted passage, which drift as the text changes.
+
+**It is set with the attachment, and changed by `anchor`.** A `create` may carry one for its home and each `also` entry one for its target; an `attach` may carry one for the page it lists the thread on; a `move` may carry one for its new home, and one that carries none leaves the new home unanchored, since an anchor names a part of one page's subject. A `move` with `keep` leaves the old home's anchor on the listing it becomes, as it leaves its pin. A `detach` takes the listing's anchor with it. The `anchor` operation names an attachment in `target` and sets its anchor or, with null, clears it, with a base offset and a summary in the comment part, as a `rename` has. An anchor is refused with `ts-bad-anchor` when its kind does not fit the page (only `post` fits a board or a user talk page), when the post it names is in the same thread or in no thread attached to that page, or when the part it names is not there at the time of the record.
+
+**An anchor is resolved when it is read, never rewritten.** The part it names is looked for in the subject's current state, the resolved entity for an entity, so a statement kept through a merge keeps its threads; a post is looked for among the threads attached to the page now. A hidden or erased post is still a place in its thread (§1.5) and still resolves. When the part has gone (a statement removed, a heading renamed, the post's thread moved away or deleted), the anchor is **unresolved**: the thread is drawn with the others at the end of the page's Discussion section, saying what it was about, and nothing is written to the thread ([19](19-site-ui.md) §6.1). If the part returns, so does the anchor.
 
 ## 2. Status and visibility
 
@@ -302,7 +330,7 @@ So the home keeps every one of these (§3.7), and a listing adds only visibility
 
 ### 3.6 Attaching and detaching: records and validation
 
-*Sources: [0049](../decisions/0049-boards.md) §6; [0019](../decisions/0019-discussions.md) §1, §4.*
+*Sources: [0049](../decisions/0049-boards.md) §6; [0019](../decisions/0019-discussions.md) §1, §4; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §3.*
 
 `attach` lists the thread on another talk page or board; `detach` removes one listing (§1.2). Both carry a summary in the comment part, as `move` does, `target` in the content part and the target's talk page ID in the attestation map (§1.5); `also` on `create` and `keep` on `move` are in the field table of §1.5.
 
@@ -313,12 +341,13 @@ So the home keeps every one of these (§3.7), and a listing adds only visibility
 - A `create` or `move` whose home would be a board with `homes: false` is refused.
 - A `move` to a page that is currently a listing promotes it: the listing is gone and that page is the home. With `keep`, the old home becomes a listing, and the move is refused if the old home is an `actor` target or the limit would be passed.
 - A `pin` and an `unpin` are validated as §4.2 says.
+- An anchor on any of them, and the `anchor` operation, are validated as §1.7 says; a `move` to a listing replaces the listing's anchor with the move's, or with none ([0120](../decisions/0120-discussion-on-the-subjects-page.md) §3).
 
-The fold of §1.1 yields the home and the listing set, each with the revision ID of the record that attached it and the time it was pinned there, if it is.
+The fold of §1.1 yields the home and the listing set, each with the revision ID of the record that attached it, the time it was pinned there, if it is, and its anchor, if it has one.
 
 ### 3.7 What the home decides, and what every attachment shares
 
-*Sources: [0049](../decisions/0049-boards.md) §7.*
+*Sources: [0049](../decisions/0049-boards.md) §7; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §3.*
 
 **The home alone:**
 
@@ -333,6 +362,7 @@ The fold of §1.1 yields the home and the listing set, each with the revision ID
 - **History.** A talk page's or board's composite history ([16](16-logs-feeds-and-notifications.md)) includes the whole history of every thread attached to it, home or listing, and the attach and detach events. A detached thread takes its rows away, as a moved one does.
 - **Feeds and watches.** [0020](../decisions/0020-change-feeds.md) §2's one-target set for a talk page or board is the page and every thread attached to it ([16](16-logs-feeds-and-notifications.md) §4.2). Watching `Board:Requests for comment` watches every request listed there, and with `notify` ([0021](../decisions/0021-notifications.md) §2) sends a notification for each post in them.
 - **Search.** A thread can be found by any of its attachments ([03](03-storage-caches-and-search.md) §11).
+- **Anchor.** Each attachment carries its own anchor, or none, into its own page (§1.7; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §3): a thread homed on one item and listed on another can sit beside a statement of each.
 
 **Status stays per thread,** as §2.1 says.
 

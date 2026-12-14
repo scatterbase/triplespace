@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-05 (A26)
+- **Updated:** 2026-12-13 (A27)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [0001](0001-revision-metadata-rdf.md), [0002](0002-source-graphs-and-mass-ingest.md), [MediaWiki API contract](../api/mediawiki-compat.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -299,3 +299,10 @@ Replaced text: 19 §4.7.
 - **Source:** Direct: Claude, while building the value menu's rank actions (SCA-407), 2026-12-05; unconfirmed
 - **Change:** extends §4, §9
 - **Summary:** Each value of a group the reader may edit gets a menu button from the page's script, placed in the element the server draws the statement in, so the server's markup and its snapshots do not change and a page without script offers nothing; the menu itself is made when the button is first used, from the statement as the API then has it. It holds "Make this the best value" (or "Also a best value") and "Mark as deprecated…" only: a value is not offered the rank it already has, and undoing either is left to the group editor. "Mark as deprecated…" opens a dialog whose reason is optional, as A24 made it in the group editor. Each save is one `wbsetclaim`; on a value another source owns, a reason makes it a replacement (A25), sent as one `wbeditentity`, and the dialog says so. The menu is the site's own `menu` of `menuitem`s, because Codex's menu button gives its items the `option` role inside a `menu`, which axe rejects. Not built: the menu's other items, Edit, Copy statement ID and History of this value. Text added to 19 §4.4 and §4.8.
+
+### A27. Discuss this value, and the Discussion marker
+
+- **Date:** 2026-12-13
+- **Source:** 0120 §4
+- **Change:** extends §9
+- **Summary:** The value menu gains **Discuss this value**, which starts a thread anchored to the statement, and a thirteenth component, the Discussion marker, a pill beside a value, group, term or sitelink row counting the threads anchored there and opening them in place. Nothing is drawn where there is no anchored thread. Chapter text: 19 §4.8.
