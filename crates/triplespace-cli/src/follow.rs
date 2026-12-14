@@ -30,7 +30,7 @@ use triplespace_api_ingest::follow::{ProviderFollower, position};
 use triplespace_upstream::Wiki;
 
 use crate::accounts::secret_from;
-use crate::common::{connect, farm_of, now, signing_key, store};
+use crate::common::{connect, farm_of, load_actor, now, signing_key, store};
 
 /// `follow`.
 #[derive(Debug, Clone, Args, serde::Serialize, serde::Deserialize)]
@@ -70,6 +70,12 @@ pub struct Follow {
     /// The wiki's `api.php`, when not the registry's (a test wiki, a copy).
     #[arg(long)]
     pub api: Option<String>,
+    /// The account the follower runs as, which attests its records and its jobs (01 §1.4): one
+    /// of the tenant's for an entity source, where it is required; one of the primary
+    /// tenant's for an instance mirror, which the operator follows by default.
+    #[arg(long)]
+    #[serde(default)]
+    pub subsidiary: Option<String>,
 }
 
 /// The `upstream-login` commands.
@@ -340,6 +346,7 @@ pub async fn run(args: Follow) -> Result<()> {
         .or(provider.api.as_deref())
         .unwrap_or_default();
     let farm = farm_of(&client).await?;
+    let actor = load_actor(&client, &farm, &tenant, args.subsidiary.as_deref()).await?;
     let (store, pipeline) = store(&args.database, &farm)?;
     let (windows, setting_interval, retention) = windows_of(&client).await?;
     let interval = args.interval.unwrap_or(setting_interval).max(1);
@@ -397,7 +404,7 @@ pub async fn run(args: Follow) -> Result<()> {
         &pipeline,
         &tenant,
         &provider.slug,
-        Attestation::by(&farm.operator().to_string()),
+        Attestation::by(&actor),
         &mut source,
         registry,
         now,

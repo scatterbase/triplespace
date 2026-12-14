@@ -18,6 +18,21 @@ use triplespace_cli::{instance, reconcile, source, sync, worker};
 
 const DB: &str = "tssources_test";
 const TENANT: &str = "reader";
+
+/// The tenant owner's actor key: a source's load runs as an account of its tenant
+/// (01 §1.4; 08 §8.1).
+async fn owner_key(database: &str) -> String {
+    triplespace_cli::common::connect(database)
+        .await
+        .unwrap()
+        .query_one(
+            "SELECT actor_key FROM view.membership WHERE tenant = $1 AND \"group\" = 'owner' ORDER BY actor_key LIMIT 1",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0)
+}
 const HOST: &str = "reader.example";
 
 fn admin_config() -> Option<Config> {
@@ -347,8 +362,12 @@ async fn a_source_is_declared_loaded_and_read_on_its_tenant() {
         "{duplicate:?}"
     );
 
-    // 2. The load from the dump (0092 §4), recording where it ended (0092 §5).
-    sync::run(sync::Sync {
+    // 2. The load from the dump (0092 §4), recording where it ended (0092 §5). It runs as
+    // one of the tenant's accounts, which attests its records and its job (01 §1.4; 0046 §4,
+    // A13): with
+    // none named, or the operator, nothing is written, since only the tenant's own actors
+    // attest in its partitions without an authority record (08 §8.1).
+    let load_as = |subsidiary: Option<String>| sync::Sync {
         job_id: None,
         database: database.clone(),
         provider: None,
@@ -364,9 +383,56 @@ async fn a_source_is_declared_loaded_and_read_on_its_tenant() {
         writers: sync::WRITERS,
         no_gap_check: true,
         keep_stream: false,
-    })
-    .await
-    .expect("sync into the source");
+        subsidiary,
+    };
+    let operator = triplespace_cli::common::farm_at(&database)
+        .await
+        .unwrap()
+        .operator()
+        .to_string();
+    let owner = owner_key(&database).await;
+    let stranger = format!("{}:99", owner.split(':').next().unwrap());
+    for (who, refused) in [
+        (None, "pass --subsidiary"),
+        (Some(operator), "without an authority record"),
+        (Some(stranger), "not an account of `reader`"),
+    ] {
+        let load = sync::run(load_as(who.clone())).await;
+        assert!(
+            load.as_ref()
+                .is_err_and(|e| e.to_string().contains(refused)),
+            "{who:?}: {load:?}"
+        );
+    }
+    assert!(
+        query(
+            &database,
+            "SELECT 1 FROM view.job WHERE tenant = 'reader' AND graph = 'source/lb'"
+        )
+        .await
+        .is_empty(),
+        "a refused load writes no job"
+    );
+    sync::run(load_as(Some(owner.clone())))
+        .await
+        .expect("sync into the source");
+    // 01 §1.4: the job and every record it wrote name the account it ran as.
+    let actors = query(
+        &database,
+        "SELECT DISTINCT a.actor_key FROM view.job j JOIN view.activity a
+           ON a.tenant = j.tenant AND a.job_id = j.job_id
+         WHERE j.tenant = 'reader' AND j.graph = 'source/lb'
+         UNION SELECT actor_key FROM view.job WHERE tenant = 'reader' AND graph = 'source/lb'",
+    )
+    .await;
+    assert_eq!(
+        actors
+            .iter()
+            .map(|r| r.get::<_, String>(0))
+            .collect::<Vec<_>>(),
+        std::slice::from_ref(&owner),
+        "the load's job and records are attested by `{owner}`"
+    );
     // The source's own snak and reference hashes are recomputed, IDs in the form the source
     // wrote them (`lb:P1` as `P1`), so none is kept as a mismatch.
     let mismatches = query(
@@ -749,6 +815,7 @@ async fn a_source_is_declared_loaded_and_read_on_its_tenant() {
         writers: sync::WRITERS,
         no_gap_check: true,
         keep_stream: false,
+        subsidiary: Some(owner_key(&database).await),
     })
     .await;
     assert!(

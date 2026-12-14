@@ -208,13 +208,29 @@ pub async fn run(command: JobCommand) -> Result<()> {
                 args.rejects = Some(std::path::absolute(rejects)?);
             }
             let tenant = args.tenant.clone().unwrap_or_default();
-            start_work(&args.database, Kind::Sync, &tenant, None, &args).await
+            let subsidiary = args.subsidiary.clone();
+            start_work(
+                &args.database,
+                Kind::Sync,
+                &tenant,
+                subsidiary.as_deref(),
+                &args,
+            )
+            .await
         }
         JobCommand::Start {
             kind: StartKind::Follow(args),
         } => {
             let tenant = args.tenant.clone().unwrap_or_default();
-            start_work(&args.database, Kind::Follow, &tenant, None, &args).await
+            let subsidiary = args.subsidiary.clone();
+            start_work(
+                &args.database,
+                Kind::Follow,
+                &tenant,
+                subsidiary.as_deref(),
+                &args,
+            )
+            .await
         }
         JobCommand::Cancel(args) => {
             let client = connect(&args.database).await?;
@@ -321,8 +337,6 @@ fn server_path(path: &std::path::Path) -> Result<PathBuf> {
     std::fs::canonicalize(path).with_context(|| format!("the dump {}", path.display()))
 }
 
-/// Queues a job whose parameters are a command's own arguments (0104 A9): for `tenant`,
-/// or the instance when it is empty, where the job's actor is the farm's operator.
 /// Queues the instance's follower for the mirror of `provider`, as `job start follow
 /// --provider` does: what `instance provider add` runs after opening the mirror.
 pub async fn start_follow(database: &str, provider: &str) -> Result<()> {
@@ -338,10 +352,14 @@ pub async fn start_follow(database: &str, provider: &str) -> Result<()> {
         key_file: std::path::PathBuf::from("triplespace.key"),
         anonymous: false,
         api: None,
+        subsidiary: None,
     };
     start_work(database, Kind::Follow, "", None, &args).await
 }
 
+/// Queues a job whose parameters are a command's own arguments (0104 A9): for `tenant`,
+/// or the instance when it is empty. The job's actor is the account named, else the
+/// tenant's owner, or for the instance the farm's operator (01 §1.4; 0046 A13, A14).
 async fn start_work<T: serde::Serialize>(
     database: &str,
     kind: Kind,
@@ -351,8 +369,10 @@ async fn start_work<T: serde::Serialize>(
 ) -> Result<()> {
     let client = connect(database).await?;
     let farm = farm_of(&client).await?;
+    // An instance job runs as the primary tenant's subsidiary named, else the operator;
+    // the run checks the account (01 §1.4).
     let actor = if tenant.is_empty() {
-        farm.operator().to_string()
+        subsidiary.map_or_else(|| farm.operator().to_string(), str::to_owned)
     } else {
         actor_of(&client, tenant, subsidiary).await?
     };

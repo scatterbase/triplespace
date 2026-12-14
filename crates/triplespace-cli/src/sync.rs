@@ -33,7 +33,7 @@ use triplespace_upstream::Wiki;
 
 use crate::follow::tenant_registry;
 
-use crate::common::{connect, farm_of, now, store_sized};
+use crate::common::{connect, farm_of, load_actor, now, store_sized};
 
 /// `sync`.
 #[derive(Debug, Clone, Args, serde::Serialize, serde::Deserialize)]
@@ -96,6 +96,12 @@ pub struct Sync {
     #[arg(long)]
     #[serde(default)]
     pub keep_stream: bool,
+    /// The account the load runs as, which attests its records and its job (01 §1.4): one
+    /// of the tenant's for an entity source, where it is required; one of the primary
+    /// tenant's for an instance mirror, which the operator runs by default.
+    #[arg(long)]
+    #[serde(default)]
+    pub subsidiary: Option<String>,
 }
 
 impl Sync {
@@ -456,7 +462,8 @@ async fn run_sync(args: Sync) -> Result<()> {
             .unwrap_or_default()
     });
     let header = sync_header(&client, &args, slug, &tenant, &version).await?;
-    let attestation = Attestation::by(&farm.operator().to_string());
+    let actor = load_actor(&client, &farm, &tenant, args.subsidiary.as_deref()).await?;
+    let attestation = Attestation::by(&actor);
     let bootstrap = bootstraps(&client, &args, provider, &tenant).await?;
     stream_off(&client, &args, &tenant).await?;
     let loaded = load(

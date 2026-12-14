@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-11-07 (A29)
+- **Updated:** 2026-12-13 (A30)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md)
 
@@ -323,4 +323,13 @@ Replaced text: 07 §1.4.
 - **Summary:** A private graph is never in an export or a transfer, and only the operator's backups carry it (0103 §2); and RDF, dumps, the stream and federation name a surrogate by its IRI alone, never the raw value an actor record keeps for it, an upstream IP address among them (0103 §6). Chapter text: 07 §1.6, §1.4.
 
 Replaced text: 07 §1.6.
+
+### A30. A provider's mirror records name the job's actor
+
+- **Date:** 2026-12-13
+- **Source:** Direct: James, design discussion of 2026-12-13
+- **Change:** amends §6
+- **Summary:** A mirror record of a provider without individual actors, such as OpenAlex, is attested by the actor of the job that wrote it, as every load's record is where the source names no editor (0046 A13); the provider's own actor record stays, and the provider is the partition's. James chose this over attesting with the provider's actor, whose key, `{issuer}:` and a subject, had no defined subject, and which a numeric issuer such as Wikidata, whose JSON dumps also name no editor, does not have. Chapter text: 07 §1.5.
+
+Replaced text: 07 §1.5.
 

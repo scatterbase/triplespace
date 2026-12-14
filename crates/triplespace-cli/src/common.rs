@@ -38,6 +38,56 @@ pub async fn issuer_of(client: &Client, slug: &str) -> Result<String> {
         .with_context(|| format!("tenant `{slug}` is not registered"))
 }
 
+/// The actor a load or a follower attests its records and its job as: the job's actor,
+/// since no load names upstream's editors yet (01 §1.4; 0046 A13).
+///
+/// - For an instance mirror (`tenant` empty): the subsidiary named, which must be an
+///   active account of the primary tenant, or the operator, `instance:{farm code}`, when
+///   none is or the operator itself is named, as for a job the instance queued.
+/// - For a tenant's entity source: the subsidiary named, which must be an active account
+///   of that tenant, since only the tenant's own actors attest in its partitions without an
+///   authority record (08 §8.1). Naming none is refused.
+pub async fn load_actor(
+    client: &Client,
+    farm: &Farm,
+    tenant: &str,
+    subsidiary: Option<&str>,
+) -> Result<String> {
+    let operator = farm.operator().to_string();
+    let named = subsidiary
+        .map(|s| {
+            scatter_actors::key::ActorKey::parse(s)
+                .map(|k| k.to_string())
+                .map_err(|e| anyhow::anyhow!("--subsidiary `{s}`: {e}"))
+        })
+        .transpose()?;
+    let (home, key) = match (tenant, named) {
+        ("", None) => return Ok(operator),
+        ("", Some(k)) if k == operator => return Ok(operator),
+        ("", Some(k)) => (
+            triplespace_projections::tenants::primary(client)
+                .await?
+                .context("the instance has no primary tenant, whose account could run this")?,
+            k,
+        ),
+        (t, None) => anyhow::bail!(
+            "an entity source's load writes into `{t}`'s partitions, so it runs as one of `{t}`'s accounts: pass --subsidiary"
+        ),
+        (t, Some(k)) if k == operator => anyhow::bail!(
+            "the operator cannot attest in `{t}`'s partitions without an authority record (08 §8.1): pass one of `{t}`'s accounts as --subsidiary"
+        ),
+        (t, Some(k)) => (t.to_string(), k),
+    };
+    match triplespace_projections::queries::actors::account(client, &home, &key).await? {
+        Some(a) if a.status == "active" => Ok(key),
+        Some(a) => anyhow::bail!(
+            "`{key}` is {} on `{home}`, so it cannot run a job",
+            a.status
+        ),
+        None => anyhow::bail!("`{key}` is not an account of `{home}`"),
+    }
+}
+
 /// Microseconds since the epoch, now.
 pub fn now() -> u64 {
     u64::try_from(

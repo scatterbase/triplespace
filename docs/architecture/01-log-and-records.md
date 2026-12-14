@@ -62,13 +62,16 @@ A mirror with the `full` history policy is still `hashed`. It simply never compa
 
 ### 1.4 Instance records live in instance partitions
 
-*Sources: [0046](../decisions/0046-primary-tenant.md) §4.*
+*Sources: [0046](../decisions/0046-primary-tenant.md) §4, A10, A13, A14.*
 
 Every record in an instance partition is attested by one of:
 
-- an upstream actor, for the records a sync job writes into `mirror/*`, `actors/{provider}`, `log/{provider}` and `files/{repo}` (the job's ID in the attestation names the primary-tenant subsidiary that ran it);
+- for the records a load or a follower writes into `mirror/*`, `actors/{provider}`, `log/{provider}` and `files/{repo}`, the upstream actor where the source names one, and otherwise the **job's actor** ([0046](../decisions/0046-primary-tenant.md) A13). No load or follower names upstream's editors yet (upstream revision records, §2.6, are not built), so every such record is attested by the job's actor, with the job's ID beside it. That actor is the account of the primary tenant the job was run or queued as (`--subsidiary`), or the instance, `instance:{farm code}`, for a job an operator runs from the shell or queues without naming one: a mirror sync is an instance job, whose actor is the instance ([05](05-providers-and-ingest.md) §3.3);
 - a farm account, for its own records in `actors/{farm}`, `accounts/{farm}` and `log/{farm}`, and for what members of global groups write ([0028](../decisions/0028-tenancy-policy.md) §2–3, [0040](../decisions/0040-instance-prerogatives.md) §4);
+- the instance, `instance:{farm code}`, with an authority record, for what `instance create` and the provisioner write ([08](08-tenants-and-instances.md) §7.2, §7.4; [0046](../decisions/0046-primary-tenant.md) A10);
 - an actor of the primary tenant, for everything else.
+
+**A tenant's entity source is the counterpart.** Its load and its follower write into the tenant's `source/{name}` partition, so they run as one of that tenant's accounts, which `--subsidiary` names and without which the run is refused before it writes: the operator cannot attest there without an authority record ([08](08-tenants-and-instances.md) §8.1). A load or follower queued for the tenant runs as the account it was queued under ([0046](../decisions/0046-primary-tenant.md) A14). Each write path chooses its actor by these rules; no check at append yet refuses a record whose attestor they do not allow.
 
 It is the instance counterpart of [0040](../decisions/0040-instance-prerogatives.md) §1's rule for a tenant's partitions. Nothing the instance holds on its own behalf is written into the primary tenant's partitions, so a transfer of the primary tenant moves no records and splits no history.
 

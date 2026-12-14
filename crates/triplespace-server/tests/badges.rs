@@ -265,6 +265,7 @@ async fn a_retired_property_carries_its_badge_everywhere() {
         writers: 1,
         no_gap_check: true,
         keep_stream: false,
+        subsidiary: None,
     })
     .await
     .expect("sync");
