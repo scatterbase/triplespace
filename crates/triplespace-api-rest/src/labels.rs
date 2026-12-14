@@ -419,28 +419,47 @@ pub async fn handle(
             Err(e) => return internal(&e),
         };
         let first_unheld = chain.iter().position(|l| !shared.contains(l));
+        let rows: Vec<_> = rows
+            .into_iter()
+            .filter(|row| !hidden.entity(&row.id, &row.held))
+            .filter_map(|row| EntityId::parse(&row.id).ok().map(|id| (id, row)))
+            .collect();
+        // The languages before the label found that only the record holds, of each
+        // mirrored entity: read through `t:` (03 §12.1), in one round trip.
+        let unheld_langs: Vec<(EntityId, Vec<String>)> = rows
+            .iter()
+            .filter(|(_, row)| row.shared)
+            .filter_map(|(id, row)| {
+                let upto = row.label.as_ref().map_or(chain.len(), |l| l.at);
+                let langs: Vec<String> = chain[..upto]
+                    .iter()
+                    .filter(|l| !shared.contains(*l))
+                    .cloned()
+                    .collect();
+                (first_unheld.is_some() && !langs.is_empty()).then(|| (id.clone(), langs))
+            })
+            .collect();
+        let reader = app.l0().reader(client);
+        let record = match triplespace_api_action::term_cache::shared_terms(
+            &app,
+            client,
+            &reader,
+            &unheld_langs,
+        )
+        .await
+        {
+            Ok(r) => r,
+            Err(e) => return internal(&e),
+        };
         let mut by_id: BTreeMap<String, Option<Label>> = BTreeMap::new();
-        for row in rows {
-            if hidden.entity(&row.id, &row.held) {
-                continue;
-            }
+        for (id, row) in rows {
             let mut label = row.label;
-            let Ok(id) = EntityId::parse(&row.id) else {
-                continue;
-            };
-            let unread = first_unheld.filter(|u| label.as_ref().is_none_or(|l| l.at > *u));
-            if row.shared && unread.is_some() {
-                match read::current(&app.l0().reader(client), app.order(), &tenant.slug, &id).await
-                {
-                    Ok(Some(current)) => {
-                        label = better(
-                            label,
-                            along(&current.resolved.entity.labels, &chain, LabelOrigin::Stored),
-                        );
-                    }
-                    Ok(None) => {}
-                    Err(e) => return internal(&e),
-                }
+            if let Some(terms) = record.get(id.as_str()) {
+                let labels: BTreeMap<String, String> = terms
+                    .iter()
+                    .filter_map(|(l, t)| t.label.clone().map(|text| (l.clone(), text)))
+                    .collect();
+                label = better(label, along(&labels, &chain, LabelOrigin::Stored));
             }
             label = better(label, derived(&id, &chain));
             by_id.insert(row.id, label);
@@ -528,20 +547,24 @@ pub async fn handle(
         let Ok(id) = parse_id(given).map(|id| entity_json::canonical_in(id, registry)) else {
             continue;
         };
-        let current =
-            match read::current(&app.l0().reader(client), app.order(), &tenant.slug, &id).await {
-                Ok(Some(c)) => c,
-                Ok(None) => continue,
-                Err(e) => return internal(&e),
-            };
-        if hidden.every_entity() || hidden.entity(id.as_str(), &acl_read::Held::of(&current)) {
+        // Through the entity's `e:` entry (03 §12.1).
+        let composed = match triplespace_api_action::entity_cache::composed_in(
+            &app,
+            client,
+            &app.l0().reader(client),
+            &tenant.slug,
+            &id,
+        )
+        .await
+        {
+            Ok(Some(c)) => c,
+            Ok(None) => continue,
+            Err(e) => return internal(&e),
+        };
+        if hidden.every_entity() || hidden.entity(id.as_str(), &composed.held) {
             continue;
         }
-        if let Some(l) = along(
-            &current.resolved.entity.descriptions,
-            &chain,
-            LabelOrigin::Stored,
-        ) {
+        if let Some(l) = along(&composed.entity.descriptions, &chain, LabelOrigin::Stored) {
             descriptions.insert(given.clone(), l.json(&chain));
         }
     }

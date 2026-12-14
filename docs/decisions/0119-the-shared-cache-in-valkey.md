@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-13
-- **Updated:** 2026-12-14 (A7)
+- **Updated:** 2026-12-14 (A8)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0014](0014-caches-and-search.md), [0033](0033-backend-stack.md), [0056](0056-security-model.md), [0057](0057-web-tier.md)
 
@@ -142,7 +142,7 @@ His answers to the draft, reviewing it the same day:
 ### A6. Single flight and the lock key
 
 - **Date:** 2026-12-13
-- **Source:** Direct: Claude, while building single flight and the lock key for `e:`, 2026-12-13; unconfirmed
+- **Source:** Direct: Claude, while building single flight and the lock key for `e:`, 2026-12-13; confirmed by James, 2026-12-14
 - **Change:** extends §6
 - **Summary:** Single flight is per process and per key: the first request to miss computes, the rest wait for its answer, and the key is forgotten once answered, so a later request looks in L1 again. A computation that fails, or whose request is cancelled, is not handed on: the next waiter computes. The lock key between servers is `lock:{key}`, a key of 03 §12.3 without the epoch or tenant prefix, so no purge pattern finds it; its value is a token of its holder, and it is released by a compare-and-delete, so a holder whose lock lapsed does not release another's. It lasts five seconds. The holder looks for the entry once more after taking it, then composes and writes it; a server that finds it held looks for the entry at intervals doubling from 10 to 250 milliseconds while the lock lasts, then composes itself. It is taken on every `e:` miss rather than only a large entity's, since the size is not known before composing and one round trip is small beside a composition. Single flight applies where L1 is configured, whether or not it answers; with no Valkey configured a read composes as before, with neither. Chapter text: 03 §9.4, §12.3.
 
@@ -154,3 +154,10 @@ His answers to the draft, reviewing it the same day:
 - **Summary:** §2's fallbacks are built for everything that exists: reads miss and writes drop, single flight holds and the lock is skipped, the `rl:`, `createaccount` and `badlogin` counters and spent challenges and external-login flows fall back, deletions wait, calls fail at once while Valkey is marked down, and the outage is logged and reported in `siprop=triplespace`. Four lines name features not built: the OAuth server's request handles and authorization and device codes, the auth host's requests and login codes, the edit-filter throttles, and `instance check`'s report of a Valkey that does not answer. Each is now part of its own feature's text and is built with it, as 0025 §8, 0089 §5, 0030 §11 and 0056 §10 hold it, rather than holding §2 open. Chapter text: 03 §4.13, §4.16; 20 §5.3.
 
 Replaced text: §2 of this ADR, as 03 §4.13, §4.16 and 20 §5.3 stood.
+
+### A8. Shared entity entries, and the `t:` and `prov:` keys
+
+- **Date:** 2026-12-14
+- **Source:** Direct: Claude, while building the shared `e:` key and the `t:` and `prov:` keys, 2026-12-14; unconfirmed
+- **Change:** extends §6
+- **Summary:** A tenant with no row of its own for an entity reads the shared row (03 §7), so its `e:` entry is kept once for every such tenant under the shared key, `c{epoch}::e:{id}:{gen}:-:{ver}`, of the shared row alone; it is composed under the shared view, with tenant `''`, never under the tenant that missed first, since that tenant's clusters can change how the statements of graphs are fused even where it has no row. A read with Valkey is therefore served the shared view's composition where one without is served the tenant's; the two differ only there. `t:` is a shared key of the shared row's generation and version, holding the label and description in one language, either absent; on a miss the entity comes through its `e:` entry, and every language the read asked of it is written at once; one request's entries are read in one round trip. `prov:` is always the tenant's key, since what minted the entity, what is projected onto it and the tenant's providers are the tenant's, and carries a last segment hashing each graph's sync time, upstream version and job and the frontier of the tenant's table of names, which change with no new version. Every family goes through the one path of 03 §9.4: a look, single flight, the lock key, and the entry kept for its TTL. The rest of 03 §12.1 is not built: `d:`, `sug:`, `post:`, `th:` and `tp:` depend on the viewer or have no version to key by yet, `p:` waits on the render epoch and the dependencies of 0042 §10, and `css:` and `fi:` on the features they cache. Chapter text: 03 §9.4, §12.1.

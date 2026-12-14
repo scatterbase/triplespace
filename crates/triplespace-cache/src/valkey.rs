@@ -201,6 +201,24 @@ impl L1 {
         value::decode(&stored?)
     }
 
+    /// The bodies stored under `keys`, in order, in one round trip: each `None` where
+    /// [`L1::get`] would miss, and every one `None` where Valkey does not answer.
+    pub async fn get_many(&self, keys: &[String]) -> Vec<Option<Vec<u8>>> {
+        if keys.is_empty() {
+            return Vec::new();
+        }
+        let stored: Vec<Option<Vec<u8>>> = self
+            .command(redis::cmd("MGET").arg(keys).clone())
+            .await
+            .unwrap_or_default();
+        let mut out: Vec<Option<Vec<u8>>> = stored
+            .into_iter()
+            .map(|v| v.and_then(|b| value::decode(&b)))
+            .collect();
+        out.resize(keys.len(), None);
+        out
+    }
+
     /// Stores `body` under `key` for `ttl`, the key's ceiling (03 §12.1). Returns whether
     /// it was stored: not when Valkey does not answer, the body is too large to keep
     /// ([`value::MAX_STORED`]), or `ttl` is under a millisecond, since no key is written
@@ -238,6 +256,32 @@ impl L1 {
                 .await?;
         }
         Ok(gone)
+    }
+
+    /// Every key matching `pattern` ([`crate::key::matches`]), by one scan of the keyspace:
+    /// for operators' tools and tests, never a request's path.
+    ///
+    /// # Errors
+    /// [`Unavailable`] where Valkey stopped answering before the scan finished.
+    pub async fn keys_matching(&self, pattern: &str) -> Result<Vec<String>, Unavailable> {
+        let mut cursor: u64 = 0;
+        let mut out = Vec::new();
+        loop {
+            let (next, keys): (u64, Vec<String>) = self
+                .command(
+                    redis::cmd("SCAN")
+                        .arg(cursor)
+                        .arg("COUNT")
+                        .arg(SCAN_COUNT)
+                        .clone(),
+                )
+                .await?;
+            out.extend(keys.into_iter().filter(|k| crate::key::matches(pattern, k)));
+            if next == 0 {
+                return Ok(out);
+            }
+            cursor = next;
+        }
     }
 
     /// Unlinks every key matching any of `patterns` ([`crate::key::matches`]), in one scan
