@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-11-16 (A58)
+- **Updated:** 2026-12-13 (A59)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -634,3 +634,12 @@ Replaced text: 19 §3.10.
 - **Source:** 0028 §11
 - **Change:** extends §2, §11
 - **Summary:** The identity line of a mirrored provider-tenant entity is the same under every tenancy preset, and on a farm the account page shows the farm account and every linked tenant account, labelled Public. This records an extension made when 0028 was written, on 2026-09-27: its heading has said so since then and the chapter text has carried it, but this log had no entry. No text changes with this entry. Chapter text: 19 §1.3, §2.4.
+
+### A59. The Discussion tab is a link; history scopes; a thread carries its subject's header
+
+- **Date:** 2026-12-13
+- **Source:** 0120 §1, §5, §6
+- **Change:** amends §2, §5.6; extends §5, §5.7
+- **Summary:** The Discussion tab of an entity or document page leads to the subject's Discussion section on its first tab, not to a talk page of its own, and the tabs table's thread row covers user talk pages rather than talk pages. A thread page's header carries its home subject's identity line and title above its own. A subject's history has scopes: Page, Discussion and Both, with Thread and Post inside Discussion, drawn as a trail the reader widens; **what changed** keeps, beside the page's rows, the threads anchored to the parts it selects; a Both history's discussion rows have no compare buttons, so a comparison is always of one kind. Chapter text: 19 §1.3, §3.3, §3.7.
+
+Replaced text: 19 §1.3, §3.7.

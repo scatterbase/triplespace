@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-06 (A41)
+- **Updated:** 2026-12-13 (A42)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0018](0018-tenants.md), [0022](0022-federation.md)
 
@@ -454,3 +454,11 @@ Replaced text: 16 §6.1.
 - **Change:** extends §7
 - **Summary:** The composite history keeps a deleted thread's `delete` events as the log does. The history and the log read one set (A35), and the history already carries the event of a thread's leaving by detachment or by a move, so the deletion is kept in the set and not in the log alone; a deleted thread's revisions still leave the history (09 §6.2). The alternative is a second set for the log. Chapter text: 16 §6.1.
 
+### A42. Discussion on the subject's page; anchors; history scopes
+
+- **Date:** 2026-12-13
+- **Source:** 0120 §1, §2, §3, §4, §5, §7
+- **Change:** amends §8; extends §1, §2, §4, §7, §9
+- **Summary:** A subject's talk page is drawn on the subject's own page, as a Discussion section at the end of its first tab, and viewing a talk title redirects there; the talk page is unchanged as data and to the API, and user talk pages and boards keep their own page. Each attachment of a thread may carry an anchor, naming the part of that page's subject the thread is about or a post of another thread attached there, by the new `anchor` field on `create`, `also`, `move` and `attach` and the new `anchor` operation; an anchor is resolved when read, and one whose part has gone leaves the thread at the end of the section. `anchor` is a revision, not a log event, and a talk page's wikitext says under each anchored thread's heading what it is about. The talk page's composite history is the Discussion scope of the subject's history. The Discussion tab is a link to the section. Chapter text: 14 §1.2, §1.3, §1.5, §1.7, §3.6; 16 §6.1; 19 §6.1; `docs/registry/routes.toml`.
+
+Replaced text: 19 §6.1.

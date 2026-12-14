@@ -359,6 +359,7 @@ route POST /tenancy/primary/offer
 route POST /tenancy/primary/withdraw
 route POST /tenancy/requests
 route POST /tenancy/requests/{}/invitation
+route POST /thread/{}/anchor
 route POST /thread/{}/upstream-reply
 route POST /watchlist/seen
 route POST /watchlist/token

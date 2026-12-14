@@ -621,8 +621,8 @@ sources = "[0069](../decisions/0069-synchronized-talk-pages.md) §9"
 
 [[route]]
 routes = ["GET /page/{talk page or board ID}/threads"]
-purpose = "Every attached thread with status, `home` (`true` or `false`) and last activity, without their posts, or with `posts=1` or `posts=html` each with its thread as `GET /thread/{id}` gives it, so that a talk page is one read ([0019](../decisions/0019-discussions.md) A38); foreign threads, each with `origin` `{repo, n, state, anchor}` and no title; filter `origin=local|upstream`"
-sources = "[0019](../decisions/0019-discussions.md) §9; [0049](../decisions/0049-boards.md) §11; [0069](../decisions/0069-synchronized-talk-pages.md) §9"
+purpose = "Every attached thread with status, `home` (`true` or `false`), `anchor` and `resolved` where its attachment to this page has one ([0120](../decisions/0120-discussion-on-the-subjects-page.md) §3) and last activity, without their posts, or with `posts=1` or `posts=html` each with its thread as `GET /thread/{id}` gives it, so that a talk page is one read ([0019](../decisions/0019-discussions.md) A38); foreign threads, each with `origin` `{repo, n, state, anchor}` and no title; filter `origin=local|upstream`"
+sources = "[0019](../decisions/0019-discussions.md) §9; [0049](../decisions/0049-boards.md) §11; [0069](../decisions/0069-synchronized-talk-pages.md) §9; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §7"
 
 [[route]]
 routes = ["GET /page/{id}/upstream-diff"]
@@ -916,23 +916,28 @@ sources = "[0028](../decisions/0028-tenancy-policy.md) §11; [0046](../decisions
 
 [[route]]
 routes = ["POST /thread"]
-purpose = "`create`; accepts `also` and `pinned`, each written as a record of its own after the `create` ([0019](../decisions/0019-discussions.md) A37). An actor target may name its account, `{kind: \"actor\", name}`, a registered account or a bot on the tenant; a name none holds is `ts-no-target` ([0019](../decisions/0019-discussions.md) A30)"
-sources = "[0019](../decisions/0019-discussions.md) §9; [0049](../decisions/0049-boards.md) §11"
+purpose = "`create`; accepts `also` and `pinned`, each written as a record of its own after the `create` ([0019](../decisions/0019-discussions.md) A37). An actor target may name its account, `{kind: \"actor\", name}`, a registered account or a bot on the tenant; a name none holds is `ts-no-target` ([0019](../decisions/0019-discussions.md) A30). Accepts `anchor` for the home and in each `also` entry, the part of that page the thread is about, refused with `ts-bad-anchor` where it does not fit ([0120](../decisions/0120-discussion-on-the-subjects-page.md) §3)"
+sources = "[0019](../decisions/0019-discussions.md) §9; [0049](../decisions/0049-boards.md) §11; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §7"
 
 [[route]]
 routes = ["GET /thread/{page ID}"]
-purpose = "The thread: subject, `home` and `listings` (each with the talk page ID, title and time attached), status, and its posts as `as:Note` objects in tree order. For a foreign thread, read-only: the origin, state, section, comment tree (names omitted; hashes and DiscussionTools anchors given) and the upstream revision"
-sources = "[0019](../decisions/0019-discussions.md) §9; [0049](../decisions/0049-boards.md) §11; [0069](../decisions/0069-synchronized-talk-pages.md) §9"
+purpose = "The thread: subject, `home` and `listings` (each with the talk page ID, title and time attached, and its `anchor` with `resolved`, `true` or `false`, where it has one) ([0120](../decisions/0120-discussion-on-the-subjects-page.md) §3), status, and its posts as `as:Note` objects in tree order. For a foreign thread, read-only: the origin, state, section, comment tree (names omitted; hashes and DiscussionTools anchors given) and the upstream revision"
+sources = "[0019](../decisions/0019-discussions.md) §9; [0049](../decisions/0049-boards.md) §11; [0069](../decisions/0069-synchronized-talk-pages.md) §9; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §7"
+
+[[route]]
+routes = ["POST /thread/{page ID}/anchor"]
+purpose = "`anchor`, `{target, anchor, base}`: the attachment `target` names takes the anchor, and a null `anchor` clears it; with an optional summary ([0120](../decisions/0120-discussion-on-the-subjects-page.md) §3)"
+sources = "[0120](../decisions/0120-discussion-on-the-subjects-page.md) §7"
 
 [[route]]
 routes = ["POST /thread/{page ID}/attach", "POST /thread/{page ID}/detach"]
-purpose = "`attach` and `detach`, each with a target and a base offset; an actor target may name its account, as on `POST /thread` ([0019](../decisions/0019-discussions.md) A31)"
-sources = "[0019](../decisions/0019-discussions.md) §9; [0049](../decisions/0049-boards.md) §11"
+purpose = "`attach` and `detach`, each with a target and a base offset; `attach` accepts `anchor`, the part of the target the thread is about ([0120](../decisions/0120-discussion-on-the-subjects-page.md) §3); an actor target may name its account, as on `POST /thread` ([0019](../decisions/0019-discussions.md) A31)"
+sources = "[0019](../decisions/0019-discussions.md) §9; [0049](../decisions/0049-boards.md) §11; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §7"
 
 [[route]]
 routes = ["POST /thread/{page ID}/move"]
-purpose = "`move`, with a base offset; accepts `keep`. An actor target may name its account ([0019](../decisions/0019-discussions.md) A31)"
-sources = "[0019](../decisions/0019-discussions.md) §9; [0049](../decisions/0049-boards.md) §11"
+purpose = "`move`, with a base offset; accepts `keep` and `anchor`, and a move without `anchor` leaves the thread unanchored ([0120](../decisions/0120-discussion-on-the-subjects-page.md) §3). An actor target may name its account ([0019](../decisions/0019-discussions.md) A31)"
+sources = "[0019](../decisions/0019-discussions.md) §9; [0049](../decisions/0049-boards.md) §11; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §7"
 
 [[route]]
 routes = ["POST /thread/{id}/pin", "POST /thread/{id}/unpin"]

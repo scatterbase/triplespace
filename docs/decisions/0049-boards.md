@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-01
-- **Updated:** 2026-10-09 (A6)
+- **Updated:** 2026-12-13 (A7)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0012](0012-api-requirements.md), [0014](0014-caches-and-search.md), [0021](0021-notifications.md), [0028](0028-tenancy-policy.md), [0045](0045-table-content-model.md), [0047](0047-special-pages.md)
 
@@ -161,3 +161,10 @@ Replaced text: §12 of this ADR.
 - **Date:** 2026-10-09
 - **Source:** 0050 §14
 - **Change:** relocates §1–§15
+
+### A7. Every attachment may carry an anchor
+
+- **Date:** 2026-12-13
+- **Source:** 0120 §3
+- **Change:** extends §6, §7
+- **Summary:** Each attachment, home or listing, may carry its own anchor into its own page, as each may carry a pin: `attach` and each `also` entry may carry one, a `move` with `keep` leaves the old home's anchor on its listing, and a `detach` takes the listing's away. On a board, an anchor can only name a post of another thread attached there. Chapter text: 14 §3.6, §3.7.

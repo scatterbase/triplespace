@@ -46,7 +46,7 @@ The global header holds:
 
 ### 1.3 The page header: identity line, title and tabs
 
-*Sources: [0010](../decisions/0010-site-ui.md) §2; [0038](../decisions/0038-page-metadata-and-categories.md) §7; [0018](../decisions/0018-tenants.md) §11; [0022](../decisions/0022-federation.md) §11; [0024](../decisions/0024-subsidiary-accounts.md) §9; [0056](../decisions/0056-security-model.md) §13; [0028](../decisions/0028-tenancy-policy.md) §11; [0067](../decisions/0067-proposals.md) §7; [0097](../decisions/0097-versioning-and-skins.md) §11; [0012](../decisions/0012-api-requirements.md) A100.*
+*Sources: [0010](../decisions/0010-site-ui.md) §2; [0038](../decisions/0038-page-metadata-and-categories.md) §7; [0018](../decisions/0018-tenants.md) §11; [0022](../decisions/0022-federation.md) §11; [0024](../decisions/0024-subsidiary-accounts.md) §9; [0056](../decisions/0056-security-model.md) §13; [0028](../decisions/0028-tenancy-policy.md) §11; [0067](../decisions/0067-proposals.md) §7; [0097](../decisions/0097-versioning-and-skins.md) §11; [0012](../decisions/0012-api-requirements.md) A100; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §1, §6.*
 
 The page header has three parts:
 
@@ -56,9 +56,9 @@ The page header has three parts:
 
 | Page kind | Tabs |
 |---|---|
-| Entity view | Statements, Identifiers, Sitelinks, Labels in other languages, History, Links here, and Talk (§6.1); a property adds Constraints (§6.4) |
-| Document page | Read, Edit, Page data (§1.4), History, Links here, and Talk |
-| Thread, talk page | The posts as a tree, or the list of threads (§6.1), with Page data (§1.4) and History |
+| Entity view | Statements, Identifiers, Sitelinks, Labels in other languages, History, Links here, and Discussion (§6.1); a property adds Constraints (§6.4) |
+| Document page | Read, Edit, Page data (§1.4), History, Links here, and Discussion |
+| Thread, user talk page | The posts as a tree, or the list of threads (§6.1), with Page data (§1.4) and History |
 | File page | The file, its versions, its usage and metadata (§6.6) |
 | User | User page, Contributions, Jobs, Links here |
 | Job | Summary, Changes, Rejected |
@@ -70,7 +70,8 @@ This is the one tabs table; [0038](../decisions/0038-page-metadata-and-categorie
 - **Tools about the page** go in a **Tools** menu beside the tabs, the `tools` menu of §5.10: **Related changes** (`Special:RecentChangesLinked`) and **Page information** (`Special:PageInfo`), for a document page or an entity that exists ([0097](../decisions/0097-versioning-and-skins.md) A15).
 - **Less common actions** go in the page's overflow menu. For a document page these are Move, Change content model, **Protect…** and **Delete…**, with an option to delete the talk page too; a deleted page shows **Undelete…** to those who may (§6.3). An entity page's overflow menu also carries "Propose to {wiki}" (§6.10).
 - **Links here** is served by the links projection ([0008](../decisions/0008-namespaces-and-document-pages.md) §10; [10](10-pages-and-content-models.md)): it is `Special:WhatLinksHere/{title}`, from `list=backlinks`. A free title has the tab too, listing its wanted links ([0010](../decisions/0010-site-ui.md) A50). An entity's lists, beside the pages that link to it, the entities that refer to it, each by its label with where it refers (in a statement, a qualifier, a reference), from `GET /entity/{id}/referrers` ([17](17-federation-and-publication.md) §5.3; [0012](../decisions/0012-api-requirements.md) A100); the two lists page separately.
-- **Talk** reads **Discussion**, as on MediaWiki, and leads to the talk page (§6.1); a page or entity that does not exist has none, since its talk page does not exist either ([14](14-discussions.md) §1.3; [0010](../decisions/0010-site-ui.md) A50).
+- **Discussion**, MediaWiki's label for the talk tab, is not a page of its own: it leads to the subject's **Discussion section** at the end of its first tab, `#discussion`, and shows the thread count ([0120](../decisions/0120-discussion-on-the-subjects-page.md) §1; §6.1). A page or entity that does not exist has none, since its talk page does not exist either ([14](14-discussions.md) §1.3; [0010](../decisions/0010-site-ui.md) A50).
+- **A thread page's header** carries its home's subject above its own: the subject's identity line and title, as small links, then the thread's subject as the title, so a thread about `wikimedia:enwiki-p69420` reads as about "en.wikipedia.org: Guido d'Arezzo" and not as a bare code. A thread homed on a user talk page carries the user's name, and one homed on a board the board's title ([0120](../decisions/0120-discussion-on-the-subjects-page.md) §6).
 - **The Page data tab** shows a document page's or thread's own statements in the statement UI, with projected statements read-only (§1.4).
 - **The Sitelinks tab** groups links by host, each host a Domain chip linking to `Domain:{host}` (§6.4).
 - **A deleted page or entity** shows, to everyone outside the deleting group, the frame with the deletion log entry in place of the content (§6.3).
@@ -328,7 +329,7 @@ The editor component itself is §5.5.
 
 ### 3.3 What a history covers
 
-*Sources: [0010](../decisions/0010-site-ui.md) §5, §5.1; [0039](../decisions/0039-files-and-media.md) §18.*
+*Sources: [0010](../decisions/0010-site-ui.md) §5, §5.1; [0039](../decisions/0039-files-and-media.md) §18; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §5.*
 
 **One backing.** The history of an entity is read from `view.entity_history (tenant, canonical_id, time, partition, offset, kind, member)`, which composition writes ([03](03-storage-caches-and-search.md); [16](16-logs-feeds-and-notifications.md) §3.2): one row per record in any source partition keyed to the entity or a member of its cluster, and one per upstream log event keyed to a member, each with its kind and the member it is keyed to. The page is one keyset query over that index, bounded by the entity's own record count, served by `GET /entity/{id}/history` ([18](18-api.md) §3.2); nothing is merged from `log.record` or `view.activity` at request time, and upstream log events are not activity rows.
 
@@ -346,6 +347,14 @@ It covers records in every source partition:
 A document page's history lists its records in the `pages` partition, from `view.activity`. A file page's interleaves uploads with text and statement revisions, each row labelled by kind ([0039](../decisions/0039-files-and-media.md) §18).
 
 **A history has the feeds' filter panel** ([0010](../decisions/0010-site-ui.md) A56): a disclosure above the rows, open while a filter is on, holding a form that works without JavaScript. It narrows the history to one user's rows, to rows carrying a tag, to the days between two dates, and leaves out bot edits and minor edits, as recent changes and the watchlist can. An entity's history can also be narrowed by **what changed**: labels, descriptions, aliases, sitelinks or statements, and within those a language, a site or a property ([16](16-logs-feeds-and-notifications.md) §4.1). The filters are in the address (`user`, `tagfilter`, `from`, `to`, `hidebots`, `hideminor`, `changed`, `changedkey`), are kept by the source switch and the pager, and **Show the whole history** drops them.
+
+**A subject's history has a scope** ([0120](../decisions/0120-discussion-on-the-subjects-page.md) §5): what the subject itself and the discussion about it have done, read in one place and one frame.
+
+- **Page**, the default: the subject's own records, as above.
+- **Discussion**: its talk page's composite history, every thread attached to it with the attach, detach and move events ([16](16-logs-feeds-and-notifications.md) §6.1).
+- **Both**: the two in one sequence by time, each discussion row marked with a Discussion chip and its thread's subject.
+
+Two narrower scopes sit inside Discussion: **Thread**, the rows of one thread, and **Post**, one post's text and its edits. The scopes are drawn above the rows as a trail, **Post › Thread › Discussion**, then **Page** and **Both**, each a link that keeps the filters, so a reader who came from a post widens the view one step at a time; only the steps the reader came by are drawn on the left. The scope is in the address: `scope=page|discussion|both`, narrowed by `thread={page ID}` and `post={revid}`. A talk title's `?action=history` is the Discussion scope of its subject's history, and a thread's is the Thread scope of its home subject's (§6.1). **Both** reads the two histories by their own keysets and merges the pages by time; its pager carries a cursor for each. The filter panel narrows every row. **What changed** narrows the page's rows to the parts it selects and the discussion's to the threads anchored to those parts on this subject's talk page, so `changed=statements&changedkey=P31` shows P31's edits and the discussion about them; a filter to one statement, as **History of this value** sets, keeps the threads anchored to that statement. A user talk page or a board has no subject page, and its composite history is its only scope.
 
 ### 3.4 History rows
 
@@ -404,17 +413,18 @@ The upstream history fetch is a server component. It reads the provider registry
 
 ### 3.7 Comparing, and narrower histories
 
-*Sources: [0010](../decisions/0010-site-ui.md) §5.6, §5.7.*
+*Sources: [0010](../decisions/0010-site-ui.md) §5.6, §5.7; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §5.*
 
 - **Compare works within one source.** A reader can compare two local revisions, or two observed states of a mirror that keeps them.
 - **The resolved view at a past time cannot be compared.** It depends on mirror states that compaction may have dropped. This is why the compare controls appear only on rows whose source keeps history.
 - **A comparison between two local revisions** shows the change in the local graph's own assertions, drawn as in §3.8.
-- **The compare form** is MediaWiki's ([0010](../decisions/0010-site-ui.md) A49): a GET form around the history's rows, whose rows with a local revision carry two radio buttons, `oldid` for the older side and `diff` for the newer, in a first column; a mirror's syncs have no revision ID to compare yet, and a discussion's history has no form. The newest two rows are chosen to begin with, and the newest of the history cannot be the older side. It needs no script: `oldid` and `diff` given newest first are swapped, on document pages and entities alike, as MediaWiki does.
+- **The compare form** is MediaWiki's ([0010](../decisions/0010-site-ui.md) A49): a GET form around the history's rows, whose rows with a local revision carry two radio buttons, `oldid` for the older side and `diff` for the newer, in a first column; a mirror's syncs have no revision ID to compare yet, and a discussion's history has no form, nor have the discussion rows of a **Both** history, so the two sides of a comparison are always of one kind ([0120](../decisions/0120-discussion-on-the-subjects-page.md) §5). The newest two rows are chosen to begin with, and the newest of the history cannot be the older side. It needs no script: `oldid` and `diff` given newest first are swapped, on document pages and entities alike, as MediaWiki does.
 
-Two narrower histories exist:
+Narrower histories:
 
 - **"History of this value"** in a value's menu (§4.8) opens the same list, filtered to one statement ID.
 - **A log view** lists only log events for the entity.
+- **Thread** and **Post**, the scopes inside a subject's Discussion history (§3.3; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §5).
 
 ### 3.8 Diffs
 
@@ -706,9 +716,9 @@ Statement editing requires JavaScript, as on Wikidata (§5.3).
 
 ### 4.8 Components
 
-*Sources: [0003](../decisions/0003-statement-ui.md) §9; [0031](../decisions/0031-property-constraints.md) §7; [0114](../decisions/0114-badges.md) §4.*
+*Sources: [0003](../decisions/0003-statement-ui.md) §9; [0031](../decisions/0031-property-constraints.md) §7; [0114](../decisions/0114-badges.md) §4; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §4.*
 
-The shapes are arrangements of twelve shared components, not separate widgets.
+The shapes are arrangements of thirteen shared components, not separate widgets.
 
 | Component | Contents |
 |---|---|
@@ -723,7 +733,8 @@ The shapes are arrangements of twelve shared components, not separate widgets.
 | Source chip | The provider code in monospace, or "Local" |
 | Correction chip | Collapsed, expanded, redundant and dangling states (§4.4) |
 | Constraint marker | An icon by severity beside a violating value. Its popover names the constraint, its source, its clarification text and the parameter that failed. Nothing is drawn where there is no violation ([0031](../decisions/0031-property-constraints.md) §3) |
-| Value menu | Edit; Make this the best value; Mark as deprecated…; Copy statement ID; History of this value. Built: the two rank items (§4.4) |
+| Value menu | Edit; Make this the best value; Mark as deprecated…; Copy statement ID; History of this value; Discuss this value ([0120](../decisions/0120-discussion-on-the-subjects-page.md) §4). Built: the two rank items (§4.4) |
+| Discussion marker | A speech-bubble pill with the number of threads anchored to a value, a property's group, or a term or sitelink row, beside it; drawn only where there is one ([0120](../decisions/0120-discussion-on-the-subjects-page.md) §4; §6.1) |
 
 The constraint marker sits in the value cell and follows the rule that nothing is drawn where nothing differs: an entity with no violations looks as it did ([0031](../decisions/0031-property-constraints.md) §7; §6.4). The visual tokens (colour, type, spacing) come from the theme (§5.1).
 
@@ -941,21 +952,26 @@ Codex components are Plain's macros, not functions, and so are a form's controls
 
 ### 6.1 Threads, talk pages and boards
 
-*Sources: [0019](../decisions/0019-discussions.md) §8; [0049](../decisions/0049-boards.md) §8.*
+*Sources: [0019](../decisions/0019-discussions.md) §8; [0049](../decisions/0049-boards.md) §8; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §1, §2, §4, §5.*
 
 The data model of threads, posts and boards is [14](14-discussions.md).
+
+- **Discussion is on the subject's page** ([0120](../decisions/0120-discussion-on-the-subjects-page.md) §1). An entity view ends its Statements tab, and a document page its Read tab, with a **Discussion** section, `#discussion`: the subject's talk page drawn in place, with everything this section says a talk page shows (pinned threads, order, collapsed summaries, the new-thread form, a followed repository's foreign threads, a mirrored entity's link to its upstream talk page). Work done to make the subject readable, its identity line, its title, the labels of the entities its threads mention, is done once, for the page. The section is drawn on the server and works without JavaScript, and is cached apart from the subject's rendering, so a post does not make the subject render again. A subject with no threads shows the new-thread form under the heading alone. The section's foot has **Discussion history**, the Discussion scope of the subject's history (§3.3). A user talk page and a board keep their own page, since neither has a subject page to draw it on.
+- **A talk title opens its subject's Discussion section** ([0120](../decisions/0120-discussion-on-the-subjects-page.md) §2). Viewing `Item talk:Q42` redirects to `Item:Q42#discussion`; `?action=history` on it redirects to the subject's history with `scope=discussion`; `?diff=` on it is unchanged ([16](16-logs-feeds-and-notifications.md) §6.1). The API's reads of the talk title are unchanged ([14](14-discussions.md) §1.3), and so are its links: a red or blue link to a talk title still says whether the talk page exists. User talk and board titles do not redirect.
+- **Anchored threads** ([0120](../decisions/0120-discussion-on-the-subjects-page.md) §4). A thread anchored on a page ([14](14-discussions.md) §1.7), as its home or as a listing, shows there twice: as a **Discussion marker** beside that part (§4.8), and in the Discussion section with every other thread, headed **About** and the part, linked to it. The marker counts the threads anchored there and opens them in place beneath the part; without JavaScript it is a link to the first one's entry in the Discussion section, `#thread-{page ID}`. Threads are drawn in full only in the section, so a dense statement list stays a list. A thread whose anchor is unresolved is drawn in the section only, headed **About** and the part with "no longer on this page" and, for a statement, a link to **History of this value** (§3.7). A thread is started about a part from that part: **Discuss this value** in a value's menu, **Discuss this property** in a group card's menu, the same in a term or sitelink row's menu, **discuss** beside **edit** on a document page's section heading, and **Discuss this comment** among a post's controls, each opening the new-thread form with the anchor chosen and shown. A thread anchored to a post shows its marker beside that post, on the thread page and wherever the post's thread is drawn on that page.
+- **Each post's history control** opens the subject's history at the Post scope, and a thread's head has **History**, the Thread scope (§3.3; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §5). Each widens from there.
 
 - **A thread page** shows its posts as a tree, indented to the instance's `thread.max_depth`. A post deeper than that is shown at the limit with a "replying to" link to its parent; its stored parent is unaffected. Each post has an anchor `#post-{revid}`, a permalink (`Special:PermanentLink/{revid}`), reply, edit and history controls, and the hiding controls of §3.4 for those who hold the rights.
 - **Pinned threads first.** A talk page lists its pinned threads first, in the order they were pinned, marked with a pin, and exempt from the age rule of [0019](../decisions/0019-discussions.md) §6, though not the status rule ([0069](../decisions/0069-synchronized-talk-pages.md) §4). Each thread's head on a talk page has **Pin here** or **Unpin here**, for those who hold the rights ([0049](../decisions/0049-boards.md) §13), which opens the pin form below with that page chosen ([0019](../decisions/0019-discussions.md) A31).
 - **Order.** After the pinned threads, a talk page or board lists its threads in the order they were attached *to that page*, newest last, as MediaWiki readers expect, with a switch to order by last activity. A thread is attached to its home when it is created or moved there, and to a listing when it is listed, so a thread listed on a board today appears as new there rather than among threads from last year. For a thread that never moves and is never listed, attachment order is creation order. Each thread shows its subject, status, home and listings, participant count, last activity, and its posts or a collapsed summary per [0019](../decisions/0019-discussions.md) §6. A "new thread" form creates one attached to this page.
 - **Where a thread lives.** A thread's header shows its home first, marked as home, then its listings, as "Also on …" links. On a listing page, the summary in the listing says "Started on Item talk:Q42".
 - **Attaching.** The new-thread form has an "Also post to…" field that takes titles of talk pages and boards, up to the limit.
-- **Thread actions.** A thread page's overflow menu (§1.3) offers **Rename…**, **Move…**, **List on…**, **Remove a listing…**, **Pin…**, **Unpin…**, **Close…** and **Reopen…**, each to those whose rights allow it ([0049](../decisions/0049-boards.md) §13; [09](09-security-and-moderation.md) §8.1) and where the thread gives it something to do. Each is a form with a confirm button that works without JavaScript and carries the thread's base offset, so a change made meanwhile is an edit conflict ([14](14-discussions.md) §1.2). **Move…** and **List on…** take the title of a talk page, a board, or the subject a talk page is about; **Move…** offers **Keep it listed on its old home**. **Pin…**, **Unpin…** and **Remove a listing…** choose among the thread's attachments. **Close…** posts a status of the closed category, **Resolved** unless another is chosen, with a closing statement if one is written, and **Reopen…** posts `open`: a status is set by posting, and a post that sets one needs no text ([14](14-discussions.md) §2.1). A refusal comes back on the form with what was typed ([0019](../decisions/0019-discussions.md) A31).
+- **Thread actions.** A thread page's overflow menu (§1.3) offers **Rename…**, **Change what it is about…** (the `anchor` operation: an attachment, then the parts of that page's subject, the posts of the other threads attached there, and **The whole page**; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §4), **Move…**, **List on…**, **Remove a listing…**, **Pin…**, **Unpin…**, **Close…** and **Reopen…**, each to those whose rights allow it ([0049](../decisions/0049-boards.md) §13; [09](09-security-and-moderation.md) §8.1) and where the thread gives it something to do. Each is a form with a confirm button that works without JavaScript and carries the thread's base offset, so a change made meanwhile is an edit conflict ([14](14-discussions.md) §1.2). **Move…** and **List on…** take the title of a talk page, a board, or the subject a talk page is about; **Move…** offers **Keep it listed on its old home**. **Pin…**, **Unpin…** and **Remove a listing…** choose among the thread's attachments. **Close…** posts a status of the closed category, **Resolved** unless another is chosen, with a closing statement if one is written, and **Reopen…** posts `open`: a status is set by posting, and a post that sets one needs no text ([14](14-discussions.md) §2.1). A refusal comes back on the form with what was typed ([0019](../decisions/0019-discussions.md) A31).
 - **The composer** is the same for a new thread and a reply: a text area with the markup the tenant's `thread.markup` names shown beneath it, linked to formatting help, and on a thread page a **Status** menu, since a status is set by posting ([14](14-discussions.md) §2.1). A signature an editor types at the end of a post is removed when it is saved, without comment ([14](14-discussions.md) §1.6; [0019](../decisions/0019-discussions.md) A28).
 - **A user talk page** takes a new topic as any talk page does, whether or not the user page exists; the thread's home is the user, named by the page's title ([0019](../decisions/0019-discussions.md) A30), and the user's notification is `talk` ([16](16-logs-feeds-and-notifications.md) §5.2).
 - **A board page** has the tabs Board, Definition (the source editor of §5.5, as for a table) and History. It shows the new-thread form when `homes` is true.
 - **A talk page that follows a repository's talk page** also lists that page's sections as foreign threads, by their first comment's time, each marked with its origin, with a filter by origin; its new-thread form offers to post here or upstream ([0069](../decisions/0069-synchronized-talk-pages.md) §3, §6; [13](13-mirrored-pages.md)).
-- **Subject pages** get the talk tab of §1.3, with the thread count.
+- **Subject pages** get the Discussion tab of §1.3, with the thread count: a link to their Discussion section.
 - **Watching** a subject watches its talk page and the threads attached to it; a thread can be watched on its own. The watchlist is [16](16-logs-feeds-and-notifications.md).
 - **Editing another actor's post** is permitted only with `ts-editpost` ([09](09-security-and-moderation.md)) and always shows an "edited by" note, because a post is speech. The note names the others who edited the post and, where the read gives it, the time of the post's latest edit ([0019](../decisions/0019-discussions.md) A36).
 
