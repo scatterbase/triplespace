@@ -16,7 +16,7 @@ use tower::ServiceExt as _;
 use triplespace_accounts::Secret;
 use triplespace_api_action::{App, Config as ServerConfig, Mode, router_with};
 use triplespace_cache::L1;
-use triplespace_cache::settings::{Checked, DEFAULT_TIMEOUT};
+use triplespace_cache::settings::Checked;
 use triplespace_cli::instance;
 
 const DB: &str = "tscache_server_test";
@@ -68,12 +68,15 @@ async fn app(database: &str) -> App {
     .unwrap()
 }
 
+/// A Valkey handle with a generous command timeout: these tests check what is reported, not
+/// how fast Valkey answers, and on a loaded runner a command the request sends could take
+/// longer than the 250 ms default and be reported as not answering.
 fn valkey(url: &str) -> L1 {
     L1::new(&Checked {
         url: url.into(),
         password: None,
         ca: None,
-        timeout: DEFAULT_TIMEOUT,
+        timeout: std::time::Duration::from_secs(5),
         failures: vec![],
     })
     .unwrap()
