@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-15 (A50)
+- **Updated:** 2026-12-15 (A51)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -532,3 +532,11 @@ Replaced text: 01 §3.1 ("only the CBOR tags listed in the payload type's schema
 
 Replaced text: none.
 
+### A51. A tenant's base serves the tenant's own key chain; cosignatures are not built
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** corrects §6
+- **Summary:** `/.well-known/tlog/keys` at a tenant's base serves the `key:` records of that tenant's own `config` partition, as 01 §4.3 and 0018 §2 give each tenant a copy of the chain; a tenant's bundles, records exports and dumps carry the same chain, and only a bundle of the whole instance carries the instance's, from partition 0. The code served the instance's chain at every base, which named the same key only because nothing yet rotates it. When rotation is built, each rotation of the instance key is to be appended to every tenant's `config` partition as well, or a tenant's chain would stop at the old key. Witness cosignature lines are not built: the text said a checkpoint was served "with any witness cosignatures", which read as built. James agreed on Claude's recommendation after an architecture review. Chapter text: 01 §4.2.
+
+Replaced text: 01 §4.2 ("with any witness cosignatures as additional signature lines (§4.3)").

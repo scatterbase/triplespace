@@ -1893,6 +1893,22 @@ async fn a_bot_logs_in_reads_and_edits() {
         }
         let chain = KeyChain::from_records(&keys).unwrap();
         signed.verify(&origin, &chain.verifiers(&origin)).unwrap();
+        // The chain is the tenant's own, from its `config` partition, not the instance's
+        // (01 §4.2, §4.3; 0018 §2).
+        let tenant_config = reports
+            .iter()
+            .find(|(p, _)| p.origin == format!("{HOST}/log/config"))
+            .unwrap()
+            .0
+            .partition;
+        assert_ne!(tenant_config, scatter_log::header::CONFIG_PARTITION);
+        assert!(
+            keys.iter().all(|k| k.header().partition == tenant_config),
+            "{:?}",
+            keys.iter()
+                .map(|k| k.header().partition)
+                .collect::<Vec<_>>()
+        );
         let (_, _, same) = download(format!("/.well-known/tlog/local/checkpoint/{size}")).await;
         assert_eq!(same, note, "the checkpoint by its size");
         // One record, its proof, and the checkpoint that first covers it.

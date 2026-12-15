@@ -239,7 +239,7 @@ pub async fn build<C: Partitions + GenericClient>(
     }
     Ok(RecordsExport {
         created,
-        keys: key_records(client).await.map_err(db)?,
+        keys: key_records(client, Some(tenant)).await.map_err(db)?,
         missing,
         partitions,
     })
