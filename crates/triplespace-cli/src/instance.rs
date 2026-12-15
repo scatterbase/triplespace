@@ -107,7 +107,12 @@ pub async fn exists(database: &str) -> Result<bool> {
         return Ok(false);
     }
     Ok(client
-        .query_opt("SELECT 1 FROM log.partition WHERE partition = 0", &[])
+        .query_opt(
+            "SELECT 1 FROM log.partition WHERE partition = $1",
+            &[&scatter_log_postgres::ids::partition_to_db(
+                CONFIG_PARTITION,
+            )],
+        )
         .await?
         .is_some())
 }
@@ -148,7 +153,12 @@ pub async fn create_with(args: Create, password: Option<&str>) -> Result<()> {
         .await
         .context("migrate")?;
     let exists: Option<tokio_postgres::Row> = client
-        .query_opt("SELECT 1 FROM log.partition WHERE partition = 0", &[])
+        .query_opt(
+            "SELECT 1 FROM log.partition WHERE partition = $1",
+            &[&scatter_log_postgres::ids::partition_to_db(
+                CONFIG_PARTITION,
+            )],
+        )
         .await?;
     if exists.is_some() {
         bail!("this database already holds an instance (partition 0 exists)");

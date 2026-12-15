@@ -19,6 +19,7 @@ use scatter_log::body::Body;
 use scatter_log::hash::Hash;
 use scatter_log::header::Header;
 use scatter_log::record::Record;
+use scatter_log::registry::HASH_SHA256;
 use scatter_log::store::{Appended, Draft, Head, LogStore, Slot, StoreError, check_restorable};
 use scatter_log::tree::{Frontier, Segments};
 use tokio_postgres::{Client, Transaction};
@@ -196,6 +197,18 @@ async fn register_partition<C: PgClient>(
     if exists.is_some() {
         return Err(StoreError::PartitionExists(partition));
     }
+    if !scatter_log::registry::policies_agree(Some(info.history), Some(info.integrity)) {
+        return Err(StoreError::Refused(format!(
+            "partition `{}`: a `logged` partition keeps its full history",
+            info.name
+        )));
+    }
+    if info.hash != HASH_SHA256 {
+        return Err(StoreError::Refused(format!(
+            "partition `{}`: hash function `{}` is not one this release computes",
+            info.name, info.hash
+        )));
+    }
     client
         .execute(
             "INSERT INTO log.partition (partition, tenant, name, graph_iri, history, integrity, export, segment_k, hash, origin)
@@ -239,6 +252,8 @@ struct PartitionRow {
     tenant: Option<String>,
     /// The partition's name: `local`, `pages`, `mirror/wikidata`, …
     name: String,
+    /// Whether its integrity policy is `logged`, which is never compacted (01 §1.2).
+    logged: bool,
 }
 
 /// The tenant partitions every record of which takes a log ID at append, whether or not
@@ -323,9 +338,9 @@ async fn partition_row<C: PgClient>(
     lock: bool,
 ) -> Result<PartitionRow, StoreError> {
     let sql = if lock {
-        "SELECT next_offset, segment_k, tenant, name FROM log.partition WHERE partition = $1 FOR UPDATE"
+        "SELECT next_offset, segment_k, tenant, name, integrity, hash FROM log.partition WHERE partition = $1 FOR UPDATE"
     } else {
-        "SELECT next_offset, segment_k, tenant, name FROM log.partition WHERE partition = $1"
+        "SELECT next_offset, segment_k, tenant, name, integrity, hash FROM log.partition WHERE partition = $1"
     };
     let row = client
         .query_opt(sql, &[&partition_to_db(partition)])
@@ -337,11 +352,21 @@ async fn partition_row<C: PgClient>(
         .ok()
         .and_then(Segments::new)
         .ok_or_else(|| StoreError::Corrupt(format!("segment_k {k}")))?;
+    let name: String = row.get(3);
+    // 01 §1.2: the hash function is the partition's, fixed at creation. This release computes
+    // SHA-256 only, so a partition under another is refused rather than hashed wrongly.
+    let hash: &str = row.get(5);
+    if hash != HASH_SHA256 {
+        return Err(StoreError::Refused(format!(
+            "partition `{name}`: hash function `{hash}` is not one this release computes"
+        )));
+    }
     Ok(PartitionRow {
         size: from_db(row.get(0))?,
         segments,
         tenant: row.get(2),
-        name: row.get(3),
+        logged: row.get::<_, &str>(4) == "logged",
+        name,
     })
 }
 
@@ -1091,7 +1116,13 @@ pub async fn compact_keys<C: PgClient>(
     partition: u64,
     keys: &[String],
 ) -> Result<Vec<u64>, StoreError> {
-    partition_row(client, partition, true).await?;
+    let row = partition_row(client, partition, true).await?;
+    if row.logged {
+        return Err(StoreError::Refused(format!(
+            "partition `{}`: a `logged` partition is never compacted",
+            row.name
+        )));
+    }
     let rows = client
         .query(
             "DELETE FROM log.record r

@@ -303,7 +303,7 @@ Terms the chapters use without defining in place, each with the section that def
 
 **Part.** One erasable element of a record's body. Every Triplespace payload type has at least Content, Comment and Attestation, in that order, and a type may declare more. [01](01-log-and-records.md) §2.3.
 
-**Partition.** One sequence of records in the log, split by source graph, identified by 64 random bits, with its own history policy (`full` or `latest`), integrity policy (`logged` or `hashed`), segment size and hash function. [01](01-log-and-records.md) §1.2.
+**Partition.** One sequence of records in the log, split by source graph, identified by 64 random bits (0 for the instance `config` partition), with its own history policy (`full` or `latest`), integrity policy (`logged` or `hashed`), segment size and hash function. [01](01-log-and-records.md) §1.2.
 
 **Policy record.** The instance's `reconcile:default` config record, under which the shared rows of every `view` table are computed: provider order among registry providers, tier-2 link properties, normalizer overrides, the role bindings for shared rows and the languages of shared `view.term`. A tenant narrows it and never reorders it; each shared row names the policy record it was computed under. [23](23-configuration-and-registry.md) §2.3; [03](03-storage-caches-and-search.md) §4.1.
 

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-05 (A41)
+- **Updated:** 2026-12-15 (A42)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0008](0008-namespaces-and-document-pages.md), [0009](0009-keyed-entity-types-and-domain.md), [0016](0016-permissions-and-access-control.md), [0017](0017-entity-id-grammar.md), [0022](0022-federation.md), [0023](0023-moderation.md), [0028](0028-tenancy-policy.md)
 
@@ -450,3 +450,13 @@ Replaced text: 08 §1.1, §6.3.
 - **Source:** Direct: James, design discussion of 2026-12-05, choosing a view over changing either representation of the instance tenant (SCA-385); the view's columns and that it is read-only, Claude, while building it, 2026-12-05; unconfirmed
 - **Change:** extends §6
 - **Summary:** A view, `view.partition`, gives `log.partition` with the instance tenant as the empty string, and a query that joins a `view` table to its partitions uses it. The registry keeps `NULL` for an instance partition (§2) and the `view` tables keep `''` (§6); neither changes, because the registry belongs to `scatter-log-postgres`, which cannot know the `view` convention, and `tenant` leads every `view` primary key. Joined directly, `p.tenant = v.tenant` found nothing for instance rows without an error. The view has `partition`, `tenant` and `name`, and is not updatable, so a statement that deletes a tenant's rows by column cannot reach the registry through it. Chapter text: 03 §4.1.
+
+### A42. The instance `config` partition's ID is 0
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** amends §2
+- **Summary:** Partition IDs are 64 random bits except the instance `config` partition's, which is 0, reversing A15 as 0015 A74 reverses 0015 A40: the log needs an entry point found before the registry `config` holds is read, the code always used 0, and existing headers carry it. A random draw never yields 0, and a tenant's `config` partition is random. Chapter text: 08 §2.2.
+
+Replaced text: 08 §2.2.
+

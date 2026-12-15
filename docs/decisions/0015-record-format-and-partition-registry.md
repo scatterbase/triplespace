@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-13 (A73)
+- **Updated:** 2026-12-15 (A74)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0009](0009-keyed-entity-types-and-domain.md), [0016](0016-permissions-and-access-control.md)
 
@@ -649,4 +649,13 @@ Replaced text: 01 §2.6 (the `view.upstream_revision` DDL: `PRIMARY KEY (provide
 - **Source:** Direct: James, design discussion of 2026-12-13
 - **Change:** extends §2, §5
 - **Summary:** The registry refuses a provider number of 2^12 or more, as well as 0 and 8191, and the writer refuses a provider number above 2^13 − 1, so that no ranged revision ID reaches 2^53. §2 and §5 stated both bounds and nothing held them: the registry accepted any number but 0 and 8191, and a ranged ID could take a provider number up to 2^23 − 1. An architecture review found it. Chapter text: 01 §2.5; 05 §6.4; providers.toml.
+
+### A74. The instance `config` partition is partition 0
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** amends §3
+- **Summary:** The instance `config` partition's ID is 0, reversing A40. It is the log's entry point: the partition registry is held in `config`, so finding `config` by its registry name is circular wherever the registry has not been read yet, in the file backend and in an export bundle, and a fixed ID gives readers a place to start. The code never adopted A40 (`scatter_log::header::CONFIG_PARTITION`, the graph registry's fixed `partition = 0` for `config`, `payloads.md`), and every instance's headers already carry 0, which the Merkle tree commits to; A40 would have meant finding `config` by name in every reader and two kinds of instance. A fresh partition ID is 64 random bits, never 0; a tenant's `config` is random like every other partition. An architecture review found the chapters following A40 and the code not. Chapter text: 01 §1.2, §2.2; 23 §1.2; 00 (glossary).
+
+Replaced text: 23 §1.2, 01 §1.2.
 

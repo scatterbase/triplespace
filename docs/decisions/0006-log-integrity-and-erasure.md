@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-13 (A49)
+- **Updated:** 2026-12-15 (A50)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -522,4 +522,13 @@ Replaced text: 01 §3.1 ("only the CBOR tags listed in the payload type's schema
 - **Source:** Direct: Claude, while building 0006 A48, 2026-12-13; unconfirmed
 - **Change:** extends §2
 - **Summary:** Whoever starts a job passes the policy in with its job line, outside the line itself (`JobHeader::fail_on_hash_mismatch`), so that `scatter-ingest` reads no setting. In fail mode the unit of work holding the mismatch is rolled back and the job's fail record is written in a unit of its own; earlier units stay, as a sync is not atomic. A follower reads the setting with each batch. The total is served as `hash_mismatches`, a number, beside `hash_mismatches_by_type`, an object by value type, over finished jobs only, so a follower's open job counts once its day closes. An adoption counts a revision's mismatches when it writes it, not when a resume finds it present. A resumed adoption that wrote revisions before A48 finds them stored with hashes the guard now drops, so it reports them as present with other content (`ts-adopt-conflict`); such an adoption is run again from the start. Chapter text: 01 §3.2.
+
+### A50. A `logged` partition is never compacted, and a partition is hashed only as registered
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** extends §2, §4
+- **Summary:** The policies a partition is created with are enforced, not only described. A graph registry row or a partition registered `logged` with history `latest` is refused, and compaction by key (`compact_keys`, which the write path's range compaction calls) refuses a `logged` partition, so "never compacted" holds whatever a registry says; the `LogStore` trait's `compact`, which deletes the offsets it is given, checks no policy. A partition is registered only under `sha-256`, the one hash function this release computes, and a partition whose registry row names another is refused at every read and append in the Postgres store, rather than hashed with the wrong function. James agreed both on Claude's recommendation after an architecture review found neither enforced. Chapter text: 01 §1.2.
+
+Replaced text: none.
 
