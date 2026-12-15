@@ -5,9 +5,10 @@
 //! `scatter:v0/key` record in the tenant's `actors` partition, keyed by the actor. A later
 //! record under the same key ID rotates or revokes it. A write submitted with a signature
 //! is verified against the actor's current key before the append; the signature is over
-//! `H(0x05 ‖ H(0x03 ‖ content) ‖ H(0x03 ‖ comment))`, the two inner hashes being the
-//! content hashes of 0006 §2 that `scatter-log` computes. A signature never grants
-//! anything.
+//! `H(0x05 ‖ H(0x03 ‖ content) ‖ H(0x03 ‖ comment))`, which
+//! `scatter_log::hash::signature_preimage` computes: the preimage has that one encoding
+//! (22 §1.2 rule 4), and this crate verifies a signature over the bytes it is given. A
+//! signature never grants anything.
 //!
 //! The **key ID** is the Base32z (z-base-32) encoding of the SHA-256 of the public key,
 //! the text form 0006 §2 gives identifiers.
@@ -22,9 +23,6 @@ use crate::time::Timestamp;
 
 /// The one algorithm (0033 §6).
 pub const ED25519: &str = "ed25519";
-
-/// The domain tag of a client signature's preimage (0006 §2, as extended by 0015 §1).
-pub const SIGNATURE_TAG: u8 = 0x05;
 
 /// A 32-byte public key, serialized as bytes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -200,7 +198,7 @@ pub fn current_keys(records: &[KeyRecord]) -> Vec<&KeyRecord> {
 
 /// Verifies a submitted signature against the actor's key records (0015 §1): the key named
 /// by `key_id` must be current and valid at `at`, and the signature must verify over
-/// `message`, which is [`signature_preimage`] of the record's parts.
+/// `message`, which is `scatter_log::hash::signature_preimage` of the record's parts.
 pub fn verify_submitted(
     records: &[KeyRecord],
     key_id: &str,
@@ -213,17 +211,6 @@ pub fn verify_submitted(
         .find(|k| k.key_id == key_id)
         .ok_or_else(|| SigningError::NoKey(key_id.to_string()))?;
     key.verify(message, signature, at)
-}
-
-/// The preimage a client signs: `H(0x05 ‖ content_hash ‖ comment_hash)`, where the two
-/// hashes are `H(0x03 ‖ part)` of the canonical content and comment parts (0006 §2).
-#[must_use]
-pub fn signature_preimage(content_hash: &[u8; 32], comment_hash: &[u8; 32]) -> [u8; 32] {
-    let mut h = sha2::Sha256::new();
-    h.update([SIGNATURE_TAG]);
-    h.update(content_hash);
-    h.update(comment_hash);
-    h.finalize().into()
 }
 
 /// z-base-32 (0006 §2: the text form of identifiers), as Scatterbase writes it: the
@@ -277,7 +264,7 @@ mod tests {
         assert_eq!(reg.key_id, key_id(&pk));
         assert_eq!(reg.key_id.len(), 52, "256 bits in z-base-32");
         reg.validate().unwrap();
-        let msg = signature_preimage(&[1; 32], &[2; 32]);
+        let msg = [5; 32];
         let sig = sk.sign(&msg).to_bytes();
         assert!(
             verify_submitted(

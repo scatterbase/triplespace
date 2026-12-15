@@ -86,8 +86,7 @@ pub use membership::{
 };
 pub use ratelimit::{Limit, RateLimitPolicy};
 pub use signing::{
-    KeyRecord, PublicKey, SigningError, current_keys, key_id, signature_preimage, verify_submitted,
-    zbase32,
+    KeyRecord, PublicKey, SigningError, current_keys, key_id, verify_submitted, zbase32,
 };
 pub use surrogate::{ActorSurrogates, InMemoryActorSurrogates};
 pub use tenancy::{Preset, TenancyError, TenancyPolicy, TenancyRegistry, observe_policy_reads};

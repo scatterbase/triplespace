@@ -329,7 +329,7 @@ Every hash is **SHA-256**. This matches Scatterbase's claim IDs and content-addr
 | `0x04` | Leaf of one body part (§2.3) |
 | `0x05` | Preimage of a client signature over the content and comment parts (§2.4) |
 | `0x06` | Preimage of an instance attestation's signature: `H(0x06 ‖ H(0x03 ‖ content) ‖ H(0x03 ‖ comment) ‖ authority)`, signed by the instance key ([0040](../decisions/0040-instance-prerogatives.md) §3) |
-| `0x07` | Preimage of a recovery signature: `H(0x07 ‖ code ‖ entry)`, the tenant's issuer code and the canonical CBOR of a `recovery-key`, `continuation` or `continuation-cancel` entry without its `signatures` field, signed by a recovery key ([0081](../decisions/0081-recovery-keys-and-continuations.md) §2; [08](08-tenants-and-instances.md) §6.8) |
+| `0x07` | Preimage of a recovery signature: `H(0x07 ‖ code ‖ entry)`, the tenant's issuer code and the canonical CBOR of a `recovery-key`, `continuation` or `continuation-cancel` entry without its `signatures` field, signed by a recovery key ([0081](../decisions/0081-recovery-keys-and-continuations.md) §2; [08](08-tenants-and-instances.md) §6.8). Not built yet: it comes with recovery keys |
 
 Tags `0x00` and `0x01` are the leaf and node prefixes of RFC 6962, so the Merkle tree (§4.1) is the RFC 6962 tree unchanged. Tags `0x02` to `0x07` are Triplespace's own and never appear inside the tree.
 
