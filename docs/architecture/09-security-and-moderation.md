@@ -613,7 +613,7 @@ A suppressed part adds MediaWiki's `suppressed` flag for those who may see that 
 
 ### 6.4 Patrolling
 
-*Sources: [0023](../decisions/0023-moderation.md) §6; [0083](../decisions/0083-write-path-in-three-tiers.md) §6.*
+*Sources: [0023](../decisions/0023-moderation.md) §6; [0083](../decisions/0083-write-path-in-three-tiers.md) §6; [0006](../decisions/0006-log-integrity-and-erasure.md) A52.*
 
 **A patrol mark is a log event**, `patrol/patrol`, in the tenant `log` partition, keyed by the patrolled record's coordinates and carrying its revision ID, as MediaWiki's patrol log does. The projection sets `patrolled` on the activity row. **Unpatrol** is `patrol/unpatrol`, same key, same right; the projection sets `patrolled` false, and the newest of the two events for a record wins.
 
@@ -624,6 +624,8 @@ A suppressed part adds MediaWiki's `suppressed` flag for those who may see that 
 **Where the mark shows:** the `!` marker on rows in recent changes, related changes, the watchlist and histories for viewers with `patrol`; a **Mark as patrolled** action on the diff and on the row, and **Mark as unpatrolled** on a patrolled one; a `patrolled` filter on every feed, which is the `rcshow=patrolled|!patrolled` of `list=recentchanges` and `list=watchlist`. Marks are shown only within the recent-changes window (`site` setting `rc.max_age`), as MediaWiki's are.
 
 **Rights.** `patrol` marks; `autopatrol` exempts. Defaults are in §2.2.
+
+**Patrolling is not built** ([0006](../decisions/0006-log-integrity-and-erasure.md) A52): there is no `action=patrol` and no `patrol/*` event, the write path writes no `autopatrol` field, and nothing sets `view.activity.patrolled`, so every row reads as unpatrolled and `rcshow=autopatrolled` is accepted and ignored.
 
 ### 6.5 Visibility of the moderation records themselves
 
