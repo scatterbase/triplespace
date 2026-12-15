@@ -1078,6 +1078,57 @@ async fn partition_policies_are_enforced() {
     );
 }
 
+/// A stored body that no longer matches its header's commitment is refused by every read
+/// (01 §2.7; 0058 §1): `read`, `read_many`, `read_by_key` and `scan` all rebuild the
+/// record and check it, and the rows beside it still read.
+#[tokio::test]
+async fn a_tampered_body_is_refused_on_every_read() {
+    use scatter_log::store::StoreError;
+    use scatter_log::{BodyError, RecordError};
+    if skipped() {
+        return;
+    }
+    let mut client = fresh().await;
+    let tx = client.transaction().await.unwrap();
+    let mut info = scatter_log_postgres::partition::PartitionInfo::unnamed(0);
+    info.name = "tampered".into();
+    log::create_partition(&tx, 35, Segments::new(2).unwrap(), &info)
+        .await
+        .unwrap();
+    for n in 0..2 {
+        log::append(&tx, 35, draft(n), &scatter_log_postgres::check::Unchecked)
+            .await
+            .unwrap();
+    }
+    // Offset 0 takes offset 1's body: valid canonical CBOR, under the wrong commitment.
+    tx.execute(
+        "UPDATE log.record SET body = (SELECT body FROM log.record
+           WHERE partition = 35 AND \"offset\" = 1)
+         WHERE partition = 35 AND \"offset\" = 0",
+        &[],
+    )
+    .await
+    .unwrap();
+    let mismatch = |e: StoreError| {
+        assert!(
+            matches!(
+                e,
+                StoreError::Record(RecordError::Body(BodyError::Commitment))
+            ),
+            "{e:?}"
+        );
+    };
+    mismatch(log::read(&tx, 35, 0).await.unwrap_err());
+    mismatch(log::read_many(&tx, 35, &[0, 1]).await.unwrap_err());
+    mismatch(log::read_by_key(&tx, 35, "Q0").await.unwrap_err());
+    mismatch(log::scan(&tx, 35, 0, 10).await.unwrap_err());
+    assert!(matches!(
+        log::read(&tx, 35, 1).await.unwrap(),
+        Slot::Record(_)
+    ));
+    assert_eq!(log::scan(&tx, 35, 1, 10).await.unwrap().len(), 1);
+}
+
 /// A `hashed`, `latest` partition, the kind compaction by key works on (01 §1.2).
 async fn mirror_partition(client: &tokio_postgres::Transaction<'_>, partition: u64) {
     let mut info = scatter_log_postgres::partition::PartitionInfo::unnamed(partition);
