@@ -44,8 +44,9 @@ one an older binary left behind ([0033](../decisions/0033-backend-stack.md) A20,
   (`/srv/triplespace` below). Step 3 changes the binary path they start.
 - **The machine can build Triplespace.** The update user needs the Rust toolchain through
   `rustup`. Node 22 or later, `git`, `curl`, `jq` and the Postgres client tools must be
-  installed for everyone. A release build peaked at about 8 GB of memory and 30 minutes of CPU on
-  a 2026 test host. The checkout and its `target` directory take a few gigabytes more.
+  installed for everyone. The first build, with nothing cached, took 44 minutes of CPU and peaked at
+  8.4 GB of memory on the project's staging host; later builds reuse the `target` directory. The checkout and its `target` directory take a few gigabytes more.
+  If the system's Node is older than 22, see the end of step 1.
 - **The owner login can copy the database.** The script copies, drops and renames the database as
   the owner, the login in the instance's `.env` that `triplespace migrate` uses. That role needs
   `CREATEDB`:
@@ -64,14 +65,23 @@ one an older binary left behind ([0033](../decisions/0033-backend-stack.md) A20,
 ```sh
 sudo useradd --system --create-home --home-dir /var/lib/triplespace-update \
   --shell /bin/bash triplespace-update
-sudo -iu triplespace-update sh -c '
+sudo -u triplespace-update -H sh -c '
+  cd
   curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
   git clone https://github.com/scatterbase/triplespace.git src
   mkdir state
 '
 ```
 
-The toolchain pinned in `rust-toolchain.toml` installs itself on the first build.
+The toolchain pinned in `rust-toolchain.toml` installs itself on the first build. Use `sudo -u …
+-H` here, not `sudo -iu`: with `-i`, sudo passes the script to a login shell in a form that
+breaks on its line breaks.
+
+If the system's Node is older than 22, give the update user a Node of its own instead of changing
+the system's. Unpack a 22.x Linux build from [nodejs.org](https://nodejs.org/dist/latest-v22.x/),
+after checking it against that directory's `SHASUMS256.txt`, into
+`/var/lib/triplespace-update/node`, and add `/var/lib/triplespace-update/node/bin` to the `PATH`
+in the service (step 5).
 
 Give the update user the owner login in a file only it can read. Use the same URL as in the
 instance's `.env`, plus the same login on the `postgres` database, from which the script copies,
@@ -84,6 +94,24 @@ MAINTENANCE_URL=postgres://triplespace:…@localhost/postgres
 END
 sudo chmod 600 /var/lib/triplespace-update/owner.env
 ```
+
+If the owner logs in over Postgres's local socket by peer authentication, with no password
+(`postgresql://owner@%2Fvar%2Frun%2Fpostgresql/triplespace`), the update user's own name does not
+match the role. Map it in `pg_ident.conf` and use the map for that role in `pg_hba.conf`, above
+the general `local all all peer` line, then `sudo systemctl reload postgresql`. The map must also
+list the owner's own system user, or that user can no longer log in:
+
+```text
+# pg_ident.conf
+triplespace-update  owner               owner
+triplespace-update  triplespace-update  owner
+
+# pg_hba.conf
+local   all   owner   peer map=triplespace-update
+```
+
+Then `owner.env` holds the same socket URLs, with `postgres` as the database in
+`MAINTENANCE_URL`.
 
 ## 2. Let it stop and start the services
 
@@ -102,6 +130,11 @@ sudo visudo -cf /etc/sudoers.d/triplespace-update
 
 The update user owns `releases`. The server's user only reads and runs what is in it. Move the
 binaries the instance runs now into a first release, and point `current` at it:
+
+The update user must be able to reach `releases`. If `/srv/triplespace` is closed to other users
+(mode `0770` or `0750`), let them pass through it without reading it: `sudo chmod o+x
+/srv/triplespace`. The files in it keep their own modes, so the environment files and the key
+stay closed.
 
 ```sh
 sudo install -d -o triplespace-update -m 0755 /srv/triplespace/releases
@@ -295,7 +328,7 @@ It should print `building …`, the output of `migrate`, then `deployed …`. Af
 
 ```sh
 systemctl list-timers triplespace-update.timer     # NEXT should be a time, not "n/a"
-cat /var/lib/triplespace-update/state/DEPLOYED     # the commit that is running
+sudo cat /var/lib/triplespace-update/state/DEPLOYED   # the commit that is running
 readlink /srv/triplespace/releases/current
 ```
 
