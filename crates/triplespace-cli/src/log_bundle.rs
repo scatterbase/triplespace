@@ -19,7 +19,8 @@
 //!   anonymous reader may not read has no export. The transfer scope is not built yet.
 //! - **`verify`** checks a bundle at level 1 (structure: the tree, checkpoints, consistency,
 //!   manifests, the key chain) or level 2 (also bodies against their commitments,
-//!   erasures and client signatures), and exits non-zero on any problem. Level 3, which
+//!   erasures and signatures), and exits non-zero on any problem. Client signatures are
+//!   counted and reported as not checked, since it loads no actor keys yet. Level 3, which
 //!   rebuilds the projections, needs a database and is not built.
 //!
 //! **Origins.** A partition's origin line is fixed when the partition is created, under
@@ -332,7 +333,8 @@ pub async fn run_export(args: Export) -> Result<()> {
 pub enum VerifyLevel {
     /// Level 1: headers, the tree, checkpoints, consistency, manifests and the key chain.
     Structure,
-    /// Level 2: also bodies, erasures and client signatures.
+    /// Level 2: also bodies, erasures and signatures; client signatures are reported as
+    /// not checked.
     Bodies,
 }
 
@@ -486,6 +488,14 @@ pub async fn run_verify(args: Verify) -> Result<()> {
         );
         for problem in &r.problems {
             println!("    {problem:?}");
+        }
+        // Client signatures are checked against actor keys, which `verify` does not load
+        // yet: say how many went unchecked rather than skip them silently (01 §2.4, §8.3).
+        if r.unchecked > 0 {
+            println!(
+                "    {} client signatures not checked: no actor keys",
+                r.unchecked
+            );
         }
         problems += r.problems.len();
     }

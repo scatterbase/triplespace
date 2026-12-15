@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-15 (A51)
+- **Updated:** 2026-12-15 (A52)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -540,3 +540,12 @@ Replaced text: none.
 - **Summary:** `/.well-known/tlog/keys` at a tenant's base serves the `key:` records of that tenant's own `config` partition, as 01 §4.3 and 0018 §2 give each tenant a copy of the chain; a tenant's bundles, records exports and dumps carry the same chain, and only a bundle of the whole instance carries the instance's, from partition 0. The code served the instance's chain at every base, which named the same key only because nothing yet rotates it. When rotation is built, each rotation of the instance key is to be appended to every tenant's `config` partition as well, or a tenant's chain would stop at the old key. Witness cosignature lines are not built: the text said a checkpoint was served "with any witness cosignatures", which read as built. James agreed on Claude's recommendation after an architecture review. Chapter text: 01 §4.2.
 
 Replaced text: 01 §4.2 ("with any witness cosignatures as additional signature lines (§4.3)").
+
+### A52. The attestation as built: client signatures, evidence, autopatrol and transfers are not
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** corrects §3
+- **Summary:** The write path's attestation map holds the actor, the job, the change tags, the `hidden` marker and minted values; the instance and founding attestations are written and verified. Not built yet: `evidence` (with federation), client signatures (no API takes one, nothing writes `scatter:v0/key` records, `ts-bad-signature` is never raised), autopatrol (patrolling is not built at all), a transfer's operator (transfers are not built), and `ts-prerogative`, which no path raises because no API accepts a submitted attestation. 01 §2.4 described all of them in the present tense; an architecture review found none built. The design, and 0083 §6's rule that such decisions go in the attestation map, are unchanged. `triplespace verify`, which loads no actor keys, now counts and reports the client signatures it left unchecked rather than skipping them silently. James agreed on Claude's recommendation. Chapter text: 01 §2.4, §8.3; 07 §4.4; 09 §6.4.
+
+Replaced text: none; each chapter gains a paragraph or sentence saying what is not built.

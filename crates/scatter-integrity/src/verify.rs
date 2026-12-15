@@ -199,6 +199,10 @@ pub struct Report {
     pub manifests: usize,
     /// Signatures that verified.
     pub signatures: u64,
+    /// Client signatures present but not checked, for want of the actor's key: every one
+    /// when no actor keys are given (01 §2.4, §8.3). Not a problem; reported so that a
+    /// skipped check is never silent.
+    pub unchecked: u64,
     /// Everything wrong.
     pub problems: Vec<Problem>,
 }
@@ -496,15 +500,14 @@ fn check_signature(record: &Record, what: &Verify<'_>, report: &mut Report) {
     }
     match &attestation {
         Attestation::Unsigned | Attestation::Unverifiable => {}
-        Attestation::Client(_) => {
-            if let Some(lookup) = what.actor_keys {
-                match attestation.verify(record, lookup) {
-                    Ok(true) => report.signatures += 1,
-                    Ok(false) => {}
-                    Err(error) => report.problems.push(Problem::Signature { offset, error }),
-                }
-            }
-        }
+        Attestation::Client(_) => match what.actor_keys {
+            Some(lookup) => match attestation.verify(record, lookup) {
+                Ok(true) => report.signatures += 1,
+                Ok(false) => {}
+                Err(error) => report.problems.push(Problem::Signature { offset, error }),
+            },
+            None => report.unchecked += 1,
+        },
         Attestation::Founding { .. } => {
             if offset != 0 {
                 report.problems.push(Problem::MisplacedFounding { offset });
@@ -1127,9 +1130,11 @@ mod tests {
                     error: AttestError::BadSignature(_)
                 }
             ));
-            // Without actor keys, client signatures are not checked; the instance one is.
+            // Without actor keys, client signatures are not checked, but counted as
+            // unchecked (01 §2.4, §8.3); the instance one is checked.
             let report = verify(&f.store, &f.cps, &what(&f.chain, Level::Bodies)).await;
             assert_eq!(report.signatures, 1);
+            assert_eq!(report.unchecked, 2);
             assert!(report.is_clean());
         });
     }
