@@ -206,19 +206,21 @@ The IDs are inside the hashed header, so an inclusion proof covers them, an expo
 
 ## 3. Packed record storage
 
-*Sources: [0058](../decisions/0058-packed-record-storage.md) §1, §2, §3, §3.1, §4, §5, §6, §9, §10.*
+*Sources: [0058](../decisions/0058-packed-record-storage.md) §1, §2, §3, §3.1, §4, §5, §6, §9, §10, A4.*
+
+**What is built.** Only the `plain` stored form: every row of `log.record` holds its body as canonical CBOR, which Postgres compresses with `lz4`, and every read checks it against its commitment (§3.1). The rest of this section is the design, none of it built yet: the `storage`, `codec` and `dict` columns and the fragment and dictionary tables (§3.2), fragments and dictionaries (§3.3–§3.5), packed reads (§3.6), candidates and sweeps (§3.7), and `storage pack`, `storage measure` and `repack` (§3.8). Every partition is `plain`, as §3.8 already makes the default until 0058's Q1 is measured ([0058](../decisions/0058-packed-record-storage.md) A4).
 
 **A key's page ID is looked up in its tenant's partitions only.** A write that needs the page ID a key already carries reads `log.record` once for each of the tenant's partitions and the shared ones, the partition as the read's parameter, so that only their record tables are opened; a join to `log.partition` opened every tenant's ([0013](../decisions/0013-postgres-storage.md) A109).
 
 ### 3.1 Stored form and logical form
 
-*Sources: [0058](../decisions/0058-packed-record-storage.md) §1 (shared with [01](01-log-and-records.md)).*
+*Sources: [0058](../decisions/0058-packed-record-storage.md) §1, A4 (shared with [01](01-log-and-records.md)).*
 
 A record's **logical form** is what [0015](../decisions/0015-record-format-and-partition-registry.md) §1 and payloads.md define: the header and the body of salted parts, in canonical CBOR. Everything that hashes, signs, proves, exports or crosses a wire uses the logical form: leaves, commitments, content hashes, checkpoints, inclusion proofs, bundles, the `segments` backend, `LogStore::read` and `scan`, and every API. The logical form itself is the subject of [01](01-log-and-records.md).
 
 A record's **stored form** is how `scatter-log-postgres` keeps the body in `log.record`. It is physical: the body is rebuilt from it byte for byte, and nothing outside the store can tell which form a row uses. Changing the stored form is never a format version. A partition may hold rows in several stored forms at once, and `repack` (§3.8) converts rows between them.
 
-**Every read checks the commitment.** When a stored body is rebuilt, the store recomputes each present part's leaf and the commitment, and compares the result with the row's `commitment` column (header field 6). This costs one SHA-256 pass over a few kilobytes, a few microseconds. A mismatch is a `Corrupt` error, which is logged and never served. A packing bug, a damaged dictionary or a wrongly deleted fragment therefore fails loudly on the first read, never silently. A `plain` row is checked the same way.
+**Every read checks the commitment.** When a stored body is rebuilt, the store recomputes each present part's leaf and the commitment, and compares the result with the commitment in the row's header (field 6, which the `commitment` column copies). This costs one SHA-256 pass over a few kilobytes, a few microseconds. A mismatch is refused as a record error and never served. A packing bug, a damaged dictionary or a wrongly deleted fragment would therefore fail loudly on the first read, never silently. A `plain` row is checked the same way, and that check is what is built ([0058](../decisions/0058-packed-record-storage.md) A4).
 
 ### 3.2 Schema additions
 

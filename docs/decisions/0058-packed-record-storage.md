@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-04
-- **Updated:** 2026-12-12 (A3)
+- **Updated:** 2026-12-15 (A4)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0015](0015-record-format-and-partition-registry.md), [0018](0018-tenants.md), [0033](0033-backend-stack.md), [0039](0039-files-and-media.md), [0056](0056-security-model.md), [Record and payload shapes](../api/payloads.md)
 
@@ -153,3 +153,11 @@ Replaced text: §8 of this ADR.
 
 Replaced text: 01 §5.2 ("before the `VACUUM` it already runs").
 
+### A4. Packed storage is the design; only the plain form is built
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** corrects §1
+- **Summary:** Only the `plain` stored form is built: every row keeps its body as canonical CBOR compressed by Postgres with `lz4`, and each read checks the body against the commitment in the row's header. Fragments, dictionaries, packed reads, sweeps, `storage pack`, `storage measure` and `repack` are not built yet. The chapters described them in the present tense, as though they ran; an architecture review found only the plain form. They also said the read check compared the `commitment` column and failed as `Corrupt`; the store compares the header's field 6, which that column copies, and refuses a mismatch as a record error. The design is unchanged. Chapter text: 01 §2.7, 03 §3, 03 §3.1.
+
+Replaced text: 01 §2.7 and 03 §3.1 ("compares the result with the row's `commitment` column", "A mismatch is a `Corrupt` error, which is logged and never served").
