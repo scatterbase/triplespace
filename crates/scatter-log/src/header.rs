@@ -6,6 +6,38 @@ use crate::cbor::{self, CborError, Value};
 /// The format version this crate writes (header field 0).
 pub const FORMAT_VERSION: u64 = 1;
 
+/// The payload types this crate reads at a major above 0, with the highest major it reads
+/// (0097 §4). A `scatter:v{major}/{name}` tag whose name is not listed is read at major 0 only.
+/// Every type is at major 0 until 1.0, so the list is empty.
+pub const PAYLOAD_MAJORS: &[(&str, u64)] = &[];
+
+/// The major and name of a payload tag of the form `scatter:v{major}/{name}`, or none for a tag
+/// of any other form (0097 §4).
+#[must_use]
+pub fn payload_major(tag: &str) -> Option<(u64, &str)> {
+    let (major, name) = tag.strip_prefix("scatter:v")?.split_once('/')?;
+    if major.is_empty() || !major.bytes().all(|b| b.is_ascii_digit()) || name.is_empty() {
+        return None;
+    }
+    Some((major.parse().ok()?, name))
+}
+
+/// Whether this crate reads records of payload type `tag`: false only for a
+/// `scatter:v{major}/{name}` tag whose major is above the highest this crate reads for that name
+/// (0097 §4). Such a record was written by a newer release; a reader that
+/// skipped it as an unknown type would build its projections without it and say nothing, so it
+/// is refused instead.
+#[must_use]
+pub fn reads_payload(tag: &str) -> bool {
+    payload_major(tag).is_none_or(|(major, name)| {
+        let highest = PAYLOAD_MAJORS
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map_or(0, |(_, m)| *m);
+        major <= highest
+    })
+}
+
 /// The partition ID of the instance `config` partition (0015 §3).
 pub const CONFIG_PARTITION: u64 = 0;
 
@@ -47,6 +79,9 @@ pub enum HeaderError {
     /// A format version this crate does not read.
     #[error("header: format version {0} is not supported")]
     Version(u64),
+    /// A payload type at a major this crate does not read: written by a newer release (0097 §4).
+    #[error("header: payload type `{0}` is at a major this release does not read")]
+    PayloadMajor(String),
 }
 
 fn opt_u64(v: &Value, what: &'static str) -> Result<Option<u64>, HeaderError> {
@@ -115,6 +150,9 @@ impl Header {
         let Value::Text(payload_type) = &f[4] else {
             return Err(HeaderError::Shape("payload type"));
         };
+        if !reads_payload(payload_type) {
+            return Err(HeaderError::PayloadMajor(payload_type.clone()));
+        }
         let key = match &f[5] {
             Value::Null => None,
             Value::Text(k) => Some(k.clone()),
@@ -186,6 +224,48 @@ mod tests {
         assert!(matches!(
             Header::from_value(&short),
             Err(HeaderError::Shape(_))
+        ));
+    }
+
+    // 0097 §4: a payload tag carries its major; a record at a major this release does not read
+    // is refused, never skipped.
+    #[test]
+    fn a_newer_payload_major_is_refused() {
+        assert_eq!(
+            payload_major("scatter:v0/changeset"),
+            Some((0, "changeset"))
+        );
+        assert_eq!(payload_major("scatter:v12/page"), Some((12, "page")));
+        for other in [
+            "scatter:vx/page",
+            "scatter:v/page",
+            "scatter:v1/",
+            "test/thing",
+            "x",
+        ] {
+            assert_eq!(payload_major(other), None, "{other}");
+        }
+        assert!(reads_payload("scatter:v0/changeset"));
+        assert!(reads_payload("test/thing"));
+        assert!(!reads_payload("scatter:v1/changeset"));
+
+        let mut h = Header {
+            version: 1,
+            partition: 9,
+            offset: 0,
+            appended_at: 1,
+            payload_type: "scatter:v0/page".into(),
+            key: None,
+            commitment: [0; 32],
+            revid: None,
+            logid: None,
+            page_id: None,
+        };
+        assert_eq!(Header::decode(&h.encode()).unwrap(), h);
+        h.payload_type = "scatter:v1/page".into();
+        assert!(matches!(
+            Header::decode(&h.encode()),
+            Err(HeaderError::PayloadMajor(t)) if t == "scatter:v1/page"
         ));
     }
 }

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-29
-- **Updated:** 2026-12-05 (A18)
+- **Updated:** 2026-12-14 (A19)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0012](0012-api-requirements.md), [0028](0028-tenancy-policy.md), [0050](0050-adr-format.md), [0055](0055-templatestyles-templatedata-and-page-properties.md), [0058](0058-packed-record-storage.md), [0085](0085-settings-and-preferences.md)
 
@@ -279,3 +279,10 @@ Replaced text: 19 §5.10 (Plain's DOM: Codex's classes and `ts-` classes only).
 - **Source:** Direct: Claude, while building `api_version` as a semantic version (SCA-403), 2026-12-05; unconfirmed
 - **Change:** extends §5
 - **Summary:** `meta=siteinfo&siprop=triplespace` now reports `api_version` as the string `0.7.0` where it reported the integer `7`. A client that compared the integer must read the string; the site reads either, taking an integer as the minor at major 0, so a web tier in front of an API that still sends the integer works. The API also reports the version in the `Triplespace-Api-Version` header of `/healthz` (0057 A18). Chapter text: 20 §4.
+
+### A19. A record at a payload major the reader does not read is refused, not skipped
+
+- **Date:** 2026-12-14
+- **Source:** Direct: Claude, while building the payload-major check in `scatter-log`, 2026-12-14; unconfirmed
+- **Change:** extends §4
+- **Summary:** A reader refuses a record whose payload tag has the form `scatter:v{major}/{name}` and whose major is above the highest this release reads for that name, with an error naming the tag, where it used to skip it as an unknown type. Readers match payload tags exactly, so a release rolled back past a new major would have skipped every record the newer release wrote at it and built its projections without them, saying nothing; §4 asks every reader to read every record. The check is in the header's decoding, beside the format-version check, so every read of a stored record makes it; the highest major per name is a list in `scatter-log`, empty while every type is at major 0. A tag of any other form is not checked. The switch that ships a new major off by default is not built: it waits for the first new major. Chapter text: 01 §2.2.
