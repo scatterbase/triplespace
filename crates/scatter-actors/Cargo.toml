@@ -10,9 +10,9 @@ description = "Actors, issuers and permissions: actor keys and IRIs, actor recor
 publish = false
 
 [dependencies]
+scatter-zbase32.workspace = true
 oxrdf.workspace = true
 ed25519-dalek.workspace = true
-sha2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

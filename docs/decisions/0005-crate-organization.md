@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-13 (A138)
+- **Updated:** 2026-12-15 (A139)
 - **Author:** James Hare / Claude Opus; revision by James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -1187,5 +1187,14 @@ Replaced text: none.
 - **Source:** 0119 §7
 - **Change:** extends §2
 - **Summary:** The crate map's `triplespace-cache` gains the Valkey connection and its checks, the fallbacks while it does not answer, L1's consumer of the purge queue and the key layout, and depends on `redis`, `moka` and `zstd`. Chapter text: 22 §2.1.
+
+Replaced text: none.
+
+### A139. `scatter-zbase32` holds z-base-32 and key IDs
+
+- **Date:** 2026-12-15
+- **Source:** 0121 §2
+- **Change:** extends §2
+- **Summary:** A new substrate crate, `scatter-zbase32`, pure and building for WebAssembly, holds z-base-32 and the key ID of a public key, which `scatter-log` and `scatter-actors` each encoded on their own; both now depend on it, and `scatter-log` re-exports the two functions under their old names. Chapter text: 22 §2.1.
 
 Replaced text: none.

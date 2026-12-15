@@ -316,7 +316,7 @@ The NDJSON wire format of [0002](../decisions/0002-source-graphs-and-mass-ingest
 
 ### 3.3 Hashing and domain tags
 
-*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §2; [0081](../decisions/0081-recovery-keys-and-continuations.md) §2.*
+*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §2; [0081](../decisions/0081-recovery-keys-and-continuations.md) §2; [0121](../decisions/0121-one-encoding-of-z-base-32-and-key-ids.md) §1.*
 
 Every hash is **SHA-256**. This matches Scatterbase's claim IDs and content-addressed blobs, and it makes the Merkle tree exactly the RFC 6962 tree, so existing transparency-log tooling can check it. Each use prefixes its input with a one-byte domain tag, so no hash can be mistaken for another kind:
 
@@ -335,7 +335,7 @@ Tags `0x00` and `0x01` are the leaf and node prefixes of RFC 6962, so the Merkle
 
 The hash function is fixed for a partition when the partition is created, and is named in its `graph:` record in `config` (§1.2). Changing it means starting a new partition.
 
-**Text forms.** Checkpoints carry hashes in base64, as C2SP requires (§4.2). IRIs and identifiers carry them in Base32z, matching Scatterbase.
+**Text forms.** Checkpoints carry hashes in base64, as C2SP requires (§4.2). IRIs and identifiers carry them in Base32z, matching Scatterbase. A key ID is the Base32z of a public key's SHA-256, for an instance key (§4.3) and an actor's key (§2.4) alike. Both are encoded in one place, the crate `scatter-zbase32`, which every crate that writes them takes them from, so each has one encoding ([0121](../decisions/0121-one-encoding-of-z-base-32-and-key-ids.md) §1). A hash written into another format's own field takes that format's form: a C2SP note's four-byte key hash is hex, as C2SP verifier keys write it, and a job's finish record names its heads' roots in hex (§4.2).
 
 ## 4. The Merkle tree, segments, checkpoints and keys
 
