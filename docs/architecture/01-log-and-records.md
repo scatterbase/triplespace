@@ -356,7 +356,7 @@ The hash function is fixed for a partition when the partition is created, and is
 
 ### 4.2 Checkpoints
 
-*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §6, A33, A36; [0081](../decisions/0081-recovery-keys-and-continuations.md) §5, §6.*
+*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §6, A33, A36, A51; [0081](../decisions/0081-recovery-keys-and-continuations.md) §5, §6.*
 
 **Format.** Checkpoints use the [C2SP tlog-checkpoint](https://c2sp.org/tlog-checkpoint) format, signed as a [C2SP signed note](https://c2sp.org/signed-note):
 
@@ -378,7 +378,7 @@ Records appended after the latest checkpoint are durable but not yet signed. A `
 
 Checkpoints are stored beside their partition. They are not log records, since a checkpoint cannot be a leaf of the tree it signs. Every checkpoint is kept, so consistency between any two of them can be proved. A segment manifest is keyed `(partition, segment)`, one per sealed segment and never re-signed: it carries no list of manifests it replaces and no sealing time in its key, since compaction leaves a sealed segment's tree unchanged (§6).
 
-**Checkpoints are served** at `{base}/.well-known/tlog/{partition}/checkpoint`, with any witness cosignatures as additional signature lines (§4.3), with historical checkpoints and manifests beside it and the key chain at `/.well-known/tlog/keys` ([0022](../decisions/0022-federation.md) §1).
+**Checkpoints are served** at `{base}/.well-known/tlog/{partition}/checkpoint`, with historical checkpoints and manifests beside it, and the key chain at `/.well-known/tlog/keys` ([0022](../decisions/0022-federation.md) §1). The key chain a base serves is its tenant's own, the `key:` records of the tenant's `config` partition (§4.3), and a tenant's bundles and exports carry the same; the instance's chain, in partition 0, goes only with a bundle of the whole instance ([0006](../decisions/0006-log-integrity-and-erasure.md) A51). Witness cosignatures are to be served as additional signature lines on the checkpoint (§4.3); witnessing is not built yet, so a checkpoint carries the instance's signature alone.
 
 ### 4.3 Keys and witnesses
 

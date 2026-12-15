@@ -157,14 +157,32 @@ pub async fn origin_of<C: PgClient + GenericClient>(
     })
 }
 
-/// The `key:` records of the instance `config` partition, in order, read through any
-/// connection.
-pub async fn key_records<C: PgClient>(client: &C) -> Result<Vec<Record>, String> {
+/// The `key:` records of a `config` partition, in order, read through any connection:
+/// the instance's for `None`, and for `Some(tenant)` the tenant's own, which its founding
+/// record opened with a copy of the instance key (01 §4.3; 0018 §2). What a tenant's
+/// `/.well-known/tlog/keys` serves and its bundles and exports carry.
+///
+/// # Errors
+///
+/// When the database fails, or the tenant has no `config` partition.
+pub async fn key_records<C: PgClient + GenericClient>(
+    client: &C,
+    tenant: Option<&str>,
+) -> Result<Vec<Record>, String> {
     const PAGE: usize = 1000;
+    let partition = match tenant {
+        None => CONFIG_PARTITION,
+        Some(t) => partition_rows(client, Some(t))
+            .await?
+            .into_iter()
+            .find(|r| r.name == "config")
+            .map(|r| r.partition)
+            .ok_or_else(|| format!("tenant `{t}` has no config partition"))?,
+    };
     let mut out = Vec::new();
     let mut from = 0;
     loop {
-        let page = scatter_log_postgres::log::scan(client, CONFIG_PARTITION, from, PAGE)
+        let page = scatter_log_postgres::log::scan(client, partition, from, PAGE)
             .await
             .map_err(|e| e.to_string())?;
         let Some((last, _)) = page.last() else {

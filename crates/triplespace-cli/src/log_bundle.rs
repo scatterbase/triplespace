@@ -80,7 +80,9 @@ pub async fn checkpoint(args: &Checkpoint) -> Result<Signed> {
     let key = signing_key(&args.key_file)?;
     let mut client = connect(&args.database).await?;
     let farm = farm_of(&client).await?;
-    let keys = key_records(&client).await.map_err(anyhow::Error::msg)?;
+    let keys = key_records(&client, None)
+        .await
+        .map_err(anyhow::Error::msg)?;
     let chain = KeyChain::from_records(&keys).context("the instance key chain")?;
     let current = chain
         .current()
@@ -256,7 +258,11 @@ pub async fn export(args: &Export) -> Result<Vec<BundlePartition>> {
     if partitions.is_empty() {
         bail!("no partitions to bundle");
     }
-    let keys = key_records(&tx).await.map_err(anyhow::Error::msg)?;
+    // A tenant's bundle carries the tenant's own key chain, the instance's the
+    // instance's (01 §4.3).
+    let keys = key_records(&tx, tenant.as_deref())
+        .await
+        .map_err(anyhow::Error::msg)?;
     let created = now();
     export_scoped(
         &store,

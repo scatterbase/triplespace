@@ -685,7 +685,9 @@ async fn write_bundle(
         .decide(tx, req.tenant, &ids, bundle::Offsets::All)
         .await
         .map_err(DumpError::Database)?;
-    let keys = bundle::key_records(tx).await.map_err(DumpError::Database)?;
+    let keys = bundle::key_records(tx, Some(req.tenant))
+        .await
+        .map_err(DumpError::Database)?;
     let partition = BundlePartition {
         partition: row.partition,
         name: row.name.clone(),

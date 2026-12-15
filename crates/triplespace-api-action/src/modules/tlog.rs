@@ -7,9 +7,12 @@
 //! - `GET /.well-known/tlog/{name}/segment/{n}`: segment `n`'s manifest;
 //! - `GET /.well-known/tlog/{name}/consistency?from=&to=`: the RFC 9162 consistency proof
 //!   between two tree sizes, as `{first, second, consistency}`, hashes in base64;
-//! - `GET /.well-known/tlog/keys`: the key chain, every `key:` record of the instance's
-//!   `config` partition, which signs every checkpoint, as a CBOR sequence (RFC 8742) of
-//!   canonical records.
+//! - `GET /.well-known/tlog/keys`: the tenant's key chain, every `key:` record of its own
+//!   `config` partition (01 §4.3; 0018 §2), as a CBOR sequence (RFC 8742) of canonical
+//!   records.
+//!
+//! A checkpoint carries the instance's signature alone: witness cosignature lines come
+//! with witnessing, which is not built yet (01 §4.3; 0081 §6).
 //!
 //! `{name}` is the partition's name on the tenant, as its origin line has it (`local`,
 //! `mirror/wd`). Only a partition published to the caller is served, as on the record
@@ -137,7 +140,7 @@ pub async fn handle(
     };
     let name = match asked {
         Ask::Keys => {
-            let keys = match key_records(&**client).await {
+            let keys = match key_records(&**client, Some(&tenant.slug)).await {
                 Ok(k) => k,
                 Err(e) => return internal(&e),
             };
