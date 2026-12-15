@@ -1,0 +1,354 @@
+# Updating an instance automatically
+
+You run a Triplespace instance and want it to follow the repository without anyone logging in to
+upgrade it. This guide sets up a systemd timer that checks `main` every ten minutes. Once CI has
+passed on a new commit, the timer builds it and moves the instance onto it, then checks that the
+site answers. If the migration or the check fails, it puts the old binaries and the old database
+back.
+
+Triplespace has no release channel or built-in updater yet, so the commits on `main` that pass CI
+are the releases. Use this on a staging or test instance, or anywhere you are content to run
+`main`. It assumes an instance that already runs under systemd, set up as in the
+[Quickstart](quickstart.md) or [Hosting several wikis](hosting-several-wikis.md), with the
+owner's `.env` and the server's own logins.
+
+## How it works
+
+Every ten minutes, `triplespace-update.timer` runs one script, as a user of its own:
+
+1. **Fetch `main`.** If its newest commit is the one deployed, or one that failed before, stop.
+2. **Wait for CI.** Ask GitHub for the `ci.yml` run on that exact commit. Until it has finished,
+   stop and look again next time; if it failed, mark the commit as failed and skip it.
+3. **Build** the front end, the component manifest and the three binaries, as the Quickstart
+   does. Install them in a new directory, `releases/<commit>`.
+4. **Cut over.** Stop the server and the provisioner, copy the database to
+   `<database>_predeploy`, run `triplespace migrate` with the new binary, point
+   `releases/current` at the new directory, and start both again.
+5. **Check** that `/healthz` and `Special:Version` answer 200 and that the provisioner is
+   running.
+6. **Roll back** if the migration or the check failed: put the copied database back, point
+   `current` at the previous release, start again and mark the commit as failed.
+
+The instance is down from step 4 to step 5, which is about as long as Postgres takes to copy the
+database. The copy stays until the next update replaces it, so the last update can always be
+undone. It also means the disk needs room for the database twice.
+
+Rolling back takes the database as well as the binaries because neither one works without the
+other. The server refuses to start on a database a newer binary has migrated, just as it refuses
+one an older binary left behind ([0033](../decisions/0033-backend-stack.md) A20, A31).
+
+## Before you start
+
+- **The instance runs under systemd** as two services, `triplespace-server` and
+  `triplespace-provision`, from a directory that holds their environment files
+  (`/srv/triplespace` below). Step 3 changes the binary path they start.
+- **The machine can build Triplespace.** The update user needs the Rust toolchain through
+  `rustup`. Node 22 or later, `git`, `curl`, `jq` and the Postgres client tools must be
+  installed for everyone. A release build peaked at about 8 GB of memory and 30 minutes of CPU on
+  a 2026 test host. The checkout and its `target` directory take a few gigabytes more.
+- **The owner login can copy the database.** The script copies, drops and renames the database as
+  the owner, the login in the instance's `.env` that `triplespace migrate` uses. That role needs
+  `CREATEDB`:
+
+  ```sql
+  ALTER ROLE triplespace CREATEDB;   -- the owner role in your .env
+  ```
+
+- **Nothing else holds a connection to the database during the cut-over.** Postgres copies a
+  database only while nobody is connected to it. If a `triplespace` command is running, such as
+  an adoption or a rebuild, the update starts the services again and tries the same commit ten
+  minutes later.
+
+## 1. Create the update user and its checkout
+
+```sh
+sudo useradd --system --create-home --home-dir /var/lib/triplespace-update \
+  --shell /bin/bash triplespace-update
+sudo -iu triplespace-update sh -c '
+  curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+  git clone https://github.com/scatterbase/triplespace.git src
+  mkdir state
+'
+```
+
+The toolchain pinned in `rust-toolchain.toml` installs itself on the first build.
+
+Give the update user the owner login in a file only it can read. Use the same URL as in the
+instance's `.env`, plus the same login on the `postgres` database, from which the script copies,
+drops and renames the instance's database:
+
+```sh
+sudo -u triplespace-update tee /var/lib/triplespace-update/owner.env >/dev/null <<'END'
+OWNER_URL=postgres://triplespace:…@localhost/triplespace
+MAINTENANCE_URL=postgres://triplespace:…@localhost/postgres
+END
+sudo chmod 600 /var/lib/triplespace-update/owner.env
+```
+
+## 2. Let it stop and start the services
+
+These are the only commands the update user runs as root. Write them to a sudoers file and check
+it:
+
+```sh
+sudo tee /etc/sudoers.d/triplespace-update >/dev/null <<'END'
+triplespace-update ALL=(root) NOPASSWD: /usr/bin/systemctl stop triplespace-provision triplespace-server, /usr/bin/systemctl start triplespace-server triplespace-provision
+END
+sudo chmod 440 /etc/sudoers.d/triplespace-update
+sudo visudo -cf /etc/sudoers.d/triplespace-update
+```
+
+## 3. Run the services from `releases/current`
+
+The update user owns `releases`. The server's user only reads and runs what is in it. Move the
+binaries the instance runs now into a first release, and point `current` at it:
+
+```sh
+sudo install -d -o triplespace-update -m 0755 /srv/triplespace/releases
+sudo -u triplespace-update sh -c '
+  cd /srv/triplespace/releases && mkdir initial &&
+  cp /usr/local/bin/triplespace /usr/local/bin/triplespace-server /usr/local/bin/triplespace-web initial/ &&
+  ln -s initial current
+'
+```
+
+Use the path where your binaries are installed now in place of `/usr/local/bin`. Then change
+`ExecStart` in both units to start from `current`. Use `sudo systemctl edit --full` on each, or
+edit the files in `/etc/systemd/system`:
+
+```ini
+# triplespace-server.service
+[Service]
+User=triplespace
+WorkingDirectory=/srv/triplespace
+Environment=TRIPLESPACE_ENV_FILE=/srv/triplespace/server.env
+ExecStart=/srv/triplespace/releases/current/triplespace-server
+Restart=on-failure
+
+# triplespace-provision.service
+[Service]
+User=triplespace
+WorkingDirectory=/srv/triplespace
+Environment=TRIPLESPACE_ENV_FILE=/srv/triplespace/provision.env
+ExecStart=/srv/triplespace/releases/current/triplespace provision
+Restart=on-failure
+```
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl restart triplespace-server triplespace-provision
+```
+
+## 4. Install the script
+
+Install it outside the checkout, so that checking out a new commit never rewrites the script while
+it runs. Set the variables at the top for your instance. `HEALTH_HOST` must be the host name of
+one of its wikis, because in production mode the server answers 421 for any other host.
+
+```sh
+sudo install -d /usr/local/lib/triplespace-update
+sudo tee /usr/local/lib/triplespace-update/update.sh >/dev/null <<'SCRIPT'
+#!/bin/bash
+# Move this Triplespace instance to the newest commit on main once CI has passed on it.
+# Runs as triplespace-update from triplespace-update.timer. Log: journalctl -u triplespace-update
+set -euo pipefail
+
+HOME_DIR=/var/lib/triplespace-update
+SRC=$HOME_DIR/src                  # the checkout it builds
+STATE=$HOME_DIR/state              # lock, DEPLOYED, failed
+RELEASES=/srv/triplespace/releases # one directory per release, and `current`
+DB=triplespace                     # the instance's database
+HEALTH_HOST=wiki.example.org       # one of its wikis' host names
+LISTEN=127.0.0.1:8080              # where triplespace-server listens
+KEEP=5                             # releases to keep
+GITHUB=scatterbase/triplespace
+
+# shellcheck source=/dev/null
+. "$HOME_DIR/owner.env"            # OWNER_URL, MAINTENANCE_URL
+exec 9>"$STATE/lock"
+flock -n 9 || exit 0
+
+cd "$SRC"
+git fetch -q origin main
+SHA=$(git rev-parse origin/main)
+SHORT=${SHA:0:8}
+[ "$SHA" = "$(cat "$STATE/DEPLOYED" 2>/dev/null)" ] && exit 0
+grep -qx "$SHA" "$STATE/failed" 2>/dev/null && exit 0
+
+# CI's run on main for exactly this commit.
+CI=$(curl -fsS "https://api.github.com/repos/$GITHUB/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$SHA&per_page=1" |
+  jq -r '.workflow_runs[0] // {} | "\(.status) \(.conclusion)"')
+case $CI in
+  "completed success") ;;
+  completed\ *) echo "$SHORT: CI ${CI#completed }; skipping it"; echo "$SHA" >>"$STATE/failed"; exit 0 ;;
+  *) echo "$SHORT: CI has not finished; waiting"; exit 0 ;;
+esac
+
+echo "building $SHORT"
+git checkout -q --force --detach "$SHA"
+if ! (cd ui && npm ci --no-audit --no-fund && npm run build) >/dev/null ||
+  ! cargo xtask manifest >/dev/null ||
+  ! cargo build -q --release --locked -p triplespace-cli -p triplespace-server -p triplespace-web; then
+  echo "$SHORT: the build failed"; echo "$SHA" >>"$STATE/failed"; exit 1
+fi
+NEW=$RELEASES/$SHA
+rm -rf "$NEW"
+mkdir -m 0755 "$NEW"
+install -m 0755 target/release/triplespace target/release/triplespace-server target/release/triplespace-web "$NEW/"
+PREV=$(readlink -e "$RELEASES/current")
+
+start() { sudo systemctl start triplespace-server triplespace-provision; }
+stop() { sudo systemctl stop triplespace-provision triplespace-server; }
+point() { ln -sfn "$1" "$RELEASES/current.new" && mv -T "$RELEASES/current.new" "$RELEASES/current"; }
+rollback() {
+  echo "$SHORT: $1; rolling back to $(basename "$PREV")"
+  stop || true
+  dropdb --maintenance-db="$MAINTENANCE_URL" "$DB"
+  psql -q "$MAINTENANCE_URL" -c "ALTER DATABASE \"${DB}_predeploy\" RENAME TO \"$DB\""
+  point "$PREV"
+  start
+  trap - EXIT
+  echo "$SHA" >>"$STATE/failed"
+  exit 1
+}
+
+stop
+trap start EXIT # whatever happens from here, the services start again
+dropdb --if-exists --maintenance-db="$MAINTENANCE_URL" "${DB}_predeploy"
+if ! createdb --maintenance-db="$MAINTENANCE_URL" -T "$DB" "${DB}_predeploy"; then
+  echo "$SHORT: could not copy the database (is something else connected?); trying again later"
+  exit 1
+fi
+"$NEW/triplespace" migrate --database "$OWNER_URL" || rollback "migrate failed"
+point "$NEW"
+start
+trap - EXIT
+
+ok=
+for _ in $(seq 30); do
+  sleep 2
+  h=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $HEALTH_HOST" "http://$LISTEN/healthz" || true)
+  p=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $HEALTH_HOST" -H 'X-Forwarded-Proto: https' \
+    "http://$LISTEN/wiki/Special:Version" || true)
+  if [ "$h" = 200 ] && [ "$p" = 200 ] && systemctl -q is-active triplespace-provision; then ok=1; break; fi
+done
+[ -n "$ok" ] || rollback "the health check failed (healthz $h, Special:Version $p)"
+
+echo "$SHA" >"$STATE/DEPLOYED"
+# The newest releases stay; `current` is a link, which find does not count as a directory.
+find "$RELEASES" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' | sort -rn |
+  tail -n +$((KEEP + 1)) | cut -d' ' -f2- | xargs -r rm -rf
+echo "deployed $SHORT; the database before it is kept as ${DB}_predeploy"
+SCRIPT
+sudo chmod 755 /usr/local/lib/triplespace-update/update.sh
+```
+
+## 5. Add the service and the timer
+
+```sh
+sudo tee /etc/systemd/system/triplespace-update.service >/dev/null <<'END'
+[Unit]
+Description=Update Triplespace to the newest commit on main once CI has passed
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=triplespace-update
+Environment=PATH=/var/lib/triplespace-update/.cargo/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/local/lib/triplespace-update/update.sh
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=2h
+END
+
+sudo tee /etc/systemd/system/triplespace-update.timer >/dev/null <<'END'
+[Unit]
+Description=Check main for a Triplespace update every ten minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=10min
+
+[Install]
+WantedBy=timers.target
+END
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now triplespace-update.timer
+```
+
+**Pass `--now`.** `enable` on its own starts the timer only at the next boot. Until then, the
+service runs only when someone starts it by hand, and the instance never updates.
+
+## 6. Check it
+
+Run the first update now rather than waiting for the timer, and follow it:
+
+```sh
+sudo systemctl start --no-block triplespace-update.service
+journalctl -fu triplespace-update
+```
+
+It should print `building …`, the output of `migrate`, then `deployed …`. After that:
+
+```sh
+systemctl list-timers triplespace-update.timer     # NEXT should be a time, not "n/a"
+cat /var/lib/triplespace-update/state/DEPLOYED     # the commit that is running
+readlink /srv/triplespace/releases/current
+```
+
+## Day to day
+
+| To | Run |
+|---|---|
+| See what it did | `journalctl -u triplespace-update` |
+| Pause updates | `sudo systemctl stop triplespace-update.timer` |
+| Resume them | `sudo systemctl start triplespace-update.timer` |
+| Retry a commit marked as failed | Delete its line from `/var/lib/triplespace-update/state/failed` |
+| Skip a commit | Add its full hash to that file |
+
+Pause the timer before you run a long `triplespace` command such as an adoption or a rebuild.
+That command's connection already blocks the cut-over. Pausing also stops the build from
+competing with it for the machine.
+
+## Undoing an update by hand
+
+The script rolls back on its own only when the migration or the health check fails. If a release
+passes both and turns out wrong later, put the previous one back by hand. **This throws away every
+write made since that update**, because it restores the copy taken just before it.
+
+Stop the timer first, as an administrator:
+
+```sh
+sudo systemctl stop triplespace-update.timer
+```
+
+Then, as `triplespace-update` (`sudo -iu triplespace-update`), whose sudoers rule allows the two
+`systemctl` commands below:
+
+```sh
+sudo systemctl stop triplespace-provision triplespace-server
+. ~/owner.env
+dropdb --maintenance-db="$MAINTENANCE_URL" triplespace
+psql "$MAINTENANCE_URL" -c 'ALTER DATABASE triplespace_predeploy RENAME TO triplespace'
+ln -sfn /srv/triplespace/releases/<previous commit> /srv/triplespace/releases/current
+cat ~/state/DEPLOYED >> ~/state/failed
+echo <previous commit> > ~/state/DEPLOYED
+sudo systemctl start triplespace-server triplespace-provision
+```
+
+Resume the timer once `main` has a fix. To keep the writes instead, leave the database alone and
+wait for that fix: the binaries alone cannot go back to a release older than the database's schema.
+
+## What this does not do
+
+- **No updates without downtime.** Both services stop for the cut-over. Several replicas cannot
+  be updated one at a time, because a replica on the old binary refuses to start on a migrated
+  database ([0033](../decisions/0033-backend-stack.md) A31).
+- **No backups.** `<database>_predeploy` holds only the state before the last update, and it lives
+  on the same Postgres. Keep taking backups as
+  [Moving an instance](moving-an-instance.md) describes.
+- **The web tier is not restarted.** The script installs `triplespace-web` but does not stop or
+  start it. If you run one, add its service to the sudoers rule and to `start` and `stop`.

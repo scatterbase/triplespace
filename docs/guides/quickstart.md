@@ -250,3 +250,5 @@ Chapter [18](../architecture/18-api.md) and the `--help` of each binary have the
   DNS, TLS and the proxy.
 - [Moving an instance to another installation](moving-an-instance.md), when this one needs a new
   server or a new database.
+- [Updating automatically](updating-automatically.md), to keep the instance on the newest
+  commit on `main` that has passed CI.
