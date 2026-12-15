@@ -275,13 +275,13 @@ An upstream revision node is `prov:specializationOf` the **upstream** document n
 
 ### 2.7 Logical form and stored form
 
-*Sources: [0058](../decisions/0058-packed-record-storage.md) §1.*
+*Sources: [0058](../decisions/0058-packed-record-storage.md) §1, A4.*
 
 A record's **logical form** is what [0015](../decisions/0015-record-format-and-partition-registry.md) §1 and [payloads.md](../api/payloads.md) define: the header and the body of salted parts, in canonical CBOR. Everything that hashes, signs, proves, exports or crosses a wire uses the logical form: leaves, commitments, content hashes, checkpoints, inclusion proofs, bundles, the `segments` backend, `LogStore::read` and `scan`, and every API.
 
-A record's **stored form** is how `scatter-log-postgres` keeps the body in `log.record`. It is physical: the body is rebuilt from it byte for byte, and nothing outside the store can tell which form a row uses. Changing the stored form is never a format version. A partition may hold rows in several stored forms at once, and `repack` converts rows between them. The stored forms themselves, fragments and dictionaries, are in [03](03-storage-caches-and-search.md).
+A record's **stored form** is how `scatter-log-postgres` keeps the body in `log.record`. It is physical: the body is rebuilt from it byte for byte, and nothing outside the store can tell which form a row uses. Changing the stored form is never a format version. A partition may hold rows in several stored forms at once, and `repack` converts rows between them. The stored forms themselves, fragments and dictionaries, are in [03](03-storage-caches-and-search.md). Only the `plain` form is built: every row holds its body as canonical CBOR, which Postgres compresses with `lz4`. Packed forms and `repack` are not built yet ([0058](../decisions/0058-packed-record-storage.md) A4).
 
-**Every read checks the commitment.** When a stored body is rebuilt, the store recomputes each present part's leaf and the commitment, and compares the result with the row's `commitment` column (header field 6). This costs one SHA-256 pass over a few kilobytes, a few microseconds. A mismatch is a `Corrupt` error, which is logged and never served. A packing bug, a damaged dictionary or a wrongly deleted fragment therefore fails loudly on the first read, never silently. A `plain` row is checked the same way.
+**Every read checks the commitment.** When a stored body is rebuilt, the store recomputes each present part's leaf and the commitment, and compares the result with the commitment in the row's header (field 6, which the `commitment` column copies). This costs one SHA-256 pass over a few kilobytes, a few microseconds. A mismatch is refused as a record error and never served. A packing bug, a damaged dictionary or a wrongly deleted fragment would therefore fail loudly on the first read, never silently. A `plain` row is checked the same way, and that check is what is built ([0058](../decisions/0058-packed-record-storage.md) A4).
 
 ## 3. Encoding and hashing
 
