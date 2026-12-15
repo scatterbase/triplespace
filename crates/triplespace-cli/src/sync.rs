@@ -466,7 +466,9 @@ async fn run_sync(args: Sync) -> Result<()> {
     let attestation = Attestation::by(&actor);
     let bootstrap = bootstraps(&client, &args, provider, &tenant).await?;
     stream_off(&client, &args, &tenant).await?;
-    let loaded = load(
+    // Boxed: with the append policy's check in every append the future is too large to
+    // hold inline.
+    let loaded = Box::pin(load(
         &store,
         &pipeline,
         &args,
@@ -477,7 +479,7 @@ async fn run_sync(args: Sync) -> Result<()> {
         attestation,
         &mut watch,
         bootstrap,
-    )
+    ))
     .await;
     stream_refill(&client, &args, &tenant).await?;
     let (outcome, unreadable, latest) = loaded?;

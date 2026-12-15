@@ -428,6 +428,7 @@ async fn inline_in_the_appending_transaction_then_rebuild() {
             "local:3",
             &serde_value(&ActorRecord::registered("Carol")),
         ),
+        &*triplespace_projections::attestors::Rules::shared(),
     )
     .await
     .unwrap();
@@ -476,6 +477,7 @@ async fn inline_in_the_appending_transaction_then_rebuild() {
             "local:4",
             &serde_value(&ActorRecord::registered("Dave")),
         ),
+        &*triplespace_projections::attestors::Rules::shared(),
     )
     .await
     .unwrap();

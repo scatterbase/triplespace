@@ -280,7 +280,7 @@ pub async fn found(
     let (content, comment) = genesis.founding_parts();
     genesis.founding = founding_attestation(key, &content, &comment, authority)?;
     let [founding, _] = genesis.drafts(&registry).context("founding record")?;
-    let appended = log::append(client, partition, founding).await?;
+    let appended = log::append(client, partition, founding, &*crate::common::rules()).await?;
     Ok((genesis, appended))
 }
 
@@ -297,7 +297,7 @@ pub async fn graph_config(
     let comment = cbor_part(&unsigned, 1)?;
     genesis.attestation = attestation(&content, &comment)?;
     let [_, graph] = genesis.drafts(&registry).context("graph:config")?;
-    Ok(log::append(client, genesis.partition, graph).await?)
+    Ok(log::append(client, genesis.partition, graph, &*crate::common::rules()).await?)
 }
 
 fn cbor_part(draft: &scatter_log::store::Draft, index: usize) -> Result<Value> {
@@ -453,7 +453,7 @@ pub async fn create(
         t,
         provision(key, farm, authority),
     )?;
-    let created = log::append(client, CONFIG_PARTITION, d).await?;
+    let created = log::append(client, CONFIG_PARTITION, d, &*crate::common::rules()).await?;
     let authority = authority_of(CONFIG_PARTITION, &created);
     let provide = provision(key, farm, &authority);
 
@@ -472,7 +472,7 @@ pub async fn create(
             t,
             &provide,
         )?;
-        log::append(client, config, d).await?;
+        log::append(client, config, d, &*crate::common::rules()).await?;
     }
     sequences::create_via(
         client,
@@ -489,7 +489,7 @@ pub async fn create(
         t,
         &provide,
     )?;
-    log::append(client, config, d).await?;
+    log::append(client, config, d, &*crate::common::rules()).await?;
 
     let owner_id = spec.owner.unwrap_or(1);
     let owner = ActorKey::numeric(&issuer, owner_id);
@@ -503,7 +503,7 @@ pub async fn create(
         &provide,
     )?;
     actor.logid = Some(sequences::next(client, &spec.slug, &sequences::Sequence::Log).await?);
-    log::append(client, actors, actor).await?;
+    log::append(client, actors, actor, &*crate::common::rules()).await?;
     let mut membership = draft_attested(
         payload::MEMBERSHIP,
         &owner.to_string(),
@@ -513,7 +513,7 @@ pub async fn create(
         &provide,
     )?;
     membership.logid = Some(sequences::next(client, &spec.slug, &sequences::Sequence::Log).await?);
-    log::append(client, actors, membership).await?;
+    log::append(client, actors, membership, &*crate::common::rules()).await?;
     // The owner's number is floored here so nothing takes it first; the source's full
     // user-ID floor comes with the adoption job (0035 §4).
     sequences::floor(client, &spec.slug, &sequences::Sequence::User, owner_id).await?;
@@ -531,7 +531,7 @@ pub async fn create(
             Some("tenant create"),
             t,
         )?;
-        log::append(client, config, d).await?;
+        log::append(client, config, d, &*crate::common::rules()).await?;
     }
 
     Ok(Created {

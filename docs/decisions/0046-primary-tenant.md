@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-13 (A15)
+- **Updated:** 2026-12-14 (A16)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0010](0010-site-ui.md), [0039](0039-files-and-media.md), [0047](0047-special-pages.md)
 
@@ -214,5 +214,14 @@ Replaced text: 01 §1.4.
 - **Source:** Direct: James, design discussion of 2026-12-13
 - **Change:** extends §4
 - **Summary:** Four more attestors are allowed in instance partitions, besides those §4 names. A tenant's actor attests the `scatter:v0/keyed-surrogate` mappings its edits commit to the instance `log`, its own login and binding records in `logins`, and, as an owner of a tenant offered the primary role, the acceptance it files in the instance `log`; the instance with no authority record attests what an operator does from the command line there, the `instance/act` authority records of 0040 A10 among them. A login the operator creates from the shell is an instance act, attested by the instance with an authority record. An invited account attests the login and binding its acceptance writes, and a new tenant's owner the login and binding `tenant create --owner-password` or the provisioner writes for it, where the operator attested all of these before. These rules, with 0040 §1's for a tenant's partitions, are to be checked at append in `scatter-log-postgres`'s append family, the policy passed in as data; the check is a separate change. Chapter text: 01 §1.4.
+
+Replaced text: 01 §1.4.
+
+### A16. How the append checks its attestor
+
+- **Date:** 2026-12-14
+- **Source:** Direct: Claude, while building the attestor check at append, 2026-12-14; unconfirmed
+- **Change:** extends §4
+- **Summary:** The check A15 calls for is built, and refuses: there is no mode that only warns. A tenant's issuer is derived from the leaf of its founding record (0079 §1), so its first records are judged before its registry entry is projected; the farm and the primary tenant come from `view.registry`, and the policy keeps what it read and reads it again before refusing. An instance attestation's authority and signature are checked for presence; the signature is verified where the write path makes it, not again at append. Farm accounts may attest in any instance partition, and any actor may attest in an upstream partition beside the job that wrote the record, whether or not the source names it. Restores (`append_slots`) are not judged, and a `PgLog` given no policy checks nothing, for `scatter-log-postgres`'s own tests. Chapter text: 01 §1.4.
 
 Replaced text: 01 §1.4.

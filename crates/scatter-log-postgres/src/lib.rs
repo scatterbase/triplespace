@@ -14,11 +14,15 @@
 //!   `log.segment_manifest`.
 //! - [`sequences`] are the per-tenant revision, log, page and entity-ID sequences of
 //!   0013 §6, with the floors an adoption sets (0035 §4).
+//! - [`check`] is the hook through which a caller's [`check::AppendPolicy`] judges each
+//!   record an append writes before it is written: who may attest what, where, is the
+//!   caller's to say (01 §1.4; 0046 A15).
 //!
 //! Partition IDs are 64 random bits stored in `bigint` by reinterpretation; the
 //! conversions are in [`ids`]. Tests run against a real database named by
 //! `TRIPLESPACE_TEST_DATABASE_URL` (0033 §4, §15).
 
+pub mod check;
 pub mod checkpoints;
 pub mod client;
 pub mod ids;

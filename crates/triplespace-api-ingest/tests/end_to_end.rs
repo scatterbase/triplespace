@@ -2496,7 +2496,7 @@ async fn a_tenant_declares_and_loads_an_entity_source() {
             &mut cx,
             TENANT,
             "https://librarybase.org",
-            "instance:scatter",
+            "librarybase:1",
             &who,
             taken,
             Some(source(taken)),
@@ -2522,7 +2522,8 @@ async fn a_tenant_declares_and_loads_an_entity_source() {
         &mut cx,
         TENANT,
         "https://librarybase.org",
-        "instance:scatter",
+        // One of the tenant's own: the operator would need an instance act (08 §8.1).
+        "librarybase:1",
         &who,
         "src",
         Some(source("src")),
@@ -2570,7 +2571,7 @@ async fn a_tenant_declares_and_loads_an_entity_source() {
         &p,
         TENANT,
         JobHeader::source("src", "dump-1", Mode::Upsert),
-        Attestation::by("instance:scatter"),
+        Attestation::by("librarybase:1"),
         vec![
             SyncItem::State {
                 entity: Box::new(q7),
@@ -2640,7 +2641,7 @@ async fn a_tenant_declares_and_loads_an_entity_source() {
         &p,
         TENANT,
         JobHeader::source("src", "follow-1", Mode::Upsert),
-        Attestation::by("instance:scatter"),
+        Attestation::by("librarybase:1"),
         vec![SyncItem::Deleted {
             id: EntityId::parse("src:Q8").unwrap(),
             upstream: Upstream::revision(7, None),
@@ -2667,7 +2668,7 @@ async fn a_tenant_declares_and_loads_an_entity_source() {
         &store,
         &p,
         JobHeader::source("src", "x", Mode::Upsert),
-        Attestation::by("instance:scatter"),
+        Attestation::by("librarybase:1"),
         Vec::<SyncItem>::new(),
         100,
         registry,
@@ -2684,7 +2685,8 @@ async fn a_tenant_declares_and_loads_an_entity_source() {
         &mut cx,
         TENANT,
         "https://librarybase.org",
-        "instance:scatter",
+        // One of the tenant's own: the operator would need an instance act (08 §8.1).
+        "librarybase:1",
         &who,
         "src",
         None,

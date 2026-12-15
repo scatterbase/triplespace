@@ -208,6 +208,9 @@ pub enum StoreError {
     /// commitment that does not match.
     #[error("corrupt: {0}")]
     Corrupt(String),
+    /// The caller's append policy refused the record: the backend wrote nothing.
+    #[error("refused: {0}")]
+    Refused(String),
 }
 
 impl From<std::io::Error> for StoreError {

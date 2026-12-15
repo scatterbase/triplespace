@@ -49,6 +49,9 @@ pub struct PgIngest {
     /// The pipeline that composes after commit (03 §6.2; 0083 A9), where the process
     /// has given the store one ([`Self::compose_after_commit`]).
     composer: std::sync::Arc<std::sync::OnceLock<Composer>>,
+    /// Who may attest what where: every append is judged by it before it is written
+    /// (01 §1.4; 08 §8.1; 0046 A15).
+    policy: std::sync::Arc<dyn scatter_log_postgres::check::AppendPolicy>,
 }
 
 /// Composes a partition with a store: the pipeline's [`Pipeline::compose`], its type
@@ -68,6 +71,7 @@ impl std::fmt::Debug for PgIngest {
         f.debug_struct("PgIngest")
             .field("backend", &self.backend)
             .field("composes_after_commit", &self.composer.get().is_some())
+            .field("policy", &self.policy)
             .finish()
     }
 }
@@ -120,6 +124,7 @@ impl PgIngest {
         Self {
             backend,
             composer: std::sync::Arc::default(),
+            policy: triplespace_projections::attestors::Rules::shared(),
         }
     }
 
@@ -539,7 +544,7 @@ impl IngestStore for PgIngest {
     ) -> Result<Appended, IngestError> {
         let draft = cx.attested(draft).map_err(IngestError::Store)?;
         let (conn, frontiers) = cx.for_append();
-        Ok(log::append_with(conn, partition, draft, frontiers).await?)
+        Ok(log::append_with(conn, partition, draft, frontiers, &*self.policy).await?)
     }
 
     async fn append_sealed(
@@ -550,7 +555,7 @@ impl IngestStore for PgIngest {
     ) -> Result<(Appended, Record), IngestError> {
         let draft = cx.attested(draft).map_err(IngestError::Store)?;
         let (conn, frontiers) = cx.for_append();
-        Ok(log::append_sealed_with(conn, partition, draft, frontiers).await?)
+        Ok(log::append_sealed_with(conn, partition, draft, frontiers, &*self.policy).await?)
     }
 
     fn encoded(&self, body: &scatter_log::body::Body, op: scatter_wikibase_changeset::Operation) {
@@ -631,7 +636,7 @@ impl IngestStore for PgIngest {
             drafts
         };
         let (conn, frontiers) = cx.for_append();
-        Ok(log::append_many(conn, partition, drafts, frontiers).await?)
+        Ok(log::append_many(conn, partition, drafts, frontiers, &*self.policy).await?)
     }
 
     fn concurrent_blocks(&self) -> bool {
@@ -645,7 +650,7 @@ impl IngestStore for PgIngest {
         records: &[Record],
         nodes: &[(u32, u64, scatter_log::hash::Hash)],
     ) -> Result<(), IngestError> {
-        Ok(log::write_sealed(cx, partition, records, nodes).await?)
+        Ok(log::write_sealed(cx, partition, records, nodes, &*self.policy).await?)
     }
 
     async fn advance_partition(

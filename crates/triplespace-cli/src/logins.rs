@@ -252,7 +252,7 @@ pub async fn run_migration(database: &str, key_file: &std::path::Path) -> Result
             t,
             &provide,
         )?;
-        log::append(&client, CONFIG_PARTITION, d).await?;
+        log::append(&client, CONFIG_PARTITION, d, &*crate::common::rules()).await?;
         project(database, &farm, client, &[CONFIG_PARTITION]).await?;
         done.partition_opened = true;
     }

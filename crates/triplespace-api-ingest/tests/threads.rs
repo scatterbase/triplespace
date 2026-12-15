@@ -251,6 +251,17 @@ async fn put(
     }
 }
 
+/// The config partition's projections (the tenant's registry entry, with its issuer), as
+/// the server's catch-up leaves them: who may attest in the tenant's partitions is read
+/// from it (08 §8.1).
+async fn project_config(store: &PgIngest, p: &Pipeline<PgIngest>, client: Client) -> Client {
+    let log_store = PgLog::new(client);
+    p.catch_up(store, &log_store, CONFIG_PARTITION, 10)
+        .await
+        .unwrap();
+    log_store.into_inner()
+}
+
 /// An account to write to, as the actor projection would leave it.
 async fn add_editor(client: &Client) {
     client
@@ -274,6 +285,7 @@ async fn threads_are_written_checked_and_projected() {
     let client = seed(client).await;
     let store = PgIngest::new(backend);
     let p = pipeline();
+    let client = project_config(&store, &p, client).await;
     add_editor(&client).await;
 
     // A document page to talk about, and an account to write to.
@@ -660,6 +672,7 @@ async fn a_converted_talk_page_is_written_through_the_same_path() {
     let client = seed(client).await;
     let store = PgIngest::new(backend);
     let p = pipeline();
+    let client = project_config(&store, &p, client).await;
     add_editor(&client).await;
 
     let text = "{{Talk header}}\n== Merge? ==\n{{atop|result=Merged. [[User:C|C]] 13:00, 5 June 2025 (UTC)}}\nShould we? [[User:A|A]] 12:00, 5 June 2025 (UTC)\n:Yes. [[User:B|B]] 12:05, 5 June 2025 (UTC)\n{{abot}}";

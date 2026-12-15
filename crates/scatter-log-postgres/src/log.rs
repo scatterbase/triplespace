@@ -23,6 +23,7 @@ use scatter_log::store::{Appended, Draft, Head, LogStore, Slot, StoreError, chec
 use scatter_log::tree::{Frontier, Segments};
 use tokio_postgres::{Client, Transaction};
 
+use crate::check::{AppendPolicy, Appending, Unchecked};
 use crate::client::PgClient;
 
 use crate::ids::{from_db, partition_from_db, partition_to_db, record_table, to_db};
@@ -39,11 +40,13 @@ const RECORD_AUTOVACUUM: &str = "autovacuum_vacuum_scale_factor = 0.01, \
      autovacuum_analyze_scale_factor = 0.005, \
      autovacuum_vacuum_cost_limit = 2000";
 
-/// The log over a client or a transaction.
+/// The log over a client or a transaction. Its appends are judged by its policy:
+/// [`Unchecked`] unless [`PgLog::with_policy`] gives another.
 #[derive(Debug)]
 pub struct PgLog<C> {
     client: C,
     frontiers: Frontiers,
+    policy: std::sync::Arc<dyn AppendPolicy>,
 }
 
 /// The frontiers of the partitions a writer has appended to, by partition. One per unit
@@ -97,7 +100,15 @@ impl<C> PgLog<C> {
         Self {
             client,
             frontiers: Frontiers::new(),
+            policy: std::sync::Arc::new(Unchecked),
         }
+    }
+
+    /// The same log, its appends judged by `policy` (01 §1.4).
+    #[must_use]
+    pub fn with_policy(mut self, policy: std::sync::Arc<dyn AppendPolicy>) -> Self {
+        self.policy = policy;
+        self
     }
 
     /// The client or transaction.
@@ -382,6 +393,32 @@ pub async fn written_head<C: PgClient>(
     Ok((head, sealed))
 }
 
+/// Asks `policy` about a record before it is written at `offset` (01 §1.4).
+#[allow(clippy::too_many_arguments)]
+async fn judge<C: PgClient>(
+    client: &C,
+    policy: &dyn AppendPolicy,
+    partition: u64,
+    row: &PartitionRow,
+    offset: u64,
+    payload_type: &str,
+    key: Option<&str>,
+    body: &Body,
+) -> Result<(), StoreError> {
+    let appending = Appending {
+        partition,
+        tenant: row.tenant.as_deref(),
+        name: &row.name,
+        offset,
+        payload_type,
+        key,
+        body,
+    };
+    policy.check(client.raw(), appending).await.map_err(|why| {
+        StoreError::Refused(format!("partition `{}` offset {offset}: {why}", row.name))
+    })
+}
+
 async fn insert_record<C: PgClient>(
     client: &C,
     partition: u64,
@@ -450,16 +487,19 @@ async fn advance<C: PgClient>(
 }
 
 /// Appends a draft at the next offset, carrying the partition's frontier in `frontiers`
-/// (0013 §2). Must run inside a transaction.
+/// (0013 §2), once `policy` allows it (01 §1.4). Must run inside a transaction.
 pub async fn append_with<C: PgClient>(
     client: &C,
     partition: u64,
     draft: Draft,
     frontiers: &mut Frontiers,
+    policy: &dyn AppendPolicy,
 ) -> Result<Appended, StoreError> {
-    Ok(append_sealed_with(client, partition, draft, frontiers)
-        .await?
-        .0)
+    Ok(
+        append_sealed_with(client, partition, draft, frontiers, policy)
+            .await?
+            .0,
+    )
 }
 
 /// [`append_with`], returning the record the draft became as well: sealing it hashes
@@ -470,8 +510,20 @@ pub async fn append_sealed_with<C: PgClient>(
     partition: u64,
     draft: Draft,
     frontiers: &mut Frontiers,
+    policy: &dyn AppendPolicy,
 ) -> Result<(Appended, Record), StoreError> {
     let row = partition_row(client, partition, true).await?;
+    judge(
+        client,
+        policy,
+        partition,
+        &row,
+        row.size,
+        &draft.payload_type,
+        draft.key.as_deref(),
+        &draft.body,
+    )
+    .await?;
     let mut draft = draft;
     fill_log_ids(client, &row, std::iter::once(&mut draft)).await?;
     let record = draft.seal(partition, row.size);
@@ -486,8 +538,9 @@ pub async fn append<C: PgClient>(
     client: &C,
     partition: u64,
     draft: Draft,
+    policy: &dyn AppendPolicy,
 ) -> Result<Appended, StoreError> {
-    append_with(client, partition, draft, &mut Frontiers::new()).await
+    append_with(client, partition, draft, &mut Frontiers::new(), policy).await
 }
 
 /// Restores a slot at the next offset. Must run inside a transaction.
@@ -521,16 +574,31 @@ pub async fn append_slot<C: PgClient>(
 /// [`append_with`] carries it), and `next_offset` moved once. Each draft comes with its
 /// body's commitment, which the caller computed on worker threads. Returns the records in
 /// order. Must run inside a transaction; a failure forgets the frontier, as an append's does.
+/// `policy` judges every draft before any is written (01 §1.4).
 pub async fn append_many<C: PgClient>(
     client: &C,
     partition: u64,
     drafts: Vec<(Draft, Hash)>,
     frontiers: &mut Frontiers,
+    policy: &dyn AppendPolicy,
 ) -> Result<Vec<Record>, StoreError> {
     if drafts.is_empty() {
         return Ok(Vec::new());
     }
     let row = partition_row(client, partition, true).await?;
+    for ((d, _), offset) in drafts.iter().zip(row.size..) {
+        judge(
+            client,
+            policy,
+            partition,
+            &row,
+            offset,
+            &d.payload_type,
+            d.key.as_deref(),
+            &d.body,
+        )
+        .await?;
+    }
     let mut drafts = drafts;
     fill_log_ids(client, &row, drafts.iter_mut().map(|(d, _)| d)).await?;
     let records: Vec<Record> = drafts
@@ -570,15 +638,35 @@ pub async fn append_many<C: PgClient>(
 /// several blocks can be written at once; [`advance_next_offset`] moves it, last in each
 /// block's transaction, once every earlier block has committed.
 ///
+/// `policy` judges every record before any is written (01 §1.4).
+///
 /// # Errors
 ///
-/// When the database fails.
+/// When the policy refuses a record, or the database fails.
 pub async fn write_sealed<C: PgClient>(
     client: &C,
     partition: u64,
     records: &[Record],
     nodes: &[(u32, u64, Hash)],
+    policy: &dyn AppendPolicy,
 ) -> Result<(), StoreError> {
+    if !records.is_empty() {
+        let row = partition_row(client, partition, false).await?;
+        for r in records {
+            let h = r.header();
+            judge(
+                client,
+                policy,
+                partition,
+                &row,
+                h.offset,
+                &h.payload_type,
+                h.key.as_deref(),
+                r.body(),
+            )
+            .await?;
+        }
+    }
     copy_records(client, partition, records.iter().map(|r| (r, 0))).await?;
     copy_nodes(client, partition, nodes).await
 }
@@ -786,6 +874,34 @@ async fn copy_nodes<C: PgClient>(
 
 fn record_from(header: &[u8], body: &[u8]) -> Result<Record, StoreError> {
     Ok(Record::new(Header::decode(header)?, Body::decode(body)?)?)
+}
+
+/// The leaf at offset 0 of every tenant partition named `name`, by tenant: what an issuer
+/// derived from a founding record is read from (0079 §1).
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn first_leaves<C: PgClient>(
+    client: &C,
+    name: &str,
+) -> Result<Vec<(String, Hash)>, StoreError> {
+    let rows = client
+        .query(
+            "SELECT p.tenant, r.leaf FROM log.partition p
+             JOIN log.record r ON r.partition = p.partition AND r.\"offset\" = 0
+             WHERE p.name = $1 AND p.tenant IS NOT NULL",
+            &[&name],
+        )
+        .await
+        .map_err(|e| storage_error(&e))?;
+    rows.iter()
+        .map(|r| {
+            let leaf: &[u8] = r.get(1);
+            let leaf = Hash::try_from(leaf).map_err(|_| StoreError::Corrupt("leaf".into()))?;
+            Ok((r.get(0), leaf))
+        })
+        .collect()
 }
 
 /// The slot at an offset.
@@ -1056,7 +1172,14 @@ impl LogStore for PgLog<Client> {
             .transaction()
             .await
             .map_err(|e| storage_error(&e))?;
-        let a = append_with(&tx, partition, draft, &mut self.frontiers).await?;
+        let a = append_with(
+            &tx,
+            partition,
+            draft,
+            &mut self.frontiers,
+            self.policy.as_ref(),
+        )
+        .await?;
         tx.commit().await.map_err(|e| storage_error(&e))?;
         Ok(a)
     }
@@ -1135,7 +1258,14 @@ impl LogStore for PgLog<&Transaction<'_>> {
     }
 
     async fn append(&mut self, partition: u64, draft: Draft) -> Result<Appended, StoreError> {
-        append_with(self.client, partition, draft, &mut self.frontiers).await
+        append_with(
+            self.client,
+            partition,
+            draft,
+            &mut self.frontiers,
+            self.policy.as_ref(),
+        )
+        .await
     }
 
     async fn append_slot(&mut self, partition: u64, slot: Slot) -> Result<Appended, StoreError> {

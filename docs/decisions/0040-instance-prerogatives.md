@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-13 (A11)
+- **Updated:** 2026-12-14 (A13)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0023](0023-moderation.md), [0025](0025-oauth-server.md), [0026](0026-sitelinks.md), [0046](0046-primary-tenant.md)
 
@@ -185,3 +185,17 @@ Replaced text: 08 §8.2, §8.4.
 - **Source:** Direct: Claude, while building instance acts for shell changes to tenants, 2026-12-13; unconfirmed
 - **Change:** extends §4, §6
 - **Summary:** The authority record of a shell act is one new log event, `instance/act`, keyed `act:{tenant}` (`act` for `logins migrate`, which acts on every tenant it writes to), naming the tenant and the command, with the `--reason` or summary as its comment: most of these commands (`role`, `source`, `reconcile`, `password set`) have no log event of their own to serve. The act is opened on the unit of work: while it is open, every record the ingest store appends whose attestation names the operator and no authority is attested by the instance citing it, so the shared write paths are unchanged; the act ends with the unit of work. Each command reads the key from `--key-file` (`TRIPLESPACE_KEY_FILE`, `triplespace.key`) and refuses one that is missing or not the instance's current key before writing; `settings` on the instance and `reconcile` without a tenant read none. A `settings` change or `logins migrate` that writes nothing keeps nothing, the authority record included. A tenant `site` record attested by the instance is not the tenant's own value (0085 §2.1) only where its authority is in the instance `config`, a template or a lock; one citing an `instance/act` is. The server holds the instance key and files an `instance/act` for the renames strict names make (0102 §3). Chapter text: 08 §8.1, §8.4; 01 §1.4.
+
+### A12. Another wiki's author is allowed beside the job that wrote the record
+
+- **Date:** 2026-12-14
+- **Source:** Direct: James, design discussion of 2026-12-14
+- **Change:** extends §1
+- **Summary:** A record in a tenant's partitions may name another issuer's actor when it names the job that wrote it. Imports, adoptions and talk-page conversions credit each revision to its original author under 0007 §5, often another wiki's account (`enwiki:5532431`), and §1's rule allowed only the tenant's own actors or the instance; the job beside the author is what A10 already asks of a hidden author, and what upstream partitions ask of an upstream actor. The operator is not allowed so: an operator's job writes in a tenant under §3. Having imports attest the importer and keep the author in the content, as forks do, was considered and left: it would change every imported history. Chapter text: 08 §8.1.
+
+### A13. A tenant's surrogates are its actors, and strict names needs the instance key
+
+- **Date:** 2026-12-14
+- **Source:** Direct: Claude, while building the attestor check at append, 2026-12-14; unconfirmed
+- **Change:** extends §1, §4
+- **Summary:** A tenant's actors, for §1's rule, are its issuer's accounts, its `local:` accounts and its surrogates, `actor:{n}`, which it mints per tenant for the anonymous and imported authors of its own records. The renames strict names makes are refused when the server holds no instance key, where A11 had them written as the operator alone, which §1 does not allow. Chapter text: 08 §8.1.

@@ -457,7 +457,15 @@ async fn follow_provider_name(
     let mut cx = scatter_projection::Backend::begin(store).await?;
     // The renames are the instance's act on each tenant (08 §8.1): its authority record
     // names the login, and the instance key signs the renames (0040 A10, A11).
-    if let Some(key) = scope.app.instance_key() {
+    // Without the key the renames cannot be the instance's act, and nobody else may write
+    // them: refused rather than written as the operator alone.
+    let Some(key) = scope.app.instance_key() else {
+        let _ = scatter_projection::Backend::rollback(store, cx).await;
+        return Err(ApiError::internal(
+            "strict names: this server holds no instance key, so it cannot rename the login's accounts",
+        ));
+    };
+    {
         match triplespace_api_ingest::instance_act::file(
             store,
             scope.app.pipeline(),

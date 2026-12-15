@@ -637,6 +637,12 @@ async fn threads_over_rest() {
 
     // Another actor's post, written through the one writer as Bob: Alice holds
     // `ts-editpost` (as `owner`), so she may edit it, and the post then names her.
+    let bob_key = format!(
+        "{}:8",
+        triplespace_cli::common::issuer_at(&database, TENANT)
+            .await
+            .unwrap()
+    );
     let bob = {
         let store = writer_app.store();
         let mut cx = scatter_projection::Backend::begin(store).await.unwrap();
@@ -646,7 +652,7 @@ async fn threads_over_rest() {
             &mut cx,
             &scatter_ingest::Request::new(
                 TENANT,
-                scatter_ingest::Attestation::by("lbwiki:8"),
+                scatter_ingest::Attestation::by(&bob_key),
                 triplespace_api_action::edit::now_micros(),
             ),
             triplespace_api_ingest::threads::ThreadWrite {
@@ -693,7 +699,7 @@ async fn threads_over_rest() {
         .find(|p| p["id"] == bob)
         .unwrap()
         .clone();
-    assert_eq!(post["attributedTo"], "lbwiki:8", "{post}");
+    assert_eq!(post["attributedTo"], bob_key, "{post}");
     assert_eq!(post["content"], "Bob here, typo fixed.");
     assert_eq!(post["editedBy"], json!([alice]), "{post}");
     // By name too with `html=1`, for the site's "edited by" note (19 §6.1).
