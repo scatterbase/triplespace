@@ -17,7 +17,6 @@ use std::fmt;
 
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
-use sha2::Digest as _;
 
 use crate::time::Timestamp;
 
@@ -30,7 +29,7 @@ pub struct PublicKey(pub [u8; 32]);
 
 impl fmt::Debug for PublicKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "PublicKey({})", zbase32(&self.0))
+        write!(f, "PublicKey({})", scatter_zbase32::encode(&self.0))
     }
 }
 
@@ -177,10 +176,10 @@ impl KeyRecord {
     }
 }
 
-/// The key ID of a public key.
+/// The key ID of a public key: `scatter_zbase32::key_id` of its bytes (0121 §1).
 #[must_use]
 pub fn key_id(public_key: &PublicKey) -> String {
-    zbase32(&sha2::Sha256::digest(public_key.0))
+    scatter_zbase32::key_id(&public_key.0)
 }
 
 /// The current key records of an actor, from its `scatter:v0/key` records in log order:
@@ -213,28 +212,6 @@ pub fn verify_submitted(
     key.verify(message, signature, at)
 }
 
-/// z-base-32 (0006 §2: the text form of identifiers), as Scatterbase writes it: the
-/// alphabet `ybndrfg8ejkmcpqxot1uwisza345h769`, no padding.
-#[must_use]
-pub fn zbase32(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 32] = b"ybndrfg8ejkmcpqxot1uwisza345h769";
-    let mut out = String::with_capacity(bytes.len().div_ceil(5) * 8);
-    let mut buffer: u64 = 0;
-    let mut bits = 0u32;
-    for &b in bytes {
-        buffer = (buffer << 8) | u64::from(b);
-        bits += 8;
-        while bits >= 5 {
-            bits -= 5;
-            out.push(ALPHABET[((buffer >> bits) & 31) as usize] as char);
-        }
-    }
-    if bits > 0 {
-        out.push(ALPHABET[((buffer << (5 - bits)) & 31) as usize] as char);
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,17 +221,6 @@ mod tests {
         let sk = SigningKey::from_bytes(&[seed; 32]);
         let pk = PublicKey(sk.verifying_key().to_bytes());
         (sk, pk)
-    }
-
-    #[test]
-    fn zbase32_vectors() {
-        // From the z-base-32 specification and common test vectors.
-        assert_eq!(zbase32(b""), "");
-        assert_eq!(zbase32(&[0x00]), "yy");
-        assert_eq!(zbase32(&[0xff]), "9h");
-        assert_eq!(zbase32(b"hello"), "pb1sa5dx");
-        // Byte-oriented: three bytes are 24 bits, five characters.
-        assert_eq!(zbase32(&[0x10, 0x11, 0x10]), "nyety");
     }
 
     #[test]

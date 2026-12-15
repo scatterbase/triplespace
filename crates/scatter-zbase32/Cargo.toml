@@ -1,0 +1,16 @@
+[package]
+name = "scatter-zbase32"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "z-base-32, the text form of identifiers, and the key ID of a public key"
+publish = false
+
+[dependencies]
+sha2.workspace = true
+
+[lints]
+workspace = true

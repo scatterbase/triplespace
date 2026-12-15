@@ -345,6 +345,11 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   and a bare `cargo fuzz run` then fails with `sanitizer is incompatible with statically
   linked libc`. `run.sh` passes `--target` with the nightly host triple; pass it by hand when
   reproducing a crash too.
+- `fuzz/` is its own workspace with its own `Cargo.lock`, and CI's Lint job checks it with
+  `--locked`. A new dependency of a crate it uses (`scatter-log`, `scatter-pages`, the wikitext
+  crates…), a new workspace crate included, fails Lint with `cannot update the lock file
+  fuzz/Cargo.lock`. Refresh it in the same change:
+  `cargo metadata -q --manifest-path fuzz/Cargo.toml --format-version 1 >/dev/null`.
 - A test that writes rows of `view` directly proves the reader and nothing else. Entity
   search was ranked by `view.entity_ref` and tested by inserting its rows, while no
   projection wrote the table: the ranking passed its tests and did nothing on a real

@@ -688,6 +688,7 @@ dependencies = [
  "getrandom 0.3.4",
  "minicbor",
  "oxrdf",
+ "scatter-zbase32",
  "serde",
  "serde_json",
  "sha2",
@@ -735,6 +736,13 @@ dependencies = [
 [[package]]
 name = "scatter-wikitext-parse"
 version = "0.1.1"
+
+[[package]]
+name = "scatter-zbase32"
+version = "0.1.0"
+dependencies = [
+ "sha2",
+]
 
 [[package]]
 name = "scopeguard"
