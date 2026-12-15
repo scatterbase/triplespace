@@ -263,6 +263,9 @@ impl GraphRegistry {
                 if r.history.is_none() || r.integrity.is_none() {
                     return Err(row("a source graph has history and integrity policies"));
                 }
+                if !policies_agree(r.history, r.integrity) {
+                    return Err(row("a `logged` graph keeps its full history"));
+                }
                 if r.payload_types.is_empty() {
                     return Err(row("a source graph has payload types"));
                 }
@@ -372,6 +375,17 @@ pub struct GraphEntry {
     /// The payload types; absent for a projection.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub payload_types: Vec<String>,
+}
+
+/// Whether a history and an integrity policy may go together: a `logged` partition is
+/// never compacted, so its history is `full` (01 §1.2; 0006 A50). Either one
+/// absent, as for a projection, agrees.
+#[must_use]
+pub fn policies_agree(history: Option<History>, integrity: Option<Integrity>) -> bool {
+    !matches!(
+        (history, integrity),
+        (Some(History::Latest), Some(Integrity::Logged))
+    )
 }
 
 impl GraphEntry {
@@ -605,6 +619,22 @@ mod tests {
                 "name = \"x\"\nkind = \"projection\"\nscope = \"tenant\"\nexport = \"public\"\npartition = 3\ndefined_in = \"\""
             ),
             RegistryError::Row(_, _)
+        ));
+        // 01 §1.2 (0006 A50): a `logged` graph is never compacted, so it keeps its full history.
+        assert!(matches!(
+            bad(
+                "name = \"x\"\nkind = \"source\"\nscope = \"tenant\"\nexport = \"public\"\nhistory = \"latest\"\nintegrity = \"logged\"\npayload_types = [\"scatter:v0/changeset\"]\ndefined_in = \"\""
+            ),
+            RegistryError::Row(_, "a `logged` graph keeps its full history")
+        ));
+        assert!(policies_agree(
+            Some(History::Latest),
+            Some(Integrity::Hashed)
+        ));
+        assert!(policies_agree(Some(History::Full), Some(Integrity::Logged)));
+        assert!(!policies_agree(
+            Some(History::Latest),
+            Some(Integrity::Logged)
         ));
         assert!(matches!(
             GraphRegistry::parse("version = 2\n").unwrap_err(),

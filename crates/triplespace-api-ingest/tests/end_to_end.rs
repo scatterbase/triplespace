@@ -176,7 +176,13 @@ async fn seed_with(client: Client, mirror: History) -> Client {
                 } else {
                     History::Full
                 },
-                integrity: Integrity::Logged,
+                // A mirror is `hashed`, as the registry has it; a `logged` partition keeps
+                // its full history (01 §1.2; 0006 A50).
+                integrity: if partition == MIRROR {
+                    Integrity::Hashed
+                } else {
+                    Integrity::Logged
+                },
                 export: Export::Public,
                 hash: "sha-256".into(),
                 origin: None,

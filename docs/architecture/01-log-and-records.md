@@ -27,11 +27,11 @@ Triplespace's instance key is the only signer of checkpoints and manifests (a cl
 
 *Sources: [0005](../decisions/0005-crate-organization.md) §4.2; [0006](../decisions/0006-log-integrity-and-erasure.md) §2, §3, §4.*
 
-The log is split into partitions by source graph ([0002](../decisions/0002-source-graphs-and-mass-ingest.md), Consequences). A partition is identified by 64 random bits, drawn when the partition is created and never changed ([0018](../decisions/0018-tenants.md) §2). Each partition has:
+The log is split into partitions by source graph ([0002](../decisions/0002-source-graphs-and-mass-ingest.md), Consequences). A partition is identified by 64 random bits, drawn when the partition is created and never changed ([0018](../decisions/0018-tenants.md) §2), except the instance `config` partition, whose ID is 0, so that the log has an entry point found before the registry it holds is read ([0015](../decisions/0015-record-format-and-partition-registry.md) A74). Each partition has:
 
 - a **history policy** (`full` or `latest`, [0002](../decisions/0002-source-graphs-and-mass-ingest.md) §2): keep every record, or compact to the latest record for each key;
 - an **integrity policy:** `logged`, a Merkle log over the whole partition with signed checkpoints, or `hashed`, commitments for each segment only;
-- a **segment size** 2^k and the **hash function**, fixed at creation. Changing the hash function means starting a new partition.
+- a **segment size** 2^k and the **hash function**, fixed at creation. Changing the hash function means starting a new partition. This release computes SHA-256 only (§3.3), named `sha-256`: a partition is not registered under another, and one whose registry row names another is refused at every read and append, rather than hashed with the wrong function ([0006](../decisions/0006-log-integrity-and-erasure.md) A50).
 
 **A partition has no genesis record.** Its name, hash function, `k`, history policy, integrity policy and export policy are its `graph:` record in the `config` partition ([0015](../decisions/0015-record-format-and-partition-registry.md) §3; [23](23-configuration-and-registry.md)), which the export bundle carries (§8); the partition's first record is an ordinary record at offset 0. In `config` itself that record is the founding record, the `key:` record that registers the instance key or, for a tenant, copies it in (§2.4, §4.3).
 
@@ -43,6 +43,8 @@ The two integrity policies are fixed when the partition is created:
 |---|---|---|---|
 | **`logged`** | Every header, in one Merkle tree for the whole partition, with signed checkpoints (§4) | Never | Triplespace's local and configuration partitions; Scatterbase's claim, meta and server partitions |
 | **`hashed`** | Every header, in one Merkle tree for each sealed segment, with a signed manifest for each sealed segment and nothing else | Allowed | Triplespace's mirror partitions; Scatterbase's foreign partition |
+
+**A `logged` partition keeps its full history.** A graph or a partition registered `logged` with history `latest` is refused, and compaction by key, the one way the write path compacts, refuses a `logged` partition; the `LogStore` trait's `compact` deletes the offsets it is given and checks no policy (§1.3) ([0006](../decisions/0006-log-integrity-and-erasure.md) A50).
 
 **`logged` partitions prove that history is complete and in order.** A verifier can show that no record was added, removed, altered or reordered between any two checkpoints. `log.checkpoint` rows exist for `logged` partitions only ([03](03-storage-caches-and-search.md) §2.2).
 
@@ -112,7 +114,7 @@ The header is a CBOR array, in this order:
 | # | Field | Type | Meaning |
 |---|---|---|---|
 | 0 | Format version | uint | Version of this layout |
-| 1 | Partition | uint | 64 random bits, drawn when the partition is created and never changed ([0018](../decisions/0018-tenants.md) §2) |
+| 1 | Partition | uint | 64 random bits, drawn when the partition is created and never changed ([0018](../decisions/0018-tenants.md) §2); 0 for the instance `config` partition (§1.2) |
 | 2 | Offset | uint | Position in the partition, starting at 0, with no gaps |
 | 3 | Appended at | uint | Microseconds since the Unix epoch, UTC |
 | 4 | Payload type | text | For example, `scatter:v0/changeset` |

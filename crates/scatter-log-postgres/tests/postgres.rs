@@ -490,11 +490,8 @@ async fn compaction_by_key() {
     }
     let mut client = fresh().await;
     let tx = client.transaction().await.unwrap();
+    mirror_partition(&tx, 5).await;
     let mut store = PgLog::new(&tx);
-    store
-        .create_partition(5, Segments::new(4).unwrap())
-        .await
-        .unwrap();
     for n in [1, 2, 1, 3, 1, 2] {
         store.append(5, draft(n)).await.unwrap(); // keys Q1, Q2, Q1, Q3, Q1, Q2
     }
@@ -527,11 +524,8 @@ async fn compaction_keeps_the_highest_revision() {
     }
     let mut client = fresh().await;
     let tx = client.transaction().await.unwrap();
+    mirror_partition(&tx, 5).await;
     let mut store = PgLog::new(&tx);
-    store
-        .create_partition(5, Segments::new(4).unwrap())
-        .await
-        .unwrap();
     // Q1: puts at revisions 10 and 20, then a deletion and a redirect without one.
     for revid in [Some(10), Some(20), None, None] {
         let mut d = draft(1);
@@ -1001,4 +995,95 @@ async fn a_written_head_names_the_last_sealed_segment() {
         sealed.is_none(),
         "a logged partition is checkpointed, not sealed"
     );
+}
+
+// 01 §1.2 (0006 A50): a partition is registered only with policies that agree and a hash
+// function this release computes; a partition whose row names another is refused at every
+// read and append; a `logged` partition is never compacted by key.
+#[tokio::test]
+async fn partition_policies_are_enforced() {
+    use scatter_log::registry::{History, Integrity};
+    use scatter_log::store::StoreError;
+    if skipped() {
+        return;
+    }
+    let mut client = fresh().await;
+    let tx = client.transaction().await.unwrap();
+    let segments = Segments::new(2).unwrap();
+    let info = |name: &str| {
+        let mut i = scatter_log_postgres::partition::PartitionInfo::unnamed(0);
+        i.name = name.into();
+        i
+    };
+    let refused = |e: StoreError, want: &str| {
+        let StoreError::Refused(why) = e else {
+            panic!("{e:?}")
+        };
+        assert_eq!(why, want);
+    };
+
+    let mut both = info("both");
+    both.history = History::Latest;
+    refused(
+        log::create_partition(&tx, 31, segments, &both)
+            .await
+            .unwrap_err(),
+        "partition `both`: a `logged` partition keeps its full history",
+    );
+    let mut blake = info("blake");
+    blake.hash = "blake3".into();
+    refused(
+        log::create_partition(&tx, 32, segments, &blake)
+            .await
+            .unwrap_err(),
+        "partition `blake`: hash function `blake3` is not one this release computes",
+    );
+
+    log::create_partition(&tx, 33, segments, &info("kept"))
+        .await
+        .unwrap();
+    log::append(&tx, 33, draft(0), &scatter_log_postgres::check::Unchecked)
+        .await
+        .unwrap();
+    refused(
+        log::compact_keys(&tx, 33, &["Q1".to_string()])
+            .await
+            .unwrap_err(),
+        "partition `kept`: a `logged` partition is never compacted",
+    );
+    let mut mirror = info("mirror");
+    mirror.history = History::Latest;
+    mirror.integrity = Integrity::Hashed;
+    log::create_partition(&tx, 34, segments, &mirror)
+        .await
+        .unwrap();
+    log::compact_keys(&tx, 34, &["Q1".to_string()])
+        .await
+        .unwrap();
+
+    tx.execute(
+        "UPDATE log.partition SET hash = 'blake3' WHERE partition = 33",
+        &[],
+    )
+    .await
+    .unwrap();
+    let want = "partition `kept`: hash function `blake3` is not one this release computes";
+    refused(log::head(&tx, 33).await.unwrap_err(), want);
+    refused(log::read(&tx, 33, 0).await.unwrap_err(), want);
+    refused(
+        log::append(&tx, 33, draft(1), &scatter_log_postgres::check::Unchecked)
+            .await
+            .unwrap_err(),
+        want,
+    );
+}
+
+/// A `hashed`, `latest` partition, the kind compaction by key works on (01 §1.2).
+async fn mirror_partition(client: &tokio_postgres::Transaction<'_>, partition: u64) {
+    let mut info = scatter_log_postgres::partition::PartitionInfo::unnamed(partition);
+    info.history = scatter_log::registry::History::Latest;
+    info.integrity = scatter_log::registry::Integrity::Hashed;
+    log::create_partition(client, partition, Segments::new(4).unwrap(), &info)
+        .await
+        .unwrap();
 }
