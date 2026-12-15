@@ -1867,3 +1867,13 @@ status = "served"
 scope = "tenant"
 group = "wikibaserepo"
 adr = "0064 §7"
+
+[[page]]
+name = "AwardCredential"
+origin = "triplespace"
+status = "served"
+scope = "tenant"
+group = "users"
+restricted = "ts-requestcredential"
+requires = "credentials.registry"
+adr = "0122 §12"

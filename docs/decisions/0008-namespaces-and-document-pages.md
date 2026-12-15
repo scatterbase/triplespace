@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-07 (A56)
+- **Updated:** 2026-12-15 (A57)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0000](0000-init.md), [0001](0001-revision-metadata-rdf.md), [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -627,3 +627,10 @@ Replaced text: 10 §6.1.
 - **Summary:** `action=import`, on the request path and under the runner, writes a page as an edit by the importer does: it needs `edit` on an existing page's chain, `edit` and `createpage` on the title's while no page holds it, and a page a confidential restriction keeps from the importer is not theirs to write, nor is its talk page. Such a page is left out of the job and listed among its rejects, with one reason whatever the cause, as MediaWiki's importer skips a page its user may not edit or create. The census names an existing title only to those who may read the page. Before, §9.4 had it that nothing is refused: a holder of `import` could replace the text of a confidential page, or of a page protected above their level, by importing a newer revision onto its title, and the census told them a confidential title exists. `triplespace import`, the operator's command, is not under this. A queued import whose actor has no account on the tenant fails and writes nothing. Chapter text: 10 §6.4.
 
 Replaced text: 10 §6.4, "Nothing is refused and nothing is renamed."
+
+### A57. A credential registry's user pages are rendered
+
+- **Date:** 2026-12-15
+- **Source:** 0122 §6
+- **Change:** extends §6
+- **Summary:** In a credential registry, `User:` pages are rendered from the account's public links and the credentials awarded to it, and none can be created or edited, refused with `ts-registry-userpage` (10 §3.4; 25 §2.2).

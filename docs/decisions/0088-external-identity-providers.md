@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-18
-- **Updated:** 2026-11-06 (A4)
+- **Updated:** 2026-12-15 (A5)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0016](0016-permissions-and-access-control.md), [0025](0025-oauth-server.md), [0033](0033-backend-stack.md), [0034](0034-frontend-stack.md), [0079](0079-derived-issuer-codes.md), [0085](0085-settings-and-preferences.md)
 
@@ -136,3 +136,11 @@ Replaced text: 07 §2.7.
 
 Replaced text: 07 §2.7.
 
+### A5. GitHub and LinkedIn as login issuers; the display name kept
+
+- **Date:** 2026-12-15
+- **Source:** 0122 §2, §3
+- **Change:** extends §1; amends §2
+- **Summary:** GitHub and LinkedIn serve login beside Wikimedia, through an `oauth` table that maps the profile's subject, username and name fields and takes `subject = "provider"` for an issuer's own IDs; the parser does not accept the field map yet, so the two entries are comments in `issuers.toml` (pending allocation). The profile's display name is kept on the binding beside the username, refreshed at every login, instead of being ignored, so that a credential registry can show a provider's name for a holder (07 §2.7).
+
+Replaced text: 07 §2.7.

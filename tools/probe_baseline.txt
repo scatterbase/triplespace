@@ -10,6 +10,8 @@ log-event abusefilter/modify
 log-event bot/transfer
 log-event contentmodel/change
 log-event convert/convert
+log-event credential/refuse
+log-event credential/request
 log-event delete/event
 log-event delete/statement
 log-event import/interwiki
@@ -164,6 +166,7 @@ permission ts-keys
 permission ts-link
 permission ts-linkproperty
 permission ts-primary
+permission ts-requestcredential
 permission ts-retain
 permission ts-runjob
 permission ts-takedown
@@ -211,6 +214,11 @@ route GET /category/{}/members
 route GET /constraints/counts
 route GET /constraints/report
 route GET /corrections
+route GET /credential/achievement/{}
+route GET /credential/issuer
+route GET /credential/key/{}
+route GET /credential/status/{}
+route GET /credential/{}
 route GET /entity-sources
 route GET /entity/E1
 route GET /entity/L1
@@ -383,6 +391,18 @@ setting blocks.max_rows
 setting blocks.refresh_debounce
 setting category.collation
 setting constraints.scope
+setting credentials.property.achievement
+setting credentials.property.awarded
+setting credentials.property.credential
+setting credentials.property.criteria
+setting credentials.property.expires
+setting credentials.property.recipient
+setting credentials.property.recipient-name
+setting credentials.property.request
+setting credentials.property.revoked
+setting credentials.registry
+setting credentials.require_link
+setting credentials.status_validity
 setting discussion.share
 setting entities.closure
 setting entities.closure_depth

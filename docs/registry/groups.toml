@@ -66,6 +66,7 @@ triplespace = [
   "ts-viewoperator",                             # 0040 §9: see which operator carried out an instance act; an instance right
   "ts-primary",                                  # 0046 §8: offer the primary role to another tenant; an instance right, owner only
   "ts-createtenant",                             # 0111 §8: file a tenant request; an instance right, owner only
+  "ts-requestcredential",                        # 0122 §13: file a credential request in a credential registry
   "ts-viewip",                                   # 0007 §3: see an address in the abuse-handling store; an account request's (0087 §6)
 ]
 # The permissions that act on a page, entity or thread: all a scoped group may hold (09 §3.2;
@@ -208,3 +209,11 @@ edit = "system"                     # account management only; rights and block 
 [[acl]]
 target = "graph:accounts"
 edit = "system"                     # the login system only (0007 §8)
+
+[[group]]
+name = "credential-staff"           # 0122 §13: instructors of a credential registry; assigned with userrights
+permissions = ["ts-requestcredential"]
+
+[[group]]
+name = "credential-issuer"          # 0122 §13: a registry's issuer subsidiaries; holds nothing of its own,
+permissions = []                    # and is the group the registry's ACL on `edit` names

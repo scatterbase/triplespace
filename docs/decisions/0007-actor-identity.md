@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-13 (A30)
+- **Updated:** 2026-12-15 (A31)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md)
 
@@ -333,3 +333,9 @@ Replaced text: 07 §1.6.
 
 Replaced text: 07 §1.5.
 
+### A31. Links to GitHub and LinkedIn accounts
+
+- **Date:** 2026-12-15
+- **Source:** 0122 §4
+- **Change:** extends §7
+- **Summary:** A local account may be linked to a GitHub account, by numeric user ID with the IRI `https://api.github.com/user/{id}`, to a LinkedIn account, by `sub`, which has no IRI and is not projected, or to the global Wikimedia account, named by its global username with its global account page on Meta as IRI, the central ID staying on the private binding. Every link carries the display name its profile gave. On a credential registry linking is offered as soon as an account is created, and the authentication that created it stands in for re-authentication for five minutes (07 §3.1).

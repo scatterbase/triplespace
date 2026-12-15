@@ -1033,3 +1033,13 @@ sources = "[0056](../decisions/0056-security-model.md) §13; [0057](../decisions
 routes = ["GET /version/licenses/{id}"]
 purpose = "One component's licence, copyright and notice files, behind `Special:Version/License` ([21](21-special-pages.md) §7)"
 sources = "[0077](../decisions/0077-special-version.md) §10"
+
+[[route]]
+routes = ["GET /credential/{id}"]
+purpose = "An award's stored Open Badges 3.0 credential, with its current status, in a credential registry ([25](25-credential-registries.md) §5.2)"
+sources = "[0122](../decisions/0122-credential-registries.md) §10, §12"
+
+[[route]]
+routes = ["GET /credential/achievement/{id}", "GET /credential/issuer", "GET /credential/key/{key id}", "GET /credential/status/{n}"]
+purpose = "An achievement as an Open Badges `Achievement`, the registry's issuer profile, one issuer key as a `Multikey` verification method, and a Bitstring Status List an issuer signed ([25](25-credential-registries.md) §5.2)"
+sources = "[0122](../decisions/0122-credential-registries.md) §10, §12"

@@ -1,0 +1,155 @@
+# 0122. Credential registries
+
+- **Status:** Proposed
+- **Date:** 2026-12-15
+- **Author:** James Hare / Claude Opus
+- **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
+
+## Context
+
+James is launching a paid certification, *Wikimedia Enterprise API Readiness*, beside a free
+course on WikiLearn. WikiLearn runs Open edX and admits only Wikimedia OAuth logins. The paid
+coursework, the capstone and the final exam are a module that only a paid cohort can see; an
+instructor grades them there. What WikiLearn does not do is say, afterwards and to anyone, that a
+given person holds the credential. That is the part James asked Triplespace to do.
+
+Triplespace already had most of what a registry of credentials needs. The log is append-only and
+its checkpoints are signed by the instance key (01 §4.2), so an award cannot be backdated or
+quietly withdrawn once a checkpoint covers it, and witnesses make that hold even against the
+operator. Inclusion proofs let a third party check one record without the log (01 §8.4).
+Subsidiaries may hold Ed25519 signing keys whose private half the instance never sees, and a
+signature in the attestation part says that the key's holder wrote the record (07 §5.4; 01 §2.4).
+Account links are opt-in, re-authenticated and public (07 §3.1), and bindings are private
+(07 §2.1).
+
+Four things were missing. Only Wikimedia served login, and the profile handling assumed
+MediaWiki's `sub`. A person's account could be linked only to a Wikidata account. A primary
+account holds no signing key, so a credential an instructor wrote by hand would be attributed by
+session and unsigned. And nothing produced a credential in a form that wallets, employers and
+other badge platforms read.
+
+The name a certificate shows was a question of its own. A common name can be claimed by anyone
+who shares it, which is why the registry ties each holder to accounts they have proved they
+control; but the name a verifier reads is still the weakest claim on the page, so it should come
+from a provider and say which.
+
+### Direction
+
+James's direction, from the design discussion of 2026-12-15:
+
+- **"Even if it's missing things like exams and submitting coursework, it can handle the component of verifying that a certain person received a certain credential."**
+- **"People can log in with Wikimedia, GitHub, or LinkedIn. The common feature is tying authentication to a public profile. You can associate multiple accounts to bolster your profile and this is encouraged. Usernames are randomly generated. User pages are automatically generated based on connected identities and awarded credentials. In general, users don't have editing privileges."**
+- **"Once an instructor grades it, they then go into the certification platform and award the credential to the customer. The certification is an entity and it is attached to the user profile via statement. Then an endpoint (ideally using some standard) is set up that provides information about the user, associated public profiles, and valid credentials."**
+- **"Either way it's just the server signing things, which should be enough to avoid forgery."** (on whether to implement Scatterbase's two-party signing)
+- **"I like the form idea; new tenant creation has a similar concept where requests are carried out by a separate process."**
+- **"I would allow multiple subsidiaries (multiple instances of the same signing script) for redundancy."**
+- **"If they overlap perfectly than that's great, but if there needs to be a separate attestation for Open Badges then that's fine."** (on signing Open Badges with the subsidiary's key)
+
+## Decision
+
+### 1. A tenant may be a credential registry
+
+*Current text: [25](../architecture/25-credential-registries.md) §1.*
+
+### 2. GitHub and LinkedIn as login issuers (extends 0088 §1)
+
+*Current text: [07](../architecture/07-actors-and-accounts.md) §2.7; [25](../architecture/25-credential-registries.md) §2.1.*
+
+### 3. The provider's display name is kept (amends 0088 §2)
+
+*Current text: [07](../architecture/07-actors-and-accounts.md) §2.7; [25](../architecture/25-credential-registries.md) §2.1.*
+
+### 4. Links to GitHub and LinkedIn accounts (extends 0007 §7)
+
+*Current text: [07](../architecture/07-actors-and-accounts.md) §3.1; [25](../architecture/25-credential-registries.md) §2.1.*
+
+### 5. Random names (uses 0102 §1, §6)
+
+*Current text: [07](../architecture/07-actors-and-accounts.md) §2.11; [25](../architecture/25-credential-registries.md) §2.1.*
+
+### 6. A registry's user pages are rendered, not stored (extends 0008 §6)
+
+*Current text: [10](../architecture/10-pages-and-content-models.md) §3.4; [25](../architecture/25-credential-registries.md) §2.2, §5.3.*
+
+### 7. Credentials are entities
+
+*Current text: [25](../architecture/25-credential-registries.md) §3.*
+
+### 8. Award requests (uses 0111 §1)
+
+*Current text: [25](../architecture/25-credential-registries.md) §4.1, §4.3.*
+
+### 9. The issuer (extends 0024 §4)
+
+*Current text: [07](../architecture/07-actors-and-accounts.md) §5.4; [25](../architecture/25-credential-registries.md) §4.2, §4.3.*
+
+### 10. Open Badges 3.0
+
+*Current text: [25](../architecture/25-credential-registries.md) §5.1, §5.2, §5.3.*
+
+### 11. Settings (uses 0085 §1)
+
+*Current text: [25](../architecture/25-credential-registries.md) §6.*
+
+### 12. API and UI
+
+*Current text: [25](../architecture/25-credential-registries.md) §5.2, §6.*
+
+### 13. Permissions (uses 0016 §4)
+
+*Current text: [25](../architecture/25-credential-registries.md) §6.*
+
+### 14. Log events
+
+*Current text: [25](../architecture/25-credential-registries.md) §6.*
+
+### 15. Crates
+
+*Current text: [25](../architecture/25-credential-registries.md) §6.*
+
+## Alternatives considered
+
+- **Scatterbase's two-party signing, with a recipient signature.** Rejected: recipients bring no
+  keys to a web service, and the account links already bind an award to its holder. What two
+  parties buy here is had by keeping the issuer's key off the instance host (§9): the instance key
+  and the issuer key are then held by different processes, so neither alone can both mint an
+  award and rewrite the log.
+- **Instructors write awards from their own accounts.** Rejected: a primary account holds no
+  signing key (07 §5.4), so the award would be unsigned.
+- **Awards as statements on a profile entity.** Rejected in favour of one entity per award
+  pointing at its holder (§7): an award is then one signed record, revoked on itself, and the
+  profile never changes.
+- **Strict names.** Rejected for registries: a login under strict names holds one identity
+  (07 §2.10), and holders are encouraged to link several.
+- **Holding the paid course on WikiLearn and the credential there too.** Open edX issues its own
+  certificates, but WikiLearn is run by the Wikimedia Foundation, cannot carry this registry's
+  hooks, and holds no signing key of Scatter's.
+
+## Consequences
+
+- **A registry is an ordinary tenant.** Everything a credential needs is an entity, a log event, a
+  subsidiary or a setting; nothing beneath the claim level knows credentials exist.
+- **A compromised instance host cannot mint a credential that verifies,** and a compromised issuer
+  cannot backdate one or remove one, as long as the issuer runs off the instance host.
+- **Issuers are redundant.** Several issuer subsidiaries may run at once; an award names the
+  request it carries out, so a request is carried out once.
+- **The learning platform is outside.** Grading, the exam and access to the paid module stay in
+  Open edX; the registry learns of a pass only through a request an instructor files.
+- **New login issuers cost code.** GitHub's profile is not OpenID Connect, so the issuer registry
+  needs a field map, which its parser does not accept yet (pending allocation).
+
+## Open questions
+
+- **Q1. Taking a request when two issuers race.** *Settled by §9: carrying out a request is idempotent.*
+- **Q2. Open Badges status.** *Settled by §10: a Bitstring Status List, positioned by award ID and signed by issuers, with a long expiry.*
+- **Q3. Linking the global Wikimedia account.** *Settled by §4: the global account is linked by its username, the central ID staying on the binding.*
+- **Q4. A registry's own name for a holder.** *Settled by §7: a holder may provide one, labeled as provided by the holder.*
+- **Q5. A shared credentials crate.** *Settled by §15: `triplespace-credentials`.*
+- **Q6. The cryptosuite.** *Settled by §10: `eddsa-rdfc-2022`.*
+
+## References
+
+- [Open Badges Specification v3.0](https://www.imsglobal.org/spec/ob/v3p0), 1EdTech, 2024.
+- [Verifiable Credentials Data Model v2.0](https://www.w3.org/TR/vc-data-model-2.0/), W3C.
+- [Data Integrity EdDSA Cryptosuites v1.0](https://www.w3.org/TR/vc-di-eddsa/), W3C.
+- [WikiLearn](https://meta.wikimedia.org/wiki/WikiLearn), Wikimedia Foundation.
