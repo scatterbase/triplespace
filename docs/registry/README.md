@@ -49,6 +49,8 @@ This directory is the registry of record for the names and codes that Triplespac
 
 These are also listed in [`../decisions/OPEN.md`](../decisions/OPEN.md), generated from this section.
 
+- **GitHub and LinkedIn as login issuers** ([0122](../decisions/0122-credential-registries.md) §2): two entries in `issuers.toml`, with `subject = "provider"` and the profile field map `subject_field`, `username_field` and `name_field` on `[issuer.oauth]`. Written as comments until the issuer parser accepts the new value and fields, since it rejects unknown ones.
+
 - **Provider `agent_iri` values** in `providers.toml`: OpenAlex's (its Wikidata item) is still "to be set when confirmed", and OpenStreetMap and GDELT carry the same comment. **MusicBrainz's type codes** there were proposed when the adapter was drafted and never explicitly confirmed. (From the working notes, 0099 §5.)
 
 - **What a route answers an outsider of a private tenant, and whether it writes** ([0118](../decisions/0118-enforcement-below-the-handler.md) §2): a field on each entry of `routes.toml` and `action-api.toml`, `outsider = "served" | "limited" | "absent"` with `absent` the default, and the entry's statement that the route writes, which the request edge reads. Not written yet: the field is added, with each entry's value, in the change that builds the edge and teaches the parsers it, and the values are James's to confirm then.

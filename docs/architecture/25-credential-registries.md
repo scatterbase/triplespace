@@ -1,0 +1,130 @@
+# 25. Credential registries
+
+This chapter covers a tenant that records credentials: who may sign in to it and how their public profile is built, credentials as entities, awarding and revoking them through requests that an issuer carries out with a key the instance never holds, and the Open Badges documents it serves. It assumes the log, attestation, client signatures, checkpoints and proofs from [01](01-log-and-records.md); entities and statements from [04](04-entities-and-identifiers.md) and [06](06-statements-and-properties.md); actors, bindings, links, subsidiaries and signing keys from [07](07-actors-and-accounts.md); tenants and the tenant request, whose shape the award request follows, from [08](08-tenants-and-instances.md); groups and ACLs from [09](09-security-and-moderation.md); the User namespace from [10](10-pages-and-content-models.md); and uploads from [12](12-files-and-media.md). Its settings are in [23](23-configuration-and-registry.md), its routes in [18](18-api.md), its special page in [21](21-special-pages.md), its log events in [16](16-logs-feeds-and-notifications.md) and its permission in [09](09-security-and-moderation.md).
+
+## 1. A tenant as a credential registry
+
+*Sources: [0122](../decisions/0122-credential-registries.md) §1.*
+
+**A credential registry is a tenant with `credentials.registry` on** ([0122](../decisions/0122-credential-registries.md) §1). It is an ordinary tenant: its credentials are entities, its awards are made by subsidiaries, its requests are log events, and its rules are settings and ACLs. Turning the setting on changes four things: the tenant's user pages are rendered from data (§2.2); the award routes and `Special:AwardCredential` are served (§4, §5); the issuer's checks apply to every write to a credential entity (§4.3); and the tenant's account names follow `login.names` as the instance sets it, for which a registry is expected to choose `random` ([07](07-actors-and-accounts.md) §2.11).
+
+**What a registry does not do.** Teaching, coursework, examinations and grading happen elsewhere, in a learning platform such as Open edX. The registry learns that someone passed only from a request a person files (§4.1). It holds the credential, the holder's proven accounts, and the record of who awarded what, when, and on whose authority.
+
+**Who edits.** A registry's holders edit nothing. The tenant restricts `edit` on its local graph, by an ACL ([09](09-security-and-moderation.md) §4), to the `credential-issuer` group, which holds only issuer subsidiaries (§4.2). Holders sign in, link accounts and read.
+
+## 2. Holders and their profiles
+
+*Sources: [0122](../decisions/0122-credential-registries.md) §2, §3, §4, §5, §6.*
+
+### 2.1 Signing in and linking
+
+*Sources: [0122](../decisions/0122-credential-registries.md) §2, §3, §4, §5.*
+
+**A holder signs in with Wikimedia, GitHub or LinkedIn** ([0122](../decisions/0122-credential-registries.md) §2; [07](07-actors-and-accounts.md) §2.7). Signing in makes a binding, which is private and shown to no one ([07](07-actors-and-accounts.md) §2.1). **A holder's public profile is made of links** ([07](07-actors-and-accounts.md) §3.1): each is made only by the holder, after authenticating with that provider again, and one foreign account is linked to at most one holder. A registry prompts for links right after an account is created, and encourages several, since each proven account is one more way a verifier can tell this holder from another with the same name ([0122](../decisions/0122-credential-registries.md) §4).
+
+**A link to the learning platform's identity is required before an award** (`credentials.require_link`, by default `wikimedia-central`, the global Wikimedia account; [07](07-actors-and-accounts.md) §3.1): WikiLearn admits only Wikimedia logins, so the global Wikimedia account is the one key that joins a grade there to a holder here, and an instructor names the holder by it (§4.1). A holder who signed in with GitHub links a Wikimedia account before they can be certified.
+
+**Names are random** ([0122](../decisions/0122-credential-registries.md) §5; [07](07-actors-and-accounts.md) §2.11): an account's name says nothing about the person, and the name a credential shows is the provider's display name, taken at the award (§3).
+
+### 2.2 The profile page
+
+*Sources: [0122](../decisions/0122-credential-registries.md) §6.*
+
+**A registry's user pages are rendered, not stored** ([0122](../decisions/0122-credential-registries.md) §6; [10](10-pages-and-content-models.md) §3.4). `User:{name}` shows, from data at the time it is read: the account's name; its public links, each with the provider, the account's public page where the issuer has one, and whether it is the required link; and the credentials awarded to it (§3), current ones first, each with its achievement, date, expiry and status, and a link to its Open Badges document (§5). Nothing is written when a link or an award changes, so a profile page never goes stale and its history holds no bot edits. No user page in a registry can be created or edited, the holder's included; `User` subpages are refused with `ts-registry-userpage`. The same data is served as JSON-LD at `{base}/user/{id}` (§5.3).
+
+## 3. Credentials as entities
+
+*Sources: [0122](../decisions/0122-credential-registries.md) §7.*
+
+**Two kinds of item** ([0122](../decisions/0122-credential-registries.md) §7). An **achievement** is an item that describes a credential that can be earned, such as *Wikimedia Enterprise API Readiness*: its label, description, criteria and the issuer's name for it. An **award** is an item that says one holder earned one achievement. Each kind is an ordinary item; what makes it one is the role its statements fill. A tenant names the properties that fill each role in its settings, `credentials.property.{role}`, so the registry fixes the roles and not the property IDs:
+
+| Role | On | Datatype | Holds |
+|---|---|---|---|
+| `achievement` | award | item | The achievement earned |
+| `recipient` | award | url | The holder's account IRI, `{base}/user/{id}` ([07](07-actors-and-accounts.md) §1.2) |
+| `recipient-name` | award | string | The name the credential shows, with a qualifier naming the issuer it came from |
+| `awarded` | award | time | When it was awarded |
+| `expires` | award | time | When it lapses, if it does |
+| `revoked` | award | time | When it was revoked, with a reason qualifier; absent while it stands |
+| `request` | award | external-id | The request it carries out, as `{partition}/{offset}`; a designated identifier with a uniqueness index ([05](05-providers-and-ingest.md) §3.5) |
+| `credential` | award | commonsMedia | The signed Open Badges document (§5), an upload |
+| `criteria` | achievement | url | What earning it requires |
+
+**An award points at its holder; the holder's profile does not point at its awards.** One award is one record, signed once, and revoking it changes the award alone. The profile finds awards by looking up `recipient` (§2.2). The holder is named by the account IRI rather than the holder node of [07](07-actors-and-accounts.md) §3.1, which exists only while a link does.
+
+**The name an award shows is the provider's display name at the award** ([0122](../decisions/0122-credential-registries.md) §3): the instructor picks it from the display names kept on the holder's links ([07](07-actors-and-accounts.md) §2.7), and the award records it with the issuer it came from, so a verifier reads "Jane Doe, as LinkedIn gives it". **A holder may also provide a name themselves,** in their account settings, where it is private until an award uses it; an award that shows it says so, with the source `self` in place of an issuer, and the profile and the Open Badges credential label it as provided by the holder. It is a snapshot either way: a later rename upstream, or a change to the holder's own name, does not change an award.
+
+**A holder who vanishes** ([07](07-actors-and-accounts.md) §3.2) takes their awards with them: the issuer erases each award naming the account, with reason class `privacy`, as a step of the vanish. The erased records leave the gap [01](01-log-and-records.md) §5 describes, and the checkpoints still verify.
+
+## 4. Awarding and revoking
+
+*Sources: [0122](../decisions/0122-credential-registries.md) §8, §9.*
+
+### 4.1 The request
+
+*Sources: [0122](../decisions/0122-credential-registries.md) §8.*
+
+**Deciding and doing are separate** ([0122](../decisions/0122-credential-registries.md) §8), as they are for tenants ([08](08-tenants-and-instances.md) §1.4): a person decides, by filing a **credential request**, and an issuer that holds the signing key carries it out (§4.2). The request is a `credential/request` log event in the tenant `log`, keyed `credential:{n}`, attested by an actor holding `ts-requestcredential` ([09](09-security-and-moderation.md) §2.2), and filed on `Special:AwardCredential` or through the API. Its `params` hold `act`, `award` or `revoke`, and the achievement; the rest is under `request`, which nothing projects: for `award`, the holder, named by their required link (the Wikimedia username the learning platform shows), the display name chosen and its issuer, and an expiry if any; for `revoke`, the award and the reason. Its comment part holds the public reason. Filing it is an ordinary write.
+
+### 4.2 The issuer
+
+*Sources: [0122](../decisions/0122-credential-registries.md) §9.*
+
+**An issuer is a subsidiary with a signing key, in the `credential-issuer` group** ([0122](../decisions/0122-credential-registries.md) §9; [07](07-actors-and-accounts.md) §5.4), running `triplespace-cli credential issue`. It is a client of the API like any other, and should run on a host other than the instance's, so that the instance key and the issuer key are never held by one process: a compromised instance can then append but not sign as the issuer, and a compromised issuer can sign but not rewrite the log. The tenant sets `signing.require_for_bot`, and the issuer signs every write.
+
+**Several issuers may run at once,** each its own subsidiary with its own key, for redundancy. Each reads the tenant's activity stream for requests and carries out every pending one it sees, with no lock or claim between them, because **carrying out a request is idempotent** (§4.3; [0122](../decisions/0122-credential-registries.md) §9): however many times a request is carried out, by one issuer or several, it leaves one award or one refusal.
+
+### 4.3 Carrying out a request
+
+*Sources: [0122](../decisions/0122-credential-registries.md) §8, §9.*
+
+**An issuer carries out a request as soon as it sees it,** after checking ([0122](../decisions/0122-credential-registries.md) §9):
+
+1. that the request's actor holds `ts-requestcredential` at the request's offset;
+2. for `award`: that the holder's account exists and has not vanished, that it holds the required link (§2.1), that the achievement is an item with no `recipient` statement, and that the name chosen is one the holder's links carry or the one the holder provided;
+3. for `revoke`: that the award exists, is an award, and is not already revoked;
+4. that no award or refusal already names the request; finding one, it is done.
+
+For `award` it then writes the award item, with every statement of §3, and its Open Badges document as an upload (§5), in one signed change set; for `revoke`, the `revoked` statement on the award. **The award is written with `create-or-add` matched on its `request` statement** ([05](05-providers-and-ingest.md) §3.5), and every value it carries is taken from the request, `awarded` being the request's time rather than the issuer's clock, so two issuers' awards for one request differ only in who signed them. In a credential registry a matched write to an award appends nothing and answers with the award as it stands, so the second of two issuers that race is told the request is carried out and writes no second award or second credential. A `revoked` statement is added only where none exists, and a refusal is appended under the request's key with a base of the request's offset ([01](01-log-and-records.md) §7), so a second refusal of the same request is an edit conflict, which the issuer reads as done. A request that fails a check gets a `credential/refuse` log event under the same key, attested by the issuer, whose target is the request and whose `params.reason` gives the reason: `ts-not-entitled`, `ts-credential-recipient`, `ts-credential-link-required`, `ts-credential-achievement` or `ts-credential-name`. A request with neither an award nor a refusal is **pending**, and `Special:AwardCredential` lists the pending ones.
+
+## 5. Open Badges 3.0
+
+*Sources: [0122](../decisions/0122-credential-registries.md) §10.*
+
+### 5.1 The credential
+
+*Sources: [0122](../decisions/0122-credential-registries.md) §10.*
+
+**Every award carries an Open Badges 3.0 `OpenBadgeCredential`** ([0122](../decisions/0122-credential-registries.md) §10), a W3C verifiable credential in the 2.0 data model, which the issuer builds and signs when it writes the award. Its `issuer` is the registry's issuer profile (§5.2); its `credentialSubject` names the holder by account IRI, with the recipient name of §3 and the achievement; `validFrom` is `awarded` and `validUntil` is `expires`. Its proof is a Data Integrity proof by the cryptosuite `eddsa-rdfc-2022`, which Open Badges' own examples use, made with the issuer's Ed25519 signing key, over the credential expanded as JSON-LD with the Open Badges and VC contexts pinned as local copies, never fetched: the key that signs the award's record signs its credential too, under a separate signature over the credential's canonical form. The signed document is stored as an upload ([12](12-files-and-media.md)) named by the award's `credential` statement, so the credential a verifier fetches is the bytes the issuer signed, which the record's own signature also covers.
+
+A verifier needs one valid proof, so a second proof by `eddsa-jcs-2022` could be added later without reissuing anything.
+
+**Revocation is published as a Bitstring Status List** ([0122](../decisions/0122-credential-registries.md) §10), the one status method Open Badges 3.0 defines. Each credential carries a `credentialStatus` entry of type `BitstringStatusListEntry`, with `statusPurpose` `revocation`, naming a position in a list. **The position comes from the award's ID**: for the award `Q{n}`, list `n ÷ 131072` and position `n mod 131072`, the default list size, so nothing is allocated and issuers need not agree on anything. Every award's credential names its list from the start, so revoking never reissues a credential; it adds the `revoked` statement, and the stored credential stays as signed. Expiry is the credential's own `validUntil`, not the list's business, and there is no suspension.
+
+**A status list is a credential signed by an issuer, never by the instance key**, since a host that could sign it could revoke or reinstate any award. An issuer builds each list from the log, a bit set for every award with a `revoked` statement, signs it with `eddsa-rdfc-2022`, and stores it as an upload; building one is deterministic, so any issuer may do it, and two that do it at once write the same bits. A list is signed again after every revocation that touches it, and otherwise once a quarter of its validity has passed. Its `validUntil` is long, `credentials.status_validity` after signing, one year by default: an issuer that stops is noticed long before a list lapses, and a lapsed list makes a verifier report its credentials' status as unknown rather than valid. The route of §5.2 also reports an award's current status beside its credential, read from the log.
+
+### 5.2 Documents the registry serves
+
+*Sources: [0122](../decisions/0122-credential-registries.md) §10, §12.*
+
+| Route | Serves |
+|---|---|
+| `GET /credential/{id}` | The award's stored credential, as `application/vc+ld+json`, with a `Credential-Status` header, `valid`, `expired` or `revoked`, and the same in a JSON wrapper under `?status=1` |
+| `GET /credential/achievement/{id}` | The achievement as an Open Badges `Achievement`, built from the item, unsigned |
+| `GET /credential/issuer` | The issuer profile: the tenant's name and base, and each issuer subsidiary's current verification method |
+| `GET /credential/status/{n}` | Status list `n`, the newest one an issuer signed, as `application/vc+ld+json` |
+| `GET /credential/key/{key id}` | One verification method, a `Multikey` document for the key record of [07](07-actors-and-accounts.md) §5.4, so that a proof's `verificationMethod` resolves |
+
+A revoked or rotated issuer key stays resolvable, marked with when it was revoked, so that credentials signed before the revocation still verify.
+
+### 5.3 The holder's profile
+
+*Sources: [0122](../decisions/0122-credential-registries.md) §6, §10.*
+
+`{base}/user/{id}` with `Accept: application/ld+json` serves the profile of §2.2 as JSON-LD: the account and its holder node with the linked accounts, as [07](07-actors-and-accounts.md) §3.1 projects them, and each current award by its credential route. The `rel="me"` links [17](17-federation-and-publication.md) §2.1 emits from public account links are emitted on the rendered page as well, so that a profile on another site that links back verifies.
+
+## 6. Settings, permissions, routes and events
+
+*Sources: [0122](../decisions/0122-credential-registries.md) §11, §12, §13, §14, §15.*
+
+A registry's settings are `credentials.registry`, `credentials.require_link`, `credentials.status_validity` and the role map `credentials.property.*` ([23](23-configuration-and-registry.md) §3.2; [0122](../decisions/0122-credential-registries.md) §11), and `login.names = random` is an instance's ([07](07-actors-and-accounts.md) §2.11). Its one permission is `ts-requestcredential`, held by the `credential-staff` group; the `credential-issuer` group holds no permission of its own and is what the tenant's ACL on `edit` names ([09](09-security-and-moderation.md) §2.2; [0122](../decisions/0122-credential-registries.md) §13). Its routes are in [18](18-api.md) §3.2 and `Special:AwardCredential` in [21](21-special-pages.md) ([0122](../decisions/0122-credential-registries.md) §12). Its log events, `credential/request` and `credential/refuse`, are in [16](16-logs-feeds-and-notifications.md) §2.3 ([0122](../decisions/0122-credential-registries.md) §14). The Open Badges mapping, the canonical form and the proofs are in one crate, `triplespace-credentials`, which the issuer, a command of `triplespace-cli`, uses to build and sign credentials and the server uses to build the achievement, issuer and key documents and to check a stored credential before serving it, so the two never disagree ([22](22-crates-and-stack.md) §2.1; [0122](../decisions/0122-credential-registries.md) §15).

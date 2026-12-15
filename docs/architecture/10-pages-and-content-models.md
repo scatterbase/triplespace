@@ -266,7 +266,7 @@ The partition holds page records, not quads. Its RDF output is revision metadata
 
 ### 3.4 The User namespace
 
-*Sources: [0008](../decisions/0008-namespaces-and-document-pages.md) §6.*
+*Sources: [0008](../decisions/0008-namespaces-and-document-pages.md) §6; [0122](../decisions/0122-credential-registries.md) §6.*
 
 **A user page belongs to a local user, identified by user ID.** The root title `User:Example` is resolved through the local actor records ([0007](../decisions/0007-actor-identity.md) §4; [07](07-actors-and-accounts.md)) to the actor key, such as `local:42`. The page's owner is that actor.
 
@@ -275,6 +275,7 @@ The partition holds page records, not quads. Its RDF output is revision metadata
 - **Titles follow renames.** When a user is renamed, every page under their root is moved to the new name by the same process, in one batch of `move` records. The same happens when a user vanishes: the pages move to the placeholder name. The content is not erased automatically. It can be erased on request with an `erase` record ([0006](../decisions/0006-log-integrity-and-erasure.md) §7).
 - **Old names do not resolve.** A rename leaves no redirect from the old title. A redirect would keep the old name visible, and names are erasable ([0007](../decisions/0007-actor-identity.md) §4). This differs from MediaWiki, which leaves a redirect after a move.
 - **Subpages with `json` or `yaml` content are editable only by their owner and administrators,** as MediaWiki protects `.json` user subpages. Other user pages follow the instance's ordinary edit permissions.
+- **A credential registry's user pages are rendered, not stored** ([0122](../decisions/0122-credential-registries.md) §6): `User:{name}` shows the account's public links and the credentials awarded to it, read from data each time, and no user page or subpage can be created or edited there, by the holder or anyone else (`ts-registry-userpage`; [25](25-credential-registries.md) §2.2).
 
 ### 3.5 The Project namespace
 

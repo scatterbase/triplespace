@@ -866,10 +866,10 @@ scope = "instance"
 bound = "instance"
 group = "accounts"
 type = "choice"
-choices = ["chosen", "provider"]
+choices = ["chosen", "provider", "random"]
 default = "chosen"
-meaning = "`chosen`: a person chooses each account's name. `provider`, strict names: every account's name is derived from its login's one external identity as `{label}-{username}`, renamed when the provider renames, with the prefixes reserved; needs `login.external_required`, and turning it on is refused with `ts-strict-names-unmet` until every login holds one identity and every name matches ([07](07-actors-and-accounts.md) §2.10)"
-source = "[0102](../decisions/0102-strict-names-from-the-provider.md) §6"
+meaning = "`chosen`: a person chooses each account's name. `provider`, strict names: every account's name is derived from its login's one external identity as `{label}-{username}`, renamed when the provider renames, with the prefixes reserved; needs `login.external_required`, and turning it on is refused with `ts-strict-names-unmet` until every login holds one identity and every name matches ([07](07-actors-and-accounts.md) §2.10). `random`: every new name is drawn by the instance as `Holder-` and eight base32 characters, never chosen or renamed by hand, and a login may hold several identities ([07](07-actors-and-accounts.md) §2.11)"
+source = "[0102](../decisions/0102-strict-names-from-the-provider.md) §6; [0122](../decisions/0122-credential-registries.md) §5"
 reported = true
 
 [[setting]]
@@ -2128,3 +2128,133 @@ no_default = true
 default_text = "off"
 meaning = "Whether `triplespace-server` serves the C2SP tlog-witness API at the farm base for the listed origins ([01](01-log-and-records.md) §4.3)"
 source = "[0081](../decisions/0081-recovery-keys-and-continuations.md) §6"
+
+[[setting]]
+key = "credentials.registry"
+scope = "tenant"
+bound = "tenant"
+group = "entities"
+type = "boolean"
+default = false
+meaning = "Whether this tenant is a credential registry: user pages rendered from data, the award routes and `Special:AwardCredential` served, and the issuer's checks on credential entities ([25](25-credential-registries.md) §1)"
+source = "[0122](../decisions/0122-credential-registries.md) §11"
+
+[[setting]]
+key = "credentials.require_link"
+scope = "tenant"
+bound = "tenant"
+group = "entities"
+type = "string"
+values = "an issuer code, or `none`"
+default = "wikimedia-central"
+meaning = "The issuer a holder must have a linked account of before an award, by which an award request names the holder ([25](25-credential-registries.md) §2.1)"
+source = "[0122](../decisions/0122-credential-registries.md) §11"
+
+[[setting]]
+key = "credentials.property.achievement"
+scope = "tenant"
+bound = "tenant"
+group = "entities"
+type = "string"
+values = "a property ID of this tenant, or empty"
+default = ""
+meaning = "The property that holds the achievement an award is of ([25](25-credential-registries.md) §3)"
+source = "[0122](../decisions/0122-credential-registries.md) §11"
+
+[[setting]]
+key = "credentials.property.recipient"
+scope = "tenant"
+bound = "tenant"
+group = "entities"
+type = "string"
+values = "a property ID of this tenant, or empty"
+default = ""
+meaning = "The property that holds the holder's account IRI on an award ([25](25-credential-registries.md) §3)"
+source = "[0122](../decisions/0122-credential-registries.md) §11"
+
+[[setting]]
+key = "credentials.property.recipient-name"
+scope = "tenant"
+bound = "tenant"
+group = "entities"
+type = "string"
+values = "a property ID of this tenant, or empty"
+default = ""
+meaning = "The property that holds the name an award shows, with its issuer ([25](25-credential-registries.md) §3)"
+source = "[0122](../decisions/0122-credential-registries.md) §11"
+
+[[setting]]
+key = "credentials.property.awarded"
+scope = "tenant"
+bound = "tenant"
+group = "entities"
+type = "string"
+values = "a property ID of this tenant, or empty"
+default = ""
+meaning = "The property that holds when an award was made ([25](25-credential-registries.md) §3)"
+source = "[0122](../decisions/0122-credential-registries.md) §11"
+
+[[setting]]
+key = "credentials.property.expires"
+scope = "tenant"
+bound = "tenant"
+group = "entities"
+type = "string"
+values = "a property ID of this tenant, or empty"
+default = ""
+meaning = "The property that holds when an award lapses ([25](25-credential-registries.md) §3)"
+source = "[0122](../decisions/0122-credential-registries.md) §11"
+
+[[setting]]
+key = "credentials.property.revoked"
+scope = "tenant"
+bound = "tenant"
+group = "entities"
+type = "string"
+values = "a property ID of this tenant, or empty"
+default = ""
+meaning = "The property that holds when an award was revoked ([25](25-credential-registries.md) §3)"
+source = "[0122](../decisions/0122-credential-registries.md) §11"
+
+[[setting]]
+key = "credentials.property.request"
+scope = "tenant"
+bound = "tenant"
+group = "entities"
+type = "string"
+values = "a property ID of this tenant, or empty"
+default = ""
+meaning = "The property that holds the request an award carries out ([25](25-credential-registries.md) §3)"
+source = "[0122](../decisions/0122-credential-registries.md) §11"
+
+[[setting]]
+key = "credentials.property.credential"
+scope = "tenant"
+bound = "tenant"
+group = "entities"
+type = "string"
+values = "a property ID of this tenant, or empty"
+default = ""
+meaning = "The property that holds an award's signed Open Badges document ([25](25-credential-registries.md) §3)"
+source = "[0122](../decisions/0122-credential-registries.md) §11"
+
+[[setting]]
+key = "credentials.property.criteria"
+scope = "tenant"
+bound = "tenant"
+group = "entities"
+type = "string"
+values = "a property ID of this tenant, or empty"
+default = ""
+meaning = "The property that holds what earning an achievement requires ([25](25-credential-registries.md) §3)"
+source = "[0122](../decisions/0122-credential-registries.md) §11"
+
+[[setting]]
+key = "credentials.status_validity"
+scope = "tenant"
+bound = "tenant"
+group = "entities"
+type = "duration"
+default = "P1Y"
+meaning = "How long a signed status list is valid after an issuer signs it; issuers sign each list again once a quarter of it has passed, and after every revocation ([25](25-credential-registries.md) §5.1)"
+source = "[0122](../decisions/0122-credential-registries.md) §10, §11"

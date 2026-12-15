@@ -208,3 +208,11 @@ edit = "system"                     # account management only; rights and block 
 [[acl]]
 target = "graph:accounts"
 edit = "system"                     # the login system only (0007 §8)
+
+[[group]]
+name = "credential-staff"           # 0122 §13: instructors of a credential registry; assigned with userrights
+permissions = ["ts-requestcredential"]
+
+[[group]]
+name = "credential-issuer"          # 0122 §13: a registry's issuer subsidiaries; holds nothing of its own,
+permissions = []                    # and is the group the registry's ACL on `edit` names
