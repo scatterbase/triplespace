@@ -33,6 +33,15 @@ pub fn escape(s: &str) -> String {
     out
 }
 
+/// `s` as one segment of a key, whatever it holds: `%` and `:` percent-encoded (`%25`,
+/// `%3A`), so that a `:` in free text never splits it into two segments and two segment
+/// lists never make one key, then the glob metacharacters [`escape`]d, so that a pattern
+/// over the key's other segments matches it only as itself.
+#[must_use]
+pub fn segment(s: &str) -> String {
+    escape(&s.replace('%', "%25").replace(':', "%3A"))
+}
+
 /// Whether `key` matches the glob `pattern` as `MATCH` reads it, for the patterns this
 /// crate writes: `*`, `?` and `\`-escapes (no classes). Used to match one scan's keys
 /// against a batch of patterns in the process (03 §9.6 step 2).
@@ -58,9 +67,11 @@ const PAGE_KEYS: [&str; 6] = ["p", "css", "th", "tp", "sc", "sp"];
 /// The patterns of the keys a purge-queue tag deletes, under `epoch` and every tenant
 /// segment (03 §9.6 step 2): `entity:{id}` the ID's `e:`, `t:` and `prov:` keys;
 /// `page:{id}` every key that begins with the page's ID; `record:{partition}:{offset}` the
-/// record's `d:` keys; `file:{tenant}:{page id}` the file's `fi:` keys. Any other tag, a
-/// tenant's, a namespace's or a set's, deletes nothing, since its visibility epoch or the
-/// generations it bumped have already made every entry under it unreachable.
+/// record's `d:` keys; `file:{tenant}:{page id}` the file's `fi:` keys;
+/// `suggest:{tenant}` the tenant's `sug:` keys, which name no entity and are queued by an
+/// erasure of an entity's terms, since no generation or epoch in them moves with it. Any
+/// other tag, a tenant's, a namespace's or a set's, deletes nothing, since its visibility
+/// epoch or the generations it bumped have already made every entry under it unreachable.
 #[must_use]
 pub fn purge_patterns(epoch: i64, tag: &str) -> Vec<String> {
     let under = |rest: String| format!("c{epoch}:*:{rest}:*");
@@ -80,13 +91,14 @@ pub fn purge_patterns(epoch: i64, tag: &str) -> Vec<String> {
             .collect(),
         "record" => vec![under(format!("d:{id}"))],
         "file" => vec![under(format!("fi:{id}"))],
+        "suggest" => vec![format!("c{epoch}:{id}:sug:*")],
         _ => Vec::new(),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{cached, escape, every_tenant, matches, purge_patterns};
+    use super::{cached, escape, every_tenant, matches, purge_patterns, segment};
 
     // 0119 §6: the epoch, then the tenant, empty for a shared value, then the key.
     #[test]
@@ -115,6 +127,24 @@ mod tests {
         assert!(!matches(&p, "c1::sug:en:item:Qx"));
     }
 
+    // 03 §12.1: a segment holding `:` stays one segment, so free text in the middle of a
+    // key cannot make it collide with another segment list's key.
+    #[test]
+    fn a_segment_holds_its_colons() {
+        assert_eq!(segment("en"), "en");
+        assert_eq!(segment("a:b"), "a%3Ab");
+        assert_eq!(segment("50%:*"), "50%25%3A\\*");
+        let join = |parts: &[&str]| {
+            parts
+                .iter()
+                .map(|p| segment(p))
+                .collect::<Vec<_>>()
+                .join(":")
+        };
+        assert_ne!(join(&["a:b", "c"]), join(&["a", "b:c"]));
+        assert_ne!(join(&["a%3Ab"]), join(&["a:b"]));
+    }
+
     // 03 §9.6 step 2: each tag deletes its keys under the current epoch and every tenant
     // segment, and nothing beyond them; a tenant's or a namespace's tag deletes nothing.
     #[test]
@@ -132,6 +162,11 @@ mod tests {
         assert!(deletes("record:12:345", "c7:lb:d:12:345:0:-3"));
         assert!(!deletes("record:12:345", "c7:lb:d:12:3456:0:-3"));
         assert!(deletes("file:lb:17", "c7:lb:fi:lb:17:0:-3"));
+        // An erasure's `suggest:` tag deletes the tenant's suggestion lists, and only its.
+        assert!(deletes("suggest:lb", "c7:lb:sug:en:all.4:-3:Lib"));
+        assert!(!deletes("suggest:lb", "c7:lbx:sug:en:all.4:-3:Lib"));
+        assert!(!deletes("suggest:lb", "c7:lb:e:Q42:0:-3:17"));
+        assert!(!deletes("suggest:lb", "c6:lb:sug:en:all.4:-3:Lib"));
         assert!(purge_patterns(7, "tenant:lb").is_empty());
         assert!(purge_patterns(7, "ns:4").is_empty());
         // An ID's glob metacharacters match only themselves.

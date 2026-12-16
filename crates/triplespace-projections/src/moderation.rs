@@ -167,7 +167,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ModerationProjection {
             let before = read_before(cx, h.partition, key, h.offset).await?;
             if now.is_some() || before.is_some() {
                 // A set whose restriction is as it was changed its members only, and those
-                // were bumped where the members are written (crate::actors).
+                // were bumped and tagged where the members are written (crate::actors).
                 let restriction_changed = now != before;
                 purge(cx, &tenant, &target, talk, restriction_changed, record).await?;
             }
@@ -217,8 +217,9 @@ async fn read_before(
 /// record's. A namespace, a graph or the tenant bumps the tenant's visibility epoch instead,
 /// beside the tenant's tag, `tenant:{slug}`, which every public answer of the tenant
 /// carries, so that the proxy drops what the epoch makes unreachable in L1 (0014 A36); a
-/// set tags its members, and bumps them when its restriction changed, not only its
-/// members; a property bumps every entity that uses it and queues
+/// set bumps and tags every member when its restriction changed, and otherwise only its
+/// own tag, since the members it added or removed are bumped and tagged where the members
+/// are written (crate::actors); a property bumps every entity that uses it and queues
 /// the tenant's tag rather than one per entity (0014 A37). `talk` is the talk page whose
 /// deletion the ACL changed with its page, if any.
 async fn purge(
@@ -229,7 +230,6 @@ async fn purge(
     restriction_changed: bool,
     record: &Record,
 ) -> Result<(), String> {
-    let h = record.header();
     let mut tags: Vec<String> = Vec::new();
     match target {
         Target::Page(p) => {
@@ -268,23 +268,27 @@ async fn purge(
         }
         Target::Set(id) => {
             tags.push(format!("set:{id}"));
-            let members = cx
-                .query(
-                    "SELECT kind, id FROM view.set_member WHERE tenant = $1 AND set_id = $2",
-                    &[&tenant, &i64::try_from(*id).map_err(|e| e.to_string())?],
-                )
-                .await
-                .map_err(|e| sql(&e))?;
-            let (mut entities, mut pages) = (Vec::new(), Vec::new());
-            for m in members {
-                let (kind, id): (String, String) = (m.get(0), m.get(1));
-                tags.push(format!("{kind}:{id}"));
-                match kind.as_str() {
-                    "entity" => entities.push(id),
-                    _ => pages.extend(id.parse::<i64>().ok()),
-                }
-            }
+            // A set whose restriction is as it was changed its members only: those added
+            // or removed are bumped and tagged where the members are written
+            // (crate::actors), and no other member's answer changed, so none is tagged
+            // here (03 §9.6: a set's purges are exact).
             if restriction_changed {
+                let members = cx
+                    .query(
+                        "SELECT kind, id FROM view.set_member WHERE tenant = $1 AND set_id = $2",
+                        &[&tenant, &i64::try_from(*id).map_err(|e| e.to_string())?],
+                    )
+                    .await
+                    .map_err(|e| sql(&e))?;
+                let (mut entities, mut pages) = (Vec::new(), Vec::new());
+                for m in members {
+                    let (kind, id): (String, String) = (m.get(0), m.get(1));
+                    tags.push(format!("{kind}:{id}"));
+                    match kind.as_str() {
+                        "entity" => entities.push(id),
+                        _ => pages.extend(id.parse::<i64>().ok()),
+                    }
+                }
                 crate::generation::bump(cx, tenant, &entities, &pages).await?;
                 // The update stream holds the public form of each member, which the
                 // set's restriction has just changed (09 §9.7; 0118 §8).
@@ -308,13 +312,24 @@ async fn purge(
             tags.push(target.key().trim_start_matches("acl:").to_string());
         }
     }
+    queue_acl_purges(cx, tenant, &tags, record).await
+}
+
+/// Queues `tags` for the purge consumers as the ACL `record`'s (03 §9.6 steps 2 and 3).
+pub(crate) async fn queue_acl_purges(
+    cx: &PgCx,
+    tenant: &str,
+    tags: &[String],
+    record: &Record,
+) -> Result<(), String> {
+    let h = record.header();
     for tag in tags {
         cx.execute(
             "INSERT INTO ops.purge (tenant, tag, reason, partition, \"offset\")
              VALUES ($1, $2, 'acl', $3, $4)",
             &[
                 &tenant,
-                &tag,
+                tag,
                 &scatter_log_postgres::ids::partition_to_db(h.partition),
                 &i64::try_from(h.offset).map_err(|e| e.to_string())?,
             ],

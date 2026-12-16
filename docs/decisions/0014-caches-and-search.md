@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-13 (A47)
+- **Updated:** 2026-12-16 (A48)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0003](0003-statement-ui.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0011](0011-logs.md), [0013](0013-postgres-storage.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -477,3 +477,10 @@ Replaced text: 03 §9.6, step 2.
 - **Source:** 0119 §6
 - **Change:** extends §4
 - **Summary:** A key is `c{epoch}:{tenant}:{key}`, the tenant segment empty for a shared value. A value is a one-byte format and a body, zstd-compressed over 1 KiB; an unknown format is a miss, a body over 4 MiB compressed is not kept, and every key is written with its TTL ceiling. Chapter text: 03 §9.4.
+
+### A48. The embedded site's pages take `cache.s_maxage`
+
+- **Date:** 2026-12-16
+- **Source:** Direct: Claude, while fixing the review's cache finding D5, 2026-12-16; unconfirmed
+- **Change:** extends §5, §6
+- **Summary:** The embedded site's pages (`server.ui = embedded`) are given the deployment's `cache.s_maxage` by the site's own layer, by the same rule as the API's answers. A43 had kept the site's pages at 60 seconds, so a deployment whose CDN cannot purge by tag, which lowers `s-maxage` so that a restriction reaches the CDN sooner, still had the site's HTML, most of what such a CDN holds, linger for up to six minutes. The standalone web tier keeps 60 seconds: it is configured apart from the server, and giving it its own setting is left open. Chapter text: 03 §9.6, §10.1.

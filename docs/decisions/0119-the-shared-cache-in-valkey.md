@@ -1,8 +1,8 @@
 # 0119. The shared cache in Valkey
 
-- **Status:** Accepted
+- **Status:** Accepted with proposed amendment (A11)
 - **Date:** 2026-12-13
-- **Updated:** 2026-12-16 (A10)
+- **Updated:** 2026-12-16 (A11)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0014](0014-caches-and-search.md), [0033](0033-backend-stack.md), [0056](0056-security-model.md), [0057](0057-web-tier.md)
 
@@ -175,3 +175,10 @@ Replaced text: §2 of this ADR, as 03 §4.13, §4.16 and 20 §5.3 stood.
 - **Source:** Direct: Claude, while building the fix of the `d:` key, 2026-12-16; confirmed by James, 2026-12-16
 - **Change:** corrects §6
 - **Summary:** A record's `d:` key names the entity the change is asked about, after the record and before the generations: `d:{partition}:{offset}:{id}:{gen}:-{epoch}`. An entry found under it is served only as a change of that entity, whatever wrote it. The key A9 gave named the generations of the entity in the URL but not the entity, and most entities share their generations (`0.` for a local entity never hidden), so `/entity/{Q2}/changes/{P}/{O}`, with `(P, O)` a record of Q1, found the entry Q1's read had kept and served Q1's change, publicly and tagged as Q2's, even after Q1 was restricted: what a shared layer serves must pass the check for the target asked about (0118 §1; 0056 §7). Putting the record first keeps the purge of `record:{partition}:{offset}` (03 §9.6 step 2) unchanged. Chapter text: 03 §12.1. Replaced text: 03 §12.1.
+
+### A11. Key segments, and an erasure's suggestion lists
+
+- **Date:** 2026-12-16
+- **Source:** Direct: Claude, while fixing the review's smaller cache findings (D7, D8, D9), 2026-12-16; unconfirmed
+- **Change:** extends §4, §6
+- **Summary:** An erasure that reaches an entity queues `suggest:{tenant}` beside the entity's tag, and L1's purge consumer maps it to the tenant's `sug:` keys, so that an erased label or alias is not suggested from L1 for the rest of the list's 60 seconds. A suggestion list's key names the reader's index and no entity, generation or epoch that an erasure moves, so nothing made it unreachable (03 §9.1 principle 4 says an erasure purges). The tag goes once per erasure however many entities it reached, and only for an entity, since a page's erasure changes no title a list holds; a list read between the erasure and the entity's recomposition can still be kept again for 60 seconds, which is the residue accepted. The alternative, bumping the tenant's L0 epoch into the `sug:` key, would cold every list of the tenant on every ACL as well. Two rules of the key layout are also made explicit: a segment of free text is written with `%` and `:` percent-encoded, so that it stays one segment wherever it stands, and a hashed segment is SHA-256's, as `{vis}`'s already was, so that `prov:`'s last segment no longer depends on `DefaultHasher`, whose algorithm Rust may change between releases. Chapter text: 03 §9.6, §12.1.

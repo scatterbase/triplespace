@@ -348,8 +348,9 @@ async fn kept(
     let vis = triplespace_api_action::entity_cache::visibility_epoch(client, slug).await?;
     let standing = read::standing(client, slug, id).await?;
     let (frontier, _) = app.registry_stamped(client, slug).await?;
-    let mut hasher = std::hash::DefaultHasher::new();
-    std::hash::Hash::hash(&format!("{frontier:?}|{standing:?}"), &mut hasher);
+    // The same hash on every server and Rust release (`l1_vis::short`), not `DefaultHasher`,
+    // whose algorithm may change between releases and split the key across servers.
+    let standing = triplespace_api_action::l1_vis::short(&format!("{frontier:?}|{standing:?}"));
     let key = triplespace_api_action::entity_cache::tenant_key(
         l1.epoch(),
         slug,
@@ -357,7 +358,7 @@ async fn kept(
         id.as_str(),
         rows,
         vis,
-        &format!("{:x}", std::hash::Hasher::finish(&hasher)),
+        &standing,
     );
     Ok(
         triplespace_api_action::l1_entry::through(l1, app.json_flights(), &key, TTL, assembled)

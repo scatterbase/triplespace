@@ -320,6 +320,15 @@ pub async fn rederive(
         {
             if let Some(id) = tag.strip_prefix("entity:") {
                 crate::rdf_work::queue(cx, tenant, &[id]).await?;
+                // The tenant's suggestion lists may hold the erased labels and aliases, and
+                // their keys name no entity, generation or epoch that the erasure moves: the
+                // tenant's `sug:` keys go, once however many entities were erased (03 §9.6
+                // step 2; 03 §9.1 principle 4).
+                let suggest = format!("suggest:{tenant}");
+                if !out.tags.contains(&suggest) {
+                    queue_purge(cx, tenant, &suggest, p, erase_offset).await?;
+                    out.tags.push(suggest);
+                }
             }
             queue_purge(cx, tenant, &tag, p, erase_offset).await?;
             out.tags.push(tag);

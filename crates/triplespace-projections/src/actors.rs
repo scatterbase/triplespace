@@ -59,8 +59,8 @@ fn sql(e: &tokio_postgres::Error) -> String {
 }
 
 /// Rewrites a set's rows of `view.set_member` from its ACL record (03 §4.14), bumps the
-/// generation of each member added or removed (03 §9.4, §9.6), and queues the entities
-/// among them for the update stream (09 §9.7).
+/// generation of each member added or removed and queues its tag for the purge consumers
+/// (03 §9.4, §9.6), and queues the entities among them for the update stream (09 §9.7).
 async fn set_members(cx: &PgCx, tenant: &str, set: u64, record: &Record) -> Result<(), String> {
     let set = i64::try_from(set).map_err(|e| e.to_string())?;
     let before: std::collections::BTreeSet<(String, String)> = cx
@@ -94,14 +94,18 @@ async fn set_members(cx: &PgCx, tenant: &str, set: u64, record: &Record) -> Resu
     }
     // A member added or removed is shown or hidden by the set's ACL: its
     // generation goes up, and no other member's does (03 §9.4, §9.6).
-    let (mut entities, mut pages) = (Vec::new(), Vec::new());
+    let (mut entities, mut pages, mut tags) = (Vec::new(), Vec::new(), Vec::new());
     for (kind, id) in before.symmetric_difference(&after) {
+        tags.push(format!("{kind}:{id}"));
         match kind.as_str() {
             "entity" => entities.push(id.clone()),
             _ => pages.extend(id.parse::<i64>().ok()),
         }
     }
     crate::generation::bump(cx, tenant, &entities, &pages).await?;
+    // Their answers, and theirs alone, are tagged for the proxy: a page joining a set of
+    // 10,000 queues one tag, not 10,000 (03 §9.6: a set's purges are exact).
+    crate::moderation::queue_acl_purges(cx, tenant, &tags, record).await?;
     // And the update stream removes or restores it, as it does for an entity's own
     // restriction (09 §9.7; 0118 §8): the stream holds the public form.
     let ids: Vec<&str> = entities.iter().map(String::as_str).collect();

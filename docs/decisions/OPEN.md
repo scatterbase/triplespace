@@ -67,6 +67,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0014 A41](0014-caches-and-search.md#a41-every-route-says-how-it-is-cached) | 2026-12-11 | Every route says how it is cached |
 | [0014 A42](0014-caches-and-search.md#a42-an-entitys-etag-is-not-shared-across-preferences) | 2026-12-12 | An entity's `ETag` is not shared across preferences |
 | [0014 A43](0014-caches-and-search.md#a43-a-configurable-s-maxage) | 2026-12-12 | A configurable `s-maxage` |
+| [0014 A48](0014-caches-and-search.md#a48-the-embedded-sites-pages-take-cachesmaxage) | 2026-12-16 | The embedded site's pages take `cache.s_maxage` |
 | [0015 A70](0015-record-format-and-partition-registry.md#a70-the-instances-page-range) | 2026-12-08 | The instance's page range |
 | [0018 A33](0018-tenants.md#a33-multi-tenant-round-1-the-assumptions-the-implementation-made) | 2026-10-30 | Multi-tenant round 1: the assumptions the implementation made |
 | [0018 A36](0018-tenants.md#a36-instances-and-tenants-created-by-question-and-answer) | 2026-11-12 | Instances and tenants created by question and answer |
@@ -180,6 +181,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0119 A4](0119-the-shared-cache-in-valkey.md#a4-how-an-external-login-flow-is-kept-in-valkey) | 2026-12-13 | How an external-login flow is kept in Valkey |
 | [0119 A8](0119-the-shared-cache-in-valkey.md#a8-shared-entity-entries-and-the-t-and-prov-keys) | 2026-12-14 | Shared entity entries, and the `t:` and `prov:` keys |
 | [0119 A9](0119-the-shared-cache-in-valkey.md#a9-the-d-th-tp-and-sug-keys-and-what-a-vis-segment-is-computed-for) | 2026-12-14 | The `d:`, `th:`, `tp:` and `sug:` keys, and what a `{vis}` segment is computed for |
+| [0119 A11](0119-the-shared-cache-in-valkey.md#a11-key-segments-and-an-erasures-suggestion-lists) | 2026-12-16 | Key segments, and an erasure's suggestion lists |
 
 ## Open questions
 
