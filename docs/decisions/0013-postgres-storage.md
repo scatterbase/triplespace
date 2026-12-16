@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-14 (A118)
+- **Updated:** 2026-12-15 (A119)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0014](0014-caches-and-search.md)
 
@@ -1108,3 +1108,11 @@ Replaced text: 05 §3.8 (point 3, "Leaf hashes are computed where the records ar
 
 Replaced text: 03 §1.2 ("a public action that needs the accounts service for one step ... takes a second connection for it").
 
+### A119. The ID sequences are named per tenant
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** corrects §6
+- **Summary:** Each tenant's ID sequences are named for it, `log."{tenant}.revision_id"`, `log."{tenant}.log_id"`, `log."{tenant}.page_id"` and so on, and the instance's are under `instance`, as `scatter_log_postgres::sequences` names them; 03 §2.3 named them `log.revision_id` and the like, which no tenant has, and now says those are short for the tenant's own. An architecture review found the difference. Chapter text: 03 §2.3.
+
+Replaced text: none.

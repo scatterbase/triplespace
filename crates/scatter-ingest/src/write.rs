@@ -394,7 +394,7 @@ pub async fn write_to<S: IngestStore>(
             None => match (op, &offset_ids, offset) {
                 (Operation::Adopt { source_pageid, .. }, _, _) => *source_pageid,
                 (_, Some(_), _) if computed.is_some() => computed.unwrap_or_default(),
-                (_, Some(ids), Some(at)) if ids.pages => at_offset(ids.number, at)?,
+                (_, Some(ids), Some(at)) if ids.pages => page_at_offset(ids.number, at)?,
                 _ => crate::store::fresh_page_id(store, cx, owner).await?,
             },
         },
@@ -662,6 +662,18 @@ fn at_offset(number: u64, offset: u64) -> Result<u64, IngestError> {
     global_id(number, offset).ok_or_else(|| {
         IngestError::Adapter(format!("offset {offset} is out of a provider's range"))
     })
+}
+
+/// `number << 40 | offset` as a key's page ID: the offset must stay below the computed
+/// half of the range, 2^39, so that it never gives a page a slotted type computes (01 §2.5;
+/// 0015 A69, A75). A revision ID from an offset has the whole 40 bits.
+fn page_at_offset(number: u64, offset: u64) -> Result<u64, IngestError> {
+    if offset >= scatter_providers::COMPUTED_PAGE {
+        return Err(IngestError::Adapter(format!(
+            "offset {offset} is past the page IDs offsets may take (2^39)"
+        )));
+    }
+    at_offset(number, offset)
 }
 
 /// The revision ID of a mirror or source record: the provider's range, at the upstream
@@ -1131,7 +1143,7 @@ async fn write_entries<S: IngestStore>(
             }
             brings.map_or_else(
                 || match &offset_ids {
-                    Some(ids) if ids.pages => at_offset(ids.number, at),
+                    Some(ids) if ids.pages => page_at_offset(ids.number, at),
                     _ => fresh
                         .next()
                         .ok_or_else(|| IngestError::Store("a page ID for each new key".into())),
@@ -1394,4 +1406,19 @@ pub async fn mint_entity_id<S: IngestStore>(
         .next_id(cx, tenant, &Sequence::Entity(entity_type.to_string()))
         .await?;
     EntityId::parse(&format!("{letter}{n}")).map_err(|e| IngestError::Store(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 01 §2.5; 0015 A75: a page ID from an offset stays below the computed half.
+    #[test]
+    fn offsets_stay_below_computed_pages() {
+        let last = scatter_providers::COMPUTED_PAGE - 1;
+        assert_eq!(page_at_offset(3, last).unwrap(), (3 << 40) | last);
+        assert!(page_at_offset(3, last + 1).is_err());
+        // A revision ID from an offset may use all 40 bits.
+        assert!(at_offset(3, last + 1).is_ok());
+    }
 }

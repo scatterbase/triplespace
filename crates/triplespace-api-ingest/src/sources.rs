@@ -34,8 +34,8 @@ use triplespace_projections::entity_sources::{KIND, declared, declared_one};
 
 use crate::PgIngest;
 
-/// The segment exponent of a source partition, as the tenant's others (0001 §4).
-const SEGMENT_K: u8 = 16;
+/// The segment exponent of a source partition, as the tenant's others (0001 §4; 01 §4.1).
+const SEGMENT_K: u8 = scatter_log::tree::DEFAULT_SEGMENT_K;
 
 /// What the registry means for one source, as lines `registry check` prints (0078 §3 rule
 /// 2, §9): the names it shadows, and
