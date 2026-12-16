@@ -25,7 +25,7 @@ Triplespace's instance key is the only signer of checkpoints and manifests (a cl
 
 ### 1.2 Partitions carry their own policy
 
-*Sources: [0005](../decisions/0005-crate-organization.md) §4.2; [0006](../decisions/0006-log-integrity-and-erasure.md) §2, §3, §4.*
+*Sources: [0005](../decisions/0005-crate-organization.md) §4.2; [0006](../decisions/0006-log-integrity-and-erasure.md) §2, §3, §4, A57.*
 
 The log is split into partitions by source graph ([0002](../decisions/0002-source-graphs-and-mass-ingest.md), Consequences). A partition is identified by 64 random bits, drawn when the partition is created and never changed ([0018](../decisions/0018-tenants.md) §2), except the instance `config` partition, whose ID is 0, so that the log has an entry point found before the registry it holds is read ([0015](../decisions/0015-record-format-and-partition-registry.md) A74). Each partition has:
 
@@ -54,7 +54,7 @@ The two integrity policies are fixed when the partition is created:
 
 A mirror with the `full` history policy is still `hashed`. It simply never compacts.
 
-**A partition may be backed by files or by Postgres.** The `segments` backend writes one file per segment. The Postgres backend of [0013](../decisions/0013-postgres-storage.md) §1–2 stores records as rows, and a segment is then the offset range `[n·2^k, (n+1)·2^k)`. Both implement `LogStore`, and export bundles use the file format whichever backend is live.
+**A partition may be backed by files or by Postgres.** The `segments` backend writes one file per segment. The Postgres backend of [0013](../decisions/0013-postgres-storage.md) §1–2 stores records as rows, and a segment is then the offset range `[n·2^k, (n+1)·2^k)`. Both implement `LogStore`, and export bundles use the file format whichever backend is live. A third, in memory (`scatter_log::memory::MemoryStore`), backs the tests and the conformance suite every backend passes, and is never an instance's store ([0006](../decisions/0006-log-integrity-and-erasure.md) A57).
 
 ### 1.3 The `LogStore` trait
 
@@ -363,11 +363,11 @@ The hash function is fixed for a partition when the partition is created, and is
 
 ### 4.2 Checkpoints
 
-*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §6, A33, A36, A51, A55; [0081](../decisions/0081-recovery-keys-and-continuations.md) §5, §6.*
+*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §6, A33, A36, A51, A55, A57; [0081](../decisions/0081-recovery-keys-and-continuations.md) §5, §6.*
 
 **Format.** Checkpoints use the [C2SP tlog-checkpoint](https://c2sp.org/tlog-checkpoint) format, signed as a [C2SP signed note](https://c2sp.org/signed-note):
 
-- **Origin line,** without a scheme: `{tenant host}/log/{partition name}` for a tenant's partition ([0018](../decisions/0018-tenants.md) §2), where the host is the tenant's host when the partition was created or when the tenant arrived on this instance by a move or a continuation, and an `alias` does not change it, so that a witness sees one log per origin ([0081](../decisions/0081-recovery-keys-and-continuations.md) §5), and `{farm host}/instance/log/{partition name}` for an instance partition, so that the two cannot collide when the farm base is a tenant's base ([0046](../decisions/0046-primary-tenant.md) §7). For segment manifests in a `hashed` partition, the origin followed by `/segment/{n}`.
+- **Origin line,** without a scheme: `{tenant host}/log/{partition name}` for a tenant's partition ([0018](../decisions/0018-tenants.md) §2), where the host is the tenant's host when the partition was created or when the tenant arrived on this instance by a move or a continuation (neither is built yet, [0006](../decisions/0006-log-integrity-and-erasure.md) A57), and an `alias` does not change it, so that a witness sees one log per origin ([0081](../decisions/0081-recovery-keys-and-continuations.md) §5), and `{farm host}/instance/log/{partition name}` for an instance partition, so that the two cannot collide when the farm base is a tenant's base ([0046](../decisions/0046-primary-tenant.md) §7). For segment manifests in a `hashed` partition, the origin followed by `/segment/{n}`.
 - **Tree size**, in decimal.
 - **Root hash**, in base64.
 - **No extension lines.** C2SP recommends against them because monitors cannot audit them.

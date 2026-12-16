@@ -1,4 +1,4 @@
-//! The record body (0006 §5; 0015 §2): an array of salted parts, each of which can be
+//! The record body (0006 §3; 0015 §1): an array of salted parts, each of which can be
 //! erased on its own without touching the header or the Merkle tree.
 //!
 //! A present part is `[salt, bytes]`; an erased part is `[null, leaf]`, the leaf being

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-15 (A56)
+- **Updated:** 2026-12-15 (A57)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -583,5 +583,14 @@ Replaced text: 01 §4.2 ("It signs every job's heads when the job finishes"; "Un
 - **Source:** Direct: James, design discussion of 2026-12-15
 - **Change:** extends A34
 - **Summary:** Every partition is created with the default segment exponent, 16, now one constant, `scatter_log::tree::DEFAULT_SEGMENT_K`, where the command line and the entity-source writer each had their own; nothing chooses another k, and 01 §4.1 says so. Choosing one is left until something needs it. An architecture review found the two constants. Chapter text: 01 §4.1.
+
+Replaced text: none.
+
+### A57. The in-memory backend is named; an origin set by a move or continuation is not built
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** extends §2, §6
+- **Summary:** 01 §1.2 now names the third `LogStore` backend, the in-memory one that backs the tests and the conformance suite and is never an instance's store, beside the file and Postgres backends. 01 §4.2 says that an origin fixed when a tenant arrives by a move or a continuation is not built, since neither is. An architecture review found both. Chapter text: 01 §1.2, §4.2.
 
 Replaced text: none.
