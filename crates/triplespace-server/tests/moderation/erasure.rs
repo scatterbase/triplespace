@@ -236,7 +236,18 @@ async fn an_erasure_leaves_the_revision_and_takes_its_parts() {
         .iter()
         .map(|r| r.get(0))
         .collect();
-    assert_eq!(tags, [format!("page:{page}")], "its tag is queued");
+    // 03 §9.6 steps 2 and 3: the page's tag, and the record's, by which L1 deletes the
+    // record's `d:` keys and L2 the answers about it.
+    let mut tags = tags;
+    tags.sort();
+    assert_eq!(
+        tags,
+        [
+            format!("page:{page}"),
+            format!("record:{}:{}", first.0, first.1)
+        ],
+        "its tags are queued"
+    );
 
     // A page record's content sets its title: refused.
     let r = erase(
@@ -769,4 +780,58 @@ async fn a_page_erased_by_key_is_gone() {
     .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "gone: {}", r.body);
     rebuilds_alike(&database).await;
+}
+
+/// 03 §9.6 step 2; 0014 §5: an erasure deletes the erased record's `d:` keys from L1, so
+/// the erased diff leaves memory rather than wait out the 24-hour TTL of 03 §12.1. The
+/// erasure queued only the entity's tag, which deletes no `d:` key, so the diff stayed
+/// kept, reachable under any entity whose generations its key named.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_erasure_deletes_the_records_kept_diff() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("erasel1").await;
+    let Some(l1) = super::l1::with_l1(&app, &database).await else {
+        eprintln!("TRIPLESPACE_TEST_VALKEY_URL is not set; skipping");
+        return;
+    };
+    grant(&app, "Alice", "suppress").await;
+    let t = alice.csrf().await;
+    let at = alice.csrf().await;
+    let q = item(&mut alice, "Fine", &enc(&t)).await;
+    set_label(&mut alice, &t, &q, "Libel").await;
+    let libel =
+        alice.api(&format!("action=wbgetentities&ids={q}")).await["entities"][&q]["lastrevid"]
+            .as_u64()
+            .unwrap();
+    let (partition, offset) = record_of(&mut alice, libel).await;
+
+    // The change read once is kept under its `d:` key.
+    let read = alice
+        .rest(
+            "GET",
+            &format!("/entity/{q}/changes/{partition}/{offset}"),
+            None,
+        )
+        .await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+    let e = l1.epoch();
+    let pattern = format!("c{e}:{TENANT}:d:{partition}:{offset}:*");
+    assert_eq!(l1.keys_matching(&pattern).await.unwrap().len(), 1);
+
+    let r = erase(
+        &mut alice,
+        (partition, offset),
+        json!({"reason": "legal", "authority": "notice:9", "token": at}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    drain(&database).await;
+    super::l1::purge_l1(&app, &l1).await;
+    assert!(
+        l1.keys_matching(&pattern).await.unwrap().is_empty(),
+        "the erased record's diff is deleted from L1"
+    );
 }

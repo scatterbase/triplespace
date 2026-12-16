@@ -132,16 +132,19 @@ pub fn tenant_key(
 }
 
 /// The `d:` key of a record of an entity's history (03 §12.1):
-/// `c{epoch}:{tenant}:d:{partition}:{offset}:{gen}:-{vis}`, `{gen}` naming the tenant's row and
-/// the shared view's, `{tenant}.{shared}`, as [`versions_on`] does. A record never changes,
-/// so the key names no version; the generation moves on a hiding or an erasure (03 §9.6),
-/// and the purge of `record:{partition}:{offset}` finds it.
+/// `c{epoch}:{tenant}:d:{partition}:{offset}:{id}:{gen}:-{vis}`, `{gen}` naming the tenant's
+/// row and the shared view's, `{tenant}.{shared}`, as [`versions_on`] does. A record never
+/// changes, so the key names no version; the generation moves on a hiding or an erasure
+/// (03 §9.6), and the purge of `record:{partition}:{offset}` finds it. `{id}` is the entity
+/// the change is asked about, whose read decision and generations the key was made under, so
+/// that a record is never served under another entity's URL (0119 A10; 0118 §1).
 #[must_use]
 pub fn record_key(
     cache_epoch: i64,
     tenant: &str,
     partition: u64,
     offset: u64,
+    id: &str,
     versions: &[triplespace_projections::read::Version],
     visibility_epoch: i64,
 ) -> String {
@@ -156,7 +159,8 @@ pub fn record_key(
         cache_epoch,
         Some(tenant),
         &format!(
-            "d:{partition}:{offset}:{}.{}:-{visibility_epoch}",
+            "d:{partition}:{offset}:{}:{}.{}:-{visibility_epoch}",
+            key::escape(id),
             gen_of(tenant),
             gen_of("")
         ),
@@ -269,7 +273,7 @@ async fn compose<R: Partitions>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, entry_of, key_of};
+    use super::{Entry, entry_of, key_of, record_key};
 
     // 03 §9.4, §12.1: the tenant, then the ID, the generations, the public form's
     // visibility epoch and the versions, of the tenant's row and the shared view's.
@@ -299,5 +303,25 @@ mod tests {
             Some("c3::e:WDQ1:1:-:20")
         );
         assert_eq!(key_of(3, "lb", "Q42", &[], 0), None);
+    }
+
+    // 03 §12.1; 0119 A10: a record's `d:` key names the entity it is asked about, so two
+    // entities whose generations agree never share an entry; and it still begins with the
+    // record, so the purge of `record:{partition}:{offset}` (03 §9.6 step 2) finds it.
+    #[test]
+    fn a_record_key_names_its_entity() {
+        let own = ("lb".to_string(), 17, 0, 9);
+        let q1 = record_key(3, "lb", 12, 345, "Q1", std::slice::from_ref(&own), 2);
+        let q2 = record_key(3, "lb", 12, 345, "Q2", std::slice::from_ref(&own), 2);
+        assert_eq!(q1, "c3:lb:d:12:345:Q1:0.:-2");
+        assert_ne!(q1, q2);
+        for k in [&q1, &q2] {
+            assert!(
+                triplespace_cache::key::purge_patterns(3, "record:12:345")
+                    .iter()
+                    .any(|p| triplespace_cache::key::matches(p, k)),
+                "{k}"
+            );
+        }
     }
 }

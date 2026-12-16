@@ -35,15 +35,11 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             "tokens" => tokens(ctx, &mut query, &mut response).await?,
             "userinfo" => {
                 userinfo(ctx, &mut query).await?;
-                // The options depend on the reader and on `Accept-Language`.
-                if ctx
-                    .params
-                    .list("uiprop")
-                    .iter()
-                    .any(|p| p == "options" || p == "*")
-                {
-                    ctx.cache_class = crate::http_cache::Class::Private;
-                }
+                // The caller's own, always (03 §10.1): even with no credential it can carry
+                // the block on the caller's address, its reason and the rights that block
+                // takes away, and the options depend on `Accept-Language`, so no shared
+                // cache may keep one caller's answer for another (0056 §7).
+                ctx.cache_class = crate::http_cache::Class::Private;
             }
             "wikibase" => wikibase(ctx, &mut query),
             "authmanagerinfo" => super::account::authmanagerinfo(ctx, &mut query).await?,

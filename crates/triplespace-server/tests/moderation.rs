@@ -6362,6 +6362,26 @@ async fn ip_blocks() {
     assert_eq!(u["blockreason"], "Spam range", "{there}");
     assert_eq!(u["blockanononly"], true, "{there}");
     assert!(u.get("blockautomatic").is_none(), "{there}");
+    // 03 §10.1; 0056 §7: that answer is the caller's own, so no shared cache may keep it,
+    // or a proxy would serve one address's block and its reason to every anonymous reader.
+    for at in [CAFE, HOME] {
+        let r = anon
+            .send(
+                "GET",
+                &format!("/w/api.php?{info}&format=json&formatversion=2"),
+                None,
+                None,
+                &[(header::HeaderName::from_static("x-test-peer"), at)],
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        assert_eq!(
+            r.headers[header::CACHE_CONTROL],
+            "private, no-cache",
+            "{at}: {}",
+            r.body
+        );
+    }
     let e = api_from(
         &mut anon,
         CAFE,
