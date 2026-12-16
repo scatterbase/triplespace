@@ -739,6 +739,8 @@
 	"ts-setting-entities-mirror-help": "What of a provider's entities is mirrored; properties are always at least on-demand.",
 	"ts-setting-entities-term_languages": "Entities term languages",
 	"ts-setting-entities-term_languages-help": "The instance record sets the languages in which a mirrored entity's terms populate the shared rows of view.term (§2.3); a tenant's record only narrows the languages its own pages and API display, and never adds a language to the shared rows.",
+	"ts-setting-erasure-reasons": "Additional erasure reason classes",
+	"ts-setting-erasure-reasons-help": "Reason classes an erasure may name besides legal, privacy, upstream and operational.",
 	"ts-setting-export-from_namespaces": "Export from namespaces",
 	"ts-setting-export-from_namespaces-help": "Allows addns on Special:Export.",
 	"ts-setting-export-history": "Export history",

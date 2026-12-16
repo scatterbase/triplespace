@@ -187,12 +187,22 @@ async fn an_erasure_leaves_the_revision_and_takes_its_parts() {
     )
     .await;
     assert_eq!(r.body["code"], "ts-erase-reason", "{}", r.body);
+    // 01 §5.1: the `site` setting `erasure.reasons` adds a class beside the four.
+    let base = alice.rest("GET", "/settings", None).await.body["base"].clone();
+    let set = alice
+        .rest(
+            "PATCH",
+            "/settings",
+            Some(json!({"set": {"erasure.reasons": ["retention"]}, "base": base, "token": at})),
+        )
+        .await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.body);
 
-    // The comment.
+    // The comment, under the class the site added.
     let r = erase(
         &mut alice,
         first,
-        json!({"parts": ["comment"], "reason": "privacy", "authority": "ticket:1",
+        json!({"parts": ["comment"], "reason": "retention", "authority": "ticket:1",
                "comment": "personal data", "token": at}),
     )
     .await;
@@ -588,6 +598,33 @@ async fn an_entity_erased_by_key_is_gone() {
         .unwrap()
         .get(0);
     assert_eq!(keyless, 2, "neither `erase` record is filed under the key");
+    // 01 §5.2: each target row records the `erase` record that erased it last, and its
+    // `erased` mask every part either erasure took; nothing else is marked.
+    let marked = db
+        .query(
+            "SELECT r.key, r.erased, r.erased_by, (SELECT max(e.\"offset\") FROM log.record e
+               WHERE e.partition = r.partition AND e.payload_type = 'scatter:v0/erase')
+             FROM log.record r
+             WHERE r.payload_type = 'scatter:v0/changeset' AND r.erased_by IS NOT NULL",
+            &[],
+        )
+        .await
+        .unwrap();
+    assert!(marked.len() >= 2, "the creation and the description edit");
+    let first_key: String = marked[0].get(0);
+    for row in &marked {
+        assert_eq!(row.get::<_, String>(0), first_key, "only the erased entity");
+        assert_eq!(
+            row.get::<_, i16>(1),
+            0b111,
+            "content, comment and attestation"
+        );
+        assert_eq!(
+            row.get::<_, Option<i64>>(2),
+            row.get::<_, Option<i64>>(3),
+            "erased_by is the last `erase` record"
+        );
+    }
     let log = alice.api("action=query&list=logevents&letype=erase").await;
     assert_eq!(
         log["query"]["logevents"].as_array().map(Vec::len),

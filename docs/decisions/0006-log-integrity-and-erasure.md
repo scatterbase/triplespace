@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-15 (A52)
+- **Updated:** 2026-12-15 (A53)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -549,3 +549,12 @@ Replaced text: 01 §4.2 ("with any witness cosignatures as additional signature 
 - **Summary:** The write path's attestation map holds the actor, the job, the change tags, the `hidden` marker and minted values; the instance and founding attestations are written and verified. Not built yet: `evidence` (with federation), client signatures (no API takes one, nothing writes `scatter:v0/key` records, `ts-bad-signature` is never raised), autopatrol (patrolling is not built at all), a transfer's operator (transfers are not built), and `ts-prerogative`, which no path raises because no API accepts a submitted attestation. 01 §2.4 described all of them in the present tense; an architecture review found none built. The design, and 0083 §6's rule that such decisions go in the attestation map, are unchanged. `triplespace verify`, which loads no actor keys, now counts and reports the client signatures it left unchecked rather than skipping them silently. James agreed on Claude's recommendation. Chapter text: 01 §2.4, §8.3; 07 §4.4; 09 §6.4.
 
 Replaced text: none; each chapter gains a paragraph or sentence saying what is not built.
+
+### A53. A site adds reason classes; a key target only by subject; the worker's `VACUUM` is not built
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** extends §7; corrects §7
+- **Summary:** The `site` setting `erasure.reasons`, a list empty by default, adds reason classes to `legal`, `privacy`, `upstream` and `operational`; both erasure paths accept the union and refuse anything else with `ts-erase-reason`. Classes were a fixed list though the text said a site could extend them. An `erase` record names a key only when it erases an entity by subject, which finds the key's records through the `(key, "offset")` index; the route that erases by offset now refuses a key target, which it had accepted and erased nothing for. The erasure worker's `VACUUM` after an `erase` is not built; autovacuum reclaims the old tuples meanwhile, and the text had said the worker ran it. James agreed on Claude's recommendation after an architecture review; the setting's name is Claude's. Chapter text: 01 §5.1, §5.2; 23 (generated).
+
+Replaced text: 01 §5.2 ("The erasure worker runs `VACUUM` on the affected child table after an `erase`").
