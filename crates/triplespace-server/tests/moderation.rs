@@ -1119,6 +1119,31 @@ async fn protect_delete_undelete_and_hide() {
             .all(|p| p.name != "accounts" && p.name != "log"),
         "only public partitions are exported"
     );
+    // 01 §8.1 (0103 A15): the tenant's `config` goes with them, and in it the `graph:` record naming
+    // each exported partition, present in full, so the bundle needs nothing else.
+    {
+        use scatter_log::store::LogStore as _;
+        let partitions = &opened.manifest().partitions;
+        let config = partitions
+            .iter()
+            .find(|p| p.name == "config")
+            .expect("the tenant's config is exported");
+        let config_head = opened.store().head(config.partition).await.unwrap();
+        let mut graphs = std::collections::BTreeSet::new();
+        for offset in 0..config_head.size {
+            let slot = opened.store().read(config.partition, offset).await.unwrap();
+            if let Some(r) = slot.record()
+                && let Some(key) = r.header().key.as_deref()
+                && let Some(name) = key.strip_prefix("graph:")
+                && !r.body().content().is_erased()
+            {
+                graphs.insert(name.to_string());
+            }
+        }
+        for p in partitions {
+            assert!(graphs.contains(&p.name), "graph:{} in {graphs:?}", p.name);
+        }
+    }
     let db = triplespace_cli::common::connect(&database).await.unwrap();
     let locate = |sql: &'static str, arg: i64| {
         let db = &db;

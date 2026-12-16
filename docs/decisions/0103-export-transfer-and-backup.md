@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-07
-- **Updated:** 2026-12-12 (A14)
+- **Updated:** 2026-12-15 (A15)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0039](0039-files-and-media.md), [0081](0081-recovery-keys-and-continuations.md)
 
@@ -191,3 +191,11 @@ Replaced text: 08 §6.7.
 
 Replaced text: 01 §8.2 ("file bytes are not included until the blob store exists").
 
+### A15. What a bundle holds, as built: graph records, actor keys, rejects files, the snapshot form, the `ops` list
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** corrects §1, A4
+- **Summary:** 01 §8.1 and §8.2 now say what a bundle holds as built. The `graph:` records travel in the `config` partition, which every tenant's export and backup includes; actors' `scatter:v0/key` records are carried only within the `actors` partition, by a backup, since no record is client-signed yet; rejects files are not carried, since a job writes them to an operator's path that nothing records; the snapshot form is not built; and the list of `ops` tables is `triplespace_db::ops::OPS_TABLES`, the chapter naming tables by kind rather than keeping its own list, which had missed five (`entity_fetch`, `tenant_epoch`, `cache_epoch`, `composition_failure`, `purge_hook`). An architecture review found the gaps; one of its findings, that an export carries no `graph:` record, was wrong, and a test now holds that it does. Chapter text: 01 §8.1, §8.2.
+
+Replaced text: 01 §8.2 (the list of `ops` tables by class).
