@@ -523,7 +523,7 @@ fn proxy_s_maxage(r: &mut Response, s_maxage: u32) {
 /// then serves every sub-request the page makes (0057 §4). This implements 0057 §1 rule 4 (A4). The
 /// site's own files are neither counted nor resolved for. A public page is given the
 /// deployment's `s-maxage`, as the API's answers are ([`proxy_s_maxage`]; 03 §10.1; 0014
-/// A44), since the CDN in front of the server holds both.
+/// A48), since the CDN in front of the server holds both.
 pub async fn page(State(app): State<App>, req: Request, next: Next) -> Response {
     if req.uri().path().starts_with("/ui/") {
         return next.run(req).await;
