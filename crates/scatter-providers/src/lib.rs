@@ -30,7 +30,9 @@ mod source;
 
 pub use grammar::IdGrammar;
 pub use id::{ForeignId, IdError, UpstreamRef};
-pub use registry::{Chip, Deletion, EntityType, Provider, Registry, RegistryError, Trust};
+pub use registry::{
+    COMPUTED_PAGE, Chip, Deletion, EntityType, Provider, Registry, RegistryError, Trust,
+};
 pub use revid::{RevidError, provider_revid, split_revid};
 pub use source::{
     END_SOURCE_NUMBER, EntitySource, FIRST_SOURCE_NAMESPACE, FIRST_SOURCE_NUMBER, SourceError,

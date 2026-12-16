@@ -188,9 +188,9 @@ A manifest is signed once and is never re-signed, and no manifest lists a manife
 
 ### 2.3 Global revision, log and page IDs
 
-*Sources: [0013](../decisions/0013-postgres-storage.md) §6, A109; [0015](../decisions/0015-record-format-and-partition-registry.md) A70.*
+*Sources: [0013](../decisions/0013-postgres-storage.md) §6, A109, A119; [0015](../decisions/0015-record-format-and-partition-registry.md) A70.*
 
-[0012](../decisions/0012-api-requirements.md) §2.1 asks for one sequence for revisions and one for log events, assigned at append and stored in the record. Postgres sequences do this, one set per tenant ([0018](../decisions/0018-tenants.md) §2), since MediaWiki clients expect one sequence per wiki:
+[0012](../decisions/0012-api-requirements.md) §2.1 asks for one sequence for revisions and one for log events, assigned at append and stored in the record. Postgres sequences do this, one set per tenant ([0018](../decisions/0018-tenants.md) §2), since MediaWiki clients expect one sequence per wiki. Each is named for its tenant, `log."{tenant}.revision_id"`, and the instance's are under `instance` (`log."instance.page_id"`); below, `log.revision_id` and the like are short for the tenant's own ([0013](../decisions/0013-postgres-storage.md) A119):
 
 - `log.revision_id` is taken for every record appended to a partition whose records are this tenant's revisions: `local` and `pages`, except an adopted revision, which carries the source wiki's own (below). It is written to header field 7 and to `log.record.revid` in the appending transaction.
 - `log.log_id` is taken for **every** record in the tenant's `local`, `pages`, `log` and `actors` partitions, whether or not the catalogue of [16](16-logs-feeds-and-notifications.md) projects it as a log event ([0011](../decisions/0011-logs.md) §6.1), written to header field 8 and `log.record.logid` at append.

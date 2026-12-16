@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-15 (A55)
+- **Updated:** 2026-12-15 (A56)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -576,3 +576,12 @@ Replaced text: none.
 - **Summary:** A checkpoint store keeps the first checkpoint of each tree size and the first manifest of each segment: the same root again is a no-op, and another root is refused (`CheckpointStoreError::Conflict`), in the Postgres, file and memory stores alike. The Postgres store replaced a checkpoint of the same size, whatever its root, so a second signed head, which only a fork could produce, would have overwritten the first and the evidence of the fork with it; the store's contract said the same, and nothing relied on it, since `triplespace checkpoint` signs only partitions that have grown and a restore writes into an empty database. 01 §4.2 also said the projection worker "signs every job's heads", in the present; it now says the worker, its cadence, its signing at a job's end and the N and T settings are not built. An architecture review found both, and James agreed on Claude's recommendation. Chapter text: 01 §4.2.
 
 Replaced text: 01 §4.2 ("It signs every job's heads when the job finishes"; "Until that worker signs on a cadence").
+
+### A56. Every partition is created with k = 16; nothing chooses another
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** extends A34
+- **Summary:** Every partition is created with the default segment exponent, 16, now one constant, `scatter_log::tree::DEFAULT_SEGMENT_K`, where the command line and the entity-source writer each had their own; nothing chooses another k, and 01 §4.1 says so. Choosing one is left until something needs it. An architecture review found the two constants. Chapter text: 01 §4.1.
+
+Replaced text: none.

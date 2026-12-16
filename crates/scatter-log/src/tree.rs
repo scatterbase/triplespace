@@ -156,6 +156,10 @@ impl Frontier {
     }
 }
 
+/// The segment exponent every partition is created with, 2^16 records a segment (01 §4.1;
+/// 0006 A34): nothing chooses another yet, and the partition's `graph:` record fixes it.
+pub const DEFAULT_SEGMENT_K: u8 = 16;
+
 /// The segment layout of a partition: `2^exponent` records per segment, the last one
 /// partial (0006 §5; 0013 §1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

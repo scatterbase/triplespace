@@ -50,8 +50,8 @@ use crate::common::{
     connect, draft, draft_attested, farm_of, now, random_partition, signing_key, store,
 };
 
-/// The segment exponent for every partition the CLI makes: 2^16 records a segment.
-pub const SEGMENT_K: u8 = 16;
+/// The segment exponent for every partition the CLI makes (01 §4.1).
+pub const SEGMENT_K: u8 = scatter_log::tree::DEFAULT_SEGMENT_K;
 
 /// The entity types a tenant numbers itself (0015 §2).
 const ENTITY_TYPES: [&str; 3] = ["item", "property", "lexeme"];

@@ -190,6 +190,58 @@ async fn reconnect_same(client: &Client) -> Client {
     connect(&config).await
 }
 
+/// 01 §4.1: two appenders on one partition at once, each on its own connection, interleave
+/// under the append lock: every offset is taken once, and the persisted tree is the tree
+/// of the leaves in offset order, with proofs across segment boundaries.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_appenders_on_one_partition() {
+    if skipped() {
+        return;
+    }
+    let mut store = PgLog::new(fresh().await);
+    store
+        .create_partition(3, Segments::new(2).unwrap())
+        .await
+        .unwrap();
+    let mut tasks = Vec::new();
+    for base in [0u64, 1000] {
+        let mut s = PgLog::new(reconnect_same(store.client()).await);
+        tasks.push(tokio::spawn(async move {
+            let mut offsets = Vec::new();
+            for n in base..base + 40 {
+                offsets.push(s.append(3, draft(n)).await.unwrap().offset);
+            }
+            offsets
+        }));
+    }
+    let mut offsets = Vec::new();
+    for t in tasks {
+        offsets.extend(t.await.unwrap());
+    }
+    offsets.sort_unstable();
+    assert_eq!(offsets, (0..80).collect::<Vec<u64>>(), "every offset once");
+    let mut leaves = Vec::new();
+    for offset in 0..80 {
+        leaves.push(store.read(3, offset).await.unwrap().leaf());
+    }
+    let want = root_of(&leaves);
+    let head = store.head(3).await.unwrap();
+    assert_eq!((head.size, head.root), (80, want));
+    let client = store.client();
+    assert_eq!(merkle::root(client, 3, 80).await.unwrap(), want);
+    for index in [0, 3, 4, 37, 79] {
+        let proof = merkle::inclusion_proof(client, 3, index, 80).await.unwrap();
+        verify_inclusion(
+            &leaves[usize::try_from(index).unwrap()],
+            index,
+            80,
+            &proof,
+            &want,
+        )
+        .unwrap_or_else(|e| panic!("index {index}: {e}"));
+    }
+}
+
 #[tokio::test]
 async fn merkle_nodes_give_roots_and_proofs() {
     if skipped() {
