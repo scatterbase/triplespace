@@ -140,6 +140,28 @@ async fn compact_from_the_command_line() {
             .await
             .expect("sync");
     }
+    // 01 §1.4: a mirror's sync is an instance job, so its records go to the instance
+    // `log`, keyed by job ID, and none to the tenant's.
+    let client = triplespace_cli::common::connect(&database).await.unwrap();
+    let placed: Vec<(Option<String>, i64)> = client
+        .query(
+            "SELECT p.tenant, count(*) FROM log.record r
+             JOIN log.partition p ON p.partition = r.partition
+             WHERE p.name = 'log'
+               AND r.key IN (SELECT job_id::text FROM view.job WHERE source = 'internetdomains')
+             GROUP BY p.tenant",
+            &[],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| (r.get(0), r.get(1)))
+        .collect();
+    assert_eq!(placed.len(), 1, "{placed:?}");
+    assert!(
+        placed[0].0.is_none() && placed[0].1 >= 4,
+        "two jobs, each started and finished, in the instance log: {placed:?}"
+    );
     let before = present(&database).await;
     let q9 = before
         .iter()

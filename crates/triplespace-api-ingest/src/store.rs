@@ -124,7 +124,7 @@ impl PgIngest {
         Self {
             backend,
             composer: std::sync::Arc::default(),
-            policy: triplespace_projections::attestors::Rules::shared(),
+            policy: crate::policy::Attestors::shared(),
         }
     }
 
