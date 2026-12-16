@@ -1,6 +1,6 @@
 # 0119. The shared cache in Valkey
 
-- **Status:** Accepted with proposed amendment (A10)
+- **Status:** Accepted
 - **Date:** 2026-12-13
 - **Updated:** 2026-12-16 (A10)
 - **Author:** James Hare / Claude Opus
@@ -172,6 +172,6 @@ Replaced text: §2 of this ADR, as 03 §4.13, §4.16 and 20 §5.3 stood.
 ### A10. The `d:` key names the entity it is asked about
 
 - **Date:** 2026-12-16
-- **Source:** Direct: Claude, while building the fix of the `d:` key, 2026-12-16; unconfirmed
+- **Source:** Direct: Claude, while building the fix of the `d:` key, 2026-12-16; confirmed by James, 2026-12-16
 - **Change:** corrects §6
 - **Summary:** A record's `d:` key names the entity the change is asked about, after the record and before the generations: `d:{partition}:{offset}:{id}:{gen}:-{epoch}`. An entry found under it is served only as a change of that entity, whatever wrote it. The key A9 gave named the generations of the entity in the URL but not the entity, and most entities share their generations (`0.` for a local entity never hidden), so `/entity/{Q2}/changes/{P}/{O}`, with `(P, O)` a record of Q1, found the entry Q1's read had kept and served Q1's change, publicly and tagged as Q2's, even after Q1 was restricted: what a shared layer serves must pass the check for the target asked about (0118 §1; 0056 §7). Putting the record first keeps the purge of `record:{partition}:{offset}` (03 §9.6 step 2) unchanged. Chapter text: 03 §12.1. Replaced text: 03 §12.1.
