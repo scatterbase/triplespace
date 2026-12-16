@@ -1421,4 +1421,18 @@ mod tests {
         // A revision ID from an offset may use all 40 bits.
         assert!(at_offset(3, last + 1).is_ok());
     }
+
+    /// 01 §2.5; 0015 A76: the writer forms ranged IDs with `global_id`, whose provider
+    /// bound is the registry's, so no ID it forms reaches 2^53.
+    #[test]
+    fn the_writer_bounds_providers_as_the_registry_does() {
+        let max = u64::from(scatter_providers::MAX_PROVIDER_NUMBER);
+        assert_eq!(scatter_log::record::MAX_PROVIDER, max);
+        assert_eq!(
+            u64::from(scatter_providers::INSTANCE_PAGE_RANGE),
+            max,
+            "the instance's page range is the last number"
+        );
+        assert!(at_offset(max + 1, 0).is_err());
+    }
 }

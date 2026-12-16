@@ -127,7 +127,8 @@ pub struct EntitySource {
     /// The licence of its data, an SPDX identifier; required once anything is mirrored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub licence: Option<String>,
-    /// The number in 2^12..2^13, assigned by the server on the first record.
+    /// The number in 2^12..2^13 − 1, assigned by the server on the first record; 2^13 − 1
+    /// is the instance's page range (0015 A70).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub number: Option<u32>,
     /// The source's namespace (05 §6.5); the server fills it in on a write.
