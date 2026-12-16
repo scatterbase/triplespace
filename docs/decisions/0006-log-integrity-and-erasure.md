@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-15 (A58)
+- **Updated:** 2026-12-15 (A60)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -603,3 +603,21 @@ Replaced text: none.
 - **Summary:** 01 §5.1 now lists every code the erase routes refuse with, and its HTTP status, where it named four of them: `ts-erase-partition`, `ts-no-record`, `ts-erase-not-revision`, `ts-erase-part`, `ts-erase-no-revisions`, `ts-erase-keyed` and `ts-erase-subject-parts` beside `ts-erase-structural`, `ts-erase-current` and `ts-erase-reason`. A test now asserts the numeric erased bits of an activity row (01 §5.3), which only the Action API's `erased` flag was asserted through. An architecture review found both. Chapter text: 01 §5.1.
 
 Replaced text: none.
+
+### A59. A REST thread write takes a base; a compacted base cannot arise in `local`
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** corrects §8
+- **Summary:** 01 §7 said that no REST write takes a base yet; a REST thread write does, and a stale one answers 409 `editconflict` without a patch, so the sentence now says it of entity writes only. It also says that a compaction replacing a write's base, one of the two cases where what a later record touched cannot be told, cannot happen in the `local` partition while its history is `full`, which compaction leaves alone; the other case, a later record whose content is erased, now has a test. An architecture review found both. Chapter text: 01 §7.
+
+Replaced text: 01 §7 ("no REST write takes a base yet").
+
+### A60. Integer or float is the schema's; packed bodies are not built; failed jobs' mismatches count
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** corrects §2
+- **Summary:** 01 §3.1 listed "no floats where an integer will do" among the encoding rules; the codec encodes a float it is given as a float, `1.0` as `f93c00`, and whether a number is an integer is the payload schema's, so the chapter now says so. It also says that the packed body's fragment-reference tag is design, since packed partitions are not built. 01 §3.2 said the instance-wide `hash_mismatches` sums every finished job; it sums every job that recorded counts, a failed one's included, which is right, since the records a failed job wrote stand, and the chapter now says that. An architecture review found all three. Chapter text: 01 §3.1, §3.2.
+
+Replaced text: 01 §3.1 (the rule "no floats where an integer will do"); 01 §3.2 ("summed over every finished job").

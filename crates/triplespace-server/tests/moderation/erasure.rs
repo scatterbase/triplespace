@@ -387,6 +387,10 @@ async fn an_erased_change_set_leaves_the_later_states() {
     let t = alice.csrf().await;
     let at = alice.csrf().await;
     let q = item(&mut alice, "Fine", &enc(&t)).await;
+    let fine =
+        alice.api(&format!("action=wbgetentities&ids={q}")).await["entities"][&q]["lastrevid"]
+            .as_u64()
+            .unwrap();
     set_label(&mut alice, &t, &q, "Libel").await;
     let libel =
         alice.api(&format!("action=wbgetentities&ids={q}")).await["entities"][&q]["lastrevid"]
@@ -449,6 +453,17 @@ async fn an_erased_change_set_leaves_the_later_states() {
         .unwrap()
         .get(0);
     assert_eq!(tags, 1, "the entity's tag is queued");
+
+    // 01 §7 (0006 A41): a write on a base before the erased change set cannot be patched,
+    // since what that one touched can no longer be told, though a French description
+    // touches nothing the English label and description did: an edit conflict.
+    let stale = alice
+        .api_post(&format!(
+            "action=wbsetdescription&id={q}&language=fr&value=Bien&baserevid={fine}&token={}",
+            enc(&t)
+        ))
+        .await;
+    assert_eq!(stale["error"]["code"], "editconflict", "{stale}");
 
     // What the erasure wrote is what a rebuild derives from the log (01 §5.3).
     rebuilds_alike(&database).await;

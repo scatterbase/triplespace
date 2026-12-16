@@ -386,6 +386,39 @@ async fn instance_logins() {
         logins::name_for(&store, TENANT, "Alice").await.unwrap(),
         format!("Alice ({TENANT})")
     );
+
+    // 01 §1.4 (0046 A17): a tenant's actor binds an external identity only to a login
+    // that holds its own account; another of the tenant's actors is refused at append.
+    let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
+    let (ingest, pipeline) = triplespace_cli::common::store(&database, &farm).unwrap();
+    let stranger = format!("{}:99", owner_key.split_once(':').unwrap().0);
+    for (attestor, allowed) in [(stranger.as_str(), false), (owner_key.as_str(), true)] {
+        let mut cx = scatter_projection::Backend::begin(&ingest).await.unwrap();
+        let done = triplespace_api_ingest::accounts::bind_external(
+            &ingest,
+            &pipeline,
+            &mut cx,
+            alice.id,
+            "orcid",
+            "0000-0002-1825-0097",
+            None,
+            attestor,
+            1,
+        )
+        .await;
+        match (&done, allowed) {
+            (Ok(()), true) => {}
+            (Err(e), false) => assert!(
+                format!("{e:?}").contains("only to its own login"),
+                "{attestor}: {e:?}"
+            ),
+            _ => panic!("{attestor}: {done:?}"),
+        }
+        scatter_projection::Backend::rollback(&ingest, cx)
+            .await
+            .unwrap();
+    }
+
     let _ = json!(null);
     let _ = std::fs::remove_dir_all(&dir);
 }

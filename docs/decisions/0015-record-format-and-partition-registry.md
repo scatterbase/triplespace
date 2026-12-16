@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-15 (A75)
+- **Updated:** 2026-12-15 (A76)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0009](0009-keyed-entity-types-and-domain.md), [0016](0016-permissions-and-access-control.md)
 
@@ -665,5 +665,14 @@ Replaced text: 23 §1.2, 01 §1.2.
 - **Source:** Direct: James, design discussion of 2026-12-15
 - **Change:** extends §2
 - **Summary:** The writer refuses a record whose page ID would be taken from an offset of 2^39 or more, as it refuses an upstream number too large for its slot, so that the offset half of a provider's page range never meets the computed half A69 begins at 2^39. A69 said offsets stay below 2^39, but nothing held them there: the writer took any offset below 2^40, so a provider whose types were part slotted, part offset-numbered could have given two keys one page ID past 2^39 records in a mirror partition. A revision ID taken from an offset keeps all 40 bits. An architecture review found it, and James agreed on Claude's recommendation. Chapter text: 01 §2.5.
+
+Replaced text: none.
+
+### A76. The writer's provider bound is the registry's
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** extends A73
+- **Summary:** The writer forms every ranged revision and page ID with `scatter_log::record::global_id`, whose largest provider number is now 2^13 − 1, the bound `scatter_providers::MAX_PROVIDER_NUMBER` states, so that no ID it forms reaches 2^53 whatever number reaches it. Its bound was 2^24 − 1, the most a 64-bit ID holds, and A73's "the writer refuses a number that would break it" held only because the registry and the source check limited the numbers given to it; `provider_revid`, which had the right bound, has no caller outside tests. A test holds the two constants equal. An architecture review found it. Chapter text: 01 §2.5.
 
 Replaced text: none.

@@ -3,7 +3,7 @@
 //!
 //! A source is a `config` record keyed `entity-source:{name}` in the tenant's `config`
 //! partition, written with `ts-config`. The first record gets the lowest free number in
-//! 2^12..2^13 on the tenant, which is never reused, and opens the tenant partition
+//! 2^12..2^13 − 1 on the tenant, which is never reused, and opens the tenant partition
 //! `source/{name}`, recorded as a `graph:` record beside it (0015 §5). A later record keeps
 //! the number and the partition, and may not change what the first fixed (05 §6.4,
 //! `ts-source-binding`). Retiring writes the record again flagged `retired`: the name, the

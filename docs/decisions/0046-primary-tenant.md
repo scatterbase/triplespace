@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-14 (A16)
+- **Updated:** 2026-12-15 (A17)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0010](0010-site-ui.md), [0039](0039-files-and-media.md), [0047](0047-special-pages.md)
 
@@ -225,3 +225,12 @@ Replaced text: 01 §1.4.
 - **Summary:** The check A15 calls for is built, and refuses: there is no mode that only warns. A tenant's issuer is derived from the leaf of its founding record (0079 §1), so its first records are judged before its registry entry is projected; the farm and the primary tenant come from `view.registry`, and the policy keeps what it read and reads it again before refusing. An instance attestation's authority and signature are checked for presence; the signature is verified where the write path makes it, not again at append. Farm accounts may attest in any instance partition, and any actor may attest in an upstream partition beside the job that wrote the record, whether or not the source names it. Restores (`append_slots`) are not judged, and a `PgLog` given no policy checks nothing, for `scatter-log-postgres`'s own tests. Chapter text: 01 §1.4.
 
 Replaced text: 01 §1.4.
+
+### A17. An actor-less attestation only where upstream authors are; an identity bound only to one's own login; OAuth events not built
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** extends A15, A16
+- **Summary:** The append admits an attestation that names no actor but names a job, an upstream author the source hid, only in a tenant's partitions and the instance partitions an upstream source's records go to (`mirror/*`, `files/*`, and another's `actors/*` and `log/*`), never in the instance's own; before, it admitted one in any partition. An external binding in `logins` is admitted, from any actor but the operator, only to a login that holds the attestor's own account or holds none yet: "its own login and binding" was not checked, so a fault in a write path could have bound an identity to another person's login, which may hold accounts on several tenants. The login that holds none yet is one being made in the same unit of work, which is how account creation, an approver's approval of a requested account, and reclaim bind before the account binding is written; the accounts are read in the appending transaction, a `local:` key is matched on any tenant, and login records themselves stay unchecked, since they grant nothing alone. The check is a policy in `triplespace-api-ingest` over the attestor rules, since `triplespace-projections` reads no `private` table. 01 §1.4 also says that OAuth consumer events, which it described as written to the instance `log`, are not written yet, and a test now holds that a mirror sync's job records go to the instance `log`. An architecture review found all four. Chapter text: 01 §1.4.
+
+Replaced text: 01 §1.4 (OAuth consumer events "are appended to the instance `log`").

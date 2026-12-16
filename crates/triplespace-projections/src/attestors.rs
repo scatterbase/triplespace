@@ -135,9 +135,16 @@ pub fn decide(facts: &Facts, appending: &Appending<'_>, who: &Attestor) -> Verdi
     let founding = appending.offset == 0 && appending.name == "config" && who.signature;
     let Some(actor) = who.actor.as_deref() else {
         // No actor: a founding record, or a revision whose source hid its author, which
-        // must name the job that wrote it (0040 A10).
-        return if founding || who.job {
+        // must name the job that wrote it (0040 A10): in a tenant's partitions, or in an
+        // instance partition an upstream source's records go to (01 §1.4; 0046 A17).
+        let imported = appending.tenant.is_some() || upstream(appending.name, farm);
+        return if founding || (who.job && imported) {
             Verdict::Allow
+        } else if who.job {
+            Verdict::Refuse(format!(
+                "an attestation that names no actor is an upstream author's, which the instance partition `{}` does not hold (01 §1.4)",
+                appending.name
+            ))
         } else {
             Verdict::Refuse(
                 "an attestation that names no actor must name the job that wrote it".into(),
@@ -369,6 +376,15 @@ mod tests {
             decide(&f, &mirror, &who(Some("wikidatawiki:7"))),
             Verdict::Refuse(_)
         ));
+        // A hidden upstream author, with the job: in a mirror, never in the instance's own
+        // partitions (0046 A17).
+        let hidden = Attestor {
+            job: true,
+            ..Attestor::default()
+        };
+        assert_eq!(decide(&f, &mirror, &hidden), Verdict::Allow);
+        assert!(matches!(decide(&f, &config, &hidden), Verdict::Refuse(_)));
+        assert!(matches!(decide(&f, &logins, &hidden), Verdict::Refuse(_)));
         // The founding record.
         let mut founding = at(None, "config", &body);
         founding.offset = 0;

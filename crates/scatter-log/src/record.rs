@@ -116,8 +116,10 @@ impl Record {
 pub const COUNTER_BITS: u32 = 40;
 /// The largest counter a provider number can be combined with.
 pub const MAX_COUNTER: u64 = (1 << COUNTER_BITS) - 1;
-/// The largest provider number: the ID is a 64-bit integer, so 24 bits remain.
-pub const MAX_PROVIDER: u64 = (1 << (64 - COUNTER_BITS)) - 1;
+/// The largest provider number: 2^13 − 1, so that every global ID is below 2^53, which a
+/// client's JSON numbers hold exactly (01 §2.5; 0015 A73, A76). Registry providers are
+/// below 2^12, a tenant's sources below 2^13 − 1, and 2^13 − 1 is the instance's page range.
+pub const MAX_PROVIDER: u64 = (1 << (53 - COUNTER_BITS)) - 1;
 /// The provider number of the instance's own records.
 pub const LOCAL_PROVIDER: u64 = 0;
 
@@ -205,6 +207,11 @@ mod tests {
         assert_eq!(split_global_id((3 << 40) | 5), (3, 5));
         assert_eq!(global_id(0, MAX_COUNTER + 1), None);
         assert_eq!(global_id(MAX_PROVIDER + 1, 0), None);
-        assert_eq!(split_global_id(u64::MAX), (MAX_PROVIDER, MAX_COUNTER));
+        // 01 §2.5: every ID formed is below 2^53.
+        assert!(global_id(MAX_PROVIDER, MAX_COUNTER).unwrap() < 1 << 53);
+        assert_eq!(
+            split_global_id(u64::MAX),
+            (u64::MAX >> COUNTER_BITS, MAX_COUNTER)
+        );
     }
 }
