@@ -67,7 +67,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0014 A41](0014-caches-and-search.md#a41-every-route-says-how-it-is-cached) | 2026-12-11 | Every route says how it is cached |
 | [0014 A42](0014-caches-and-search.md#a42-an-entitys-etag-is-not-shared-across-preferences) | 2026-12-12 | An entity's `ETag` is not shared across preferences |
 | [0014 A43](0014-caches-and-search.md#a43-a-configurable-s-maxage) | 2026-12-12 | A configurable `s-maxage` |
-| [0014 A48](0014-caches-and-search.md#a48-the-embedded-sites-pages-take-cachesmaxage) | 2026-12-16 | The embedded site's pages take `cache.s_maxage` |
 | [0015 A70](0015-record-format-and-partition-registry.md#a70-the-instances-page-range) | 2026-12-08 | The instance's page range |
 | [0018 A33](0018-tenants.md#a33-multi-tenant-round-1-the-assumptions-the-implementation-made) | 2026-10-30 | Multi-tenant round 1: the assumptions the implementation made |
 | [0018 A36](0018-tenants.md#a36-instances-and-tenants-created-by-question-and-answer) | 2026-11-12 | Instances and tenants created by question and answer |

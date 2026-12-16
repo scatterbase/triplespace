@@ -478,9 +478,9 @@ Replaced text: 03 §9.6, step 2.
 - **Change:** extends §4
 - **Summary:** A key is `c{epoch}:{tenant}:{key}`, the tenant segment empty for a shared value. A value is a one-byte format and a body, zstd-compressed over 1 KiB; an unknown format is a miss, a body over 4 MiB compressed is not kept, and every key is written with its TTL ceiling. Chapter text: 03 §9.4.
 
-### A48. The embedded site's pages take `cache.s_maxage`
+### A48. The site's pages take the deployment's `s-maxage`
 
 - **Date:** 2026-12-16
-- **Source:** Direct: Claude, while fixing the review's cache finding D5, 2026-12-16; unconfirmed
+- **Source:** Direct: Claude, while fixing the review's cache finding D5, 2026-12-16; confirmed by James, 2026-12-16, who asked that the standalone web tier be configurable too
 - **Change:** extends §5, §6
-- **Summary:** The embedded site's pages (`server.ui = embedded`) are given the deployment's `cache.s_maxage` by the site's own layer, by the same rule as the API's answers. A43 had kept the site's pages at 60 seconds, so a deployment whose CDN cannot purge by tag, which lowers `s-maxage` so that a restriction reaches the CDN sooner, still had the site's HTML, most of what such a CDN holds, linger for up to six minutes. The standalone web tier keeps 60 seconds: it is configured apart from the server, and giving it its own setting is left open. Chapter text: 03 §9.6, §10.1.
+- **Summary:** The embedded site's pages (`server.ui = embedded`) are given the deployment's `cache.s_maxage` by the site's own layer, by the same rule as the API's answers. A43 had kept the site's pages at 60 seconds, so a deployment whose CDN cannot purge by tag, which lowers `s-maxage` so that a restriction reaches the CDN sooner, still had the site's HTML, most of what such a CDN holds, linger for up to six minutes. The standalone web tier, which is configured apart from the server, takes its own setting, `web.cache.s_maxage` (`--cache-s-maxage`, `TRIPLESPACE_WEB_CACHE_S_MAXAGE`), default 60, applied by the same rule to every public page it serves, so the API, the embedded site and the standalone web tier each take one. The two settings are separate, since a web tier may sit behind another CDN than the server's. Chapter text: 03 §9.6, §10.1; 20 §1.2; 23 §3.6.

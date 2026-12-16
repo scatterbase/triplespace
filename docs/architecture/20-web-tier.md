@@ -17,7 +17,7 @@ The web tier is the process that renders the site's pages: either `triplespace-s
 
 ### 1.2 Two ways to run the site
 
-*Sources: [0057](../decisions/0057-web-tier.md) §2; [0097](../decisions/0097-versioning-and-skins.md) §8.*
+*Sources: [0057](../decisions/0057-web-tier.md) §2; [0097](../decisions/0097-versioning-and-skins.md) §8; [0014](../decisions/0014-caches-and-search.md) A48.*
 
 - **`triplespace-server` embeds the site.** `server.ui` is `embedded` (the default) or `off`. Embedded, the server serves the web paths of §2.1 itself through `triplespace-ui`, calling its own API router as a `tower::Service` with no network hop. The embedded call carries the original request's headers and connection address unchanged, so the API sees the real client and the in-process path adds no `X-Forwarded-*`. A small instance stays one binary and Postgres ([0033](../decisions/0033-backend-stack.md) §1). This is runtime configuration, not a Cargo feature, so the binary's behaviour is not chosen at build time ([0005](../decisions/0005-crate-organization.md) §3 rule 6).
 - **`triplespace-web` serves the site on its own.** A second binary from the same workspace, configured by the settings below. An HA deployment runs `triplespace-server` with `server.ui = off` behind the edge and `triplespace-web` beside it, each pool sized on its own.
@@ -32,7 +32,7 @@ The web tier is the process that renders the site's pages: either `triplespace-s
 | `web.listen`, `web.admin_listen` | The public listener; health and metrics, on a separate listener ([0056](../decisions/0056-security-model.md) §10 line 9) |
 | `web.mode` | `production` (the default) or `development`, as `server.mode` (§5.4). In `production` the web tier refuses to start with `web.upstream_host = fixed`, with `web.admin_listen` on the public listener (the same port at the same address, names resolved, or at every address; 0057 A21), or with a forwarder key file its group or others can read; in `development` each is a warning |
 | `web.forwarder_key_file` | Optional: the web tier's forwarder key (§5.2) |
-| `web.cache` | `memory` (the default), `valkey`, or `off` ([03](03-storage-caches-and-search.md) §10.2); `web.cache.valkey_url` (`redis://`, or `rediss://` for TLS), `web.cache.valkey_password_file` and `web.cache.valkey_ca_file` for the second; `web.cache.max_ttl` |
+| `web.cache` | `memory` (the default), `valkey`, or `off` ([03](03-storage-caches-and-search.md) §10.2); `web.cache.valkey_url` (`redis://`, or `rediss://` for TLS), `web.cache.valkey_password_file` and `web.cache.valkey_ca_file` for the second; `web.cache.max_ttl`; `web.cache.s_maxage`, the `s-maxage` of the tier's public pages, default 60, lowered for a proxy or CDN that cannot purge by tag as the server's `cache.s_maxage` is ([03](03-storage-caches-and-search.md) §10.1) |
 | `web.upstream_host` | `forward` (the default) or, in `development` mode only, `fixed` (§2.2) |
 | `web.assets_from` | Optional: an `http` or `https` base URL that serves the hashed assets instead of the binary (§4). Pages link the build's files there, under the same hashed names, and the Content Security Policy admits that origin for scripts, stylesheets and fonts and for nothing else |
 | `web.log_level` | `error`, `warn`, `info` (the default), `debug` or `trace`: the least severe level logged, to standard error ([22](22-crates-and-stack.md) §4.7) |
