@@ -291,6 +291,39 @@ async fn the_web_tier_and_the_embedded_site_serve_the_same_pages() {
             "{path}: an anonymous page is public"
         );
     }
+    // `cache.s_maxage` (03 §10.1; 0014 A43, A44): a deployment whose CDN cannot purge by
+    // tag gives it a shorter `s-maxage`, and the embedded site's pages, which are most of
+    // what such a CDN holds, carry it as the API's answers do. The server's site sits
+    // behind its page layer, as `with_site` puts it.
+    let short = App::new(
+        triplespace_db::scratch::pools(&database, 2),
+        Secret::derive(&[7u8; 32]),
+        ServerConfig {
+            mode: Mode::Production,
+            trusted_proxies: vec![],
+            dev_tenant: None,
+            farm: triplespace_cli::common::farm_at(&database).await.unwrap(),
+            auth_base: None,
+            generator: "Triplespace test".into(),
+            version: None,
+        },
+    )
+    .unwrap();
+    assert!(short.set_s_maxage(10));
+    let short_api = router_with(short.clone(), triplespace_api_rest::routes());
+    let short_site = short_api.clone().fallback_service(
+        triplespace_ui::router(Client::new(ServiceTransport::new(short_api))).layer(
+            axum::middleware::from_fn_with_state(short, triplespace_api_action::rate::page),
+        ),
+    );
+    let page = get(&short_site, "/wiki/Item:Q6", None).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert_eq!(
+        page.headers[header::CACHE_CONTROL],
+        "public, max-age=0, s-maxage=10, stale-while-revalidate=50",
+        "the embedded site's page takes the deployment's s-maxage"
+    );
+
     // Recent changes (0020 §4): the adoption's rows, made here, and with the switch on
     // the mirror's syncs too.
     let rc = get(&web, "/wiki/Special:RecentChanges", None).await;

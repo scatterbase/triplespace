@@ -6723,6 +6723,18 @@ async fn hiding_bumps_the_generation() {
             .get::<_, i32>(0)
         }
     };
+    let tagged = |tag: String| {
+        let db = &db;
+        async move {
+            db.query_one(
+                "SELECT count(*) FROM ops.purge WHERE tenant = $1 AND tag = $2",
+                &[&TENANT, &tag],
+            )
+            .await
+            .unwrap()
+            .get::<_, i64>(0)
+        }
+    };
     let hidden = ids["Hidden"];
     assert_eq!(page_gen(hidden).await, 0);
     assert_eq!(entity_gen(q.clone()).await, 0);
@@ -6804,8 +6816,9 @@ async fn hiding_bumps_the_generation() {
     );
     assert!(tags.iter().any(|t| t.starts_with("record:")), "{tags:?}");
 
-    // A set: its restriction bumps every member; a member joining or leaving bumps that
-    // member alone.
+    // A set: its restriction bumps and tags every member; a member joining or leaving bumps
+    // and tags that member alone, so that a page joining a large set does not purge every
+    // page in it (03 §9.6: a set's purges are exact).
     let (member, joiner) = (ids["Member"], ids["Joiner"]);
     let r = alice
         .rest(
@@ -6823,6 +6836,8 @@ async fn hiding_bumps_the_generation() {
     let set = r.body["id"].as_u64().expect("a set ID");
     let m = page_gen(member).await;
     assert!(m >= 1, "the set's restriction bumps its member");
+    let member_tags = tagged(format!("page:{member}")).await;
+    assert!(member_tags >= 1, "the set's restriction tags its member");
     let r = alice
         .rest(
             "POST",
@@ -6833,6 +6848,13 @@ async fn hiding_bumps_the_generation() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(page_gen(joiner).await, 1, "the joiner is bumped");
     assert_eq!(page_gen(member).await, m, "the member already there is not");
+    let joiner_tags = tagged(format!("page:{joiner}")).await;
+    assert!(joiner_tags >= 1, "the joiner is tagged");
+    assert_eq!(
+        tagged(format!("page:{member}")).await,
+        member_tags,
+        "the member already there is not tagged"
+    );
     let r = alice
         .rest(
             "DELETE",
@@ -6843,6 +6865,11 @@ async fn hiding_bumps_the_generation() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(page_gen(joiner).await, 2, "leaving bumps it again");
     assert_eq!(page_gen(member).await, m);
+    assert!(
+        tagged(format!("page:{joiner}")).await > joiner_tags,
+        "leaving tags it again"
+    );
+    assert_eq!(tagged(format!("page:{member}")).await, member_tags);
     let r = alice
         .rest(
             "DELETE",

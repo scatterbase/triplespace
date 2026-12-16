@@ -144,6 +144,11 @@ struct Serve {
     /// the API (`web.cache.max_ttl`): 60 at most, and by default.
     #[arg(long, env = "TRIPLESPACE_WEB_CACHE_MAX_TTL", default_value_t = 60)]
     cache_max_ttl: u64,
+    /// How long a proxy or CDN in front of the web tier keeps a public page
+    /// (`web.cache.s_maxage`; 03 §10.1, 0014 A48): shorter where it cannot purge by tag,
+    /// as the server's `cache.s_maxage`. 60 by default.
+    #[arg(long, env = "TRIPLESPACE_WEB_CACHE_S_MAXAGE", default_value_t = triplespace_ui::pages::S_MAXAGE)]
+    cache_s_maxage: u32,
     /// The least severe level logged, to standard error: `error`, `warn`, `info`,
     /// `debug` or `trace` (`web.log_level`). At `debug` each page and each call to the
     /// API is a line, with its request ID.
@@ -637,7 +642,7 @@ async fn serve(args: Serve) -> Result<()> {
         .with_dev_assets(dev);
     axum::serve(
         listener,
-        triplespace_ui::router_for(site)
+        with_s_maxage(triplespace_ui::router_for(site), args.cache_s_maxage)
             .layer(axum::middleware::from_fn(observe::page))
             .into_make_service_with_connect_info::<SocketAddr>(),
     )
@@ -645,6 +650,31 @@ async fn serve(args: Serve) -> Result<()> {
     .await
     .context("serve")?;
     Ok(())
+}
+
+/// The site's router with `web.cache.s_maxage` in every public page's `Cache-Control` in
+/// place of the default (03 §10.1; 0014 A48), as the server's `cache.s_maxage` is in its
+/// answers and its embedded site's pages. A page with another `s-maxage`, or none, keeps
+/// what it said.
+fn with_s_maxage(router: axum::Router, s_maxage: u32) -> axum::Router {
+    if s_maxage == triplespace_ui::pages::S_MAXAGE {
+        return router;
+    }
+    router.layer(axum::middleware::map_response(
+        move |mut r: axum::response::Response| async move {
+            let header = axum::http::header::CACHE_CONTROL;
+            if let Some(v) = r
+                .headers()
+                .get(&header)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| triplespace_ui::pages::with_s_maxage(v, s_maxage))
+                .and_then(|v| axum::http::HeaderValue::from_str(&v).ok())
+            {
+                r.headers_mut().insert(header, v);
+            }
+            r
+        },
+    ))
 }
 
 /// Resolves when the process is asked to stop: `SIGTERM`, which an orchestrator sends
@@ -772,6 +802,51 @@ mod tests {
         Args::try_parse_from(argv)
             .expect("the arguments parse")
             .serve
+    }
+
+    // 03 §10.1; 0014 A48: `web.cache.s_maxage` replaces a public page's default
+    // `s-maxage`, and a page that is not public keeps what it said.
+    #[tokio::test]
+    async fn the_web_tier_sets_its_pages_s_maxage() {
+        use tower::ServiceExt as _;
+        assert_eq!(serve_args(&[]).cache_s_maxage, 60);
+        let args = serve_args(&["--cache-s-maxage", "10"]);
+        let page = |public: bool| async move {
+            let mut h = axum::http::HeaderMap::new();
+            let input = triplespace_client::CacheInfo {
+                public,
+                ..Default::default()
+            };
+            triplespace_ui::pages::caching(&mut h, None, &[input]);
+            (h, "page")
+        };
+        let router = axum::Router::new()
+            .route("/public", axum::routing::get(move || page(true)))
+            .route("/private", axum::routing::get(move || page(false)));
+        let cc = |router: axum::Router, path: &'static str| async move {
+            let r = router
+                .oneshot(
+                    axum::http::Request::get(path)
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            r.headers()[axum::http::header::CACHE_CONTROL]
+                .to_str()
+                .unwrap()
+                .to_string()
+        };
+        let set = with_s_maxage(router.clone(), args.cache_s_maxage);
+        assert_eq!(
+            cc(set.clone(), "/public").await,
+            "public, max-age=0, s-maxage=10, stale-while-revalidate=50"
+        );
+        assert_eq!(cc(set, "/private").await, "private, no-cache");
+        assert_eq!(
+            cc(with_s_maxage(router, 60), "/public").await,
+            "public, max-age=0, s-maxage=60, stale-while-revalidate=300"
+        );
     }
 
     // 0057 §2: `web.mode` is `production` or `development`, as `server.mode`.

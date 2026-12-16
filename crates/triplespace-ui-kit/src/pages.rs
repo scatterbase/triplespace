@@ -36,8 +36,46 @@ use crate::{MIN_API_VERSION, Site, assets};
 /// The connection address, when the server was started with `ConnectInfo`.
 pub type Peer = Option<Extension<ConnectInfo<SocketAddr>>>;
 
-/// How long a shared cache keeps a public page.
-const S_MAXAGE: u32 = 60;
+/// How long a shared cache keeps a public page by default, and the value a standalone web
+/// tier's `web.cache.s_maxage` replaces ([`with_s_maxage`]).
+pub const S_MAXAGE: u32 = 60;
+
+/// How long a shared cache may serve a public page past `s-maxage` while it fetches it
+/// again, at the default `s-maxage`.
+const STALE_WHILE_REVALIDATE: u32 = 300;
+
+/// `cache_control` with a deployment's `s-maxage` in place of the default, or `None` where
+/// nothing changes: a value that is not public, or carries an `s-maxage` other than the
+/// default, is left as it is. `stale-while-revalidate` is at most five times the
+/// `s-maxage`, and is left out at 0. This is the API's rule for `cache.s_maxage` (0014
+/// A43), which the standalone web tier applies to its pages with `web.cache.s_maxage`
+/// (03 §10.1; 0014 A48); the site's crates do not reach the API's (0005 §3 rule 10), so
+/// the rule is written here too.
+#[must_use]
+pub fn with_s_maxage(cache_control: &str, s_maxage: u32) -> Option<String> {
+    let default = format!("s-maxage={S_MAXAGE}");
+    if s_maxage == S_MAXAGE
+        || !cache_control.starts_with("public")
+        || !cache_control.split(',').any(|d| d.trim() == default)
+    {
+        return None;
+    }
+    let stale = STALE_WHILE_REVALIDATE.min(s_maxage.saturating_mul(5));
+    let directives: Vec<String> = cache_control
+        .split(',')
+        .map(str::trim)
+        .filter_map(|d| {
+            if d == default {
+                Some(format!("s-maxage={s_maxage}"))
+            } else if d.starts_with("stale-while-revalidate=") {
+                (stale > 0).then(|| format!("stale-while-revalidate={stale}"))
+            } else {
+                Some(d.to_string())
+            }
+        })
+        .collect();
+    Some(directives.join(", "))
+}
 
 /// How long a client waits before trying again after a `503`.
 const RETRY_AFTER: &str = "30";
@@ -703,7 +741,9 @@ pub fn caching(h: &mut HeaderMap, etag: Option<&str>, inputs: &[CacheInfo]) {
     // Over the cap, the page is the viewer's alone: no proxy keeps what no purge reaches.
     let public = inputs.iter().all(|i| i.public) && tags.is_ok();
     let cc = if public {
-        format!("public, max-age=0, s-maxage={S_MAXAGE}, stale-while-revalidate=300")
+        format!(
+            "public, max-age=0, s-maxage={S_MAXAGE}, stale-while-revalidate={STALE_WHILE_REVALIDATE}"
+        )
     } else {
         "private, no-cache".to_string()
     };
@@ -1169,6 +1209,33 @@ pub fn see_other(href: &str, cookies: &[HeaderValue]) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 03 §10.1; 0014 A48: a standalone web tier's `web.cache.s_maxage` replaces the
+    // default on a public page, and only there.
+    #[test]
+    fn a_web_tier_sets_the_pages_s_maxage() {
+        let mut h = HeaderMap::new();
+        caching(&mut h, None, &[]);
+        let public = h[header::CACHE_CONTROL].to_str().unwrap().to_string();
+        assert_eq!(with_s_maxage(&public, S_MAXAGE), None);
+        assert_eq!(
+            with_s_maxage(&public, 10).as_deref(),
+            Some("public, max-age=0, s-maxage=10, stale-while-revalidate=50")
+        );
+        assert_eq!(
+            with_s_maxage(&public, 0).as_deref(),
+            Some("public, max-age=0, s-maxage=0")
+        );
+        assert_eq!(
+            with_s_maxage(&public, 3600).as_deref(),
+            Some("public, max-age=0, s-maxage=3600, stale-while-revalidate=300")
+        );
+        assert_eq!(with_s_maxage("private, no-cache", 10), None);
+        assert_eq!(
+            with_s_maxage("public, max-age=31536000, immutable", 10),
+            None
+        );
+    }
 
     // 0057 §8: a fragment's links are full URLs.
     #[test]

@@ -31,8 +31,11 @@ use triplespace_projections::acl_read::Hidden;
 /// that each reader is answered for itself: JSON `null`.
 pub const INEXACT: Value = Value::Null;
 
-/// A short, stable hash of `text`: 16 hex digits of its SHA-256, the same on every server.
-fn short(text: &str) -> String {
+/// A short, stable hash of `text`: 16 hex digits of its SHA-256, the same on every server
+/// and every Rust release. Every hashed segment of an L1 key is this hash, so that a key
+/// written by one server is the key another reads (03 §12.1).
+#[must_use]
+pub fn short(text: &str) -> String {
     let digest = Sha256::digest(text.as_bytes());
     digest[..8].iter().fold(String::new(), |mut out, b| {
         use std::fmt::Write as _;
@@ -141,5 +144,14 @@ mod tests {
         assert!(a.starts_with('h'));
         assert_eq!(of_index(&h.clone(), 3), a);
         assert_ne!(of_index(&h, 4), a);
+    }
+
+    /// 03 §12.1: a hashed key segment is the same on every server and Rust release, so it
+    /// is SHA-256's, pinned here, and never `DefaultHasher`'s, whose algorithm Rust does not
+    /// promise to keep (the `prov:` key's last segment used it).
+    #[test]
+    fn a_hashed_segment_is_the_same_everywhere() {
+        assert_eq!(short(""), "e3b0c44298fc1c14");
+        assert_eq!(short("abc"), "ba7816bf8f01cfea");
     }
 }

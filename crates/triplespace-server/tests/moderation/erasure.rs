@@ -853,3 +853,128 @@ async fn an_erasure_deletes_the_records_kept_diff() {
         "the erased record's diff is deleted from L1"
     );
 }
+
+/// 03 §9.6 step 2; 03 §9.1 principle 4: an erasure of an entity's terms deletes the
+/// tenant's `sug:` keys, so an erased label is not suggested from L1 for the rest of the
+/// 60-second TTL of 03 §12.1. A suggestion list's key names the reader's index and no
+/// entity, so nothing the erasure moved made the list unreachable, and it was kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_erasure_deletes_the_kept_suggestions() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("erasesug").await;
+    let Some(l1) = super::l1::with_l1(&app, &database).await else {
+        eprintln!("TRIPLESPACE_TEST_VALKEY_URL is not set; skipping");
+        return;
+    };
+    grant(&app, "Alice", "suppress").await;
+    let t = alice.csrf().await;
+    let at = alice.csrf().await;
+    let q = item(&mut alice, "Fine", &enc(&t)).await;
+    set_label(&mut alice, &t, &q, "Libellous").await;
+    let libel =
+        alice.api(&format!("action=wbgetentities&ids={q}")).await["entities"][&q]["lastrevid"]
+            .as_u64()
+            .unwrap();
+    let (partition, offset) = record_of(&mut alice, libel).await;
+    drain(&database).await;
+
+    // The suggestion is read once and kept under a `sug:` key.
+    let suggested = |r: &Reply| r.body.to_string().contains(&format!("\"id\":\"{q}\""));
+    let s = alice
+        .rest("GET", "/suggest?q=Libellous&language=en", None)
+        .await;
+    assert_eq!(s.status, StatusCode::OK, "{}", s.body);
+    assert!(suggested(&s), "suggested before the erasure: {}", s.body);
+    let pattern = format!("c{}:{TENANT}:sug:*", l1.epoch());
+    assert!(!l1.keys_matching(&pattern).await.unwrap().is_empty());
+
+    let r = erase(
+        &mut alice,
+        (partition, offset),
+        json!({"reason": "legal", "authority": "notice:9", "token": at}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    drain(&database).await;
+    super::l1::purge_l1(&app, &l1).await;
+    assert!(
+        l1.keys_matching(&pattern).await.unwrap().is_empty(),
+        "the tenant's suggestion lists are deleted from L1"
+    );
+    let s = alice
+        .rest("GET", "/suggest?q=Libellous&language=en", None)
+        .await;
+    assert_eq!(s.status, StatusCode::OK, "{}", s.body);
+    assert!(
+        !suggested(&s),
+        "the erased label is not suggested: {}",
+        s.body
+    );
+}
+
+/// 0119 A11: a suggestion read after the erasure and before the entity is composed again
+/// still finds the erased label and keeps it; the composition queues the tenant's `sug:`
+/// keys for deletion once more, so it is not kept for the rest of its 60 seconds.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_suggestion_kept_before_the_recomposition_is_deleted_after_it() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("erasesug2").await;
+    let Some(l1) = super::l1::with_l1(&app, &database).await else {
+        eprintln!("TRIPLESPACE_TEST_VALKEY_URL is not set; skipping");
+        return;
+    };
+    grant(&app, "Alice", "suppress").await;
+    let t = alice.csrf().await;
+    let at = alice.csrf().await;
+    let q = item(&mut alice, "Fine", &enc(&t)).await;
+    set_label(&mut alice, &t, &q, "Libellous").await;
+    let libel =
+        alice.api(&format!("action=wbgetentities&ids={q}")).await["entities"][&q]["lastrevid"]
+            .as_u64()
+            .unwrap();
+    let (partition, offset) = record_of(&mut alice, libel).await;
+    drain(&database).await;
+
+    let suggested = |r: &Reply| r.body.to_string().contains(&format!("\"id\":\"{q}\""));
+    let pattern = format!("c{}:{TENANT}:sug:*", l1.epoch());
+    let r = erase(
+        &mut alice,
+        (partition, offset),
+        json!({"reason": "legal", "authority": "notice:9", "token": at}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    // The erasure's own purge, before the worker has composed the entity again.
+    super::l1::purge_l1(&app, &l1).await;
+    let s = alice
+        .rest("GET", "/suggest?q=Libellous&language=en", None)
+        .await;
+    assert_eq!(s.status, StatusCode::OK, "{}", s.body);
+    assert!(
+        suggested(&s),
+        "before the composition the label is still found: {}",
+        s.body
+    );
+    assert!(!l1.keys_matching(&pattern).await.unwrap().is_empty());
+
+    drain(&database).await;
+    super::l1::purge_l1(&app, &l1).await;
+    assert!(
+        l1.keys_matching(&pattern).await.unwrap().is_empty(),
+        "the list kept before the composition is deleted after it"
+    );
+    let s = alice
+        .rest("GET", "/suggest?q=Libellous&language=en", None)
+        .await;
+    assert!(
+        !suggested(&s),
+        "the erased label is not suggested: {}",
+        s.body
+    );
+}
