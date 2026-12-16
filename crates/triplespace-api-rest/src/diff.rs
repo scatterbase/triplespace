@@ -398,10 +398,20 @@ async fn kept_change(
         tenant,
         partition,
         offset,
+        id.as_str(),
         rows,
         vis,
     );
-    triplespace_api_action::l1_entry::through(l1, app.json_flights(), &key, TTL, read).await
+    let kept =
+        triplespace_api_action::l1_entry::through(l1, app.json_flights(), &key, TTL, read).await?;
+    // What is served must pass the check for the target asked about (0118 §1): an entry is
+    // used only as a change of `id`, whatever wrote it.
+    Ok(kept.filter(|body| change_of(body, id)))
+}
+
+/// Whether a change's body is a change of `id`.
+fn change_of(body: &Value, id: &scatter_wikibase_model::id::EntityId) -> bool {
+    body.get("entity").and_then(Value::as_str) == Some(id.as_str())
 }
 
 /// A revision's ID, as a change's body holds it.

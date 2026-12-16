@@ -321,18 +321,16 @@ pub async fn rederive(
             if let Some(id) = tag.strip_prefix("entity:") {
                 crate::rdf_work::queue(cx, tenant, &[id]).await?;
             }
-            cx.execute(
-                "INSERT INTO ops.purge (tenant, tag, reason, partition, \"offset\")
-                 VALUES ($1, $2, 'erase', $3, $4)",
-                &[
-                    &tenant,
-                    &tag,
-                    &p,
-                    &i64::try_from(erase_offset).map_err(|e| e.to_string())?,
-                ],
-            )
-            .await
-            .map_err(|e| crate::common::describe(&e))?;
+            queue_purge(cx, tenant, &tag, p, erase_offset).await?;
+            out.tags.push(tag);
+        }
+        // The record's own tag, beside its subject's, as a `read` ACL on the record queues
+        // it: L1 deletes the record's `d:` keys by it, so the erased bytes leave memory
+        // rather than wait out the TTL, and L2 the answers about the record (03 §9.6 steps
+        // 2 and 3; 0014 §5).
+        let tag = format!("record:{partition}:{offset}");
+        if !out.tags.contains(&tag) {
+            queue_purge(cx, tenant, &tag, p, erase_offset).await?;
             out.tags.push(tag);
         }
     }
@@ -347,6 +345,30 @@ pub async fn rederive(
         out.recomposed.push(id);
     }
     Ok(out)
+}
+
+/// Queues `tag` for the purge consumers, as the erasure at `erase_offset` of `partition`'s
+/// (03 §9.6 steps 2 and 3).
+async fn queue_purge(
+    cx: &PgCx,
+    tenant: &str,
+    tag: &str,
+    partition: i64,
+    erase_offset: u64,
+) -> Result<(), String> {
+    cx.execute(
+        "INSERT INTO ops.purge (tenant, tag, reason, partition, \"offset\")
+         VALUES ($1, $2, 'erase', $3, $4)",
+        &[
+            &tenant,
+            &tag,
+            &partition,
+            &i64::try_from(erase_offset).map_err(|e| e.to_string())?,
+        ],
+    )
+    .await
+    .map_err(|e| crate::common::describe(&e))?;
+    Ok(())
 }
 
 /// Whether `id` is a keyed entity's, whose records are filed under a surrogate rather

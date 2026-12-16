@@ -282,6 +282,101 @@ async fn a_diff_is_kept_per_record_and_its_author_hidden_after() {
     );
 }
 
+/// `d:` (03 §12.1; 0119 A10; 0118 §1): a change kept for one entity is never served under
+/// another's URL. Two local entities share their generations, so before the key named the
+/// entity, `/entity/{Q2}/changes/{P}/{O}` with `(P, O)` a record of Q1 found Q1's entry and
+/// served Q1's change, publicly and tagged as Q2's, even once Q1 was restricted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_diff_is_served_only_under_its_own_entity() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("l1diffid").await;
+    let Some(l1) = with_l1(&app, &database).await else {
+        eprintln!("TRIPLESPACE_TEST_VALKEY_URL is not set; skipping");
+        return;
+    };
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let t = alice.csrf().await;
+    let q1 = item(&mut alice, "Confidential item", &enc(&t)).await;
+    let q2 = item(&mut alice, "Public item", &enc(&t)).await;
+    let db = direct(&database).await;
+    let row = db
+        .query_one(
+            "SELECT partition, \"offset\" FROM view.activity
+             WHERE tenant = $1 AND target_id = $2 ORDER BY \"offset\" DESC LIMIT 1",
+            &[&TENANT, &q1],
+        )
+        .await
+        .unwrap();
+    let partition = scatter_log_postgres::ids::partition_from_db(row.get(0));
+    let offset: i64 = row.get(1);
+
+    // Q1's change, read while Q1 is public, is kept under a key naming Q1.
+    let own = anon
+        .rest(
+            "GET",
+            &format!("/entity/{q1}/changes/{partition}/{offset}"),
+            None,
+        )
+        .await;
+    assert_eq!(own.status, StatusCode::OK, "{}", own.body);
+    assert_eq!(own.body["entity"], q1.as_str());
+    let e = l1.epoch();
+    let key = only_key(&l1, &format!("c{e}:{TENANT}:d:{partition}:{offset}:*")).await;
+    assert!(key.contains(&format!(":{q1}:")), "{key}");
+
+    // Q1 restricted to the board: Q1's change is refused, and asked for under Q2, which
+    // the reader may read, it is not found rather than served from Q1's entry.
+    common::write_acl(
+        &db,
+        TENANT,
+        &format!("acl:entity:{q1}"),
+        "board",
+        "confidential",
+        None,
+    )
+    .await;
+    let refused = anon
+        .rest(
+            "GET",
+            &format!("/entity/{q1}/changes/{partition}/{offset}"),
+            None,
+        )
+        .await;
+    assert_ne!(refused.status, StatusCode::OK, "{}", refused.body);
+    let other = anon
+        .rest(
+            "GET",
+            &format!("/entity/{q2}/changes/{partition}/{offset}"),
+            None,
+        )
+        .await;
+    assert_eq!(other.status, StatusCode::NOT_FOUND, "{}", other.body);
+    assert_ne!(other.body["entity"], q1.as_str(), "{}", other.body);
+
+    // Nor does an entry written under Q2's key by anything else get served as Q2's change:
+    // the body is checked against the entity asked about.
+    let q2_key = key.replace(&format!(":{q1}:"), &format!(":{q2}:"));
+    let kept = l1.get(&key).await.expect("Q1's entry is kept");
+    assert!(
+        l1.set(&q2_key, &kept, std::time::Duration::from_mins(1))
+            .await
+    );
+    let forged = anon
+        .rest(
+            "GET",
+            &format!("/entity/{q2}/changes/{partition}/{offset}"),
+            None,
+        )
+        .await;
+    assert_eq!(forged.status, StatusCode::NOT_FOUND, "{}", forged.body);
+}
+
 /// `th:` and `tp:` (03 §9.4, §12.1; 0119 A9): a thread and its talk page's listing are kept
 /// for their visibility set and served from there to every reader who satisfies it; a
 /// reply moves both keys; a post whose text a `record` ACL hides from the set's reader is

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-13
-- **Updated:** 2026-12-14 (A9)
+- **Updated:** 2026-12-16 (A10)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0014](0014-caches-and-search.md), [0033](0033-backend-stack.md), [0056](0056-security-model.md), [0057](0057-web-tier.md)
 
@@ -168,3 +168,10 @@ Replaced text: §2 of this ADR, as 03 §4.13, §4.16 and 20 §5.3 stood.
 - **Source:** Direct: Claude, while building the `d:` key and the visibility-set key, 2026-12-14; unconfirmed
 - **Change:** extends §6
 - **Summary:** `d:` holds the part of a change's answer that is the same for every reader: the body with the revision's comment and actor as stored. Whether the revision's content is hidden, its hidden parts and an author an `actor` ACL hides are worked out on every read, after the entry, so the key is the public form's, as `e:`'s is (A5): `d:{partition}:{offset}:{gen}:-{epoch}`, `{gen}` the tenant's row and the shared view's as `e:`'s, and no version, since a record never changes. An entry about one target with a `{vis}` segment is computed for the target's visibility set *V* by **the set's reader**: a principal holding `read` and reading in `*` and *V*'s groups and no other, the least of *V*'s readers. It is kept only where that reader was refused nothing within the target (a post's text, author or editor, a listing, a thread, an imported post's names); otherwise a reader satisfying *V* could see more than it holds, so the entry holds JSON `null`, which tells each reader to be answered for itself without asking the set's reader again, and a target restricted to nobody is not kept. A group set's segment is `v` and 16 hex digits of the SHA-256 of the sorted names with the epoch. `th:` and `tp:` take the tenant's L0 epoch in place of its visibility epoch, since a listing's talk page and an imported post's author are hidden by ACLs that bump nothing the key names, and the L0 epoch moves on every ACL written on the tenant. `tp:`'s listing version is a digest of every thread attached to the page with its latest record, generation, deletion, home and pin, not the maximum activity ID, since a thread detached would otherwise let the maximum fall back to a version already kept. `sug:` is a list across many targets with no one visibility set, so its `{vis}` is the reader's index: `-{epoch}` where nothing is hidden from the reader, else `h` and a hash of the index, and readers with one index share an entry; `{kinds}` is every kind at the route's limit. `th:` holds the thread without its rendering, which `html=1` adds on every read. `post:` is not built: a post's rendering depends on the pages and entities it links and the templates it expands, which move no key it names, so it waits with `p:` on the render manifest and epoch of 0042 §10. `th:`, `tp:` and `d:` keep for 24 hours, `sug:` for 60 seconds. Chapter text: 03 §9.4, §12.1.
+
+### A10. The `d:` key names the entity it is asked about
+
+- **Date:** 2026-12-16
+- **Source:** Direct: Claude, while building the fix of the `d:` key, 2026-12-16; confirmed by James, 2026-12-16
+- **Change:** corrects §6
+- **Summary:** A record's `d:` key names the entity the change is asked about, after the record and before the generations: `d:{partition}:{offset}:{id}:{gen}:-{epoch}`. An entry found under it is served only as a change of that entity, whatever wrote it. The key A9 gave named the generations of the entity in the URL but not the entity, and most entities share their generations (`0.` for a local entity never hidden), so `/entity/{Q2}/changes/{P}/{O}`, with `(P, O)` a record of Q1, found the entry Q1's read had kept and served Q1's change, publicly and tagged as Q2's, even after Q1 was restricted: what a shared layer serves must pass the check for the target asked about (0118 §1; 0056 §7). Putting the record first keeps the purge of `record:{partition}:{offset}` (03 §9.6 step 2) unchanged. Chapter text: 03 §12.1. Replaced text: 03 §12.1.
