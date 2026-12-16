@@ -739,6 +739,8 @@
 	"ts-setting-entities-mirror-help": "Help text of the setting `entities.mirror`, under its label on Special:WikiSettings or Special:InstanceSettings. From the settings catalogue (docs/registry/settings.toml).",
 	"ts-setting-entities-term_languages": "Label of the setting `entities.term_languages` on Special:WikiSettings or Special:InstanceSettings (ADR 0085 §1, §4). The key is shown beside it.",
 	"ts-setting-entities-term_languages-help": "Help text of the setting `entities.term_languages`, under its label on Special:WikiSettings or Special:InstanceSettings. From the settings catalogue (docs/registry/settings.toml).",
+	"ts-setting-erasure-reasons": "Label of the setting `erasure.reasons` on Special:WikiSettings or Special:InstanceSettings (ADR 0085 §1, §4). The key is shown beside it.",
+	"ts-setting-erasure-reasons-help": "Help text of the setting `erasure.reasons`, under its label on Special:WikiSettings or Special:InstanceSettings. From the settings catalogue (docs/registry/settings.toml).",
 	"ts-setting-export-from_namespaces": "Label of the setting `export.from_namespaces` on Special:WikiSettings or Special:InstanceSettings (ADR 0085 §1, §4). The key is shown beside it.",
 	"ts-setting-export-from_namespaces-help": "Help text of the setting `export.from_namespaces`, under its label on Special:WikiSettings or Special:InstanceSettings. From the settings catalogue (docs/registry/settings.toml).",
 	"ts-setting-export-history": "Label of the setting `export.history` on Special:WikiSettings or Special:InstanceSettings (ADR 0085 §1, §4). The key is shown beside it.",

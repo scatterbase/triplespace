@@ -47,7 +47,8 @@ fn refused(e: &EraseError) -> Response {
         EraseError::NoSubject => (StatusCode::NOT_FOUND, "ts-erase-no-revisions"),
         EraseError::Keyed => (StatusCode::BAD_REQUEST, "ts-erase-keyed"),
         EraseError::SubjectParts => (StatusCode::BAD_REQUEST, "ts-erase-subject-parts"),
-        EraseError::Store(_) => return internal(e),
+        // No route builds a key target: one is a bug, not a request to refuse.
+        EraseError::Store(_) | EraseError::KeyTarget => return internal(e),
     };
     error(status, code, e.to_string())
 }

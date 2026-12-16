@@ -362,6 +362,18 @@ meaning = "The instance record sets the languages in which a mirrored entity's t
 source = "[0070](../decisions/0070-shallow-entity-mirroring.md) §6; [0082](../decisions/0082-source-form-and-the-shared-view.md) §6, A2"
 
 [[setting]]
+key = "erasure.reasons"
+scope = "tenant"
+bound = "tenant"
+group = "moderation"
+type = "string-list"
+values = "reason class names"
+default = []
+default_text = "empty"
+meaning = "Reason classes an `erase` record may name besides `legal`, `privacy`, `upstream` and `operational` ([01](01-log-and-records.md) §5.1)"
+source = "[0006](../decisions/0006-log-integrity-and-erasure.md) A53"
+
+[[setting]]
 key = "export.from_namespaces"
 scope = "tenant"
 bound = "tenant"

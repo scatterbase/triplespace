@@ -53,9 +53,13 @@ pub enum EraseError {
     Part(String),
     /// A reason class that is not one.
     #[error(
-        "no reason class is named {0}; the classes are legal, privacy, upstream and operational"
+        "no reason class is named {0}; the classes are legal, privacy, upstream and operational, and those the site setting `erasure.reasons` adds"
     )]
     Reason(String),
+    /// A key target given to the route that erases by offset: erasing by key is
+    /// [`erase_subject`]'s, which finds the key's records (01 §5.2).
+    #[error("this route erases by offset; an erasure by key is an erasure by subject")]
+    KeyTarget,
     /// Nothing named.
     #[error("an erasure names at least one offset and one part")]
     Empty,
@@ -100,6 +104,36 @@ fn indices(erase: &Erase) -> Result<Vec<usize>, EraseError> {
     }
 }
 
+/// The reason classes `tenant` may name (01 §5.1; 0016 §6): the four every instance has,
+/// and those its `site` setting `erasure.reasons` adds, else the instance's default.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn reasons(cx: &PgCx, tenant: &str) -> Result<Vec<String>, EraseError> {
+    let added = crate::shallow::site_value(cx.conn(), tenant, "erasure.reasons")
+        .await
+        .map_err(|e| EraseError::Store(e.to_string()))?;
+    Ok(known_reasons(added.as_ref()))
+}
+
+/// The four built-in reason classes and those `added` lists, a JSON array of strings;
+/// anything else in it is ignored.
+fn known_reasons(added: Option<&serde_json::Value>) -> Vec<String> {
+    let mut out: Vec<String> = REASONS.iter().map(|r| (*r).to_string()).collect();
+    for r in added
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+    {
+        if !out.iter().any(|o| o == r) {
+            out.push(r.to_string());
+        }
+    }
+    out
+}
+
 /// The parts a page record loses where none are named: all but its `content`.
 const PAGE_PARTS: [&str; 3] = ["text", "comment", "attestation"];
 
@@ -124,8 +158,11 @@ pub async fn check(
     if info.tenant != tenant || !reached(&info.name) {
         return Err(EraseError::Partition);
     }
-    if !REASONS.contains(&erase.reason.as_str()) {
+    if !reasons(cx, tenant).await?.contains(&erase.reason) {
         return Err(EraseError::Reason(erase.reason.clone()));
+    }
+    if matches!(erase.targets, Targets::Key(_)) {
+        return Err(EraseError::KeyTarget);
     }
     let pages = info.name == "pages";
     let mut erase = erase.clone();
@@ -340,7 +377,7 @@ pub async fn erase_subject(
     subject: &Subject,
     asked: &Asked<'_>,
 ) -> Result<Erased, EraseError> {
-    if !REASONS.contains(&asked.reason.as_str()) {
+    if !reasons(cx, tenant).await?.contains(&asked.reason) {
         return Err(EraseError::Reason(asked.reason.clone()));
     }
     let names = subject_parts(subject, asked.parts.as_deref())?;
@@ -509,4 +546,21 @@ fn held<'r>(
             (o, indices.iter().copied().filter(|&p| p < n).collect())
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // 01 §5.1: the four classes, and those the site adds, once each; anything that is not
+    // a name is ignored.
+    #[test]
+    fn a_site_adds_reason_classes() {
+        assert_eq!(known_reasons(None), REASONS.map(String::from).to_vec());
+        let added = serde_json::json!(["retention", "legal", 7, "retention"]);
+        assert_eq!(
+            known_reasons(Some(&added)),
+            ["legal", "privacy", "upstream", "operational", "retention"].map(String::from)
+        );
+    }
 }

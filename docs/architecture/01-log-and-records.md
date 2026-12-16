@@ -405,22 +405,22 @@ Checkpoints are stored beside their partition. They are not log records, since a
 
 ### 5.1 The `erase` record
 
-*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §7, A38, A39; [0015](../decisions/0015-record-format-and-partition-registry.md) §1.*
+*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §7, A38, A39, A53; [0015](../decisions/0015-record-format-and-partition-registry.md) §1.*
 
 **Erasure is a record.** An `erase` record is appended to the same partition as its targets. It names its targets in one of two ways:
 
 - a list of offsets;
 - a key, meaning every record in the partition with that key, for erasing a whole entity.
 
-It also names the **parts** it erases in a `parts` field, any subset of the payload type's parts (`content`, `comment` and `attestation`, plus any the type adds) and all of them by default, a reason class and a reference to the authority for the erasure. The reason classes are `legal`, `privacy`, `upstream` (§5.4) and `operational`, extensible in `site` configuration ([0016](../decisions/0016-permissions-and-access-control.md) §6). Its own attestation records who erased. **Who** may erase is the `ts-erase` permission ([0016](../decisions/0016-permissions-and-access-control.md) §2; [09](09-security-and-moderation.md)).
+It also names the **parts** it erases in a `parts` field, any subset of the payload type's parts (`content`, `comment` and `attestation`, plus any the type adds) and all of them by default, a reason class and a reference to the authority for the erasure. The reason classes are `legal`, `privacy`, `upstream` (§5.4) and `operational`, and those the `site` setting `erasure.reasons` adds ([0016](../decisions/0016-permissions-and-access-control.md) §6; [0006](../decisions/0006-log-integrity-and-erasure.md) A53); a class that is neither is refused with `ts-erase-reason`. Its own attestation records who erased. **Who** may erase is the `ts-erase` permission ([0016](../decisions/0016-permissions-and-access-control.md) §2; [09](09-security-and-moderation.md)).
 
 **Asking for one.** `POST /record/{partition}/{offset}/erase` erases one revision of a tenant's `local` or `pages` partition, with `ts-erase`; the body names `reason`, `authority`, optionally `parts` and a public `comment`, which the `erase` record's comment part holds. A page record's `content` part is its operation, the create, edit or move that sets its title and model, and is refused (`ts-erase-structural`): erasing it would take the page or its title with it. Its text is erased as its `text` part, and with no parts named a page record loses `text`, `comment` and `attestation`, written out in the `erase` record. The text of a page's latest revision is refused (`ts-erase-current`), as MediaWiki refuses to delete a current revision: the page is edited first. Other partitions and payload types come later.
 
-**By subject.** `POST /entity/{id}/erase` erases every change set of an entity in the tenant's `local` partition, and `POST /page/{id}/erase` every revision of a page in its `pages` partition; a talk page and a page's moderation log events are erasures of their own, and a subject the caller may not read is absent. With no parts named, every part of every revision goes, a page's `content` included, and the subject is gone (§5.3); `parts` may otherwise name only `comment` and `attestation`, which leave it standing. An entity's `erase` record names its key; a page's first record carries no key, so its revisions are found by page ID and named by offset, with the page ID in the `erase` record's header. The `erase` record itself carries no key, whatever it names, since an edit's base offset is checked against the newest record under its key ([0006](../decisions/0006-log-integrity-and-erasure.md) §8). A keyed entity is not erased by subject yet.
+**By subject.** `POST /entity/{id}/erase` erases every change set of an entity in the tenant's `local` partition, and `POST /page/{id}/erase` every revision of a page in its `pages` partition; a talk page and a page's moderation log events are erasures of their own, and a subject the caller may not read is absent. With no parts named, every part of every revision goes, a page's `content` included, and the subject is gone (§5.3); `parts` may otherwise name only `comment` and `attestation`, which leave it standing. An entity's `erase` record names its key; a page's first record carries no key, so its revisions are found by page ID and named by offset, with the page ID in the `erase` record's header. The `erase` record itself carries no key, whatever it names, since an edit's base offset is checked against the newest record under its key ([0006](../decisions/0006-log-integrity-and-erasure.md) §8). A keyed entity is not erased by subject yet. A key target is written only by an erasure by subject; the route that erases by offset refuses one rather than erase nothing ([0006](../decisions/0006-log-integrity-and-erasure.md) A53).
 
 ### 5.2 Effect on storage
 
-*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §7; [0013](../decisions/0013-postgres-storage.md) §3; [0058](../decisions/0058-packed-record-storage.md) §6.*
+*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §7, A53; [0013](../decisions/0013-postgres-storage.md) §3; [0058](../decisions/0058-packed-record-storage.md) §6.*
 
 - Each erased part's `[salt, bytes]` is replaced by `[null, leaf]`, so the root, the header and every checkpoint still verify. In Postgres the target's row is rewritten in the same transaction that appends the `erase` record, and the row is marked:
 
@@ -429,12 +429,12 @@ UPDATE log.record SET body = $rewritten_body, erased = erased | $parts_mask, era
  WHERE partition = $p AND "offset" = $target;
 ```
 
-  one row at a time, since each body is rewritten from its own bytes; erasing by key selects the targets with the `(key, "offset")` index first. The header, the commitment and the leaf survive.
+  one row at a time, since each body is rewritten from its own bytes; erasing by key, which is the erasure of an entity by subject (§5.1), selects the targets with the `(key, "offset")` index first. The header, the commitment and the leaf survive.
 
 - In a `packed` partition, where repeated subtrees are stored once per dedup domain, the remaining parts stay packed and the erased parts' fragment references become candidates in `ops.fragment_candidate`. There are no reference counts: a fragment becomes garbage only when the rows that used it are compacted away or erased. The erasure worker runs a candidate sweep before the `VACUUM` it runs after an `erase` (below), deleting the fragments only the erased parts used, so bytes used only by the erased record are gone within the same job. A fragment the erased record **shared** with other rows is still held by them, legitimately, unless they too are gone; for reason class `legal` the worker therefore runs a full sweep of the dedup domain as well, and vacuums the domain's fragment table afterwards, so no fragment survives that only erased parts used. How candidate and full sweeps run is in [03](03-storage-caches-and-search.md).
 - Headers are kept, so the Merkle tree and every existing checkpoint still verify.
 
-**Erased bytes linger until vacuumed.** MVCC keeps the old tuple until `VACUUM` reclaims it, and the WAL archive keeps it for the archive's retention. The erasure worker runs `VACUUM` on the affected child table after an `erase`, and the instance's runbook sets a WAL retention window that bounds how long erased bytes can survive in archives; an instance under a legal deadline runs `VACUUM FULL` or `pg_repack` on that child table, which rewrites it.
+**Erased bytes linger until vacuumed.** MVCC keeps the old tuple until `VACUUM` reclaims it, and the WAL archive keeps it for the archive's retention. The erasure worker is to run `VACUUM` on the affected child table after an `erase`; it is not built yet, so the table's autovacuum reclaims them instead ([0006](../decisions/0006-log-integrity-and-erasure.md) A53). The instance's runbook sets a WAL retention window that bounds how long erased bytes can survive in archives; an instance under a legal deadline runs `VACUUM FULL` or `pg_repack` on that child table, which rewrites it.
 
 ### 5.3 Effect on projections, and what remains
 

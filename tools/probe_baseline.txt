@@ -409,6 +409,7 @@ setting entities.closure_depth
 setting entities.label_ttl
 setting entities.mirror
 setting entities.term_languages
+setting erasure.reasons
 setting export.max_bytes
 setting federation.accept_fep8b32
 setting federation.accept_rfc9421
