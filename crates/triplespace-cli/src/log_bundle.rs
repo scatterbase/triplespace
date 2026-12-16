@@ -477,13 +477,15 @@ pub async fn run_verify(args: Verify) -> Result<()> {
     let mut problems = 0;
     for (p, r) in &results {
         println!(
-            "{:<28} size {:>9}  records {:>9}  checkpoints {:>4}  manifests {:>4}  erased {:>5}  {}",
+            "{:<28} size {:>9}  records {:>9}  checkpoints {:>4}  manifests {:>4}  erased {:>5}  withheld {:>5}  leaf only {:>5}  {}",
             p.origin,
             r.size,
             r.records,
             r.checkpoints,
             r.manifests,
             r.erased,
+            r.withheld,
+            r.compacted,
             if r.is_clean() { "ok" } else { "PROBLEMS" }
         );
         for problem in &r.problems {
