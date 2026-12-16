@@ -13,9 +13,9 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 use triplespace_cli::{
     accounts, adopt, backup_key, challenge, compact, dump, env_file, fetch, follow, forwarder,
-    import_pages, instance, job, log_bundle, logins, oauth_client, provider, provision, reconcile,
-    registry, restore, rights, role, settings, setup, source, sparql_sync, status, sync, tenant,
-    worker,
+    import_pages, instance, job, key, log_bundle, logins, oauth_client, provider, provision,
+    reconcile, registry, restore, rights, role, settings, setup, source, sparql_sync, status, sync,
+    tenant, worker,
 };
 
 /// Triplespace: a Wikibase as an append-only log.
@@ -118,6 +118,11 @@ enum Command {
     BackupKey {
         #[command(subcommand)]
         command: backup_key::BackupKey,
+    },
+    /// The instance key: rotate it (01 §4.3; 0006 A54).
+    Key {
+        #[command(subcommand)]
+        command: key::Key,
     },
     /// Client credentials for logging in through external issuers (0088 §3).
     OauthClient {
@@ -246,6 +251,7 @@ async fn run() -> Result<()> {
             command: ChallengeCommand::Solve(args),
         } => challenge::run(&args),
         Command::BackupKey { command } => backup_key::run(command).await,
+        Command::Key { command } => key::run(command).await,
         Command::Restore(args) => restore::run(args).await,
         Command::OauthClient { command } => oauth_client::run(command).await,
         Command::Settings { command } => settings::run(command).await,

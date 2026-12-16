@@ -519,7 +519,15 @@ fn check_signature(record: &Record, what: &Verify<'_>, report: &mut Report) {
             }
         }
         Attestation::Instance { signature, .. } => {
-            let current = what.chain.current_at(record.header().appended_at);
+            // A rotation, and each tenant's copy of it, is signed by the key it replaces,
+            // which was current until the instant it was appended (0006 A54).
+            let at = record.header().appended_at;
+            let at = if what.is_config && KeyChain::is_key_record(record) {
+                at.saturating_sub(1)
+            } else {
+                at
+            };
+            let current = what.chain.current_at(at);
             if current.is_none_or(|k| k.entry.key_id != signature.key) {
                 report.problems.push(Problem::StaleInstanceKey {
                     offset,
@@ -883,8 +891,12 @@ mod tests {
             .append(&mut store, &GraphRegistry::embedded())
             .await
             .unwrap();
-            let chain = KeyChain::from_records([store.read(0, 0).await.unwrap().record().unwrap()])
-                .unwrap();
+            // Nor does it open a key chain (0006 A54): the chain is checked empty here.
+            assert!(matches!(
+                KeyChain::from_records([store.read(0, 0).await.unwrap().record().unwrap()]),
+                Err(crate::keys::ChainError::Founding(0))
+            ));
+            let chain = KeyChain::new();
             let config = Verify {
                 partition: CONFIG_PARTITION,
                 origin: "farm/log/config",

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-15 (A53)
+- **Updated:** 2026-12-15 (A54)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -558,3 +558,12 @@ Replaced text: none; each chapter gains a paragraph or sentence saying what is n
 - **Summary:** The `site` setting `erasure.reasons`, a list empty by default, adds reason classes to `legal`, `privacy`, `upstream` and `operational`; both erasure paths accept the union and refuse anything else with `ts-erase-reason`. Classes were a fixed list though the text said a site could extend them. An `erase` record names a key only when it erases an entity by subject, which finds the key's records through the `(key, "offset")` index; the route that erases by offset now refuses a key target, which it had accepted and erased nothing for. The erasure worker's `VACUUM` after an `erase` is not built; autovacuum reclaims the old tuples meanwhile, and the text had said the worker ran it. James agreed on Claude's recommendation after an architecture review; the setting's name is Claude's. Chapter text: 01 §5.1, §5.2; 23 (generated).
 
 Replaced text: 01 §5.2 ("The erasure worker runs `VACUUM` on the affected child table after an `erase`").
+
+### A54. Instance key rotation is built; a chain opens only with a signed founding record
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** extends §6
+- **Summary:** `triplespace key rotate` rotates the instance key: it writes the new key to a file, then in one transaction appends the `key:` record naming it to the instance `config`, under the instance attestation with the instance's founding record as authority and signed by the current key, and a binding copy to every tenant's `config` citing that record; it refuses unless the key file holds the chain's current key. `triplespace checkpoint` signs only with the current key, and earlier checkpoints still verify under the keys that signed them. A key chain opens only with a founding record signed by the key it registers: an unsigned first record, one naming an actor, or one signed by another key is refused, where before an unsigned one was accepted. `verify` checks a rotation's instance signature against the key current just before the rotation, not the one it introduces. Rotation was verifiable but nothing wrote one; an architecture review found both gaps, and James agreed on Claude's recommendation. Claude chose the command's name, the instance founding record as the authority of the instance's own rotation record, and one transaction for the record and its copies. A tenant's rotation to another instance's key, as a move makes, comes with moves, which are not built. Chapter text: 01 §4.3; 08 §2.4.
+
+Replaced text: none.
