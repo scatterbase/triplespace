@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-15 (A119)
+- **Updated:** 2026-12-15 (A120)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0014](0014-caches-and-search.md)
 
@@ -1114,5 +1114,14 @@ Replaced text: 03 §1.2 ("a public action that needs the accounts service for on
 - **Source:** Direct: James, design discussion of 2026-12-15
 - **Change:** corrects §6
 - **Summary:** Each tenant's ID sequences are named for it, `log."{tenant}.revision_id"`, `log."{tenant}.log_id"`, `log."{tenant}.page_id"` and so on, and the instance's are under `instance`, as `scatter_log_postgres::sequences` names them; 03 §2.3 named them `log.revision_id` and the like, which no tenant has, and now says those are short for the tenant's own. An architecture review found the difference. Chapter text: 03 §2.3.
+
+Replaced text: none.
+
+### A120. `triplespace compact` takes `--window`; a key any tenant retains is kept
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** extends §3
+- **Summary:** 01 §6 now names `triplespace compact`'s `--window {n}`, the offsets to a transaction, 10,000 by default, which the command took but the chapter did not list, and says that a key any tenant retains is kept, since a provider's mirror is the instance's and every tenant reads it; a test runs the command itself. An architecture review found both. Chapter text: 01 §6.
 
 Replaced text: none.

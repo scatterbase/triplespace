@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-15 (A57)
+- **Updated:** 2026-12-15 (A58)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -592,5 +592,14 @@ Replaced text: none.
 - **Source:** Direct: James, design discussion of 2026-12-15
 - **Change:** extends §2, §6
 - **Summary:** 01 §1.2 now names the third `LogStore` backend, the in-memory one that backs the tests and the conformance suite and is never an instance's store, beside the file and Postgres backends. 01 §4.2 says that an origin fixed when a tenant arrives by a move or a continuation is not built, since neither is. An architecture review found both. Chapter text: 01 §1.2, §4.2.
+
+Replaced text: none.
+
+### A58. The erase routes' refusal codes are listed
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** extends §7
+- **Summary:** 01 §5.1 now lists every code the erase routes refuse with, and its HTTP status, where it named four of them: `ts-erase-partition`, `ts-no-record`, `ts-erase-not-revision`, `ts-erase-part`, `ts-erase-no-revisions`, `ts-erase-keyed` and `ts-erase-subject-parts` beside `ts-erase-structural`, `ts-erase-current` and `ts-erase-reason`. A test now asserts the numeric erased bits of an activity row (01 §5.3), which only the Action API's `erased` flag was asserted through. An architecture review found both. Chapter text: 01 §5.1.
 
 Replaced text: none.

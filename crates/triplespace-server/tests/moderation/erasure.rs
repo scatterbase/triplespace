@@ -288,6 +288,24 @@ async fn an_erasure_leaves_the_revision_and_takes_its_parts() {
         .unwrap()
         .get(0);
     assert_eq!(stored, 0, "the revision's stored text goes");
+    // 01 §5.3: the activity row carries each erased part's MediaWiki bit and its erased
+    // bit beside it: the comment (2 | 32) and now the text (1 | 16), never the user's.
+    let visibility: i16 = db
+        .query_one(
+            "SELECT visibility FROM view.activity WHERE partition = $1 AND \"offset\" = $2",
+            &[
+                &triplespace_db::ids::partition_to_db(first.0),
+                &i64::try_from(first.1).unwrap(),
+            ],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        visibility & (1 | 2 | 4 | 16 | 32 | 64),
+        1 | 2 | 16 | 32,
+        "{visibility:#b}"
+    );
     let h = history(&mut bob).await;
     assert_eq!(
         h["query"]["pages"][0]["revisions"]

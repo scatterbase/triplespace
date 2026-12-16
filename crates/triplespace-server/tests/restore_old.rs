@@ -436,4 +436,40 @@ async fn later_migrations_run_over_the_backups_rows() {
         format!("{refused:#}").contains("does not have"),
         "{refused:#}"
     );
+
+    // One whose recorded SQL differs from this binary's is refused before anything is
+    // made, so the database stays empty for another try (0103 A11).
+    let changed_db = fresh_database("tsrestore_changed").await;
+    let edited: &'static [triplespace_db::Migration] = Box::leak(
+        triplespace_db::MIGRATIONS
+            .iter()
+            .enumerate()
+            .map(|(i, m)| triplespace_db::Migration {
+                name: m.name,
+                sql: if i == 1 {
+                    Box::leak(format!("{}\n-- edited since\n", m.sql).into_boxed_str())
+                } else {
+                    m.sql
+                },
+            })
+            .collect::<Vec<_>>()
+            .into_boxed_slice(),
+    );
+    let changed = triplespace_db::Migrator::new()
+        .with("scatter-log-postgres", scatter_log_postgres::MIGRATIONS)
+        .with(triplespace_db::CRATE, edited)
+        .with_grants();
+    let refused = restore::restore_with(&args(&changed_db), &changed)
+        .await
+        .unwrap_err();
+    assert!(format!("{refused:#}").contains("hashes to"), "{refused:#}");
+    assert_eq!(
+        rows(
+            &changed_db,
+            "SELECT nspname::text FROM pg_namespace WHERE nspname IN ('log', 'ops', 'view', 'private')"
+        )
+        .await,
+        Vec::<Vec<Option<String>>>::new(),
+        "nothing was made"
+    );
 }

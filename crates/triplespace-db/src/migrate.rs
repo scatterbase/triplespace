@@ -307,16 +307,25 @@ impl Migrator {
         client: &mut tokio_postgres::Client,
         recorded: &[(String, String, String)],
     ) -> Result<bool, MigrateError> {
-        // Before anything is made: a backup this binary cannot restore leaves the
-        // database as it was.
-        for (crate_name, name, _) in recorded {
-            if !self
+        // Before anything is made: a backup this binary cannot restore, for a migration
+        // it lacks or one whose SQL has changed since, leaves the database as it was.
+        for (crate_name, name, sum) in recorded {
+            let Some((_, m)) = self
                 .migrations()
-                .any(|(c, m)| c == crate_name && m.name == name)
-            {
+                .find(|(c, m)| c == crate_name && m.name == name)
+            else {
                 return Err(MigrateError::Unknown {
                     crate_name: crate_name.clone(),
                     name: name.clone(),
+                });
+            };
+            let current = checksum(m.sql);
+            if *sum != current {
+                return Err(MigrateError::Changed {
+                    crate_name: crate_name.clone(),
+                    name: m.name.into(),
+                    recorded: sum.clone(),
+                    current,
                 });
             }
         }
@@ -336,14 +345,7 @@ impl Migrator {
                 continue;
             };
             let current = checksum(m.sql);
-            if *sum != current {
-                return Err(MigrateError::Changed {
-                    crate_name: crate_name.into(),
-                    name: m.name.into(),
-                    recorded: sum.clone(),
-                    current,
-                });
-            }
+            debug_assert_eq!(*sum, current, "checked before anything was made");
             let applied = client
                 .query_opt(
                     "SELECT 1 FROM ops.migration WHERE crate_name = $1 AND name = $2",

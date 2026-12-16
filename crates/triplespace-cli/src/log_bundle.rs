@@ -163,7 +163,8 @@ pub async fn run_checkpoint(args: Checkpoint) -> Result<()> {
 pub enum Scope {
     /// The operator's own copy: every partition verbatim, `private` ones included.
     Backup,
-    /// What an anonymous reader may read; not built yet.
+    /// What an anonymous reader may read of one tenant's `public` partitions, the rest
+    /// withheld and listed (0006 A30, A31).
     Export,
     /// One tenant to another operator, sealed; not built yet.
     Transfer,
