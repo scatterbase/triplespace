@@ -55,6 +55,10 @@ pub enum ChainError {
     /// The rotation's signature is malformed or wrong.
     #[error("key chain: offset {0}: {1}")]
     Signature(u64, AttestError),
+    /// The chain's first record is not a founding record, under the founding attestation
+    /// and signed by the key it registers (01 §2.4, §4.3).
+    #[error("key chain: offset {0}: the first key is not a founding record signed by itself")]
+    Founding(u64),
 }
 
 /// The key chain of one `config` partition.
@@ -106,18 +110,23 @@ impl KeyChain {
             return Err(ChainError::Key(h.offset, entry.key_id));
         }
         if self.keys.is_empty() {
-            // The founding record (0015 A52) is self-certifying: where it is signed, the
-            // signature is by the key it registers.
+            // The founding record (0015 A52) is self-certifying: it names no actor and is
+            // signed by the key it registers, and an unsigned one does not open a chain
+            // (0006 A54).
             let attestation =
                 Attestation::of(record).map_err(|e| ChainError::Signature(h.offset, e))?;
-            if let Some(signer) = attestation.signature() {
-                let public: Option<[u8; 32]> = entry.public_key.as_slice().try_into().ok();
-                if signer.key != entry.key_id {
-                    return Err(ChainError::Rotation(h.offset, entry.key_id.clone()));
-                }
-                attestation
-                    .verify(record, |_| public)
-                    .map_err(|e| ChainError::Signature(h.offset, e))?;
+            let Attestation::Founding { signature, .. } = &attestation else {
+                return Err(ChainError::Founding(h.offset));
+            };
+            if signature.key != entry.key_id {
+                return Err(ChainError::Founding(h.offset));
+            }
+            let public: Option<[u8; 32]> = entry.public_key.as_slice().try_into().ok();
+            if !attestation
+                .verify(record, |_| public)
+                .map_err(|e| ChainError::Signature(h.offset, e))?
+            {
+                return Err(ChainError::Founding(h.offset));
             }
         }
         if let Some(previous) = self.keys.last() {
@@ -215,7 +224,17 @@ mod tests {
     use scatter_log::cbor::{self, Value};
     use scatter_log::header::Header;
 
-    use crate::attest::client_signature;
+    use crate::attest::{client_signature, founding_attestation};
+
+    /// A founding record registering `entry`, signed by `signer`.
+    fn founding(entry: &KeyEntry, signer: &SigningKey) -> Record {
+        let comment = Value::text("founding");
+        let attestation = founding_attestation(signer, &entry.to_value(), &comment, None).unwrap();
+        let mut r = key_record(0, entry, None);
+        *r.body_mut() = Body::core(&entry.to_value(), &comment, &attestation).unwrap();
+        let header = r.header().clone();
+        Record::seal(header, r.body().clone())
+    }
 
     fn key_record(offset: u64, entry: &KeyEntry, signer: Option<(&SigningKey, &str)>) -> Record {
         let content = cbor::encode(&entry.to_value()).unwrap();
@@ -257,7 +276,7 @@ mod tests {
         let eb = KeyEntry::ed25519(b.verifying_key().to_bytes());
         let ec = KeyEntry::ed25519(c.verifying_key().to_bytes());
 
-        let r0 = key_record(0, &ea, None);
+        let r0 = founding(&ea, &a);
         let r1 = key_record(1, &eb, Some((&a, &ea.key_id)));
         let r2 = key_record(2, &ec, Some((&b, &eb.key_id)));
         let chain = KeyChain::from_records([&r0, &r1, &r2]).unwrap();
@@ -293,6 +312,17 @@ mod tests {
             KeyChain::from_records([&r0, &erased]),
             Err(ChainError::Rotation(1, _))
         ));
+        // The first key opens the chain only as a founding record signed by itself.
+        for first in [
+            key_record(0, &ea, None),
+            founding(&ea, &b),
+            key_record(0, &ea, Some((&a, &ea.key_id))),
+        ] {
+            assert!(matches!(
+                KeyChain::from_records([&first]),
+                Err(ChainError::Founding(0))
+            ));
+        }
         // A key ID that does not match its public key.
         let mut wrong = ea.clone();
         wrong.key_id = eb.key_id.clone();

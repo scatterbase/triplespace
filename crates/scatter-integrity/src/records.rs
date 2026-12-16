@@ -503,22 +503,27 @@ mod tests {
         pollster::block_on(async {
             let key = SigningKey::from_bytes(&[33; 32]);
             let mut store = MemoryStore::new();
-            Genesis {
+            let mut genesis = Genesis {
                 partition: CONFIG_PARTITION,
                 scope: Scope::Instance,
                 key: KeyEntry::ed25519(key.verifying_key().to_bytes()),
                 segment_exponent: 16,
                 appended_at: 1,
-                founding: Value::map(Vec::new()),
+                founding: Value::Null,
                 attestation: Value::map(vec![(
                     Value::text("actor"),
                     Value::text("instance:scatter"),
                 )]),
                 comment: None,
-            }
-            .append(&mut store, &GraphRegistry::embedded())
-            .await
-            .unwrap();
+            };
+            // A key chain opens only with a signed founding record (0006 A54).
+            let (content, comment) = genesis.founding_parts();
+            genesis.founding =
+                crate::attest::founding_attestation(&key, &content, &comment, None).unwrap();
+            genesis
+                .append(&mut store, &GraphRegistry::embedded())
+                .await
+                .unwrap();
             let keys = vec![store.read(0, 0).await.unwrap().record().unwrap().clone()];
             let origin = tenant_origin("librarybase.org", "pages");
             store
