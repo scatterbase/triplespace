@@ -1802,11 +1802,16 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for EntityProjection {
                 let n = crate::inverse::reconcile(self, cx, tenant).await?;
                 return Ok(usize::try_from(n).unwrap_or(0));
             }
-            let id = EntityId::parse(key).map_err(|e| e.to_string())?;
+            let erased = crate::erasure::recompose_of(key);
+            let id =
+                EntityId::parse(erased.map_or(key, |(.., id)| id)).map_err(|e| e.to_string())?;
             // The tenant's row of the entity, and of the other members of its cluster
             // there, each of which holds the fused body.
             let n = self.resolve_subject(cx, tenant, &id, None).await?
                 + self.resolve_members(cx, tenant, &id, None).await?;
+            if let Some((partition, offset, _)) = erased {
+                crate::erasure::recomposed(cx, tenant, partition, offset).await?;
+            }
             Ok(usize::try_from(n).unwrap_or(0))
         })
     }

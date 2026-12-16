@@ -180,7 +180,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0119 A4](0119-the-shared-cache-in-valkey.md#a4-how-an-external-login-flow-is-kept-in-valkey) | 2026-12-13 | How an external-login flow is kept in Valkey |
 | [0119 A8](0119-the-shared-cache-in-valkey.md#a8-shared-entity-entries-and-the-t-and-prov-keys) | 2026-12-14 | Shared entity entries, and the `t:` and `prov:` keys |
 | [0119 A9](0119-the-shared-cache-in-valkey.md#a9-the-d-th-tp-and-sug-keys-and-what-a-vis-segment-is-computed-for) | 2026-12-14 | The `d:`, `th:`, `tp:` and `sug:` keys, and what a `{vis}` segment is computed for |
-| [0119 A11](0119-the-shared-cache-in-valkey.md#a11-key-segments-and-an-erasures-suggestion-lists) | 2026-12-16 | Key segments, and an erasure's suggestion lists |
 
 ## Open questions
 

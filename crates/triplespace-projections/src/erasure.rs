@@ -350,10 +350,44 @@ pub async fn rederive(
         crate::revision_state::refold(cx, tenant, partition, &id).await?;
         crate::sources::reset_cursor(cx, partition, &id).await?;
         let id = id.as_str().to_string();
-        crate::inverse::queue(cx, tenant, std::slice::from_ref(&id)).await?;
+        crate::inverse::queue(cx, tenant, &[recompose_key(p, erase_offset, &id)]).await?;
         out.recomposed.push(id);
     }
     Ok(out)
+}
+
+/// The start of the entity projection's key for an erased entity's composition: no entity
+/// ID starts with `!` ([`crate::inverse::RECONCILE_KEY`]).
+const RECOMPOSE: &str = "!erased:";
+
+/// The entity projection's key that composes `id` again after the erasure at `offset` of
+/// partition `partition` (its database form), and then queues the tenant's `sug:` keys
+/// for deletion a second time ([`recomposed`]).
+fn recompose_key(partition: i64, offset: u64, id: &str) -> String {
+    format!("{RECOMPOSE}{partition}:{offset}:{id}")
+}
+
+/// The erasure's partition (its database form), its offset and the entity of a key
+/// [`recompose_key`] made, or `None` for any other key.
+pub(crate) fn recompose_of(key: &str) -> Option<(i64, u64, &str)> {
+    let mut parts = key.strip_prefix(RECOMPOSE)?.splitn(3, ':');
+    let partition = parts.next()?.parse().ok()?;
+    let offset = parts.next()?.parse().ok()?;
+    Some((partition, offset, parts.next()?))
+}
+
+/// An erased entity was composed again (03 §9.6 step 2; 0119 A11): the tenant's `sug:`
+/// keys are queued for deletion once more, as the erasure at `offset` of `partition`'s.
+/// The erasure's own purge deleted the lists kept before it, but until the composition
+/// rewrote the entity's terms a suggestion read still found the erased label, and may
+/// have kept it again for the rest of its 60 seconds.
+pub(crate) async fn recomposed(
+    cx: &PgCx,
+    tenant: &str,
+    partition: i64,
+    offset: u64,
+) -> Result<(), String> {
+    queue_purge(cx, tenant, &format!("suggest:{tenant}"), partition, offset).await
 }
 
 /// Queues `tag` for the purge consumers, as the erasure at `erase_offset` of `partition`'s
@@ -401,6 +435,21 @@ fn entity_of(record: &Record) -> Option<EntityId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 0119 A11: the key of an erased entity's composition carries the erasure, and no
+    // entity's own key reads as one.
+    #[test]
+    fn an_erased_entitys_composition_names_the_erasure() {
+        let key = recompose_key(-3, 42, "Q7");
+        assert_eq!(key, "!erased:-3:42:Q7");
+        assert_eq!(recompose_of(&key), Some((-3, 42, "Q7")));
+        assert_eq!(
+            recompose_of(&recompose_key(5, 9, "example.org:x")),
+            Some((5, 9, "example.org:x"))
+        );
+        assert_eq!(recompose_of("Q7"), None);
+        assert_eq!(recompose_of(crate::inverse::RECONCILE_KEY), None);
+    }
 
     /// payloads.md §6: the content round-trips as the examples write it, and a record that
     /// names no parts erases every core part.
