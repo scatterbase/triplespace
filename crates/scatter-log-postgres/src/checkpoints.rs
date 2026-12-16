@@ -48,7 +48,8 @@ fn key_id_of(checkpoint: &SignedCheckpoint) -> String {
         .unwrap_or_default()
 }
 
-/// Stores a checkpoint, replacing one of the same size. Only a `logged` partition has
+/// Stores a checkpoint, keeping the first of each size: the same root again is a no-op,
+/// and another root is refused (0006 A55). Only a `logged` partition has
 /// checkpoints (0006 A24): a `hashed` one has segment manifests, and a checkpoint for it,
 /// or for a partition that does not exist, is refused.
 pub async fn put<C: PgClient>(
@@ -61,9 +62,7 @@ pub async fn put<C: PgClient>(
             "INSERT INTO log.checkpoint (partition, tree_size, root, key_id, signed_note, written_at)
              SELECT $1, $2, $3, $4, $5, $6
              WHERE (SELECT integrity FROM log.partition WHERE partition = $1) = 'logged'
-             ON CONFLICT (partition, tree_size) DO UPDATE
-             SET root = EXCLUDED.root, key_id = EXCLUDED.key_id, signed_note = EXCLUDED.signed_note,
-                 written_at = EXCLUDED.written_at",
+             ON CONFLICT (partition, tree_size) DO NOTHING",
             &[
                 &partition_to_db(partition),
                 &db(checkpoint.checkpoint.size)?,
@@ -76,6 +75,18 @@ pub async fn put<C: PgClient>(
         .await
         .map_err(|e| storage(&e))?;
     if n == 0 {
+        if let Some(held) = held_root(
+            client,
+            "SELECT root FROM log.checkpoint WHERE partition = $1 AND tree_size = $2",
+            partition,
+            checkpoint.checkpoint.size,
+        )
+        .await?
+        {
+            return same_root(&held, checkpoint, || {
+                format!("checkpoint of size {}", checkpoint.checkpoint.size)
+            });
+        }
         return Err(CheckpointStoreError::Storage(format!(
             "partition {partition:#018x} is not `logged`: only a `logged` partition has checkpoints"
         )));
@@ -127,7 +138,7 @@ pub async fn put_manifest<C: PgClient>(
     n: u64,
     manifest: &SignedCheckpoint,
 ) -> Result<(), CheckpointStoreError> {
-    client
+    let wrote = client
         .execute(
             "INSERT INTO log.segment_manifest (partition, segment, root, signed_note, sealed_at)
              VALUES ($1, $2, $3, $4, $5)
@@ -142,7 +153,45 @@ pub async fn put_manifest<C: PgClient>(
         )
         .await
         .map_err(|e| storage(&e))?;
+    if wrote == 0
+        && let Some(held) = held_root(
+            client,
+            "SELECT root FROM log.segment_manifest WHERE partition = $1 AND segment = $2",
+            partition,
+            n,
+        )
+        .await?
+    {
+        return same_root(&held, manifest, || format!("manifest of segment {n}"));
+    }
     Ok(())
+}
+
+/// The root held at `(partition, at)` by `sql`, if any.
+async fn held_root<C: PgClient>(
+    client: &C,
+    sql: &str,
+    partition: u64,
+    at: u64,
+) -> Result<Option<Vec<u8>>, CheckpointStoreError> {
+    Ok(client
+        .query_opt(sql, &[&partition_to_db(partition), &db(at)?])
+        .await
+        .map_err(|e| storage(&e))?
+        .map(|r| r.get(0)))
+}
+
+/// A no-op when `held` is `new`'s root; refused otherwise (0006 A55).
+fn same_root(
+    held: &[u8],
+    new: &SignedCheckpoint,
+    what: impl FnOnce() -> String,
+) -> Result<(), CheckpointStoreError> {
+    if held == new.checkpoint.root.as_slice() {
+        Ok(())
+    } else {
+        Err(CheckpointStoreError::Conflict(what()))
+    }
 }
 
 /// The manifest of every sealed segment, by segment.

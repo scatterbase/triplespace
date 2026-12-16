@@ -348,7 +348,7 @@ async fn checkpoints_in_rows() {
         vec![1, 2, 3, 4, 5]
     );
     assert_eq!(cps.latest(9).await.unwrap().unwrap().checkpoint.size, 5);
-    // Replacing a size keeps one row.
+    // 0006 A55: the same size and root again keeps the first row; another root is refused.
     let again = Checkpoint {
         origin: "h/log/local".into(),
         size: 5,
@@ -358,6 +358,25 @@ async fn checkpoints_in_rows() {
     .unwrap();
     cps.put(9, &again).await.unwrap();
     assert_eq!(cps.list(9).await.unwrap().len(), 5);
+    let forked = Checkpoint {
+        origin: "h/log/local".into(),
+        size: 5,
+        root: list[3].checkpoint.root,
+    }
+    .sign(&key)
+    .unwrap();
+    let refused = cps.put(9, &forked).await.unwrap_err();
+    assert!(
+        matches!(
+            refused,
+            scatter_integrity::checkpoints::CheckpointStoreError::Conflict(_)
+        ),
+        "{refused}"
+    );
+    assert_eq!(
+        cps.list(9).await.unwrap()[4].checkpoint.root,
+        list[4].checkpoint.root
+    );
     let covering = scatter_log_postgres::checkpoints::covering(cps.client(), 9, 2)
         .await
         .unwrap()
@@ -389,6 +408,12 @@ async fn checkpoints_in_rows() {
         vec![0, 1]
     );
     assert_eq!(manifests[0].1, m0);
+    // 0006 A55: segment 0's manifest under another root is refused.
+    let m1 = &manifests[1].1;
+    assert!(matches!(
+        cps.put_manifest(9, 0, m1).await,
+        Err(scatter_integrity::checkpoints::CheckpointStoreError::Conflict(_))
+    ));
 }
 
 #[tokio::test]

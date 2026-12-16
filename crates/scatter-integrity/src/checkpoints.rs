@@ -1,7 +1,9 @@
 //! Where signed checkpoints and segment manifests live, and how they are produced.
 //!
 //! Checkpoints are stored beside their partition, never in it (0006 §6); every one is
-//! kept so consistency between any two can be proved. [`CheckpointStore`] is the
+//! kept so consistency between any two can be proved. A store keeps the first checkpoint
+//! of each size and the first manifest of each segment: the same root again is a no-op,
+//! and another root, which only a fork could sign, is refused (0006 A55). [`CheckpointStore`] is the
 //! contract, with the same asynchronous shape as `LogStore`; [`FileCheckpoints`] keeps
 //! them next to a `segments` partition directory:
 //!
@@ -43,6 +45,28 @@ pub enum CheckpointStoreError {
     /// A segment that is not full yet has no manifest.
     #[error("checkpoints: segment {0} is not sealed")]
     NotSealed(u64),
+    /// A checkpoint of this size, or a manifest of this segment, is held already with
+    /// another root: two signed heads that cannot both be the log's (0006 A55).
+    #[error("checkpoints: {0} is held already with another root")]
+    Conflict(String),
+}
+
+/// Whether `new` is to be written where `held` is: the first is kept, the same root
+/// again is a no-op, and another root is refused (0006 A55).
+///
+/// # Errors
+///
+/// [`CheckpointStoreError::Conflict`], naming `what`, when the roots differ.
+pub fn keep_first(
+    held: Option<&SignedCheckpoint>,
+    new: &SignedCheckpoint,
+    what: impl FnOnce() -> String,
+) -> Result<bool, CheckpointStoreError> {
+    match held {
+        None => Ok(true),
+        Some(h) if h.checkpoint.root == new.checkpoint.root => Ok(false),
+        Some(_) => Err(CheckpointStoreError::Conflict(what())),
+    }
 }
 
 impl From<std::io::Error> for CheckpointStoreError {
@@ -53,7 +77,8 @@ impl From<std::io::Error> for CheckpointStoreError {
 
 /// Signed checkpoints and segment manifests, per partition.
 pub trait CheckpointStore: Send + Sync {
-    /// Stores a checkpoint; one per size, a later one for the same size replaces it.
+    /// Stores a checkpoint, keeping the first of each size: the same root again is a no-op
+    /// and another root is refused ([`keep_first`]).
     fn put(
         &mut self,
         partition: u64,
@@ -74,7 +99,7 @@ pub trait CheckpointStore: Send + Sync {
         async move { Ok(self.list(partition).await?.pop()) }
     }
 
-    /// Stores segment `n`'s manifest.
+    /// Stores segment `n`'s manifest, keeping the first, as [`CheckpointStore::put`].
     fn put_manifest(
         &mut self,
         partition: u64,
@@ -110,10 +135,13 @@ impl CheckpointStore for MemoryCheckpoints {
         partition: u64,
         checkpoint: &SignedCheckpoint,
     ) -> Result<(), CheckpointStoreError> {
-        self.checkpoints
-            .entry(partition)
-            .or_default()
-            .insert(checkpoint.checkpoint.size, checkpoint.clone());
+        let held = self.checkpoints.entry(partition).or_default();
+        let size = checkpoint.checkpoint.size;
+        if keep_first(held.get(&size), checkpoint, || {
+            format!("checkpoint of size {size}")
+        })? {
+            held.insert(size, checkpoint.clone());
+        }
         Ok(())
     }
 
@@ -131,10 +159,12 @@ impl CheckpointStore for MemoryCheckpoints {
         n: u64,
         manifest: &SignedCheckpoint,
     ) -> Result<(), CheckpointStoreError> {
-        self.manifests
-            .entry(partition)
-            .or_default()
-            .insert(n, manifest.clone());
+        let held = self.manifests.entry(partition).or_default();
+        if keep_first(held.get(&n), manifest, || {
+            format!("manifest of segment {n}")
+        })? {
+            held.insert(n, manifest.clone());
+        }
         Ok(())
     }
 
@@ -170,7 +200,20 @@ impl FileCheckpoints {
         self.root.join(format!("{partition:016x}"))
     }
 
-    fn write(path: &Path, checkpoint: &SignedCheckpoint) -> Result<(), CheckpointStoreError> {
+    /// Writes `checkpoint` at `path` unless one is there ([`keep_first`]).
+    fn write(
+        path: &Path,
+        checkpoint: &SignedCheckpoint,
+        what: impl FnOnce() -> String,
+    ) -> Result<(), CheckpointStoreError> {
+        let held = if path.exists() {
+            Some(SignedCheckpoint::parse(&fs::read(path)?)?)
+        } else {
+            None
+        };
+        if !keep_first(held.as_ref(), checkpoint, what)? {
+            return Ok(());
+        }
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
@@ -214,7 +257,9 @@ impl CheckpointStore for FileCheckpoints {
             .partition_dir(partition)
             .join(CHECKPOINTS_DIR)
             .join(format!("{:020}.txt", checkpoint.checkpoint.size));
-        Self::write(&path, checkpoint)
+        Self::write(&path, checkpoint, || {
+            format!("checkpoint of size {}", checkpoint.checkpoint.size)
+        })
     }
 
     async fn list(&self, partition: u64) -> Result<Vec<SignedCheckpoint>, CheckpointStoreError> {
@@ -236,7 +281,7 @@ impl CheckpointStore for FileCheckpoints {
             .partition_dir(partition)
             .join(MANIFESTS_DIR)
             .join(format!("{n:08}.txt"));
-        Self::write(&path, manifest)
+        Self::write(&path, manifest, || format!("manifest of segment {n}"))
     }
 
     async fn manifests(
@@ -470,5 +515,66 @@ mod tests {
             ));
             fs::remove_dir_all(&root).unwrap();
         });
+    }
+
+    /// 0006 A55: each store keeps the first checkpoint of a size and the first manifest of
+    /// a segment; the same root again is a no-op, another root is refused.
+    #[test]
+    fn the_first_checkpoint_of_a_size_is_kept() {
+        pollster::block_on(async {
+            let key = SigningKey::from_bytes(&[5; 32]);
+            let other = SigningKey::from_bytes(&[6; 32]);
+            let signed = |root: [u8; 32], k: &SigningKey| {
+                Checkpoint {
+                    origin: "h/log/local".into(),
+                    size: 3,
+                    root,
+                }
+                .sign(k)
+                .unwrap()
+            };
+            let first = signed([1; 32], &key);
+            let resigned = signed([1; 32], &other);
+            let forked = signed([2; 32], &key);
+            let root =
+                std::env::temp_dir().join(format!("scatter-integrity-keep-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            let mut memory = MemoryCheckpoints::new();
+            let mut files = FileCheckpoints::new(&root);
+            for cps in [&mut memory as &mut dyn Probe, &mut files] {
+                cps.both(&first).unwrap();
+                cps.both(&resigned).unwrap();
+                assert!(matches!(
+                    cps.both(&forked),
+                    Err(CheckpointStoreError::Conflict(_))
+                ));
+                assert_eq!(cps.held(), (first.to_text(), first.to_text()));
+            }
+            let _ = fs::remove_dir_all(&root);
+        });
+    }
+
+    /// Puts a checkpoint as size 3 and as segment 3's manifest, and reads both back.
+    trait Probe {
+        fn both(&mut self, cp: &SignedCheckpoint) -> Result<(), CheckpointStoreError>;
+        fn held(&self) -> (String, String);
+    }
+
+    impl<S: CheckpointStore> Probe for S {
+        fn both(&mut self, cp: &SignedCheckpoint) -> Result<(), CheckpointStoreError> {
+            pollster::block_on(async {
+                let a = self.put(1, cp).await;
+                let b = self.put_manifest(1, 3, cp).await;
+                a.and(b)
+            })
+        }
+        fn held(&self) -> (String, String) {
+            pollster::block_on(async {
+                (
+                    self.list(1).await.unwrap()[0].to_text(),
+                    self.manifests(1).await.unwrap()[0].1.to_text(),
+                )
+            })
+        }
     }
 }

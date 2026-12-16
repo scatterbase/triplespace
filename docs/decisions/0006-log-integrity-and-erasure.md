@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-15 (A54)
+- **Updated:** 2026-12-15 (A55)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -567,3 +567,12 @@ Replaced text: 01 §5.2 ("The erasure worker runs `VACUUM` on the affected child
 - **Summary:** `triplespace key rotate` rotates the instance key: it writes the new key to a file, then in one transaction appends the `key:` record naming it to the instance `config`, under the instance attestation with the instance's founding record as authority and signed by the current key, and a binding copy to every tenant's `config` citing that record; it refuses unless the key file holds the chain's current key. `triplespace checkpoint` signs only with the current key, and earlier checkpoints still verify under the keys that signed them. A key chain opens only with a founding record signed by the key it registers: an unsigned first record, one naming an actor, or one signed by another key is refused, where before an unsigned one was accepted. `verify` checks a rotation's instance signature against the key current just before the rotation, not the one it introduces. Rotation was verifiable but nothing wrote one; an architecture review found both gaps, and James agreed on Claude's recommendation. Claude chose the command's name, the instance founding record as the authority of the instance's own rotation record, and one transaction for the record and its copies. A tenant's rotation to another instance's key, as a move makes, comes with moves, which are not built. Chapter text: 01 §4.3; 08 §2.4.
 
 Replaced text: none.
+
+### A55. A checkpoint store keeps the first of each size; the signing worker is marked unbuilt
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** corrects §6
+- **Summary:** A checkpoint store keeps the first checkpoint of each tree size and the first manifest of each segment: the same root again is a no-op, and another root is refused (`CheckpointStoreError::Conflict`), in the Postgres, file and memory stores alike. The Postgres store replaced a checkpoint of the same size, whatever its root, so a second signed head, which only a fork could produce, would have overwritten the first and the evidence of the fork with it; the store's contract said the same, and nothing relied on it, since `triplespace checkpoint` signs only partitions that have grown and a restore writes into an empty database. 01 §4.2 also said the projection worker "signs every job's heads", in the present; it now says the worker, its cadence, its signing at a job's end and the N and T settings are not built. An architecture review found both, and James agreed on Claude's recommendation. Chapter text: 01 §4.2.
+
+Replaced text: 01 §4.2 ("It signs every job's heads when the job finishes"; "Until that worker signs on a cadence").

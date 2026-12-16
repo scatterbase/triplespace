@@ -916,10 +916,13 @@ mod tests {
         pollster::block_on(async {
             let mut f = fixture().await;
             // A checkpoint signed by another key, one with a wrong root, one past the head.
+            // A store keeps the first of each size (0006 A55), so the forged head goes into
+            // a store that lacks the genuine one, as a tampered bundle would hold it.
             let other = SigningKey::from_bytes(&[12; 32]);
             let forged = checkpoint(&f.store, 7, "h/log/local", &other)
                 .await
                 .unwrap();
+            f.cps = without(&f.cps, Some(forged.checkpoint.size), None).await;
             f.cps.put(7, &forged).await.unwrap();
             let wrong_root = Checkpoint {
                 origin: "h/log/local".into(),
@@ -973,6 +976,7 @@ mod tests {
             }
             .sign(&f.key)
             .unwrap();
+            f.cps = without(&f.cps, None, Some(1)).await;
             f.cps.put_manifest(7, 1, &bad).await.unwrap();
             let report = verify(&f.store, &f.cps, &what(&f.chain, Level::Structure)).await;
             assert!(
@@ -982,6 +986,28 @@ mod tests {
                     .any(|p| matches!(p, Problem::Manifest { segment: 1, .. }))
             );
         });
+    }
+
+    /// A copy of partition 7's checkpoints and manifests without the checkpoint of `size`
+    /// or the manifest of `segment`, for a test to plant a forged one where a store keeps
+    /// the first (0006 A55).
+    async fn without(
+        cps: &MemoryCheckpoints,
+        size: Option<u64>,
+        segment: Option<u64>,
+    ) -> MemoryCheckpoints {
+        let mut out = MemoryCheckpoints::new();
+        for cp in cps.list(7).await.unwrap() {
+            if Some(cp.checkpoint.size) != size {
+                out.put(7, &cp).await.unwrap();
+            }
+        }
+        for (n, m) in cps.manifests(7).await.unwrap() {
+            if Some(n) != segment {
+                out.put_manifest(7, n, &m).await.unwrap();
+            }
+        }
+        out
     }
 
     #[test]
