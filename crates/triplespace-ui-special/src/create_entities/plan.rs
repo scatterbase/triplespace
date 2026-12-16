@@ -51,6 +51,10 @@ pub struct Stmt {
     pub value: Val,
     /// Its one reference; empty for none.
     pub reference: Vec<Snak>,
+    /// Its property's data type, written into the main snak so that what the type
+    /// indexes (an identifier's `view.identifier` row) is derived from the record.
+    #[serde(default)]
+    pub datatype: Option<String>,
 }
 
 /// A label or description a row writes.
@@ -71,6 +75,9 @@ pub enum Target {
     New,
     /// An existing item, which the row adds to.
     Existing(String),
+    /// The item row *n* creates or adds to, which this row adds to (`row:n` in `id`; 0106
+    /// A12): a row repeating an earlier row's identifier.
+    Row(usize),
     /// Several existing items match; one is to be picked, or the row told to create.
     Ambiguous(Vec<String>),
     /// The row is left out.
@@ -84,6 +91,8 @@ pub enum Status {
     New,
     /// It adds to this item.
     Matches(String),
+    /// It adds to the item this row creates or adds to.
+    MatchesRow(usize),
     /// It matches this many items.
     Ambiguous(usize),
     /// This many of its terms differ from the matched item's, with no intent given.
@@ -117,13 +126,22 @@ pub struct Plan {
     pub errors: Vec<String>,
     /// How many of the errors are term conflicts.
     pub conflicts: usize,
+    /// Its identifier cells, `(property, value)`: each value of a column whose property
+    /// is an `external-id` one, the property as the header names it (`P9001`, or
+    /// `new:{label}` for a declared one). What the row is matched by (0106 §5, A12).
+    #[serde(default)]
+    pub keys: Vec<(String, String)>,
 }
 
 impl Plan {
     /// Whether the row is written on import.
     #[must_use]
     pub fn writable(&self) -> bool {
-        self.errors.is_empty() && matches!(self.target, Target::New | Target::Existing(_))
+        self.errors.is_empty()
+            && matches!(
+                self.target,
+                Target::New | Target::Existing(_) | Target::Row(_)
+            )
     }
 
     /// The row's status.
@@ -137,20 +155,26 @@ impl Plan {
             }
             _ if !self.errors.is_empty() => Status::Invalid(self.errors.len()),
             Target::Existing(id) => Status::Matches(id.clone()),
+            Target::Row(n) => Status::MatchesRow(*n),
             Target::New => Status::New,
         }
     }
 
-    /// The rows this one names with `row:n`.
+    /// The rows this one names with `row:n`, in a value or as the item it adds to.
     #[must_use]
     pub fn needs(&self) -> BTreeSet<usize> {
-        self.statements
+        let mut out: BTreeSet<usize> = self
+            .statements
             .iter()
             .filter_map(|s| match s.value {
                 Val::Row(n) => Some(n),
                 Val::Data(_) => None,
             })
-            .collect()
+            .collect();
+        if let Target::Row(n) = self.target {
+            out.insert(n);
+        }
+        out
     }
 }
 
@@ -308,14 +332,14 @@ pub fn plan(m: &Messages, read: &Read, lookup: &Lookup) -> Vec<Plan> {
                 }),
         }
     };
-    let value_of = |p: &Prop, value: &str, raw: &str| -> Result<Val, String> {
+    let value_of = |p: &Prop, value: &str, raw: &str| -> Result<(Val, String), String> {
         let dt = datatype(p, raw)?;
         if dt == "wikibase-item"
             && let Some(n) = row_ref(value)
         {
-            return Ok(Val::Row(n));
+            return Ok((Val::Row(n), dt));
         }
-        datavalue_in(m, &dt, value, raw, &read.concept_base).map(Val::Data)
+        datavalue_in(m, &dt, value, raw, &read.concept_base).map(|v| (Val::Data(v), dt))
     };
     let snaks_of = |property: &str, cell: &str, errors: &mut Vec<String>| -> Vec<Snak> {
         let mut out = Vec::new();
@@ -354,6 +378,10 @@ pub fn plan(m: &Messages, read: &Read, lookup: &Lookup) -> Vec<Plan> {
                             target = Target::Existing(id);
                             auto = false;
                         }
+                        IdCell::Row(n) => {
+                            target = Target::Row(n);
+                            auto = false;
+                        }
                         IdCell::New => auto = false,
                         IdCell::Skip => {
                             target = Target::Skip;
@@ -363,7 +391,8 @@ pub fn plan(m: &Messages, read: &Read, lookup: &Lookup) -> Vec<Plan> {
                     }
                 }
             }
-            let adds = matches!(target, Target::Existing(_));
+            let adds = matches!(target, Target::Existing(_) | Target::Row(_));
+            let mut keys: Vec<(String, String)> = Vec::new();
             let mut labels = Vec::new();
             let mut descriptions = Vec::new();
             let mut aliases: Vec<(String, Vec<String>)> = Vec::new();
@@ -409,12 +438,23 @@ pub fn plan(m: &Messages, read: &Read, lookup: &Lookup) -> Vec<Plan> {
                         if let Prop::Id(p) = &property {
                             own.insert(p.clone());
                         }
+                        let identifier = match &property {
+                            Prop::Id(p) => lookup.datatype(p) == Some("external-id"),
+                            Prop::New(i) => read
+                                .new
+                                .get(*i)
+                                .is_some_and(|d| d.datatype.as_deref() == Some("external-id")),
+                        };
                         for v in split_values(text) {
+                            if identifier && !keys.iter().any(|(p, x)| *p == name && *x == v) {
+                                keys.push((name.clone(), v.clone()));
+                            }
                             match value_of(&property, &v, &format!("{name}:{v}")) {
-                                Ok(value) => statements.push(Stmt {
+                                Ok((value, dt)) => statements.push(Stmt {
                                     property: property.clone(),
                                     value,
                                     reference: Vec::new(),
+                                    datatype: Some(dt),
                                 }),
                                 Err(e) => errors.push(e),
                             }
@@ -430,10 +470,11 @@ pub fn plan(m: &Messages, read: &Read, lookup: &Lookup) -> Vec<Plan> {
                     }
                     let property = Prop::Id(s.property.clone());
                     match value_of(&property, &s.value, &s.raw) {
-                        Ok(value) => statements.push(Stmt {
+                        Ok((value, dt)) => statements.push(Stmt {
                             property,
                             value,
                             reference: Vec::new(),
+                            datatype: Some(dt),
                         }),
                         Err(e) => errors.push(e),
                     }
@@ -497,7 +538,7 @@ pub fn plan(m: &Messages, read: &Read, lookup: &Lookup) -> Vec<Plan> {
                 .unwrap_or_default();
             match target {
                 Target::Skip => errors.clear(),
-                Target::Existing(_) => {
+                Target::Existing(_) | Target::Row(_) => {
                     if labels.is_empty()
                         && descriptions.is_empty()
                         && aliases.is_empty()
@@ -524,18 +565,140 @@ pub fn plan(m: &Messages, read: &Read, lookup: &Lookup) -> Vec<Plan> {
                 statements,
                 errors,
                 conflicts: 0,
+                keys,
             }
         })
         .collect()
+}
+
+/// Matches the rows the preview finds the target of (0106 §5, A12), in table order, and
+/// returns what it wrote into each one's `id`: an item's ID, or `row:n`.
+///
+/// A row whose `id` is empty and that would create an item matches the items `held` names
+/// for any of its identifier cells, `(property, value)` as [`Plan::keys`] lists them, and
+/// the items `by_terms` names for it by its row number (its label and description in one
+/// language are theirs). One item: the row adds to it. Several: the row is ambiguous until
+/// one is picked. None: an identifier cell that an earlier row holds too makes the row add
+/// to that row's item (`row:n`, the earlier row as its own `id` resolves it), so that a
+/// resource cited on several lines becomes one item; earlier rows that would become
+/// different items make it ambiguous. A skipped row, or one whose `id` names `new`, is
+/// matched by nothing, though a later row may still match it.
+pub fn match_rows(
+    m: &Messages,
+    plans: &mut [Plan],
+    held: &BTreeMap<(String, String), Vec<String>>,
+    by_terms: &BTreeMap<usize, Vec<String>>,
+) -> Vec<(usize, String)> {
+    // Each identifier, with the first row that holds it, as that row resolves.
+    let mut first: BTreeMap<(String, String), Target> = BTreeMap::new();
+    let mut filled = Vec::new();
+    for p in plans.iter_mut() {
+        if p.auto && p.target == Target::New {
+            let mut ids: Vec<String> = by_terms.get(&p.n).cloned().unwrap_or_default();
+            for k in &p.keys {
+                for id in held.get(k).into_iter().flatten() {
+                    if !ids.contains(id) {
+                        ids.push(id.clone());
+                    }
+                }
+            }
+            if ids.is_empty() {
+                let mut earlier: Vec<Target> = Vec::new();
+                for k in &p.keys {
+                    if let Some(t) = first.get(k)
+                        && !earlier.contains(t)
+                    {
+                        earlier.push(t.clone());
+                    }
+                }
+                match earlier.as_slice() {
+                    [] => {}
+                    [one] => {
+                        let id = match one {
+                            Target::Existing(id) => id.clone(),
+                            Target::Row(n) => format!("row:{n}"),
+                            _ => String::new(),
+                        };
+                        filled.push((p.n, id));
+                        p.target = one.clone();
+                    }
+                    many => {
+                        let names: Vec<String> = many
+                            .iter()
+                            .map(|t| match t {
+                                Target::Existing(id) => id.clone(),
+                                Target::Row(n) => format!("row:{n}"),
+                                _ => String::new(),
+                            })
+                            .collect();
+                        p.errors.push(m.with(
+                            "ts-createentities-ambiguous",
+                            &[&names.len().to_string(), &names.join(", ")],
+                        ));
+                        p.target = Target::Ambiguous(names);
+                    }
+                }
+            } else if ids.len() == 1 {
+                filled.push((p.n, ids[0].clone()));
+                p.target = Target::Existing(ids[0].clone());
+            } else {
+                p.errors.push(m.with(
+                    "ts-createentities-ambiguous",
+                    &[&ids.len().to_string(), &ids.join(", ")],
+                ));
+                p.target = Target::Ambiguous(ids);
+            }
+        }
+        // What a later row holding one of this row's identifiers adds to.
+        let resolves = match &p.target {
+            Target::New => Some(Target::Row(p.n)),
+            Target::Existing(_) | Target::Row(_) => Some(p.target.clone()),
+            Target::Ambiguous(_) | Target::Skip => None,
+        };
+        if let Some(t) = resolves {
+            for k in &p.keys {
+                first.entry(k.clone()).or_insert_with(|| t.clone());
+            }
+        }
+    }
+    filled
+}
+
+/// The terms of the item row `n` will create, as Wikibase JSON, for checking a row that
+/// adds to it ([`against`]): the row's labels, descriptions and aliases.
+#[must_use]
+pub fn terms_of(plan: &Plan) -> Value {
+    let terms = |list: &[Term]| -> Map<String, Value> {
+        list.iter()
+            .map(|t| {
+                let v = json!({"language": t.language, "value": t.value});
+                (t.language.clone(), v)
+            })
+            .collect()
+    };
+    let labels = terms(&plan.labels);
+    let descriptions = terms(&plan.descriptions);
+    let mut aliases = Map::new();
+    for (lang, list) in &plan.aliases {
+        let a: Vec<Value> = list
+            .iter()
+            .map(|v| json!({"language": lang, "value": v}))
+            .collect();
+        aliases.insert(lang.clone(), Value::Array(a));
+    }
+    json!({"labels": labels, "descriptions": descriptions, "aliases": aliases})
 }
 
 /// Checks a row that adds to `entity` against it (0106 §5, A1): a term the item already
 /// has as written is dropped; one that differs, with no `!`, is a conflict the row waits
 /// on; aliases the item has are dropped. `entity` is `None` when there is no such item.
 pub fn against(m: &Messages, plan: &mut Plan, entity: Option<&Value>) {
-    let Target::Existing(id) = &plan.target else {
-        return;
+    let id = match &plan.target {
+        Target::Existing(id) => id.clone(),
+        Target::Row(n) => format!("row:{n}"),
+        _ => return,
     };
+    let id = &id;
     let Some(entity) = entity else {
         plan.errors.push(m.with("ts-createentities-no-item", &[id]));
         return;
@@ -657,6 +820,9 @@ fn claim(s: &Stmt, known: &Known) -> Result<(String, Value), String> {
         "type": "statement",
         "rank": "normal",
     });
+    if let Some(dt) = &s.datatype {
+        c["mainsnak"]["datatype"] = json!(dt);
+    }
     if !s.reference.is_empty() {
         c["references"] = json!([reference(&s.reference)]);
     }
@@ -869,6 +1035,7 @@ mod tests {
             ("P854", "url"),
             ("P248", "wikibase-item"),
             ("P123", "wikibase-item"),
+            ("P9001", "external-id"),
         ] {
             found.insert(
                 id.to_string(),
@@ -885,6 +1052,85 @@ mod tests {
             .collect();
         let ok = |t: &str| lines_of(t).into_iter().map(Result::unwrap).collect();
         Read::of(&rows[0], &rows[1..], ok(shared), ok(reference), "en")
+    }
+
+    // 0106 §5, A12: a row matches the item holding one of its identifier cells; with none,
+    // an earlier row holding one, as that row resolves; several make it ambiguous.
+    #[test]
+    fn rows_match_by_their_identifiers() {
+        let m = Messages::for_language("en");
+        let r = read(
+            &[
+                &["id", "label", "P9001", "new:Ancestry ID@external-id"],
+                &["", "Ireland Land Records", "1804886", "100"],
+                &["", "Ireland Deeds", "2000", ""],
+                &["", "Ireland Deeds (again)", "2000", ""],
+                &["", "Abstracts", "", "100"],
+                &["", "Clash", "2000", "100"],
+                &["new", "Forced", "2000", ""],
+                &["", "Two ways", "3000", ""],
+                &["row:2", "Ireland Deeds", "", "200"],
+            ],
+            "",
+            "",
+        );
+        let mut plans = plan(&m, &r, &lookup());
+        assert_eq!(
+            plans[0].keys,
+            [
+                ("P9001".to_string(), "1804886".to_string()),
+                ("new:Ancestry ID".to_string(), "100".to_string())
+            ]
+        );
+        assert_eq!(plans[7].target, Target::Row(2), "`row:n` in `id`");
+        let held = BTreeMap::from([
+            (
+                ("P9001".to_string(), "1804886".to_string()),
+                vec!["Q12".to_string()],
+            ),
+            (
+                ("P9001".to_string(), "3000".to_string()),
+                vec!["Q41".to_string()],
+            ),
+        ]);
+        let by_terms = BTreeMap::from([(7, vec!["Q40".to_string()])]);
+        let filled = match_rows(&m, &mut plans, &held, &by_terms);
+        assert_eq!(
+            filled,
+            [
+                (1, "Q12".to_string()),
+                (3, "row:2".to_string()),
+                (4, "Q12".to_string())
+            ]
+        );
+        assert_eq!(plans[0].status(), Status::Matches("Q12".into()));
+        assert_eq!(plans[1].status(), Status::New);
+        assert_eq!(plans[2].status(), Status::MatchesRow(2));
+        assert_eq!(
+            plans[3].target,
+            Target::Existing("Q12".into()),
+            "by a declared property"
+        );
+        assert_eq!(
+            plans[4].target,
+            Target::Ambiguous(vec!["row:2".into(), "Q12".into()])
+        );
+        assert_eq!(plans[5].target, Target::New, "`new` is not matched");
+        assert_eq!(
+            plans[6].target,
+            Target::Ambiguous(vec!["Q40".into(), "Q41".into()])
+        );
+        // A row adding to another row's item is checked against the terms that row writes,
+        // and is written after it.
+        let earlier = terms_of(&plans[1]);
+        against(&m, &mut plans[2], Some(&earlier));
+        assert_eq!(plans[2].status(), Status::TermConflict(1));
+        against(&m, &mut plans[7], Some(&earlier));
+        assert!(plans[7].labels.is_empty(), "the same label is dropped");
+        assert_eq!(plans[7].needs(), BTreeSet::from([2]));
+        let order = order(&m, &mut plans);
+        let at = |n: usize| order.iter().position(|i| plans[*i].n == n);
+        assert!(at(2) < at(8) && at(2).is_some());
     }
 
     // 0104 §11: cells parsed against their properties, each row's problems listed.

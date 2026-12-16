@@ -535,6 +535,134 @@ async fn make(owner: &mut Browser, csrf: &str, kind: &str, data: &str) -> String
         .to_string()
 }
 
+// 0106 §5, A12: a row whose identifier cell an earlier row holds adds to that row's item,
+// and a later table's row whose identifier an item holds adds to the item; `GET
+// /identifiers` names the items holding each value.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn rows_match_by_identifier() {
+    let Some((database, key_file)) = setup("tscreateentities_keys_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let site = site(&database, &key_file).await;
+    let mut owner = Browser {
+        router: site.clone(),
+        cookie: None,
+    };
+    owner.login("Owner", "owner-secret-1234").await;
+    let csrf =
+        owner.api("action=query&meta=tokens&type=csrf").await["query"]["tokens"]["csrftoken"]
+            .as_str()
+            .unwrap()
+            .to_string();
+    let prop = |label: &str, dt: &str| {
+        format!(r#"{{"labels":{{"en":{{"language":"en","value":"{label}"}}}},"datatype":"{dt}"}}"#)
+    };
+    let p_fs = make(
+        &mut owner,
+        &csrf,
+        "property",
+        &prop("FamilySearch collection ID", "external-id"),
+    )
+    .await;
+    let p_url = make(&mut owner, &csrf, "property", &prop("reference URL", "url")).await;
+
+    // The same collection on two lines: one item, a reference from each.
+    let form = owner.get("/wiki/Special:CreateManyEntities").await;
+    let token = Browser::field(&form.body, "token");
+    let table = format!(
+        "label,{p_fs},{p_fs}/ref:{p_url}\n\
+         Ireland Land Records,1804886,https://example.org/a\n\
+         Ireland Land Records,1804886,https://example.org/b\n\
+         Ireland Deeds,2000,https://example.org/c\n"
+    );
+    let preview = owner
+        .post_form(
+            "/wiki/Special:CreateManyEntities",
+            &[
+                ("token", &token),
+                ("wpStep", "preview"),
+                ("rows", &table),
+                ("batch", "slice"),
+            ],
+        )
+        .await;
+    assert_eq!(preview.status, StatusCode::OK, "{}", preview.body);
+    let html = &preview.body;
+    assert!(html.contains("matches row 1"), "{html}");
+    assert!(html.contains("row:1,Ireland Land Records"), "{html}");
+    assert!(
+        html.contains("2 items will be created, 1 added to"),
+        "{html}"
+    );
+    let report = owner.confirm(html).await;
+    assert_eq!(report.status, StatusCode::OK, "{}", report.body);
+    assert!(
+        report
+            .body
+            .contains("2 items created, 1 added to, 0 not written."),
+        "{}",
+        report.body
+    );
+
+    let held = owner
+        .get(&format!(
+            "/w/rest.php/triplespace/v0/identifiers?property={p_fs}&value=1804886&value=2000&value=9"
+        ))
+        .await;
+    assert_eq!(held.status, StatusCode::OK, "{}", held.body);
+    let held: Value = serde_json::from_str(&held.body).expect("JSON");
+    let found = held["found"].as_object().expect("found");
+    assert_eq!(found.len(), 2, "{held}");
+    let land = found["1804886"][0].as_str().expect("one item").to_string();
+    assert_eq!(found["1804886"].as_array().map(Vec::len), Some(1), "{held}");
+    assert_ne!(found["2000"][0].as_str(), Some(land.as_str()));
+    let e = owner
+        .api(&format!("action=wbgetentities&ids={land}&props=claims"))
+        .await;
+    let claims = &e["entities"][&land]["claims"][&p_fs];
+    assert_eq!(claims.as_array().map(Vec::len), Some(1), "{e}");
+    assert_eq!(
+        claims[0]["references"].as_array().map(Vec::len),
+        Some(2),
+        "{e}"
+    );
+
+    // A later table: the row holding the same identifier adds to the item.
+    let form = owner.get("/wiki/Special:CreateManyEntities").await;
+    let token = Browser::field(&form.body, "token");
+    let table = format!(
+        "label,{p_fs},{p_fs}/ref:{p_url}\n\
+         Ireland Land Records,1804886,https://example.org/d\n"
+    );
+    let preview = owner
+        .post_form(
+            "/wiki/Special:CreateManyEntities",
+            &[
+                ("token", &token),
+                ("wpStep", "preview"),
+                ("rows", &table),
+                ("batch", "slice 2"),
+            ],
+        )
+        .await;
+    let html = &preview.body;
+    assert!(html.contains(&format!("matches {land}")), "{html}");
+    let report = owner.confirm(html).await;
+    assert!(report.body.contains("1 added to"), "{}", report.body);
+    let e = owner
+        .api(&format!("action=wbgetentities&ids={land}&props=claims"))
+        .await;
+    assert_eq!(
+        e["entities"][&land]["claims"][&p_fs][0]["references"]
+            .as_array()
+            .map(Vec::len),
+        Some(3),
+        "{e}"
+    );
+}
+
 // 0106 §2, §4, §5, §8: the text names the item a row adds to, a property to create first,
 // another row, and a statement's own reference; the preview fills in what it finds.
 #[tokio::test]

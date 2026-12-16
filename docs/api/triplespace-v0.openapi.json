@@ -536,6 +536,128 @@
         }
       }
     },
+    "/identifiers": {
+      "get": {
+        "operationId": "getIdentifiers",
+        "summary": "Which entities hold each of a list of identifier values",
+        "description": "For one external-id property, the entities that hold each of up to 500 values, in the caller's resolved view (ADR 0106 §5, A12; chapter 18 §3.3; chapter 21 §6.6): the lookup a table's identifier cells are matched by on `Special:CreateManyEntities`. `value` is repeated once per value. A value is keyed as `view.identifier` keys it, so the normalizer of a resolver bound to the property applies. `found` is keyed by each value as given and leaves out a value no entity holds; a value several entities hold lists each, at most 50. Each entity is the canonical member of its cluster. What the caller may not read is not reported, so the response is public only for a caller without credentials; it carries the `Cache-Tag` of each entity it names.",
+        "parameters": [
+          {
+            "name": "property",
+            "in": "query",
+            "required": true,
+            "description": "The property, as its ID (`P9001`, `WDP356`). One that is no property ID holds nothing.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "value",
+            "in": "query",
+            "required": false,
+            "description": "A value to look up; repeated, at most 500 times.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The entities holding each value.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Tag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "property",
+                    "found"
+                  ],
+                  "properties": {
+                    "property": {
+                      "type": "string",
+                      "description": "The property, as given."
+                    },
+                    "found": {
+                      "type": "object",
+                      "description": "Each value some entity holds, as given, with the IDs of the entities holding it.",
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The client's copy, named by `If-None-Match`, is current."
+          },
+          "400": {
+            "description": "`property` is missing, or `value` is given more than 500 times.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks `read`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "The host is not a tenant of this instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/version": {
       "get": {
         "operationId": "getVersion",

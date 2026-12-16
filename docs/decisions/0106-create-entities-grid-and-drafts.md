@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-08
-- **Updated:** 2026-11-16 (A11)
+- **Updated:** 2026-12-16 (A12)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0043](0043-lua-modules.md), [0064](0064-entityschema-and-validation.md), [0073](0073-lines-links-and-url-patterns.md)
 
@@ -177,3 +177,11 @@ Replaced text: 21 §6.7, §6.8.
 
 Replaced text: 21 §6.7.
 
+### A12. Matching by any identifier column, and rows that repeat an earlier row's identifier, found while building
+
+- **Date:** 2026-12-16
+- **Source:** Direct: Claude, while building matching by identifier for the FamilySearch demo (SCA-639), 2026-12-16; confirmed by James, 2026-12-16
+- **Change:** amends §5; extends §2
+- **Summary:** A row matches by any `external-id` column, not only by a property designated for match keys, and a row whose identifier an earlier row of the same table holds adds to that row's item. (1) **Any identifier column.** Nothing designates a property for `match_key` yet (`view.match_key` is never written), so §5 as written could match by no identifier at all. A row creates an item and never relies on the identifier being unique, and an identifier several items hold makes the row ambiguous rather than picking one, so matching by any `external-id` column is safe, as an undesignated property may find a subject in 13 §6.4 step 1. Designation still decides what may *create* a subject by its key there; once it exists, the grid could prefer designated columns when they disagree with others. (2) **The lookup** is `GET /identifiers?property=&value=`, a new REST route: up to 500 values of one property in one call, keyed as `view.identifier` keys them, in the caller's resolved view. `/resolve` takes one string and serves only resolver-bound properties, and `haswbstatement:` needs the search backend, which the small profile lacks. (3) **Rows of one table.** A row matching no item whose identifier an earlier row holds adds to that row's item: the preview writes `row:{n}` into its `id`, which the cell now takes, and the row is written after row *n* and checked against the terms row *n* writes. Without this, a resource cited on several lines of one table became several items, since matching read only what the wiki already held. A `new:` column of type `external-id` matches rows of the table only. (4) A draft's staged row holds an item ID in `id`, so a row whose `id` is `row:{n}` is kept with its `id` empty, and the next check finds the same match from its identifiers; a `row:{n}` typed by hand on a row without a shared identifier is lost when the table is saved as a draft. (5) **Each statement's main snak carries its property's data type.** `view.identifier` indexes a value only where the stored snak says `external-id`, and `wbeditentity` stores a snak as sent, so an identifier the page wrote without a type was never indexed and no later table could match it. The page knows every column's type and now writes it. A client that sends no type has the same gap; filling the type on write is left to the write path.
+
+Replaced text: 21 §6.6.

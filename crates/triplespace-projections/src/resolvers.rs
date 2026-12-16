@@ -7,6 +7,8 @@
 //! values with the resolver's normalizer (`crate::entities`), so the lookup and the index
 //! agree by construction (06 §3.1).
 
+use std::collections::BTreeMap;
+
 use scatter_keyed::SchemeRegistry;
 pub use scatter_normalize::Resolver;
 use scatter_normalize::ResolverRegistry;
@@ -184,6 +186,110 @@ pub async fn lookup(
         });
     }
     Ok(found)
+}
+
+/// The most values one [`holders`] call takes: one run of a table (0106 A11).
+pub const MAX_HOLDER_VALUES: usize = 500;
+
+/// The entities holding each of `values` for the external-id property `property`, in the
+/// viewer's tenant's resolved view (0106 §5, A12; 13 §6.4 step 1): what a row of a table
+/// matches by an identifier cell. Each value is keyed as `view.identifier` keys it, so a
+/// bound resolver's normalizer applies (`DOI` in any case); a shared row stands only
+/// where the tenant has not overlaid its entity, and a deleted or hidden entity does not
+/// count. Each entity is reported as the canonical member of its cluster. The answer is
+/// keyed by each value as given and leaves out a value no entity holds; a value held by
+/// several entities lists each, at most [`MAX_CANDIDATES`]. `property` is read as written
+/// (`P9001`, `WDP356`): one that is no property ID holds nothing.
+///
+/// # Errors
+/// The database's.
+pub async fn holders(
+    db: &tokio_postgres::Client,
+    tenant: &str,
+    hidden: &Hidden,
+    property: &str,
+    values: &[String],
+) -> Result<BTreeMap<String, Vec<String>>, tokio_postgres::Error> {
+    use scatter_wikibase_fusion::key::value_key;
+    use scatter_wikibase_model::id::EntityId;
+    use scatter_wikibase_model::value::{DataType, DataValue};
+
+    let Ok(pid) = EntityId::parse(property) else {
+        return Ok(BTreeMap::new());
+    };
+    if hidden.every_entity() || values.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    // Each key, with the values as given that it is the key of.
+    let mut given: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+    for v in values.iter().take(MAX_HOLDER_VALUES) {
+        let v = v.trim();
+        if v.is_empty() {
+            continue;
+        }
+        let k = value_key(
+            &DataValue::String(v.to_string()),
+            Some(&DataType::ExternalId),
+            &pid,
+            bound(),
+        );
+        let list = given.entry(k.as_str().to_string()).or_default();
+        if !list.contains(&v) {
+            list.push(v);
+        }
+    }
+    let keys: Vec<&str> = given.keys().map(String::as_str).collect();
+    let rows = db
+        .query(
+            &format!(
+                "WITH hit AS (
+               SELECT DISTINCT i.value_key, i.entity_id FROM view.identifier i
+               WHERE i.tenant IN ($1, '') AND i.property = $2 AND i.value_key = ANY($3)
+                 AND (i.tenant = $1 OR NOT EXISTS (
+                   SELECT 1 FROM view.entity o WHERE o.tenant = $1 AND o.id = i.entity_id))
+             ), row AS (
+               SELECT DISTINCT ON (h.value_key, h.entity_id)
+                 h.value_key, h.entity_id AS id, e.canonical_id, e.deleted, e.type
+               FROM hit h JOIN view.entity e ON e.id = h.entity_id AND e.tenant IN ($1, '')
+               ORDER BY h.value_key, h.entity_id, (e.tenant = $1) DESC
+             ), live AS (
+               SELECT m.value_key, m.id AS entity_id, m.canonical_id FROM row m
+               WHERE {member}
+             )
+             SELECT DISTINCT l.value_key, r.id
+             FROM live l
+             JOIN LATERAL (
+               SELECT x.id FROM view.entity x
+               WHERE x.tenant IN ($1, '') AND x.id IN (l.canonical_id, l.entity_id)
+                 AND {named}
+               ORDER BY (x.id = l.canonical_id) DESC, (x.tenant = $1) DESC
+               LIMIT 1) r ON true
+             ORDER BY 1, 2",
+                member = crate::queries::entities::readable("m", "$4", "$5", "$6"),
+                named = crate::queries::entities::readable("x", "$4", "$5", "$6"),
+            ),
+            &[
+                &tenant,
+                &pid.as_str(),
+                &keys,
+                &hidden.entity_ids(),
+                &hidden.entity_types(),
+                &hidden.graph_list(),
+            ],
+        )
+        .await?;
+    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for row in rows {
+        let key: String = row.get(0);
+        let id: String = row.get(1);
+        for v in given.get(&key).into_iter().flatten() {
+            let ids = out.entry((*v).to_string()).or_default();
+            if !ids.contains(&id) && ids.len() < usize::try_from(MAX_CANDIDATES).unwrap_or(50) {
+                ids.push(id.clone());
+            }
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

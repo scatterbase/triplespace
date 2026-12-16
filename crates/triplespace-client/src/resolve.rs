@@ -1,4 +1,7 @@
-//! `GET /resolve` (18 §3.3): what a string names, for the resolver pages of 06 §3.3.
+//! `GET /resolve` (18 §3.3): what a string names, for the resolver pages of 06 §3.3; and
+//! `GET /identifiers` (0106 §5, A12): which entities hold a column's identifier values.
+
+use std::collections::BTreeMap;
 
 use axum::http::StatusCode;
 use percent_encoding::utf8_percent_encode;
@@ -95,4 +98,46 @@ impl Client {
         };
         Ok(Fetched { value, cache })
     }
+
+    /// `GET /identifiers`: the entities holding each of `values` for the external-id
+    /// `property`, keyed by each value as given; a value no entity holds is left out. The
+    /// values are asked for [`IDENTIFIERS_PER_CALL`] at a time, so that no request line is
+    /// long.
+    ///
+    /// # Errors
+    /// The API's.
+    pub async fn identifiers(
+        &self,
+        incoming: &Incoming,
+        property: &str,
+        values: &[String],
+    ) -> Result<BTreeMap<String, Vec<String>>, ClientError> {
+        #[derive(Deserialize)]
+        struct Holders {
+            #[serde(default)]
+            found: BTreeMap<String, Vec<String>>,
+        }
+        let mut out = BTreeMap::new();
+        for chunk in values.chunks(IDENTIFIERS_PER_CALL) {
+            let mut path = format!(
+                "/w/rest.php/triplespace/v0/identifiers?property={}",
+                utf8_percent_encode(property, QUERY)
+            );
+            for v in chunk {
+                path.push_str("&value=");
+                path.push_str(&utf8_percent_encode(v, QUERY).to_string());
+            }
+            let r = self.get(incoming, &path).await?;
+            if r.status != StatusCode::OK {
+                return Err(crate::entity::rest_error(&r));
+            }
+            let h: Holders = serde_json::from_slice(&r.body)
+                .map_err(|e| ClientError::Unexpected(format!("identifiers: {e}")))?;
+            out.extend(h.found);
+        }
+        Ok(out)
+    }
 }
+
+/// How many values one `GET /identifiers` request carries.
+pub const IDENTIFIERS_PER_CALL: usize = 100;

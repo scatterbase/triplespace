@@ -184,7 +184,10 @@ pub fn definition(
         match id_at.map_or(IdCell::Auto, |at| {
             id_cell(cells.get(at).map_or("", String::as_str))
         }) {
-            IdCell::Auto => {}
+            // A staged row's `id` names an item; one that adds to another row's item keeps
+            // its `id` empty, and the next check matches it again by its identifiers (0106
+            // A12).
+            IdCell::Auto | IdCell::Row(_) => {}
             IdCell::Item(q) => row.id = id(&q),
             IdCell::New => row.create = true,
             IdCell::Skip => row.skip = true,

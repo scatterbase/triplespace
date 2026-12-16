@@ -1887,6 +1887,7 @@
 	"ts-createentities-col-read": "Special:CreateManyEntities: a plain column the reference on every statement reads. $1 is the header.",
 	"ts-createentities-status-new": "Special:CreateManyEntities: status of a row that creates an item (ADR 0106 §6).",
 	"ts-createentities-status-matches": "Special:CreateManyEntities: status of a row that adds to an existing item. $1 is the item's ID.",
+	"ts-createentities-status-matches-row": "Special:CreateManyEntities: status of a row that adds to the item an earlier row of the table creates or adds to, because it repeats one of that row's identifiers. $1 is the earlier row's number.",
 	"ts-createentities-status-ambiguous": "Special:CreateManyEntities: status of a row matching several items. $1 is how many.",
 	"ts-createentities-status-conflict": "Special:CreateManyEntities: status of a matched row whose terms differ from the item's. $1 is how many terms.",
 	"ts-createentities-status-invalid": "Special:CreateManyEntities: status of a row with problems. $1 is how many.",

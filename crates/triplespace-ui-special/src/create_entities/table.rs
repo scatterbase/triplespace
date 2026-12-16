@@ -234,6 +234,8 @@ pub enum IdCell {
     Auto,
     /// The existing item the row adds to.
     Item(String),
+    /// `row:n`: the item row *n* creates or adds to, which this row adds to (0106 A12).
+    Row(usize),
     /// `new`: create an item whatever the row matches.
     New,
     /// `skip`: leave the row out.
@@ -251,7 +253,7 @@ pub fn id_cell(cell: &str) -> IdCell {
         "new" => IdCell::New,
         "skip" => IdCell::Skip,
         _ if implied_type(c).as_deref() == Some("item") => IdCell::Item(c.to_ascii_uppercase()),
-        _ => IdCell::Bad(c.to_string()),
+        _ => row_ref(c).map_or_else(|| IdCell::Bad(c.to_string()), IdCell::Row),
     }
 }
 
@@ -431,6 +433,8 @@ mod tests {
         assert_eq!(id_cell("New"), IdCell::New);
         assert_eq!(id_cell("skip"), IdCell::Skip);
         assert_eq!(id_cell("P12"), IdCell::Bad("P12".into()));
+        assert_eq!(id_cell("row:3"), IdCell::Row(3));
+        assert_eq!(id_cell("row:0"), IdCell::Bad("row:0".into()));
         assert_eq!(row_ref("row:14"), Some(14));
         assert_eq!(row_ref("row:0"), None);
         assert_eq!(row_ref("Q5"), None);
