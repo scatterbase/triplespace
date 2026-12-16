@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-07
-- **Updated:** 2026-12-15 (A15)
+- **Updated:** 2026-12-15 (A16)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0039](0039-files-and-media.md), [0081](0081-recovery-keys-and-continuations.md)
 
@@ -199,3 +199,12 @@ Replaced text: 01 §8.2 ("file bytes are not included until the blob store exist
 - **Summary:** 01 §8.1 and §8.2 now say what a bundle holds as built. The `graph:` records travel in the `config` partition, which every tenant's export and backup includes; actors' `scatter:v0/key` records are carried only within the `actors` partition, by a backup, since no record is client-signed yet; rejects files are not carried, since a job writes them to an operator's path that nothing records; the snapshot form is not built; and the list of `ops` tables is `triplespace_db::ops::OPS_TABLES`, the chapter naming tables by kind rather than keeping its own list, which had missed five (`entity_fetch`, `tenant_epoch`, `cache_epoch`, `composition_failure`, `purge_hook`). An architecture review found the gaps; one of its findings, that an export carries no `graph:` record, was wrong, and a test now holds that it does. Chapter text: 01 §8.1, §8.2.
 
 Replaced text: 01 §8.2 (the list of `ops` tables by class).
+
+### A16. A restore refuses a changed migration before it makes anything
+
+- **Date:** 2026-12-15
+- **Source:** Direct: James, design discussion of 2026-12-15
+- **Change:** extends A10, A11, A12
+- **Summary:** A restore checks every migration a backup records against the binary's, both that the binary has it and that its SQL hashes as recorded, before it makes anything, so that a refused backup leaves the database empty for another try; the checksum was checked only as each migration came to be applied, after the earlier ones had been, and a restore refused for it left a database that a second restore would refuse as not empty. A test now covers the changed checksum. 01 §8.2 also names what the restore did unlisted: it refuses a bundle that is not a backup, and a block of the load holds at most 32 MiB beside its 8,192 slots. An architecture review found the gaps; the restore's ordering was Claude's call. Chapter text: 01 §8.2.
+
+Replaced text: none.
