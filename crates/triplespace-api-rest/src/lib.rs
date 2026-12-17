@@ -90,6 +90,7 @@ pub mod export;
 pub mod export_job;
 pub mod groups;
 pub mod history;
+pub mod identifiers;
 pub mod invitation;
 pub mod jobs;
 pub mod labels;
@@ -153,6 +154,7 @@ rest_operations! {
     get "/labels" => labels::handle;
     get "/suggest" => suggest::handle;
     get "/resolve" => resolve::handle;
+    get "/identifiers" => identifiers::handle;
     get "/version" => version::handle;
     get "/version/licenses/{id}" => version::license;
     get "/activity" => activity::handle;

@@ -50,9 +50,13 @@
 //! than one run** (0106 A11) is written [`MAX_ROWS`] rows at a time: the first run writes
 //! what the confirmation carries, and each run after it reads the saved table.
 //!
-//! Not here yet: matching by a match-key identifier (0106 §5), which waits on the API
-//! serving the lookup; a draft larger than `tables.max_rows`, which waits on the queued
-//! batch.
+//! **A row matches** (0106 §5, A12) the item its label and description are, or the item
+//! holding one of its `external-id` cells (`GET /identifiers`, a column at a time), or else
+//! the item of an earlier row holding one of them, which it adds to as `row:n`
+//! ([`plan::match_rows`]).
+//!
+//! Not here yet: preferring a property designated for match keys, which nothing designates
+//! yet; a draft larger than `tables.max_rows`, which waits on the queued batch.
 //!
 //! implements 0106 §2 (A4)
 //! implements 0106 §8 (A4)
@@ -510,6 +514,10 @@ fn status_words(m: &Messages, status: &Status) -> (String, &'static str) {
     match status {
         Status::New => (m.get("ts-createentities-status-new"), "new"),
         Status::Matches(id) => (m.with("ts-createentities-status-matches", &[id]), "matches"),
+        Status::MatchesRow(n) => (
+            m.with("ts-createentities-status-matches-row", &[&n.to_string()]),
+            "matches",
+        ),
         Status::Ambiguous(n) => (
             m.with("ts-createentities-status-ambiguous", &[&n.to_string()]),
             "ambiguous",
@@ -1320,28 +1328,43 @@ async fn check(
 
     let mut plans = plan::plan(m, &read, &lookup);
 
-    // A row whose label and description are an existing item's adds to it (0106 §5).
-    let mut filled: Vec<(usize, String)> = Vec::new();
-    for p in &mut plans {
-        if !p.auto || p.target != Target::New {
-            continue;
-        }
+    // A row adds to the existing item its label and description are, or that holds one of
+    // its identifier cells, or to an earlier row's item that holds one too (0106 §5, A12).
+    let mut by_terms: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    for p in plans.iter().filter(|p| p.auto && p.target == Target::New) {
         match matches_of(site, incoming, p).await {
-            Ok(ids) if ids.len() == 1 => {
-                filled.push((p.n, ids[0].clone()));
-                p.target = Target::Existing(ids[0].clone());
-            }
-            Ok(ids) if ids.len() > 1 => {
-                p.errors.push(m.with(
-                    "ts-createentities-ambiguous",
-                    &[&ids.len().to_string(), &ids.join(", ")],
-                ));
-                p.target = Target::Ambiguous(ids);
+            Ok(ids) if !ids.is_empty() => {
+                by_terms.insert(p.n, ids);
             }
             Ok(_) => {}
             Err(e) => return Err(pages::api_failed(cx, headers, &e)),
         }
     }
+    let mut wanted: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for p in plans.iter().filter(|p| p.auto && p.target == Target::New) {
+        for (property, value) in &p.keys {
+            // A declared property holds nothing yet: its rows match one another only.
+            if property.starts_with("new:") {
+                continue;
+            }
+            let list = wanted.entry(property.clone()).or_default();
+            if !list.contains(value) {
+                list.push(value.clone());
+            }
+        }
+    }
+    let mut held: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    for (property, values) in &wanted {
+        match site.client().identifiers(incoming, property, values).await {
+            Ok(found) => {
+                for (value, ids) in found {
+                    held.insert((property.clone(), value), ids);
+                }
+            }
+            Err(e) => return Err(pages::api_failed(cx, headers, &e)),
+        }
+    }
+    let filled = plan::match_rows(m, &mut plans, &held, &by_terms);
     // The items added to, as they stand: for the terms that differ.
     let mut targets: Vec<String> = plans
         .iter()
@@ -1367,6 +1390,21 @@ async fn check(
                 }
             }
             Err(e) => return Err(pages::api_failed(cx, headers, &e)),
+        }
+    }
+    // A row adding to the item another row creates is checked against the terms that row
+    // writes; one adding to a row that adds to an item is checked by the run, against the
+    // item as it then stands.
+    let rows_terms: BTreeMap<usize, serde_json::Value> = plans
+        .iter()
+        .filter(|p| p.target == Target::New)
+        .map(|p| (p.n, plan::terms_of(p)))
+        .collect();
+    for p in &mut plans {
+        if let Target::Row(n) = p.target
+            && let Some(terms) = rows_terms.get(&n)
+        {
+            plan::against(m, p, Some(terms));
         }
     }
     let order = plan::order(m, &mut plans);
@@ -1396,7 +1434,7 @@ async fn check(
 
     let count = |f: &dyn Fn(&Plan) -> bool| plans.iter().filter(|p| f(p)).count();
     let creates = count(&|p| p.writable() && p.target == Target::New);
-    let adds = count(&|p| p.writable() && matches!(p.target, Target::Existing(_)));
+    let adds = count(&|p| p.writable() && matches!(p.target, Target::Existing(_) | Target::Row(_)));
     let left = plans.len() - creates - adds;
     let batch = if typed.batch.is_empty() {
         made_up_batch()
@@ -1783,7 +1821,20 @@ async fn run(
                         (c.id, b, None)
                     }),
             },
-            Target::Existing(id) => {
+            Target::Existing(_) | Target::Row(_) => {
+                let id = match &p.target {
+                    Target::Existing(id) => id.clone(),
+                    Target::Row(n) => {
+                        let Some(id) = known.rows.get(n) else {
+                            row.error = Some(waits(format!("row:{n}")));
+                            rows.push(row);
+                            continue;
+                        };
+                        id.clone()
+                    }
+                    _ => continue,
+                };
+                let id = &id;
                 let entity = match site
                     .client()
                     .entities(

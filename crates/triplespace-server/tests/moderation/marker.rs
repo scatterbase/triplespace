@@ -67,6 +67,9 @@ const LISTED_TITLE: &str = "Listedtitle8870";
 const UNNAMED_LABEL: &str = "unnamedlabel8871";
 const MAIN_TITLE: &str = "Sealedmain8872";
 const LOADED_LABEL: &str = "loadedlabel8873";
+/// The confidential item's identifier: what `GET /identifiers` is asked for. A request
+/// carries it, so it is not looked for; the item's ID in the answer is.
+const SEALED_KEY: &str = "sealedkey8874";
 const SEALED: &[&str] = &[
     SEALED_TITLE,
     SEALED_BODY,
@@ -653,6 +656,9 @@ pub(super) struct Fixtures {
     thread_id: u64,
     post_rev: u64,
     entity: String,
+    /// An `external-id` property, which the unnamed item holds [`SEALED_KEY`] for:
+    /// `GET /identifiers` answers with the item's ID.
+    catalog: String,
     /// An item that is confidential through the set it is in.
     set_entity: String,
     entity_page: u64,
@@ -871,6 +877,11 @@ fn rest_bundles(f: &Fixtures) -> Vec<Dict> {
             ("limit", "20".to_string()),
         ]));
     }
+    // `GET /identifiers`: the unnamed item holds this value of the property.
+    out.push(dict(&[
+        ("property", f.catalog.clone()),
+        ("value", SEALED_KEY.to_string()),
+    ]));
     let mut targets = vec![
         format!("page:{}", f.sealed_id),
         format!("page:{}", f.sub_id),
@@ -1655,6 +1666,18 @@ pub(super) async fn fixtures(
     let notes = property["entity"]["id"]
         .as_str()
         .unwrap_or_else(|| panic!("{property}"));
+    let catalog = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=property&data={}&token={t}",
+            enc(
+                r#"{"labels":{"en":{"language":"en","value":"Catalog"}},"datatype":"external-id"}"#
+            )
+        ))
+        .await;
+    let catalog = catalog["entity"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{catalog}"))
+        .to_string();
     let related = alice
         .api_post(&format!(
             "action=wbeditentity&new=property&data={}&token={t}",
@@ -1735,13 +1758,20 @@ pub(super) async fn fixtures(
     let mut unnamed_items = Vec::new();
     let mut unnamed_rev = 0;
     for label in [SET_ITEM_LABEL, UNNAMED_LABEL] {
-        let data = json!({
+        let mut data = json!({
             "labels": {"en": {"language": "en", "value": label}},
             "claims": [{"mainsnak": {"snaktype": "value", "property": related,
                 "datavalue": {"value": {"entity-type": "item", "numeric-id": open_numeric,
                     "id": open_entity}, "type": "wikibase-entityid"}},
                 "type": "statement", "rank": "normal"}],
         });
+        // The unnamed item holds an identifier, which `GET /identifiers` answers with its ID.
+        if label == UNNAMED_LABEL {
+            data["claims"].as_array_mut().unwrap().push(json!({
+                "mainsnak": {"snaktype": "value", "property": catalog, "datatype": "external-id",
+                    "datavalue": {"value": SEALED_KEY, "type": "string"}},
+                "type": "statement", "rank": "normal"}));
+        }
         let made = alice
             .api_post(&format!(
                 "action=wbeditentity&new=item&data={}&token={t}",
@@ -1990,6 +2020,7 @@ pub(super) async fn fixtures(
         thread_id,
         post_rev,
         entity,
+        catalog,
         set_entity,
         entity_page,
         entity_revs,

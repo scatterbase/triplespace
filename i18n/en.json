@@ -1887,6 +1887,7 @@
 	"ts-createentities-col-read": "“$1”: read by the reference on every statement",
 	"ts-createentities-status-new": "new",
 	"ts-createentities-status-matches": "matches $1",
+	"ts-createentities-status-matches-row": "matches row $1",
 	"ts-createentities-status-ambiguous": "ambiguous ($1)",
 	"ts-createentities-status-conflict": "term conflict ($1)",
 	"ts-createentities-status-invalid": "invalid ($1)",
