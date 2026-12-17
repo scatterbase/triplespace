@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-07
-- **Updated:** 2026-10-09 (A2)
+- **Updated:** 2026-12-16 (A6)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0013](0013-postgres-storage.md), [0026](0026-sitelinks.md), [0070](0070-shallow-entity-mirroring.md), [0071](0071-derived-statements-from-mirrored-pages.md), [0072](0072-template-mappings.md)
 
@@ -100,3 +100,31 @@ Replaced text: §3 of this ADR.
 - **Date:** 2026-10-09
 - **Source:** 0050 §14
 - **Change:** relocates §1–§8
+
+### A3. `headings` takes several maps
+
+- **Date:** 2026-12-16
+- **Source:** Direct: Claude, while building the FamilySearch demo's extractor prototype (SCA-639), 2026-12-16; confirmed by James, 2026-12-16
+- **Change:** extends §5
+- **Summary:** `lines.headings` may be a list of map-and-property pairs as well as one pair, each read separately over the line's heading path, its nearest heading the map holds giving that pair's statement. The colonial-records pages carry two facets in their headings: a record type ("Church Records") and the colonial power the records were made under ("Spanish Colonization (1521-1810)"), and one pair could give only one of them. Value-map lookup stays exact (13 §7.4), so the colonial map lists each heading with its dates; a heading map that drops a trailing date range before lookup is left open. Text in 13 §8.5.
+
+### A4. A link's provider from its host
+
+- **Date:** 2026-12-16
+- **Source:** Direct: Claude, while building the FamilySearch demo's extractor prototype (SCA-639), 2026-12-16; confirmed by James, 2026-12-16
+- **Change:** extends §5
+- **Summary:** `lines.providers` names a value map keyed by host and a property: a link's host, then each of its parent domains in turn, is looked up in the map, and the first hit gives the link's subject that statement, such as its publisher (`search.ancestry.com` falls through to `ancestry.com`, Ancestry). Nothing in §5 gave a link subject who offers the resource, which the demo needs for every Ancestry, MyHeritage, Findmypast and FamilySearch link; the line's words ("at Ancestry") are prose and less reliable than the host. A call subject's provider still comes from its mapping (13 §7.6). Text in 13 §8.5.
+
+### A5. Link texts that name only the site take the line's label
+
+- **Date:** 2026-12-16
+- **Source:** Direct: Claude, while building the FamilySearch demo's extractor prototype (SCA-639), 2026-12-16; confirmed by James, 2026-12-16
+- **Change:** extends §5
+- **Summary:** `lines.generic_labels` lists link texts that name the site rather than the resource ("FamilySearch Catalog", "Internet Archive", "At various libraries (WorldCat)"), matched as value-map keys are; a link with such a text, with no text, or whose text is its URL, takes the label of the line's first resource with a name of its own. Without it, every catalog record linked as "FamilySearch Catalog" became an item of that label, and a `{{WorldCat}}` call with no title an item with none. The list is data, like a value map, because the phrases differ between wikis. Text in 13 §8.5.
+
+### A6. Boilerplate placeholders are reported
+
+- **Date:** 2026-12-16
+- **Source:** Direct: Claude, while building the FamilySearch demo's extractor prototype (SCA-639), 2026-12-16; confirmed by James, 2026-12-16
+- **Change:** extends §5
+- **Summary:** `lines.placeholders` lists patterns of text a wiki's boilerplate leaves for an editor to replace; a line holding one is still read, and is reported with its page, line and pattern. The slice holds 18 such lines, such as "British Armed Forces and Overseas Deaths and Burials, COUNTRY" and table rows reading "(Add data here)", which would otherwise become items with those labels and strings no map holds, with nothing saying why. The report joins those of 0072 §5. Text in 13 §8.5.

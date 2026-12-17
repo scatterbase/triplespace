@@ -886,7 +886,7 @@ Recognition of template calls by name and parameters feeds mappings, here throug
 
 ### 7.3 Parsers
 
-*Sources: [0072](../decisions/0072-template-mappings.md) §3.*
+*Sources: [0072](../decisions/0072-template-mappings.md) §3, A2.*
 
 **A parser turns a parameter's value into a Wikibase data value, or into nothing.** A value a parser cannot read yields no statement and is reported, per mapping and parameter, with examples ([0072](../decisions/0072-template-mappings.md) §5).
 
@@ -901,7 +901,7 @@ Recognition of template calls by name and parameters feeds mappings, here throug
 | `year-range` | `1850-1885`, `1850–1885`, `1850 to 1885` | Two values, written to the `start` and `end` properties the mapping names, or as `start time`/`end time` qualifiers |
 | `monolingual` | Plain text | Monolingual text in the source's `language` |
 
-Any parser may take `split = ","` (or `";"`, `"<br>"`), which splits the value and parses each piece, and `trim` patterns to remove from the text before parsing.
+Any parser may take `split`, a separator such as `","`, `";"` or `"<br>"`, or a list of them, which splits the value on each in turn and parses each piece ([0072](../decisions/0072-template-mappings.md) A2): `split = [",", " and "]` reads "Baptisms, confirmations, marriages, and deaths" as four record types and "Danish and Greenlandic" as two languages. `trim` patterns remove text from each piece before parsing.
 
 ### 7.4 Value maps
 
@@ -1014,7 +1014,7 @@ A line inside `<ref>` tags is not scanned for resources by default (`lines.in_re
 
 ### 8.5 Line settings and statements
 
-*Sources: [0073](../decisions/0073-lines-links-and-url-patterns.md) §5.*
+*Sources: [0073](../decisions/0073-lines-links-and-url-patterns.md) §5, A3, A4, A5, A6.*
 
 **A line subject gets its identity, its mention and its context as statements.** The `lines` field of an `extraction` source (§6.2):
 
@@ -1025,10 +1025,13 @@ A line inside `<ref>` tags is not scanned for resources by default (`lines.in_re
 | `ignore_hosts`, `first_link_only`, `in_ref`, `strip_params` | §8.2–8.4 |
 | `mentioned_in` | The property linking a resource to the guide page's subject, such as P1343 described by source |
 | `inherit` | Properties whose values on the guide page's subject are copied to each of its line subjects, such as the jurisdiction and record type a `CountrySidebar` gave the page |
-| `headings` | A value map (§7.4) and property: a heading or pseudo-heading in a line's path that the map holds adds that statement, so `'''Tithe Applotment'''` adds the record type it maps to |
+| `headings` | A value map (§7.4) and property, or a list of such pairs ([0073](../decisions/0073-lines-links-and-url-patterns.md) A3): for each pair, the nearest heading or pseudo-heading in a line's path that the map holds adds that statement, so `'''Tithe Applotment'''` adds the record type it maps to, and "Spanish Colonization (1521-1810)" under a second pair adds the colonial administration |
+| `providers` | A value map keyed by host, and a property ([0073](../decisions/0073-lines-links-and-url-patterns.md) A4): a link's host, then each of its parent domains in turn (`search.ancestry.com`, then `ancestry.com`), is looked up in the map, and the first hit adds that statement to the link's subject, such as its publisher. A call subject takes its provider from its mapping |
+| `generic_labels` | Link texts that name the site rather than the resource, such as "FamilySearch Catalog" or "Internet Archive", matched as value-map keys are ([0073](../decisions/0073-lines-links-and-url-patterns.md) A5): a link with such a text, with none, or whose text is its URL, takes the label of the line's first resource with a name of its own, so the catalog link beside a collection's own link is labelled with the collection |
+| `placeholders` | Patterns of text the wiki's boilerplate leaves for an editor to replace, such as `COUNTRY` or "(Add data here)" ([0073](../decisions/0073-lines-links-and-url-patterns.md) A6): a line holding one is still read, and is reported with its page, line and the pattern, so the page can be fixed at its source |
 | `columns` | For table rows: a column name and a property with a parser of §7.3, so the "Years covered" cell becomes start and end times and the "Language" cell a language |
 
-The statements on a line subject are, in order: its match-key identifiers and its label, on creation only (§6.4); `mentioned_in` the page subject; the inherited facets; the heading facets; the column facets. A call subject from §7 gets the same line statements beside its own mapping's. Every statement carries the source's reference (§6.5).
+The statements on a line subject are, in order: its match-key identifiers and its label, on creation only (§6.4); `mentioned_in` the page subject; the inherited facets; the heading facets; its provider; the column facets. A call subject from §7 gets the same line statements beside its own mapping's. Every statement carries the source's reference (§6.5).
 
 ### 8.6 Evidence
 
