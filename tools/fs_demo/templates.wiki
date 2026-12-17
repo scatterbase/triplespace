@@ -1,0 +1,38 @@
+<!--
+Stand-in templates for the FamilySearch demo's slice (SCA-639). The export holds no Template:
+pages, so setup.py creates these before it imports the slice, one page per section below, each
+opened by a line `=== Template:Name ===`. They are written for the demo, not copied from the
+Research Wiki: each draws what the call says (a link, a heading box, a reference list) with
+nothing but arguments and defaults, which is all the expander does so far (0042 §4; 11 §1.4).
+This comment is not a page.
+-->
+=== Template:FSC ===
+[https://www.familysearch.org/search/catalog/{{{1}}} {{{disp|FamilySearch Catalog {{{1}}}}}}]
+=== Template:FHL ===
+[https://www.familysearch.org/search/catalog/{{{1}}} {{{disp|FamilySearch Catalog {{{1}}}}}}]
+=== Template:RecordSearch ===
+[https://www.familysearch.org/search/collection/{{{1}}} {{{2|FamilySearch collection {{{1}}}}}}]
+=== Template:WorldCat ===
+[https://www.worldcat.org/oclc/{{{1}}} {{{disp|WorldCat {{{1}}}}}}]
+=== Template:Breadcrumb ===
+<div class="fs-breadcrumb" style="font-size:90%;margin-bottom:1em">[[Main Page|Research Wiki]] › {{{link1|}}} {{{link2|}}} {{{link3|}}} {{{link4|}}} › {{{link5|}}}</div>
+=== Template:CountrySidebar ===
+<div class="fs-sidebar" style="float:right;clear:right;width:15em;margin:0 0 1em 1em;padding:0.5em;border:1px solid #a2a9b1;background:#f8f9fa">
+'''[[{{{Country}}} Genealogy|{{{Name|{{{Country}}}}}} Genealogy]]'''
+
+{{{Topic Type|Topics}}}: {{{Records|}}}
+</div>
+=== Template:Saint Helena-sidebar ===
+<div class="fs-sidebar" style="float:right;clear:right;width:15em;margin:0 0 1em 1em;padding:0.5em;border:1px solid #a2a9b1;background:#f8f9fa">'''[[Saint Helena Genealogy]]'''</div>
+=== Template:Réunion Island-sidebar ===
+<div class="fs-sidebar" style="float:right;clear:right;width:15em;margin:0 0 1em 1em;padding:0.5em;border:1px solid #a2a9b1;background:#f8f9fa">'''[[Réunion Island Genealogy]]'''</div>
+=== Template:CT-sidebar ===
+<div class="fs-sidebar" style="float:right;clear:right;width:15em;margin:0 0 1em 1em;padding:0.5em;border:1px solid #a2a9b1;background:#f8f9fa">'''[[Connecticut, United States Genealogy|Connecticut Genealogy]]'''</div>
+=== Template:PA-sidebar ===
+<div class="fs-sidebar" style="float:right;clear:right;width:15em;margin:0 0 1em 1em;padding:0.5em;border:1px solid #a2a9b1;background:#f8f9fa">'''[[Pennsylvania, United States Genealogy|Pennsylvania Genealogy]]'''</div>
+=== Template:Reflist ===
+<references />
+=== Template:HR Helps ===
+''For help with research in {{{where|this place}}}, ask at a FamilySearch center or in the Research Wiki's community.''
+=== Template:FamilySearch Centers Intro no list ===
+FamilySearch centers give free access to the records and databases this page describes.

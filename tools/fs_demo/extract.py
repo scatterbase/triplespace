@@ -12,8 +12,9 @@ shapes of chapter 13 §7.2, §7.4 and §8.5), and writes two CSV files:
               reference on every statement reads (`WDP854:{page url}`, `P2:{line}`)
   the report  one row per problem: inverted year ranges, an identifier cited with
               different years on one page, a link's years that differ from its row's
-              "Years covered", lines with a year but no resource, and the strings no value
-              map holds, with a count and an example page
+              "Years covered", lines with a year but no resource, one resource's name with
+              two values of an identifier property (an alias, or two collections), and the
+              strings no value map holds, with a count and an example page
 
 Identifier properties' URL match patterns are read from the instance (`--api`), as
 13 §8.3 has them come from the properties themselves.
@@ -508,6 +509,7 @@ class Extractor:
                     cited[(pid, value)][years] = line
                 row.update(facts)
                 row["page url"] = [url]
+                row["page"] = [title]
                 row["line"] = [line.text if len(line.text) <= MAX_EVIDENCE else line.text[:MAX_EVIDENCE - 1] + "…"]
                 for k in row:
                     self.column(k)
@@ -565,6 +567,47 @@ class Extractor:
                 facts[spec["property"]] = values  # a column's values replace the heading's
         return facts
 
+    def stem(self, label: str) -> str:
+        """A resource's name without a trailing place: `…, Malta`, `…, Fiji` or the boilerplate's
+        `…, COUNTRY` name one collection, where the place is a key of a value map or a placeholder."""
+        head, _, tail = label.rpartition(",")
+        if head and (any(norm(tail) in m for m in self.maps.maps.values())
+                     or any(rx.search(tail) for rx in self.placeholders)):
+            return head.strip()
+        return label.strip()
+
+    def alias_report(self) -> None:
+        """One resource under two identifiers of one property: rows on different pages whose names
+        differ only by a trailing place and whose values of an identifier property differ, no page
+        citing two of them (Ancestry's collection as `ukforeignvitals` on Malta's page and as
+        `1993` on Fiji's). The import matches by identifier, so these become two items; the report
+        names them for a person to judge."""
+        seen: Dict[Tuple[str, str], Dict[str, List[str]]] = collections.defaultdict(dict)
+        names: Dict[str, str] = {}
+        for row in self.rows:
+            stem = self.stem(row["label"][0])
+            key = norm(stem)
+            names.setdefault(key, stem)
+            for pid in self.settings["identifiers"]:
+                for value in row.get(pid, []):
+                    pages = seen[(key, pid)].setdefault(value, [])
+                    if row["page"][0] not in pages:
+                        pages.append(row["page"][0])
+        for (key, pid), values in sorted(seen.items()):
+            # A page that cites two of the values lists two resources of one name (parish
+            # registers under separate headings): only values no page holds together are
+            # one resource cited two ways.
+            pages_of = [set(p) for p in values.values()]
+            if len(values) < 2 or any(a & b for i, a in enumerate(pages_of) for b in pages_of[i + 1:]):
+                continue
+            shown = "; ".join(f"{v} on {', '.join(p[:3])}{' and others' if len(p) > 3 else ''}"
+                              for v, p in sorted(values.items(), key=lambda kv: -len(kv[1])))
+            # One page for each value, so that each way of citing it is a click away.
+            pages = [ps[0] for ps in values.values()]
+            self.problems.append({"kind": "identifier alias?", "page": "; ".join(pages), "line": "",
+                                  "detail": f'"{names[key]}" has {len(values)} values of {pid}: {shown}',
+                                  "evidence": ""})
+
     def unmapped_report(self) -> None:
         for (name, key), (count, pages) in sorted(self.maps.unmapped.items(), key=lambda kv: -kv[1][0]):
             self.problems.append({"kind": "unmapped string", "page": "; ".join(pages), "line": "",
@@ -601,9 +644,10 @@ def main() -> int:
             continue
         ex.run(title, revision.group(1) if revision else "", html.unescape(text.group(1)))
         n += 1
+    ex.alias_report()
     ex.unmapped_report()
 
-    columns = [c for c in ex.columns if c not in ("page url", "line")] + ["page url", "line"]
+    columns = [c for c in ex.columns if c not in ("page", "page url", "line")] + ["page url", "line"]
     with open(args.out, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(columns)
