@@ -244,6 +244,7 @@ pub async fn create_preserved(
     let Some(triplespace_accounts::oauth::Outcome::Identity {
         subject,
         username: provider_username,
+        ..
     }) = &flow.outcome
     else {
         return Ok(None);
@@ -269,6 +270,7 @@ pub async fn create_preserved(
     )
     .await?;
     if matches!(c, Conclusion::LoggedIn { .. } | Conclusion::Requested) {
+        external::keep_name(scope(ctx), &flow).await?;
         crate::flows::finish(&ctx.app, ctx.db(), &flow.state_hash).await?;
     }
     Ok(Some(answer(ctx, "createaccount", c)))

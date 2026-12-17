@@ -4,13 +4,13 @@ This chapter covers a tenant that records credentials: who may sign in to it and
 
 ## 1. A tenant as a credential registry
 
-*Sources: [0122](../decisions/0122-credential-registries.md) §1.*
+*Sources: [0122](../decisions/0122-credential-registries.md) §1, A1.*
 
 **A credential registry is a tenant with `credentials.registry` on** ([0122](../decisions/0122-credential-registries.md) §1). It is an ordinary tenant: its credentials are entities, its awards are made by subsidiaries, its requests are log events, and its rules are settings and ACLs. Turning the setting on changes four things: the tenant's user pages are rendered from data (§2.2); the award routes and `Special:AwardCredential` are served (§4, §5); the issuer's checks apply to every write to a credential entity (§4.3); and the tenant's account names follow `login.names` as the instance sets it, for which a registry is expected to choose `random` ([07](07-actors-and-accounts.md) §2.11).
 
 **What a registry does not do.** Teaching, coursework, examinations and grading happen elsewhere, in a learning platform such as Open edX. The registry learns that someone passed only from a request a person files (§4.1). It holds the credential, the holder's proven accounts, and the record of who awarded what, when, and on whose authority.
 
-**Who edits.** A registry's holders edit nothing. The tenant restricts `edit` on its local graph, by an ACL ([09](09-security-and-moderation.md) §4), to the `credential-issuer` group, which holds only issuer subsidiaries (§4.2). Holders sign in, link accounts and read.
+**Who edits.** A registry's holders edit nothing. The tenant restricts `edit` by its own `tenant` ACL ([09](09-security-and-moderation.md) §4.7), the target that encloses everything in the tenant, to the `credential-issuer` group, which holds only issuer subsidiaries (§4.2): most of a registry's users cannot edit anything, and that is a fact about the tenant, not about one of its graphs ([0122](../decisions/0122-credential-registries.md) A1). Holders sign in, link accounts and read.
 
 ## 2. Holders and their profiles
 

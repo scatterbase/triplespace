@@ -8,8 +8,12 @@
 # login        true if the issuer may serve as an identity provider for local login (0010 §10).
 # providers    Provider slugs whose adapters attribute actors to this issuer.
 # [issuer.oauth] For an issuer that serves login through OAuth 2.0 (0088 §1): `authorize`, `token` and
-#              `profile` endpoints (https); `subject`, "central" (CentralAuth IDs) or "local" (the
-#              wiki's own user IDs); `register`, where an operator registers a consumer; `label`,
+#              `profile` endpoints (https); `subject`, "central" (CentralAuth IDs), "local" (the
+#              wiki's own user IDs) or "provider" (the provider's own IDs, kept as given; 0122 §2);
+#              `subject_field`, `username_field` and `name_field`, the profile's fields that hold
+#              the subject, the username and the display name, by default `sub`, `username` and
+#              `name`; `scope`, where the provider needs one to answer the profile call;
+#              `register`, where an operator registers a consumer; `label`,
 #              what a login button names ("Log in with {label}"), else `name`. Needs
 #              `login = true`. The client credential is never here: `triplespace-cli oauth-client set`.
 
@@ -178,40 +182,42 @@ users_api = "https://en.wikipedia.org/w/api.php"
 login = false
 providers = ["enwiki"]
 
-# PENDING (0122 §2): GitHub and LinkedIn as login issuers. Written as comments until scatter-providers'
-# issuer parser accepts `subject = "provider"` and the field map `subject_field`, `username_field`
-# and `name_field` (07 §2.7); see Pending allocations in README.md.
-#
-# [[issuer]]
-# code = "github"
-# name = "GitHub"
-# actor_model = "numeric"
-# iri = "https://api.github.com/user/{id}"
-# login = true
-# providers = []
-# [issuer.oauth]
-# authorize = "https://github.com/login/oauth/authorize"
-# token = "https://github.com/login/oauth/access_token"
-# profile = "https://api.github.com/user"
-# subject = "provider"
-# subject_field = "id"
-# username_field = "login"
-# name_field = "name"
-# register = "https://github.com/settings/applications/new"
-# label = "GitHub"
-#
-# [[issuer]]
-# code = "linkedin"
-# name = "LinkedIn"
-# actor_model = "numeric"
-# # No IRI: LinkedIn publishes no page for an OpenID Connect subject (07 §3.1).
-# login = true
-# providers = []
-# [issuer.oauth]
-# authorize = "https://www.linkedin.com/oauth/v2/authorization"
-# token = "https://www.linkedin.com/oauth/v2/accessToken"
-# profile = "https://api.linkedin.com/v2/userinfo"
-# subject = "provider"
-# name_field = "name"
-# register = "https://www.linkedin.com/developers/apps"
-# label = "LinkedIn"
+# GitHub and LinkedIn as login issuers (0122 §2; 07 §2.7). Their subjects are their own IDs, kept
+# as given (`subject = "provider"`), and the field map says where the profile holds them.
+# GitHub's user endpoint is not OpenID Connect; LinkedIn's is OpenID Connect's userinfo and needs
+# the `openid profile` scope to answer.
+
+[[issuer]]
+code = "github"
+name = "GitHub"
+actor_model = "numeric"
+iri = "https://api.github.com/user/{id}"
+login = true
+providers = []
+[issuer.oauth]
+authorize = "https://github.com/login/oauth/authorize"
+token = "https://github.com/login/oauth/access_token"
+profile = "https://api.github.com/user"
+subject = "provider"
+subject_field = "id"
+username_field = "login"
+name_field = "name"
+register = "https://github.com/settings/applications/new"
+label = "GitHub"
+
+[[issuer]]
+code = "linkedin"
+name = "LinkedIn"
+actor_model = "numeric"
+# No IRI: LinkedIn publishes no page for an OpenID Connect subject (07 §3.1).
+login = true
+providers = []
+[issuer.oauth]
+authorize = "https://www.linkedin.com/oauth/v2/authorization"
+token = "https://www.linkedin.com/oauth/v2/accessToken"
+profile = "https://api.linkedin.com/v2/userinfo"
+subject = "provider"
+scope = "openid profile"
+name_field = "name"
+register = "https://www.linkedin.com/developers/apps"
+label = "LinkedIn"

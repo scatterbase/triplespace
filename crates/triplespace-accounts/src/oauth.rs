@@ -327,8 +327,10 @@ pub enum Outcome {
     Identity {
         /// The normalized subject.
         subject: String,
-        /// Their username there.
+        /// Their username there; the subject, where the profile has no username.
         username: String,
+        /// Their display name there, where the profile has one (0122 §3).
+        name: Option<String>,
     },
     /// Why not: a message code (`ts-oauth-denied`, `ts-oauth-failed`).
     Error(String),
@@ -337,8 +339,12 @@ pub enum Outcome {
 impl Outcome {
     fn to_json(&self) -> Value {
         match self {
-            Self::Identity { subject, username } => {
-                json!({"subject": subject, "username": username})
+            Self::Identity {
+                subject,
+                username,
+                name,
+            } => {
+                json!({"subject": subject, "username": username, "name": name})
             }
             Self::Error(code) => json!({"error": code}),
         }
@@ -358,6 +364,7 @@ impl Outcome {
         Some(Self::Identity {
             subject: v["subject"].as_str()?.to_string(),
             username: v["username"].as_str().unwrap_or_default().to_string(),
+            name: v["name"].as_str().map(str::to_owned),
         })
     }
 }
@@ -484,6 +491,9 @@ pub fn authorize_url(
         .append_pair("state", state)
         .append_pair("code_challenge", &pkce_challenge(verifier))
         .append_pair("code_challenge_method", "S256");
+    if let Some(scope) = &endpoints.scope {
+        u.query_pairs_mut().append_pair("scope", scope);
+    }
     u.to_string()
 }
 
@@ -708,10 +718,55 @@ pub async fn sweep<C: GenericClient>(client: &C) -> Result<u64, AccountsError> {
 /// Who the provider says a token's holder is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Profile {
-    /// `sub`, as the provider wrote it.
+    /// The subject, as the provider wrote it.
     pub sub: String,
-    /// `username`.
+    /// The username; empty where the profile has none.
     pub username: String,
+    /// The display name, where the profile has one (0122 §3).
+    pub name: Option<String>,
+}
+
+/// The most characters of a display name that are kept (0122 §3).
+pub const DISPLAY_NAME_MAX_CHARS: usize = 255;
+
+/// Reads a provider's profile through its issuer's field map (0122 §2): the subject, a
+/// string or a number; the username; and the display name, trimmed, without control
+/// characters, `None` when it is absent or empty. Every other field is ignored.
+///
+/// # Errors
+///
+/// If the profile has no subject.
+pub fn read_profile(endpoints: &OAuthEndpoints, profile: &Value) -> Result<Profile, UpstreamError> {
+    let sub = match &profile[endpoints.subject_field.as_str()] {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => {
+            return Err(UpstreamError(format!(
+                "the profile has no {}",
+                endpoints.subject_field
+            )));
+        }
+    };
+    let name = profile[endpoints.name_field.as_str()]
+        .as_str()
+        .map(|n| {
+            n.chars()
+                .filter(|c| !c.is_control())
+                .collect::<String>()
+                .trim()
+                .chars()
+                .take(DISPLAY_NAME_MAX_CHARS)
+                .collect::<String>()
+        })
+        .filter(|n| !n.is_empty());
+    Ok(Profile {
+        sub,
+        username: profile[endpoints.username_field.as_str()]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
+        name,
+    })
 }
 
 /// A user on a source wiki, as `list=users&usprop=centralids` answers.
@@ -791,6 +846,8 @@ impl Upstream for HttpUpstream {
             let token: Value = self
                 .http
                 .post(&endpoints.token)
+                // GitHub answers form-encoded unless asked for JSON (0122 §2).
+                .header(reqwest::header::ACCEPT, "application/json")
                 .form(&[
                     ("grant_type", "authorization_code"),
                     ("code", code),
@@ -814,6 +871,7 @@ impl Upstream for HttpUpstream {
                 .http
                 .get(&endpoints.profile)
                 .bearer_auth(access)
+                .header(reqwest::header::ACCEPT, "application/json")
                 .send()
                 .await
                 .map_err(upstream)?
@@ -822,15 +880,7 @@ impl Upstream for HttpUpstream {
                 .json()
                 .await
                 .map_err(upstream)?;
-            let sub = match &profile["sub"] {
-                Value::String(s) => s.clone(),
-                Value::Number(n) => n.to_string(),
-                _ => return Err(UpstreamError("the profile has no sub".into())),
-            };
-            Ok(Profile {
-                sub,
-                username: profile["username"].as_str().unwrap_or_default().to_string(),
-            })
+            read_profile(endpoints, &profile)
         })
     }
 
@@ -913,6 +963,10 @@ mod tests {
             token: "https://meta.wikimedia.org/w/rest.php/oauth2/access_token".into(),
             profile: "https://meta.wikimedia.org/w/rest.php/oauth2/resource/profile".into(),
             subject: scatter_actors::issuer::SubjectKind::Central,
+            subject_field: "sub".into(),
+            username_field: "username".into(),
+            name_field: "name".into(),
+            scope: None,
             register: None,
             label: "Wikimedia".into(),
         };
@@ -928,6 +982,19 @@ mod tests {
         assert_eq!(q["state"], "st");
         assert_eq!(q["code_challenge"], pkce_challenge("ver"));
         assert_eq!(q["code_challenge_method"], "S256");
+        assert!(
+            !q.contains_key("scope"),
+            "no scope unless the issuer names one"
+        );
+        let scoped = OAuthEndpoints {
+            scope: Some("openid profile".into()),
+            ..ep.clone()
+        };
+        let u = url::Url::parse(&authorize_url(&scoped, &c, "st", "ver")).unwrap();
+        assert!(
+            u.query_pairs()
+                .any(|(k, v)| k == "scope" && v == "openid profile")
+        );
         assert!(
             !format!("{c:?}").contains("secret: "),
             "the secret is not printed"
@@ -952,11 +1019,59 @@ mod tests {
     }
 
     #[test]
+    fn profiles_are_read_through_the_field_map() {
+        // 0122 §2, §3
+        let reg = scatter_actors::issuer::IssuerRegistry::default_registry();
+        let of = |code: &str| reg.by_code(code).unwrap().oauth.clone().unwrap();
+        // MediaWiki's profile: `sub`, `username`, and no display name.
+        let wm = read_profile(
+            &of("wikimedia-central"),
+            &json!({"sub": "mw:CentralAuth:7", "username": "Ada", "email": "x@example.org"}),
+        )
+        .unwrap();
+        assert_eq!(
+            (wm.sub.as_str(), wm.username.as_str()),
+            ("mw:CentralAuth:7", "Ada")
+        );
+        assert_eq!(wm.name, None);
+        // GitHub's user endpoint: a numeric `id`, `login` and `name`.
+        let gh = read_profile(
+            &of("github"),
+            &json!({"id": 583_231, "login": "octocat", "name": " The Octocat\u{0007} "}),
+        )
+        .unwrap();
+        assert_eq!(
+            (gh.sub.as_str(), gh.username.as_str()),
+            ("583231", "octocat")
+        );
+        assert_eq!(gh.name.as_deref(), Some("The Octocat"));
+        // A GitHub account with no name set answers `null`.
+        let unnamed =
+            read_profile(&of("github"), &json!({"id": 1, "login": "x", "name": null})).unwrap();
+        assert_eq!(unnamed.name, None);
+        // LinkedIn's userinfo: `sub` and `name`, and no username.
+        let li = read_profile(
+            &of("linkedin"),
+            &json!({"sub": "782bbtaQ", "name": "Jane Doe", "locale": "en-US"}),
+        )
+        .unwrap();
+        assert_eq!((li.sub.as_str(), li.username.as_str()), ("782bbtaQ", ""));
+        assert_eq!(li.name.as_deref(), Some("Jane Doe"));
+        assert!(read_profile(&of("github"), &json!({"sub": "7"})).is_err());
+    }
+
+    #[test]
     fn outcomes_round_trip() {
         for o in [
             Outcome::Identity {
                 subject: "7".into(),
                 username: "A".into(),
+                name: Some("Ada".into()),
+            },
+            Outcome::Identity {
+                subject: "8".into(),
+                username: "B".into(),
+                name: None,
             },
             Outcome::Error("ts-oauth-denied".into()),
         ] {

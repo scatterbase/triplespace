@@ -2,6 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
+- **Updated:** 2026-12-17 (A2)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -135,8 +136,9 @@ James's direction, from the design discussion of 2026-12-15:
   request it carries out, so a request is carried out once.
 - **The learning platform is outside.** Grading, the exam and access to the paid module stay in
   Open edX; the registry learns of a pass only through a request an instructor files.
-- **New login issuers cost code.** GitHub's profile is not OpenID Connect, so the issuer registry
-  needs a field map, which its parser does not accept yet (pending allocation).
+- ~~**New login issuers cost code.** GitHub's profile is not OpenID Connect, so the issuer registry
+  needs a field map, which its parser does not accept yet (pending allocation).~~ *The parser
+  accepts the field map, and a new issuer is a registry entry (A2).*
 
 ## Open questions
 
@@ -153,3 +155,21 @@ James's direction, from the design discussion of 2026-12-15:
 - [Verifiable Credentials Data Model v2.0](https://www.w3.org/TR/vc-data-model-2.0/), W3C.
 - [Data Integrity EdDSA Cryptosuites v1.0](https://www.w3.org/TR/vc-di-eddsa/), W3C.
 - [WikiLearn](https://meta.wikimedia.org/wiki/WikiLearn), Wikimedia Foundation.
+
+## Amendment log
+
+### A1. Edit is restricted on the tenant, not on its local graph
+
+- **Date:** 2026-12-17
+- **Source:** Direct: James, review of the certification project plan, 2026-12-17
+- **Change:** amends §1
+- **Summary:** A registry restricts `edit` by its `tenant` ACL, to the `credential-issuer` group, rather than by an ACL on its local graph. James: "an edit restriction on the target reflects how the Triplespace tenant issuing the credentials will work—most users won't be able to edit." The tenant is the target that encloses everything in it, and its ACL is served today, while graph ACLs are deferred (09 §4.6); this changed 25 §1.
+
+Replaced text: 25 §1.
+
+### A2. An issuer may name a scope; how a provider's own subject and display name are read
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building the profile field map, 2026-12-17; confirmed by James, 2026-12-17
+- **Change:** extends §2, §3
+- **Summary:** Three calls made while building (07 §2.7). (1) An issuer's `oauth` table may name a `scope`, which the authorization request carries; `linkedin` names `openid profile`, without which LinkedIn's userinfo does not answer, and `wikimedia-central` and `github` name none, so what they are asked is unchanged. §2 gave the field map and no scope. (2) A provider's own subject is trimmed and kept as given, and refused when empty, over 255 bytes, or holding white space or a control character, so that a malformed profile cannot become an actor key. (3) The display name is kept trimmed, without control characters and cut to 255 characters, and cleared when a later profile gives none. Not yet run against GitHub's or LinkedIn's live endpoints: whether LinkedIn accepts the PKCE parameters the client always sends is unverified.

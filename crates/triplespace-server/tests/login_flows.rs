@@ -92,6 +92,10 @@ fn endpoints() -> OAuthEndpoints {
         token: "https://provider.example/token".into(),
         profile: "https://provider.example/profile".into(),
         subject: SubjectKind::Central,
+        subject_field: "sub".into(),
+        username_field: "username".into(),
+        name_field: "name".into(),
+        scope: None,
         register: None,
         label: "Provider".into(),
     }
@@ -141,6 +145,7 @@ async fn identify(
     flow.outcome = Some(Outcome::Identity {
         subject: "5001".into(),
         username: "Bob".into(),
+        name: None,
     });
     flows::set_outcome(app, db, &flow).await.unwrap();
     let flow = flows::find(app, db, tenant, state).await.unwrap().unwrap();

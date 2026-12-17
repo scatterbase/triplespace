@@ -49,6 +49,7 @@ impl Upstream for Fake {
             Ok(Profile {
                 sub: sub.into(),
                 username: username.into(),
+                name: None,
             })
         })
     }

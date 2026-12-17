@@ -292,8 +292,15 @@ async fn identify(scope: Scope<'_>, flow: &Flow, code: &str) -> Result<Outcome, 
     };
     Ok(match endpoints.subject.normalize(&profile.sub) {
         Some(subject) => Outcome::Identity {
+            // An issuer whose profile has no username is named by its subject where a
+            // username is needed (0122 §2).
+            username: if profile.username.is_empty() {
+                subject.clone()
+            } else {
+                profile.username
+            },
             subject,
-            username: profile.username,
+            name: profile.name,
         },
         None => failed(),
     })
@@ -355,11 +362,33 @@ pub async fn conclude(
     flow: &Flow,
     caller: Caller<'_>,
 ) -> Result<Conclusion, ApiError> {
+    let conclusion = apply(scope, flow, caller).await?;
+    keep_name(scope, flow).await?;
+    Ok(conclusion)
+}
+
+/// Keeps the display name the provider just gave on the identity's binding, where the
+/// identity is bound by now (0122 §3): refreshed by every flow, whatever its purpose. An
+/// identity still pending has no binding, and its name is kept when its login is made.
+///
+/// # Errors
+///
+/// If the store fails.
+pub async fn keep_name(scope: Scope<'_>, flow: &Flow) -> Result<(), ApiError> {
+    if let Some(Outcome::Identity { subject, name, .. }) = &flow.outcome {
+        bindings::set_name(scope.db, &flow.issuer, subject, name.as_deref()).await?;
+    }
+    Ok(())
+}
+
+async fn apply(scope: Scope<'_>, flow: &Flow, caller: Caller<'_>) -> Result<Conclusion, ApiError> {
     if caller.session != Some(flow.session.as_str()) {
         return Ok(Conclusion::Refused(Refusal::of("ts-oauth-state")));
     }
     let (subject, username) = match &flow.outcome {
-        Some(Outcome::Identity { subject, username }) => (subject.clone(), username.clone()),
+        Some(Outcome::Identity {
+            subject, username, ..
+        }) => (subject.clone(), username.clone()),
         Some(Outcome::Error(code)) => {
             crate::flows::finish(scope.app, scope.db, &flow.state_hash).await?;
             let code = match code.as_str() {
@@ -601,6 +630,9 @@ async fn vouch(
         return Ok(Vouched::NoUser);
     };
     let userid = match endpoints.subject {
+        // Vouching reclaims an account adopted from a wiki (0088 §8): no other
+        // provider's subject names one.
+        scatter_actors::issuer::SubjectKind::Provider => None,
         scatter_actors::issuer::SubjectKind::Local => subject.parse::<u64>().ok(),
         scatter_actors::issuer::SubjectKind::Central => {
             let Some(api) = source_api(scope).await? else {
