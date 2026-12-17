@@ -187,6 +187,8 @@ rest_operations! {
     get "/auth/{issuer}/callback" => auth::callback;
     get "/auth/pending" => auth::pending;
     get "/account" => auth::account;
+    post "/account/links" => auth::link_start;
+    delete "/account/links/{target}" => auth::unlink;
     get "/tenancy" => tenancy::handle;
     post "/tenancy/requests" => tenancy_requests::post;
     get "/tenancy/requests" => tenancy_requests::list;

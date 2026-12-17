@@ -6,6 +6,8 @@
 //! [`conclude`].
 
 use scatter_actors::issuer::{Issuer, IssuerRegistry};
+use scatter_actors::key::ActorKey;
+use scatter_actors::{AccountLink, LinkError, LinkTarget};
 use serde_json::Value;
 use triplespace_accounts::login::{LoginError, open_for};
 use triplespace_accounts::oauth::{self, Door, Flow, NewFlow, Outcome, Purpose};
@@ -15,6 +17,7 @@ use triplespace_accounts::{bindings, challenge, logins};
 use triplespace_api_ingest::accounts::{
     CreateError, Credential, create, reclaim, rename_to_derived,
 };
+use triplespace_api_ingest::links::{self, LinkFailure};
 
 use triplespace_projections::queries;
 
@@ -172,6 +175,8 @@ pub fn message(code: &str) -> &'static str {
         "ts-name-reserved" => {
             "That name is reserved: an account held it once, or it begins with a provider's label and a hyphen."
         }
+        "ts-link-taken" => "That account is already linked to another account on this wiki.",
+        "ts-link-unavailable" => "Accounts of that provider cannot be linked on this wiki.",
         _ => "The sign-in did not complete.",
     }
 }
@@ -333,6 +338,8 @@ pub enum Conclusion {
     Requested,
     /// A sign-in method was added to the session's account.
     Linked,
+    /// The session's account is publicly linked to the provider's account (0122 §4).
+    AccountLinked,
     /// Refused.
     Refused(Refusal),
     /// An account request holds the identity and is waiting, or was rejected.
@@ -365,9 +372,136 @@ pub async fn conclude(
     flow: &Flow,
     caller: Caller<'_>,
 ) -> Result<Conclusion, ApiError> {
-    let conclusion = apply(scope, flow, caller).await?;
+    // The username the identity's binding held before this flow: what a link that names
+    // its account by username was written under (0122 §4).
+    let was = match &flow.outcome {
+        Some(Outcome::Identity { subject, .. }) => {
+            username_before(scope, &flow.issuer, subject).await?
+        }
+        _ => None,
+    };
+    let conclusion = apply(scope, flow, caller, was.as_deref()).await?;
     keep_name(scope, flow).await?;
+    if matches!(conclusion, Conclusion::LoggedIn { .. } | Conclusion::Linked) {
+        refresh_link(scope, flow, was.as_deref()).await?;
+    }
     Ok(conclusion)
+}
+
+/// The username an identity's binding holds, where the identity is bound.
+async fn username_before(
+    scope: Scope<'_>,
+    issuer: &str,
+    subject: &str,
+) -> Result<Option<String>, ApiError> {
+    let Some(login) = bindings::find(scope.db, "", issuer, subject)
+        .await?
+        .and_then(|h| logins::id_of(&h))
+    else {
+        return Ok(None);
+    };
+    Ok(bindings::of_login(scope.db, login)
+        .await?
+        .into_iter()
+        .find(|b| b.issuer == issuer && b.subject == subject)
+        .and_then(|b| b.username))
+}
+
+/// The public link an identity makes (0122 §4): by username under an issuer whose
+/// subjects are never published, else by the actor key of its subject, with the username
+/// where the profile gave one of its own.
+fn link_for(
+    issuer: &Issuer,
+    subject: &str,
+    username: &str,
+    name: Option<&str>,
+) -> Option<AccountLink> {
+    let endpoints = issuer.oauth.as_ref()?;
+    let name = name.map(str::to_owned);
+    if endpoints.linked_by_name() {
+        return Some(AccountLink::named(&issuer.code, username, name));
+    }
+    let key = ActorKey::parse(&format!("{}:{subject}", issuer.code)).ok()?;
+    Some(AccountLink::keyed(
+        key,
+        (username != subject).then(|| username.to_owned()),
+        name,
+    ))
+}
+
+/// What a link written for `username` points at.
+fn target_for(issuer: &Issuer, subject: &str, username: &str) -> Option<LinkTarget> {
+    link_for(issuer, subject, username, None)?.target().ok()
+}
+
+/// Carries what the provider's profile just gave to the link the identity's account
+/// holds on this tenant, if it holds one (0122 §4): a new username or display name, by
+/// erasing the link's record and writing it again.
+async fn refresh_link(scope: Scope<'_>, flow: &Flow, was: Option<&str>) -> Result<(), ApiError> {
+    let Some(Outcome::Identity {
+        subject,
+        username,
+        name,
+    }) = &flow.outcome
+    else {
+        return Ok(());
+    };
+    let tenant = scope.tenant.slug.as_str();
+    let Some(issuer) = Scope::registry().by_code(&flow.issuer) else {
+        return Ok(());
+    };
+    let (Some(was), Some(link)) = (
+        target_for(issuer, subject, was.unwrap_or(username)),
+        link_for(issuer, subject, username, name.as_deref()),
+    ) else {
+        return Ok(());
+    };
+    let login = bindings::find(scope.db, "", &flow.issuer, subject)
+        .await?
+        .and_then(|h| logins::id_of(&h));
+    let Some(actor_key) = (match login {
+        Some(l) => logins::account_of(scope.db, tenant, l).await?,
+        None => None,
+    }) else {
+        return Ok(());
+    };
+    // Most accounts hold no link, and most links read as the profile does: look before
+    // opening a unit of work.
+    let held = links::of(scope.db, tenant, &actor_key)
+        .await
+        .map_err(ApiError::internal)?;
+    let Some((_, row)) = held.iter().find(|(t, _)| *t == was) else {
+        return Ok(());
+    };
+    if link.target().ok().as_ref() == Some(&was)
+        && row.username == link.username
+        && row.name == link.name
+    {
+        return Ok(());
+    }
+    let store = scope.app.accounts_store();
+    let mut cx = scatter_projection::Backend::begin(store).await?;
+    match links::refresh(
+        store,
+        scope.app.pipeline(),
+        &mut cx,
+        tenant,
+        &actor_key,
+        &was,
+        &link,
+        crate::edit::now_micros(),
+    )
+    .await
+    {
+        Ok(_) => {
+            scatter_projection::Backend::commit(store, cx).await?;
+            Ok(())
+        }
+        Err(e) => {
+            let _ = scatter_projection::Backend::rollback(store, cx).await;
+            Err(ApiError::internal(e))
+        }
+    }
 }
 
 /// Keeps the display name the provider just gave on the identity's binding, where the
@@ -384,14 +518,22 @@ pub async fn keep_name(scope: Scope<'_>, flow: &Flow) -> Result<(), ApiError> {
     Ok(())
 }
 
-async fn apply(scope: Scope<'_>, flow: &Flow, caller: Caller<'_>) -> Result<Conclusion, ApiError> {
+#[allow(clippy::too_many_lines)]
+async fn apply(
+    scope: Scope<'_>,
+    flow: &Flow,
+    caller: Caller<'_>,
+    was: Option<&str>,
+) -> Result<Conclusion, ApiError> {
     if caller.session != Some(flow.session.as_str()) {
         return Ok(Conclusion::Refused(Refusal::of("ts-oauth-state")));
     }
-    let (subject, username) = match &flow.outcome {
+    let (subject, username, name) = match &flow.outcome {
         Some(Outcome::Identity {
-            subject, username, ..
-        }) => (subject.clone(), username.clone()),
+            subject,
+            username,
+            name,
+        }) => (subject.clone(), username.clone(), name.clone()),
         Some(Outcome::Error(code)) => {
             crate::flows::finish(scope.app, scope.db, &flow.state_hash).await?;
             let code = match code.as_str() {
@@ -462,6 +604,28 @@ async fn apply(scope: Scope<'_>, flow: &Flow, caller: Caller<'_>) -> Result<Conc
                 }
                 (None, Some(me), Some(_)) => {
                     link(scope, me, &flow.issuer, &subject, &username).await?
+                }
+            }
+        }
+        Purpose::AccountLink => {
+            let mine = match caller.actor_key {
+                Some(me) => logins::login_of(scope.db, tenant, me).await?,
+                None => None,
+            };
+            match (login, caller.actor_key, mine) {
+                (_, None, _) | (_, _, None) => Conclusion::Refused(Refusal::of("ts-oauth-state")),
+                // The provider's account signs in to someone else: it is theirs to link.
+                (Some(l), Some(_), Some(m)) if l != m => {
+                    Conclusion::Refused(Refusal::of("ts-oauth-bound-elsewhere"))
+                }
+                (bound, Some(me), Some(_)) => {
+                    let identity = Identity {
+                        issuer: &flow.issuer,
+                        subject: &subject,
+                        username: &username,
+                        name: name.as_deref(),
+                    };
+                    account_link(scope, me, identity, was, bound.is_some()).await?
                 }
             }
         }
@@ -744,6 +908,99 @@ async fn link(
             Ok(Conclusion::Refused(Refusal::of("ts-strict-identity")))
         }
         Err(e) => {
+            let _ = scatter_projection::Backend::rollback(store, cx).await;
+            Err(ApiError::internal(e))
+        }
+    }
+}
+
+/// What a provider's profile said, for [`account_link`].
+#[derive(Clone, Copy)]
+struct Identity<'a> {
+    issuer: &'a str,
+    subject: &'a str,
+    username: &'a str,
+    name: Option<&'a str>,
+}
+
+/// Links the session's account publicly to the provider's account it has just
+/// authenticated with (0122 §4; 07 §3.1). An identity bound to no login becomes a sign-in
+/// method of the account's login first, since a link is made through a binding (0122 A5);
+/// one the account linked under an earlier username is carried to the new one.
+async fn account_link(
+    scope: Scope<'_>,
+    me: &str,
+    identity: Identity<'_>,
+    was: Option<&str>,
+    bound: bool,
+) -> Result<Conclusion, ApiError> {
+    let refused = |code| Ok(Conclusion::Refused(Refusal::of(code)));
+    let Some(issuer) = Scope::registry().by_code(identity.issuer) else {
+        return refused("ts-link-unavailable");
+    };
+    let Some(link) = link_for(issuer, identity.subject, identity.username, identity.name) else {
+        return refused("ts-link-unavailable");
+    };
+    let store = scope.app.accounts_store();
+    let tenant = scope.tenant.slug.as_str();
+    let now = crate::edit::now_micros();
+    let mut cx = scatter_projection::Backend::begin(store).await?;
+    let done: Result<(), Result<&'static str, String>> = async {
+        if !bound {
+            triplespace_api_ingest::accounts::bind(
+                store,
+                scope.app.pipeline(),
+                &mut cx,
+                tenant,
+                me,
+                identity.issuer,
+                identity.subject,
+                Some(identity.username),
+                me,
+                now,
+            )
+            .await
+            .map_err(|e| match e {
+                CreateError::Bound => Ok("ts-oauth-bound-elsewhere"),
+                CreateError::StrictIdentity => Ok("ts-strict-identity"),
+                e => Err(e.to_string()),
+            })?;
+        }
+        let failure = |e: LinkFailure| match e {
+            LinkFailure::Refused(LinkError::AlreadyLinked { .. }) => Ok("ts-link-taken"),
+            LinkFailure::Refused(_) => Ok("ts-link-unavailable"),
+            LinkFailure::Store(e) => Err(e),
+        };
+        if let Some(was) = was.and_then(|u| target_for(issuer, identity.subject, u)) {
+            links::refresh(
+                store,
+                scope.app.pipeline(),
+                &mut cx,
+                tenant,
+                me,
+                &was,
+                &link,
+                now,
+            )
+            .await
+            .map_err(failure)?;
+        }
+        links::link(store, scope.app.pipeline(), &mut cx, tenant, me, &link, now)
+            .await
+            .map_err(failure)?;
+        Ok(())
+    }
+    .await;
+    match done {
+        Ok(()) => {
+            scatter_projection::Backend::commit(store, cx).await?;
+            Ok(Conclusion::AccountLinked)
+        }
+        Err(Ok(code)) => {
+            let _ = scatter_projection::Backend::rollback(store, cx).await;
+            refused(code)
+        }
+        Err(Err(e)) => {
             let _ = scatter_projection::Backend::rollback(store, cx).await;
             Err(ApiError::internal(e))
         }

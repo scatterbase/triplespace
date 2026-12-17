@@ -2930,7 +2930,7 @@
       "get": {
         "operationId": "getAccount",
         "summary": "The holder's account",
-        "description": "Holder only: the name and the sign-in methods, each external binding with when it was added and last used and whether the tenant still offers its issuer, whether a password is set, and the issuers that can be added (0088 §7). `no-store`.",
+        "description": "Holder only: the name and the sign-in methods, each external binding with when it was added and last used and whether the tenant still offers its issuer, whether a password is set, and the issuers that can be added (0088 §7); and the account's public links, with the issuers it can still be linked under (0122 §4; 07 §3.1). `no-store`.",
         "responses": {
           "200": {
             "description": "The account.",
@@ -3013,6 +3013,70 @@
                     "ways": {
                       "type": "integer",
                       "description": "How many ways to log in the account has; the last cannot be removed."
+                    },
+                    "links": {
+                      "type": "array",
+                      "description": "The account's public links to accounts it holds elsewhere (07 §3.1).",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "target",
+                          "issuer",
+                          "label"
+                        ],
+                        "properties": {
+                          "target": {
+                            "type": "string",
+                            "description": "What the link points at, as `DELETE /account/links/{target}` takes it: the foreign actor key, or `{issuer}:{username}` for a link that names its account by username."
+                          },
+                          "issuer": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "username": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "The account's username as its provider last gave it."
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "The display name the provider last gave."
+                          },
+                          "url": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "The account's own page, where the provider has one."
+                          }
+                        }
+                      }
+                    },
+                    "can_link": {
+                      "type": "array",
+                      "description": "The issuers the account holds no link under yet.",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "issuer",
+                          "label"
+                        ],
+                        "properties": {
+                          "issuer": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -3021,6 +3085,144 @@
           },
           "401": {
             "description": "`notloggedin`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Not a tenant of this instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/links": {
+      "post": {
+        "operationId": "startAccountLink",
+        "summary": "Begin linking an account held elsewhere",
+        "description": "Holder only, in a session. Begins the flow that links the caller's account publicly to the account it holds with `issuer` (0122 §4; 07 §3.1). The browser posts the issuer's button here; the answer is a `303` to the provider's authorization URL, where the holder logs in again, or to `Special:Account` with `tserror` when the issuer is not offered, the token does not check out or the caller is not a primary account. The provider returns to `GET /auth/{issuer}/callback`, which writes the link and answers `303` to `Special:Account`. An account the caller's login does not sign in with yet becomes one of its sign-in methods. `no-store`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "issuer",
+                  "token"
+                ],
+                "properties": {
+                  "issuer": {
+                    "type": "string",
+                    "description": "An issuer that serves login through OAuth, such as `wikimedia-central`, `github` or `linkedin`."
+                  },
+                  "token": {
+                    "type": "string",
+                    "description": "The session's CSRF token."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "303": {
+            "description": "To the provider, or back with `tserror`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Where to go next."
+              }
+            }
+          },
+          "421": {
+            "description": "Not a tenant of this instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/links/{target}": {
+      "delete": {
+        "operationId": "unlinkAccount",
+        "summary": "Remove a public account link",
+        "description": "Holder only. Removes the link the caller's account holds to `target` by erasing its record with reason class `privacy`, so that no history keeps it (0007 §7; 07 §3.1). The sign-in method behind the link stays. A request made with a session cookie carries its CSRF token as the `token` query parameter. `no-store`.",
+        "parameters": [
+          {
+            "name": "target",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The link's `target` as `GET /account` lists it: the foreign actor key, such as `github:583231`, or `{issuer}:{username}` for a link that names its account by username, such as `wikimedia-central:Example`."
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The link removed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "unlinked": {
+                      "type": "string",
+                      "description": "The target."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`notloggedin`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`badtoken`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`ts-no-link`: the caller's account holds no such link.",
             "content": {
               "application/json": {
                 "schema": {

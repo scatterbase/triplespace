@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use triplespace_client::issuers::start_path;
+use triplespace_client::issuers::{LINK_PATH, start_path};
 use triplespace_client::{AccountInfo, CacheInfo, EmailInfo, LoginIssuer};
 
 use triplespace_ui_kit::Site;
@@ -172,6 +172,10 @@ fn key_of(code: &str) -> Option<&'static str> {
         "ts-key-revoked" => "ts-account-key-revoked-notice",
         "ts-linked" => "ts-account-linked",
         "ts-unlinked" => "ts-account-unlinked",
+        "ts-link-made" => "ts-account-link-made",
+        "ts-link-removed" => "ts-account-link-removed",
+        "ts-link-taken" => "ts-link-taken",
+        "ts-link-unavailable" => "ts-link-unavailable",
         "userexists" => "ts-createaccount-userexists",
         "acct_creation_throttle_hit" => "ts-createaccount-throttle",
         _ => return None,
@@ -220,6 +224,8 @@ pub struct AccountPage {
     pub login: Option<Choice>,
     /// The Sign-in methods section.
     pub methods: Option<SignInMethods>,
+    /// The Linked accounts section (0122 §4).
+    pub links: Option<LinkedAccounts>,
     /// The Email addresses section (0100 §6).
     pub email: Option<EmailSection>,
     /// The Subsidiaries section (0024 §9).
@@ -525,6 +531,118 @@ fn sign_in_model(m: &Messages, a: &AccountInfo, token: &str) -> SignInMethods {
     }
 }
 
+/// The Linked accounts section (19 §2.4; 07 §3.1): the accounts the holder has chosen to
+/// show, which anyone can see, each with its unlink form, and a button per issuer still
+/// to link. A link button posts straight to `POST /account/links`, which sends the
+/// browser to the provider to sign in again; an unlink form posts back to the page with
+/// `link_action`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct LinkedAccounts {
+    /// The heading.
+    pub heading: String,
+    /// That the section is public.
+    pub public: String,
+    /// What a link is.
+    pub intro: String,
+    /// That there are none.
+    pub empty: Option<String>,
+    /// The links.
+    pub items: Vec<LinkedAccount>,
+    /// Where the unlink forms post.
+    pub action: String,
+    /// The CSRF token.
+    pub token: String,
+    /// Unlink, a destructive button.
+    pub remove: triplespace_ui_kit::codex::ButtonModel,
+    /// What unlinking does, under the list.
+    pub remove_note: Option<String>,
+    /// Where the link forms post.
+    pub link_action: String,
+    /// One button per issuer still to link.
+    pub add: Vec<LinkButton>,
+    /// What linking does, under the buttons.
+    pub note: Option<String>,
+}
+
+/// One linked account.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct LinkedAccount {
+    /// What `DELETE /account/links/{target}` takes.
+    pub target: String,
+    /// The issuer's name.
+    pub label: String,
+    /// The account as its provider names it: the display name, the username, or both.
+    pub text: String,
+    /// The account's own page, where the provider has one.
+    pub href: Option<String>,
+}
+
+/// One issuer's link button.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct LinkButton {
+    /// The issuer's code.
+    pub issuer: String,
+    /// Its button.
+    pub button: triplespace_ui_kit::codex::ButtonModel,
+}
+
+/// The Linked accounts section's model; nothing for an account that holds no link and
+/// can make none, as a subsidiary.
+fn links_model(m: &Messages, a: &AccountInfo, token: &str) -> Option<LinkedAccounts> {
+    if a.links.is_empty() && a.can_link.is_empty() {
+        return None;
+    }
+    Some(LinkedAccounts {
+        heading: m.get("ts-account-links-heading"),
+        public: m.get("ts-account-public"),
+        intro: m.get("ts-account-links-intro"),
+        empty: a.links.is_empty().then(|| m.get("ts-account-links-none")),
+        items: a
+            .links
+            .iter()
+            .map(|l| LinkedAccount {
+                target: l.target.clone(),
+                label: l.label.clone(),
+                text: match (&l.name, &l.username) {
+                    (Some(n), Some(u)) if n != u => {
+                        m.with("ts-account-link-name-username", &[n, u])
+                    }
+                    (Some(n), _) => n.clone(),
+                    (None, Some(u)) => u.clone(),
+                    (None, None) => l.label.clone(),
+                },
+                href: l.url.clone(),
+            })
+            .collect(),
+        action: format!("/w/index.php?title={}", title_url(TITLE)),
+        token: token.to_string(),
+        remove: Button {
+            label: &m.get("ts-account-link-remove"),
+            kind: "submit",
+            action: Action::Destructive,
+            weight: Weight::Normal,
+        }
+        .model(),
+        remove_note: (!a.links.is_empty()).then(|| m.get("ts-account-link-remove-note")),
+        link_action: LINK_PATH.to_string(),
+        add: a
+            .can_link
+            .iter()
+            .map(|i| LinkButton {
+                issuer: i.issuer.clone(),
+                button: Button {
+                    label: &m.with("ts-account-link-button", &[&i.label]),
+                    kind: "submit",
+                    action: Action::Default,
+                    weight: Weight::Normal,
+                }
+                .model(),
+            })
+            .collect(),
+        note: (!a.can_link.is_empty()).then(|| m.get("ts-account-link-note")),
+    })
+}
+
 fn account_page(
     cx: &Context,
     headers: &HeaderMap,
@@ -587,6 +705,7 @@ async fn render_with(
                 cx.m.get("ts-login"),
             )),
             methods: None,
+            links: None,
             email: None,
             subsidiaries: None,
         };
@@ -600,6 +719,7 @@ async fn render_with(
                 login_needed: Some(cx.m.get("ts-account-login-needed")),
                 login: None,
                 methods: None,
+                links: None,
                 email: None,
                 subsidiaries: None,
             };
@@ -626,6 +746,7 @@ async fn render_with(
         login_needed: None,
         login: None,
         methods: Some(sign_in_model(&cx.m, &account, &t.value.value)),
+        links: links_model(&cx.m, &account, &t.value.value),
         email: email
             .as_ref()
             .map(|e| email_model(&cx.m, e, &t.value.value)),
@@ -840,7 +961,8 @@ fn no_store(mut r: Response) -> Response {
 }
 
 /// `POST Special:Account`: removes a sign-in method, with `email_action` acts on an
-/// email address, or with `subsidiary_action` on a subsidiary.
+/// email address, with `subsidiary_action` on a subsidiary, or with `link_action` removes
+/// a public account link.
 pub async fn post(
     site: &Site,
     headers: &HeaderMap,
@@ -859,6 +981,36 @@ pub async fn post(
         return post_subsidiary(site, &mut cx, headers, &incoming, form).await;
     }
     let field = |k: &str| form.get(k).map_or("", String::as_str);
+    if form.contains_key("link_action") {
+        return match site
+            .client()
+            .unlink_account(&incoming, field("target"), field("token"))
+            .await
+        {
+            Ok(Ok(())) => pages::see_other(
+                &format!(
+                    "/wiki/{}?tsnotice=ts-link-removed#linked-accounts",
+                    title_url(TITLE)
+                ),
+                &[],
+            ),
+            Ok(Err(code)) => {
+                let text = match code.as_str() {
+                    "badtoken" => cx.m.get("ts-login-expired"),
+                    _ => cx.m.get("ts-account-link-remove-failed"),
+                };
+                render(
+                    site,
+                    &mut cx,
+                    headers,
+                    &incoming,
+                    Some((MessageKind::Error, text)),
+                )
+                .await
+            }
+            Err(e) => pages::api_failed(&cx, headers, &e),
+        };
+    }
     match site
         .client()
         .unlink(&incoming, field("issuer"), field("token"))
@@ -988,6 +1140,7 @@ mod tests {
     /// Special:Account's sign-in methods: Remove disabled for the last way to log in, with
     /// the note that says why; a binding the wiki no longer offers says so.
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn the_sign_in_methods() {
         let m = Messages::for_language("en");
         let binding = |code: &str, available: bool| triplespace_client::issuers::Binding {
@@ -1002,6 +1155,7 @@ mod tests {
             login_needed: None,
             login: None,
             methods: Some(sign_in_model(&m, a, "t&k")),
+            links: links_model(&m, a, "t&k"),
             email: None,
             subsidiaries: None,
         };
@@ -1012,8 +1166,11 @@ mod tests {
             can_add: Vec::new(),
             ways: 1,
             external_required: false,
+            links: Vec::new(),
+            can_link: Vec::new(),
         };
         let html = drawn(&m, "special/account.html", page(&last));
+        assert!(!html.contains("linked-accounts"), "no links, none to make");
         assert!(
             html.contains("disabled aria-describedby=\"ts-signin-last\""),
             "{html}"
@@ -1038,5 +1195,67 @@ mod tests {
         assert!(html.contains("ts-signin__unavailable"), "{html}");
         assert!(html.contains("ts-signin__note"), "{html}");
         assert!(html.contains("Add Wikimedia"), "{html}");
+
+        // 0122 §4: the Linked accounts section is public; a link names the account as
+        // its provider does and points at its page where it has one; each has its unlink
+        // form, and each issuer still to link a button that posts to the API.
+        let link = |issuer: &str, label: &str, username: Option<&str>, url: Option<&str>| {
+            triplespace_client::AccountLink {
+                target: format!("{issuer}:x"),
+                issuer: issuer.into(),
+                label: label.into(),
+                username: username.map(str::to_owned),
+                name: Some("Bob Example".into()),
+                url: url.map(str::to_owned),
+            }
+        };
+        let linked = AccountInfo {
+            links: vec![
+                link(
+                    "github",
+                    "GitHub",
+                    Some("octocat"),
+                    Some("https://github.com/octocat"),
+                ),
+                link("linkedin", "LinkedIn", None, None),
+            ],
+            can_link: vec![LoginIssuer {
+                issuer: "wikimedia-central".into(),
+                label: "Wikimedia".into(),
+                origin: None,
+            }],
+            ..two
+        };
+        let html = drawn(&m, "special/account.html", page(&linked));
+        assert!(html.contains("id=\"linked-accounts\""), "{html}");
+        assert!(html.contains("Linked accounts"), "{html}");
+        assert!(
+            html.contains(
+                "<a class=\"ts-links__account\" href=\"https://github.com/octocat\" rel=\"me noopener\">Bob Example (octocat)</a>"
+            ),
+            "{html}"
+        );
+        assert!(
+            html.contains("<span class=\"ts-links__account\">Bob Example</span>"),
+            "no page: no link ({html})"
+        );
+        assert!(
+            html.contains("name=\"link_action\" value=\"unlink\"")
+                && html.contains("name=\"target\" value=\"github:x\""),
+            "{html}"
+        );
+        assert!(
+            html.contains(
+                "action=\"/w/rest.php/triplespace/v0/account/links\"><input type=\"hidden\" name=\"issuer\" value=\"wikimedia-central\">"
+            ),
+            "{html}"
+        );
+        assert!(html.contains("Link Wikimedia account"), "{html}");
+        let none_yet = AccountInfo {
+            links: Vec::new(),
+            ..linked
+        };
+        let html = drawn(&m, "special/account.html", page(&none_yet));
+        assert!(html.contains("You have not linked any accounts."), "{html}");
     }
 }

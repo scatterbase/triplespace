@@ -1,0 +1,676 @@
+//! Public account links end to end (ADR 0122 §4; 07 §3.1), with a fake provider behind
+//! [`Upstream`]: `POST /account/links` and the callback that concludes it; the global
+//! Wikimedia account linked by its username and never by its central ID, GitHub and
+//! LinkedIn by their keys; an identity bound to no login becoming a sign-in method; a
+//! provider account that signs in to someone else refused; the username and the display
+//! name following the provider's profile at the next login; and
+//! `DELETE /account/links/{target}`, which erases the record. Needs
+//! `TRIPLESPACE_TEST_DATABASE_URL`; vacuous without it.
+
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt as _;
+use scatter_actors::issuer::OAuthEndpoints;
+use serde_json::{Value, json};
+use tokio_postgres::{Config, NoTls};
+use tower::ServiceExt as _;
+use triplespace_accounts::Secret;
+use triplespace_accounts::oauth::{
+    self, BoxFuture, Client as OAuthClient, Profile, SourceUser, Upstream, UpstreamError,
+};
+use triplespace_api_action::{App, Config as ServerConfig, Mode, router_with};
+use triplespace_cli::instance;
+
+const DB: &str = "tslinks_test";
+const HOST: &str = "registry.example";
+const TENANT: &str = "registry";
+const REST: &str = "/w/rest.php/triplespace/v0";
+const WIKIMEDIA: &str = "wikimedia-central";
+
+fn admin_config() -> Option<Config> {
+    let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").ok()?;
+    Some(url.parse().expect("TRIPLESPACE_TEST_DATABASE_URL parses"))
+}
+
+async fn fresh_database() -> String {
+    let (client, connection) = admin_config()
+        .unwrap()
+        .connect(NoTls)
+        .await
+        .expect("connect");
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    let _ = client
+        .batch_execute(&format!("DROP DATABASE IF EXISTS {DB} WITH (FORCE)"))
+        .await;
+    client
+        .batch_execute(&format!("CREATE DATABASE {DB}"))
+        .await
+        .expect("create database");
+    triplespace_db::scratch::drop_at_thread_end(DB);
+    let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").unwrap();
+    url.rsplit_once('/')
+        .map(|(head, _)| format!("{head}/{DB}"))
+        .unwrap()
+}
+
+/// What an exchange was sent: code, verifier, client ID, secret, redirect URI.
+type Exchange = (String, String, String, String, String);
+
+/// What the provider answers for a code: subject, username, display name.
+type Answer = (String, String, Option<String>);
+
+/// A provider and a source wiki that answer from tables, and remember what they were
+/// sent.
+#[derive(Default)]
+struct Fake {
+    /// code → (sub, username, display name)
+    codes: Mutex<BTreeMap<String, Answer>>,
+    /// username → user on the source wiki
+    source: BTreeMap<String, SourceUser>,
+    /// The (code, verifier, client_id, secret, redirect_uri) of each exchange.
+    seen: Mutex<Vec<Exchange>>,
+}
+
+impl Upstream for Fake {
+    fn identify<'a>(
+        &'a self,
+        _endpoints: &'a OAuthEndpoints,
+        client: &'a OAuthClient,
+        code: &'a str,
+        verifier: &'a str,
+    ) -> BoxFuture<'a, Result<Profile, UpstreamError>> {
+        Box::pin(async move {
+            self.seen.lock().unwrap().push((
+                code.into(),
+                verifier.into(),
+                client.client_id.clone(),
+                client.secret.clone(),
+                client.redirect_uri.clone(),
+            ));
+            let (sub, username, name) = self
+                .codes
+                .lock()
+                .unwrap()
+                .get(code)
+                .cloned()
+                .ok_or_else(|| UpstreamError("invalid_grant".into()))?;
+            Ok(Profile {
+                sub,
+                username,
+                name,
+            })
+        })
+    }
+
+    fn source_user<'a>(
+        &'a self,
+        users_api: &'a str,
+        username: &'a str,
+    ) -> BoxFuture<'a, Result<Option<SourceUser>, UpstreamError>> {
+        Box::pin(async move {
+            let _ = users_api;
+            Ok(self.source.get(username).cloned())
+        })
+    }
+}
+
+fn enc(s: &str) -> String {
+    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
+}
+
+/// A browser: one session cookie, one address.
+struct Browser {
+    router: Router,
+    cookie: Option<String>,
+    address: SocketAddr,
+}
+
+struct Reply {
+    status: StatusCode,
+    location: Option<String>,
+    body: Value,
+}
+
+impl Browser {
+    fn new(router: &Router, address: [u8; 4]) -> Self {
+        Self {
+            router: router.clone(),
+            cookie: None,
+            address: SocketAddr::from((address, 50000)),
+        }
+    }
+
+    async fn send(
+        &mut self,
+        method: &str,
+        uri: &str,
+        ct: Option<&str>,
+        body: Option<String>,
+    ) -> Reply {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::HOST, HOST);
+        if let Some(c) = &self.cookie {
+            req = req.header(header::COOKIE, format!("triplespace_session={c}"));
+        }
+        if let Some(ct) = ct {
+            req = req.header(header::CONTENT_TYPE, ct);
+        }
+        let mut req = req.body(body.map_or_else(Body::empty, Body::from)).unwrap();
+        req.extensions_mut().insert(ConnectInfo(self.address));
+        let response = self.router.clone().oneshot(req).await.unwrap();
+        let status = response.status();
+        if let Some(sc) = response.headers().get(header::SET_COOKIE) {
+            let value = sc
+                .to_str()
+                .unwrap()
+                .strip_prefix("triplespace_session=")
+                .and_then(|r| r.split(';').next())
+                .unwrap()
+                .to_string();
+            self.cookie = if value.is_empty() { None } else { Some(value) };
+        }
+        let location = response
+            .headers()
+            .get(header::LOCATION)
+            .map(|v| v.to_str().unwrap().to_string());
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body = serde_json::from_slice(&bytes)
+            .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()));
+        Reply {
+            status,
+            location,
+            body,
+        }
+    }
+
+    async fn api(&mut self, query: &str) -> Value {
+        let r = self
+            .send(
+                "GET",
+                &format!("/w/api.php?{query}&format=json&formatversion=2"),
+                None,
+                None,
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        r.body
+    }
+
+    async fn post(&mut self, form: &str) -> Value {
+        let r = self
+            .send(
+                "POST",
+                "/w/api.php",
+                Some("application/x-www-form-urlencoded"),
+                Some(format!("{form}&format=json&formatversion=2")),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        r.body
+    }
+
+    async fn token(&mut self, kind: &str) -> String {
+        self.api(&format!("action=query&meta=tokens&type={kind}"))
+            .await["query"]["tokens"][format!("{kind}token")]
+        .as_str()
+        .unwrap()
+        .to_string()
+    }
+
+    async fn whoami(&mut self) -> Option<String> {
+        let v = self.api("action=query&meta=userinfo").await;
+        let u = &v["query"]["userinfo"];
+        (u["anon"].as_bool() != Some(true) && u["id"].as_u64() != Some(0))
+            .then(|| u["name"].as_str().unwrap_or_default().to_string())
+    }
+
+    /// The site's door: posts the login button and follows the provider back with `code`.
+    async fn sign_in(&mut self, issuer: &str, code: &str) -> Reply {
+        let token = self.token("login").await;
+        let r = self
+            .send(
+                "POST",
+                &format!("{REST}/auth/{issuer}/start"),
+                Some("application/x-www-form-urlencoded"),
+                Some(format!(
+                    "purpose=login&logintoken={}&returnto=Main_Page",
+                    enc(&token)
+                )),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+        let state = query_of(r.location.as_deref().unwrap())["state"].clone();
+        self.callback(issuer, &state, code).await
+    }
+
+    /// `POST /account/links`: the provider's URL, or where a refusal sends the browser.
+    async fn link_start(&mut self, issuer: &str, token: &str) -> Reply {
+        self.send(
+            "POST",
+            &format!("{REST}/account/links"),
+            Some("application/x-www-form-urlencoded"),
+            Some(format!("issuer={issuer}&token={}", enc(token))),
+        )
+        .await
+    }
+
+    /// Links the account to the provider's account `code` stands for; the callback's reply.
+    async fn link(&mut self, issuer: &str, code: &str) -> Reply {
+        let token = self.token("csrf").await;
+        let r = self.link_start(issuer, &token).await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+        let to = r.location.as_deref().unwrap();
+        assert!(!to.contains("tserror"), "{to}");
+        let state = query_of(to)["state"].clone();
+        self.callback(issuer, &state, code).await
+    }
+
+    /// The provider's answer, as the browser follows it back.
+    async fn callback(&mut self, issuer: &str, state: &str, code: &str) -> Reply {
+        self.send(
+            "GET",
+            &format!(
+                "{REST}/auth/{issuer}/callback?state={}&code={code}",
+                enc(state)
+            ),
+            None,
+            None,
+        )
+        .await
+    }
+
+    async fn account(&mut self) -> Value {
+        let r = self
+            .send("GET", &format!("{REST}/account"), None, None)
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        r.body
+    }
+
+    async fn unlink(&mut self, target: &str, token: Option<&str>) -> Reply {
+        let query = token.map_or_else(String::new, |t| format!("?token={}", enc(t)));
+        self.send(
+            "DELETE",
+            &format!("{REST}/account/links/{}{query}", enc(target)),
+            None,
+            None,
+        )
+        .await
+    }
+}
+
+fn query_of(url: &str) -> BTreeMap<String, String> {
+    let u = url::Url::parse(url)
+        .unwrap_or_else(|_| url::Url::parse(&format!("https://{HOST}{url}")).unwrap());
+    u.query_pairs().into_owned().collect()
+}
+
+fn link_named<'a>(account: &'a Value, issuer: &str) -> Option<&'a Value> {
+    account["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["issuer"] == issuer)
+}
+
+/// How many links the tenant's view holds.
+async fn records(db: &tokio_postgres::Client) -> i64 {
+    db.query_one(
+        "SELECT count(*) FROM view.account_link WHERE tenant = $1",
+        &[&TENANT],
+    )
+    .await
+    .unwrap()
+    .get(0)
+}
+
+fn codes_of(account: &Value, field: &str) -> Vec<String> {
+    account[field]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["issuer"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn account_links() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let database = fresh_database().await;
+    let dir = std::env::temp_dir().join(format!("tslinks-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let pw = dir.join("owner.pw");
+    std::fs::write(&pw, "owner-secret-1234\n").unwrap();
+    instance::run(instance::Create {
+        database: database.clone(),
+        key_file: dir.join("triplespace.key"),
+        tenant: TENANT.into(),
+        base: format!("https://{HOST}"),
+        name: Some("Registry".into()),
+        farm_slug: "testfarm".into(),
+        tenancy: "isolated".into(),
+        farm_base: None,
+        providers: vec![],
+        adopt: None,
+        owner: Some(7),
+        owner_name: "Alice".into(),
+        owner_password_file: Some(pw),
+    })
+    .await
+    .expect("instance create");
+    let code = |sub: &str, username: &str, name: Option<&str>| {
+        (
+            sub.to_string(),
+            username.to_string(),
+            name.map(str::to_owned),
+        )
+    };
+    let fake = Arc::new(Fake {
+        codes: Mutex::new(
+            [
+                (
+                    "wm-bob",
+                    code("mw:CentralAuth:5001", "Bob", Some("Bob Example")),
+                ),
+                ("wm-robert", code("5001", "Robert", Some("Robert Example"))),
+                ("wm-carol", code("7001", "Carol", None)),
+                ("gh-bob", code("583231", "octocat", Some("The Octocat"))),
+                (
+                    "gh-bob-renamed",
+                    code("583231", "octocat", Some("Octo Cat")),
+                ),
+                // LinkedIn's profile has no username.
+                ("li-bob", code("782bbtaQ", "", Some("Bob B."))),
+            ]
+            .into_iter()
+            .map(|(c, p)| (c.to_string(), p))
+            .collect(),
+        ),
+        source: BTreeMap::new(),
+        seen: Mutex::default(),
+    });
+    let secret = Secret::derive(&[7u8; 32]);
+    let pool = triplespace_db::scratch::pools(&database, 4);
+    let app = App::with_upstream(
+        pool.clone(),
+        secret.clone(),
+        ServerConfig {
+            mode: Mode::Production,
+            trusted_proxies: vec![],
+            dev_tenant: None,
+            farm: triplespace_cli::common::farm_at(&database).await.unwrap(),
+            auth_base: None,
+            generator: "Triplespace test".into(),
+            version: None,
+        },
+        fake.clone(),
+    )
+    .unwrap();
+    let router = router_with(app.clone(), triplespace_api_rest::routes());
+    let db = pool.accounts.get().await.unwrap();
+    let registry = scatter_actors::issuer::IssuerRegistry::default_registry();
+    for issuer in [WIKIMEDIA, "github", "linkedin"] {
+        oauth::set_client(
+            &**db,
+            &secret,
+            registry,
+            "",
+            issuer,
+            "client-123",
+            "s3cret",
+            &oauth::callback_url(&format!("https://{HOST}"), issuer),
+        )
+        .await
+        .unwrap();
+    }
+
+    // Bob signs in with Wikimedia and makes an account. Nothing is linked by that: a
+    // binding is private, and a link is never inferred from one (0007 §7).
+    let mut bob = Browser::new(&router, [203, 0, 113, 21]);
+    let r = bob.sign_in(WIKIMEDIA, "wm-bob").await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let token = bob.token("createaccount").await;
+    let v = bob
+        .post(&format!(
+            "action=createaccount&username=Bob&createpreservestate=1&createtoken={}&createreturnurl=https://{HOST}/",
+            enc(&token)
+        ))
+        .await;
+    assert_eq!(v["createaccount"]["status"], "PASS", "{v}");
+    assert_eq!(bob.whoami().await.as_deref(), Some("Bob"));
+    let a = bob.account().await;
+    assert_eq!(a["links"], json!([]), "{a}");
+    assert_eq!(
+        codes_of(&a, "can_link"),
+        [WIKIMEDIA, "github", "linkedin"],
+        "every offered issuer can be linked: {a}"
+    );
+    let me = a["actor"].as_str().unwrap().to_string();
+
+    // 0122 §4: only the holder's own request starts a link, in their session, with its
+    // CSRF token.
+    let r = bob.link_start(WIKIMEDIA, "wrong").await;
+    assert!(
+        r.location
+            .as_deref()
+            .unwrap()
+            .contains("tserror=ts-oauth-state"),
+        "a link needs the session's token"
+    );
+    let mut anon = Browser::new(&router, [203, 0, 113, 22]);
+    let r = anon.link_start(WIKIMEDIA, "+\\").await;
+    assert!(
+        r.location
+            .as_deref()
+            .unwrap()
+            .contains("tserror=ts-oauth-state"),
+        "a link needs an account"
+    );
+
+    // The global Wikimedia account, authenticated again, is linked by its username: the
+    // central ID stays on the private binding (0122 §4; 07 §1.1).
+    let r = bob.link(WIKIMEDIA, "wm-bob").await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    assert_eq!(
+        r.location.as_deref(),
+        Some("/wiki/Special:Account?tsnotice=ts-link-made#linked-accounts")
+    );
+    let a = bob.account().await;
+    assert_eq!(
+        a["links"],
+        json!([{
+            "target": "wikimedia-central:Bob",
+            "issuer": WIKIMEDIA,
+            "label": "Wikimedia",
+            "username": "Bob",
+            "name": "Bob Example",
+            "url": "https://meta.wikimedia.org/wiki/Special:CentralAuth/Bob",
+        }]),
+        "{a}"
+    );
+    assert_eq!(codes_of(&a, "can_link"), ["github", "linkedin"]);
+    let row = db
+        .query_one(
+            "SELECT local_actor, foreign_actor, issuer, username, name
+             FROM view.account_link WHERE tenant = $1",
+            &[&TENANT],
+        )
+        .await
+        .unwrap();
+    assert_eq!(row.get::<_, String>(0), me);
+    assert_eq!(
+        row.get::<_, Option<String>>(1),
+        None,
+        "no key: no central ID"
+    );
+    assert_eq!(row.get::<_, String>(2), WIKIMEDIA);
+    // Linking again changes nothing.
+    let r = bob.link(WIKIMEDIA, "wm-bob").await;
+    assert!(r.location.as_deref().unwrap().contains("ts-link-made"));
+    assert_eq!(records(&db).await, 1);
+
+    // A GitHub account Bob's login does not sign in with yet: linking it makes it a
+    // sign-in method too, since a link is made through a binding (0122 A5), and names it
+    // by its numeric ID, with the page of the login the profile gave.
+    assert_eq!(codes_of(&a, "bindings"), [WIKIMEDIA]);
+    let r = bob.link("github", "gh-bob").await;
+    assert!(
+        r.location.as_deref().unwrap().contains("ts-link-made"),
+        "{:?}",
+        r.location
+    );
+    let a = bob.account().await;
+    assert_eq!(
+        link_named(&a, "github"),
+        Some(&json!({
+            "target": "github:583231",
+            "issuer": "github",
+            "label": "GitHub",
+            "username": "octocat",
+            "name": "The Octocat",
+            "url": "https://github.com/octocat",
+        })),
+        "{a}"
+    );
+    let mut bound = codes_of(&a, "bindings");
+    bound.sort();
+    assert_eq!(bound, ["github", WIKIMEDIA]);
+
+    // LinkedIn gives no username and has no page the instance can name: the link shows
+    // the provider and the display name.
+    let r = bob.link("linkedin", "li-bob").await;
+    assert!(r.location.as_deref().unwrap().contains("ts-link-made"));
+    let a = bob.account().await;
+    assert_eq!(
+        link_named(&a, "linkedin"),
+        Some(&json!({
+            "target": "linkedin:782bbtaQ",
+            "issuer": "linkedin",
+            "label": "LinkedIn",
+            "username": null,
+            "name": "Bob B.",
+            "url": null,
+        })),
+        "{a}"
+    );
+    assert_eq!(codes_of(&a, "can_link"), Vec::<String>::new());
+    assert_eq!(records(&db).await, 3);
+
+    // A foreign account is linked to at most one local account: Carol cannot link the
+    // GitHub account that signs in to Bob.
+    let mut carol = Browser::new(&router, [203, 0, 113, 23]);
+    carol.sign_in(WIKIMEDIA, "wm-carol").await;
+    let token = carol.token("createaccount").await;
+    let v = carol
+        .post(&format!(
+            "action=createaccount&username=Carol&createpreservestate=1&createtoken={}&createreturnurl=https://{HOST}/",
+            enc(&token)
+        ))
+        .await;
+    assert_eq!(v["createaccount"]["status"], "PASS", "{v}");
+    let r = carol.link("github", "gh-bob").await;
+    assert_eq!(
+        r.location.as_deref(),
+        Some("/wiki/Special:Account?tserror=ts-oauth-bound-elsewhere#linked-accounts")
+    );
+    assert_eq!(carol.account().await["links"], json!([]));
+    // A profile with no display name links without one.
+    let r = carol.link(WIKIMEDIA, "wm-carol").await;
+    assert!(r.location.as_deref().unwrap().contains("ts-link-made"));
+    let a = carol.account().await;
+    assert_eq!(a["links"][0]["target"], "wikimedia-central:Carol");
+    assert_eq!(a["links"][0]["name"], Value::Null);
+    assert_eq!(records(&db).await, 4);
+
+    // A global rename is carried to the link at the holder's next login, and so is a new
+    // display name (0122 §4): the old record is erased, so the old name is in no history.
+    let before: i64 = db
+        .query_one(
+            "SELECT \"offset\" FROM view.account_link WHERE tenant = $1 AND username = 'Bob'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let mut bob2 = Browser::new(&router, [203, 0, 113, 24]);
+    let r = bob2.sign_in(WIKIMEDIA, "wm-robert").await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    assert_eq!(bob2.whoami().await.as_deref(), Some("Bob"));
+    let a = bob2.account().await;
+    assert_eq!(
+        link_named(&a, WIKIMEDIA),
+        Some(&json!({
+            "target": "wikimedia-central:Robert",
+            "issuer": WIKIMEDIA,
+            "label": "Wikimedia",
+            "username": "Robert",
+            "name": "Robert Example",
+            "url": "https://meta.wikimedia.org/wiki/Special:CentralAuth/Robert",
+        })),
+        "{a}"
+    );
+    assert_eq!(records(&db).await, 4, "the link moved; none was added");
+    let erased: i16 = db
+        .query_one(
+            "SELECT r.erased FROM log.record r JOIN log.partition p USING (partition)
+             WHERE p.tenant = $1 AND p.name = 'actors' AND r.\"offset\" = $2",
+            &[&TENANT, &before],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_ne!(erased, 0, "the record under the old name is erased");
+    // The same through the link flow: GitHub now gives another display name.
+    let r = bob2.link("github", "gh-bob-renamed").await;
+    assert!(r.location.as_deref().unwrap().contains("ts-link-made"));
+    let a = bob2.account().await;
+    assert_eq!(link_named(&a, "github").unwrap()["name"], "Octo Cat");
+    assert_eq!(records(&db).await, 4);
+
+    // Unlinking erases the link (0007 §7). It takes the session's token, removes only
+    // the caller's own link, and leaves the sign-in method.
+    let r = bob2.unlink("github:583231", None).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    assert_eq!(r.body["code"], "badtoken", "{}", r.body);
+    let carols = carol.token("csrf").await;
+    let r = carol.unlink("github:583231", Some(&carols)).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    let token = bob2.token("csrf").await;
+    let r = bob2.unlink("github:583231", Some(&token)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body, json!({"unlinked": "github:583231"}));
+    let a = bob2.account().await;
+    assert_eq!(link_named(&a, "github"), None, "{a}");
+    assert_eq!(codes_of(&a, "can_link"), ["github"]);
+    assert!(
+        codes_of(&a, "bindings").contains(&"github".to_string()),
+        "the sign-in method stays"
+    );
+    let r = bob2.unlink("github:583231", Some(&token)).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    assert_eq!(r.body["code"], "ts-no-link", "{}", r.body);
+    // A link by name is unlinked by the name it is listed under.
+    let r = bob2.unlink("wikimedia-central:Robert", Some(&token)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(records(&db).await, 2);
+    // And linked again.
+    let r = bob2.link("github", "gh-bob").await;
+    assert!(r.location.as_deref().unwrap().contains("ts-link-made"));
+    assert_eq!(records(&db).await, 3);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

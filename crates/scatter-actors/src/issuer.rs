@@ -101,6 +101,34 @@ pub struct OAuthEndpoints {
     pub register: Option<String>,
     /// What a login button names: "Log in with {label}".
     pub label: String,
+    /// The account's own page by username, with `{name}` (0122 §4): where a public link
+    /// to the account points a reader. Absent where the provider has no such page.
+    pub page: Option<String>,
+}
+
+impl OAuthEndpoints {
+    /// Whether a public link names the account by its username and never by its subject
+    /// (0122 §4): central IDs are not published (0007 §1).
+    #[must_use]
+    pub fn linked_by_name(&self) -> bool {
+        self.subject == SubjectKind::Central
+    }
+
+    /// The account's own page for `username`, percent-encoded into the template.
+    #[must_use]
+    pub fn page_for(&self, username: &str) -> Option<String> {
+        use std::fmt::Write as _;
+        let template = self.page.as_deref()?;
+        let mut encoded = String::with_capacity(username.len());
+        for b in username.bytes() {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+                encoded.push(char::from(b));
+            } else {
+                let _ = write!(encoded, "%{b:02X}");
+            }
+        }
+        Some(template.replace("{name}", &encoded))
+    }
 }
 
 /// The most bytes an OAuth issuer's `label` may have (0102 §2): with its hyphen, a strict
@@ -214,6 +242,8 @@ struct RawOAuth {
     register: Option<String>,
     #[serde(default)]
     label: Option<String>,
+    #[serde(default)]
+    page: Option<String>,
 }
 
 /// The template code every tenant issuer is instantiated from.
@@ -396,7 +426,17 @@ impl IssuerRegistry {
                             r.code
                         )));
                     }
+                    // The account's page by username (0122 §4).
+                    if let Some(p) = &o.page
+                        && (!p.starts_with("https://") || !p.contains("{name}"))
+                    {
+                        return Err(IssuerRegistryError::Toml(format!(
+                            "issuer `{}`: oauth.page `{p}` must be https and contain `{{name}}`",
+                            r.code
+                        )));
+                    }
                     Some(OAuthEndpoints {
+                        page: o.page,
                         authorize: o.authorize,
                         token: o.token,
                         profile: o.profile,

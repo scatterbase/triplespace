@@ -277,6 +277,8 @@ pub enum Purpose {
     Create,
     /// Adding a sign-in method to the session's account.
     Link,
+    /// Linking the session's account publicly to the provider's account (0122 §4).
+    AccountLink,
 }
 
 impl Purpose {
@@ -287,6 +289,7 @@ impl Purpose {
             Self::Login => "login",
             Self::Create => "create",
             Self::Link => "link",
+            Self::AccountLink => "account-link",
         }
     }
 
@@ -297,6 +300,7 @@ impl Purpose {
             "login" => Some(Self::Login),
             "create" => Some(Self::Create),
             "link" => Some(Self::Link),
+            "account-link" => Some(Self::AccountLink),
             _ => None,
         }
     }
@@ -969,6 +973,7 @@ mod tests {
             scope: None,
             register: None,
             label: "Wikimedia".into(),
+            page: None,
         };
         let c = Client {
             client_id: "abc".into(),

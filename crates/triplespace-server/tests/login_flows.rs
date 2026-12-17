@@ -98,6 +98,7 @@ fn endpoints() -> OAuthEndpoints {
         scope: None,
         register: None,
         label: "Provider".into(),
+        page: None,
     }
 }
 

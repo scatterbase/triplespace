@@ -317,7 +317,7 @@ fn answer(ctx: &mut Ctx, module: &str, c: Conclusion) -> ApiResponse {
                 "messagecode": "ts-account-requested",
             }),
         ),
-        Conclusion::Linked => status(module, json!({"status": "PASS"})),
+        Conclusion::Linked | Conclusion::AccountLinked => status(module, json!({"status": "PASS"})),
         Conclusion::Refused(r) => fail(module, &r),
         Conclusion::Request(RequestOutcome::Pending) => {
             fail(module, &Refusal::of("ts-account-pending"))

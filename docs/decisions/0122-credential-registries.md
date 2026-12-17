@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-17 (A4)
+- **Updated:** 2026-12-17 (A5)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -191,3 +191,12 @@ Replaced text: 07 §2.11.
 - **Summary:** A drawn name is `Account-` and eight base32 characters, not `Holder-`, and the reserved prefix is `Account-`. The name is a placeholder: it is shown where the site needs a username to function and nowhere by special effort, which confirms the first call of A3, that `Special:CreateAccount` does not show it before the account is made. James: "In general there isn't a need to show the randomly generated username since it's more of a placeholder. It should be shown in contexts where you are required to show a username for the site to function. But you don't need to go out of your way to show it." Nothing else in the registries or the code is named `Account-`. This changed 07 §2.11 and `login.names` in the settings registry.
 
 Replaced text: 07 §2.11.
+
+### A5. The link record, the link flow and its routes
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building account links, 2026-12-17; confirmed by James, 2026-12-17
+- **Change:** amends §4
+- **Summary:** Six calls made while building (07 §3.1). (1) A `link-account` record names its account by `foreign`, the actor key, or, with no `foreign`, by `issuer` and `username`, for an issuer whose login subjects are central IDs; both forms carry optional `username` and `name`. James chose this shape of three put to him on 2026-12-17, over publishing the central ID and over a username in the key position; the field names and bounds are the call. (2) Which form an issuer takes is `subject = "central"` in its `oauth` table, and the account's page is that table's new `page` template. (3) A link is made through a binding: an identity bound to another login is refused, and one bound to no login becomes a sign-in method of the holder's login in the same act, refused under strict names. §4 said the link is made through a provider the holder has a binding with; this lets a holder who signed in with GitHub link a Wikimedia account in one round trip, at the cost that the linked account can then sign in. (4) One live record stands for a link: a changed username or display name erases the record and writes it again, at the next login with that provider or the next link request, so that unlinking erases all there is. Appending a second record was the alternative, and would leave dropped names in history. (5) `POST /account/links` takes a form and answers `303` to the provider, as `/auth/{issuer}/start` does, and the flow has its own purpose, `account-link`; `DELETE /account/links/{target}` takes the foreign actor key or `{issuer}:{username}`, where the route catalogue had `{actor}`. (6) Every issuer the tenant offers for login can be linked. Not built by this entry's code: the RDF of a link, the prompt after an account is created, the Wikidata link of 0007 §7 step 2, and the public profile route. This changed 07 §3.1, 03 §4.5 and §4.16, `issuers.toml`, `routes.toml` and the `link-account` payload contract.
+
+Replaced text: 07 §3.1.

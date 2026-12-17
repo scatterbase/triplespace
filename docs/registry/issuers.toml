@@ -12,7 +12,8 @@
 #              wiki's own user IDs) or "provider" (the provider's own IDs, kept as given; 0122 §2);
 #              `subject_field`, `username_field` and `name_field`, the profile's fields that hold
 #              the subject, the username and the display name, by default `sub`, `username` and
-#              `name`; `scope`, where the provider needs one to answer the profile call;
+#              `name`; `scope`, where the provider needs one to answer the profile call; `page`, the
+#              account's own page by username, with `{name}`, where a public link points (0122 §4);
 #              `register`, where an operator registers a consumer; `label`,
 #              what a login button names ("Log in with {label}"), else `name`. Needs
 #              `login = true`. The client credential is never here: `triplespace-cli oauth-client set`.
@@ -109,6 +110,7 @@ profile = "https://meta.wikimedia.org/w/rest.php/oauth2/resource/profile"
 subject = "central"
 register = "https://meta.wikimedia.org/wiki/Special:OAuthConsumerRegistration/propose/oauth2"
 label = "Wikimedia"
+page = "https://meta.wikimedia.org/wiki/Special:CentralAuth/{name}"   # 0122 §4
 
 [[issuer]]
 code = "librarybase"
@@ -204,6 +206,7 @@ username_field = "login"
 name_field = "name"
 register = "https://github.com/settings/applications/new"
 label = "GitHub"
+page = "https://github.com/{name}"
 
 [[issuer]]
 code = "linkedin"
