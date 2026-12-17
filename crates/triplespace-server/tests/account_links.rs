@@ -672,5 +672,163 @@ async fn account_links() {
     assert!(r.location.as_deref().unwrap().contains("ts-link-made"));
     assert_eq!(records(&db).await, 3);
 
+    // 0122 §4; 25 §2.1: a credential registry asks a new holder for links as soon as the
+    // account is made, and the authentication that made it stands in for authenticating
+    // again while it is under five minutes old.
+    let mut alice = Browser::new(&router, [203, 0, 113, 25]);
+    let lt = alice.token("login").await;
+    let v = alice
+        .post(&format!(
+            "action=clientlogin&username=Alice&password=owner-secret-1234&logintoken={}&loginreturnurl=https://{HOST}/",
+            enc(&lt)
+        ))
+        .await;
+    assert_eq!(v["clientlogin"]["status"], "PASS", "{v}");
+    // Off the registry, a new account is not sent anywhere, and linking always goes to
+    // the provider: Carol's sign-in is as old as her account.
+    let token = carol.token("csrf").await;
+    let r = carol.link_start("linkedin", &token).await;
+    assert!(
+        r.location
+            .as_deref()
+            .unwrap()
+            .starts_with("https://www.linkedin.com/"),
+        "{:?}",
+        r.location
+    );
+    let prefs = carol
+        .send("GET", &format!("{REST}/account/preferences"), None, None)
+        .await;
+    assert!(
+        prefs.body["preferences"]["timezone"].is_object()
+            && prefs.body["preferences"]["credentials.name"].is_null(),
+        "a wiki that awards nothing asks for no name: {}",
+        prefs.body
+    );
+    let token = alice.token("csrf").await;
+    let base = alice
+        .send("GET", &format!("{REST}/settings"), None, None)
+        .await
+        .body["base"]
+        .clone();
+    let r = alice
+        .send(
+            "PATCH",
+            &format!("{REST}/settings"),
+            Some("application/json"),
+            Some(
+                json!({"set": {"credentials.registry": true}, "base": base, "token": token})
+                    .to_string(),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    fake.codes.lock().unwrap().insert(
+        "gh-dana".into(),
+        code("990001", "dana-dev", Some("Dana Dev")),
+    );
+    let mut dana = Browser::new(&router, [203, 0, 113, 26]);
+    dana.sign_in("github", "gh-dana").await;
+    let token = dana.token("createaccount").await;
+    let v = dana
+        .post(&format!(
+            "action=createaccount&username=Dana&createpreservestate=1&createtoken={}&createreturnurl=https://{HOST}/",
+            enc(&token)
+        ))
+        .await;
+    assert_eq!(v["createaccount"]["status"], "PASS", "{v}");
+    assert_eq!(
+        v["createaccount"]["tslinkprompt"], true,
+        "the site offers linking next: {v}"
+    );
+    assert_eq!(
+        dana.account().await["links"],
+        json!([]),
+        "nothing is linked unasked"
+    );
+    // The account she just signed in with links at once, with no trip to GitHub.
+    let token = dana.token("csrf").await;
+    let r = dana.link_start("github", &token).await;
+    assert_eq!(
+        r.location.as_deref(),
+        Some("/wiki/Special:Account?tsnotice=ts-link-made#linked-accounts")
+    );
+    let a = dana.account().await;
+    assert_eq!(
+        link_named(&a, "github"),
+        Some(&json!({
+            "target": "github:990001",
+            "issuer": "github",
+            "label": "GitHub",
+            "username": "dana-dev",
+            "name": "Dana Dev",
+            "url": "https://github.com/dana-dev",
+        })),
+        "{a}"
+    );
+    // Any other account she links by signing in to it.
+    let r = dana.link_start(WIKIMEDIA, &token).await;
+    assert!(
+        r.location
+            .as_deref()
+            .unwrap()
+            .starts_with("https://meta.wikimedia.org/"),
+        "{:?}",
+        r.location
+    );
+    // 0122 §7; 25 §3: a holder may give a name themselves. It is a preference, so
+    // private, and a registry offers it.
+    let r = dana
+        .send(
+            "PATCH",
+            &format!("{REST}/account/preferences"),
+            Some("application/json"),
+            Some(
+                json!({"set": {"credentials.name": "Dana D. Developer"}, "token": token})
+                    .to_string(),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let prefs = dana
+        .send("GET", &format!("{REST}/account/preferences"), None, None)
+        .await;
+    let name = &prefs.body["preferences"]["credentials.name"];
+    assert_eq!(name["value"], "Dana D. Developer", "{name}");
+    assert_eq!(name["group"], "interface", "{name}");
+    let a = dana.account().await;
+    assert!(
+        !a.to_string().contains("Dana D. Developer"),
+        "the account's public links do not carry it: {a}"
+    );
+    let rows = db
+        .query(
+            "SELECT 1 FROM log.record
+             WHERE position(convert_to('Dana D. Developer', 'UTF8') in body) > 0",
+            &[],
+        )
+        .await
+        .unwrap();
+    assert!(rows.is_empty(), "nothing in the log holds the name");
+    // Once the sign-in is older than five minutes, it no longer stands in.
+    let unlinked = dana.unlink("github:990001", Some(&token)).await;
+    assert_eq!(unlinked.status, StatusCode::OK, "{}", unlinked.body);
+    db.execute(
+        "UPDATE private.binding SET added = now() - interval '6 minutes'
+         WHERE issuer = 'github' AND subject = '990001'",
+        &[],
+    )
+    .await
+    .unwrap();
+    let r = dana.link_start("github", &token).await;
+    assert!(
+        r.location
+            .as_deref()
+            .unwrap()
+            .starts_with("https://github.com/login/oauth/authorize"),
+        "{:?}",
+        r.location
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

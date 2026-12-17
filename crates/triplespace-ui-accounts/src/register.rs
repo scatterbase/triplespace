@@ -50,6 +50,9 @@ use triplespace_ui_kit::frame::{Page, title_url};
 use triplespace_ui_kit::i18n::Messages;
 use triplespace_ui_kit::pages::{self, Context, Peer};
 
+/// Where a registry sends a holder whose account was just made (0122 §4; 25 §2.1).
+const LINK_PROMPT: &str = "/wiki/Special:Account?tsnotice=ts-link-prompt#linked-accounts";
+
 const TITLE: &str = "Special:CreateAccount";
 const REVIEW: &str = "Special:ConfirmAccounts";
 
@@ -720,6 +723,10 @@ async fn post_pending(
         Err(e) => return pages::api_failed(cx, headers, &e),
     };
     match r.value {
+        // A registry asks the new holder to link their accounts first (25 §2.1).
+        CreateResult::Pass {
+            link_prompt: true, ..
+        } => pages::see_other(LINK_PROMPT, &r.set_cookies),
         CreateResult::Pass { .. } => {
             pages::see_other(&format!("/wiki/{}", title_url(back)), &r.set_cookies)
         }
@@ -952,7 +959,10 @@ pub async fn post(
         )
     };
     match result.value {
-        CreateResult::Pass { username: name } => {
+        CreateResult::Pass {
+            username: name,
+            link_prompt,
+        } => {
             if cx.user.is_some() {
                 let body = CreateBody::Text(
                     Vec::new(),
@@ -990,6 +1000,10 @@ pub async fn post(
             {
                 Ok(r) if matches!(r.value, LoginResult::Pass { .. }) => {
                     cookies.extend(r.set_cookies);
+                    // A registry asks the new holder to link their accounts first (25 §2.1).
+                    if link_prompt {
+                        return pages::see_other(LINK_PROMPT, &cookies);
+                    }
                     pages::see_other(&format!("/wiki/{}", title_url(&back)), &cookies)
                 }
                 Ok(r) => {

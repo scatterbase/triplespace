@@ -105,6 +105,26 @@ fn refused(purpose: Purpose, code: &str, returnto: Option<&str>) -> Response {
     see_other(&location, None)
 }
 
+/// Where a link that was just made sends the person.
+fn linked() -> Response {
+    see_other(
+        &format!(
+            "{}?tsnotice=ts-link-made#linked-accounts",
+            wiki("Special:Account")
+        ),
+        None,
+    )
+}
+
+/// Where a registry sends a person whose account was just created: to link the accounts
+/// they hold (25 §2.1).
+fn link_prompt() -> String {
+    format!(
+        "{}?tsnotice=ts-link-prompt#linked-accounts",
+        wiki("Special:Account")
+    )
+}
+
 async fn prelude(
     app: &App,
     client: &tokio_postgres::Client,
@@ -216,6 +236,20 @@ async fn begin(
         db: client,
         tenant,
     };
+    // On a registry, the authentication that just created the account stands in for
+    // authenticating again (0122 §4).
+    if purpose == Purpose::AccountLink
+        && let Some(me) = caller.identity.actor_key.as_deref()
+    {
+        match external::link_fresh(scope, me, issuer).await {
+            Ok(Some(Conclusion::AccountLinked)) => return linked(),
+            Ok(Some(Conclusion::Refused(r))) => {
+                return refused(purpose, r.code, returnto.as_deref());
+            }
+            Ok(_) => {}
+            Err(e) => return internal(&e.info),
+        }
+    }
     match external::start(
         scope,
         &session,
@@ -304,6 +338,10 @@ pub async fn callback(
                     let _ = write!(l, "&returnto={}", enc(t));
                 }
                 l
+            } else if flow.purpose == Purpose::Create
+                && external::registry(scope).await.unwrap_or(false)
+            {
+                link_prompt()
             } else {
                 wiki(returnto.unwrap_or("Main Page"))
             };
@@ -324,13 +362,7 @@ pub async fn callback(
             ),
             None,
         ),
-        Ok(Conclusion::AccountLinked) => see_other(
-            &format!(
-                "{}?tsnotice=ts-link-made#linked-accounts",
-                wiki("Special:Account")
-            ),
-            None,
-        ),
+        Ok(Conclusion::AccountLinked) => linked(),
         Ok(Conclusion::Refused(r)) => refused(flow.purpose, r.code, returnto),
         Ok(Conclusion::Request(RequestOutcome::Pending)) => {
             refused(flow.purpose, "ts-account-pending", returnto)

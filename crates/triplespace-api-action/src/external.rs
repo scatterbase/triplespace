@@ -914,6 +914,64 @@ async fn link(
     }
 }
 
+/// Whether the tenant is a credential registry (`credentials.registry`; 25 §1).
+///
+/// # Errors
+///
+/// If the store fails.
+pub async fn registry(scope: Scope<'_>) -> Result<bool, ApiError> {
+    let (settings, _) =
+        triplespace_accounts::settings::load(scope.db, Some(&scope.tenant.slug)).await?;
+    Ok(settings
+        .value("credentials.registry")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false))
+}
+
+/// How long the authentication that created an account stands in for authenticating
+/// again when the account is linked (0122 §4).
+pub const FRESH_LINK: std::time::Duration = std::time::Duration::from_mins(5);
+
+/// On a credential registry, links the account to the provider's account it was just
+/// created from, without sending the holder to the provider again (0122 §4; 07 §3.1):
+/// the sign-in method of `issuer` that the account's login gained under five minutes
+/// ago is the proof. `None` where there is no such method, or the tenant is no
+/// registry: the caller begins the flow.
+///
+/// # Errors
+///
+/// If the store fails.
+pub async fn link_fresh(
+    scope: Scope<'_>,
+    me: &str,
+    issuer: &str,
+) -> Result<Option<Conclusion>, ApiError> {
+    if !registry(scope).await? {
+        return Ok(None);
+    }
+    let Some(login) = logins::login_of(scope.db, &scope.tenant.slug, me).await? else {
+        return Ok(None);
+    };
+    let fresh: Vec<_> = bindings::of_login(scope.db, login)
+        .await?
+        .into_iter()
+        .filter(|b| b.issuer == issuer && b.added.elapsed().is_ok_and(|age| age < FRESH_LINK))
+        .collect();
+    let [binding] = fresh.as_slice() else {
+        return Ok(None);
+    };
+    let username = binding.username.as_deref().unwrap_or(&binding.subject);
+    let identity = Identity {
+        issuer,
+        subject: &binding.subject,
+        username,
+        name: binding.name.as_deref(),
+    };
+    account_link(scope, me, identity, Some(username), true)
+        .await
+        .map(Some)
+}
+
 /// What a provider's profile said, for [`account_link`].
 #[derive(Clone, Copy)]
 struct Identity<'a> {

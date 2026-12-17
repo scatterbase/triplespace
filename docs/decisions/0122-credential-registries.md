@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-17 (A5)
+- **Updated:** 2026-12-17 (A6)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -200,3 +200,12 @@ Replaced text: 07 §2.11.
 - **Summary:** Six calls made while building (07 §3.1). (1) A `link-account` record names its account by `foreign`, the actor key, or, with no `foreign`, by `issuer` and `username`, for an issuer whose login subjects are central IDs; both forms carry optional `username` and `name`. James chose this shape of three put to him on 2026-12-17, over publishing the central ID and over a username in the key position; the field names and bounds are the call. (2) Which form an issuer takes is `subject = "central"` in its `oauth` table, and the account's page is that table's new `page` template. (3) A link is made through a binding: an identity bound to another login is refused, and one bound to no login becomes a sign-in method of the holder's login in the same act, refused under strict names. §4 said the link is made through a provider the holder has a binding with; this lets a holder who signed in with GitHub link a Wikimedia account in one round trip, at the cost that the linked account can then sign in. (4) One live record stands for a link: a changed username or display name erases the record and writes it again, at the next login with that provider or the next link request, so that unlinking erases all there is. Appending a second record was the alternative, and would leave dropped names in history. (5) `POST /account/links` takes a form and answers `303` to the provider, as `/auth/{issuer}/start` does, and the flow has its own purpose, `account-link`; `DELETE /account/links/{target}` takes the foreign actor key or `{issuer}:{username}`, where the route catalogue had `{actor}`. (6) Every issuer the tenant offers for login can be linked. Not built by this entry's code: the RDF of a link, the prompt after an account is created, the Wikidata link of 0007 §7 step 2, and the public profile route. This changed 07 §3.1, 03 §4.5 and §4.16, `issuers.toml`, `routes.toml` and the `link-account` payload contract.
 
 Replaced text: 07 §3.1.
+
+### A6. The prompt for links and the holder's own name, as built
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building the link prompt and the holder's name, 2026-12-17; confirmed by James, 2026-12-17
+- **Change:** extends §4; amends §7
+- **Summary:** Four calls made while building (07 §3.1, §8.1; 25 §3). (1) The prompt for links is a page and links nothing by itself: after an account is created on a registry the site sends the holder to `Special:Account` with a notice, in place of the page they came from, and `action=createaccount` answers `tslinkprompt: true`. Linking the account they signed in with is then one press, not a consequence of signing up, since a link is public and only the holder's own request makes one. (2) The authentication that stands in for authenticating again is read as the one sign-in method of that issuer the account's login gained under five minutes ago; `POST /account/links` for that issuer then writes the link without a trip to the provider. A method added by a link request counts the same way. (3) An account made with a password is prompted too, where the registry allows passwords, though nothing links without the provider; an account created for someone else is not. (4) The holder's own name is the preference `credentials.name`: one line of at most 1000 bytes, as every string preference is, on the Interface tab, the tenant account's own and not the farm account's, and offered by `Special:Preferences` and `GET /account/preferences` only where `credentials.registry` is on. It replaces "in their account settings". Nothing reads it yet: the award that shows it is §7's.
+
+Replaced text: 25 §3.

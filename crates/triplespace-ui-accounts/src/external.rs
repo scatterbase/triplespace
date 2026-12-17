@@ -173,6 +173,7 @@ fn key_of(code: &str) -> Option<&'static str> {
         "ts-linked" => "ts-account-linked",
         "ts-unlinked" => "ts-account-unlinked",
         "ts-link-made" => "ts-account-link-made",
+        "ts-link-prompt" => "ts-account-link-prompt",
         "ts-link-removed" => "ts-account-link-removed",
         "ts-link-taken" => "ts-link-taken",
         "ts-link-unavailable" => "ts-link-unavailable",

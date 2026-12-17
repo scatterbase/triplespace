@@ -653,10 +653,23 @@ pub async fn createaccount(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         &address,
     )
     .await?;
-    Ok(ApiResponse::ok(json!({"createaccount": {
+    let mut body = json!({
         "status": "PASS",
         "username": scatter_actors::actor::normalize_name(&username),
-    }})))
+    });
+    // A registry asks someone who made their own account to link the accounts they hold
+    // (0122 §4; 25 §2.1).
+    if !ctx.caller.identity.is_authenticated()
+        && crate::external::registry(crate::external::Scope {
+            app: &ctx.app,
+            db: ctx.db(),
+            tenant: &ctx.tenant,
+        })
+        .await?
+    {
+        body["tslinkprompt"] = json!(true);
+    }
+    Ok(ApiResponse::ok(json!({"createaccount": body})))
 }
 
 fn field(kind: &str, label: &str, help: &str) -> Value {

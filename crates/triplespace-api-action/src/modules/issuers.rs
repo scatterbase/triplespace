@@ -276,11 +276,18 @@ pub async fn create_preserved(
         external::keep_name(scope(ctx), &flow).await?;
         crate::flows::finish(&ctx.app, ctx.db(), &flow.state_hash).await?;
     }
-    Ok(Some(answer(ctx, "createaccount", c)))
+    // A registry asks the new holder to link the accounts they hold (25 §2.1).
+    let prompt = matches!(c, Conclusion::LoggedIn { .. }) && external::registry(scope(ctx)).await?;
+    Ok(Some(answer_with(ctx, "createaccount", c, prompt)))
 }
 
 /// A conclusion in a module's shape.
 fn answer(ctx: &mut Ctx, module: &str, c: Conclusion) -> ApiResponse {
+    answer_with(ctx, module, c, false)
+}
+
+/// [`answer`], saying with `tslinkprompt` that the site should offer linking next.
+fn answer_with(ctx: &mut Ctx, module: &str, c: Conclusion, link_prompt: bool) -> ApiResponse {
     match c {
         Conclusion::LoggedIn {
             session,
@@ -296,6 +303,9 @@ fn answer(ctx: &mut Ctx, module: &str, c: Conclusion) -> ApiResponse {
             if reclaimed {
                 body["messagecode"] = json!("ts-reclaimed");
                 body["message"] = json!(external::message("ts-reclaimed"));
+            }
+            if link_prompt {
+                body["tslinkprompt"] = json!(true);
             }
             status(module, body)
         }
