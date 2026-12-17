@@ -596,6 +596,34 @@ async fn rows_match_by_identifier() {
         html.contains("2 items will be created, 1 added to"),
         "{html}"
     );
+    // The grid's check: the `id` column the match adds is first, and the columns after it
+    // keep their own labels and types (21 §6.7).
+    let checked = owner
+        .post_form(
+            "/wiki/Special:CreateManyEntities",
+            &[
+                ("token", &token),
+                ("wpStep", "preview"),
+                ("wpFormat", "json"),
+                ("rows", &table),
+                ("batch", "slice"),
+            ],
+        )
+        .await;
+    let checked: Value = serde_json::from_str(&checked.body).expect("the check as JSON");
+    let kinds: Vec<&str> = checked["columns"]
+        .as_array()
+        .expect("columns")
+        .iter()
+        .map(|c| c["kind"].as_str().unwrap_or(""))
+        .collect();
+    assert_eq!(kinds, ["id", "label", "property", "reference"], "{checked}");
+    assert_eq!(
+        checked["columns"][2]["label"], "FamilySearch collection ID",
+        "{checked}"
+    );
+    assert_eq!(checked["columns"][2]["datatype"], "external-id");
+    assert_eq!(checked["columns"][3]["datatype"], "url");
     let report = owner.confirm(html).await;
     assert_eq!(report.status, StatusCode::OK, "{}", report.body);
     assert!(
