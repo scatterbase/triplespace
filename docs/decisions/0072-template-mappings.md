@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-07
-- **Updated:** 2026-10-09 (A1)
+- **Updated:** 2026-12-16 (A2)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0042](0042-template-expansion-and-parsoid.md), [0051](0051-page-redirects.md), [0053](0053-mirrored-pages.md), [0055](0055-templatestyles-templatedata-and-page-properties.md), [0071](0071-derived-statements-from-mirrored-pages.md), [0073](0073-lines-links-and-url-patterns.md)
 
@@ -102,3 +102,10 @@ James's direction, from the design discussion of 2026-10-07:
 - **Date:** 2026-10-09
 - **Source:** 0050 §14
 - **Change:** relocates §1–§8
+
+### A2. A parser's `split` takes a list of separators
+
+- **Date:** 2026-12-16
+- **Source:** Direct: Claude, while building the FamilySearch demo's extractor prototype (SCA-639), 2026-12-16; confirmed by James, 2026-12-16
+- **Change:** extends §3
+- **Summary:** A parser's `split` may be a list of separators as well as one, and the value is split on each in turn. The FamilySearch tables name several record types or languages in one cell with both commas and "and" ("Baptisms, confirmations, marriages, and deaths", "Danish and Greenlandic"), which one separator could not split: with `","` alone, 111 rows of the Greenland page read "Danish and Greenlandic" as one string no value map could hold. A regular expression would have done the same, but a list keeps the setting as plain as the single separator it extends. Text in 13 §7.3.

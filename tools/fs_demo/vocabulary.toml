@@ -1,0 +1,250 @@
+# The FamilySearch demo's vocabulary (SCA-639): the template mappings, line settings and
+# value maps the extractor prototype reads, in the shapes of chapter 13 §7.2, §7.4 and §8.5.
+#
+# Local IDs are those of the demo instance (tenant `fsdemo`), created in this order:
+#   P1 FamilySearch collection ID      external-id  formatter + URL match pattern
+#   P2 stated in line                  string       (reference: the line a fact came from)
+#   P3 FamilySearch Catalog ID         external-id  formatter + URL match pattern
+#   P4 FamilySearch Library call number external-id
+#   P5 Ancestry collection ID          external-id  formatter + URL match pattern (also `dbid=`)
+#   P6 MyHeritage collection ID        external-id  formatter + URL match pattern
+#   P7 Findmypast dataset              external-id  formatter + URL match pattern
+#   P8 record type                     item
+#   P9 colonial administration         item
+#   Q42-Q47 record types Wikidata has no general item for (land, military, confirmation,
+#   wills and testaments, naturalization, immigration)
+# Everything `WD…` is mirrored from Wikidata. Value-map keys are written as lookup sees them
+# (13 §7.4): case-folded, whitespace collapsed, no trailing full stop.
+
+[mapping.countrysidebar]
+template   = "CountrySidebar"
+when       = [ { param = "Type", equals = "Topic" } ]
+subject    = "page"
+statements = [
+  { property = "WDP1001", param = "Country", parser = "item", map = "jurisdictions" },
+  { property = "P8", param = "Records", parser = "item", map = "record-types" },
+]
+
+# The two sidebars of the slice that are not CountrySidebar name their place in the title.
+[mapping.saint-helena-sidebar]
+template   = "Saint Helena-sidebar"
+subject    = "page"
+statements = [ { property = "WDP1001", value = { entity = "WDQ192184" } } ]
+
+[mapping.reunion-sidebar]
+template   = "Réunion Island-sidebar"
+subject    = "page"
+statements = [ { property = "WDP1001", value = { entity = "WDQ17070" } } ]
+
+[mapping.recordsearch]
+template   = "RecordSearch"
+subject    = "call"
+match      = [ { property = "P1", param = "1", parser = "external-id" } ]
+label      = "{2}"
+statements = [ { property = "WDP123", value = { entity = "WDQ3066228" } } ]   # publisher: FamilySearch
+
+[mapping.fsc-catalog]
+template   = "FSC"
+aliases    = ["FHL"]
+when       = [ { param = "2", matches = "^(item|title-id)$" } ]
+subject    = "call"
+match      = [ { property = "P3", param = "1", parser = "external-id" } ]
+label      = "{disp}"
+statements = [ { property = "WDP123", value = { entity = "WDQ3066228" } } ]
+
+[mapping.fsc-callnumber]
+template   = "FSC"
+aliases    = ["FHL"]
+when       = [ { param = "2", absent = true } ]
+subject    = "call"
+match      = [ { property = "P4", param = "1", parser = "external-id" } ]
+label      = "{disp}"
+
+[mapping.worldcat]
+template   = "WorldCat"
+subject    = "call"
+match      = [ { property = "WDP243", param = "1", parser = "external-id" } ]
+label      = "{2}"
+
+[extraction.familysearch]
+source   = "WDQ23016831"   # FamilySearch Research Wiki: the reference's `stated in`
+language = "en"
+
+[extraction.familysearch.lines]
+identifiers  = ["P1", "P3", "P5", "P6", "P7", "WDP243"]
+url_property = "WDP2699"   # URL, designated for match_key
+ignore_hosts = ["www.familysearch.org/en/wiki", "en.wikipedia.org", "web.archive.org"]
+mentioned_in = "WDP1343"
+providers    = { map = "providers", property = "WDP123" }   # a link's host, then its parent domains
+inherit      = ["WDP1001", "P8"]
+headings     = [
+  { map = "record-types", property = "P8" },
+  { map = "colonial-powers", property = "P9" },
+]
+
+# Link texts that name a site rather than the resource: such a link takes the label of the
+# line's first resource with a name of its own. Matched as value-map keys are (13 §7.4).
+generic_labels = ["familysearch", "familysearch catalog", "familysearch digital library", "familysearch library catalog",
+  "internet archive", "worldcat", "at various libraries (worldcat)", "ancestry", "myheritage", "findmypast", "google books",
+  "hathitrust", "online", "online at", "here", "link", "website", "digital copy", "images", "index"]
+# Text the wiki's boilerplate leaves for an editor to replace, reported where it is found.
+placeholders = ["\\bCOUNTRY\\b", "(?i)\\(add data here\\)"]   # Python regular expressions
+
+[extraction.familysearch.lines.columns]
+"Years covered" = { property = ["WDP7103", "WDP7104"], parser = "year-range" }
+"Language"      = { property = "WDP407", parser = "item", map = "languages", split = [",", " and ", "&"], trim = ["^and "] }
+"Record type"   = { property = "P8", parser = "item", map = "record-types", split = [",", " and "], trim = ["^and "] }
+
+[value-map.providers]
+"familysearch.org" = "WDQ3066228"
+"ancestry.com" = "WDQ26878196"
+"ancestry.co.uk" = "WDQ26878196"
+"myheritage.com" = "WDQ589757"
+"findmypast.com" = "WDQ5449873"
+"findmypast.co.uk" = "WDQ5449873"
+"findmypast.ie" = "WDQ5449873"
+"archive.org" = "WDQ461"
+
+[value-map.jurisdictions]
+"ireland" = "WDQ27"
+"malta" = "WDQ233"
+"egypt" = "WDQ79"
+"ghana" = "WDQ117"
+"cameroon" = "WDQ1009"
+"equatorial guinea" = "WDQ983"
+"kenya" = "WDQ114"
+"mauritius" = "WDQ1027"
+"united states" = "WDQ30"
+"namibia" = "WDQ1030"
+"singapore" = "WDQ334"
+"senegal" = "WDQ1041"
+"bermuda" = "WDQ23635"
+"greenland" = "WDQ223"
+"mexico" = "WDQ96"
+"south africa" = "WDQ258"
+"costa rica" = "WDQ800"
+"bahamas" = "WDQ778"
+"barbados" = "WDQ244"
+"el salvador" = "WDQ792"
+"guatemala" = "WDQ774"
+"nicaragua" = "WDQ811"
+"panama" = "WDQ804"
+"sri lanka" = "WDQ854"
+"puerto rico" = "WDQ1183"
+"fiji" = "WDQ712"
+"connecticut" = "WDQ779"
+"pennsylvania" = "WDQ1400"
+
+[value-map.languages]
+"spanish" = "WDQ1321"
+"english" = "WDQ1860"
+"danish" = "WDQ9035"
+"greenlandic" = "WDQ25355"
+"german" = "WDQ188"
+"french" = "WDQ150"
+"afrikaans" = "WDQ14196"
+"dutch" = "WDQ7411"
+"latin" = "WDQ397"
+"italian" = "WDQ652"
+
+[value-map.record-types]
+# Column cells, split on "," and " and " (one cell names several types), and headings; the `Records` parameter of CountrySidebar
+# ("Colonial Records") is deliberately absent: it names the page's topic, not a record type.
+"marriages" = "WDQ14324227"
+"marriage" = "WDQ14324227"
+"marriage records" = "WDQ14324227"
+"marriage intentions" = "WDQ1972045"
+"banns" = "WDQ1972045"
+"deaths" = "WDQ3348095"
+"death" = "WDQ3348095"
+"death records" = "WDQ3348095"
+"death notices" = "WDQ3348095"
+"baptisms" = "WDQ28369847"
+"baptism" = "WDQ28369847"
+"births" = "WDQ11971341"
+"birth" = "WDQ11971341"
+"census" = "WDQ39825"
+"census records" = "WDQ39825"
+"parish censuses" = "WDQ39825"
+"burials" = "WDQ42684771"
+"burial records" = "WDQ42684771"
+"probate records" = "WDQ107417090"
+"probate" = "WDQ107417090"
+"church records" = "WDQ932420"
+"court records" = "WDQ11906844"
+"notarial records" = "WDQ117713023"
+"civil registration" = "WDQ83708009"
+"passports" = "WDQ43812"
+"passport applications" = "WDQ43812"
+"arrivals" = "WDQ41790782"
+"departures" = "WDQ41790782"
+"land records" = "Q42"
+"land" = "Q42"
+"property records" = "Q42"
+"registry of deeds" = "Q42"
+"estate records" = "Q42"
+"valuation office revision books" = "Q42"
+"military records" = "Q43"
+"confirmations" = "Q44"
+"wills" = "Q45"
+"testaments" = "Q45"
+"naturalization records" = "Q46"
+"immigration records" = "Q47"
+
+[value-map.colonial-powers]
+# Headings as the slice writes them, dates included: lookup is exact (13 §7.4). Left out as
+# ambiguous or with no item chosen: Prussian/German Colonization (1682-1720), British
+# Influence (1827-1842), German Influence, Russian Colonization (1784-1867), New Haven Colony.
+"british colonization (1607-1776)" = "WDQ8680"   # British Empire
+"british colonization (1609-currently)" = "WDQ8680"   # British Empire
+"british colonization (1648-1973)" = "WDQ8680"   # British Empire
+"british colonization (1657-present)" = "WDQ8680"   # British Empire
+"british colonization (1795-1960)" = "WDQ8680"   # British Empire
+"british colonization (1810-1815)" = "WDQ8680"   # British Empire
+"british colonization (1819-1942)" = "WDQ8680"   # British Empire
+"british colonization (1888-1963)" = "WDQ8680"   # British Empire
+"british colonization and independence (1810-1992)" = "WDQ8680"   # British Empire
+"british colonization and south west africa (1884-1994)" = "WDQ8680"   # British Empire
+"british empire colonization (1620s-1966)" = "WDQ8680"   # British Empire
+"british empire colonization (1800-1964)" = "WDQ8680"   # British Empire
+"british empire colonization (1867-1957)" = "WDQ8680"   # British Empire
+"british empire colonization (1882-1956)" = "WDQ8680"   # British Empire
+"british northern and southern cameroons (1919-1961)" = "WDQ8680"   # British Empire
+"colonial records from the british period (1815–1948)" = "WDQ8680"   # British Empire
+"european colonization and british colony" = "WDQ8680"   # British Empire
+"danish colonization (17th century-present day)" = "WDQ302132"   # Danish colonial empire
+"denmark-norway colonization (1663-1850)" = "WDQ302132"   # Danish colonial empire
+"colonial records from the dutch period (1640–1796)" = "WDQ130654"   # Dutch Empire
+"dutch colonization (1598-1872)" = "WDQ130654"   # Dutch Empire
+"dutch colonization (1614-1664)" = "WDQ130654"   # Dutch Empire
+"dutch colonization (1627-1677)" = "WDQ130654"   # Dutch Empire
+"dutch colonization (1638-1710)" = "WDQ130654"   # Dutch Empire
+"dutch colonization (1652-1795 and 1803-1806)" = "WDQ130654"   # Dutch Empire
+"french cameroun (1919-1961)" = "WDQ179023"   # French colonial empire
+"french colonization (1642-1946)" = "WDQ179023"   # French colonial empire
+"french colonization (1677-1960)" = "WDQ179023"   # French colonial empire
+"french colonization (1715-1810)" = "WDQ179023"   # French colonial empire
+"french colonization (1798-1800)" = "WDQ179023"   # French colonial empire
+"french colonization (1798-1815)" = "WDQ179023"   # French colonial empire
+"french colonization (17th c.-1803)" = "WDQ179023"   # French colonial empire
+"french colonization (19th century)" = "WDQ179023"   # French colonial empire
+"german colonization and united nations (1884-1990)" = "WDQ329618"   # German colonial empire
+"german kamerun (1884-1916)" = "WDQ329618"   # German colonial empire
+"german protectorate (1885-1888)" = "WDQ329618"   # German colonial empire
+"order of saint john rule (1530-1798)" = "WDQ187549"   # Knights Hospitaller
+"ottoman empire (1517-1830)" = "WDQ12560"   # Ottoman Empire
+"colonial records from the portuguese period (1505–1658)" = "WDQ200464"   # Portuguese Empire
+"portuguese colonization (1487-1488)" = "WDQ200464"   # Portuguese Empire
+"portuguese colonization (15th c.)" = "WDQ200464"   # Portuguese Empire
+"portuguese control (1472-1778)" = "WDQ200464"   # Portuguese Empire
+"spanish colonization (1490s-1898)" = "WDQ80702"   # Spanish Empire
+"spanish colonization (1493-1898)" = "WDQ80702"   # Spanish Empire
+"spanish colonization (1519-1821)" = "WDQ80702"   # Spanish Empire
+"spanish colonization (1521-1810)" = "WDQ80702"   # Spanish Empire
+"spanish colonization (1522-1821)" = "WDQ80702"   # Spanish Empire
+"spanish colonization (1524-1821)" = "WDQ80702"   # Spanish Empire
+"spanish colonization (1528-1821)" = "WDQ80702"   # Spanish Empire
+"spanish colony and province (1778-1968)" = "WDQ80702"   # Spanish Empire
+"spanish empire colonization (1524-1821)" = "WDQ80702"   # Spanish Empire
+"swedish colonization (1638-1655)" = "WDQ215443"   # Swedish Empire
+"swedish colonization (1650-1663)" = "WDQ215443"   # Swedish Empire
