@@ -31,6 +31,9 @@ pub enum RevidError {
 
 /// Forms the revision ID `provider_number << 40 | n`.
 ///
+/// Triplespace's writer forms its IDs with `scatter_log::record::global_id`, which holds the
+/// same bound (0015 A76); this is the published form of the rule, for other callers.
+///
 /// ```
 /// use scatter_providers::provider_revid;
 /// assert_eq!(provider_revid(0, 900).unwrap(), 900);                 // local

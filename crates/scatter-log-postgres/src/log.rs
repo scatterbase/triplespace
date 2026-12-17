@@ -332,6 +332,33 @@ pub async fn offset_of_revid<C: PgClient>(
     row.map(|r| from_db(r.get(0))).transpose()
 }
 
+/// Refuses a partition whose hash function this release does not compute (01 §1.2; 0006
+/// A61): every read and append checks it, the reads that take no partition row in the
+/// statement that reads.
+fn computes(name: &str, hash: &str) -> Result<(), StoreError> {
+    if hash == HASH_SHA256 {
+        Ok(())
+    } else {
+        Err(StoreError::Refused(format!(
+            "partition `{name}`: hash function `{hash}` is not one this release computes"
+        )))
+    }
+}
+
+/// The records of rows that lead with the partition's name and hash function, then the
+/// offset, header and body of a record left-joined to it: the hash function is checked on
+/// each, and a partition with no matching record gives one row with no record.
+fn joined_records(rows: &[tokio_postgres::Row]) -> Result<Vec<(u64, Record)>, StoreError> {
+    let mut records = Vec::with_capacity(rows.len());
+    for r in rows {
+        computes(r.get(0), r.get(1))?;
+        if let Some(offset) = r.get::<_, Option<i64>>(2) {
+            records.push((from_db(offset)?, record_from(r.get(3), r.get(4))?));
+        }
+    }
+    Ok(records)
+}
+
 async fn partition_row<C: PgClient>(
     client: &C,
     partition: u64,
@@ -355,12 +382,7 @@ async fn partition_row<C: PgClient>(
     let name: String = row.get(3);
     // 01 §1.2: the hash function is the partition's, fixed at creation. This release computes
     // SHA-256 only, so a partition under another is refused rather than hashed wrongly.
-    let hash: &str = row.get(5);
-    if hash != HASH_SHA256 {
-        return Err(StoreError::Refused(format!(
-            "partition `{name}`: hash function `{hash}` is not one this release computes"
-        )));
-    }
+    computes(&name, row.get(5))?;
     Ok(PartitionRow {
         size: from_db(row.get(0))?,
         segments,
@@ -913,7 +935,7 @@ pub async fn first_leaves<C: PgClient>(
 ) -> Result<Vec<(String, Hash)>, StoreError> {
     let rows = client
         .query(
-            "SELECT p.tenant, r.leaf FROM log.partition p
+            "SELECT p.tenant, r.leaf, p.hash FROM log.partition p
              JOIN log.record r ON r.partition = p.partition AND r.\"offset\" = 0
              WHERE p.name = $1 AND p.tenant IS NOT NULL",
             &[&name],
@@ -922,6 +944,7 @@ pub async fn first_leaves<C: PgClient>(
         .map_err(|e| storage_error(&e))?;
     rows.iter()
         .map(|r| {
+            computes(name, r.get(2))?;
             let leaf: &[u8] = r.get(1);
             let leaf = Hash::try_from(leaf).map_err(|_| StoreError::Corrupt("leaf".into()))?;
             Ok((r.get(0), leaf))
@@ -974,15 +997,14 @@ pub async fn read_many<C: PgClient>(
         .collect::<Result<_, _>>()?;
     let rows = client
         .query(
-            "SELECT \"offset\", header, body FROM log.record
-             WHERE partition = $1 AND \"offset\" = ANY($2) ORDER BY \"offset\"",
+            "SELECT p.name, p.hash, r.\"offset\", r.header, r.body FROM log.partition p
+             LEFT JOIN log.record r ON r.partition = $1 AND r.\"offset\" = ANY($2)
+             WHERE p.partition = $1 ORDER BY r.\"offset\"",
             &[&partition_to_db(partition), &offsets],
         )
         .await
         .map_err(|e| storage_error(&e))?;
-    rows.iter()
-        .map(|r| Ok((from_db(r.get(0))?, record_from(r.get(1), r.get(2))?)))
-        .collect()
+    joined_records(&rows)
 }
 
 /// Every record under a header key, in offset order: the replay a projection does to
@@ -996,15 +1018,14 @@ pub async fn read_by_key<C: PgClient>(
 ) -> Result<Vec<(u64, Record)>, StoreError> {
     let rows = client
         .query(
-            "SELECT \"offset\", header, body FROM log.record
-             WHERE partition = $1 AND key = $2 ORDER BY \"offset\"",
+            "SELECT p.name, p.hash, r.\"offset\", r.header, r.body FROM log.partition p
+             LEFT JOIN log.record r ON r.partition = $1 AND r.key = $2
+             WHERE p.partition = $1 ORDER BY r.\"offset\"",
             &[&partition_to_db(partition), &key],
         )
         .await
         .map_err(|e| storage_error(&e))?;
-    rows.iter()
-        .map(|r| Ok((from_db(r.get(0))?, record_from(r.get(1), r.get(2))?)))
-        .collect()
+    joined_records(&rows)
 }
 
 /// Up to `limit` records from `from`.

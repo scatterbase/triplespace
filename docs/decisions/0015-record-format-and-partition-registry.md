@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-15 (A76)
+- **Updated:** 2026-12-17 (A77)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0009](0009-keyed-entity-types-and-domain.md), [0016](0016-permissions-and-access-control.md)
 
@@ -676,3 +676,12 @@ Replaced text: none.
 - **Summary:** The writer forms every ranged revision and page ID with `scatter_log::record::global_id`, whose largest provider number is now 2^13 − 1, the bound `scatter_providers::MAX_PROVIDER_NUMBER` states, so that no ID it forms reaches 2^53 whatever number reaches it. Its bound was 2^24 − 1, the most a 64-bit ID holds, and A73's "the writer refuses a number that would break it" held only because the registry and the source check limited the numbers given to it; `provider_revid`, which had the right bound, has no caller outside tests. A test holds the two constants equal. An architecture review found it. Chapter text: 01 §2.5.
 
 Replaced text: none.
+
+### A77. Upstream revision records are not built; one salt per part; which part lists are design
+
+- **Date:** 2026-12-17
+- **Source:** Direct: James, design discussion of 2026-12-17
+- **Change:** corrects §1, §4
+- **Summary:** 01 §2.6 now opens by saying that none of it is built: no `scatter:v0/upstream-revision` record is written or read, there is no `retain` backfill, `--history` or source, `retention.api_max_entities` is unread, `view.upstream_revision` has no migration, and no revision node is emitted; the code's own comments said so and the chapter read as if it worked. 01 §2.3 now says which payload types are written, the page and thread types, and that the other part lists are design; that a record has one salt per part, where it said three per record, which is wrong for a page's or thread's four; and that the parts are listed in payloads.md §7 and §9, which gains its rows for the task and derivation types and names the thread type as written. A second architecture review found all of it. Chapter text: 01 §2.3, §2.6; 03 §5 (the catalogue row).
+
+Replaced text: 01 §2.3 ("there are three salts per record").

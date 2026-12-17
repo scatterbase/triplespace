@@ -187,6 +187,35 @@ async fn an_erasure_leaves_the_revision_and_takes_its_parts() {
     )
     .await;
     assert_eq!(r.body["code"], "ts-erase-reason", "{}", r.body);
+    // 01 §5.1 (0006 A58, A61): each refusal answers its code.
+    let ask = json!({"reason": "privacy", "authority": "ticket:1", "token": at});
+    let r = erase(
+        &mut alice,
+        first,
+        json!({"parts": ["nonsense"], "reason": "privacy", "authority": "ticket:1", "token": at}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    assert_eq!(r.body["code"], "ts-erase-part", "{}", r.body);
+    let r = erase(&mut alice, (first.0, 999_999), ask.clone()).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    assert_eq!(r.body["code"], "ts-no-record", "{}", r.body);
+    let config: i64 = db
+        .query_one(
+            "SELECT partition FROM log.partition WHERE tenant = $1 AND name = 'config'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let r = erase(
+        &mut alice,
+        (u64::from_ne_bytes(config.to_ne_bytes()), 0),
+        ask.clone(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    assert_eq!(r.body["code"], "ts-erase-partition", "{}", r.body);
     // 01 §5.1: the `site` setting `erasure.reasons` adds a class beside the four.
     let base = alice.rest("GET", "/settings", None).await.body["base"].clone();
     let set = alice
@@ -209,6 +238,10 @@ async fn an_erasure_leaves_the_revision_and_takes_its_parts() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.body["erased"]["parts"], json!(["comment"]));
     let erase_offset = r.body["erase"]["offset"].as_u64().unwrap();
+    // An `erase` record is not a revision.
+    let r = erase(&mut alice, (first.0, erase_offset), ask.clone()).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    assert_eq!(r.body["code"], "ts-erase-not-revision", "{}", r.body);
     let h = history(&mut bob).await;
     let revs = h["query"]["pages"][0]["revisions"]
         .as_array()
@@ -435,6 +468,21 @@ async fn an_erased_change_set_leaves_the_later_states() {
     assert_eq!(rev["texthidden"], true, "{hist}");
     assert!(rev.get("user").is_none(), "{hist}");
     let db = direct(&database).await;
+    // 01 §5.3: the attestation's bits in the activity row, the user's (4) and its erased
+    // bit (64), not only the flag the API derives from them.
+    let erased = record_of(&mut alice, libel).await;
+    let visibility: i16 = db
+        .query_one(
+            "SELECT visibility FROM view.activity WHERE partition = $1 AND \"offset\" = $2",
+            &[
+                &triplespace_db::ids::partition_to_db(erased.0),
+                &i64::try_from(erased.1).unwrap(),
+            ],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(visibility & (4 | 64), 4 | 64, "{visibility:#b}");
     let states: i64 = db
         .query_one(
             "SELECT count(*) FROM view.entity_revision WHERE tenant = $1 AND entity_id = $2",
@@ -570,6 +618,17 @@ async fn an_entity_erased_by_key_is_gone() {
     let at = alice.csrf().await;
     let r = erase_subject(&mut alice, "/entity/Q999", body(None, &at)).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    // An entity that is not here answers as on every route (0006 A61).
+    assert_eq!(r.body["code"], "entity-not-found", "{}", r.body);
+    // A keyed entity is not erased by subject yet (01 §5.1; 0006 A58).
+    let r = erase_subject(
+        &mut alice,
+        "/entity/domain:en.wikipedia.org",
+        body(None, &at),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    assert_eq!(r.body["code"], "ts-erase-keyed", "{}", r.body);
     let r = erase_subject(&mut alice, &path, body(Some(json!(["content"])), &at)).await;
     assert_eq!(r.body["code"], "ts-erase-subject-parts", "{}", r.body);
 
@@ -677,6 +736,7 @@ async fn an_entity_erased_by_key_is_gone() {
     );
     let r = erase_subject(&mut alice, &path, body(None, &at)).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "gone: {}", r.body);
+    assert_eq!(r.body["code"], "entity-not-found", "{}", r.body);
     if let (Some(l1), Some(k)) = (&l1, &kept_key) {
         super::l1::purge_l1(&app, l1).await;
         assert!(
@@ -812,6 +872,8 @@ async fn a_page_erased_by_key_is_gone() {
     )
     .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "gone: {}", r.body);
+    // A page that is not here answers as on every route (09 §5.3; 0006 A61).
+    assert_eq!(r.body["code"], "ts-no-page", "{}", r.body);
     rebuilds_alike(&database).await;
 }
 

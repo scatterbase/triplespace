@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-07
-- **Updated:** 2026-12-15 (A16)
+- **Updated:** 2026-12-17 (A17)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0039](0039-files-and-media.md), [0081](0081-recovery-keys-and-continuations.md)
 
@@ -208,3 +208,12 @@ Replaced text: 01 §8.2 (the list of `ops` tables by class).
 - **Summary:** A restore checks every migration a backup records against the binary's, both that the binary has it and that its SQL hashes as recorded, before it makes anything, so that a refused backup leaves the database empty for another try; the checksum was checked only as each migration came to be applied, after the earlier ones had been, and a restore refused for it left a database that a second restore would refuse as not empty. A test now covers the changed checksum. 01 §8.2 also names what the restore did unlisted: it refuses a bundle that is not a backup, and a block of the load holds at most 32 MiB beside its 8,192 slots. An architecture review found the gaps; the restore's ordering was Claude's call. Chapter text: 01 §8.2.
 
 Replaced text: none.
+
+### A17. A tenant's backup carries the tenant's key chain; a restore starts every stream's epoch anew
+
+- **Date:** 2026-12-17
+- **Source:** Direct: James, design discussion of 2026-12-17
+- **Change:** corrects A9, A10
+- **Summary:** 01 §8.2 said a backup carries the instance's `key:` records; one taken with `--tenant` carries that tenant's own chain, read from its `config`, and the chapter now says so. It also now names a step a restore already took: it starts a new epoch for every tenant's change streams, since the rebuild leaves no deltas (03 §4.11). A second architecture review found both. Chapter text: 01 §8.2.
+
+Replaced text: 01 §8.2 ("the instance's `key:` records").

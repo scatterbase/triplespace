@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-15 (A60)
+- **Updated:** 2026-12-17 (A61)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -621,3 +621,12 @@ Replaced text: 01 §7 ("no REST write takes a base yet").
 - **Summary:** 01 §3.1 listed "no floats where an integer will do" among the encoding rules; the codec encodes a float it is given as a float, `1.0` as `f93c00`, and whether a number is an integer is the payload schema's, so the chapter now says so. It also says that the packed body's fragment-reference tag is design, since packed partitions are not built. 01 §3.2 said the instance-wide `hash_mismatches` sums every finished job; it sums every job that recorded counts, a failed one's included, which is right, since the records a failed job wrote stand, and the chapter now says that. An architecture review found all three. Chapter text: 01 §3.1, §3.2.
 
 Replaced text: 01 §3.1 (the rule "no floats where an integer will do"); 01 §3.2 ("summed over every finished job").
+
+### A61. Redaction, freeing file bytes, expunge and the authority extract are not built; a missing subject answers as on every route; every read checks the partition's hash
+
+- **Date:** 2026-12-17
+- **Source:** Direct: James, design discussion of 2026-12-17
+- **Change:** corrects §4, §6, §7, §9
+- **Summary:** 01 §5.4, §5.5 and §8.5 now say that upstream redaction, the freeing of an erased upload's bytes, the operator's expunge and the authority extract are not built, and §5.2's bullet on packed partitions that it is design; each read as built, though a comment in the code said otherwise. Erasing by subject answers as every route does for a subject that is not here or that the caller may not read (09 §5.3), `entity-not-found` or `ts-no-page`, and `ts-erase-no-revisions` only for a subject that is here with no revisions in the tenant's partitions; A58's list had given the second for all of them, and the tests now hold every code but `ts-erase-no-revisions`. "Refused at every read" (01 §1.2) now holds: the reads by key and by several offsets, and the read of founding leaves, check the partition's hash function in the statement that reads, at no further round trip; measured on a local Postgres 18, the check as a statement of its own cost about 14 µs a call and as a join about 4 µs. 01 §4.2 now says that the Postgres checkpoint store is the one that refuses a checkpoint for a `hashed` partition: the in-memory and file stores are not told a partition's policy. A second architecture review found all of it; James chose the code over narrowing the text, and the routes' ordinary answers over reordering them. Chapter text: 01 §4.2, §5.1, §5.2, §5.4, §5.5, §8.5.
+
+Replaced text: 01 §5.1 ("`ts-erase-no-revisions` (404) for an entity or page that is not here").

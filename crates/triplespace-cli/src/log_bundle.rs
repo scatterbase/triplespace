@@ -6,10 +6,11 @@
 //!   since its latest checkpoint, and the manifest of every full segment of a `hashed`
 //!   partition that has none, with the instance key, each partition under the advisory
 //!   lock the signing worker is to take (01 §4.2). Until the worker signs on a cadence
-//!   (0006 Q4), an operator runs it by hand or by cron, and before an export (0006 A28).
+//!   (0006 A55), an operator runs it by hand or by cron, and before an export (0006 A28).
 //! - **`export --scope backup`** writes every partition, or one tenant's, verbatim from one
-//!   `REPEATABLE READ` snapshot, with their checkpoints and manifests and the instance's
-//!   `key:` records: the operator's own copy (0103 §1).
+//!   `REPEATABLE READ` snapshot, with their checkpoints and manifests and the `key:`
+//!   records of the instance's chain, or of the tenant's own: the operator's own copy
+//!   (0103 §1, A17).
 //! - **`export --scope export --tenant`** writes the visible form of one tenant's `public`
 //!   partitions (0103 §1): a record about a target a confidential restriction hides is
 //!   written as its leaf alone; every part of a record whose target an anonymous reader
@@ -321,7 +322,7 @@ async fn anonymous_reader(tx: &tokio_postgres::Transaction<'_>, tenant: &str) ->
 pub async fn run_export(args: Export) -> Result<()> {
     let partitions = export(&args).await?;
     println!(
-        "wrote a {:?} bundle of {} partitions to {}; file bytes are not included (no blob store yet)",
+        "wrote a {:?} bundle of {} partitions to {}; file bytes are not included (no record names a blob until upload records are built)",
         args.scope,
         partitions.len(),
         args.out.display()

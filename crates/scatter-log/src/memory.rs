@@ -1,5 +1,5 @@
-//! An in-memory [`LogStore`], for tests and for building a partition before it is
-//! written out.
+//! An in-memory [`LogStore`], for tests and the conformance suite; never an instance's
+//! store (01 §1.2).
 
 use std::collections::BTreeMap;
 

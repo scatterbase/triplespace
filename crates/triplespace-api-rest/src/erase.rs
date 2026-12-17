@@ -6,7 +6,7 @@
 //! or page the caller may not read is absent, as on every other route.
 //!
 //! The body is a JSON object: `reason`, a reason class (`legal`, `privacy`, `upstream`,
-//! `operational`); `authority`, the reference to what the erasure answers (a ticket, a
+//! `operational`, or one the `site` setting `erasure.reasons` adds; 0006 A53); `authority`, the reference to what the erasure answers (a ticket, a
 //! notice); `parts`: for an entity's change set any of `content`, `comment` and
 //! `attestation`, all three where absent, and for a page revision any of `text`, `comment`
 //! and `attestation`, likewise; `comment`, the public reason, which the `erase` record's

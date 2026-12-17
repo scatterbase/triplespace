@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-09
-- **Updated:** 2026-10-30 (A1)
+- **Updated:** 2026-12-17 (A2)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0021](0021-notifications.md), [0027](0027-preferences-and-portability.md), [0040](0040-instance-prerogatives.md), [0080](0080-tenants-as-entity-sources.md)
 
@@ -109,3 +109,12 @@ James's direction, from the design discussion of 2026-10-09:
 - **Date:** 2026-10-30
 - **Source:** 0050 §14
 - **Change:** relocates §1–§10
+
+### A2. Recovery keys, continuations, moves and witnessing are not built
+
+- **Date:** 2026-12-17
+- **Source:** Direct: James, design discussion of 2026-12-17
+- **Change:** corrects §1, §3, §6
+- **Summary:** 01 §4.3 now ends with what is built: the key chain, its founding record and rotation. Recovery keys, continuations and moves are not, nor witnessing in either direction, and nothing reads `integrity.witnesses`, `integrity.witness_partitions` or `witness.enabled`. Only 01 §3.3 and §4.2 had said so; §4.3 itself read as built. A second architecture review found it. Chapter text: 01 §4.3.
+
+Replaced text: 01 §4.3.
