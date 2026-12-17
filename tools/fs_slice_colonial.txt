@@ -1,0 +1,38 @@
+# The colonial-records slice of the FamilySearch demo (SCA-639), chosen 2026-12-17 from the
+# export's 144 "… Colonial Records" pages by their tables and resource templates
+# (tools/fs_slice.py list), across regions and colonizing powers.
+# Latin America (Spanish colonization)
+Mexico Colonial Records
+Guatemala Colonial Records
+El Salvador Colonial Records
+Costa Rica Colonial Records
+Nicaragua Colonial Records
+Panama Colonial Records
+Puerto Rico Colonial Records
+# Africa (British, French, German, Portuguese, Spanish)
+South Africa Colonial Records
+Namibia Colonial Records
+Ghana Colonial Records
+Egypt Colonial Records
+Kenya Colonial Records
+Cameroon Colonial Records
+Senegal Colonial Records
+Saint Helena Colonial Records
+Mauritius Colonial Records
+Equatorial Guinea Colonial Records
+# Islands and elsewhere
+Malta Colonial Records
+Réunion Island, France Colonial Records
+Fiji Colonial Records
+Bermuda Colonial Records
+Bahamas Colonial Records
+Barbados Colonial Records
+Greenland Colonial Records
+Sri Lanka Colonial Records
+Singapore Colonial Records
+# British colonial America (template-heavy)
+United States Colonial Records
+Connecticut Colonial Records
+Pennsylvania Colonial Records
+# For the quality report: the 1785-1732 abstracts and RecordSearch 1804886 twice
+Ireland Land and Property
