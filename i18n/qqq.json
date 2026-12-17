@@ -2397,6 +2397,7 @@
 	"ts-job-submitted": "Special:Jobs/n: label of when the job was submitted to the queue.",
 	"ts-job-started": "Special:Jobs/n: label of when the job started.",
 	"ts-job-finished": "Special:Jobs/n: label of when the job ended.",
+	"ts-job-identity": "Identity line of a job's page, Special:Jobs/{id}, after the Job chip and before its status; the page's title gives the job's number. Parameters:\n* $1 - the job's mode or kind as a code: batch, import, revert, sync…",
 	"ts-job-mode": "Special:Jobs/n: label of the job's mode.",
 	"ts-job-attempts": "Special:Jobs/n: label of how many times a runner has taken the job up, shown when more than once.",
 	"ts-job-error": "Special:Jobs/n: a failed job's error. $1 is the error.",

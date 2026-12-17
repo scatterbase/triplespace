@@ -2397,6 +2397,7 @@
 	"ts-job-submitted": "Submitted",
 	"ts-job-started": "Started",
 	"ts-job-finished": "Finished",
+	"ts-job-identity": "$1 job",
 	"ts-job-mode": "Mode",
 	"ts-job-attempts": "Runs",
 	"ts-job-error": "The job failed: $1",
