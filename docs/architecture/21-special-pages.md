@@ -699,13 +699,13 @@ With JavaScript, `Special:CreateManyEntities` edits the table as a grid with one
 
 ### 6.8 Upload and column mapping
 
-*Sources: [0106](../decisions/0106-create-entities-grid-and-drafts.md) §7, A6, A9, A10.*
+*Sources: [0106](../decisions/0106-create-entities-grid-and-drafts.md) §7, A6, A9, A10, A13.*
 
 **A file is read on a page of its own, `Special:CreateEntitiesFromFile`** (0106 A9), restricted to `createpage`, origin `triplespace`, listed under `wikibaserepo`. The page writes nothing. It reads the file by what it holds and passes it on: a table opens in `Special:CreateManyEntities` (§6.6), unchecked, and QuickStatements commands are read as `Special:QuickStatements` reads them (§6.9). `Special:CreateManyEntities` has no file field, and links here.
 
 With JavaScript, the file goes through a mapping step first. A CSV, TSV or XLSX file (its first sheet) or a JSON Lines file is read and each source column shown with its header and a sample of its values. Each is mapped to a term and language, an existing property, a new property (with `property-create`), a value the reference on every statement reads, `id`, or *ignore*. Mappings are suggested where they are evident: a header that is a property's ID or label, a header in the text conventions of §6.6, or values matching one identifier property's pattern. The result is posted to `Special:CreateManyEntities` as the table's text, with the lines the reference on every statement gains, and its form opens holding them (`wpStep=open`, which checks and writes nothing; 0106 A10). The file is read in the browser and is not uploaded (0106 A6).
 
-**A mapping is saved as a draft with its columns and no rows.** `Special:CreateEntitiesFromFile/{table title}` fills a draft; where the draft is such a mapping and the file has its shape, the mapping step is skipped, which serves anyone importing the same export each month. Without JavaScript the file is uploaded to the page, and a CSV or TSV file is read by the header conventions of §6.6, with no mapping step; an XLSX or JSON Lines file needs the script, and the page says so.
+**A mapping is saved as a draft: its columns are the mapping, with its statements on every item and its reference on every statement.** `Special:CreateEntitiesFromFile/{table title}` fills a draft; where the file has the draft's shape, the mapping step is skipped and the file opens under all three, which serves anyone importing the same export each month. A draft with rows still waiting to be written is not filled, since the file's rows would take their place: the file opens as a new table under the draft's columns, and the page says so ([0106](../decisions/0106-create-entities-grid-and-drafts.md) A13). Without JavaScript the file is uploaded to the page, and a CSV or TSV file is read by the header conventions of §6.6, with no mapping step; an XLSX or JSON Lines file needs the script, and the page says so.
 
 ### 6.9 `Special:QuickStatements`
 

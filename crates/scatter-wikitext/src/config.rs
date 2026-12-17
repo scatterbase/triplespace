@@ -89,6 +89,9 @@ pub struct Messages {
     pub chip_template: String,
     /// The tooltip of the chip any other construct outside the subset renders as.
     pub chip_unsupported: String,
+    /// The error a note of Cite's shows when no `<ref>` of its name gave it text, with
+    /// `$1` for the name (`cite_error_references_no_text`).
+    pub cite_no_text: String,
 }
 
 impl Default for Messages {
@@ -101,6 +104,7 @@ impl Default for Messages {
             missing_page: "$1 (page does not exist)".into(),
             chip_template: "Template not rendered".into(),
             chip_unsupported: "Not rendered".into(),
+            cite_no_text: "Cite error: no text was given for the reference named $1".into(),
         }
     }
 }

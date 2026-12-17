@@ -1,28 +1,32 @@
 //! MediaWiki's preprocessor and frame expansion (0042 §4; 11 §1.4).
 //!
-//! **This is the first slice.** It implements what a page view needs to transclude a
-//! template that takes no parameters:
+//! **These are the first two slices.** They implement what a page view needs to
+//! transclude templates, with or without arguments:
 //!
 //! - the preprocessor's brace matching, with `[[…]]` tracked so a `|` inside a link does
 //!   not split a call;
 //! - `<noinclude>`, `<includeonly>` and `<onlyinclude>`, resolved for viewing a page or
 //!   for transcluding it;
-//! - extension tags and comments passed through untouched, their content never expanded;
-//! - `{{Name}}` and `{{:Name}}` transcluded through [`ExpandHost`], recursively, with loop
-//!   detection and MediaWiki's depth limit; a missing page becomes a red link to it;
-//! - `{{{name|default}}}` in a frame with no arguments, which is every frame here: the
-//!   default, or the literal text when there is none;
+//! - comments, and extension tags whose content is not wikitext, passed through
+//!   untouched; the content of those the registry marks `wikitext` (Cite's `<ref>`) is
+//!   expanded in the page's frame, as their extensions parse it;
+//! - `{{Name}}`, `{{:Name}}` and `{{Name|a|b=c}}` transcluded through [`ExpandHost`],
+//!   recursively, with loop detection and MediaWiki's limits on depth and on post-expand
+//!   include size; a missing page becomes a red link to it;
+//! - frames: numbered and named arguments, a named one trimmed and a later one of the
+//!   same name winning, each expanded lazily in the frame of the call that gave it;
+//!   `{{{name|default}}}` reads the frame, then the default, then the text as written;
 //! - the newline MediaWiki puts before an expansion that starts a list, a table or a
 //!   definition, so the line markup still starts a line.
 //!
 //! [`census`] scans a text for what it calls, with each call's registry status, for the
 //! template census an import runs first (0042 §5; 10 §6).
 //!
-//! Everything else is left as written, for the renderer to show as a chip: calls with
-//! arguments, variables and parser functions (recognised from
-//! `docs/registry/wikitext-functions.toml`), `subst:`, `msg:` and the other modifiers.
-//! Frames with arguments, the core variables and functions, ParserFunctions, strip markers
-//! and the limit report are the later slices of 11 §1.4.
+//! Everything else is left as written, for the renderer to show as a chip: variables and
+//! parser functions (recognised from `docs/registry/wikitext-functions.toml`), `subst:`,
+//! `msg:` and the other modifiers. The core variables and functions, ParserFunctions,
+//! the parent chain `#invoke` reads, strip markers and the limit report are the later
+//! slices of 11 §1.4.
 //!
 //! It is written from MediaWiki's documented behaviour, not translated from its PHP
 //! (0042 §4). It does no I/O.
@@ -40,6 +44,8 @@ mod registry;
 
 pub use pst::{Signer, pre_save_transform, signature_time};
 pub use registry::Registry;
+
+use std::collections::HashMap;
 
 /// What a transclusion found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,6 +76,11 @@ pub trait ExpandHost {
 /// MediaWiki's limit on nested transclusion (`$wgMaxTemplateDepth`).
 pub const MAX_DEPTH: usize = 100;
 
+/// MediaWiki's limit on what transclusion may add to a page, in bytes: the post-expand
+/// include size, 2 MiB by default (`$wgMaxArticleSize`). Arguments let a template double
+/// its output at every level, so without it a short page could expand without bound.
+pub const MAX_INCLUDE_SIZE: usize = 2 * 1024 * 1024;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     /// Viewing the page itself.
@@ -86,8 +97,9 @@ pub fn expand_for_view(text: &str, host: &dyn ExpandHost) -> String {
 
 /// Where each of a text's outermost calls (`{{…}}` and `{{{…}}}`) starts and ends, in
 /// bytes, as the preprocessor matches its braces for viewing the page (0042 §4): calls
-/// inside comments and extension tags are not calls, and calls nested in a call are
-/// inside its range. A renderer or another parser can check its own reading against it.
+/// inside comments and extension tags are not calls, except in tags whose content is
+/// wikitext (`<ref>`), and calls nested in a call are inside its range. A renderer or
+/// another parser can check its own reading against it.
 #[must_use]
 pub fn call_spans(text: &str) -> Vec<std::ops::Range<usize>> {
     preprocess(text, Mode::View, Registry::embedded())
@@ -125,11 +137,7 @@ pub struct Expansion {
 #[must_use]
 pub fn expand_for_view_mapped(text: &str, host: &dyn ExpandHost) -> Expansion {
     let registry = Registry::embedded();
-    let mut e = Expander {
-        host,
-        registry,
-        stack: Vec::new(),
-    };
+    let mut e = Expander::new(host, registry);
     let nodes = preprocess(text, Mode::View, registry);
     let mut out = String::with_capacity(text.len());
     let mut calls = Vec::new();
@@ -268,6 +276,12 @@ fn end_of_element(src: &str, from: usize, name: &str) -> usize {
 /// case, with whitespace allowed before the `>` and nothing else, as MediaWiki's
 /// preprocessor reads an end tag (`</ref name=x>` is not one).
 fn closing_tag_end(src: &str, from: usize, name: &str) -> Option<usize> {
+    closing_tag(src, from, name).map(|(_, end)| end)
+}
+
+/// Where the closing tag of `name` after `from` starts and ends, as [`closing_tag_end`]
+/// reads it.
+fn closing_tag(src: &str, from: usize, name: &str) -> Option<(usize, usize)> {
     let b = src.as_bytes();
     let mut position = from;
     while let Some(offset) = src.get(position..)?.find("</") {
@@ -281,7 +295,7 @@ fn closing_tag_end(src: &str, from: usize, name: &str) -> Option<usize> {
                 i += 1;
             }
             if b.get(i) == Some(&b'>') {
-                return Some(i + 1);
+                return Some((at, i + 1));
             }
         }
         position = at + 2;
@@ -289,23 +303,31 @@ fn closing_tag_end(src: &str, from: usize, name: &str) -> Option<usize> {
     None
 }
 
+fn preprocess(text: &str, mode: Mode, registry: &Registry) -> Vec<PNode> {
+    match (mode, only_included(text)) {
+        (Mode::Transclude, Some(t)) => preprocess_from(&t, 0, t.len(), mode, registry),
+        _ => preprocess_from(text, 0, text.len(), mode, registry),
+    }
+}
+
+/// [`preprocess`] over `whole[from..to]`, positions counted in `whole`; the content of a
+/// tag whose content is wikitext is read by the same call over its range.
 // One state machine over the text, as the preprocessor's own is; splitting it would
 // scatter the frame stack across functions.
 #[allow(clippy::too_many_lines, clippy::many_single_char_names)]
-fn preprocess(text: &str, mode: Mode, registry: &Registry) -> Vec<PNode> {
-    let owned;
-    let src = match (mode, only_included(text)) {
-        (Mode::Transclude, Some(t)) => {
-            owned = t;
-            owned.as_str()
-        }
-        _ => text,
-    };
+fn preprocess_from(
+    whole: &str,
+    from: usize,
+    to: usize,
+    mode: Mode,
+    registry: &Registry,
+) -> Vec<PNode> {
+    let src = &whole[..to];
     let b = src.as_bytes();
     let mut root: Vec<PNode> = Vec::new();
     let mut stack: Vec<Frame> = Vec::new();
-    let mut i = 0;
-    let mut text_start = 0;
+    let mut i = from;
+    let mut text_start = from;
 
     macro_rules! target {
         () => {
@@ -371,7 +393,21 @@ fn preprocess(text: &str, mode: Mode, registry: &Registry) -> Vec<PNode> {
                         // on, which keeps `<nowiki><nowiki>…` linear.
                         if self_closing || unclosed.contains(n) {
                             i = end;
-                        } else if let Some(close) = closing_tag_end(src, end, n) {
+                        } else if let Some((close_at, close)) = closing_tag(src, end, n) {
+                            if registry.expands_content(n) {
+                                // Its extension parses the content as wikitext in this
+                                // frame (Cite's `<ref>`): the tags stay text around it.
+                                flush!(end);
+                                let inner = preprocess_from(src, end, close_at, mode, registry);
+                                let target = target!();
+                                for node in inner {
+                                    match node {
+                                        PNode::Text(t) => push_text(target, &t),
+                                        other => target.push(other),
+                                    }
+                                }
+                                text_start = close_at;
+                            }
                             i = close;
                         } else {
                             unclosed.insert(n.to_string());
@@ -511,22 +547,154 @@ fn write_source(n: &PNode, out: &mut String) {
 
 // ---- expansion ----------------------------------------------------------------------
 
+/// One argument of a call, as the caller wrote it: expanded lazily, in the caller's
+/// frame, the first time the template reads it (11 §1.4).
+struct Arg {
+    value: Vec<PNode>,
+    /// Named arguments are trimmed; numbered ones keep their whitespace, as MediaWiki's.
+    trim: bool,
+    /// The frame the call was written in, which its value is expanded in.
+    caller: usize,
+}
+
+/// A call's arguments, by name: `1`, `2`… for the numbered ones.
+#[derive(Default)]
+struct ArgFrame {
+    args: HashMap<String, Arg>,
+    /// Each argument's value once read.
+    expanded: HashMap<String, String>,
+    /// The template the call transcluded, as it was called.
+    name: String,
+    /// The frame the call was written in. A loop is a template in this chain: an argument
+    /// is expanded in its caller's frame, so `{{a|{{a|x}}}}` is no loop.
+    parent: usize,
+}
+
 struct Expander<'h> {
     host: &'h dyn ExpandHost,
     registry: &'static Registry,
     stack: Vec<String>,
+    /// The frames of the calls being expanded; the first is the page's own, which has no
+    /// arguments.
+    frames: Vec<ArgFrame>,
+    /// The frame `{{{…}}}` reads now.
+    current: usize,
+    /// What transclusion has added so far, against [`MAX_INCLUDE_SIZE`].
+    included: usize,
 }
 
-impl Expander<'_> {
+/// A call's parts after its name as arguments (0042 §4; 11 §1.4): a part with `=` in its
+/// own text, outside any call in it, is named by what is before the first one, trimmed;
+/// any other is numbered, counting only those. A later argument of the same name wins.
+fn arguments(parts: &[Vec<PNode>], caller: usize) -> Vec<(Vec<PNode>, Arg)> {
+    let mut out = Vec::new();
+    let mut number = 0;
+    for part in parts {
+        // A link's text is flattened into the part's text: its `=` is the link's.
+        let mut links = 0usize;
+        let split = part.iter().enumerate().find_map(|(i, n)| match n {
+            PNode::Text(t) => {
+                let b = t.as_bytes();
+                let mut j = 0;
+                while j < b.len() {
+                    match b[j] {
+                        b'[' if b.get(j + 1) == Some(&b'[') => {
+                            links += 1;
+                            j += 2;
+                            continue;
+                        }
+                        b']' if b.get(j + 1) == Some(&b']') && links > 0 => {
+                            links -= 1;
+                            j += 2;
+                            continue;
+                        }
+                        b'=' if links == 0 => return Some((i, j)),
+                        _ => {}
+                    }
+                    j += 1;
+                }
+                None
+            }
+            _ => None,
+        });
+        if let Some((i, at)) = split {
+            let mut name = part[..i].to_vec();
+            let mut value = Vec::new();
+            if let PNode::Text(t) = &part[i] {
+                push_text(&mut name, &t[..at]);
+                push_text(&mut value, &t[at + 1..]);
+            }
+            value.extend_from_slice(&part[i + 1..]);
+            out.push((
+                name,
+                Arg {
+                    value,
+                    trim: true,
+                    caller,
+                },
+            ));
+        } else {
+            number += 1;
+            out.push((
+                vec![PNode::Text(number.to_string())],
+                Arg {
+                    value: part.clone(),
+                    trim: false,
+                    caller,
+                },
+            ));
+        }
+    }
+    out
+}
+
+impl<'h> Expander<'h> {
+    fn new(host: &'h dyn ExpandHost, registry: &'static Registry) -> Self {
+        Self {
+            host,
+            registry,
+            stack: Vec::new(),
+            frames: vec![ArgFrame::default()],
+            current: 0,
+            included: 0,
+        }
+    }
+
+    /// The value of argument `name` in the current frame, expanded in its caller's.
+    fn argument(&mut self, name: &str) -> Option<String> {
+        let frame = self.current;
+        if let Some(v) = self.frames[frame].expanded.get(name) {
+            return Some(v.clone());
+        }
+        let arg = self.frames[frame].args.get(name)?;
+        let (value, trim, caller) = (arg.value.clone(), arg.trim, arg.caller);
+        let saved = std::mem::replace(&mut self.current, caller);
+        let mut v = String::new();
+        self.expand(&value, &mut v);
+        self.current = saved;
+        let v = if trim { v.trim().to_string() } else { v };
+        self.frames[frame]
+            .expanded
+            .insert(name.to_string(), v.clone());
+        Some(v)
+    }
+
     fn expand(&mut self, nodes: &[PNode], out: &mut String) {
         for n in nodes {
             match n {
                 PNode::Text(t) => out.push_str(t),
-                PNode::Argument { parts, .. } => match parts.get(1) {
-                    // No frame here has arguments: the default, or the text as written.
-                    Some(default) => self.expand(default, out),
-                    None => write_source(n, out),
-                },
+                PNode::Argument { parts, .. } => {
+                    let mut name = String::new();
+                    self.expand(&parts[0], &mut name);
+                    match self.argument(name.trim()) {
+                        Some(v) => out.push_str(&v),
+                        // Not given: the default, or the text as written.
+                        None => match parts.get(1) {
+                            Some(default) => self.expand(default, out),
+                            None => write_source(n, out),
+                        },
+                    }
+                }
                 PNode::Template { parts, .. } => {
                     self.template(n, parts, out);
                 }
@@ -548,10 +716,6 @@ impl Expander<'_> {
             self.message(node, key, &parts[1..], out);
             return None;
         }
-        if parts.len() > 1 {
-            write_source(node, out);
-            return None;
-        }
         if name.is_empty() || self.registry.is_magic(name) {
             write_source(node, out);
             return None;
@@ -569,23 +733,51 @@ impl Expander<'_> {
             }
             Transcluded::Found(text) => {
                 let key = name.to_string();
-                if self.stack.contains(&key) {
+                let mut depth = 0;
+                let mut f = self.current;
+                let mut looped = false;
+                while f != 0 {
+                    looped |= self.frames[f].name == key;
+                    depth += 1;
+                    f = self.frames[f].parent;
+                }
+                if looped {
                     out.push_str("<span class=\"error\">Template loop detected: [[");
                     out.push_str(name);
                     out.push_str("]]</span>");
                     return None;
                 }
-                if self.stack.len() >= MAX_DEPTH {
+                if depth >= MAX_DEPTH {
                     out.push_str(
                         "<span class=\"error\">Template recursion depth limit exceeded</span>",
                     );
                     return None;
                 }
-                self.stack.push(key);
+                // The call's frame: its arguments, read in the frame it was written in.
+                let mut frame = ArgFrame {
+                    name: key,
+                    parent: self.current,
+                    ..ArgFrame::default()
+                };
+                for (name_nodes, arg) in arguments(&parts[1..], self.current) {
+                    let mut name = String::new();
+                    self.expand(&name_nodes, &mut name);
+                    frame.args.insert(name.trim().to_string(), arg);
+                }
+                self.frames.push(frame);
+                let saved = std::mem::replace(&mut self.current, self.frames.len() - 1);
                 let nodes = preprocess(&text, Mode::Transclude, self.registry);
                 let mut expanded = String::new();
                 self.expand(&nodes, &mut expanded);
-                self.stack.pop();
+                self.current = saved;
+                self.frames.pop();
+                // Over the post-expand include size the call adds nothing more and stays
+                // as written, as MediaWiki leaves a call it no longer includes.
+                if self.included + expanded.len() > MAX_INCLUDE_SIZE {
+                    write_source(node, out);
+                    return None;
+                }
+                self.included += expanded.len();
                 // Line markup at the start of an expansion still starts a line.
                 if (expanded.starts_with(['*', '#', ':', ';']) || expanded.starts_with("{|"))
                     && !out.is_empty()
@@ -719,7 +911,11 @@ mod tests {
 
     #[test]
     fn left_as_written() {
-        assert_eq!(x("{{cwbn|x}}"), "{{cwbn|x}}");
+        assert_eq!(
+            x("{{cwbn|x}}"),
+            "<div>footer</div>",
+            "an argument the template does not read changes nothing"
+        );
         assert_eq!(
             x("{{REVISIONUSER}} {{#if:a|b}} {{subst:cwbn}} {{lc:X}}"),
             "{{REVISIONUSER}} {{#if:a|b}} {{subst:cwbn}} {{lc:X}}"
@@ -729,13 +925,147 @@ mod tests {
             "<nowiki>{{cwbn}}</nowiki> <pre>{{cwbn}}</pre>"
         );
         assert_eq!(x("{{unclosed"), "{{unclosed");
-        assert_eq!(x("}} {{a|[[b|c]]}}"), "}} {{a|[[b|c]]}}");
+        // A missing template called with arguments is a red link, as without them.
+        assert_eq!(x("}} {{a|[[b|c]]}}"), "}} [[:Template:A]]");
     }
 
     #[test]
     fn arguments_without_a_frame() {
         assert_eq!(x("{{arg}}"), "[one] [{{{name}}}]");
         assert_eq!(x("{{{x|d}}}"), "d");
+    }
+
+    /// The templates of the frame tests: FamilySearch's shapes, and calls passing their
+    /// arguments on.
+    fn frames() -> Host {
+        Host(HashMap::from([
+            ("Arg", "[{{{1|one}}}] [{{{name}}}]"),
+            (
+                "RecordSearch",
+                "[https://www.familysearch.org/search/collection/{{{1}}} {{{2|Collection {{{1}}}}}}]",
+            ),
+            (
+                "FSC",
+                "[https://www.familysearch.org/search/catalog/{{{1}}} {{{disp|{{{1}}}}}}]",
+            ),
+            ("Pass", "{{arg|{{{1}}}|name={{{n|none}}}}}"),
+            ("Twice", "{{{1}}}{{{1}}}"),
+            ("Show", "<{{{1}}}>"),
+            ("Double", "{{twice|{{{1}}}}}"),
+            (
+                "Grow",
+                "{{double|{{double|{{double|{{double|{{{1}}}}}}}}}}}",
+            ),
+        ]))
+    }
+
+    // 0042 §4; 11 §1.4: frames with numbered and named arguments, and defaults.
+    #[test]
+    fn frames_carry_numbered_and_named_arguments() {
+        let e = |s: &str| expand_for_view(s, &frames());
+        assert_eq!(e("{{arg|x|name=y}}"), "[x] [y]");
+        assert_eq!(e("{{arg}}"), "[one] [{{{name}}}]", "defaults, as before");
+        // A numbered argument keeps its whitespace; a named one is trimmed.
+        assert_eq!(e("{{arg| x | name = y }}"), "[ x ] [y]");
+        // Numbers count only the unnamed parts; `1=` names the first, and a later one wins.
+        assert_eq!(e("{{arg|name=y|x}}"), "[x] [y]");
+        assert_eq!(e("{{arg|1=a|b}}"), "[b] [{{{name}}}]");
+        assert_eq!(e("{{arg|a|1=b}}"), "[b] [{{{name}}}]");
+        // An empty argument is given: the default is for one not given at all.
+        assert_eq!(e("{{arg||name=}}"), "[] []");
+        // `=` inside a link or a call in the part does not name it.
+        assert_eq!(e("{{arg|[[a|b=c]]}}"), "[[[a|b=c]]] [{{{name}}}]");
+        assert_eq!(e("{{show|{{arg|name=z}}}}"), "<[one] [z]>");
+    }
+
+    // FamilySearch Research Wiki calls, as the demo's slice writes them (SCA-639).
+    #[test]
+    fn familysearch_calls_expand() {
+        let e = |s: &str| expand_for_view(s, &frames());
+        assert_eq!(
+            e("{{RecordSearch|1804886|Ireland Tithe Applotment Books, 1814-1855}}"),
+            "[https://www.familysearch.org/search/collection/1804886 Ireland Tithe Applotment Books, 1814-1855]"
+        );
+        assert_eq!(
+            e("{{RecordSearch|1804886}}"),
+            "[https://www.familysearch.org/search/collection/1804886 Collection 1804886]",
+            "a default reading another argument"
+        );
+        assert_eq!(
+            e("{{FSC|1144379|item|disp=Landed estates rentals, 1850-1885}}"),
+            "[https://www.familysearch.org/search/catalog/1144379 Landed estates rentals, 1850-1885]"
+        );
+    }
+
+    // An argument is expanded in the frame of the call that gave it, not the one reading it.
+    #[test]
+    fn arguments_are_read_in_the_caller_s_frame() {
+        let e = |s: &str| expand_for_view(s, &frames());
+        assert_eq!(e("{{pass|p}}"), "[p] [none]");
+        assert_eq!(e("{{pass|p|n=q}}"), "[p] [q]");
+        assert_eq!(
+            e("{{pass}}"),
+            "[{{{1}}}] [none]",
+            "not given anywhere: as written"
+        );
+        assert_eq!(e("{{double|ab}}"), "abab");
+        // A template in its own argument is no loop: the argument is read in the caller's
+        // frame, where the template is not yet being expanded.
+        assert_eq!(e("{{show|{{show|a}}}}"), "<<a>>");
+    }
+
+    // A tag whose extension parses its content as wikitext in the page's frame (Cite's
+    // `<ref>`, by the registry's `wikitext`) has its calls expanded, and its arguments read;
+    // any other extension tag's content stays as written (11 §2.1).
+    #[test]
+    fn wikitext_tags_are_expanded_inside() {
+        let e = |s: &str| expand_for_view(s, &frames());
+        assert_eq!(
+            e("a<ref name=\"x\">{{FSC|1|disp=Book}}</ref> b"),
+            "a<ref name=\"x\">[https://www.familysearch.org/search/catalog/1 Book]</ref> b"
+        );
+        assert_eq!(
+            e("<ref>{{arg|{{{x|d}}}}}</ref>"),
+            "<ref>[d] [{{{name}}}]</ref>"
+        );
+        assert_eq!(e("<poem>{{show|p}}</poem>"), "<poem><p></poem>");
+        assert_eq!(
+            e("<nowiki>{{show|p}}</nowiki><pre>{{show|p}}</pre>"),
+            "<nowiki>{{show|p}}</nowiki><pre>{{show|p}}</pre>"
+        );
+        assert_eq!(
+            e("<ref name=a/>{{show|p}}"),
+            "<ref name=a/><p>",
+            "self-closing"
+        );
+        assert_eq!(
+            e("<ref>{{show|p}}"),
+            "<ref><p>",
+            "unclosed: text, then read on"
+        );
+        // In a template, a ref's calls read the template's arguments.
+        let host = Host(HashMap::from([("Cite", "x<ref>{{{1}}}</ref>")]));
+        assert_eq!(expand_for_view("{{cite|note}}", &host), "x<ref>note</ref>");
+        // Mapped calls inside a ref keep their place in the page's text.
+        let text = "ab<ref>{{show|p}}</ref>";
+        let m = expand_for_view_mapped(text, &frames());
+        assert_eq!(m.calls.len(), 1);
+        assert_eq!(m.calls[0].at, text.find("{{show").unwrap());
+    }
+
+    // MediaWiki's post-expand include size: a call whose output would pass it is left as
+    // written, and the page still renders. `grow` doubles its argument four times, to twice
+    // the limit; a smaller argument is expanded.
+    #[test]
+    fn included_output_is_limited() {
+        let seed = "x".repeat(MAX_INCLUDE_SIZE / 8);
+        let page = format!("{{{{grow|{seed}}}}}");
+        assert_eq!(expand_for_view(&page, &frames()), page);
+        let page = format!("a {{{{grow|{}}}}} b", "x".repeat(1024));
+        assert_eq!(
+            expand_for_view(&page, &frames()),
+            format!("a {} b", "x".repeat(16 * 1024))
+        );
     }
 
     #[test]

@@ -18,6 +18,10 @@ struct Entry {
     status: String,
     #[serde(default)]
     synonyms: Vec<String>,
+    /// An extension tag whose content its extension parses as wikitext in the page's
+    /// frame, so the expander expands it (11 §2.1).
+    #[serde(default)]
+    wikitext: bool,
 }
 
 #[derive(Deserialize)]
@@ -43,6 +47,8 @@ pub struct Registry {
     canonical: BTreeMap<String, String>,
     /// Each tag's status, by its name and each synonym, lowercase.
     tag_status: BTreeMap<String, String>,
+    /// The tags whose content is expanded, lowercase, with their synonyms.
+    wikitext_tags: HashSet<String>,
 }
 
 /// Modifiers a call may start with; this slice leaves them all as written.
@@ -78,7 +84,12 @@ impl Registry {
         }
         let mut tags: HashSet<String> = HashSet::new();
         let mut tag_status = BTreeMap::new();
+        let mut wikitext_tags = HashSet::new();
         for (name, e) in &f.tag {
+            if e.wikitext {
+                wikitext_tags.insert(name.to_lowercase());
+                wikitext_tags.extend(e.synonyms.iter().map(|s| s.to_lowercase()));
+            }
             tags.insert(name.to_lowercase());
             tags.extend(e.synonyms.iter().map(|s| s.to_lowercase()));
             for spelling in std::iter::once(name).chain(e.synonyms.iter()) {
@@ -91,7 +102,15 @@ impl Registry {
             magic_status,
             canonical,
             tag_status,
+            wikitext_tags,
         })
+    }
+
+    /// Whether an extension tag's content is wikitext the expander expands, as Cite's
+    /// `<ref>` is (11 §2.1); `name` lowercase.
+    #[must_use]
+    pub fn expands_content(&self, name: &str) -> bool {
+        self.wikitext_tags.contains(name)
     }
 
     /// The status of a variable or parser function by a spelling (`#if`, `PAGENAME`,

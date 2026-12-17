@@ -3,7 +3,8 @@
 The demo for FamilySearch (SCA-639): guide pages from the FamilySearch Research Wiki become
 reviewed, referenced facts about record collections. It runs on a local instance, from the
 30-page colonial-records slice (`tools/fs_slice_colonial.txt`). Rehearsed on 2026-12-16;
-times are from that run.
+times are from that run. Polished on 2026-12-17: templates and references render, the report
+flags identifier aliases, and the table is its own saved mapping.
 
 ## Before the meeting (about 2 minutes)
 
@@ -18,7 +19,9 @@ for the extractor's TOML (on Python 3.9, pass a JSON copy of the vocabulary inst
    ```
 
 2. Set up a fresh instance (61 seconds, 59 of them mirroring from Wikidata; it retries while
-   Wikidata's lag refuses it). The database must not exist yet:
+   Wikidata's lag refuses it). It also creates stand-in templates for the 13 the slice calls
+   (`tools/fs_demo/templates.wiki`), since the export holds none. The database must not exist
+   yet:
 
    ```sh
    tools/fs_demo/setup.py --dir ~/fsdemo --slice data/fsdemo/slice.xml --db fsdemo --port 8090
@@ -33,7 +36,7 @@ for the extractor's TOML (on Python 3.9, pass a JSON copy of the vocabulary inst
        --api http://127.0.0.1:8090/w/api.php --out data/fsdemo/table.csv --report data/fsdemo/report.csv
    ```
 
-   It prints 1201 rows and 265 problems. Open `report.csv` in a spreadsheet, filtered to
+   It prints 1201 rows and 266 problems. Open `report.csv` in a spreadsheet, filtered to
    Ireland Land and Property, ready for step 7.
 
 4. Sign in as Demo in the browser you will present from.
@@ -42,7 +45,10 @@ for the extractor's TOML (on Python 3.9, pass a JSON copy of the vocabulary inst
 
 1. **A guide page as it is.** Open `/wiki/Mexico_Colonial_Records`: the table of collections,
    with years, record types, languages and who is in them, under "Spanish Colonization
-   (1521-1810)". Say what is not rendered yet: the wiki's templates were not in the export.
+   (1521-1810)". Then `/wiki/Connecticut_Colonial_Records`: breadcrumb, sidebar, catalogue
+   links and numbered references, drawn by the wiki's own template calls. Say that the
+   templates are stand-ins (the export held none) and that images are not in the export
+   either: seven pages show an image as its source.
 
 2. **The extractor.** Show the command and its output: 30 pages, 1201 proposed rows, 265
    problems, and what it skipped and why. One row per resource per line; every fact will carry
@@ -51,7 +57,8 @@ for the extractor's TOML (on Python 3.9, pass a JSON copy of the vocabulary inst
 3. **Load the table.** `Special:CreateEntitiesFromFile`, choose `table.csv`. The columns arrive
    mapped (each header is a property ID). Map the two plain columns: **page url** as *Value for
    the reference on every statement* with property `WDP854`, and **line** likewise with `P2`.
-   Put the rows in the table. Name the table *FamilySearch colonial records* and the batch.
+   Put the rows in the table. Name the table *FamilySearch colonial records* and the batch
+   (*FamilySearch colonial records, December*).
    Under *The reference on every statement*, add **stated in**: *FamilySearch Research Wiki*.
 
 4. **Check the rows** (under 5 seconds for 1201). The button reads *Create 1138 items, add to
@@ -66,7 +73,9 @@ for the extractor's TOML (on Python 3.9, pass a JSON copy of the vocabulary inst
    - Check again: *Create 1137 items, add to 49, skip 15*.
 
 5. **Import** (under 10 seconds, three runs of up to 500 under one batch). Open
-   `Special:Jobs`: one job, with Revert on its page.
+   `Special:Jobs`: one job, with Revert on its page. Its *Batch* is a hash, not the name
+   typed: the log never holds a batch's name, only a hash of it with the operator's key, so
+   nobody else can join or pose as the batch (16 §2.2).
 
 6. **One collection, several pages.** Open `Q798`, *Former British Colonial Dependencies, Slave
    Registers, 1813-1834* (check its ID on the day; it is the item the Bahamas, Barbados and Sri
@@ -80,9 +89,18 @@ for the extractor's TOML (on Python 3.9, pass a JSON copy of the vocabulary inst
      Wills Vol. III, 1785-1732", where its own URL says 1832.
    - Line 50: *one identifier, different years*, RecordSearch 1804886 as 1814-1855 and as
      1824-1855 (line 52), the same pair the grid flagged in step 4.
+   - *identifier alias?*: "UK, Foreign and Overseas Registers of British Subjects, 1628-1969"
+     is Ancestry `ukforeignvitals` on Malta's page and nine others, and Ancestry `1993` on
+     Fiji's. The import made two items of it; someone who knows the collection decides
+     whether they are one.
    - 18 *placeholder text* rows (`COUNTRY`, "(Add data here)"), 25 *years disagree*, and the
      117 strings no value map holds yet, each with a count and example pages: the curation
      queue.
+
+8. **Next month's file.** On the table's page, follow the link to fill it from a file, or open
+   `Special:CreateEntitiesFromFile/Table:FamilySearch colonial records`. The page says the 15
+   unresolved rows wait in the table and that a file opens as a new table under its columns:
+   choose `table.csv` again and it opens with no mapping step.
 
 ## What to say it does not do
 
@@ -90,15 +108,11 @@ for the extractor's TOML (on Python 3.9, pass a JSON copy of the vocabulary inst
   prototype keeps no derivation records (the curation queue, SCA-295, and 0071 §8-§9).
 - **Per-fact approval.** Approval is per row; a cell can be edited or cleared before import.
 - **Writing to Semantic MediaWiki** (0074, SCA-266) and **agent access** through it.
-- **Rendering the wiki's templates**: the export held no Template pages.
+- **The wiki's own templates**: the export held no Template pages, so the stand-ins draw
+  links and boxes, not FamilySearch's layout. Parser functions (`#if`, `#switch`) are not
+  expanded yet; none of the 13 needs them.
 
-## Known rough edges (rehearsal, 2026-12-16)
+## Known rough edges (after the polish, 2026-12-17)
 
-- The job page reads "Job Job 3", and its batch shows a made-up name even though one was typed
-  in the rehearsal; check the name takes before the meeting.
-- One Ancestry collection appears as two items where the wiki links it two ways (Malta by
-  `ukforeignvitals`, Fiji by `1993`); the report does not yet flag identifier aliases.
-- The table's draft keeps the 15 unresolved rows, so it is not yet a saved mapping: a second
-  file of the same shape goes through the mapping step again until those rows are resolved or
-  removed.
+- Seven pages show an image as its source: the files are not in the export.
 - CSP blocks the skin's `data:` fonts (console errors only).

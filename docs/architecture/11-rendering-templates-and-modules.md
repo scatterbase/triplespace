@@ -74,14 +74,15 @@ Module (828) and Module talk (829) are the namespaces that wait on a setting, `w
 
 ### 1.4 The expander
 
-*Sources: [0042](../decisions/0042-template-expansion-and-parsoid.md) §4, A23.*
+*Sources: [0042](../decisions/0042-template-expansion-and-parsoid.md) §4, A23, A24.*
 
 **The expander is a pure crate, `scatter-wikitext-expand`** ([22](22-crates-and-stack.md)). It implements MediaWiki's preprocessor and frame expansion:
 
 - **The preprocessor tree** of MediaWiki's `Preprocessor_Hash`: template, template-argument, comment, ignored, extension-tag and heading nodes, with `<onlyinclude>`, `<includeonly>` and `<noinclude>` resolved for transclusion or for viewing.
 - **Frames:** numbered and named arguments, defaults (`{{{1|x}}}`), lazy argument expansion, and the parent chain that `#invoke` reads.
 - **Title resolution in transclusion:** `Template:` by default; a leading colon for the main namespace; the `msg:`, `msgnw:` and `raw:` modifiers; `subst:` and `safesubst:` (§1.5); one level of redirect.
-- **Loops and limits:** template loop detection, and MediaWiki's limits on expansion depth, template depth, node count, post-expand include size, template argument size and expensive function calls ([0042](../decisions/0042-template-expansion-and-parsoid.md) §16, in [07](07-actors-and-accounts.md)).
+- **Loops and limits:** template loop detection, and MediaWiki's limits on expansion depth, template depth, node count, post-expand include size, template argument size and expensive function calls ([0042](../decisions/0042-template-expansion-and-parsoid.md) §16, in [07](07-actors-and-accounts.md)). A call whose output would pass the post-expand include size adds nothing and stays as written, so it renders as the chip a call left as written does ([0042](../decisions/0042-template-expansion-and-parsoid.md) A24).
+- **Extension tags whose content is wikitext:** an extension that parses its tag's content as wikitext in the page's frame (Cite's `<ref>` and `<references>`, Poem's `<poem>`, `<indicator>`) has that content expanded with the page, its calls transcluded and its arguments read; any other tag's content is passed through as written. Which tags these are is the registry's `wikitext` field (§2.1) ([0042](../decisions/0042-template-expansion-and-parsoid.md) A24).
 - **Strip markers** for extension tags and `<nowiki>`, in MediaWiki's form, so that Lua's `mw.text.unstrip` and `mw.text.killMarkers` behave as they do on MediaWiki.
 
 **It does no I/O.** Every fact it needs comes through a host trait, `ExpandHost`, implemented by `triplespace-render` over the serving model:
@@ -114,7 +115,7 @@ The pre-save transform expands `~~~`, `~~~~` and `~~~~~` on wikitext pages, and 
 
 ### 2.1 Registry data and statuses
 
-*Sources: [0042](../decisions/0042-template-expansion-and-parsoid.md) §5; [0096](../decisions/0096-adopting-any-mediawiki.md) §4.*
+*Sources: [0042](../decisions/0042-template-expansion-and-parsoid.md) §5, A24; [0096](../decisions/0096-adopting-any-mediawiki.md) §4.*
 
 **What the expander knows is registry data**, in `docs/registry/wikitext-functions.toml`, embedded by `scatter-wikitext-expand` ([23](23-configuration-and-registry.md)). Each entry is a variable, parser function, extension tag or behaviour switch, with its synonyms, its origin (MediaWiki core, ParserFunctions, Scribunto, Wikibase Client, Cite, or another extension) and a status:
 
@@ -123,6 +124,8 @@ The pre-save transform expands `~~~`, `~~~~` and `~~~~~` on wikitext pages, and 
 | `implemented` | Expanded or rendered as MediaWiki does |
 | `chip` | Recognised and rendered as a visible chip showing the source, as unsupported syntax is ([0008](../decisions/0008-namespaces-and-document-pages.md) §8) |
 | `ignored` | Recognised and without effect: a behaviour switch that does nothing here, or a tag that renders nothing |
+
+**An extension tag may be marked `wikitext = true`**: its extension parses its content as wikitext in the page's frame, so the expander expands the content (§1.4). `ref`, `references`, `poem` and `indicator` are marked ([0042](../decisions/0042-template-expansion-and-parsoid.md) A24).
 
 **The registry is what `meta=siteinfo` reports** for `magicwords`, `functionhooks`, `extensiontags`, `variables` and `doubleunderscores`, so clients and Parsoid (§3) tokenize exactly what the expander handles. `chip` entries are reported too: they are installed in the sense that the parser recognises them.
 

@@ -120,6 +120,21 @@ def missing(api: Api, ids: list) -> list:
     return out
 
 
+def templates(path: Path) -> list:
+    """The stand-in templates: (title, text) for each `=== Template:Name ===` section."""
+    pages, title, lines = [], None, []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("=== ") and line.endswith(" ==="):
+            if title:
+                pages.append((title, "\n".join(lines).strip()))
+            title, lines = line[4:-4].strip(), []
+        elif title:
+            lines.append(line)
+    if title:
+        pages.append((title, "\n".join(lines).strip()))
+    return pages
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--dir", required=True, help="a working folder for this instance")
@@ -206,6 +221,15 @@ def main() -> int:
         got = api.call(action="wbeditentity", new="item", token=token, data=json.dumps(data)).get("entity", {}).get("id")
         if got != f"Q{n}":
             sys.exit(f"{label} became {got}, not Q{n}: the vocabulary expects a fresh tenant")
+
+    step("stand-in templates", started)
+    pages = templates(HERE / "templates.wiki")
+    for title, text in pages:
+        result = api.call(action="edit", title=title, text=text, token=token,
+                          summary="Stand-in template for the FamilySearch demo").get("edit", {}).get("result")
+        if result != "Success":
+            sys.exit(f"could not create {title}")
+    print(f"  {len(pages)} templates")
 
     step("import the slice's pages", started)
     print("  " + run(binaries / "triplespace", "import", "--tenant", args.db, "--file", str(Path(args.slice).resolve()),

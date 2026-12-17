@@ -557,7 +557,14 @@ pub fn job_model(m: &Messages, info: &JobInfo, viewer: &Viewer) -> JobPage {
     }
     JobPage {
         chip: Chip::new(ChipKind::Job, &m.get("ts-changes-chip-job")).model(),
-        name: m.with("ts-changes-job", &[&info.id.to_string()]),
+        // The identity line names the kind of page; the title, "Job 12", names this one
+        // (19 §1.3), so the line does not say it again.
+        name: info
+            .mode
+            .as_ref()
+            .or(info.kind.as_ref())
+            .map(|mode| m.with("ts-job-identity", &[mode]))
+            .unwrap_or_default(),
         status: status_text(m, &info.status),
         status_class: info.status.clone(),
         progress: (info.status == "running").then(|| {
@@ -855,7 +862,9 @@ mod tests {
                 job_model(&m, &job("finished"), &Viewer::default()),
             )
             .unwrap();
-        assert!(html.contains("Job 12"), "{html}");
+        // 19 §1.3: the identity line names the kind of job; the title has its number.
+        assert!(html.contains("<strong>import job</strong>"), "{html}");
+        assert!(!html.contains("Job 12"), "{html}");
         assert!(html.contains("Finished"), "{html}");
         assert!(html.contains("Owner"), "{html}");
         assert!(html.contains("<code>pages</code>"), "{html}");

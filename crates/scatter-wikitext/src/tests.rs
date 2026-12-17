@@ -310,3 +310,55 @@ fn parse_budget() {
     // An ordinary page is well inside it.
     assert!(r("== A ==\n[[B]] {{C}}\n").contains("<h2>"));
 }
+
+/// Cite's `<ref>` and `<references />` (0008 §8; 11 §1.2): numbered markers, the list where
+/// `<references />` is, named notes reused, and Cite's ids.
+#[test]
+fn references_are_numbered_and_listed() {
+    assert_eq!(
+        r(
+            "a<ref>One ''note''.</ref> b<ref name=\"x\">Two</ref> c<ref name=\"x\" />\n\n<references />"
+        ),
+        "<p>a<sup id=\"cite_ref-1\" class=\"reference\"><a href=\"#cite_note-1\">[1]</a></sup> \
+         b<sup id=\"cite_ref-x_2-0\" class=\"reference\"><a href=\"#cite_note-x-2\">[2]</a></sup> \
+         c<sup id=\"cite_ref-x_2-1\" class=\"reference\"><a href=\"#cite_note-x-2\">[2]</a></sup></p>\
+         <div class=\"mw-references-wrap\"><ol class=\"references\">\
+         <li id=\"cite_note-1\"><span class=\"mw-cite-backlink\"><a href=\"#cite_ref-1\">↑</a></span> \
+         <span class=\"reference-text\">One <i>note</i>.</span></li>\
+         <li id=\"cite_note-x-2\"><span class=\"mw-cite-backlink\">↑ <sup><a href=\"#cite_ref-x_2-0\">a</a></sup> \
+         <sup><a href=\"#cite_ref-x_2-1\">b</a></sup></span> <span class=\"reference-text\">Two</span></li>\
+         </ol></div>"
+    );
+}
+
+/// The notes no `<references />` lists go to the end of the page; a `<references />` starts
+/// its group again; groups are numbered apart; a list-defined note takes its text from
+/// `<references>…</references>`; a name with no text is Cite's error (0008 §8; 11 §1.2).
+#[test]
+fn references_without_a_list_groups_and_errors() {
+    let out = r("a<ref>x</ref>");
+    assert!(
+        out.ends_with("<span class=\"reference-text\">x</span></li></ol></div>"),
+        "{out}"
+    );
+    let out = r("a<ref>x</ref><references />b<ref>y</ref>");
+    assert_eq!(out.matches("[1]").count(), 2, "{out}");
+    assert_eq!(out.matches("<ol class=\"references\">").count(), 2, "{out}");
+    let out = r("a<ref group=\"n\">x</ref>b<ref>y</ref>");
+    assert!(
+        out.contains(">[n 1]</a>") && out.contains(">[1]</a>"),
+        "{out}"
+    );
+    let out = r("a<ref name=\"d\" />\n<references>\n<ref name=\"d\">Defined</ref>\n</references>");
+    assert!(
+        out.contains("<span class=\"reference-text\">Defined</span>"),
+        "{out}"
+    );
+    assert_eq!(out.matches("class=\"reference\"").count(), 1, "{out}");
+    let out = r("a<ref name=\"none\" />");
+    assert!(
+        out.contains("Cite error: no text was given for the reference named none"),
+        "{out}"
+    );
+    assert!(!r("a<ref>x</ref>").contains("ts-chip") && !r("a<ref>x</ref>").contains("wt-chip"));
+}

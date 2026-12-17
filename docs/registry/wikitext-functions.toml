@@ -14,6 +14,8 @@
 #   volatile   the output changes with time or site statistics; recorded in the render manifest (0042 §10)
 #   requires   a `site` setting that must be on (`wikitext.lua`); expansion itself needs none (0042 A19)
 #   scoped     a workspace block: output depends on a scope, table, sprint or board; a scoped-block manifest entry (0062 §3)
+#   wikitext   an extension tag whose content its extension parses as wikitext in the page's frame
+#              (Cite's <ref>), so the expander expands it (0042 A24)
 #
 # Variables in the page-name, namespace and revision families also take an argument as functions
 # ({{PAGENAME:Some title}}), as in MediaWiki; that is implied and not listed twice.
@@ -229,10 +231,10 @@ SHORTDESC             = { origin = "WikibaseClient", status = "implemented" }   
 nowiki                = { origin = "mediawiki", status = "implemented" }
 pre                   = { origin = "mediawiki", status = "implemented" }
 gallery               = { origin = "mediawiki", status = "implemented" }   # 0039 §13
-indicator             = { origin = "mediawiki", status = "implemented" }
-ref                   = { origin = "Cite", status = "implemented" }
-references            = { origin = "Cite", status = "implemented" }
-poem                  = { origin = "Poem", status = "implemented" }
+indicator             = { origin = "mediawiki", status = "implemented", wikitext = true }
+ref                   = { origin = "Cite", status = "implemented", wikitext = true }
+references            = { origin = "Cite", status = "implemented", wikitext = true }
+poem                  = { origin = "Poem", status = "implemented", wikitext = true }
 syntaxhighlight       = { origin = "SyntaxHighlight", status = "implemented", synonyms = ["source"] }   # as plain <pre> (0033 §9.1)
 templatestyles        = { origin = "TemplateStyles", status = "implemented" }   # 0055 §3
 templatedata          = { origin = "TemplateData", status = "implemented" }     # 0055 §5

@@ -100,6 +100,44 @@ pub(crate) struct Lowerer<'s, 'c> {
     autonumber: usize,
     anchors: HashMap<String, usize>,
     pub(crate) toc_here: bool,
+    /// Cite's notes not yet listed, by group, in the order each group was first used
+    /// (0008 §8; 11 §1.2).
+    notes: Vec<(String, Vec<Note>)>,
+    /// Cite's running key, which keeps every note's anchors unique on the page.
+    note_key: usize,
+    /// Inside `<references>…</references>`: its group. A `<ref>` there only gives a named
+    /// note its text.
+    defining: Option<String>,
+}
+
+/// One note of Cite's: a `<ref>`, and the later ones that reuse it by name.
+struct Note {
+    name: Option<String>,
+    key: usize,
+    /// Its number in its group's list.
+    number: usize,
+    /// Its rendered text; `None` until a `<ref>` of its name gives one.
+    text: Option<Vec<Node>>,
+    /// How many times the text cites it.
+    uses: usize,
+}
+
+impl Note {
+    /// The id of the list item, as Cite writes it.
+    fn note_id(&self) -> String {
+        match &self.name {
+            Some(n) => format!("cite_note-{}-{}", escape_id(n), self.key),
+            None => format!("cite_note-{}", self.key),
+        }
+    }
+
+    /// The id of its `use`th marker in the text, from 0.
+    fn ref_id(&self, use_: usize) -> String {
+        match &self.name {
+            Some(n) => format!("cite_ref-{}_{}-{use_}", escape_id(n), self.key),
+            None => format!("cite_ref-{}", self.key),
+        }
+    }
 }
 
 /// Elements a [`crate::render`] tree uses to mark where `__TOC__` was.
@@ -128,6 +166,9 @@ impl<'s, 'c> Lowerer<'s, 'c> {
             autonumber: 0,
             anchors: HashMap::new(),
             toc_here: false,
+            notes: Vec::new(),
+            note_key: 0,
+            defining: None,
         }
     }
 
@@ -248,8 +289,13 @@ impl<'s, 'c> Lowerer<'s, 'c> {
                     _ => {}
                 },
                 P::HorizontalDivider { .. } => close = true,
+                // Cite's list is a `div` in MediaWiki's output, which its paragraph rules
+                // see after the strip markers are replaced.
                 P::Tag { name, .. }
-                    if matches!(name.as_ref(), "pre" | "syntaxhighlight" | "source") =>
+                    if matches!(
+                        name.as_ref(),
+                        "pre" | "syntaxhighlight" | "source" | "references"
+                    ) =>
                 {
                     close = true;
                 }
@@ -871,8 +917,210 @@ impl<'s, 'c> Lowerer<'s, 'c> {
                 self.items(&flat);
             }
             "includeonly" | "section" => {}
+            "ref" => self.reference(nodes, &span, &content),
+            "references" => self.references(nodes, &span, &content),
             _ => self.chip(span, false),
         }
+    }
+
+    // ---- Cite --------------------------------------------------------------------
+
+    /// `name` and `group` of a Cite tag, trimmed; an empty value is none.
+    fn cite_attrs(&self, span: &Span, content: &Span) -> (Option<String>, String) {
+        let (attrs, _) = self.tag_parts(span, content);
+        let attrs = parse_attributes(attrs);
+        let get = |k: &str| {
+            attrs
+                .iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        };
+        (get("name"), get("group").unwrap_or_default())
+    }
+
+    /// `<ref>`: a note, numbered in its group, and a marker linking to it; a `name` reuses
+    /// the note of that name, and the first `<ref>` of the name with text gives its text
+    /// (0008 §8; 11 §1.2).
+    fn reference(&mut self, nodes: &[P<'s>], span: &Span, content: &Span) {
+        let (name, group) = self.cite_attrs(span, content);
+        let group = self.defining.clone().unwrap_or(group);
+        let given = !self.src[content.clone()].trim().is_empty();
+        let text = given.then(|| self.note_text(nodes));
+        let at = self
+            .notes
+            .iter()
+            .position(|(g, _)| *g == group)
+            .unwrap_or_else(|| {
+                self.notes.push((group.clone(), Vec::new()));
+                self.notes.len() - 1
+            });
+        let found = name.as_ref().and_then(|n| {
+            self.notes[at]
+                .1
+                .iter()
+                .position(|x| x.name.as_ref() == Some(n))
+        });
+        let i = if let Some(i) = found {
+            let note = &mut self.notes[at].1[i];
+            if note.text.is_none() {
+                note.text = text;
+            }
+            i
+        } else {
+            self.note_key += 1;
+            let list = &mut self.notes[at].1;
+            list.push(Note {
+                name,
+                key: self.note_key,
+                number: list.len() + 1,
+                text,
+                uses: 0,
+            });
+            list.len() - 1
+        };
+        if self.defining.is_some() {
+            return;
+        }
+        let note = &mut self.notes[at].1[i];
+        let label = if group.is_empty() {
+            format!("[{}]", note.number)
+        } else {
+            format!("[{group} {}]", note.number)
+        };
+        let mut sup = Element::new(
+            "sup",
+            vec![
+                ("id".into(), note.ref_id(note.uses)),
+                ("class".into(), "reference".into()),
+            ],
+            Some(span.clone()),
+        );
+        sup.push(Element::new(
+            "a",
+            vec![("href".into(), format!("#{}", note.note_id()))],
+            None,
+        ))
+        .push_text(&label);
+        note.uses += 1;
+        self.b.inline(sup);
+    }
+
+    /// A note's text, rendered as the page is; a single paragraph is unwrapped, as Cite
+    /// renders a one-line note inline.
+    fn note_text(&mut self, nodes: &[P<'s>]) -> Vec<Node> {
+        let mut tree = self.sub(|l| l.blocks(nodes, false));
+        if let [Node::Element(p)] = tree.as_mut_slice()
+            && p.name == "p"
+        {
+            let mut children = std::mem::take(&mut p.children);
+            if let Some(Node::Text(t)) = children.last_mut() {
+                t.value = t.value.trim_end().to_string();
+            }
+            return children;
+        }
+        tree
+    }
+
+    /// `<references />`: the list of its group's notes so far, which starts the group
+    /// again. Inside `<references>…</references>`, `<ref name>` gives notes their text.
+    fn references(&mut self, nodes: &[P<'s>], span: &Span, content: &Span) {
+        let (_, group) = self.cite_attrs(span, content);
+        let saved = self.defining.replace(group.clone());
+        for n in nodes {
+            if matches!(n, P::Tag { name, .. } if name == "ref") {
+                self.inline(n);
+            }
+        }
+        self.defining = saved;
+        let listed = match self.notes.iter().position(|(g, _)| *g == group) {
+            Some(i) => self.notes.remove(i).1,
+            None => Vec::new(),
+        };
+        let list = self.reference_list(&listed, Some(span.clone()));
+        self.b.block(list);
+    }
+
+    /// The notes no `<references />` listed, each group's at the end of the page, as Cite
+    /// adds them.
+    pub(crate) fn remaining_references(&mut self) {
+        for (_, notes) in std::mem::take(&mut self.notes) {
+            if notes.iter().any(|n| n.uses > 0) {
+                let list = self.reference_list(&notes, None);
+                self.b.block(list);
+            }
+        }
+    }
+
+    fn reference_list(&self, notes: &[Note], span: Option<Span>) -> Element {
+        let mut wrap = Element::new(
+            "div",
+            vec![("class".into(), "mw-references-wrap".into())],
+            span,
+        );
+        let ol = wrap.push(Element::new(
+            "ol",
+            vec![("class".into(), "references".into())],
+            None,
+        ));
+        for note in notes {
+            let li = ol.push(Element::new(
+                "li",
+                vec![("id".into(), note.note_id())],
+                None,
+            ));
+            let back = li.push(Element::new(
+                "span",
+                vec![("class".into(), "mw-cite-backlink".into())],
+                None,
+            ));
+            match note.uses {
+                0 => back.push_text("↑"),
+                1 => back
+                    .push(Element::new(
+                        "a",
+                        vec![("href".into(), format!("#{}", note.ref_id(0)))],
+                        None,
+                    ))
+                    .push_text("↑"),
+                n => {
+                    back.push_text("↑");
+                    for u in 0..n {
+                        back.push_text(" ");
+                        back.push(Element::new("sup", Vec::new(), None))
+                            .push(Element::new(
+                                "a",
+                                vec![("href".into(), format!("#{}", note.ref_id(u)))],
+                                None,
+                            ))
+                            .push_text(&backlink_label(u));
+                    }
+                }
+            }
+            li.push_text(" ");
+            let text = li.push(Element::new(
+                "span",
+                vec![("class".into(), "reference-text".into())],
+                None,
+            ));
+            match &note.text {
+                Some(t) => text.children.clone_from(t),
+                None => text
+                    .push(Element::new(
+                        "span",
+                        vec![("class".into(), "error mw-ext-cite-error".into())],
+                        None,
+                    ))
+                    .push_text(
+                        &self
+                            .cfg
+                            .messages()
+                            .cite_no_text
+                            .replace("$1", note.name.as_deref().unwrap_or_default()),
+                    ),
+            }
+        }
+        wrap
     }
 
     /// A visible chip showing the source of something the subset does not render
@@ -1242,6 +1490,20 @@ fn collect_quotes(n: &P<'_>, out: &mut Vec<(usize, quotes::Run)>) {
 
 /// Text nodes split at newlines; `noinclude` and `onlyinclude` replaced by their content
 /// and `includeonly` dropped, as a page view does.
+/// Cite's label for a marker's backlink: `a`…`z`, then `aa`, `ab`…
+fn backlink_label(mut n: usize) -> String {
+    let mut s = Vec::new();
+    loop {
+        s.push(b'a' + u8::try_from(n % 26).unwrap_or(0));
+        if n < 26 {
+            break;
+        }
+        n = n / 26 - 1;
+    }
+    s.reverse();
+    String::from_utf8(s).unwrap_or_default()
+}
+
 fn flatten<'a, 'n>(nodes: &'n [P<'a>], out: &mut Vec<Item<'a, 'n>>) {
     for n in nodes {
         match n {
