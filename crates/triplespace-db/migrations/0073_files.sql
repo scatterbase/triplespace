@@ -11,6 +11,9 @@ CREATE TABLE IF NOT EXISTS view.file_version (
   partition  bigint   NOT NULL,
   "offset"   bigint   NOT NULL,
   revid      bigint,
+  time       timestamptz,                         -- the record's `appended_at`
+  actor_key  text,                                -- NULL when the attestation is erased
+  comment    text,                                -- NULL when the comment is erased or absent
   action     text,                                -- NULL with the rest when the content part is erased
   sha256     text,
   sha1       text,

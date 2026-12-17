@@ -89,6 +89,7 @@ pub mod entity_sources;
 pub mod erase;
 pub mod export;
 pub mod export_job;
+pub mod files;
 pub mod groups;
 pub mod history;
 pub mod identifiers;
@@ -161,6 +162,7 @@ rest_operations! {
     get "/activity" => activity::handle;
     get "/activity/stream" => activity::stream;
     get "/entity/{id}/history" => history::handle;
+    get "/file/{title}" => files::get;
     get "/entity/{id}/changes/{partition}/{offset}" => diff::change;
     get "/entity/{id}/compare" => diff::compare;
     get "/entity/{id}/referrers" => referrers::handle;

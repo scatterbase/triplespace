@@ -108,6 +108,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0039 A17](0039-files-and-media.md#a17-the-blob-store-over-a-backend-trait-of-its-own) | 2026-11-17 | The blob store over a backend trait of its own |
 | [0039 A19](0039-files-and-media.md#a19-how-the-file-tables-keep-their-counts) | 2026-12-17 | How the file tables keep their counts |
 | [0039 A20](0039-files-and-media.md#a20-where-the-upload-pipeline-ends-and-what-its-stash-counts) | 2026-12-17 | Where the upload pipeline ends, and what its stash counts |
+| [0039 A21](0039-files-and-media.md#a21-what-the-upload-api-answers-and-what-a-version-row-keeps) | 2026-12-17 | What the upload API answers, and what a version row keeps |
 | [0040 A11](0040-instance-prerogatives.md#a11-one-instanceact-event-and-acts-opened-on-the-unit-of-work) | 2026-12-13 | One `instance/act` event, and acts opened on the unit of work |
 | [0040 A13](0040-instance-prerogatives.md#a13-a-tenants-surrogates-are-its-actors-and-strict-names-needs-the-instance-key) | 2026-12-14 | A tenant's surrogates are its actors, and strict names needs the instance key |
 | [0042 A22](0042-template-expansion-and-parsoid.md#a22-which-template-drew-a-block) | 2026-11-04 | Which template drew a block |

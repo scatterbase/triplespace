@@ -22,7 +22,7 @@ use crate::settings::{check_token, prelude};
 /// The status an [`ApiError`] answers with.
 pub(crate) fn status_of(e: &ApiError) -> StatusCode {
     match e.code.as_str() {
-        "ts-no-target" | "ts-no-group" => StatusCode::NOT_FOUND,
+        "ts-no-target" | "ts-no-group" | "ts-no-file" => StatusCode::NOT_FOUND,
         "permissiondenied" | "readapidenied" | "ts-locked-out" | "ts-policy" | "badtoken"
         | "protectedpage" | "protectednamespace" => StatusCode::FORBIDDEN,
         "ts-deleted" | "ts-no-acl" | "ts-no-group-record" => StatusCode::CONFLICT,

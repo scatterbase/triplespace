@@ -187,6 +187,7 @@ async fn run_props(
             "revisions" => super::revisions::run(ctx, query, body, response).await?,
             "deletedrevisions" => super::revisions::deleted(ctx, query, body, response).await?,
             "info" => super::info::info(ctx, query).await?,
+            "imageinfo" => super::imageinfo::run(ctx, query).await?,
             "templates" => super::info::templates(ctx, query).await?,
             other => response.warn(
                 "query",

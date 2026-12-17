@@ -216,7 +216,7 @@ The table is generated from `settings.toml` (§3.1). Each row cites the ADR sect
 | `federation.talk_pages` | `site`, per namespace | tenant | namespaces | — | Which talk pages (and boards) are `as:Group` actors | [0022](../decisions/0022-federation.md) §6; [0049](../decisions/0049-boards.md) §10 |
 | `feeds.related_limit` | `site` | tenant | integer | 5,000 | Members past which a related-changes relation is truncated | [0020](../decisions/0020-change-feeds.md) §2 |
 | `files.commons_repo` | tenant `site` | tenant | a repository name | the one named `commons` if configured | The repository that resolves `commonsMedia` values | [0039](../decisions/0039-files-and-media.md) §12 |
-| `files.max_size` | `site` (by rule, §3.1) | tenant | size | — | Upload size limit (`file-too-large`) | [0039](../decisions/0039-files-and-media.md) §5 |
+| `files.max_size` | `site` (by rule, §3.1) | tenant | size | 100 MB | Upload size limit (`file-too-large`) | [0039](../decisions/0039-files-and-media.md) §5 |
 | `files.orphan_grace` | `site` (by rule, §3.1) | tenant | duration | 24 hours | Grace before the orphan sweep deletes an unreferenced object | [0039](../decisions/0039-files-and-media.md) §3 |
 | `files.repos` | tenant `site` | tenant | repository names | — | The file repositories a tenant uses, in lookup order | [0039](../decisions/0039-files-and-media.md) §11 |
 | `files.share` | `site` | tenant | off, on | — | Whether this tenant's files may serve other tenants as a `tenant` repository; under `providers.between_tenants = operator` only the operator can set it | [0039](../decisions/0039-files-and-media.md) §11 |

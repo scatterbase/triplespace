@@ -35,12 +35,23 @@ pub struct Version {
     pub width: Option<i32>,
     /// The height in pixels.
     pub height: Option<i32>,
+    /// The page count, for a paged type.
+    pub pages: Option<i32>,
+    /// The duration in milliseconds, for a timed type.
+    pub duration: Option<i64>,
     /// MediaWiki's visibility bits.
     pub visibility: i16,
+    /// When the record was appended, µs since the epoch.
+    pub time: Option<i64>,
+    /// The uploader's actor key; `None` when the attestation is erased.
+    pub actor_key: Option<String>,
+    /// The upload's comment; `None` when there is none or it is erased.
+    pub comment: Option<String>,
 }
 
 const COLUMNS: &str = "page_id, partition, \"offset\", revid, action, sha256, sha1, size, mime, \
-                       media_type, width, height, visibility";
+                       media_type, width, height, visibility, \
+                       (EXTRACT(EPOCH FROM time) * 1000000)::bigint, actor_key, comment, pages, duration";
 
 fn version(r: &Row) -> Version {
     Version {
@@ -57,6 +68,11 @@ fn version(r: &Row) -> Version {
         width: r.get(10),
         height: r.get(11),
         visibility: r.get(12),
+        time: r.get(13),
+        actor_key: r.get(14),
+        comment: r.get(15),
+        pages: r.get(16),
+        duration: r.get(17),
     }
 }
 

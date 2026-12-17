@@ -948,12 +948,12 @@ The talk listing reads `view.thread_attachment` and `view.foreign_thread` and me
 
 ### 4.9 Files
 
-*Sources: [0039](../decisions/0039-files-and-media.md) §20, A19; [0065](../decisions/0065-mediainfo-captions-and-commons.md) §4.*
+*Sources: [0039](../decisions/0039-files-and-media.md) §20, A19, A21; [0065](../decisions/0065-mediainfo-captions-and-commons.md) §4.*
 
 | Schema | Table | Holds |
 |---|---|---|
 | `view` | `file` | `(tenant, page_id, current_partition, current_offset, sha256, mime, media_type, size, width, height)`: the current version of each file page; gains `mediainfo_id` for the foreign file's `WDM` ([0065](../decisions/0065-mediainfo-captions-and-commons.md) §4) |
-| `view` | `file_version` | `(tenant, page_id, partition, offset, revid, action, sha256, sha1, size, mime, media_type, width, height, pages, duration, metadata jsonb, visibility)`, indexed by `sha256` and by `sha1` |
+| `view` | `file_version` | `(tenant, page_id, partition, offset, revid, time, actor_key, comment, action, sha256, sha1, size, mime, media_type, width, height, pages, duration, metadata jsonb, visibility)`, indexed by `sha256` and by `sha1`; `time`, `actor_key` and `comment` are the record's own, kept here since no other projection reads upload records yet ([0039](../decisions/0039-files-and-media.md) A21) |
 | `view` | `blob` | `(scope, sha256, size, refs, readable_refs, unreadable_since, state)`: the reference count of [0039](../decisions/0039-files-and-media.md) §9, `unreadable_since` for reclamation, `state` `present` or `gone`. The projection is a pure count with no side effect: byte destruction is an `ops` job that takes a hash whose count reached zero, re-checks the count at the live head under a lock, and deletes, so a replay destroys nothing (§6.1) |
 | `view` | `file_link` | `(tenant, from_page_id, file_name)`: file usage ([0039](../decisions/0039-files-and-media.md) §13) |
 | `view` | `file_block` | `(alg, hash, takedown_id, expunged boolean)`: from `blob` ACLs and `expunge` records ([0039](../decisions/0039-files-and-media.md) §10), read on every upload and every serve |

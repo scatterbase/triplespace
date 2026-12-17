@@ -318,7 +318,7 @@ pub async fn info(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiEr
 
 /// Puts a prop module's page entries into the query: added to the pages an earlier prop
 /// module listed, or listed with the page set's report.
-fn merge_pages(
+pub(super) fn merge_pages(
     query: &mut Map<String, Value>,
     set: &mut pageset::PageSet,
     entries: Vec<Map<String, Value>>,

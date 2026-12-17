@@ -1,0 +1,486 @@
+//! Uploads over the Action API (0039 §17; 12 §3.1–3.2) against a real database named by
+//! `TRIPLESPACE_TEST_DATABASE_URL` and a blob store in a temporary directory; vacuous
+//! without the database.
+
+use std::path::PathBuf;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, header};
+use http_body_util::BodyExt as _;
+use serde_json::Value;
+use tokio_postgres::{Config, NoTls};
+use tower::ServiceExt as _;
+use triplespace_accounts::Secret;
+use triplespace_api_action::{App, Config as ServerConfig, Mode as ServerMode, router_with};
+use triplespace_cli::instance;
+
+const DB: &str = "tsuploadapi_test";
+const TENANT: &str = "wiki";
+const HOST: &str = "wiki.example";
+
+fn admin_config() -> Option<Config> {
+    let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").ok()?;
+    Some(url.parse().expect("TRIPLESPACE_TEST_DATABASE_URL parses"))
+}
+
+async fn setup(name: &str) -> Option<(String, PathBuf, PathBuf)> {
+    let admin = admin_config()?;
+    let (client, connection) = admin.connect(NoTls).await.expect("connect");
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    let _ = client
+        .batch_execute(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
+        .await;
+    client
+        .batch_execute(&format!("CREATE DATABASE {name}"))
+        .await
+        .expect("create database");
+    triplespace_db::scratch::drop_at_thread_end(name);
+    let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").unwrap();
+    let database = url
+        .rsplit_once('/')
+        .map(|(head, _)| format!("{head}/{name}"))
+        .unwrap();
+    let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("blobs")).unwrap();
+    let pw = dir.join("owner.pw");
+    std::fs::write(&pw, "owner-secret-1234\n").unwrap();
+    let key_file = dir.join("triplespace.key");
+    instance::run(instance::Create {
+        database: database.clone(),
+        key_file: key_file.clone(),
+        tenant: TENANT.into(),
+        base: format!("https://{HOST}"),
+        name: None,
+        farm_slug: "testfarm".into(),
+        tenancy: "isolated".into(),
+        farm_base: None,
+        providers: vec![],
+        adopt: None,
+        owner: None,
+        owner_name: "Owner".into(),
+        owner_password_file: Some(pw),
+    })
+    .await
+    .expect("instance create");
+    Some((database, key_file, dir.join("blobs")))
+}
+
+async fn site(database: &str, key_file: &std::path::Path, blobs: &std::path::Path) -> Router {
+    let farm = triplespace_cli::common::farm_at(database).await.unwrap();
+    let signing = triplespace_cli::common::signing_key(key_file).unwrap();
+    let app = App::new(
+        triplespace_db::scratch::pools(database, 4),
+        Secret::derive(&signing.to_bytes()),
+        ServerConfig {
+            mode: ServerMode::Production,
+            trusted_proxies: vec![],
+            dev_tenant: None,
+            farm,
+            auth_base: None,
+            generator: "Triplespace test".into(),
+            version: None,
+        },
+    )
+    .unwrap();
+    app.set_blobs(scatter_blob::BlobStore::filesystem(blobs).unwrap());
+    router_with(app, triplespace_api_rest::routes())
+}
+
+fn enc(s: &str) -> String {
+    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
+}
+
+struct Browser {
+    router: Router,
+    cookie: Option<String>,
+}
+
+impl Browser {
+    async fn send(&mut self, method: &str, path: &str, body: Option<(String, Vec<u8>)>) -> Value {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, HOST)
+            .header(header::ORIGIN, format!("https://{HOST}"));
+        if let Some(c) = &self.cookie {
+            req = req.header(header::COOKIE, format!("triplespace_session={c}"));
+        }
+        let req = match body {
+            Some((ct, b)) => req
+                .header(header::CONTENT_TYPE, ct)
+                .body(Body::from(b))
+                .unwrap(),
+            None => req.body(Body::empty()).unwrap(),
+        };
+        let r = self.router.clone().oneshot(req).await.unwrap();
+        for sc in r.headers().get_all(header::SET_COOKIE) {
+            if let Some(v) = sc
+                .to_str()
+                .unwrap()
+                .strip_prefix("triplespace_session=")
+                .and_then(|r| r.split(';').next())
+            {
+                self.cookie = (!v.is_empty()).then(|| v.to_string());
+            }
+        }
+        let bytes = r.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+    }
+
+    async fn api(&mut self, query: &str) -> Value {
+        self.send(
+            "GET",
+            &format!("/w/api.php?{query}&format=json&formatversion=2"),
+            None,
+        )
+        .await
+    }
+
+    async fn post_api(&mut self, query: &str, form: &str) -> Value {
+        self.send(
+            "POST",
+            &format!("/w/api.php?{query}&format=json&formatversion=2"),
+            Some((
+                "application/x-www-form-urlencoded".into(),
+                form.as_bytes().to_vec(),
+            )),
+        )
+        .await
+    }
+
+    /// `action={action}` as a multipart post: the fields, then the bytes as `file`.
+    async fn multipart(
+        &mut self,
+        action: &str,
+        fields: &[(&str, &str)],
+        file: Option<&[u8]>,
+    ) -> Value {
+        const B: &str = "----triplespace-upload-test";
+        let mut body = Vec::new();
+        for (k, v) in fields {
+            body.extend_from_slice(
+                format!("--{B}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n")
+                    .as_bytes(),
+            );
+        }
+        if let Some(f) = file {
+            body.extend_from_slice(
+                format!("--{B}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n")
+                    .as_bytes(),
+            );
+            body.extend_from_slice(f);
+            body.extend_from_slice(b"\r\n");
+        }
+        body.extend_from_slice(format!("--{B}--\r\n").as_bytes());
+        self.send(
+            "POST",
+            &format!("/w/api.php?action={action}&format=json&formatversion=2"),
+            Some((format!("multipart/form-data; boundary={B}"), body)),
+        )
+        .await
+    }
+
+    async fn login(&mut self, name: &str, password: &str) {
+        let token =
+            self.api("action=query&meta=tokens&type=login").await["query"]["tokens"]["logintoken"]
+                .as_str()
+                .unwrap()
+                .to_string();
+        let r = self
+            .post_api(
+                "action=clientlogin",
+                &format!(
+                    "username={}&password={}&logintoken={}&loginreturnurl=https://{HOST}/",
+                    enc(name),
+                    enc(password),
+                    enc(&token)
+                ),
+            )
+            .await;
+        assert_eq!(r["clientlogin"]["status"], "PASS", "{r}");
+    }
+
+    async fn csrf(&mut self) -> String {
+        self.api("action=query&meta=tokens&type=csrf").await["query"]["tokens"]["csrftoken"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+}
+
+fn png(fill: u8) -> Vec<u8> {
+    let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    b.extend_from_slice(&[0, 0, 0, 32, 0, 0, 0, 16, 8, 6, 0, 0, 0]);
+    b.extend_from_slice(&[fill; 40]);
+    b
+}
+
+const II: &str = "action=query&prop=imageinfo&titles=File:Logo.png\
+                  &iiprop=timestamp|user|comment|url|size|sha1|sha256|mime|mediatype|archivename";
+
+// 0039 §17: `action=upload`, `action=filerevert` and `prop=imageinfo`; 0039 §5: the
+// stash, the checks and the warnings; 0039 §2: the page's `create` with the first upload.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_file_is_uploaded_overwritten_and_reverted() {
+    let Some((database, key_file, blobs)) = setup(DB).await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let router = site(&database, &key_file, &blobs).await;
+    let mut owner = Browser {
+        router: router.clone(),
+        cookie: None,
+    };
+    owner.login("Owner", "owner-secret-1234").await;
+    let token = owner.csrf().await;
+    let (first, second) = (png(1), png(2));
+    let sha = |b: &[u8]| scatter_blob::Sha256::of(b).hex();
+
+    // A reader who is not logged in may not upload.
+    let mut anon = Browser {
+        router: router.clone(),
+        cookie: None,
+    };
+    let anon_token = anon.csrf().await;
+    let r = anon
+        .multipart(
+            "upload",
+            &[("filename", "Logo.png"), ("token", &anon_token)],
+            Some(&first),
+        )
+        .await;
+    assert_eq!(r["error"]["code"], "permissiondenied", "{r}");
+
+    // The first upload creates the page with its text, and the version.
+    let r = owner
+        .multipart(
+            "upload",
+            &[
+                ("filename", "File:Logo.png"),
+                ("comment", "The logo"),
+                ("text", "The site's logo."),
+                ("token", &token),
+            ],
+            Some(&first),
+        )
+        .await;
+    assert_eq!(r["upload"]["result"], "Success", "{r}");
+    assert_eq!(r["upload"]["filename"], "Logo.png");
+    assert_eq!(r["upload"]["imageinfo"]["sha256"], sha(&first));
+    assert_eq!(r["upload"]["imageinfo"]["width"], 32);
+    let r = owner.api(II).await;
+    let page = &r["query"]["pages"][0];
+    assert_eq!(page["title"], "File:Logo.png", "{r}");
+    assert_eq!(page["imagerepository"], "local");
+    let ii = &page["imageinfo"][0];
+    assert_eq!(ii["user"], "Owner", "{r}");
+    assert_eq!(ii["comment"], "The logo");
+    assert_eq!(ii["mime"], "image/png");
+    assert_eq!(ii["mediatype"], "BITMAP");
+    assert_eq!(ii["size"], first.len());
+    assert_eq!(
+        ii["url"],
+        format!("https://{HOST}/media/file/{}/Logo.png", sha(&first))
+    );
+    assert!(ii.get("archivename").is_none());
+    let text = owner
+        .api("action=query&prop=revisions&rvprop=content&rvslots=main&titles=File:Logo.png")
+        .await;
+    assert_eq!(
+        text["query"]["pages"][0]["revisions"][0]["slots"]["main"]["content"], "The site's logo.",
+        "{text}"
+    );
+    let stored = blobs
+        .join(TENANT)
+        .join("sha256")
+        .join(&sha(&first)[0..2])
+        .join(&sha(&first)[2..4])
+        .join(sha(&first));
+    assert_eq!(std::fs::read(&stored).unwrap(), first);
+
+    // The same bytes again are refused; other bytes stop at a warning with a file key.
+    let r = owner
+        .multipart(
+            "upload",
+            &[("filename", "Logo.png"), ("token", &token)],
+            Some(&first),
+        )
+        .await;
+    assert_eq!(r["error"]["code"], "fileexists-no-change", "{r}");
+    let r = owner
+        .multipart(
+            "upload",
+            &[("filename", "Logo.png"), ("token", &token)],
+            Some(&second),
+        )
+        .await;
+    assert_eq!(r["upload"]["result"], "Warnings", "{r}");
+    assert_eq!(r["upload"]["warnings"]["exists"], "Logo.png");
+    let key = r["upload"]["filekey"].as_str().unwrap().to_string();
+    // Another caller's file key names nothing.
+    let r = anon
+        .multipart(
+            "upload",
+            &[
+                ("filename", "Logo.png"),
+                ("filekey", &key),
+                ("token", &anon_token),
+            ],
+            None,
+        )
+        .await;
+    assert!(r["error"]["code"].is_string(), "{r}");
+    let r = owner
+        .multipart(
+            "upload",
+            &[
+                ("filename", "Logo.png"),
+                ("filekey", &key),
+                ("ignorewarnings", "1"),
+                ("comment", "A new logo"),
+                ("token", &token),
+            ],
+            None,
+        )
+        .await;
+    assert_eq!(r["upload"]["result"], "Success", "{r}");
+    assert_eq!(r["upload"]["imageinfo"]["sha256"], sha(&second));
+    // The key is spent.
+    let r = owner
+        .multipart(
+            "upload",
+            &[
+                ("filename", "Other.png"),
+                ("filekey", &key),
+                ("token", &token),
+            ],
+            None,
+        )
+        .await;
+    assert_eq!(r["error"]["code"], "stashfailed", "{r}");
+
+    // Both versions, newest first; the older has its archive name.
+    let r = owner.api(&format!("{II}&iilimit=5")).await;
+    let list = r["query"]["pages"][0]["imageinfo"].as_array().unwrap();
+    assert_eq!(list.len(), 2, "{r}");
+    assert_eq!(list[0]["sha256"], sha(&second));
+    assert_eq!(list[0]["comment"], "A new logo");
+    assert_eq!(list[1]["sha256"], sha(&first));
+    let archive = list[1]["archivename"].as_str().unwrap().to_string();
+    assert!(archive.ends_with("!Logo.png"), "{archive}");
+
+    // A revert writes a third version with the first one's bytes, and stores none.
+    let r = owner
+        .post_api(
+            "action=filerevert",
+            &format!(
+                "filename=Logo.png&archivename={}&comment=Back&token={}",
+                enc(&archive),
+                enc(&token)
+            ),
+        )
+        .await;
+    assert_eq!(r["filerevert"]["result"], "Success", "{r}");
+    let r = owner.api(&format!("{II}&iilimit=5")).await;
+    let list = r["query"]["pages"][0]["imageinfo"].as_array().unwrap();
+    assert_eq!(list.len(), 3, "{r}");
+    assert_eq!(list[0]["sha256"], sha(&first));
+    assert_eq!(list[0]["comment"], "Back");
+    let r = owner
+        .post_api(
+            "action=filerevert",
+            &format!(
+                "filename=Logo.png&archivename=20010101000000!Logo.png&token={}",
+                enc(&token)
+            ),
+        )
+        .await;
+    assert_eq!(r["error"]["code"], "filerevert-badversion", "{r}");
+
+    // The REST route answers with the current version in MediaWiki REST's shape.
+    for path in [
+        "/w/rest.php/triplespace/v0/file/Logo.png",
+        "/w/rest.php/triplespace/v0/file/File:Logo.png",
+    ] {
+        let r = owner.send("GET", path, None).await;
+        assert_eq!(r["title"], "Logo.png", "{path}: {r}");
+        assert_eq!(r["latest"]["user"]["name"], "Owner");
+        assert_eq!(r["original"]["mediatype"], "BITMAP");
+        assert_eq!(r["original"]["width"], 32);
+        assert_eq!(
+            r["original"]["url"],
+            format!("https://{HOST}/media/file/{}/Logo.png", sha(&first))
+        );
+        assert_eq!(r["preferred"], r["original"]);
+    }
+    let r = owner
+        .send("GET", "/w/rest.php/triplespace/v0/file/Nothing.png", None)
+        .await;
+    assert_eq!(r["code"], "ts-no-file", "{r}");
+
+    // A stash, then a publish under a name; a duplicate of another file is a warning.
+    let r = owner
+        .multipart(
+            "upload",
+            &[("filename", "Draft.png"), ("stash", "1"), ("token", &token)],
+            Some(&first),
+        )
+        .await;
+    assert_eq!(r["upload"]["result"], "Warnings", "{r}");
+    assert_eq!(r["upload"]["warnings"]["duplicate"][0], "Logo.png");
+    let key = r["upload"]["filekey"].as_str().unwrap().to_string();
+    let r = owner
+        .multipart(
+            "upload",
+            &[
+                ("filename", "copy of logo.png"),
+                ("filekey", &key),
+                ("ignorewarnings", "1"),
+                ("token", &token),
+            ],
+            None,
+        )
+        .await;
+    assert_eq!(r["upload"]["result"], "Success", "{r}");
+    assert_eq!(r["upload"]["filename"], "Copy_of_logo.png");
+
+    // The checks refuse a file, and nothing of it is kept.
+    for (name, bytes, code) in [
+        ("Page.html", b"<html>".to_vec(), "filetype-banned"),
+        ("Logo.gif", png(3), "filetype-mime-mismatch"),
+        ("Bad|name.png", png(3), "illegal-filename"),
+    ] {
+        let r = owner
+            .multipart(
+                "upload",
+                &[("filename", name), ("token", &token)],
+                Some(&bytes),
+            )
+            .await;
+        assert_eq!(r["error"]["code"], code, "{name}: {r}");
+    }
+    let client = triplespace_cli::common::connect(&database).await.unwrap();
+    let stashed: i64 = client
+        .query_one("SELECT count(*) FROM ops.upload_stash", &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(stashed, 0);
+    let counted: (i64, i64) = {
+        let row = client
+            .query_one(
+                "SELECT refs::bigint, readable_refs::bigint FROM view.blob WHERE sha256 = $1",
+                &[&sha(&first)],
+            )
+            .await
+            .unwrap();
+        (row.get(0), row.get(1))
+    };
+    // `Logo.png` twice (the upload and the revert) and the copy.
+    assert_eq!(counted, (3, 3));
+}

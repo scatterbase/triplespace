@@ -29,7 +29,7 @@ use scatter_log_postgres::PgClient;
 use scatter_projection::{Applied, Backend, BoxFuture, Projection, Step};
 
 use crate::backend::PgCx;
-use crate::common::{content, partition_info, time_of, to_jsonb};
+use crate::common::{attested, comment, content, partition_info, time_of, to_jsonb};
 
 fn sql(e: &tokio_postgres::Error) -> String {
     crate::common::describe(e)
@@ -145,6 +145,7 @@ async fn write_version(
     page_id: i64,
     (partition, offset): (i64, i64),
     revid: Option<i64>,
+    (at, actor, comment): (std::time::SystemTime, Option<&str>, Option<&str>),
     u: Option<&Upload>,
 ) -> Result<bool, String> {
     let int = |n: Option<u32>| n.and_then(|n| i32::try_from(n).ok());
@@ -152,14 +153,16 @@ async fn write_version(
     cx.query_one(
         "INSERT INTO view.file_version
                (tenant, page_id, partition, \"offset\", revid, action, sha256, sha1, size, mime,
-                media_type, width, height, pages, duration)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+                media_type, width, height, pages, duration, time, actor_key, comment)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+                     $16, $17, $18)
              ON CONFLICT (partition, \"offset\") DO UPDATE SET
                tenant = EXCLUDED.tenant, page_id = EXCLUDED.page_id, revid = EXCLUDED.revid,
                action = EXCLUDED.action, sha256 = EXCLUDED.sha256, sha1 = EXCLUDED.sha1,
                size = EXCLUDED.size, mime = EXCLUDED.mime, media_type = EXCLUDED.media_type,
                width = EXCLUDED.width, height = EXCLUDED.height, pages = EXCLUDED.pages,
-               duration = EXCLUDED.duration
+               duration = EXCLUDED.duration, time = EXCLUDED.time,
+               actor_key = EXCLUDED.actor_key, comment = EXCLUDED.comment
              RETURNING (xmax = 0)",
         &[
             &tenant,
@@ -181,6 +184,9 @@ async fn write_version(
             &u.and_then(|u| int(u.height)),
             &u.and_then(|u| int(u.pages)),
             &u.and_then(|u| big(u.duration)),
+            &at,
+            &actor,
+            &comment,
         ],
     )
     .await
@@ -214,12 +220,14 @@ async fn apply_record(cx: &PgCx, record: &Record) -> Result<Applied, String> {
         .await
         .map_err(|e| sql(&e))?
         .and_then(|r| r.get(0));
+    let (who, said) = (attested(record), comment(record));
     let inserted = write_version(
         cx,
         tenant,
         page_id,
         (partition, offset),
         revid,
+        (at, who.actor.as_deref(), said.as_deref()),
         upload.as_ref(),
     )
     .await?;

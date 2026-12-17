@@ -54,6 +54,7 @@ pub mod tenancy;
 pub mod theme;
 pub mod threads;
 pub mod transport;
+pub mod upload;
 pub mod version;
 pub mod watch;
 
@@ -102,6 +103,7 @@ pub use transport::{
     ApiRequest, ApiResponse, ClientError, HttpTransport, ServiceTransport, StreamedResponse,
     Transport,
 };
+pub use upload::UploadAsk;
 pub use watch::{WatchEntry, WatchForm, WatchState};
 
 use std::sync::Arc;
