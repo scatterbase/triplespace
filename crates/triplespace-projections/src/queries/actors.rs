@@ -520,3 +520,58 @@ pub async fn blocked_by_id<C: PgClient>(
         .await?;
     Ok(row.map(|r| (r.get(0), r.get(1))))
 }
+
+/// A signing key as `view.signing_key` holds it (07 §5.4): the latest state of one key an
+/// actor registered. Times are microseconds since the epoch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SigningKey {
+    /// The key ID: z-base-32 of SHA-256 of the public key.
+    pub key_id: String,
+    /// `ed25519`.
+    pub alg: String,
+    /// The public key.
+    pub public_key: Vec<u8>,
+    /// Valid from.
+    pub valid_from: u64,
+    /// Valid until, where it expires.
+    pub valid_until: Option<u64>,
+    /// When it was revoked, where it was.
+    pub revoked_at: Option<u64>,
+    /// The offset of its first record in the tenant's `actors` partition.
+    pub registered: u64,
+}
+
+/// Every signing key an actor has registered on a tenant, revoked ones included, in the
+/// order they were registered. Not on a principal's behalf: the write path reads it to
+/// verify a signature, and the operator's routes list their own subsidiary's keys; the
+/// records are public, as the operator relation is (07 §5.4).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn signing_keys<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    actor: &str,
+) -> Result<Vec<SigningKey>, Error> {
+    let micros = |n: i64| u64::try_from(n).unwrap_or(0);
+    Ok(client
+        .query(
+            "SELECT key_id, alg, public_key, valid_from, valid_until, revoked_at, registered
+             FROM view.signing_key WHERE tenant = $1 AND actor_key = $2
+             ORDER BY registered",
+            &[&tenant, &actor],
+        )
+        .await?
+        .iter()
+        .map(|r| SigningKey {
+            key_id: r.get(0),
+            alg: r.get(1),
+            public_key: r.get(2),
+            valid_from: micros(r.get(3)),
+            valid_until: r.get::<_, Option<i64>>(4).map(micros),
+            revoked_at: r.get::<_, Option<i64>>(5).map(micros),
+            registered: micros(r.get(6)),
+        })
+        .collect())
+}

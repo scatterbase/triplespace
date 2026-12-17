@@ -126,6 +126,95 @@ impl Attestation {
     }
 }
 
+/// A client signature submitted with a write (01 §2.4; 0015 §1): the actor's own key
+/// over the content and comment parts of the one record the write appends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientSignature {
+    /// The key ID.
+    pub key: String,
+    /// The algorithm, `ed25519`.
+    pub alg: String,
+    /// The signature, 64 bytes for `ed25519`.
+    pub sig: Vec<u8>,
+}
+
+impl ClientSignature {
+    /// The attestation's `signature` field: `{key, alg, sig}`.
+    #[must_use]
+    pub fn to_value(&self) -> Value {
+        Value::map(vec![
+            (Value::text("key"), Value::text(&self.key)),
+            (Value::text("alg"), Value::text(&self.alg)),
+            (Value::text("sig"), Value::Bytes(self.sig.clone())),
+        ])
+    }
+}
+
+/// The attestation part of a record a request writes. An unsigned request's is its
+/// attestation as it stands. A signed one's is verified first, against the canonical
+/// bytes of `content` and `comment`, the parts about to be appended, by the store's
+/// [`IngestStore::verify_signature`]; the part then carries the `signature` field. So a
+/// signature that reaches the log has been checked against the bytes beside it, and a
+/// value the server filled into either part makes the signature fail rather than be
+/// stored over bytes the client never saw (01 §2.4).
+async fn attestation_part<S: IngestStore>(
+    store: &S,
+    cx: &mut S::Cx,
+    request: &Request,
+    content: &Value,
+    comment: &Value,
+) -> Result<Value, IngestError> {
+    // 0015 §1; 0024 §4
+    let Some(signature) = &request.signature else {
+        return Ok(request.attestation.to_value());
+    };
+    if request.attestation.hidden || request.attestation.actor.is_empty() {
+        return Err(IngestError::bad_signature("a signed write names its actor"));
+    }
+    let content = scatter_log::cbor::encode(content).map_err(|e| e.to_string())?;
+    let comment = scatter_log::cbor::encode(comment).map_err(|e| e.to_string())?;
+    let preimage = scatter_log::hash::signature_preimage(&content, &comment);
+    match store
+        .verify_signature(
+            cx,
+            &request.tenant,
+            &request.attestation.actor,
+            signature,
+            &preimage,
+            request.now,
+        )
+        .await
+    {
+        Ok(()) => {}
+        // The refusal names the bytes the signature had to cover: the caller submitted
+        // what they were made from, and can compare them with what it signed.
+        Err(IngestError::BadSignature { reason, .. }) => {
+            return Err(IngestError::BadSignature {
+                reason,
+                content,
+                comment,
+            });
+        }
+        Err(e) => return Err(e),
+    }
+    let Value::Map(mut pairs) = request.attestation.to_value() else {
+        return Err(IngestError::Store("an attestation is a map".into()));
+    };
+    pairs.push((Value::text("signature"), signature.to_value()));
+    Ok(Value::map(pairs))
+}
+
+/// A block write appends many records, and a client signature covers one: a signed
+/// request is refused there rather than written unsigned.
+fn refuse_signed(request: &Request) -> Result<(), IngestError> {
+    if request.signature.is_some() {
+        return Err(IngestError::bad_signature(
+            "a signature covers one record, and this write appends a block",
+        ));
+    }
+    Ok(())
+}
+
 /// What a write asks for beyond the operation.
 #[derive(Debug, Clone)]
 pub struct Request {
@@ -150,6 +239,12 @@ pub struct Request {
     /// A log ID for a record that is also a log event, as a thread `create` or `move` is
     /// (16 §6.1); [`write_raw`] writes it into the header beside the revision ID.
     pub logid: Option<u64>,
+    /// The client signature submitted with the write (01 §2.4): [`write_operation`],
+    /// [`write_to`] and [`write_raw`] verify it against the record they append and store
+    /// it in the attestation part; the block writes refuse a request that carries one.
+    /// The records a write appends beside its own, a keyed entity's surrogate mapping
+    /// among them, never carry it.
+    pub signature: Option<ClientSignature>,
 }
 
 impl Request {
@@ -166,6 +261,7 @@ impl Request {
             budget: Budget::default(),
             revid: None,
             logid: None,
+            signature: None,
         }
     }
 }
@@ -413,7 +509,19 @@ pub async fn write_to<S: IngestStore>(
             None => Some(store.next_id(cx, owner, &Sequence::Revision).await?),
         },
     };
-    let draft = draft_of(store, request, op, &subject, key, page_id, revid)?;
+    let (op, content) = content_of(op, &subject)?;
+    let comment = request.comment.as_deref().map_or(Value::Null, Value::text);
+    let attestation = attestation_part(store, cx, request, &content, &comment).await?;
+    let draft = draft_of(
+        store,
+        request,
+        op,
+        &content,
+        &attestation,
+        key,
+        page_id,
+        revid,
+    )?;
     let (record, inline) =
         append_projected(store, pipeline, cx, partition, draft, request.budget).await?;
     Ok(Written {
@@ -705,21 +813,30 @@ fn upstream_revid(
         .transpose()
 }
 
+/// An operation as its record holds it, and the content part's value. Local statements
+/// without a GUID get one here, as Wikibase assigns them on save; deterministic, so the
+/// same statement re-added gets the same ID (0002 §8.4).
+fn content_of(op: &Operation, subject: &Subject) -> Result<(Operation, Value), IngestError> {
+    let op = with_statement_ids(op, subject);
+    let content = serde_json::to_value(&op).map_err(|e| e.to_string())?;
+    Ok((op, Value::from_json_owned(content)))
+}
+
 /// The draft of a change-set record, its key, page ID and revision ID settled, the
 /// operation handed to the store's projections once encoded ([`IngestStore::encoded`]).
+/// `attestation` is the attestation part's value: [`attestation_part`]'s for a write of
+/// one record, the request's own in a block.
+#[allow(clippy::too_many_arguments)]
 fn draft_of<S: IngestStore>(
     store: &S,
     request: &Request,
-    op: &Operation,
-    subject: &Subject,
+    op: Operation,
+    content: &Value,
+    attestation: &Value,
     key: String,
     page_id: u64,
     revid: Option<u64>,
 ) -> Result<Draft, IngestError> {
-    // Local statements without a GUID get one here, as Wikibase assigns them on save;
-    // deterministic, so the same statement re-added gets the same ID (0002 §8.4).
-    let op = with_statement_ids(op, subject);
-    let content = serde_json::to_value(&op).map_err(|e| e.to_string())?;
     let comment = request.comment.as_deref().map_or(Value::Null, Value::text);
     let draft = Draft {
         appended_at: request.now,
@@ -728,12 +845,7 @@ fn draft_of<S: IngestStore>(
         revid,
         logid: None,
         page_id: Some(page_id),
-        body: Body::core(
-            &Value::from_json_owned(content),
-            &comment,
-            &request.attestation.to_value(),
-        )
-        .map_err(|e| e.to_string())?,
+        body: Body::core(content, &comment, attestation).map_err(|e| e.to_string())?,
     };
     store.encoded(&draft.body, op);
     Ok(draft)
@@ -782,6 +894,7 @@ pub async fn write_block<S: IngestStore>(
             "a sync's block is written to a mirror or source graph".into(),
         ));
     }
+    refuse_signed(request)?;
     let mut keys = std::collections::BTreeSet::new();
     for op in ops {
         match op.subject() {
@@ -958,6 +1071,9 @@ async fn write_entries<S: IngestStore>(
     let Some(first) = entries.first() else {
         return Ok(Vec::new());
     };
+    for entry in entries {
+        refuse_signed(entry.request)?;
+    }
     let tenant = first.request.tenant.as_str();
     let upstream = matches!(graph, Graph::Mirror(_) | Graph::Source(_));
     // A few records are written one at a time (0013 A91): what a block saves on each
@@ -1196,18 +1312,23 @@ async fn write_entries<S: IngestStore>(
     // Encoding and hashing each record is its own work: on every core.
     let drafts = scatter_projection::par_map(settled, |s| {
         let draft = match (s.entry.payload, &s.subject) {
-            (BlockPayload::Operation(op), Some(subject)) => draft_of(
-                store,
-                s.entry.request,
-                op,
-                subject,
-                s.key,
-                s.page_id,
-                s.revid,
-            )?,
+            (BlockPayload::Operation(op), Some(subject)) => {
+                let (op, content) = content_of(op, subject)?;
+                draft_of(
+                    store,
+                    s.entry.request,
+                    op,
+                    &content,
+                    &s.entry.request.attestation.to_value(),
+                    s.key,
+                    s.page_id,
+                    s.revid,
+                )?
+            }
             (BlockPayload::Raw(raw), _) => raw_draft(
                 s.entry.request,
                 raw,
+                &s.entry.request.attestation.to_value(),
                 s.key,
                 s.page_id,
                 s.revid
@@ -1280,13 +1401,13 @@ pub struct RawRecord {
 fn raw_draft(
     request: &Request,
     raw: &RawRecord,
+    attestation: &Value,
     key: String,
     page_id: u64,
     revid: u64,
 ) -> Result<Draft, IngestError> {
     let comment = request.comment.as_deref().map_or(Value::Null, Value::text);
-    let mut body = Body::core(&raw.content, &comment, &request.attestation.to_value())
-        .map_err(|e| e.to_string())?;
+    let mut body = Body::core(&raw.content, &comment, attestation).map_err(|e| e.to_string())?;
     for part in &raw.extra {
         body.push(scatter_log::body::Part::of(part).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
@@ -1340,7 +1461,9 @@ pub async fn write_raw<S: IngestStore>(
         Some(n) => n,
         None => store.next_id(cx, owner, &Sequence::Revision).await?,
     };
-    let draft = raw_draft(request, &raw, key, page_id, revid)?;
+    let comment = request.comment.as_deref().map_or(Value::Null, Value::text);
+    let attestation = attestation_part(store, cx, request, &raw.content, &comment).await?;
+    let draft = raw_draft(request, &raw, &attestation, key, page_id, revid)?;
     let (record, inline) =
         append_projected(store, pipeline, cx, partition, draft, request.budget).await?;
     Ok(Written {

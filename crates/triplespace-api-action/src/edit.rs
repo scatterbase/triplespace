@@ -399,6 +399,8 @@ pub async fn commit(
     if meta.bot && ctx.caller.effective.holds("bot") {
         attestation.tags.push("bot".into());
     }
+    // One signature for each record, or none (07 §5.4).
+    let signatures = crate::signing::for_records(ctx, ops.len()).await?;
     let mut request = Request::new(&ctx.tenant.slug, attestation, now_micros());
     request.comment.clone_from(&meta.summary);
     request.base_offset = match (meta.baserevid, before) {
@@ -438,7 +440,8 @@ pub async fn commit(
     let mut lastrevid = None;
     let mut records = 0;
     let mut written_keys = Vec::new();
-    for op in ops {
+    for (n, op) in ops.iter().enumerate() {
+        request.signature = signatures.get(n).cloned();
         match write_operation(store, pipeline, &mut cx, &request, op, registry).await {
             Ok(written) => {
                 lastrevid = written.record.header().revid;
@@ -470,7 +473,8 @@ pub async fn commit(
             }
             Err(e) => {
                 let _ = store.rollback(cx).await;
-                return Err(ApiError::new("failed-save", e.to_string()));
+                return Err(crate::signing::refusal(&e)
+                    .unwrap_or_else(|| ApiError::new("failed-save", e.to_string())));
             }
         }
     }

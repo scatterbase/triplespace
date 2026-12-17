@@ -72,6 +72,13 @@ changes = "Echo's modules: `echomarkread` with `list`, `unreadlist` or `all`, wh
 sources = "[0021](../decisions/0021-notifications.md) §7"
 
 [[module]]
+kind = "wikibase"
+modules = ["wbeditentity"]
+display = "`ts-signature=` on an entity write"
+changes = "A client signature on any Wikibase write module ([07](07-actors-and-accounts.md) §5.4): `{\"key\", \"alg\": \"ed25519\", \"sig\"}` as JSON, the signature in base64, or an array of them, one for each record the write appends, in order. The append verifies each against the caller's registered signing keys and the content and comment it is about to write; `ts-bad-signature` otherwise, naming those parts under `expected`. `ts-signature-required` for a subsidiary's unsigned write where the tenant sets `signing.require_for_bot`. Not yet on `action=edit`, whose page text lies outside the signed parts ([0024](../decisions/0024-subsidiary-accounts.md) A31, Q10)"
+sources = "[0024](../decisions/0024-subsidiary-accounts.md) §8"
+
+[[module]]
 kind = "action"
 modules = ["action=edit", "action=move", "action=delete", "action=import", "action=upload"]
 display = "`batch=` on every write"

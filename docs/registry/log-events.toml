@@ -277,8 +277,8 @@ sources = "0085 §3; 0086 §1"
 
 [[event]]
 events = ["key/register", "key/rotate", "key/revoke"]
-from = "A `key` record in `actors` ([07](07-actors-and-accounts.md) §5.4)"
-parameters = "—"
+from = "A `key` record in `actors` ([07](07-actors-and-accounts.md) §5.4), on the subsidiary: `key/revoke` where the record revokes, `key/rotate` where the subsidiary already holds a current key or the record changes one's validity, `key/register` otherwise"
+parameters = "The key ID; its expiry, where it has one"
 visible_to = "Everyone"
 sources = "0011 §6.1"
 

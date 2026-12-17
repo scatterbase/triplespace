@@ -1,8 +1,9 @@
 //! The operator's subsidiaries and their keys (0024 §8; 18 §3.2; 07 §4.2, §4.4, §5):
 //! `GET` and `POST /account/subsidiaries`, `POST /account/subsidiaries/{name}/rename`,
-//! `…/retire` and `…/reactivate`, and `GET`, `POST` and `DELETE
-//! /account/subsidiaries/{name}/keys`. `Special:Account`'s Subsidiaries section is drawn
-//! from these.
+//! `…/retire` and `…/reactivate`, `GET`, `POST` and `DELETE
+//! /account/subsidiaries/{name}/keys`, and `GET`, `POST` and `DELETE
+//! /account/subsidiaries/{name}/signing-keys` (07 §5.4). `Special:Account`'s Subsidiaries
+//! section is drawn from the first three.
 //!
 //! Holder only: the caller is a primary account, never a subsidiary or a temporary
 //! account (07 §4.1, §4.2). Creating needs `createaccount`; the other writes need only
@@ -27,7 +28,9 @@ use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::http_cache::{self, Class};
 use triplespace_api_action::tenant::{self, Tenant};
 use triplespace_api_ingest::accounts::CreateError;
+use triplespace_api_ingest::signing_keys::{self, KeyError};
 use triplespace_api_ingest::subsidiaries::{self, Change, Subsidiary, SubsidiaryError};
+use triplespace_projections::queries::actors::{SigningKey, signing_keys as held_signing_keys};
 
 use crate::entity_route::{error, internal};
 use crate::settings::check_token;
@@ -556,5 +559,224 @@ pub async fn keys_revoke(
             "the subsidiary has no unrevoked key with that ID",
         ),
         Err(e) => internal(&e),
+    }
+}
+
+// --- signing keys (07 §5.4) -----------------------------------------------------------
+
+fn signing_key_json(k: &SigningKey) -> Value {
+    use base64::Engine as _;
+    json!({
+        "key_id": k.key_id,
+        "alg": k.alg,
+        "public_key": base64::engine::general_purpose::STANDARD.encode(&k.public_key),
+        "valid_from": k.valid_from / 1_000_000,
+        "valid_until": k.valid_until.map(|t| t / 1_000_000),
+        "revoked": k.revoked_at.map(|t| t / 1_000_000),
+    })
+}
+
+/// A refusal of the signing-key writer, as the routes answer it.
+fn key_refused(e: KeyError) -> Response {
+    match e {
+        KeyError::Subsidiary(s) => refused(s),
+        KeyError::Invalid(_) => error(StatusCode::BAD_REQUEST, "ts-bad-key", e.to_string()),
+        KeyError::Limit(_) => error(StatusCode::CONFLICT, "ts-signing-key-limit", e.to_string()),
+        KeyError::NotFound(_) => error(StatusCode::NOT_FOUND, "ts-no-signing-key", e.to_string()),
+        KeyError::Revoked(_) => error(
+            StatusCode::CONFLICT,
+            "ts-signing-key-revoked",
+            e.to_string(),
+        ),
+    }
+}
+
+/// `GET /account/subsidiaries/{name}/signing-keys`: every signing key the subsidiary has
+/// registered, revoked ones included, in the order they were registered.
+pub async fn signing_keys_list(
+    State(app): State<App>,
+    Extension(origin): Extension<Origin>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+) -> Response {
+    let client = match triplespace_api_action::lease::get(app.accounts_pool()).await {
+        Ok(c) => c,
+        Err(e) => return internal(&e),
+    };
+    let (tenant, _caller, actor) = match operator(&app, &client, &origin, &headers).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let sub = match owned(&client, &tenant, &actor, &name).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    match held_signing_keys(&**client, &tenant.slug, &sub.actor_key).await {
+        Ok(k) => private_json(
+            &headers,
+            StatusCode::OK,
+            &json!({"signing_keys": k.iter().map(signing_key_json).collect::<Vec<_>>()}),
+        ),
+        Err(e) => internal(&e),
+    }
+}
+
+/// `POST /account/subsidiaries/{name}/signing-keys` with `public_key`, the 32 bytes of an
+/// Ed25519 public key in base64, and optionally `expires_days`: registers the key, which
+/// is valid from now (07 §5.4). The private half never reaches the instance. Posting a
+/// key the subsidiary already holds changes its expiry; rotating is registering the new
+/// key and revoking the old one.
+pub async fn signing_keys_register(
+    State(app): State<App>,
+    Extension(origin): Extension<Origin>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+    body: Bytes,
+) -> Response {
+    use base64::Engine as _;
+    let client = match triplespace_api_action::lease::get(app.accounts_pool()).await {
+        Ok(c) => c,
+        Err(e) => return internal(&e),
+    };
+    let (tenant, caller, actor) = match operator(&app, &client, &origin, &headers).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let object = match write_body(&app, &caller, &headers, &body) {
+        Ok(o) => o,
+        Err(r) => return r,
+    };
+    let sub = match owned(&client, &tenant, &actor, &name).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let public = object
+        .get("public_key")
+        .and_then(Value::as_str)
+        .and_then(|t| {
+            base64::engine::general_purpose::STANDARD
+                .decode(t.trim())
+                .ok()
+        });
+    let Some(public) = public else {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "ts-bad-key",
+            "`public_key` is the 32 bytes of an Ed25519 public key, in base64",
+        );
+    };
+    let now = triplespace_api_action::edit::now_micros();
+    let valid_until = match object.get("expires_days") {
+        None | Some(Value::Null) => None,
+        Some(v) => match v.as_u64().filter(|d| (1..=3650).contains(d)) {
+            Some(d) => Some(now + d * 86_400_000_000),
+            None => {
+                return error(
+                    StatusCode::BAD_REQUEST,
+                    "badbody",
+                    "`expires_days` is a whole number of days from 1 to 3650",
+                );
+            }
+        },
+    };
+    let store = app.accounts_store();
+    let mut cx = match scatter_projection::Backend::begin(store).await {
+        Ok(cx) => cx,
+        Err(e) => return internal(&e),
+    };
+    let done = signing_keys::register(
+        store,
+        app.pipeline(),
+        &mut cx,
+        &tenant.slug,
+        &actor,
+        &sub,
+        &public,
+        valid_until,
+        now,
+    )
+    .await;
+    match done {
+        Ok(record) => match scatter_projection::Backend::commit(store, cx).await {
+            Ok(()) => private_json(
+                &headers,
+                StatusCode::CREATED,
+                &json!({"registered": {
+                    "key_id": record.key_id,
+                    "alg": record.alg,
+                    "actor": sub.actor_key,
+                    "valid_from": record.valid_from.0 / 1_000_000,
+                    "valid_until": record.valid_until.map(|t| t.0 / 1_000_000),
+                }}),
+            ),
+            Err(e) => internal(&e),
+        },
+        Err(e) => {
+            let _ = scatter_projection::Backend::rollback(store, cx).await;
+            key_refused(e)
+        }
+    }
+}
+
+/// `DELETE /account/subsidiaries/{name}/signing-keys?key_id=…&token=…`: revokes a signing
+/// key. What it signed before stays verifiable; it verifies no later write.
+pub async fn signing_keys_revoke(
+    State(app): State<App>,
+    Extension(origin): Extension<Origin>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+    Query(q): Query<BTreeMap<String, String>>,
+) -> Response {
+    let client = match triplespace_api_action::lease::get(app.accounts_pool()).await {
+        Ok(c) => c,
+        Err(e) => return internal(&e),
+    };
+    let (tenant, caller, actor) = match operator(&app, &client, &origin, &headers).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let token: Map<String, Value> = q
+        .get("token")
+        .map(|t| Map::from_iter([("token".to_string(), Value::String(t.clone()))]))
+        .unwrap_or_default();
+    if let Err(r) = check_token(&app, &caller, &headers, &token) {
+        return r;
+    }
+    let sub = match owned(&client, &tenant, &actor, &name).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let Some(key_id) = q.get("key_id") else {
+        return error(StatusCode::BAD_REQUEST, "badbody", "`key_id` is required");
+    };
+    let store = app.accounts_store();
+    let mut cx = match scatter_projection::Backend::begin(store).await {
+        Ok(cx) => cx,
+        Err(e) => return internal(&e),
+    };
+    let done = signing_keys::revoke(
+        store,
+        app.pipeline(),
+        &mut cx,
+        &tenant.slug,
+        &actor,
+        &sub,
+        key_id,
+        triplespace_api_action::edit::now_micros(),
+    )
+    .await;
+    match done {
+        Ok(()) => match scatter_projection::Backend::commit(store, cx).await {
+            Ok(()) => private_json(
+                &headers,
+                StatusCode::OK,
+                &json!({"revoked": {"key_id": key_id}}),
+            ),
+            Err(e) => internal(&e),
+        },
+        Err(e) => {
+            let _ = scatter_projection::Backend::rollback(store, cx).await;
+            key_refused(e)
+        }
     }
 }

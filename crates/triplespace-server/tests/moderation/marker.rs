@@ -142,6 +142,10 @@ const QUIET: &[(&str, &str)] = &[
         "GET /account/subsidiaries/{name}/keys",
         "the caller's own keys",
     ),
+    (
+        "GET /account/subsidiaries/{name}/signing-keys",
+        "the caller's own subsidiary's public keys",
+    ),
     ("GET /acl/empty-groups", "group names"),
     (
         "GET /acl/tenant/{slug}",

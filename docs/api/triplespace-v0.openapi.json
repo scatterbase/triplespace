@@ -9830,6 +9830,299 @@
         }
       }
     },
+    "/account/subsidiaries/{name}/signing-keys": {
+      "get": {
+        "operationId": "listSubsidiarySigningKeys",
+        "summary": "List a subsidiary's signing keys",
+        "description": "Holder only: every signing key the caller's subsidiary has registered, revoked ones included, in the order they were registered. Only public halves exist on the instance. (ADR 0024 §4, §8; 07 §5.4.)",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The subsidiary's name."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The keys.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "signing_keys": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SigningKey"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`notloggedin`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ts-not-primary`: the caller is a subsidiary or a temporary account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`ts-no-subsidiary`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "registerSubsidiarySigningKey",
+        "summary": "Register a signing key",
+        "description": "Registers the public half of an Ed25519 key the operator generated, as a `scatter:v0/key` record in the tenant's `actors` partition, valid from now; the private half never reaches the instance. Posting a key the subsidiary already holds changes its expiry. A subsidiary may hold up to eight current keys, so rotating is registering the new key and revoking the old one. Projected as `key/register` or `key/rotate`. (ADR 0024 §4, §8; 07 §5.4.)",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The subsidiary's name."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "public_key"
+                ],
+                "properties": {
+                  "public_key": {
+                    "type": "string",
+                    "description": "The 32 bytes of the Ed25519 public key, in base64."
+                  },
+                  "expires_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3650
+                  },
+                  "token": {
+                    "type": "string",
+                    "description": "The session's CSRF token."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The key registered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "registered": {
+                      "type": "object",
+                      "properties": {
+                        "key_id": {
+                          "type": "string"
+                        },
+                        "alg": {
+                          "type": "string"
+                        },
+                        "actor": {
+                          "type": "string"
+                        },
+                        "valid_from": {
+                          "type": "integer"
+                        },
+                        "valid_until": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`ts-bad-key`: not 32 bytes that are an Ed25519 public key; `badbody`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`notloggedin`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ts-not-primary`; `badtoken`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`ts-no-subsidiary`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ts-subsidiary-retired`; `ts-signing-key-limit`: eight current keys already; `ts-signing-key-revoked`: a revoked key is not registered again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "revokeSubsidiarySigningKey",
+        "summary": "Revoke a signing key",
+        "description": "Appends the key's revocation. The key verifies no later write; its public half stays resolvable, so what it signed before stays checkable. A request made with a session cookie carries its CSRF token as the `token` query parameter. Projected as `key/revoke`. (ADR 0024 §4, §8; 07 §5.4.)",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The subsidiary's name."
+          },
+          {
+            "name": "key_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The key revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revoked": {
+                      "type": "object",
+                      "properties": {
+                        "key_id": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`badbody`: no `key_id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`notloggedin`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ts-not-primary`; `badtoken`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`ts-no-subsidiary`, or `ts-no-signing-key`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/provider/{code}/mirror": {
       "get": {
         "operationId": "getProviderMirror",
@@ -14675,6 +14968,41 @@
               ]
             },
             "description": "Where it refers, in this order, each at most once."
+          }
+        }
+      },
+      "SigningKey": {
+        "type": "object",
+        "properties": {
+          "key_id": {
+            "type": "string",
+            "description": "z-base-32 of the SHA-256 of the public key."
+          },
+          "alg": {
+            "type": "string",
+            "enum": [
+              "ed25519"
+            ]
+          },
+          "public_key": {
+            "type": "string",
+            "description": "The 32 bytes of the public key, in base64."
+          },
+          "valid_from": {
+            "type": "integer",
+            "description": "Seconds since the epoch."
+          },
+          "valid_until": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "revoked": {
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         }
       }

@@ -89,6 +89,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0024 A24](0024-subsidiary-accounts.md#a24-a-subsidiarys-user-page-reads-its-operator-from-listusers) | 2026-11-19 | A subsidiary's user page reads its operator from `list=users` |
 | [0024 A25](0024-subsidiary-accounts.md#a25-the-contributions-headers-operator-relation) | 2026-11-19 | The Contributions header's operator relation |
 | [0024 A26](0024-subsidiary-accounts.md#a26-the-read-class-is-counted-by-a-layer-of-the-apis-router-in-process) | 2026-12-05 | The `read` class is counted by a layer of the API's router, in process |
+| [0024 A31](0024-subsidiary-accounts.md#a31-signing-keys-and-signed-entity-writes-as-built) | 2026-12-17 | Signing keys and signed entity writes as built |
 | [0026 A8](0026-sitelinks.md#a8-a-stray-does-not-gain-an-escape-from-a-decoded-digit) | 2026-11-06 | A stray `%` does not gain an escape from a decoded digit |
 | [0029 A11](0029-resolver-namespaces.md#a11-a-doi-is-percent-decoded-only-when-written-as-a-uri) | 2026-11-06 | A DOI is percent-decoded only when written as a URI |
 | [0029 A12](0029-resolver-namespaces.md#a12-resolver-pages-and-get-resolve-as-built) | 2026-11-22 | Resolver pages and `GET /resolve`, as built |
@@ -261,6 +262,8 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0024 Q6](0024-subsidiary-accounts.md) | Key rotation | Whether to enforce an expiry by default, and whether to notify the operator before one. |
 | [0024 Q7](0024-subsidiary-accounts.md) | Default limits | in §5, once measured against real bot and human editing rates. |
 | [0024 Q8](0024-subsidiary-accounts.md) | Subsidiaries of subsidiaries | are refused; whether an organisation account (a primary account held by a group of people) needs a different shape is a policy question for instances that want one. |
+| [0024 Q9](0024-subsidiary-accounts.md) | Signing the creation of an entity whose ID the server mints | The content of a `create` holds the entity's ID and its statements' IDs, which contain it, so a client cannot sign a create before the server has minted the ID, and the server may not fill a value into a signed part (001… |
+| [0024 Q10](0024-subsidiary-accounts.md) | What a signature covers on a page edit | The preimage is over the content and comment parts, and a page's text is the record's fourth part (0015 A71), so a signature in that form covers the title, model and summary and not the text. |
 | [0025 Q1](0025-oauth-server.md) | OAuth 1.0a shim | Whether to serve `Special:OAuth/initiate\|authorize\|token` with HMAC-SHA1 signing for Pywikibot's OAuth login and other 1.0a-only tools, or to point them at bot passwords (0024 §4) and leave 1.0a unimplemented. |
 | [0025 Q2](0025-oauth-server.md) | OpenID Connect | Whether `/oauth/identify` should grow into an OIDC `userinfo` with an ID token, so that other sites can offer "log in with this instance". |
 | [0025 Q3](0025-oauth-server.md) | Consent for grant changes | When a consumer's approved grants widen, whether existing authorizations keep their narrower grants (as here) or the person is asked again on next use. |

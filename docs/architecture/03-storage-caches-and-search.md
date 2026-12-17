@@ -722,6 +722,12 @@ CREATE TABLE view.block (                       -- the latest block per actor an
   actor_key text NOT NULL, layer text NOT NULL, removes text[], expires bigint, "offset" bigint NOT NULL,
   PRIMARY KEY (actor_key, layer)                 -- removes NULL is all-but-read
 );
+CREATE TABLE view.signing_key (                 -- the latest state of each signing key (07 §5.4); a revoked key keeps its row
+  actor_key text NOT NULL, key_id text NOT NULL, alg text NOT NULL, public_key bytea NOT NULL,
+  valid_from bigint NOT NULL, valid_until bigint, revoked_at bigint,   -- µs since the epoch
+  registered bigint NOT NULL, "offset" bigint NOT NULL,                -- the key's first and latest records
+  PRIMARY KEY (actor_key, key_id)
+);
 CREATE TABLE view.acl (                         -- the current ACL per target; a null record retires it
   target text NOT NULL, restrictions jsonb NOT NULL, read_kind text, extra jsonb, "offset" bigint NOT NULL,
   PRIMARY KEY (target)                           -- extra: parts, reserved, talk, name, members

@@ -48,6 +48,7 @@ pub mod rights;
 pub mod search;
 pub mod session;
 pub mod settings;
+pub mod signing;
 pub mod subsidiaries;
 pub mod tenancy;
 pub mod theme;
@@ -86,6 +87,7 @@ pub use rights::{
     UserGroups,
 };
 pub use search::{Hit, Hits, PageHit, PageHits};
+pub use signing::{Expected, Refused, Signer, WriteSignature};
 pub use subsidiaries::{
     BotOf, GrantListing, KeyListing, Relations, Subsidiaries, SubsidiaryListing, SubsidiaryOutcome,
 };
