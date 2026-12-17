@@ -30,7 +30,7 @@ use sha2::{Digest as _, Sha256};
 /// The default `s-maxage` and `stale-while-revalidate` of a public response, and the rule
 /// that puts a deployment's `cache.s_maxage` in place of the default (0014 §6, A43), shared
 /// with the site's pages (0005 A140).
-pub use triplespace_client::cache_control::{S_MAXAGE, STALE_WHILE_REVALIDATE, with_s_maxage};
+pub use triplespace_cache_control::{S_MAXAGE, STALE_WHILE_REVALIDATE, with_s_maxage};
 
 /// How long a client may keep a [`Class::Stable`] response without revalidating, and the
 /// ceiling of the web tier's `web.cache.max_ttl` (0057 §5).

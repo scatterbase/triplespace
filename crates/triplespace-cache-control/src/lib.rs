@@ -2,9 +2,11 @@
 //! `stale-while-revalidate`, and the rule that puts a deployment's `s-maxage` in place of
 //! the default. The API sends its public answers by it with `cache.s_maxage` (0014 A43),
 //! and the site its public pages, the embedded site with the same setting and the
-//! standalone web tier with `web.cache.s_maxage` (0014 A48). It is here because the API
-//! crates may depend on this crate and the site's crates may depend on no API crate
-//! (0005 §3 rule 10), so that the two follow one rule (0005 A140).
+//! standalone web tier with `web.cache.s_maxage` (0014 A48). It is a crate of its own,
+//! pure and building for WebAssembly, because the site's crates may depend on no API crate
+//! (0005 §3 rule 10), so that the API and the site follow one rule (0005 A140).
+
+#![forbid(unsafe_code)]
 
 /// How long a shared cache keeps a public answer or page by default (0014 §6), and the
 /// value a deployment's `cache.s_maxage` or `web.cache.s_maxage` replaces

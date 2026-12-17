@@ -1199,11 +1199,11 @@ Replaced text: none.
 
 Replaced text: none.
 
-### A140. The `s-maxage` rule lives in `triplespace-client`
+### A140. `triplespace-cache-control` holds the `s-maxage` rule
 
 - **Date:** 2026-12-16
-- **Source:** Direct: Claude, while removing the copy of the `s-maxage` rule a code review found, 2026-12-16; unconfirmed
+- **Source:** Direct: Claude, while removing the copy of the `s-maxage` rule a code review found, 2026-12-16; confirmed by James, 2026-12-16, who chose a crate of its own over `triplespace-client`
 - **Change:** extends §2
-- **Summary:** `triplespace-client` holds the default `s-maxage` and `stale-while-revalidate` of a public answer and the rule that puts a deployment's `s-maxage` in their place (0014 A43, A48), and the API crates depend on it; the API sends its public answers by that rule and the site its public pages, where `triplespace-ui-kit` had kept a copy of it, since rule 10 keeps the site's crates from the API's. `triplespace-client` is the one crate both may reach that opens no store on the instance's behalf, and it already holds the site's cache of public API answers, which reads the same headers. The alternatives were a new pure crate holding only the rule, as `scatter-zbase32` was made for z-base-32 (A139), a crate for two constants and a function; and keeping the copy, which two releases could let drift apart. Chapter text: 22 §2.1 (`crates.toml`).
+- **Summary:** A new crate, `triplespace-cache-control`, pure and building for WebAssembly, holds the default `s-maxage` and `stale-while-revalidate` of a public answer and the rule that puts a deployment's `s-maxage` in their place (0014 A43, A48). The API crates send their public answers by it and `triplespace-ui-kit` its public pages; the site's crate had kept a copy of the API's rule, since rule 10 keeps the site's crates from the API's. `triplespace-client`, the one existing crate both may reach, was the alternative, with no new crate; it was set aside because the API would then be rebuilt on every change to the site's client, which changes often, for two constants and a function. Chapter text: 22 §2.1 (`crates.toml`).
 
 Replaced text: none.

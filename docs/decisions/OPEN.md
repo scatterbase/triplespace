@@ -22,7 +22,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0004 A27](0004-identity-clusters-and-equivalence.md#a27-clusters-in-search-on-the-site-across-properties-and-through-deletion) | 2026-11-23 | Clusters in search, on the site, across properties, and through deletion |
 | [0004 A28](0004-identity-clusters-and-equivalence.md#a28-mirror-derived-links-and-the-shared-clusters) | 2026-11-24 | Mirror-derived links and the shared clusters |
 | [0004 A29](0004-identity-clusters-and-equivalence.md#a29-inferred-links-the-two-records-retired-ids-and-what-is-left-of-the-rewrite) | 2026-11-23 | Inferred links, the two records, retired IDs and what is left of the rewrite |
-| [0005 A140](0005-crate-organization.md#a140-the-s-maxage-rule-lives-in-triplespace-client) | 2026-12-16 | The `s-maxage` rule lives in `triplespace-client` |
 | [0006 A41](0006-log-integrity-and-erasure.md#a41-how-a-stale-base-is-patched) | 2026-12-12 | How a stale base is patched |
 | [0006 A46](0006-log-integrity-and-erasure.md#a46-how-the-base-check-is-held-and-refused) | 2026-12-13 | How the base check is held and refused |
 | [0006 A49](0006-log-integrity-and-erasure.md#a49-how-the-guards-fail-mode-and-total-are-built) | 2026-12-13 | How the guard's fail mode and total are built |

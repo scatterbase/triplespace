@@ -1,0 +1,15 @@
+[package]
+name = "triplespace-cache-control"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "The Cache-Control of a public answer: the default s-maxage and the rule that puts a deployment's in its place"
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true
