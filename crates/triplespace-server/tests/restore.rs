@@ -18,6 +18,9 @@ use triplespace_api_action::{App, Config as ServerConfig, Mode, router_with};
 use triplespace_cli::backup_key::{self, BackupKey};
 use triplespace_cli::{forwarder, instance, log_bundle, restore};
 
+/// The entries of a `bundle.cbor`, for a test to doctor.
+type Pairs = Vec<(scatter_log::cbor::Value, scatter_log::cbor::Value)>;
+
 const HOST: &str = "librarybase.org";
 const TENANT: &str = "lbwiki";
 const REST: &str = "/w/rest.php/triplespace/v0";
@@ -475,6 +478,31 @@ async fn a_backup_restores_into_an_empty_database() {
     std::fs::remove_file(segments.last().unwrap()).unwrap();
     let e = refused(cut.clone()).await;
     assert!(e.contains("missing or changed"), "{e}");
+
+    // 01 §8.2 (0103 A16): a bundle that is not a backup is refused, and so is a backup
+    // that did not finish, whose `bundle.cbor` never came to say whether it is sealed.
+    let doctor = |change: &dyn Fn(&mut Pairs)| {
+        use scatter_log::cbor::{self, Value};
+        copy(&cut);
+        let path = cut.join("bundle.cbor");
+        let Value::Map(mut pairs) = cbor::decode(&std::fs::read(&path).unwrap()).unwrap() else {
+            panic!("bundle.cbor is a map")
+        };
+        change(&mut pairs);
+        std::fs::write(&path, cbor::encode(&Value::map(pairs)).unwrap()).unwrap();
+    };
+    doctor(&|pairs| {
+        for (k, v) in pairs.iter_mut() {
+            if k.text_eq("scope") {
+                *v = scatter_log::cbor::Value::text("export");
+            }
+        }
+    });
+    let e = refused(cut.clone()).await;
+    assert!(e.contains("not a backup"), "{e}");
+    doctor(&|pairs| pairs.retain(|(k, _)| !k.text_eq("sealed")));
+    let e = refused(cut.clone()).await;
+    assert!(e.contains("did not finish"), "{e}");
 
     // 0033 §4 (A31): a database a newer binary migrated is not one this binary migrates,
     // and its backup says what it was migrated under, so this binary refuses that too.

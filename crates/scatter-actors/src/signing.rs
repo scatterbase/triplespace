@@ -4,7 +4,9 @@
 //! A subsidiary may hold Ed25519 signing keys whose public half is registered as a
 //! `scatter:v0/key` record in the tenant's `actors` partition, keyed by the actor. A later
 //! record under the same key ID rotates or revokes it. A write submitted with a signature
-//! is verified against the actor's current key before the append; the signature is over
+//! is to be verified against the actor's current key before the append, which is not built:
+//! no API takes a signature and nothing here is called outside tests (01 §2.4; 0006 A52).
+//! The signature is over
 //! `H(0x05 ‖ H(0x03 ‖ content) ‖ H(0x03 ‖ comment))`, which
 //! `scatter_log::hash::signature_preimage` computes: the preimage has that one encoding
 //! (22 §1.2 rule 4), and this crate verifies a signature over the bytes it is given. A

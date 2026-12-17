@@ -1,5 +1,6 @@
-//! The `LogStore` contract (0005 §4.2; 0013 §1): `append`, `read`, `scan`,
-//! `erase_parts`, `compact` and `head`, over partitions of gapless offsets.
+//! The `LogStore` contract (0005 §4.2; 0013 §1; 01 §1.3): `create_partition`, `partitions`,
+//! `head`, `append`, `append_slot`, `read`, `scan`, `erase_parts` and `compact`, over
+//! partitions of gapless offsets.
 //!
 //! The store owns the header fields it alone can fill — the partition, the offset and
 //! the body commitment — and takes the rest from a [`Draft`]: the time, the payload
@@ -8,9 +9,9 @@
 //! and a compacted one leaves a hole that keeps only its Merkle leaf, which `read`
 //! reports as [`Slot::Compacted`], so the tree over every offset still folds.
 //!
-//! The two backends are [`MemoryStore`](crate::memory::MemoryStore) and the
-//! [`SegmentStore`](crate::segments::SegmentStore) file backend here, and
-//! `scatter-log-postgres`. All of them pass [`conformance`](crate::conformance).
+//! The backends are the [`SegmentStore`](crate::segments::SegmentStore) file backend here
+//! and `scatter-log-postgres`; [`MemoryStore`](crate::memory::MemoryStore) backs tests and is
+//! never an instance's store (01 §1.2). All three pass [`conformance`](crate::conformance).
 
 use std::future::Future;
 

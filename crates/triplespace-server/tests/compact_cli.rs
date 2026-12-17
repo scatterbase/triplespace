@@ -1,6 +1,7 @@
 //! `triplespace compact` (01 §6; 0013 §3, A96, A120): run from the command line over a
-//! provider's mirror, it removes every record but the newest of each key in the range,
-//! batch by batch, and running it again removes nothing more. Needs
+//! provider's mirror, it removes every record of each key in the range but the newest and
+//! the one kept for the highest revision ID, batch by batch, and running it again removes
+//! nothing more. Needs
 //! `TRIPLESPACE_TEST_DATABASE_URL`; vacuous without it.
 
 use serde_json::json;

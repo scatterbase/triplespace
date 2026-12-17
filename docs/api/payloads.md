@@ -448,9 +448,12 @@ can erase it (0088 §7).
 | `scatter:v0/filter`, `scatter:v0/filter-hit` | `log` | `scatter-filter` | 0030 §5 |
 | `scatter:v0/expunge` | instance `log` | `scatter-files` | 0039 §10 |
 | `scatter:v0/mirrored-page` (five parts: + `wikitext`, `html`) | `pages/{repo}` | `scatter-adapter-mediawiki` | 0053 §5 |
+| `scatter:v0/task` | `pages` | `scatter-tasks` | 0061 §5 |
+| `scatter:v0/derivation` (four parts: + `evidence`) | `derived/{source}` | `triplespace-extraction` | 0071 §3 |
 
 Each follows §1–2 and adds its parts after the three standard ones. Only
-`scatter:v0/page` is written so far; none of the others is on the first milestone's path.
+`scatter:v0/page` and `scatter:v0/thread` are written so far; none of the others is on the first
+milestone's path. `scatter:v0/upstream-revision` is §7.
 
 ### 9.1 `scatter:v0/page`
 

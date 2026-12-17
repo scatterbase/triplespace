@@ -906,6 +906,23 @@ async fn a_refused_append_writes_nothing() {
         .await
         .unwrap();
     assert_eq!(a.offset, 0, "the refused offset was never taken");
+
+    // A restore is not judged (01 §1.3): a store whose policy refuses every record of
+    // `pages` still takes an existing slot there through `append_slot`.
+    let slot = log::read(&tx, 21, 0).await.unwrap();
+    let mut other = fresh().await;
+    sequences::create(&other, "acme", &[]).await.unwrap();
+    let restore = other.transaction().await.unwrap();
+    log::create_partition(&restore, 21, segments, &info(Some("acme"), "pages"))
+        .await
+        .unwrap();
+    let mut restoring = PgLog::new(&restore).with_policy(std::sync::Arc::new(RefuseNamed("pages")));
+    assert!(restoring.append(21, draft(6)).await.is_err());
+    let restored = restoring.append_slot(21, slot).await.unwrap();
+    assert_eq!(
+        restored.offset, 0,
+        "the slot went in where the append was refused"
+    );
 }
 
 #[tokio::test]
@@ -1147,6 +1164,25 @@ async fn partition_policies_are_enforced() {
     let want = "partition `kept`: hash function `blake3` is not one this release computes";
     refused(log::head(&tx, 33).await.unwrap_err(), want);
     refused(log::read(&tx, 33, 0).await.unwrap_err(), want);
+    // The reads that take no partition row check it in the statement that reads (0006 A61),
+    // with a record to return or without one.
+    refused(log::read_many(&tx, 33, &[0]).await.unwrap_err(), want);
+    refused(log::read_many(&tx, 33, &[7]).await.unwrap_err(), want);
+    refused(log::read_by_key(&tx, 33, "Q1").await.unwrap_err(), want);
+    refused(log::read_by_key(&tx, 33, "none").await.unwrap_err(), want);
+    refused(log::scan(&tx, 33, 0, 10).await.unwrap_err(), want);
+    refused(
+        log::erase_parts(&tx, 33, 0, &[1], None).await.unwrap_err(),
+        want,
+    );
+    assert!(log::read_by_key(&tx, 34, "none").await.unwrap().is_empty());
+    assert!(log::read_many(&tx, 34, &[7]).await.unwrap().is_empty());
+    assert!(
+        log::read_by_key(&tx, 999_999, "Q1")
+            .await
+            .unwrap()
+            .is_empty()
+    );
     refused(
         log::append(&tx, 33, draft(1), &scatter_log_postgres::check::Unchecked)
             .await
