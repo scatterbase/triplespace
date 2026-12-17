@@ -18,7 +18,7 @@ it, and it knows nothing about Triplespace.
 
 ## What it renders
 
-Version 0.1 renders a subset of wikitext, following MediaWiki's documented behaviour:
+Version 0.2 renders a subset of wikitext, following MediaWiki's documented behaviour:
 
 - headings, paragraphs, `----`, lists (`*`, `#`, `;`, `:`), tables and preformatted lines;
 - bold and italic by MediaWiki's apostrophe rules;
@@ -28,12 +28,14 @@ Version 0.1 renders a subset of wikitext, following MediaWiki's documented behav
 - HTML tags and attributes on the allow-list MediaWiki's sanitizer uses, with inline CSS checked;
 - `<nowiki>`, `<pre>`, `<syntaxhighlight>` (as plain `<pre>`), comments (dropped);
 - the table of contents, with `__TOC__`, `__NOTOC__` and `__FORCETOC__`;
+- references, as Cite renders them: `<ref>` and `<ref name>` as numbered markers, groups, and
+  `<references />` as the list, with the notes no list took added at the end of the page;
 - redirects, and category links, which are extracted rather than shown.
 
 It does not expand templates. Run a preprocessor first, such as
 [`scatter-wikitext-expand`](https://crates.io/crates/scatter-wikitext-expand), and render its
 output. Anything the subset does not cover renders as a visible *chip* showing its source: a
-template call, a parser function, a file or image link, an extension tag such as `<ref>` or
+template call, a parser function, a file or image link, an extension tag such as
 `<gallery>`. A chip is a `<span>` with the classes `wt-chip`, `wt-chip--wikitext` and
 `wt-chip--template` or `wt-chip--unsupported`; `ConfigSource::class_prefix` changes the `wt-`.
 

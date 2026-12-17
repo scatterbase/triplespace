@@ -14,16 +14,20 @@ imported wikis, and it knows nothing about Triplespace.
 
 ## What it does today
 
-Version 0.1 covers the first slice of the preprocessor:
+Version 0.2 covers the first two slices of the preprocessor:
 
 - brace matching as MediaWiki does it, keeping track of `[[…]]` so that a `|` inside a link does
   not split a call;
 - `<noinclude>`, `<includeonly>` and `<onlyinclude>`, resolved for viewing a page or for
   transcluding it;
-- extension tags and comments passed through as written, their contents never expanded;
-- `{{Name}}` and `{{:Name}}` transcluded through the host, recursively, with loop detection and
-  MediaWiki's depth limit (`$wgMaxTemplateDepth`, 100); a missing page becomes a red link;
-- `{{{name|default}}}` in a frame with no arguments;
+- comments, and extension tags whose content is not wikitext, passed through as written; the
+  content of a tag the registry marks `wikitext` (Cite's `<ref>`, `<poem>`) is expanded with the
+  page, as its extension parses it;
+- `{{Name}}`, `{{:Name}}` and `{{Name|a|b=c}}` transcluded through the host, recursively, with loop
+  detection and MediaWiki's limits on depth (`$wgMaxTemplateDepth`, 100) and on post-expand
+  include size (2 MiB); a missing page becomes a red link;
+- frames: numbered and named arguments, expanded lazily in the caller's frame, and
+  `{{{name|default}}}`;
 - the newline MediaWiki inserts before an expansion that starts a list, a table or a definition;
 - `{{int:…}}` through the host;
 - the **pre-save transform**: `~~~`, `~~~~` and `~~~~~` signatures, line ends and trailing
@@ -31,7 +35,7 @@ Version 0.1 covers the first slice of the preprocessor:
 - a **census** of what a text calls (templates, modules, variables, parser functions, extension
   tags and behaviour switches), each with its status in the registry.
 
-Not yet: templates called with arguments, the core variables and parser functions,
+Not yet: the core variables and parser functions,
 ParserFunctions (`#if`, `#expr`, `#time` and the rest), strip markers and the limit report. These
 calls are left in the output exactly as written, for a renderer to show as they are. They are
 coming in later releases. Under Cargo's rules for 0.x versions, each of those releases may change
@@ -74,6 +78,14 @@ not expanded) or `ignored`. To read a different list, use `Registry::parse` and 
 function.
 
 The file is CC0-1.0, like everything in Triplespace's `docs/`.
+
+## Changes in 0.2.0
+
+- **Templates take arguments.** A call with arguments used to be left as written; it is now
+  transcluded with its frame.
+- The content of extension tags the registry marks `wikitext` is expanded, and `call_spans`
+  reports the calls in it. `Registry::expands_content` says which tags those are.
+- `MAX_INCLUDE_SIZE`: a call whose output would pass it is left as written.
 
 ## Changes in 0.1.1
 

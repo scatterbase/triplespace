@@ -9,12 +9,14 @@
 
 use scatter_wikitext_parse::{Configuration, Node, Positioned as _};
 
-/// The outermost calls, outside extension tags, whose content the preprocessor does
-/// not read.
+/// The outermost calls, outside the extension tags whose content the preprocessor does
+/// not read: it reads those the registry marks `wikitext`, as Cite's `<ref>` (11 §2.1).
 fn outer(nodes: &[Node], out: &mut Vec<(usize, usize)>) {
+    let registry = scatter_wikitext_expand::Registry::embedded();
     for n in nodes {
         match n {
             Node::Template { .. } | Node::Parameter { .. } => out.push((n.start(), n.end())),
+            Node::Tag { name, nodes: c, .. } if registry.expands_content(name) => outer(c, out),
             Node::Link { text: c, .. }
             | Node::Image { text: c, .. }
             | Node::Category { ordinal: c, .. }

@@ -187,6 +187,7 @@ fn render_within(
         .collect();
     let mut l = lower::Lowerer::new(text, config, resolver, page);
     l.blocks(&output.nodes, false);
+    l.remaining_references();
     let toc_here = l.toc_here;
     let mut extracted = std::mem::take(&mut l.out);
     let mut tree = l.b.finish();
