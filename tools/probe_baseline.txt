@@ -189,6 +189,7 @@ route /oauth/revoke
 route /oauth/token
 route DELETE /account/authorizations/{}/{}
 route DELETE /account/links/{}
+route DELETE /account/subsidiaries/{}/signing-keys
 route DELETE /acl/set/{}
 route DELETE /category-mappings/{}
 route DELETE /entity/{}/sitelinks/{}
@@ -200,6 +201,7 @@ route DELETE /watchlist/{}/{}
 route GET /account/authorizations
 route GET /account/export
 route GET /account/pending-subsidiaries
+route GET /account/subsidiaries/{}/signing-keys
 route GET /acl/set/{}
 route GET /actor/{}
 route GET /actor/{}/contributions
@@ -319,6 +321,7 @@ route PATCH /page/{}/statements/{}
 route POST /account/import
 route POST /account/links
 route POST /account/rename
+route POST /account/subsidiaries/{}/signing-keys
 route POST /account/vanish
 route POST /activity/{}/{}/patrol
 route POST /actor/{}/transfer
@@ -485,7 +488,6 @@ setting scopes.max_depth
 setting scopes.max_ids
 setting scopes.max_members
 setting scopes.refresh
-setting signing.require_for_bot
 setting site.icon
 setting site.landing_text
 setting site.logo
