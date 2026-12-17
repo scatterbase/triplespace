@@ -546,6 +546,6 @@ Replaced text: 05 §3.2 ("`create-or-add` with `overwrite` and a base revision i
 ### A52. A batch types the snaks that name no data type
 
 - **Date:** 2026-12-16
-- **Source:** Direct: Claude, while building the indexing of identifiers written without a data type (found with SCA-639), 2026-12-16; unconfirmed
+- **Source:** Direct: Claude, while building the indexing of identifiers written without a data type (found with SCA-639), 2026-12-16; confirmed by James, 2026-12-16
 - **Change:** extends §8.6
 - **Summary:** The property type map a batch is validated against also gives each snak of a `create`, `create-or-add` or `add` that names no data type its property's, before validation; a snak whose property the map does not know stays untyped, a `put` keeps the state its mirror served, and an `adopt` is typed by its adoption. It is the ingest API's half of 0084 A3: an untyped `external-id` snak was stored without its type and never reached `view.identifier`, so a later `create-or-add` could not match on it. Text added to 05 §3.7.
