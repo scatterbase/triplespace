@@ -387,6 +387,7 @@ async fn save_with(
     // stored: a client writes `unit`, `globe` and `calendarmodel` as IRIs.
     let mut stored = after.clone();
     entity_json::value_iris(ctx.registry().await?, &ctx.tenant.base).store_entity(&mut stored);
+    property_datatypes(ctx, &mut stored).await?;
     canonical_keyed_values(ctx, &mut stored).await?;
     // A write to a statement projected onto the entity goes to its source (06 §7.6).
     let overrides =
@@ -965,6 +966,38 @@ async fn property_datatype(ctx: &Ctx, property: &EntityId) -> Result<Option<Data
     Ok(edit::current(ctx, property)
         .await?
         .and_then(|c| c.resolved.entity.datatype))
+}
+
+/// Gives each snak that names no data type its property's (18 §2.5; 0084 A3), as
+/// Wikibase derives it: the clients leave `datatype` out of what they send, and
+/// what reads a stored snak by its type (`view.identifier`, inference, the RDF) would
+/// otherwise pass it over. A snak whose property has no state keeps none; one that names
+/// a type keeps it, for the type check to judge. The Wikibase hashes the diff compares
+/// leave the data type out, so a statement echoed back without one is not changed by this.
+async fn property_datatypes(ctx: &Ctx, entity: &mut Entity) -> Result<(), ApiError> {
+    let wanted: std::collections::BTreeSet<EntityId> = entity
+        .all_statements()
+        .flat_map(Statement::snaks)
+        .filter(|s| s.datatype.is_none())
+        .map(|s| s.property.clone())
+        .collect();
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let mut types = std::collections::BTreeMap::new();
+    for property in wanted {
+        if let Some(t) = property_datatype(ctx, &property).await? {
+            types.insert(property, t);
+        }
+    }
+    for statement in entity.statements.values_mut().flatten() {
+        for snak in statement.snaks_mut() {
+            if snak.datatype.is_none() {
+                snak.datatype = types.get(&snak.property).cloned();
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `wbcreateclaim`.

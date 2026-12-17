@@ -448,6 +448,61 @@ async fn seed_known(store: &MemoryIngest, pipeline: &Pipeline<MemoryIngest>) {
     store.commit(cx).await.unwrap();
 }
 
+/// A snak that names no data type takes its property's from the type map, in a `create`
+/// and in an `add`'s statements, qualifiers and references (05 §3.7; 0002 A52); one the map does not
+/// know stays untyped, and a `put` keeps what its mirror served.
+#[test]
+fn a_batch_types_the_snaks_that_name_no_datatype() {
+    pollster::block_on(async {
+        let (store, pipeline) = setup();
+        store.set_datatype(TENANT, "P356", DataType::ExternalId);
+        let bare = |p: &str, v: &str| json!({"snaktype": "value", "property": p, "datavalue": {"value": v, "type": "string"}});
+        let lines = [
+            json!({"job": {"source": "citation-batch", "graph": "local"}}),
+            json!({"op": "create", "ref": "$w1", "entity": {"type": "item", "id": "$w1", "claims": {
+                "P356": [{"mainsnak": bare("P356", "10.1/a"), "type": "statement", "rank": "normal"}],
+                "P9": [{"mainsnak": bare("P9", "unknown"), "type": "statement", "rank": "normal"}]}}}),
+            json!({"op": "add", "id": "$w1", "claims": {"P356": [{"mainsnak": bare("P356", "10.1/b"),
+                "qualifiers": {"P356": [bare("P356", "10.1/q")]},
+                "references": [{"snaks": {"P356": [bare("P356", "10.1/r")]}}],
+                "type": "statement", "rank": "normal"}]}}),
+        ];
+        let batch: String = lines.iter().map(|l| l.to_string() + "\n").collect();
+        let out = run_batch(
+            &store,
+            &pipeline,
+            TENANT,
+            Attestation::by("librarybase:2"),
+            &batch,
+            &ProviderOrder::default(),
+            registry(),
+            NOW,
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.counts.rejected, 0, "{:?}", out.rejects);
+        let ops = store.operations(LOCAL);
+        let mut snaks: Vec<(String, Option<DataType>)> = ops
+            .iter()
+            .flat_map(Operation::statements)
+            .flat_map(scatter_wikibase_model::statement::Statement::snaks)
+            .map(|s| (s.property.as_str().to_string(), s.datatype.clone()))
+            .collect();
+        snaks.sort_by(|a, b| a.0.cmp(&b.0));
+        let ext = Some(DataType::ExternalId);
+        assert_eq!(
+            snaks,
+            vec![
+                ("P356".into(), ext.clone()),
+                ("P356".into(), ext.clone()),
+                ("P356".into(), ext.clone()),
+                ("P356".into(), ext),
+                ("P9".into(), None),
+            ]
+        );
+    });
+}
+
 #[test]
 #[allow(clippy::too_many_lines)]
 fn a_streamed_batch_mints_matches_and_records_rejects() {

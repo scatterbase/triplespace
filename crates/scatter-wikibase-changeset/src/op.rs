@@ -553,6 +553,50 @@ impl Operation {
         }
     }
 
+    /// Gives each snak of a local assertion (`create`, `create-or-add`, `add`) that names
+    /// no data type its property's, from `types`, as Wikibase derives it from the property
+    /// (05 §3.7; 0002 A52). A snak `types` does not know keeps none, and one that names a type keeps
+    /// it, for [`crate::validate()`] to judge. A `put` is a mirror's state as served and an
+    /// `adopt` types its own, so neither is touched.
+    pub fn type_snaks(&mut self, types: &impl crate::PropertyTypes) {
+        let mut fill = |snak: &mut scatter_wikibase_model::statement::Snak| {
+            if snak.datatype.is_none() {
+                snak.datatype = types.datatype(&snak.property).cloned();
+            }
+        };
+        let mut statements: Vec<&mut Statement> = Vec::new();
+        match self {
+            Self::Create { entity, .. } | Self::CreateOrAdd { entity, .. } => {
+                statements.extend(entity.statements.values_mut().flatten());
+            }
+            Self::Add {
+                claims,
+                entity,
+                qualifiers,
+                references,
+                ..
+            } => {
+                statements.extend(claims.values_mut().flatten());
+                if let Some(e) = entity {
+                    statements.extend(e.statements.values_mut().flatten());
+                }
+                qualifiers
+                    .values_mut()
+                    .flat_map(|g| g.values_mut().flatten())
+                    .for_each(&mut fill);
+                references
+                    .values_mut()
+                    .flatten()
+                    .flat_map(|r| r.snaks.values_mut().flatten())
+                    .for_each(&mut fill);
+            }
+            _ => {}
+        }
+        for s in statements {
+            s.snaks_mut().for_each(&mut fill);
+        }
+    }
+
     /// The `retain` fan-out: one record-shaped operation per entity (payloads.md §3.2).
     #[must_use]
     pub fn fan_out(self) -> Vec<Self> {
