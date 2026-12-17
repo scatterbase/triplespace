@@ -241,6 +241,7 @@ route GET /filters/log
 route GET /filters/{}/history
 route GET /filters/{}/hits
 route GET /filters[/{}]
+route GET /identifiers
 route GET /inbox
 route GET /instance/check
 route GET /jobs/{}/changes
