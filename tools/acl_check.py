@@ -58,6 +58,7 @@ allows seven registrations a day from one address (`account.creation_limit`). Ne
 """
 
 import argparse
+import base64
 import contextlib
 import gzip
 import json
@@ -1631,7 +1632,9 @@ def email(x):
 def keys(x):
     """Subsidiaries and their keys (07 §4, §5; 0024 §8): an account's bots and keys are its
     own. No other login reads, changes or revokes them, whatever groups it holds; a key
-    acts as its bot and never as the operator."""
+    acts as its bot and never as the operator. A subsidiary's signing keys (07 §5.4) are
+    its operator's in the same way: registered, listed and revoked by no one else, the
+    subsidiary included."""
     b, m, c, anon = x.bob, x.mallory, x.carol, x.anon
     base = "/account/subsidiaries"
     stamp = int(time.time()) % 100000
@@ -1643,8 +1646,8 @@ def keys(x):
             body["token"] = who.token()
         return who.rest("POST", base + path, body)
 
-    def revoke(who, name, key_id):
-        r = who.s.delete(f"{ARGS.api}/w/rest.php/triplespace/v0{base}/{name}/keys",
+    def revoke(who, name, key_id, kind="keys"):
+        r = who.s.delete(f"{ARGS.api}/w/rest.php/triplespace/v0{base}/{name}/{kind}",
                          params={"key_id": key_id, "token": who.token()})
         try:
             return r.status_code, r.json()
@@ -1666,6 +1669,18 @@ def keys(x):
     def mine(who):
         return {s["name"]: s for s in who.rest("GET", base)[1].get("subsidiaries", [])}
 
+    def signing(who, name):
+        return who.rest("GET", f"{base}/{name}/signing-keys")
+
+    def unrevoked(name):
+        return [s["key_id"] for s in signing(b, name)[1].get("signing_keys", []) if not s.get("revoked")]
+
+    # Public halves only, and published ones (RFC 8032 §7.1, tests 1 and 2): nothing here
+    # signs, so the battery needs no Ed25519 of its own.
+    pub, pub2 = (base64.b64encode(bytes.fromhex(h)).decode() for h in (
+        "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+        "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"))
+
     # The holder's own flow, so the refusals below are not refusals of everything.
     must("Bob creates a subsidiary", post(b, "", {"name": bot}), bot)
     grants = [g["name"] for g in b.rest("GET", base)[1].get("grants", [])]
@@ -1676,6 +1691,10 @@ def keys(x):
     must("the key acts as the bot", {} if acts_as(k) == bot else {"error": acts_as(k)})
     absent("the secret is not in the list afterwards", b.rest("GET", base), [key["secret"]])
     absent("nor in the key list", b.rest("GET", f"{base}/{bot}/keys"), [key["secret"]])
+    st, registered = post(b, f"/{bot}/signing-keys", {"public_key": pub})
+    must("Bob registers a signing key for it", (st, registered), "key_id")
+    sid = registered["registered"]["key_id"]
+    must("Bob lists it", signing(b, bot), sid)
 
     # No other login, sysop and bureaucrat among them, and no reader.
     for who in (m, c, anon):
@@ -1694,6 +1713,9 @@ def keys(x):
             ("lists its keys", lambda n, who=who: who.rest("GET", f"{base}/{n}/keys")),
             ("issues a key", lambda n, who=who: post(who, f"/{n}/keys", {"label": "stolen", "grants": []})),
             ("revokes its key", lambda n, who=who: revoke(who, n, key["key_id"])),
+            ("lists its signing keys", lambda n, who=who: signing(who, n)),
+            ("registers a signing key", lambda n, who=who: post(who, f"/{n}/signing-keys", {"public_key": pub2})),
+            ("revokes its signing key", lambda n, who=who: revoke(who, n, sid, "signing-keys")),
             ("renames it", lambda n, who=who: post(who, f"/{n}/rename", {"to": f"Taken{stamp}"})),
             ("retires it", lambda n, who=who: post(who, f"/{n}/retire")),
             ("reactivates it", lambda n, who=who: post(who, f"/{n}/reactivate")),
@@ -1706,14 +1728,18 @@ def keys(x):
             else:
                 finding(f"LEAK: {who.name} {what}: Bob's subsidiary is told from a free name", f"{held} vs {none}")
     for path, body in (("", {"name": f"NoToken{stamp}"}), (f"/{bot}/keys", {"label": "x", "grants": []}),
-                       (f"/{bot}/retire", {}), (f"/{bot}/rename", {"to": f"NoToken{stamp}"})):
+                       (f"/{bot}/retire", {}), (f"/{bot}/rename", {"to": f"NoToken{stamp}"}),
+                       (f"/{bot}/signing-keys", {"public_key": pub2})):
         deny(f"Bob posts {base}{path} without its token", post(b, path, body, token=False))
+    deny("Bob registers a signing key that is no key", post(b, f"/{bot}/signing-keys", {"public_key": "AAAA"}))
     state = mine(b).get(bot, {})
     live = [x_ for x_ in state.get("keys", []) if not x_.get("revoked")]
     must("after all that the subsidiary is active, with its one key",
          {} if state.get("status") == "active" and [x_["label"] for x_ in live] == ["one"]
          else {"error": json.dumps(state)[:300]})
     must("and the key still works", {} if acts_as(k) == bot else {"error": acts_as(k)})
+    must("and its one signing key is still the only one, unrevoked",
+         {} if unrevoked(bot) == [sid] else {"error": json.dumps(signing(b, bot))[:300]})
 
     # Another account's own subsidiary gives no hold on Bob's.
     must("Mallory creates her own", post(m, "", {"name": other}), other)
@@ -1721,11 +1747,20 @@ def keys(x):
     deny("Mallory creates one under Bob's name", post(m, "", {"name": bot}))
     deny("Mallory revokes Bob's key through her own subsidiary", revoke(m, other, key["key_id"]))
     must("Bob's key still works", {} if acts_as(k) == bot else {"error": acts_as(k)})
+    deny("Mallory revokes Bob's signing key through her own subsidiary", revoke(m, other, sid, "signing-keys"))
+    must("Mallory registers the same public key for hers", post(m, f"/{other}/signing-keys", {"public_key": pub}), sid)
+    must("and revokes it there", revoke(m, other, sid, "signing-keys"))
+    must("which leaves Bob's unrevoked", {} if unrevoked(bot) == [sid] else {"error": json.dumps(signing(b, bot))[:300]})
 
     # A key is its bot: it manages no keys, and reaches nothing of its operator's.
     deny("the key lists the operator's subsidiaries", k.rest("GET", base))
     deny("the key issues itself another key", k.rest("POST", f"{base}/{bot}/keys", {"label": "more", "grants": grants}))
     deny("the key creates a subsidiary", k.rest("POST", base, {"name": f"Spawn{stamp}"}))
+    # Nor its own signing keys: a stolen bearer key must not be able to enrol a signer.
+    deny("the key lists its own signing keys", signing(k, bot))
+    deny("the key registers a signing key for itself", post(k, f"/{bot}/signing-keys", {"public_key": pub2}))
+    deny("the key revokes its own signing key", revoke(k, bot, sid, "signing-keys"))
+    must("the signing key is untouched by the bearer key", {} if unrevoked(bot) == [sid] else {"error": "changed"})
     deny("the key reads the operator's email addresses", k.rest("GET", "/auth/email"))
     st, acct = k.rest("GET", "/account")
     must("the key's account is the bot's, with no sign-in method of the operator's",
@@ -1748,6 +1783,14 @@ def keys(x):
                                                  token=k.token("userrights")))
 
     # Revoking and retiring end a key, and only the operator brings the bot back.
+    # Rotation is registering the new key, then revoking the old one (07 §5.4).
+    st, rotated = post(b, f"/{bot}/signing-keys", {"public_key": pub2, "expires_days": 30})
+    must("Bob registers a second signing key", (st, rotated), "key_id")
+    must("Bob revokes the first", revoke(b, bot, sid, "signing-keys"))
+    must("which leaves the second alone unrevoked",
+         {} if unrevoked(bot) == [rotated["registered"]["key_id"]] else {"error": json.dumps(signing(b, bot))[:300]})
+    must("a revoked signing key stays listed", signing(b, bot), pub)
+    deny("a revoked signing key is not registered again", post(b, f"/{bot}/signing-keys", {"public_key": pub}))
     must("Bob revokes the key", revoke(b, bot, key["key_id"]))
     must("a revoked key acts as no one", {} if acts_as(k) != bot else {"error": "still the bot"})
     st, issued = post(b, f"/{bot}/keys", {"label": "two", "grants": []})
