@@ -4373,6 +4373,7 @@ dependencies = [
  "triplespace-accounts",
  "triplespace-api-ingest",
  "triplespace-cache",
+ "triplespace-cache-control",
  "triplespace-db",
  "triplespace-notify",
  "triplespace-projections",
@@ -4471,6 +4472,10 @@ dependencies = [
  "triplespace-db",
  "zstd",
 ]
+
+[[package]]
+name = "triplespace-cache-control"
+version = "0.1.0"
 
 [[package]]
 name = "triplespace-cli"
@@ -4758,6 +4763,7 @@ dependencies = [
  "sha2",
  "tokio",
  "toml",
+ "triplespace-cache-control",
  "triplespace-client",
  "url",
 ]

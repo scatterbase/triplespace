@@ -30,7 +30,7 @@ pub const BATCH: i64 = 500;
 pub const IDLE: Duration = Duration::from_secs(2);
 
 /// One pass: the keys of the rows queued since L1's position deleted, and the position
-/// moved past them: implements 0119 §4 (A5). Returns how many rows were read; 0 where another process holds the
+/// moved past them: implements 0119 §4 (A11). Returns how many rows were read; 0 where another process holds the
 /// position.
 ///
 /// # Errors

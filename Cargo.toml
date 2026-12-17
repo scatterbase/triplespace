@@ -42,6 +42,7 @@ members = [
     "crates/scatter-log-postgres",
     "crates/triplespace-db",
     "crates/triplespace-cache",
+    "crates/triplespace-cache-control",
     "crates/scatter-projection",
     "crates/triplespace-projections",
     "crates/triplespace-rdf",
@@ -110,6 +111,7 @@ scatter-integrity = { path = "crates/scatter-integrity" }
 scatter-log-postgres = { path = "crates/scatter-log-postgres" }
 triplespace-db = { path = "crates/triplespace-db" }
 triplespace-cache = { path = "crates/triplespace-cache" }
+triplespace-cache-control = { path = "crates/triplespace-cache-control" }
 triplespace-projections = { path = "crates/triplespace-projections" }
 triplespace-rdf = { path = "crates/triplespace-rdf" }
 scatter-projection = { path = "crates/scatter-projection" }

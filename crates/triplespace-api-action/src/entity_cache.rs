@@ -28,7 +28,7 @@
 //!   than the lock lasts, then composes; without Valkey the lock is skipped and single
 //!   flight still holds (03 §9.8).
 //!
-//! implements 0119 §6 (A10), with [`crate::term_cache`], [`crate::l1_entry`],
+//! implements 0119 §6 (A11), with [`crate::term_cache`], [`crate::l1_entry`],
 //! [`crate::l1_vis`], the threads' keys in [`crate::thread_view`], and the REST provenance,
 //! change and suggestion routes.
 
