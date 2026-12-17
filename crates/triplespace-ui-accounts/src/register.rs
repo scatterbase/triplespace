@@ -119,6 +119,7 @@ fn challenge_of(id: &str) -> Option<ChallengeInfo> {
 }
 
 /// What a form is drawn from.
+#[allow(clippy::struct_excessive_bools)]
 struct FormState {
     token: String,
     back: String,
@@ -132,6 +133,8 @@ struct FormState {
     /// The instance creates a login only from an external identity (0101 §3): no
     /// name or password fields, the issuers' buttons alone.
     external_only: bool,
+    /// The instance draws the account's name (0122 §5): no name field.
+    random: bool,
 }
 
 // ---------------------------------------------------------------------------------------
@@ -165,6 +168,8 @@ pub struct CreateForm {
     pub returnto: String,
     /// The name.
     pub username: FieldModel,
+    /// Under random names the name is drawn, and no name field is shown (0122 §5).
+    pub drawn: bool,
     /// The password.
     pub password: FieldModel,
     /// The password again.
@@ -203,6 +208,8 @@ pub struct PendingForm {
     pub suggest: Option<SuggestModel>,
     /// Under strict names, the derived name shown in place of the field (0102 §1).
     pub strict: Option<String>,
+    /// Under random names the name is drawn, and no name field is shown (0122 §5).
+    pub drawn: bool,
     /// The statement, where the wiki asks for one.
     pub statement: Option<StatementModel>,
     /// **Create account**.
@@ -354,6 +361,7 @@ fn create_form_model(m: &Messages, s: &FormState) -> CreateForm {
         challenge_bits: s.challenge.as_ref().map(|c| c.bits),
         token: s.token.clone(),
         returnto: s.back.clone(),
+        drawn: s.random,
         username: field_model(
             m,
             "wpName2",
@@ -416,6 +424,9 @@ fn create_model(
                 // This implements 0101 §3.
                 page.texts.push(m.get("ts-createaccount-external-only"));
             } else {
+                if state.random {
+                    page.texts.push(m.get("ts-createaccount-random"));
+                }
                 page.form = Some(create_form_model(m, state));
             }
             page.issuers.clone_from(issuers);
@@ -435,6 +446,11 @@ fn create_model(
                     "ts-createaccount-strict-intro",
                     &[label, &pending.username, derived],
                 ));
+            } else if pending.random {
+                // Under random names the name is drawn when the account is made, and
+                // nothing is asked for (0122 §5).
+                page.texts
+                    .push(m.with("ts-createaccount-random-intro", &[label, &pending.username]));
             } else {
                 page.texts.push(m.with(
                     "ts-createaccount-pending-intro",
@@ -453,17 +469,19 @@ fn create_model(
                     "ts-createaccount-username",
                     "username",
                 ),
-                suggest: (pending.name.is_none() && !pending.username.is_empty()).then(|| {
-                    SuggestModel {
-                        value: pending.username.clone(),
-                        label: m.with(
-                            "ts-createaccount-pending-suggest",
-                            &[label, &pending.username],
-                        ),
-                        note: m.get("ts-createaccount-pending-suggest-note"),
-                    }
+                suggest: (pending.name.is_none()
+                    && !pending.random
+                    && !pending.username.is_empty())
+                .then(|| SuggestModel {
+                    value: pending.username.clone(),
+                    label: m.with(
+                        "ts-createaccount-pending-suggest",
+                        &[label, &pending.username],
+                    ),
+                    note: m.get("ts-createaccount-pending-suggest-note"),
                 }),
                 strict: pending.name.clone(),
+                drawn: pending.random,
                 statement: statement_model(m, statement.as_ref(), false),
                 submit: primary(&m.get("ts-createaccount-pending-submit")),
             });
@@ -576,6 +594,7 @@ async fn fresh(
         approval,
         for_another: cx.user.is_some(),
         external_only: cx.site.account.external_required,
+        random: cx.site.account.random_names,
     };
     // The issuers' buttons carry the login token of the session the form's token is
     // bound to: a second session would replace the first in the browser.
@@ -672,8 +691,8 @@ async fn post_pending(
         );
     };
     let suggested = field("tssuggested").trim();
-    let name = if p.name.is_some() {
-        // Derived by the API (0102 §1).
+    let name = if p.name.is_some() || p.random {
+        // Derived by the API (0102 §1), or drawn by it (0122 §5).
         String::new()
     } else if suggested.is_empty() {
         field("username").trim().to_string()
@@ -834,6 +853,7 @@ fn refusal(m: &Messages, code: &str, message: &str) -> String {
         "ts-external-required" => m.get("ts-createaccount-external-only"),
         "ts-name-reserved" => m.get("ts-name-reserved"),
         "ts-strict-name" => m.get("ts-strict-name"),
+        "ts-random-name" => m.get("ts-random-name"),
         "permissiondenied" => m.get("ts-createaccount-not-allowed"),
         _ => message.to_string(),
     }
@@ -917,6 +937,7 @@ pub async fn post(
             approval,
             for_another: cx.user.is_some(),
             external_only: cx.site.account.external_required,
+            random: cx.site.account.random_names,
         };
         page(
             cx,
@@ -1245,13 +1266,47 @@ mod tests {
             approval,
             for_another: false,
             external_only: false,
+            random: false,
         }
     }
 
     /// The creation page's model (19 §5.10): a reviewed wiki's intro and request button,
     /// the statement's optional flag on the creation form but not the pending form, the
     /// pending identity's suggestion, and text pages.
+    /// The pending identity's form under random names (0122 §5).
     #[test]
+    fn a_drawn_name_is_not_asked_for() {
+        let m = Messages::for_language("en");
+        // Under random names nothing is asked and no name is shown: it is drawn when
+        // the account is made (0122 §5).
+        let p = create_model(
+            &m,
+            None,
+            &CreateBody::Pending {
+                label: "GitHub".into(),
+                pending: Pending {
+                    random: true,
+                    issuer: "github".into(),
+                    issuer_name: "GitHub".into(),
+                    username: "octocat".into(),
+                    name: None,
+                },
+                token: "t".into(),
+                back: "Main Page".into(),
+                username: String::new(),
+                statement: None,
+            },
+        );
+        assert_eq!(
+            p.texts,
+            vec![m.with("ts-createaccount-random-intro", &["GitHub", "octocat"])]
+        );
+        let pf = p.pending.unwrap();
+        assert!(pf.drawn && pf.strict.is_none() && pf.suggest.is_none());
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
     fn creation_is_a_model() {
         let m = Messages::for_language("en");
         let p = create_model(
@@ -1292,6 +1347,7 @@ mod tests {
         assert!(p.form.is_none());
 
         let pending = Pending {
+            random: false,
             issuer: "wikimedia".into(),
             issuer_name: "Wikimedia".into(),
             username: "Harej".into(),
@@ -1343,6 +1399,7 @@ mod tests {
         let pf = p.pending.unwrap();
         assert_eq!(pf.strict.as_deref(), Some("Wikimedia-Harej"));
         assert!(pf.suggest.is_none());
+        assert!(!pf.drawn);
 
         let text = create_model(
             &m,
@@ -1447,6 +1504,7 @@ mod tests {
                 approval: true,
                 for_another: false,
                 external_only: false,
+                random: false,
             },
             issuers: None,
         };

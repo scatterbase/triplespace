@@ -250,8 +250,11 @@ pub async fn create_preserved(
         return Ok(None);
     };
     // Without a name the module goes on as for a password, unless the name is derived
-    // (0102 §1).
-    if username.is_empty() && !triplespace_accounts::logins::strict_names(ctx.db()).await? {
+    // (0102 §1) or drawn (0122 §5).
+    if username.is_empty()
+        && !triplespace_accounts::logins::strict_names(ctx.db()).await?
+        && !triplespace_accounts::logins::random_names(ctx.db()).await?
+    {
         return Ok(None);
     }
     let c = external::create_bound(

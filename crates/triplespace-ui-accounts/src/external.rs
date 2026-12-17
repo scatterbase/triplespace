@@ -152,6 +152,7 @@ fn key_of(code: &str) -> Option<&'static str> {
         "ts-last-binding" => "ts-last-binding",
         "ts-strict-identity" => "ts-strict-identity",
         "ts-strict-name" => "ts-strict-name",
+        "ts-random-name" => "ts-random-name",
         "ts-name-reserved" => "ts-name-reserved",
         "ts-reclaimed" => "ts-reclaimed",
         "ts-reclaim-taken" => "ts-reclaim-taken",

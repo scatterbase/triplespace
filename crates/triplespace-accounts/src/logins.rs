@@ -238,6 +238,70 @@ pub async fn strict_names<C: GenericClient>(client: &C) -> Result<bool, Accounts
         .unwrap_or(false))
 }
 
+/// Whether the instance draws every new account's name: `login.names = random`
+/// (0122 §5; 07 §2.11).
+///
+/// # Errors
+///
+/// If the store fails.
+pub async fn random_names<C: GenericClient>(client: &C) -> Result<bool, AccountsError> {
+    let (settings, _) = crate::settings::load(client, None).await?;
+    Ok(settings
+        .value("login.names")
+        .and_then(|v| v.as_str().map(|s| s == "random"))
+        .unwrap_or(false))
+}
+
+/// The prefix of every drawn name, reserved as the providers' prefixes are (0122 §5).
+pub const RANDOM_PREFIX: &str = "Account-";
+
+/// How many characters follow [`RANDOM_PREFIX`]: eight of Crockford base32, 40 bits.
+pub const RANDOM_SUFFIX_LEN: usize = 8;
+
+/// Crockford's base32 alphabet: no `I`, `L`, `O` or `U`.
+const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/// The drawn name for 40 bits, the low 40 of `bits`: `Account-` and their eight
+/// characters of Crockford base32, most significant first (0122 §5).
+#[must_use]
+pub fn random_name_from(bits: u64) -> String {
+    let mut name = String::with_capacity(RANDOM_PREFIX.len() + RANDOM_SUFFIX_LEN);
+    name.push_str(RANDOM_PREFIX);
+    for i in (0..RANDOM_SUFFIX_LEN).rev() {
+        name.push(char::from(CROCKFORD[((bits >> (5 * i)) & 31) as usize]));
+    }
+    name
+}
+
+/// Draws a name from 40 random bits (0122 §5). The caller draws again when the name is
+/// taken or tombstoned.
+///
+/// # Errors
+///
+/// If the random source fails.
+pub fn random_name() -> Result<String, AccountsError> {
+    let mut bytes = [0u8; 8];
+    getrandom::fill(&mut bytes[3..]).map_err(|e| AccountsError::Random(e.to_string()))?;
+    Ok(random_name_from(u64::from_be_bytes(bytes)))
+}
+
+/// Whether a name has the shape of a drawn one: [`RANDOM_PREFIX`] and eight characters
+/// of Crockford base32.
+#[must_use]
+pub fn is_random_name(name: &str) -> bool {
+    name.strip_prefix(RANDOM_PREFIX).is_some_and(|rest| {
+        rest.len() == RANDOM_SUFFIX_LEN && rest.bytes().all(|b| CROCKFORD.contains(&b))
+    })
+}
+
+/// Whether a name begins with [`RANDOM_PREFIX`], case-insensitively: reserved for drawn
+/// names whether or not the instance draws them (0122 §5).
+#[must_use]
+pub fn has_random_prefix(name: &str) -> bool {
+    name.to_lowercase()
+        .starts_with(&RANDOM_PREFIX.to_lowercase())
+}
+
 /// The name an account has under strict names: `{label}-{username}`, the issuer's
 /// `oauth.label`, a hyphen and the username the provider's profile gave, normalized
 /// as every name is (0102 §1).
@@ -463,6 +527,37 @@ mod tests {
         assert_eq!(id_of("login:17"), Some(17));
         assert_eq!(id_of("librarybase:17"), None);
         assert_eq!(name_key("Alice"), "alice");
+    }
+
+    #[test]
+    fn random_names_are_holder_and_eight_base32_characters() {
+        // 0122 §5
+        assert_eq!(random_name_from(0), "Account-00000000");
+        assert_eq!(random_name_from((1 << 40) - 1), "Account-ZZZZZZZZ");
+        assert_eq!(
+            random_name_from(1 << 40),
+            "Account-00000000",
+            "40 bits only"
+        );
+        assert_eq!(random_name_from(0x1F), "Account-0000000Z");
+        assert_eq!(random_name_from(10 << 35), "Account-A0000000");
+        let drawn = random_name().unwrap();
+        assert!(is_random_name(&drawn), "{drawn}");
+        assert_eq!(
+            scatter_actors::actor::normalize_name(&drawn),
+            drawn,
+            "a drawn name is a normal name"
+        );
+        assert!(scatter_actors::actor::check_name(&drawn).is_ok());
+        assert_ne!(drawn, random_name().unwrap());
+        assert!(
+            !is_random_name("Account-ABCDEFGI"),
+            "I is not in the alphabet"
+        );
+        assert!(!is_random_name("Account-ABC"));
+        assert!(!is_random_name("Alice"));
+        assert!(has_random_prefix("account-anything"));
+        assert!(!has_random_prefix("Account"));
     }
 
     #[test]

@@ -56,6 +56,9 @@ fn refused(e: CreateError) -> ApiError {
         CreateError::StrictName(_) => {
             ApiError::new("ts-strict-name", crate::external::message("ts-strict-name"))
         }
+        CreateError::RandomName => {
+            ApiError::new("ts-random-name", crate::external::message("ts-random-name"))
+        }
         other => ApiError::internal(other),
     }
 }
@@ -76,6 +79,10 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     // Under strict names nobody chooses a name, by hand least of all (0102 §3, Q1).
     if logins::strict_names(ctx.db()).await? {
         return Err(refused(CreateError::StrictName(from)));
+    }
+    // Nor under random names, where the instance drew it (0122 §5).
+    if logins::random_names(ctx.db()).await? {
+        return Err(refused(CreateError::RandomName));
     }
     // The account's own derived name may carry its issuer's prefix (0102 §5, A2).
     let derived = match logins::login_of(ctx.db(), &ctx.tenant.slug, &key).await? {

@@ -163,6 +163,9 @@ pub fn message(code: &str) -> &'static str {
         "ts-strict-name" => {
             "On this wiki an account is named after the account held with the provider; the name is not chosen."
         }
+        "ts-random-name" => {
+            "On this wiki an account's name is drawn at random; it is not chosen and cannot be changed by hand."
+        }
         "ts-strict-identity" => {
             "On this wiki a login holds one external sign-in method, the one its name follows, so another cannot be added."
         }
@@ -774,6 +777,21 @@ pub async fn create_bound(
     {
         return Ok(Conclusion::Refused(Refusal::of("ts-oauth-bound")));
     }
+    // Under random names the instance draws the name, and none is supplied (0122 §5).
+    let drawn = if logins::random_names(scope.db).await? {
+        if !name.trim().is_empty() {
+            return Ok(Conclusion::Refused(Refusal::of("ts-random-name")));
+        }
+        let store = scope.app.accounts_store();
+        let mut cx = scatter_projection::Backend::begin(store).await?;
+        let drawn =
+            triplespace_api_ingest::accounts::draw_name(&mut cx, scope.app.secret(), tenant).await;
+        scatter_projection::Backend::rollback(store, cx).await?;
+        Some(drawn.map_err(ApiError::internal)?)
+    } else {
+        None
+    };
+    let name = drawn.as_deref().unwrap_or(name);
     // Under strict names the name is derived, not chosen (0102 §1).
     let derived = if logins::strict_names(scope.db).await? {
         username.and_then(|u| logins::derived_name_for(Scope::registry(), issuer, u))
@@ -819,7 +837,7 @@ pub async fn create_bound(
     let store = scope.app.accounts_store();
     {
         let mut cx = scatter_projection::Backend::begin(store).await?;
-        let checked = if derived.is_some() {
+        let checked = if derived.is_some() || drawn.is_some() {
             triplespace_api_ingest::accounts::check_derived(
                 &mut cx,
                 scope.app.secret(),
@@ -911,6 +929,7 @@ pub async fn create_bound(
                 CreateError::StrictName(_) => {
                     Ok(Conclusion::Refused(Refusal::of("ts-strict-name")))
                 }
+                CreateError::RandomName => Ok(Conclusion::Refused(Refusal::of("ts-random-name"))),
                 other => Err(ApiError::internal(other)),
             };
         }
@@ -954,6 +973,10 @@ pub async fn pending(scope: Scope<'_>, session: &str) -> Result<Option<(Flow, Va
         && let Some(d) = logins::derived_name_for(Scope::registry(), &flow.issuer, username)
     {
         v["name"] = serde_json::Value::String(d);
+    }
+    // Under random names, that the name will be drawn (0122 §5).
+    if logins::random_names(scope.db).await? {
+        v["random"] = serde_json::Value::Bool(true);
     }
     Ok(Some((flow, v)))
 }

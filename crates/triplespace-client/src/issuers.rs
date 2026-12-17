@@ -44,6 +44,9 @@ pub struct Pending {
     /// Under strict names, the name the account will have (0102 §1).
     #[serde(default)]
     pub name: Option<String>,
+    /// Under random names, that the instance draws the account's name (0122 §5).
+    #[serde(default)]
+    pub random: bool,
 }
 
 /// One sign-in method.

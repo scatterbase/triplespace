@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-17 (A2)
+- **Updated:** 2026-12-17 (A4)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -173,3 +173,21 @@ Replaced text: 25 §1.
 - **Source:** Direct: Claude, while building the profile field map, 2026-12-17; confirmed by James, 2026-12-17
 - **Change:** extends §2, §3
 - **Summary:** Three calls made while building (07 §2.7). (1) An issuer's `oauth` table may name a `scope`, which the authorization request carries; `linkedin` names `openid profile`, without which LinkedIn's userinfo does not answer, and `wikimedia-central` and `github` name none, so what they are asked is unchanged. §2 gave the field map and no scope. (2) A provider's own subject is trimmed and kept as given, and refused when empty, over 255 bytes, or holding white space or a control character, so that a malformed profile cannot become an actor key. (3) The display name is kept trimmed, without control characters and cut to 255 characters, and cleared when a later profile gives none. Not yet run against GitHub's or LinkedIn's live endpoints: whether LinkedIn accepts the PKCE parameters the client always sends is unverified.
+
+### A3. A random name is drawn when the account is made
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building random names, 2026-12-17; unconfirmed
+- **Change:** amends §5
+- **Summary:** Four calls made while building (07 §2.11). (1) The name is drawn when the account is made, and `Special:CreateAccount` shows no name beforehand: it says the name will be drawn and offers the button. §5 had the page show the drawn name; showing it first means holding it for the visitor or taking it back from them, and taking it back would let a person choose among drawn names. (2) Where the tenant reviews new accounts, the name is drawn when the request is filed. (3) The mode applies to the accounts people register; a subsidiary's name is still chosen by its operator, and the first administrator's by `instance create`, since an issuer subsidiary and an owner have to be nameable. (4) `Holder-` is reserved whether or not the mode is on, as the provider prefixes are.
+
+Replaced text: 07 §2.11.
+
+### A4. Drawn names begin `Account-`, and are placeholders
+
+- **Date:** 2026-12-17
+- **Source:** Direct: James, review of random names as built, 2026-12-17
+- **Change:** amends §5
+- **Summary:** A drawn name is `Account-` and eight base32 characters, not `Holder-`, and the reserved prefix is `Account-`. The name is a placeholder: it is shown where the site needs a username to function and nowhere by special effort, which confirms the first call of A3, that `Special:CreateAccount` does not show it before the account is made. James: "In general there isn't a need to show the randomly generated username since it's more of a placeholder. It should be shown in contexts where you are required to show a username for the site to function. But you don't need to go out of your way to show it." Nothing else in the registries or the code is named `Account-`. This changed 07 §2.11 and `login.names` in the settings registry.
+
+Replaced text: 07 §2.11.
