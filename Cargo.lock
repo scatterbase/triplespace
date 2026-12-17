@@ -4575,6 +4575,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "triplespace-files"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "futures",
+ "scatter-blob",
+ "scatter-files",
+ "scatter-log-postgres",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-postgres",
+ "triplespace-db",
+ "triplespace-projections",
+]
+
+[[package]]
 name = "triplespace-notify"
 version = "0.1.0"
 dependencies = [

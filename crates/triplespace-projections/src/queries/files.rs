@@ -175,3 +175,51 @@ pub async fn blob<C: PgClient>(
             state: r.get(4),
         }))
 }
+
+/// One version in the tenant with the same bytes as an upload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Duplicate {
+    /// The file page.
+    pub page_id: i64,
+    /// Its title, without the namespace prefix.
+    pub title: String,
+    /// Whether the version is its page's current one.
+    pub current: bool,
+    /// Whether the version is archived: its page is deleted, or its content is hidden.
+    pub archived: bool,
+}
+
+/// The tenant's versions with these bytes, each with its page's title: what the
+/// `duplicate` and `duplicate-archive` warnings name (12 §3.2). Every one, whoever asks:
+/// MediaWiki tells an uploader that the bytes were a deleted file's, and so does this.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn duplicates<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    sha256: &str,
+) -> Result<Vec<Duplicate>, Error> {
+    Ok(client
+        .query(
+            "SELECT v.page_id, p.title,
+                    coalesce(f.current_partition = v.partition AND f.current_offset = v.\"offset\", false),
+                    p.deleted OR v.visibility & 1 <> 0
+               FROM view.file_version v
+               JOIN view.page p ON p.tenant = v.tenant AND p.page_id = v.page_id
+               LEFT JOIN view.file f ON f.tenant = v.tenant AND f.page_id = v.page_id
+              WHERE v.tenant = $1 AND v.sha256 = $2
+              ORDER BY v.\"offset\" DESC",
+            &[&tenant, &sha256],
+        )
+        .await?
+        .iter()
+        .map(|r| Duplicate {
+            page_id: r.get(0),
+            title: r.get(1),
+            current: r.get(2),
+            archived: r.get(3),
+        })
+        .collect())
+}

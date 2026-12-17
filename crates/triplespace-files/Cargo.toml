@@ -1,0 +1,29 @@
+[package]
+name = "triplespace-files"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "The upload pipeline and stash: bytes into the blob store, the checks and warnings, and the content part of the upload record"
+publish = false
+
+[dependencies]
+bytes = "1"
+futures = "0.3"
+scatter-blob.workspace = true
+scatter-files.workspace = true
+scatter-log-postgres.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio-postgres.workspace = true
+triplespace-projections.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+triplespace-db.workspace = true
+
+[lints]
+workspace = true

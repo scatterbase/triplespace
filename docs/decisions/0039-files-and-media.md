@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-17 (A19)
+- **Updated:** 2026-12-17 (A20)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0007](0007-actor-identity.md), [0019](0019-discussions.md), [0040](0040-instance-prerogatives.md), [0041](0041-content-models.md)
 
@@ -305,3 +305,12 @@ Replaced text: 03 §8, §9.2.
 - **Source:** Direct: Claude, while building the file projection, 2026-12-17; unconfirmed
 - **Change:** extends §20
 - **Summary:** Five calls made in the file projection. (1) Hashes in `view.file`, `view.file_version`, `view.blob` and the two `ops` tables are lowercase hexadecimal text, as the upload record (A18) and the blob store's keys hold them, so no layer converts. (2) A hash's row of `view.blob` is recomputed from the version rows that name it, not incremented and decremented, so that a record applied twice leaves the same count; a count that reaches zero keeps its row with `refs = 0`. (3) `unreadable_since` is the time of the record that took the last readable reference, so a rebuild reproduces it. (4) The file projection moves `view.page`'s latest revision on, since an upload record is the page's revision and no text revision is written beside it. (5) A backup carries `ops.blob_delete`, so that an erasure whose bytes were still to go is finished after a restore, and leaves `ops.upload_stash`, whose entries expire in hours. The chapter text is 03 §4.9.
+
+### A20. Where the upload pipeline ends, and what its stash counts
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building the upload pipeline, 2026-12-17; unconfirmed
+- **Change:** amends §9; extends §5, §23
+- **Summary:** Six calls made in `triplespace-files`. (1) The pipeline ends at the upload record's content part: it stashes, checks, warns and copies the bytes to their address, and the API crate appends the record, with the page's `create` on a first upload, in its own unit of work, as it appends a page edit; the write path, the permission checks, the batch and the edit-conflict answer stay in one place, and `triplespace-files` needs no edge to the ingest crates. (2) `triplespace-files` gains the edge to `scatter-log-postgres`, for the client the query layer's functions take. (3) The checks run when the bytes arrive and again when they are published, since a stashed file may be published under another name, and so another type. (4) A stash entry is not counted in `view.blob`, where §9 counted it: its bytes are under `stash/`, not at a content address, so no count protects or frees them, and the entry's own row and expiry do. (5) A file with no bytes is refused with MediaWiki's `empty-file`. (6) A stash key is the time, the process and a counter with the file's extension; it is a name and no secret, since an entry is read only by its own actor. The chapter text is 12 §3.1, §5.3 and 03 §8.
+
+Replaced text: 12 §5.3.
