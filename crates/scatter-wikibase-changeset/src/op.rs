@@ -556,7 +556,7 @@ impl Operation {
     /// Gives each snak of a local assertion (`create`, `create-or-add`, `add`) that names
     /// no data type its property's, from `types`, as Wikibase derives it from the property
     /// (05 §3.7; 0002 A52). A snak `types` does not know keeps none, and one that names a type keeps
-    /// it, for [`crate::validate`] to judge. A `put` is a mirror's state as served and an
+    /// it, for [`crate::validate()`] to judge. A `put` is a mirror's state as served and an
     /// `adopt` types its own, so neither is touched.
     pub fn type_snaks(&mut self, types: &impl crate::PropertyTypes) {
         let mut fill = |snak: &mut scatter_wikibase_model::statement::Snak| {
