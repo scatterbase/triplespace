@@ -11,8 +11,9 @@
 #   P7 Findmypast dataset              external-id  formatter + URL match pattern
 #   P8 record type                     item
 #   P9 colonial administration         item
-#   Q42-Q47 record types Wikidata has no general item for (land, military, confirmation,
+#   Q1-Q6 record types Wikidata has no general item for (land, military, confirmation,
 #   wills and testaments, naturalization, immigration)
+# tools/fs_demo/setup.py creates them on a fresh tenant and checks they get these IDs.
 # Everything `WD…` is mirrored from Wikidata. Value-map keys are written as lookup sees them
 # (13 §7.4): case-folded, whitespace collapsed, no trailing full stop.
 
@@ -178,18 +179,18 @@ placeholders = ["\\bCOUNTRY\\b", "(?i)\\(add data here\\)"]   # Python regular e
 "passport applications" = "WDQ43812"
 "arrivals" = "WDQ41790782"
 "departures" = "WDQ41790782"
-"land records" = "Q42"
-"land" = "Q42"
-"property records" = "Q42"
-"registry of deeds" = "Q42"
-"estate records" = "Q42"
-"valuation office revision books" = "Q42"
-"military records" = "Q43"
-"confirmations" = "Q44"
-"wills" = "Q45"
-"testaments" = "Q45"
-"naturalization records" = "Q46"
-"immigration records" = "Q47"
+"land records" = "Q1"
+"land" = "Q1"
+"property records" = "Q1"
+"registry of deeds" = "Q1"
+"estate records" = "Q1"
+"valuation office revision books" = "Q1"
+"military records" = "Q2"
+"confirmations" = "Q3"
+"wills" = "Q4"
+"testaments" = "Q4"
+"naturalization records" = "Q5"
+"immigration records" = "Q6"
 
 [value-map.colonial-powers]
 # Headings as the slice writes them, dates included: lookup is exact (13 §7.4). Left out as
