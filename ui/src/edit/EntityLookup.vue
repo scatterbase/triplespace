@@ -14,10 +14,14 @@
 <script setup lang="ts">
 // An entity picker over the API's wbsearchentities: items or properties, by label or
 // alias, in the interface language and its fallbacks; an ID typed in full also matches.
-import { ref } from 'vue';
+// With `acceptTyped`, an ID typed in full counts as picked without choosing it from the
+// menu, for a form that only records the ID; a picker that acts on its pick at once
+// leaves it off, so that typing `P31` does not stop at `P3`.
+import { ref, watch } from 'vue';
 import { CdxLookup } from '@wikimedia/codex';
 import type { MenuItemData } from '@wikimedia/codex';
 import type { Api } from './api';
+import { typedId } from './typed';
 
 const props = defineProps<{
 	api: Api;
@@ -28,6 +32,7 @@ const props = defineProps<{
 	initialId?: string;
 	initialLabel?: string;
 	disabled?: boolean;
+	acceptTyped?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -68,7 +73,7 @@ async function search( value: string ): Promise<void> {
 			description: h.display?.description?.value ?? null,
 			supportingText: h.id
 		} ) );
-		if ( /^[A-Z]{0,3}[PQ]\d+$/.test( query ) && !found.some( ( f ) => f.value === query ) ) {
+		if ( typedId( query ) === query && !found.some( ( f ) => f.value === query ) ) {
 			found.unshift( { value: query, label: query } );
 		}
 		items.value = found;
@@ -77,11 +82,33 @@ async function search( value: string ): Promise<void> {
 	}
 }
 
-function pick( value: string | number | null ): void {
-	if ( value === null ) {
-		emit( 'pick', '', '' );
+// The ID the text named when it was last emitted as typed, so that editing it away
+// clears the pick.
+let typed: string | null = null;
+
+watch( text, ( value ) => {
+	if ( !props.acceptTyped || selected.value !== null ) {
 		return;
 	}
+	const id = typedId( value );
+	if ( id !== null && id !== typed ) {
+		typed = id;
+		emit( 'pick', id, id );
+	} else if ( id === null && typed !== null ) {
+		typed = null;
+		emit( 'pick', '', '' );
+	}
+} );
+
+function pick( value: string | number | null ): void {
+	if ( value === null ) {
+		// Editing a picked entry clears it, unless what is left is an ID typed in full.
+		const id = props.acceptTyped ? typedId( text.value ) : null;
+		typed = id;
+		emit( 'pick', id ?? '', id ?? '' );
+		return;
+	}
+	typed = null;
 	const item = items.value.find( ( i ) => i.value === value );
 	emit( 'pick', String( value ), item?.label ?? String( value ) );
 }

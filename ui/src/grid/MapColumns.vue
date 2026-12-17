@@ -47,6 +47,7 @@
 								:api="api"
 								:lang="data.lang"
 								type="property"
+								accept-typed
 								:label="t( 'ts-sheet-reference-of' )"
 								:placeholder="t( 'ts-sheet-reference-of' )"
 								:initial-id="mappings[ i ].of"
@@ -59,6 +60,7 @@
 							:api="api"
 							:lang="data.lang"
 							type="property"
+							accept-typed
 							:label="t( 'ts-sheet-property' )"
 							:placeholder="t( 'ts-sheet-property' )"
 							:initial-id="mappings[ i ].property"

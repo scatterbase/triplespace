@@ -1254,7 +1254,7 @@ async fn check(
         });
     }
 
-    let kinds: Vec<ColumnInfo> = read
+    let mut kinds: Vec<ColumnInfo> = read
         .columns
         .iter()
         .map(|c| {
@@ -1419,6 +1419,15 @@ async fn check(
                 for (i, r) in rows.iter_mut().enumerate() {
                     r.insert(0, if i == 0 { "id".into() } else { String::new() });
                 }
+                // The grid reads `columns` by position, so it gains the column too.
+                kinds.insert(
+                    0,
+                    ColumnInfo {
+                        kind: "id",
+                        label: None,
+                        datatype: None,
+                    },
+                );
                 0
             });
         for (n, id) in &filled {
