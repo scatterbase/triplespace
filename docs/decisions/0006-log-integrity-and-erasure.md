@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-17 (A61)
+- **Updated:** 2026-12-17 (A62)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -630,3 +630,10 @@ Replaced text: 01 §3.1 (the rule "no floats where an integer will do"); 01 §3.
 - **Summary:** 01 §5.4, §5.5 and §8.5 now say that upstream redaction, the freeing of an erased upload's bytes, the operator's expunge and the authority extract are not built, and §5.2's bullet on packed partitions that it is design; each read as built, though a comment in the code said otherwise. Erasing by subject answers as every route does for a subject that is not here or that the caller may not read (09 §5.3), `entity-not-found` or `ts-no-page`, and `ts-erase-no-revisions` only for a subject that is here with no revisions in the tenant's partitions; A58's list had given the second for all of them, and the tests now hold every code but `ts-erase-no-revisions`. "Refused at every read" (01 §1.2) now holds: the reads by key and by several offsets, and the read of founding leaves, check the partition's hash function in the statement that reads, at no further round trip; measured on a local Postgres 18, the check as a statement of its own cost about 14 µs a call and as a join about 4 µs. 01 §4.2 now says that the Postgres checkpoint store is the one that refuses a checkpoint for a `hashed` partition: the in-memory and file stores are not told a partition's policy. A second architecture review found all of it; James chose the code over narrowing the text, and the routes' ordinary answers over reordering them. Chapter text: 01 §4.2, §5.1, §5.2, §5.4, §5.5, §8.5.
 
 Replaced text: 01 §5.1 ("`ts-erase-no-revisions` (404) for an entity or page that is not here").
+
+### A62. The log store's reads check the partition's hash; the statements outside it do not yet
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while fixing the hash-check finding of the 2026-12-17 code review, 2026-12-17; unconfirmed
+- **Change:** extends A61
+- **Summary:** Every read through `scatter-log-postgres` now checks the partition's hash function, `offset_of_revid` and `older_claims` included, in the statement that reads, as A61 did for the reads by key, by several offsets and of founding leaves. The statements that read `log.record` directly from other crates (`triplespace-api-ingest`'s `store.rs` and `tenant_requests.rs` among them, 50 `log` table references in `xtask/sql-remaining.toml` across five crates) do not check it, and 01 §1.2 now says so: adding a join to `log.partition` there would raise their counts in that list, which only shrinks (22 §1.2 rule 8), so each gains the check when it moves into the log store. Most of them read offsets, revision IDs, keys or page IDs and hash nothing. The other choice, moving them all now so that "refused at every read" holds without exception, is James's to make. Chapter text: 01 §1.2.

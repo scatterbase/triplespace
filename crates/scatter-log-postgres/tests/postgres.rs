@@ -1171,10 +1171,20 @@ async fn partition_policies_are_enforced() {
     refused(log::read_by_key(&tx, 33, "Q1").await.unwrap_err(), want);
     refused(log::read_by_key(&tx, 33, "none").await.unwrap_err(), want);
     refused(log::scan(&tx, 33, 0, 10).await.unwrap_err(), want);
+    let e = log::offset_of_revid(&tx, 33, "Q1", 1).await.unwrap_err();
+    refused(e, want);
+    let e = log::older_claims(&tx, 33, &["Q1".into()])
+        .await
+        .unwrap_err();
+    refused(e, want);
     refused(
         log::erase_parts(&tx, 33, 0, &[1], None).await.unwrap_err(),
         want,
     );
+    let none = log::offset_of_revid(&tx, 34, "none", 1).await.unwrap();
+    let gone = log::offset_of_revid(&tx, 999_999, "Q1", 1).await.unwrap();
+    let claims = log::older_claims(&tx, 34, &["none".into()]).await.unwrap();
+    assert!(none.is_none() && gone.is_none() && claims.is_empty());
     assert!(log::read_by_key(&tx, 34, "none").await.unwrap().is_empty());
     assert!(log::read_many(&tx, 34, &[7]).await.unwrap().is_empty());
     assert!(

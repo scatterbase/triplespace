@@ -958,7 +958,7 @@
 	"ts-setting-search-inherited": "Search inherited",
 	"ts-setting-search-inherited-help": "Whether pages-{repo} indexes are searched beside the tenant's.",
 	"ts-setting-signing-require_for_bot": "Signing require for bot",
-	"ts-setting-signing-require_for_bot-help": "Require a client signature for the bot group.",
+	"ts-setting-signing-require_for_bot-help": "Require a client signature on a subsidiary's entity writes.",
 	"ts-setting-site-icon": "Icon",
 	"ts-setting-site-icon-help": "The favicon and touch icon, served to anyone as a site asset, and general.favicon in siteinfo.",
 	"ts-setting-site-landing_text": "Landing page text",

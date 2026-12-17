@@ -236,17 +236,24 @@ pub async fn post(
         let problem = cx.m.with("ts-createfromfile-empty", &[name]);
         return again(&cx, None, Some(problem));
     }
-    // A draft with rows waiting is not filled: the file opens as a new table (0106 A13).
-    // A draft that cannot be read is named anyway, for the form to say why.
-    let waiting = !named.is_empty()
-        && match super::stored(site, &cx, &incoming, &named).await {
-            Ok(Ok(found)) => {
-                draft::text(&found.definition, &cx.site.lang).is_ok_and(|t| t.rows.len() > 1)
-            }
-            _ => false,
-        };
+    // The draft's columns are a saved mapping, and the file takes its statements on every
+    // item and reference on every statement either way; a draft with rows waiting is not
+    // filled, and the file opens as a new table (0106 A13; 21 §6.8). A draft that cannot be
+    // read is named anyway, for the form to say why.
+    let saved = if named.is_empty() {
+        None
+    } else {
+        match super::stored(site, &cx, &incoming, &named).await {
+            Ok(Ok(found)) => draft::text(&found.definition, &cx.site.lang).ok(),
+            _ => None,
+        }
+    };
+    let waiting = saved.as_ref().is_some_and(|t| t.rows.len() > 1);
+    let (shared, reference) = saved.map(|t| (t.shared, t.reference)).unwrap_or_default();
     let typed = Typed {
         rows: text,
+        shared,
+        reference,
         draft: if waiting {
             String::new()
         } else {

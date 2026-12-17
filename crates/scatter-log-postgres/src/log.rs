@@ -308,11 +308,12 @@ pub async fn lock_partition<C: PgClient>(client: &C, partition: u64) -> Result<(
 }
 
 /// The offset of a key's record with a revision ID (header field 7), read through the
-/// `(key, "offset")` index.
+/// `(key, "offset")` index. The partition's hash function is checked in the same statement
+/// (01 §1.2; 0006 A61); a partition that does not exist holds no such record.
 ///
 /// # Errors
 ///
-/// When the database fails.
+/// A partition under a hash function this release does not compute, or the database fails.
 pub async fn offset_of_revid<C: PgClient>(
     client: &C,
     partition: u64,
@@ -322,14 +323,20 @@ pub async fn offset_of_revid<C: PgClient>(
     let Ok(revid) = i64::try_from(revid) else {
         return Ok(None);
     };
-    let row = client
+    let Some(row) = client
         .query_opt(
-            "SELECT \"offset\" FROM log.record WHERE partition = $1 AND key = $2 AND revid = $3",
+            "SELECT p.name, p.hash, r.\"offset\" FROM log.partition p
+             LEFT JOIN log.record r ON r.partition = $1 AND r.key = $2 AND r.revid = $3
+             WHERE p.partition = $1",
             &[&partition_to_db(partition), &key, &revid],
         )
         .await
-        .map_err(|e| storage_error(&e))?;
-    row.map(|r| from_db(r.get(0))).transpose()
+        .map_err(|e| storage_error(&e))?
+    else {
+        return Ok(None);
+    };
+    computes(row.get(0), row.get(1))?;
+    row.get::<_, Option<i64>>(2).map(from_db).transpose()
 }
 
 /// Refuses a partition whose hash function this release does not compute (01 §1.2; 0006
@@ -1170,6 +1177,12 @@ pub async fn compact_keys<C: PgClient>(
 /// The keys among `keys` whose newest record is not the one carrying their highest
 /// revision ID (0013 §3, A96): for each, the offsets of the newest record and of that
 /// older one, and the older one's mask of erased parts. Must run inside a transaction.
+/// The partition's hash function is checked in the same statement (01 §1.2; 0006 A61),
+/// which gives one row with no claim where none is older.
+///
+/// # Errors
+///
+/// A partition under a hash function this release does not compute, or the database fails.
 pub async fn older_claims<C: PgClient>(
     client: &C,
     partition: u64,
@@ -1177,22 +1190,33 @@ pub async fn older_claims<C: PgClient>(
 ) -> Result<Vec<(u64, u64, i16)>, StoreError> {
     let rows = client
         .query(
-            "SELECT k.keep, k.claim, c.erased
-               FROM (SELECT key, max(\"offset\") AS keep,
-                            (array_agg(\"offset\" ORDER BY revid DESC, \"offset\" DESC)
-                               FILTER (WHERE revid IS NOT NULL))[1] AS claim
-                       FROM log.record
-                      WHERE partition = $1 AND key = ANY($2) GROUP BY key) k
-               JOIN log.record c ON c.partition = $1 AND c.\"offset\" = k.claim
-              WHERE k.claim < k.keep
-              ORDER BY k.claim",
+            "SELECT p.name, p.hash, o.keep, o.claim, o.erased
+               FROM log.partition p
+               LEFT JOIN (
+                 SELECT k.keep, k.claim, c.erased
+                   FROM (SELECT key, max(\"offset\") AS keep,
+                                (array_agg(\"offset\" ORDER BY revid DESC, \"offset\" DESC)
+                                   FILTER (WHERE revid IS NOT NULL))[1] AS claim
+                           FROM log.record
+                          WHERE partition = $1 AND key = ANY($2) GROUP BY key) k
+                   JOIN log.record c ON c.partition = $1 AND c.\"offset\" = k.claim
+                  WHERE k.claim < k.keep
+               ) o ON true
+              WHERE p.partition = $1
+              ORDER BY o.claim",
             &[&partition_to_db(partition), &keys],
         )
         .await
         .map_err(|e| storage_error(&e))?;
-    rows.iter()
-        .map(|r| Ok((from_db(r.get(0))?, from_db(r.get(1))?, r.get(2))))
-        .collect()
+    let mut out = Vec::with_capacity(rows.len());
+    for r in &rows {
+        computes(r.get(0), r.get(1))?;
+        if let (Some(keep), Some(claim)) = (r.get::<_, Option<i64>>(2), r.get::<_, Option<i64>>(3))
+        {
+            out.push((from_db(keep)?, from_db(claim)?, r.get(4)));
+        }
+    }
+    Ok(out)
 }
 
 impl LogStore for PgLog<Client> {

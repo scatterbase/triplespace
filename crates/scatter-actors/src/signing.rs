@@ -4,8 +4,9 @@
 //! A subsidiary may hold Ed25519 signing keys whose public half is registered as a
 //! `scatter:v0/key` record in the tenant's `actors` partition, keyed by the actor. A later
 //! record under the same key ID rotates or revokes it. A write submitted with a signature
-//! is to be verified against the actor's current key before the append, which is not built:
-//! no API takes a signature and nothing here is called outside tests (01 §2.4; 0006 A52).
+//! is verified against the actor's keys before the append, in the write's unit of work:
+//! `triplespace-api-ingest` reads them and calls [`verify_submitted`] (01 §2.4; 07 §5.4;
+//! 0024 A31).
 //! The signature is over
 //! `H(0x05 ‖ H(0x03 ‖ content) ‖ H(0x03 ‖ comment))`, which
 //! `scatter_log::hash::signature_preimage` computes: the preimage has that one encoding

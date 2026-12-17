@@ -588,6 +588,7 @@ fn key_refused(e: KeyError) -> Response {
             "ts-signing-key-revoked",
             e.to_string(),
         ),
+        KeyError::Taken(_) => error(StatusCode::CONFLICT, "ts-signing-key-taken", e.to_string()),
     }
 }
 

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-08
-- **Updated:** 2026-12-17 (A13)
+- **Updated:** 2026-12-17 (A14)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0043](0043-lua-modules.md), [0064](0064-entityschema-and-validation.md), [0073](0073-lines-links-and-url-patterns.md)
 
@@ -194,3 +194,12 @@ Replaced text: 21 §6.6.
 - **Summary:** Any draft's columns are a saved mapping, and a file under them fills the draft only when no rows wait in it; otherwise it opens as a new table, and the page says how many rows wait. A mapping was a draft with columns and no rows, so the table a monthly import leaves behind, holding the rows a check refused (term conflicts to settle), could never be its own mapping: the importer had to build a second, empty table by hand. Filling a draft replaces its rows with the file's, so a draft with rows waiting is not filled, with or without JavaScript, which keeps the rows that wait from being lost to the next file. A file under a saved mapping also takes the draft's statements on every item and reference on every statement, which a new table would otherwise lack.
 
 Replaced text: 21 §6.8.
+
+### A14. Rows of one table match by an identifier's key
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while fixing the row-matching finding of the 2026-12-17 code review, 2026-12-17; unconfirmed
+- **Change:** amends A12 (3); extends A12 (2)
+- **Summary:** Two rows of one table hold one identifier when their cells have one key, as `view.identifier` keys them, not when the cells are written alike. A12 matched an item by the key, through `GET /identifiers`, but matched rows of the table by the cells as written, so `10.1000/ABC` and `10.1000/abc` in a DOI column became two items, which the index then holds under one key: the duplicate A12 (3) exists to prevent. The page cannot compute a key itself (a site crate reaches the instance through its public API only, and the resolvers live below it), so `GET /identifiers` now answers `keys`, each value as given with its key, held or not: the value as a bound resolver normalizes it, or the value itself, without the data type `view.identifier` prefixes it with. The page matches a cell by its key and a cell the answer leaves out as written; a `new:` column has no property to key by and is still matched as written. Whether `keys` should be its own route, or the page should match by the key some other way, is open.
+
+Replaced text: 18 §3.3 ("`{property, found}`").

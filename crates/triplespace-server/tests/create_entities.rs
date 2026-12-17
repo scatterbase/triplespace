@@ -13,7 +13,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt as _;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio_postgres::{Config, NoTls};
 use tower::ServiceExt as _;
 use triplespace_accounts::Secret;
@@ -646,6 +646,13 @@ async fn rows_match_by_identifier() {
     let land = found["1804886"][0].as_str().expect("one item").to_string();
     assert_eq!(found["1804886"].as_array().map(Vec::len), Some(1), "{held}");
     assert_ne!(found["2000"][0].as_str(), Some(land.as_str()));
+    // Every value has its key, held or not; an unbound property's values are their own
+    // (0106 A14).
+    assert_eq!(
+        held["keys"],
+        json!({"1804886": "1804886", "2000": "2000", "9": "9"}),
+        "{held}"
+    );
     let e = owner
         .api(&format!("action=wbgetentities&ids={land}&props=claims"))
         .await;
@@ -1257,7 +1264,14 @@ async fn stored_table(owner: &mut Browser, title: &str) -> Value {
 
 /// The text of the form's table, as the page wrote it into its text box.
 fn table_in(body: &str) -> String {
-    let at = body.find("name=\"rows\"").expect("the table's text box");
+    textarea_in(body, "rows")
+}
+
+/// The text of the form's text box `name`, unescaped.
+fn textarea_in(body: &str, name: &str) -> String {
+    let at = body
+        .find(&format!("name=\"{name}\""))
+        .unwrap_or_else(|| panic!("no text box {name}"));
     let rest = &body[at..];
     let from = rest.find('>').expect("the box's start") + 1;
     rest[from..]
@@ -1363,6 +1377,8 @@ async fn a_file_and_quickstatements_open_as_the_table() {
                 ("wpStep", "preview"),
                 ("wpSave", "1"),
                 ("rows", &format!("label,{p_kind}\nWaiting,{city}\n")),
+                ("shared", &format!("{p_kind}:{city}")),
+                ("reference", &format!("{p_url}:https://example.org/monthly")),
                 ("draftname", "monthly"),
             ],
         )
@@ -1391,6 +1407,16 @@ async fn a_file_and_quickstatements_open_as_the_table() {
             .contains(&format!("name=\"draft\" value=\"{draft}\"")),
         "a new table, not the draft: {}",
         opened.body
+    );
+    // The new table takes the draft's statements on every item and reference on every
+    // statement, as it does with JavaScript (0106 A13).
+    assert_eq!(
+        textarea_in(&opened.body, "shared").trim(),
+        format!("{p_kind}:{city}")
+    );
+    assert_eq!(
+        textarea_in(&opened.body, "reference").trim(),
+        format!("{p_url}:https://example.org/monthly")
     );
     let kept = stored_table(&mut owner, draft).await;
     assert_eq!(kept["staged"]["rows"][0]["cells"][0], "Waiting");

@@ -11,6 +11,11 @@
 //! stays checkable. Each record is a log event, `key/register`, `key/rotate` or
 //! `key/revoke` (16 §2.3). A subsidiary may hold several current keys, which is how one
 //! is rotated: register the new one, move the signer to it, revoke the old one.
+//!
+//! A key signs for one actor (01 §2.4; 0024 A32). Registering a key another actor of the
+//! tenant has registered, revoked or not, is refused, and a signature verifies only for the
+//! actor that registered its key first, so that a write one actor signed cannot be
+//! replayed as another's by registering the same public key.
 
 use scatter_actors::key::ActorKey;
 use scatter_actors::signing::{ED25519, KeyRecord, PublicKey, SigningError, verify_submitted};
@@ -22,7 +27,7 @@ use scatter_log_postgres::PgClient;
 use scatter_projection::{Budget, Pipeline};
 use triplespace_projections::PgCx;
 use triplespace_projections::actors::payload;
-use triplespace_projections::queries::actors::{SigningKey, signing_keys};
+use triplespace_projections::queries::actors::{SigningKey, signing_key_owner, signing_keys};
 
 use crate::PgIngest;
 use crate::accounts::{draft, store_error};
@@ -53,6 +58,10 @@ pub enum KeyError {
     /// `ts-signing-key-revoked`.
     #[error("signing key `{0}` is revoked; a revoked key cannot be registered again")]
     Revoked(String),
+    /// Another account registered the key, and a key signs for one account:
+    /// `ts-signing-key-taken`.
+    #[error("signing key `{0}` is registered to another account; a key signs for one account")]
+    Taken(String),
 }
 
 fn failed(e: impl std::fmt::Display) -> KeyError {
@@ -103,6 +112,19 @@ pub async fn verify<C: PgClient>(
     let keys = signing_keys(client, tenant, actor)
         .await
         .map_err(|e| IngestError::Store(e.to_string()))?;
+    // A key another actor registered first signs for that actor, not this one, whatever
+    // this one registered since (01 §2.4; 0024 A32).
+    if keys.iter().any(|k| k.key_id == signature.key) {
+        let owner = signing_key_owner(client, tenant, &signature.key)
+            .await
+            .map_err(|e| IngestError::Store(e.to_string()))?;
+        if owner.as_deref() != Some(actor) {
+            return Err(IngestError::bad_signature(format!(
+                "signing key `{}` signs for another account",
+                signature.key
+            )));
+        }
+    }
     verify_submitted(
         &records(&keys),
         &signature.key,
@@ -196,10 +218,26 @@ pub async fn register(
             "`valid_until` is a time after now".into(),
         ));
     }
+    let id = scatter_actors::signing::key_id(&public);
+    // One key, one actor (01 §2.4; 0024 A32). The lock on the key ID keeps two accounts
+    // registering the same key at once from both passing the check below.
+    cx.conn()
+        .execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            &[&format!("ts-signing-key\u{1f}{tenant}\u{1f}{id}")],
+        )
+        .await
+        .map_err(failed)?;
+    if signing_key_owner(cx.conn(), tenant, &id)
+        .await
+        .map_err(failed)?
+        .is_some_and(|owner| owner != sub.actor_key)
+    {
+        return Err(KeyError::Taken(id));
+    }
     let held = signing_keys(cx.conn(), tenant, &sub.actor_key)
         .await
         .map_err(failed)?;
-    let id = scatter_actors::signing::key_id(&public);
     let existing = held.iter().find(|k| k.key_id == id);
     if existing.is_some_and(|k| k.revoked_at.is_some()) {
         return Err(KeyError::Revoked(id));

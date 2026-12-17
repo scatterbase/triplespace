@@ -2,7 +2,8 @@
 //! a list of values for one external-id property, in the caller's resolved view.
 //!
 //! ```json
-//! { "property": "P9001", "found": { "1804886": ["Q12"], "2353424": ["Q40", "Q41"] } }
+//! { "property": "P9001", "found": { "1804886": ["Q12"], "2353424": ["Q40", "Q41"] },
+//!   "keys": { "1804886": "1804886", "2353424": "2353424", "999": "999" } }
 //! ```
 //!
 //! It is the lookup a table's identifier cells are matched by (`Special:CreateManyEntities`,
@@ -10,7 +11,8 @@
 //! and serves only the properties a resolver is bound to. `value` is repeated, once per
 //! value; the answer is keyed by each value as given and leaves out a value no entity
 //! holds. A value is keyed as `view.identifier` keys it, so a bound resolver's normalizer
-//! applies. Each entity is the canonical member of its cluster; what the caller may not
+//! applies; `keys` gives each value as given its key, held or not, so that a caller can
+//! tell two spellings of one identifier apart from two identifiers (21 §6.6; 0106 A14). Each entity is the canonical member of its cluster; what the caller may not
 //! read is not reported, so the response is public only for a caller without
 //! credentials. It carries the `Cache-Tag` of each entity it names.
 
@@ -123,7 +125,12 @@ pub async fn handle(
         &headers,
         StatusCode::OK,
         "application/json; charset=utf-8",
-        json!({"property": property, "found": found}).to_string(),
+        json!({
+            "property": property,
+            "found": found,
+            "keys": resolvers::identifier_keys(&property, &values),
+        })
+        .to_string(),
         class,
         &tags,
     )
