@@ -4598,6 +4598,7 @@ dependencies = [
  "ed25519-dalek",
  "oxrdf",
  "scatter-actors",
+ "scatter-files",
  "scatter-identity",
  "scatter-keyed",
  "scatter-log",

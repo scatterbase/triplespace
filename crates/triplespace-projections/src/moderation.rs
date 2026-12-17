@@ -127,6 +127,12 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ModerationProjection {
                 Target::Page(id) => {
                     let (rows, t) = page(cx, &tenant, *id, acl.as_ref()).await?;
                     talk = t;
+                    // A deleted page's file versions are unreadable and still count
+                    // (12 §5.3).
+                    if let Ok(page_id) = i64::try_from(*id) {
+                        let at = crate::common::time_of(h.appended_at);
+                        crate::files::page_changed(cx, &tenant, page_id, at).await?;
+                    }
                     rows
                 }
                 Target::Entity(id) => {
@@ -156,6 +162,16 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ModerationProjection {
                     )
                     .await
                     .map_err(|e| sql(&e))?
+                        // The same bits on the record's file version, where it is one.
+                        + crate::files::set_visibility(
+                            cx,
+                            &tenant,
+                            p,
+                            o,
+                            v,
+                            crate::common::time_of(h.appended_at),
+                        )
+                        .await?
                 }
                 _ => 0,
             };

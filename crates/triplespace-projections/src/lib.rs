@@ -10,7 +10,7 @@
 //! - Step 4, resolution: `entity` with its `term` and `identifier` tables ([`entities`]).
 //! - Step 5: `activity` ([`activity`]); the feeds that read it ([`feed`], 0020 §1).
 //!
-//! Document pages are step 2 ([`pages`]); clusters, step 3 ([`identity`], with [`inference`] for inferred links). Sitelinks, references, corrections, constraints, patrol,
+//! Document pages are step 2 ([`pages`]), and so are files ([`files`]); clusters, step 3 ([`identity`], with [`inference`] for inferred links). Sitelinks, references, corrections, constraints, patrol,
 //! filters, notifications and RDF follow as the crates that produce their records are
 //! built. [`milestone_pipeline`] assembles the set built so far.
 
@@ -26,6 +26,7 @@ pub mod entity_sources;
 pub mod erasure;
 pub mod feed;
 pub mod fetch_queue;
+pub mod files;
 pub mod generation;
 pub mod identity;
 pub mod inference;
@@ -83,6 +84,7 @@ pub fn milestone_pipeline<B: Backend<Cx = PgCx>>(
         .with(KeyedMapProjection)?
         .with(JobProjection)?
         .with(PageProjection)?
+        .with(files::FileProjection)?
         .with(threads::ThreadProjection)?
         .with(moderation::ModerationProjection)?
         .with(EntityProjection::default())?

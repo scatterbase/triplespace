@@ -77,6 +77,12 @@ pub const OPS_TABLES: &[(&str, Backup)] = &[
     ("purge", Backup::Left),
     // A position in that queue, for a cache the restored instance may not be behind.
     ("purge_hook", Backup::Left),
+    // Objects queued for deletion (03 §4.9; 0039 A19): carried, so that an erasure whose
+    // bytes were still to go when the backup was taken destroys them after a restore.
+    ("blob_delete", Backup::Carried),
+    // Uploads with no record yet (12 §3.1): they expire in hours, and their bytes are in
+    // the blob store's `stash/`, which the orphan sweep clears.
+    ("upload_stash", Backup::Left),
 ];
 
 /// Why the live schema disagrees with [`OPS_TABLES`].

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-17 (A18)
+- **Updated:** 2026-12-17 (A19)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0007](0007-actor-identity.md), [0019](0019-discussions.md), [0040](0040-instance-prerogatives.md), [0041](0041-content-models.md)
 
@@ -298,3 +298,10 @@ Replaced text: 03 §8, §9.2.
 - **Source:** Direct: James, design discussion of 2026-12-17, decided (1) and (2); (3) is Claude's, while building `scatter-files`; confirmed by James, 2026-12-17
 - **Change:** extends §2, §5
 - **Summary:** Three additions for credential registries (0122 A8) and the upload record's first build. (1) The file-type registry gains `json`: `default = false`, attachment only, detected by a strict parse of the whole file as one JSON value, and allowed on a tenant with `credentials.registry` on whatever `files.types` says, so that a registry can store its signed credentials as uploads without the instance allowing JSON everywhere. (2) A client that signs an upload supplies every field of the content part and the server refuses a mismatch with what it computes from the bytes, so that no server-filled value enters a signed part (01 §2.4). (3) In the content part `sha256` and `sha1` are lowercase hexadecimal strings, because the JSON to CBOR mapping is structural and has no byte strings (01 §3.2), and `duration` is whole milliseconds, so that the part holds no float. The chapter text is 12 §1.3, §3.1.
+
+### A19. How the file tables keep their counts
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building the file projection, 2026-12-17; unconfirmed
+- **Change:** extends §20
+- **Summary:** Five calls made in the file projection. (1) Hashes in `view.file`, `view.file_version`, `view.blob` and the two `ops` tables are lowercase hexadecimal text, as the upload record (A18) and the blob store's keys hold them, so no layer converts. (2) A hash's row of `view.blob` is recomputed from the version rows that name it, not incremented and decremented, so that a record applied twice leaves the same count; a count that reaches zero keeps its row with `refs = 0`. (3) `unreadable_since` is the time of the record that took the last readable reference, so a rebuild reproduces it. (4) The file projection moves `view.page`'s latest revision on, since an upload record is the page's revision and no text revision is written beside it. (5) A backup carries `ops.blob_delete`, so that an erasure whose bytes were still to go is finished after a restore, and leaves `ops.upload_stash`, whose entries expire in hours. The chapter text is 03 §4.9.

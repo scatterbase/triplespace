@@ -1,0 +1,177 @@
+//! Files as projected: `view.file`, `view.file_version` and `view.blob` (03 §4.9).
+//!
+//! None of these takes the viewer's index. Each reads a row's own columns for a caller
+//! that decides next whether the viewer may read the version: the decision needs the
+//! version's `visibility` and its page's chain (12 §4.1), which the rows carry or name.
+
+use scatter_log_postgres::PgClient;
+use tokio_postgres::{Error, Row};
+
+/// One file version, as `view.file_version` holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Version {
+    /// The file page.
+    pub page_id: i64,
+    /// The upload record's partition.
+    pub partition: i64,
+    /// Its offset.
+    pub offset: i64,
+    /// Its revision ID.
+    pub revid: Option<i64>,
+    /// `upload`, `overwrite`, `revert` or `import`; `None` with the rest of the record's
+    /// content when that part is erased.
+    pub action: Option<String>,
+    /// The SHA-256 of the bytes, in hexadecimal.
+    pub sha256: Option<String>,
+    /// The SHA-1.
+    pub sha1: Option<String>,
+    /// The size in bytes.
+    pub size: Option<i64>,
+    /// The MIME type.
+    pub mime: Option<String>,
+    /// MediaWiki's media type.
+    pub media_type: Option<String>,
+    /// The width in pixels.
+    pub width: Option<i32>,
+    /// The height in pixels.
+    pub height: Option<i32>,
+    /// MediaWiki's visibility bits.
+    pub visibility: i16,
+}
+
+const COLUMNS: &str = "page_id, partition, \"offset\", revid, action, sha256, sha1, size, mime, \
+                       media_type, width, height, visibility";
+
+fn version(r: &Row) -> Version {
+    Version {
+        page_id: r.get(0),
+        partition: r.get(1),
+        offset: r.get(2),
+        revid: r.get(3),
+        action: r.get(4),
+        sha256: r.get(5),
+        sha1: r.get(6),
+        size: r.get(7),
+        mime: r.get(8),
+        media_type: r.get(9),
+        width: r.get(10),
+        height: r.get(11),
+        visibility: r.get(12),
+    }
+}
+
+/// A file page's current version: its newest upload record.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn current<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    page_id: i64,
+) -> Result<Option<Version>, Error> {
+    Ok(client
+        .query_opt(
+            &format!(
+                "SELECT {COLUMNS} FROM view.file_version v
+                  WHERE (v.partition, v.\"offset\") =
+                        (SELECT current_partition, current_offset FROM view.file
+                          WHERE tenant = $1 AND page_id = $2)"
+            ),
+            &[&tenant, &page_id],
+        )
+        .await?
+        .as_ref()
+        .map(version))
+}
+
+/// A file page's versions, newest first.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn versions<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    page_id: i64,
+) -> Result<Vec<Version>, Error> {
+    Ok(client
+        .query(
+            &format!(
+                "SELECT {COLUMNS} FROM view.file_version
+                  WHERE tenant = $1 AND page_id = $2 ORDER BY \"offset\" DESC"
+            ),
+            &[&tenant, &page_id],
+        )
+        .await?
+        .iter()
+        .map(version)
+        .collect())
+}
+
+/// The tenant's versions with these bytes, newest first: what the `duplicate` warnings
+/// and `prop=duplicatefiles` read, which name only the tenant's own files (12 §2).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn by_sha256<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    sha256: &str,
+) -> Result<Vec<Version>, Error> {
+    Ok(client
+        .query(
+            &format!(
+                "SELECT {COLUMNS} FROM view.file_version
+                  WHERE tenant = $1 AND sha256 = $2 ORDER BY \"offset\" DESC"
+            ),
+            &[&tenant, &sha256],
+        )
+        .await?
+        .iter()
+        .map(version)
+        .collect())
+}
+
+/// A blob's reference count.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blob {
+    /// The size in bytes.
+    pub size: i64,
+    /// The upload records naming it whose content part stands.
+    pub refs: i32,
+    /// Those of them a reader may reach: not hidden, on a page not deleted.
+    pub readable_refs: i32,
+    /// Whether the last readable reference has gone.
+    pub unreadable: bool,
+    /// `present` or `gone`.
+    pub state: String,
+}
+
+/// A blob's count in a scope. Not on a principal's behalf: the count says nothing a
+/// viewer is shown, and the job that destroys bytes reads it.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn blob<C: PgClient>(
+    client: &C,
+    scope: &str,
+    sha256: &str,
+) -> Result<Option<Blob>, Error> {
+    Ok(client
+        .query_opt(
+            "SELECT size, refs, readable_refs, unreadable_since IS NOT NULL, state
+               FROM view.blob WHERE scope = $1 AND sha256 = $2",
+            &[&scope, &sha256],
+        )
+        .await?
+        .map(|r| Blob {
+            size: r.get(0),
+            refs: r.get(1),
+            readable_refs: r.get(2),
+            unreadable: r.get(3),
+            state: r.get(4),
+        }))
+}

@@ -10,6 +10,7 @@
 //! - [`activity`]: records as the activity projection wrote them;
 //! - [`actors`]: accounts, memberships, blocks and groups;
 //! - [`threads`]: threads, talk pages and posts;
+//! - [`files`]: file versions and blob counts;
 //! - [`jobs`]: jobs and their rejected lines;
 //! - [`registry`]: configuration and ACLs;
 //! - [`addressing`]: how far the addressing projection has read.
@@ -37,6 +38,7 @@ pub mod activity;
 pub mod actors;
 pub mod addressing;
 pub mod entities;
+pub mod files;
 pub mod jobs;
 pub mod pages;
 pub mod registry;
