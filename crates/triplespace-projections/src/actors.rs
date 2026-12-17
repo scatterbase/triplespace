@@ -1,7 +1,8 @@
 //! The actor-side projections of step 1 (0013 §5.4, §7; 0016 §9): `view.actor` and
 //! `view.account_link` from `actor` and `link-account` records, `view.group` from the
 //! registry's `group:` entries, `view.membership` and `actor.groups` from `membership`
-//! records, `view.block` from `block` records, and `view.acl` from `acl` records.
+//! records, `view.block` from `block` records, `view.acl` from `acl` records, and
+//! `view.signing_key` from `key` records (07 §5.4).
 
 use crate::common::Partitions as _;
 use scatter_actors::acl::Acl;
@@ -32,6 +33,8 @@ pub mod payload {
     pub const BLOCK: &str = "scatter:v0/block";
     /// An ACL.
     pub const ACL: &str = "scatter:v0/acl";
+    /// A signing key: its registration, a change of its validity, or its revocation.
+    pub const KEY: &str = "scatter:v0/key";
 }
 
 /// The farm the instance is: what instance and farm IRIs are minted under (0046 §6–7).
@@ -567,6 +570,86 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for BlockProjection {
             )
             .await
             .map_err(|e| sql(&e))?;
+            Ok(())
+        })
+    }
+}
+
+// --- signing keys -------------------------------------------------------------------
+
+/// `view.signing_key` from the `key` records of an `actors` partition (07 §5.4;
+/// 0015 §1; 0024 §4): one row per actor and key ID, the latest record's validity, and the
+/// time of the record that revoked it. A revoked key keeps its row, so a key ID resolves
+/// to its public key and the window it was valid in for as long as the record stands.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SigningKeyProjection;
+
+impl<B: Backend<Cx = PgCx>> Projection<B> for SigningKeyProjection {
+    fn name(&self) -> &'static str {
+        "signing_key"
+    }
+
+    fn step(&self) -> Step {
+        Step::Registry
+    }
+
+    fn accepts(&self, header: &Header) -> bool {
+        header.payload_type == payload::KEY
+    }
+
+    fn apply<'a>(
+        &'a self,
+        cx: &'a mut PgCx,
+        record: &'a Record,
+    ) -> BoxFuture<'a, Result<Applied, String>> {
+        Box::pin(async move {
+            let h = record.header();
+            let tenant = tenant_of(cx, h.partition).await?;
+            let actor = actor_key_of(h)?.to_string();
+            // An erased registration leaves the row as it was: the key's later records
+            // still say whether it is revoked.
+            let Some(value) = content(record)? else {
+                return Ok(Applied::rows(0));
+            };
+            let key: scatter_actors::signing::KeyRecord =
+                cbor::from_value(value).map_err(|e| e.to_string())?;
+            key.validate().map_err(|e| e.to_string())?;
+            let micros = |t: u64| i64::try_from(t).unwrap_or(i64::MAX);
+            let revoked_at = key.revoked.then(|| micros(h.appended_at));
+            let offset = offset_db(record)?;
+            let rows = cx
+                .execute(
+                    "INSERT INTO view.signing_key (tenant, actor_key, key_id, alg, public_key,
+                                                   valid_from, valid_until, revoked_at,
+                                                   registered, \"offset\")
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
+                     ON CONFLICT (tenant, actor_key, key_id) DO UPDATE
+                     SET valid_from = EXCLUDED.valid_from, valid_until = EXCLUDED.valid_until,
+                         revoked_at = EXCLUDED.revoked_at, \"offset\" = EXCLUDED.\"offset\"",
+                    &[
+                        &tenant,
+                        &actor,
+                        &key.key_id,
+                        &key.alg,
+                        &key.public_key.0.as_slice(),
+                        &micros(key.valid_from.0),
+                        &key.valid_until.map(|t| micros(t.0)),
+                        &revoked_at,
+                        &offset,
+                    ],
+                )
+                .await
+                .map_err(|e| sql(&e))?;
+            Ok(Applied::rows(usize::try_from(rows).unwrap_or(0)))
+        })
+    }
+
+    fn reset<'a>(&'a self, cx: &'a mut PgCx, partition: u64) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            let tenant = tenant_of(cx, partition).await?;
+            cx.execute("DELETE FROM view.signing_key WHERE tenant = $1", &[&tenant])
+                .await
+                .map_err(|e| sql(&e))?;
             Ok(())
         })
     }

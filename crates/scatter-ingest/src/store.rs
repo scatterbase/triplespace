@@ -128,6 +128,33 @@ pub trait IngestStore: Backend {
         }
     }
 
+    /// Verifies a client signature a write submitted (01 §2.4; 0015 §1) inside the write's
+    /// unit of work: `signature` must be by a key `actor` holds in `tenant`, current and
+    /// valid at `at` (µs since the epoch), and must verify over `preimage`,
+    /// [`scatter_log::hash::signature_preimage`] of the content and comment parts the write
+    /// is about to append. The default knows no keys and refuses every signature.
+    ///
+    /// # Errors
+    ///
+    /// [`IngestError::BadSignature`] for a signature that is not accepted; the store's.
+    fn verify_signature(
+        &self,
+        cx: &mut Self::Cx,
+        tenant: &str,
+        actor: &str,
+        signature: &crate::write::ClientSignature,
+        preimage: &scatter_log::hash::Hash,
+        at: u64,
+    ) -> impl Future<Output = Result<(), IngestError>> + Send {
+        let _ = (cx, tenant, actor, preimage, at);
+        let key = signature.key.clone();
+        async move {
+            Err(IngestError::bad_signature(format!(
+                "this store holds no signing keys, so key `{key}` cannot be checked"
+            )))
+        }
+    }
+
     /// Hands the projections an operation the write path has just encoded into `body`,
     /// before the record is appended: a projection that would otherwise decode the
     /// record's content can keep what it was encoded from (0013 A74). The default does

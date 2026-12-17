@@ -52,8 +52,8 @@ pub use job::{Counts, Job, Reject};
 pub use store::{Cursor, IngestStore, Sequence, WrittenHead};
 pub use sync::{BeforeCommit, SyncItem, SyncOutcome, run_sync};
 pub use write::{
-    Attestation, BlockEntry, BlockPayload, MintedValue, RawRecord, Request, Written, write_many,
-    write_operation, write_raw, write_raw_many,
+    Attestation, BlockEntry, BlockPayload, ClientSignature, MintedValue, RawRecord, Request,
+    Written, write_many, write_operation, write_raw, write_raw_many,
 };
 
 use scatter_projection::ProjectionError;
@@ -132,6 +132,33 @@ pub enum IngestError {
         /// The graph it writes.
         graph: String,
     },
+    /// A write's client signature was not accepted (01 §2.4; 0015 §1): the key is not the
+    /// actor's, is revoked or outside its validity, or the signature does not verify over
+    /// the content and comment parts the write would append. The surfaces answer
+    /// `ts-bad-signature`.
+    #[error("the signature was not accepted: {reason}")]
+    BadSignature {
+        /// Why.
+        reason: String,
+        /// The canonical bytes of the content part the write would have appended, which
+        /// the signature had to cover; empty where the write was refused before it had
+        /// them.
+        content: Vec<u8>,
+        /// The canonical bytes of the comment part, likewise.
+        comment: Vec<u8>,
+    },
+}
+
+impl IngestError {
+    /// A refused signature, with no parts to name.
+    #[must_use]
+    pub fn bad_signature(reason: impl Into<String>) -> Self {
+        Self::BadSignature {
+            reason: reason.into(),
+            content: Vec::new(),
+            comment: Vec::new(),
+        }
+    }
 }
 
 impl From<String> for IngestError {

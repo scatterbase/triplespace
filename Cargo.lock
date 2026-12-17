@@ -4530,11 +4530,15 @@ name = "triplespace-client"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64",
+ "ed25519-dalek",
  "http-body-util",
  "moka",
  "percent-encoding",
  "redis",
  "reqwest",
+ "scatter-log",
+ "scatter-zbase32",
  "serde",
  "serde_json",
  "sha2",
@@ -4666,6 +4670,7 @@ dependencies = [
  "scatter-threads",
  "scatter-wikibase-changeset",
  "scatter-wikibase-model",
+ "scatter-zbase32",
  "serde_json",
  "tokio",
  "tokio-postgres",

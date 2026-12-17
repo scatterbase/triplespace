@@ -291,6 +291,78 @@ fn writes_take_ids_keys_and_project_inline() {
 }
 
 /// One write in a test's unit of work.
+/// 01 §2.4; 0015 §1: a signed write is verified by the store against the bytes about to
+/// be appended, and a store that holds no keys refuses it, naming those bytes; a block
+/// write refuses a signed request rather than drop its signature.
+#[test]
+fn a_signature_is_verified_or_the_write_refused() {
+    use scatter_ingest::write::ClientSignature;
+    pollster::block_on(async {
+        let (store, pipeline) = setup();
+        let mut request = Request::new(TENANT, Attestation::by("librarybase:1"), NOW);
+        request.comment = Some("why".into());
+        request.signature = Some(ClientSignature {
+            key: "k".into(),
+            alg: "ed25519".into(),
+            sig: vec![0; 64],
+        });
+        assert_eq!(
+            request
+                .signature
+                .as_ref()
+                .unwrap()
+                .to_value()
+                .encode()
+                .unwrap()[0],
+            0xa3,
+            "`{{key, alg, sig}}`"
+        );
+        let mut cx = store.begin().await.unwrap();
+        let create =
+            op(json!({"op": "create", "id": "Q1", "entity": item("Q1", "One", &json!({}))}));
+        let err = write_operation(&store, &pipeline, &mut cx, &request, &create, registry())
+            .await
+            .unwrap_err();
+        let scatter_ingest::IngestError::BadSignature {
+            content, comment, ..
+        } = err
+        else {
+            panic!("{err}");
+        };
+        let stated = scatter_log::cbor::decode(&content).unwrap();
+        assert_eq!(stated.get("op").and_then(|v| v.as_text()), Some("create"));
+        assert_eq!(
+            comment,
+            scatter_log::cbor::encode(&scatter_log::cbor::Value::text("why")).unwrap()
+        );
+        assert_eq!(store.partition_size(&mut cx, LOCAL).await.unwrap(), 0);
+        let err = scatter_ingest::write::write_many(
+            &store,
+            &pipeline,
+            &mut cx,
+            LOCAL,
+            &scatter_wikibase_changeset::Graph::Local,
+            &[scatter_ingest::BlockEntry {
+                request: &request,
+                payload: scatter_ingest::BlockPayload::Operation(&create),
+            }],
+            scatter_projection::Budget::NONE,
+            registry(),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, scatter_ingest::IngestError::BadSignature { .. }),
+            "{err}"
+        );
+        // Unsigned, the same write goes in.
+        request.signature = None;
+        write_operation(&store, &pipeline, &mut cx, &request, &create, registry())
+            .await
+            .unwrap();
+    });
+}
+
 async fn write(
     (store, pipeline): (&MemoryIngest, &Pipeline<MemoryIngest>),
     cx: &mut MemoryCx,

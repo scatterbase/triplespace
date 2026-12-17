@@ -180,6 +180,9 @@ rest_operations! {
     get "/account/subsidiaries/{name}/keys" => subsidiaries::keys_list;
     post "/account/subsidiaries/{name}/keys" => subsidiaries::keys_issue;
     delete "/account/subsidiaries/{name}/keys" => subsidiaries::keys_revoke;
+    get "/account/subsidiaries/{name}/signing-keys" => subsidiaries::signing_keys_list;
+    post "/account/subsidiaries/{name}/signing-keys" => subsidiaries::signing_keys_register;
+    delete "/account/subsidiaries/{name}/signing-keys" => subsidiaries::signing_keys_revoke;
     post "/auth/{issuer}/start" => auth::start;
     get "/auth/{issuer}/callback" => auth::callback;
     get "/auth/pending" => auth::pending;

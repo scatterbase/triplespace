@@ -106,7 +106,7 @@ pub struct Relations {
 /// A write's answer: the API's body, or the refusal's code with it.
 pub type SubsidiaryOutcome = Result<Value, (String, Value)>;
 
-fn outcome(r: &crate::ApiResponse) -> SubsidiaryOutcome {
+pub(crate) fn outcome(r: &crate::ApiResponse) -> SubsidiaryOutcome {
     let body: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
     if r.status.is_success() {
         Ok(body)
@@ -118,12 +118,12 @@ fn outcome(r: &crate::ApiResponse) -> SubsidiaryOutcome {
 
 /// A name as a path segment: spaces as underscores, as titles spell them, and the rest
 /// percent-encoded.
-fn segment(name: &str) -> String {
+pub(crate) fn segment(name: &str) -> String {
     url::form_urlencoded::byte_serialize(name.replace(' ', "_").as_bytes()).collect()
 }
 
 /// A query value, percent-encoded.
-fn query(value: &str) -> String {
+pub(crate) fn query(value: &str) -> String {
     url::form_urlencoded::byte_serialize(value.as_bytes()).collect()
 }
 

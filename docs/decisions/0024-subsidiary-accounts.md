@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-15 (A30)
+- **Updated:** 2026-12-17 (A31)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0018](0018-tenants.md), [0023](0023-moderation.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -95,6 +95,8 @@ James's direction is to make the relation structural: a bot is a **subsidiary ac
 - **Q6. Key rotation.** Whether to enforce an expiry by default, and whether to notify the operator before one.
 - **Q7. Default limits** in §5, once measured against real bot and human editing rates.
 - **Q8. Subsidiaries of subsidiaries** are refused; whether an organisation account (a primary account held by a group of people) needs a different shape is a policy question for instances that want one.
+- **Q9. Signing the creation of an entity whose ID the server mints.** The content of a `create` holds the entity's ID and its statements' IDs, which contain it, so a client cannot sign a create before the server has minted the ID, and the server may not fill a value into a signed part ([0015](0015-record-format-and-partition-registry.md) A53). Until this is settled a signed write cannot create a numbered entity, and under `signing.require_for_bot` a subsidiary cannot create one at all, which a credential registry's award needs ([0122](0122-credential-registries.md) §9). The options seen while building A31: the client reserves an ID first and creates under it, the server refusing an ID it did not reserve for that account; awards become keyed entities, whose IDs the client chooses; or the minted ID moves out of the content, which the statement IDs make hard. `create-or-add` over HTTP, which the award uses, is not built either.
+- **Q10. What a signature covers on a page edit.** The preimage is over the content and comment parts, and a page's text is the record's fourth part ([0015](0015-record-format-and-partition-registry.md) A71), so a signature in that form covers the title, model and summary and not the text. Whether the preimage takes every further part a payload type declares, or the page operation carries a hash of its text, is a change to the record format; until it is decided `action=edit` takes no signature.
 
 ## References
 
@@ -344,3 +346,12 @@ Replaced text: 07 §5.3.
 - **Source:** 0122 §9
 - **Change:** extends §4
 - **Summary:** A credential registry's issuers are subsidiaries with signing keys in the `credential-issuer` group, several at once for redundancy, each with its own key; they sign every award and refusal and run off the instance host (07 §5.4; 25 §4.2).
+
+### A31. Signing keys and signed entity writes as built
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building client signatures on the write path, 2026-12-17; unconfirmed
+- **Change:** extends §4, §8, §10
+- **Summary:** Eight calls made building signing keys and signatures on entity writes. (1) The routes are `GET`, `POST` and `DELETE /account/subsidiaries/{name}/signing-keys`, shaped as the API-key routes: `POST` takes `public_key` (32 bytes, base64) and `expires_days`, `DELETE` takes `?key_id=`; refusals are `ts-bad-key`, `ts-signing-key-limit`, `ts-no-signing-key` and `ts-signing-key-revoked`. (2) A subsidiary holds up to eight unrevoked keys and any of them signs, so rotation is registering the new key and revoking the old; registering a held key changes its expiry and keeps its `valid_from`; a revoked key is never registered again; `valid_from` is the time of registration. The log event is `key/rotate` when the subsidiary already holds a current key or the record changes one's validity. Retiring a subsidiary leaves its signing keys as they are, since a retired account writes nothing. (3) `view.signing_key` is the projection, one row per actor and key ID, a revoked key keeping its row. (4) On the Action API the signature is the parameter `ts-signature`, JSON in the record route's shape with the signature in base64, on every Wikibase write module; a write that appends several records carries an array, one signature for each in order, and a count that differs is `ts-bad-signature`. The server builds the operations as it does for any write and verifies each signature against the record it is about to append, so the client must state the operation the write becomes; nothing is filled into a signed part. (5) `ts-bad-signature` carries, under `expected`, the canonical bytes of the content and comment the server would have appended and their preimage, in base64: the caller submitted what they are made from, and without them a client cannot tell which byte differed. (6) `signing.require_for_bot` is read against the account's kind, every subsidiary, not membership of the `bot` group as §4's text had it, because a hand-made subsidiary holds no group and 0122 §9 relies on the setting for issuers; and it is enforced only on the writes that can carry a signature, entity writes today, with the new refusal `ts-signature-required`. A subsidiary's page edits, thread posts, moves and uploads stay unsigned and allowed under it. (7) Page edits take no signature, and no REST write takes `X-Triplespace-Signature`: see Q10, and no REST route writes an entity. (8) `triplespace-client` gains `scatter-log` and `scatter-zbase32` as dependencies, so that it signs with the substrate's own canonical encoding, preimage and key ID (22 §1.2 rule 4). Not built: signed creation under a minted ID (Q9), the *signed* mark in the site, signing in `triplespace-cli`, and `verify` checking client signatures. Chapter text: 07 §5.4; 01 §2.4; 03 §4.5; 18 §2.3, §3.2; 16 §2.3; 23.
+
+Replaced text: 07 §5.4; 01 §2.4.

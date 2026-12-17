@@ -1,0 +1,742 @@
+//! Client signatures on the write path (01 §2.4; 07 §5.4; ADR 0015 §1; ADR 0024 §4, §8),
+//! end to end over a real database: an operator registers a subsidiary's signing key,
+//! which becomes a `scatter:v0/key` record, a row of `view.signing_key` and a
+//! `key/register` log event; the subsidiary signs an entity write with
+//! `triplespace-client`, and the record carries the signature, which a third party
+//! verifies from the record route alone; a signature over other bytes, by an unregistered
+//! key, by another account's key or by a revoked key is refused with `ts-bad-signature`
+//! and appends nothing; and under `signing.require_for_bot` an unsigned write by a
+//! subsidiary is refused with `ts-signature-required` while a person's is not.
+//! Needs `TRIPLESPACE_TEST_DATABASE_URL`; vacuous without it.
+
+use std::net::SocketAddr;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt as _;
+use serde_json::{Value, json};
+use tokio_postgres::{Config, NoTls};
+use tower::ServiceExt as _;
+use triplespace_accounts::Secret;
+use triplespace_api_action::{App, Config as ServerConfig, Mode, router_with};
+use triplespace_cli::instance;
+use triplespace_client::{Client as SiteClient, ServiceTransport};
+
+const DB: &str = "tsclientsig_test";
+const HOST: &str = "librarybase.org";
+const TENANT: &str = "lbwiki";
+const REST: &str = "/w/rest.php/triplespace/v0";
+
+fn admin_config() -> Option<Config> {
+    let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").ok()?;
+    Some(url.parse().expect("TRIPLESPACE_TEST_DATABASE_URL parses"))
+}
+
+async fn fresh_database() -> String {
+    let (client, connection) = admin_config()
+        .unwrap()
+        .connect(NoTls)
+        .await
+        .expect("connect");
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    let _ = client
+        .batch_execute(&format!("DROP DATABASE IF EXISTS {DB} WITH (FORCE)"))
+        .await;
+    client
+        .batch_execute(&format!("CREATE DATABASE {DB}"))
+        .await
+        .expect("create database");
+    triplespace_db::scratch::drop_at_thread_end(DB);
+    let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").unwrap();
+    url.rsplit_once('/')
+        .map(|(head, _)| format!("{head}/{DB}"))
+        .unwrap()
+}
+
+fn enc(s: &str) -> String {
+    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
+}
+
+/// A client with one session cookie.
+struct Client {
+    router: Router,
+    cookie: Option<String>,
+    bearer: Option<String>,
+}
+
+struct Reply {
+    status: StatusCode,
+    body: Value,
+    text: String,
+}
+
+impl Client {
+    async fn send(
+        &mut self,
+        method: &str,
+        uri: &str,
+        content_type: Option<&str>,
+        body: Option<String>,
+        extra: &[(header::HeaderName, String)],
+    ) -> Reply {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::HOST, HOST)
+            .header(header::ORIGIN, format!("https://{HOST}"));
+        if let Some(c) = &self.cookie {
+            req = req.header(header::COOKIE, format!("triplespace_session={c}"));
+        }
+        if let Some(ct) = content_type {
+            req = req.header(header::CONTENT_TYPE, ct);
+        }
+        for (name, value) in extra {
+            req = req.header(name, value);
+        }
+        let mut req = req.body(body.map_or_else(Body::empty, Body::from)).unwrap();
+        if let Some(b) = &self.bearer {
+            req.headers_mut().insert(
+                header::AUTHORIZATION,
+                format!("Bearer {b}").parse().unwrap(),
+            );
+        }
+        req.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([203, 0, 113, 9], 50000))));
+        let response = self.router.clone().oneshot(req).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        for sc in headers.get_all(header::SET_COOKIE) {
+            if let Some(v) = sc
+                .to_str()
+                .unwrap()
+                .strip_prefix("triplespace_session=")
+                .and_then(|r| r.split(';').next())
+            {
+                self.cookie = (!v.is_empty()).then(|| v.to_string());
+            }
+        }
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        Reply { status, body, text }
+    }
+
+    async fn api(&mut self, query: &str) -> Value {
+        let r = self
+            .send(
+                "GET",
+                &format!("/w/api.php?{query}&format=json&formatversion=2"),
+                None,
+                None,
+                &[],
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        r.body
+    }
+
+    async fn api_post(&mut self, form: &str) -> Value {
+        let r = self
+            .send(
+                "POST",
+                "/w/api.php",
+                Some("application/x-www-form-urlencoded"),
+                Some(format!("{form}&format=json&formatversion=2")),
+                &[],
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        r.body
+    }
+
+    async fn rest(&mut self, method: &str, path: &str, body: Option<Value>) -> Reply {
+        let body = body.map(|b| b.to_string());
+        let ct = body.as_ref().map(|_| "application/json");
+        self.send(method, &format!("{REST}{path}"), ct, body, &[])
+            .await
+    }
+
+    async fn csrf(&mut self) -> String {
+        self.api("action=query&meta=tokens").await["query"]["tokens"]["csrftoken"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    /// A write with the session's CSRF token.
+    async fn write(&mut self, method: &str, path: &str, mut body: Value) -> Reply {
+        let token = self.csrf().await;
+        body["token"] = json!(token);
+        self.rest(method, path, Some(body)).await
+    }
+
+    /// `action=login` with a bot password; the answer's `result`.
+    async fn bot_login(&mut self, lgname: &str, password: &str) -> Value {
+        let t = self.api("action=query&meta=tokens&type=login").await;
+        let token = t["query"]["tokens"]["logintoken"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        self.api_post(&format!(
+            "action=login&lgname={}&lgpassword={}&lgtoken={}",
+            enc(lgname),
+            enc(password),
+            enc(&token)
+        ))
+        .await["login"]
+            .clone()
+    }
+}
+
+/// The headers a client call forwards: the tenant's host and the session.
+fn incoming(c: &Client) -> triplespace_client::Incoming {
+    let mut h = axum::http::HeaderMap::new();
+    h.insert(header::HOST, HOST.parse().unwrap());
+    h.insert(header::ORIGIN, format!("https://{HOST}").parse().unwrap());
+    if let Some(cookie) = &c.cookie {
+        h.insert(
+            header::COOKIE,
+            format!("triplespace_session={cookie}").parse().unwrap(),
+        );
+    }
+    triplespace_client::Incoming::new(&h, Some(SocketAddr::from(([203, 0, 113, 9], 50000))))
+}
+
+fn b64(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+fn unb64(text: &str) -> Vec<u8> {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD
+        .decode(text)
+        .unwrap()
+}
+
+/// How many records the tenant's `local` partition holds for an entity.
+async fn revisions(db: &triplespace_db::pool::Pools, id: &str) -> i64 {
+    db.server
+        .get()
+        .await
+        .unwrap()
+        .query_one(
+            "SELECT count(*) FROM log.record r JOIN log.partition p USING (partition)
+             WHERE p.tenant = $1 AND p.name = 'local' AND r.key = $2",
+            &[&TENANT, &id],
+        )
+        .await
+        .unwrap()
+        .get(0)
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_subsidiary_signs_its_writes() {
+    use triplespace_client::signing::parts;
+    use triplespace_client::{Signer, WriteSignature};
+
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let database = fresh_database().await;
+    let dir = std::env::temp_dir().join(format!("tsclientsig-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let pw = dir.join("owner.pw");
+    std::fs::write(&pw, "owner-secret-1234\n").unwrap();
+    instance::run(instance::Create {
+        database: database.clone(),
+        key_file: dir.join("triplespace.key"),
+        tenant: TENANT.into(),
+        base: format!("https://{HOST}"),
+        name: Some("Library Base".into()),
+        farm_slug: "testfarm".into(),
+        tenancy: "isolated".into(),
+        farm_base: None,
+        providers: vec![],
+        adopt: None,
+        owner: Some(7),
+        owner_name: "Alice".into(),
+        owner_password_file: Some(pw),
+    })
+    .await
+    .expect("instance create");
+    let app = App::new(
+        triplespace_db::scratch::pools(&database, 4),
+        Secret::derive(&[7u8; 32]),
+        ServerConfig {
+            mode: Mode::Production,
+            trusted_proxies: vec![],
+            dev_tenant: None,
+            farm: triplespace_cli::common::farm_at(&database).await.unwrap(),
+            auth_base: None,
+            generator: "Triplespace test".into(),
+            version: None,
+        },
+    )
+    .unwrap();
+    let api = router_with(app.clone(), triplespace_api_rest::routes());
+    let db = triplespace_db::scratch::pools(&database, 2);
+    let sdk = SiteClient::new(ServiceTransport::new(api.clone()));
+    let mut alice = Client {
+        router: api.clone(),
+        cookie: None,
+        bearer: None,
+    };
+    let tokens = alice.api("action=query&meta=tokens&type=login").await;
+    let login = tokens["query"]["tokens"]["logintoken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let cl = alice
+        .api_post(&format!(
+            "action=clientlogin&username=Alice&password=owner-secret-1234&logintoken={}&loginreturnurl=https://{HOST}/",
+            enc(&login)
+        ))
+        .await;
+    assert_eq!(cl["clientlogin"]["status"], "PASS", "{cl}");
+
+    // An item to write to, and two subsidiaries, each with an API key.
+    let token = alice.csrf().await;
+    let made = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={}&token={}",
+            enc(r#"{"labels":{"en":{"language":"en","value":"Award"}}}"#),
+            enc(&token)
+        ))
+        .await;
+    let item = made["entity"]["id"].as_str().expect("an item").to_string();
+    let mut secrets = Vec::new();
+    for name in ["IssuerOne", "IssuerTwo"] {
+        let r = alice
+            .write("POST", "/account/subsidiaries", json!({"name": name}))
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+        let r = alice
+            .write(
+                "POST",
+                &format!("/account/subsidiaries/{name}/keys"),
+                json!({"label": "issuer", "grants": ["editentity"], "expires_days": 1}),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+        secrets.push(r.body["issued"]["secret"].as_str().unwrap().to_string());
+    }
+
+    // 07 §5.4: the operator registers the public half; the private half stays here.
+    let signer = Signer::from_seed(&[5; 32]);
+    let token = alice.csrf().await;
+    let r = alice
+        .rest(
+            "POST",
+            "/account/subsidiaries/IssuerOne/signing-keys",
+            Some(json!({"public_key": "bm90IGEga2V5", "token": token})),
+        )
+        .await;
+    assert_eq!(r.body["code"], "ts-bad-key", "{}", r.body);
+    let r = alice
+        .rest(
+            "POST",
+            "/account/subsidiaries/IssuerOne/signing-keys",
+            Some(json!({"public_key": b64(&signer.public_key())})),
+        )
+        .await;
+    assert_eq!(r.body["code"], "badtoken", "{}", r.body);
+    let registered = sdk
+        .register_signing_key(
+            &incoming(&alice),
+            "IssuerOne",
+            &signer.public_key(),
+            None,
+            &token,
+        )
+        .await
+        .unwrap()
+        .expect("registered");
+    assert_eq!(registered["registered"]["key_id"], signer.key_id());
+    assert_eq!(registered["registered"]["alg"], "ed25519");
+    let bot_actor = registered["registered"]["actor"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let listed = sdk
+        .signing_keys(&incoming(&alice), "IssuerOne")
+        .await
+        .unwrap()
+        .expect("listed");
+    let keys = listed["signing_keys"].as_array().unwrap();
+    assert_eq!(keys.len(), 1, "{listed}");
+    assert_eq!(keys[0]["key_id"], signer.key_id());
+    assert_eq!(keys[0]["public_key"], b64(&signer.public_key()));
+    assert!(keys[0]["revoked"].is_null() && keys[0]["valid_until"].is_null());
+    // The registration is a `key/register` log event on the subsidiary (16 §2.3).
+    let log = alice
+        .api("action=query&list=logevents&letype=key&leprop=type|title|user|details")
+        .await;
+    let events = log["query"]["logevents"].as_array().unwrap();
+    assert_eq!(events.len(), 1, "{log}");
+    assert_eq!(events[0]["action"], "register", "{log}");
+    assert_eq!(events[0]["user"], "Alice", "{log}");
+    // A subsidiary registers no key of its own: the routes are its operator's.
+    let mut one = Client {
+        router: api.clone(),
+        cookie: None,
+        bearer: None,
+    };
+    let answer = one.bot_login("IssuerOne@issuer", &secrets[0]).await;
+    assert_eq!(answer["result"], "Success", "{answer}");
+    let r = one
+        .rest("GET", "/account/subsidiaries/IssuerOne/signing-keys", None)
+        .await;
+    assert_eq!(r.body["code"], "ts-not-primary", "{}", r.body);
+
+    // 01 §2.4: the subsidiary signs the record its write appends. The content is the
+    // change set's operation, which the client states itself; the comment the summary.
+    let data = json!({"descriptions": {"en": {"language": "en", "value": "signed by its issuer"}}});
+    let content = json!({"op": "add", "id": item, "descriptions": {"en": "signed by its issuer"}});
+    let summary = "award recorded";
+    let signature = signer.sign(&content, Some(summary)).unwrap();
+    let before = revisions(&db, &item).await;
+
+    // A signature over other bytes (another summary) is refused, and the refusal names
+    // the parts the server would have appended, which are the ones stated above.
+    let token = one.csrf().await;
+    let tampered = signer.sign(&content, Some("another summary")).unwrap();
+    let refused = sdk
+        .edit_entity_signed(
+            &incoming(&one),
+            &item,
+            &data,
+            Some(summary),
+            &[tampered],
+            &token,
+        )
+        .await
+        .unwrap()
+        .expect_err("a signature over another comment");
+    assert_eq!(refused.code, "ts-bad-signature", "{refused:?}");
+    let expected = refused
+        .expected
+        .expect("the parts the signature had to cover");
+    let ours = parts(&content, Some(summary)).unwrap();
+    assert_eq!(
+        (expected.content.clone(), expected.comment.clone()),
+        ours,
+        "the server would append {}",
+        scatter_log::cbor::decode(&expected.content)
+            .unwrap()
+            .to_json()
+            .unwrap()
+    );
+    // So is the right signature beside other content, a key nobody registered, and a
+    // malformed parameter; none appends anything.
+    let other = json!({"descriptions": {"en": {"language": "en", "value": "something else"}}});
+    let refused = sdk
+        .edit_entity_signed(
+            &incoming(&one),
+            &item,
+            &other,
+            Some(summary),
+            std::slice::from_ref(&signature),
+            &token,
+        )
+        .await
+        .unwrap()
+        .expect_err("a signature beside other content");
+    assert_eq!(refused.code, "ts-bad-signature", "{refused:?}");
+    let stranger = Signer::from_seed(&[6; 32]);
+    let refused = sdk
+        .edit_entity_signed(
+            &incoming(&one),
+            &item,
+            &data,
+            Some(summary),
+            &[stranger.sign(&content, Some(summary)).unwrap()],
+            &token,
+        )
+        .await
+        .unwrap()
+        .expect_err("an unregistered key");
+    assert_eq!(refused.code, "ts-bad-signature", "{refused:?}");
+    assert!(
+        refused.info.contains("no current signing key"),
+        "{refused:?}"
+    );
+    let r = one
+        .api_post(&format!(
+            "action=wbeditentity&id={item}&data={}&ts-signature=nonsense&token={}",
+            enc(&data.to_string()),
+            enc(&token)
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "ts-bad-signature", "{r}");
+    // Two signatures for a write of one record: a signature covers one record.
+    let refused = sdk
+        .edit_entity_signed(
+            &incoming(&one),
+            &item,
+            &data,
+            Some(summary),
+            &[signature.clone(), signature.clone()],
+            &token,
+        )
+        .await
+        .unwrap()
+        .expect_err("two signatures for one record");
+    assert_eq!(refused.code, "ts-bad-signature", "{refused:?}");
+    assert_eq!(revisions(&db, &item).await, before, "nothing was appended");
+
+    // The signed write is accepted, and its record carries the signature.
+    let saved = sdk
+        .edit_entity_signed(
+            &incoming(&one),
+            &item,
+            &data,
+            Some(summary),
+            std::slice::from_ref(&signature),
+            &token,
+        )
+        .await
+        .unwrap()
+        .expect("the signed write");
+    assert_eq!(saved["success"], 1, "{saved}");
+    assert_eq!(
+        saved["entity"]["descriptions"]["en"]["value"], "signed by its issuer",
+        "{saved}"
+    );
+    assert_eq!(revisions(&db, &item).await, before + 1);
+
+    // 07 §5.4: a third party checks it from the record route alone: the parts as they
+    // were appended, the signature, and the public key the key ID is the hash of.
+    let admin = db.server.get().await.unwrap();
+    let row = admin
+        .query_one(
+            "SELECT r.partition, r.\"offset\" FROM log.record r
+             JOIN log.partition p USING (partition)
+             WHERE p.tenant = $1 AND p.name = 'local' ORDER BY r.\"offset\" DESC LIMIT 1",
+            &[&TENANT],
+        )
+        .await
+        .unwrap();
+    let (partition, offset): (i64, i64) = (row.get(0), row.get(1));
+    // Partition IDs are 64 random bits, which the database keeps signed.
+    let partition = u64::from_ne_bytes(partition.to_ne_bytes());
+    let record = alice
+        .rest("GET", &format!("/record/{partition}/{offset}"), None)
+        .await;
+    assert_eq!(record.status, StatusCode::OK, "{}", record.text);
+    let stored = &record.body["signature"];
+    assert_eq!(stored["key"], signer.key_id(), "{}", record.body);
+    assert_eq!(stored["alg"], "ed25519");
+    assert_eq!(
+        unb64(stored["sig"].as_str().unwrap()),
+        signature.sig.to_vec()
+    );
+    {
+        use ed25519_dalek::Verifier as _;
+        let whole =
+            scatter_log::record::Record::decode(&unb64(record.body["record"].as_str().unwrap()))
+                .unwrap();
+        let body = whole.body();
+        let preimage = scatter_log::hash::signature_preimage(
+            body.content().bytes().unwrap(),
+            body.comment().bytes().unwrap(),
+        );
+        let public = unb64(keys[0]["public_key"].as_str().unwrap());
+        assert_eq!(
+            scatter_zbase32::key_id(&public),
+            stored["key"].as_str().unwrap()
+        );
+        ed25519_dalek::VerifyingKey::from_bytes(&<[u8; 32]>::try_from(public).unwrap())
+            .unwrap()
+            .verify(
+                &preimage,
+                &ed25519_dalek::Signature::from_slice(&unb64(stored["sig"].as_str().unwrap()))
+                    .unwrap(),
+            )
+            .unwrap();
+        let attestation = body.attestation().value().unwrap().unwrap();
+        assert_eq!(
+            attestation.get("actor").and_then(|a| a.as_text()),
+            Some(bot_actor.as_str())
+        );
+    }
+
+    // A key signs for the account it is registered to, and no other.
+    let mut two = Client {
+        router: api.clone(),
+        cookie: None,
+        bearer: None,
+    };
+    let answer = two.bot_login("IssuerTwo@issuer", &secrets[1]).await;
+    assert_eq!(answer["result"], "Success", "{answer}");
+    let token_two = two.csrf().await;
+    let data2 = json!({"descriptions": {"fr": {"language": "fr", "value": "signé"}}});
+    let content2 = json!({"op": "add", "id": item, "descriptions": {"fr": "signé"}});
+    let refused = sdk
+        .edit_entity_signed(
+            &incoming(&two),
+            &item,
+            &data2,
+            None,
+            &[signer.sign(&content2, None).unwrap()],
+            &token_two,
+        )
+        .await
+        .unwrap()
+        .expect_err("another account's key");
+    assert_eq!(refused.code, "ts-bad-signature", "{refused:?}");
+
+    // A signature is never required by default (07 §5.4): the unsigned write goes in.
+    let r = two
+        .api_post(&format!(
+            "action=wbeditentity&id={item}&data={}&token={}",
+            enc(&data2.to_string()),
+            enc(&token_two)
+        ))
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+
+    // `signing.require_for_bot`: a subsidiary's unsigned write is refused; a signed one
+    // and a person's are not.
+    let token = alice.csrf().await;
+    let base = alice.rest("GET", "/settings", None).await.body["base"].clone();
+    let r = alice
+        .rest(
+            "PATCH",
+            "/settings",
+            Some(json!({"set": {"signing.require_for_bot": true}, "base": base, "token": token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let data3 = json!({"descriptions": {"de": {"language": "de", "value": "unterschrieben"}}});
+    let content3 = json!({"op": "add", "id": item, "descriptions": {"de": "unterschrieben"}});
+    let r = two
+        .api_post(&format!(
+            "action=wbeditentity&id={item}&data={}&token={}",
+            enc(&data3.to_string()),
+            enc(&token_two)
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "ts-signature-required", "{r}");
+    let token_one = one.csrf().await;
+    let saved = sdk
+        .edit_entity_signed(
+            &incoming(&one),
+            &item,
+            &data3,
+            None,
+            &[signer.sign(&content3, None).unwrap()],
+            &token_one,
+        )
+        .await
+        .unwrap()
+        .expect("signed, under the requirement");
+    assert_eq!(saved["success"], 1, "{saved}");
+    let r = alice
+        .api_post(&format!(
+            "action=wbeditentity&id={item}&data={}&token={}",
+            enc(r#"{"aliases":{"en":[{"language":"en","value":"Prize"}]}}"#),
+            enc(&token)
+        ))
+        .await;
+    assert_eq!(r["success"], 1, "a person signs nothing: {r}");
+
+    // Rotation: a second key beside the first (`key/rotate`), then the first revoked
+    // (`key/revoke`). The revoked key verifies nothing new and stays resolvable.
+    let next = Signer::from_seed(&[8; 32]);
+    let token = alice.csrf().await;
+    sdk.register_signing_key(
+        &incoming(&alice),
+        "IssuerOne",
+        &next.public_key(),
+        Some(30),
+        &token,
+    )
+    .await
+    .unwrap()
+    .expect("the second key");
+    sdk.revoke_signing_key(&incoming(&alice), "IssuerOne", signer.key_id(), &token)
+        .await
+        .unwrap()
+        .expect("revoked");
+    let (code, _) = sdk
+        .revoke_signing_key(&incoming(&alice), "IssuerOne", "nosuchkey", &token)
+        .await
+        .unwrap()
+        .expect_err("no such key");
+    assert_eq!(code, "ts-no-signing-key");
+    let (code, _) = sdk
+        .register_signing_key(
+            &incoming(&alice),
+            "IssuerOne",
+            &signer.public_key(),
+            None,
+            &token,
+        )
+        .await
+        .unwrap()
+        .expect_err("a revoked key is not registered again");
+    assert_eq!(code, "ts-signing-key-revoked");
+    let listed = sdk
+        .signing_keys(&incoming(&alice), "IssuerOne")
+        .await
+        .unwrap()
+        .unwrap();
+    let keys = listed["signing_keys"].as_array().unwrap();
+    assert_eq!(keys.len(), 2, "{listed}");
+    assert_eq!(keys[0]["key_id"], signer.key_id());
+    assert!(keys[0]["revoked"].is_u64(), "{listed}");
+    assert_eq!(keys[0]["public_key"], b64(&signer.public_key()));
+    assert!(
+        keys[1]["revoked"].is_null() && keys[1]["valid_until"].is_u64(),
+        "{listed}"
+    );
+    let log = alice
+        .api("action=query&list=logevents&letype=key&ledir=newer&leprop=type")
+        .await;
+    let actions: Vec<&str> = log["query"]["logevents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["action"].as_str())
+        .collect();
+    assert_eq!(actions, ["register", "rotate", "revoke"], "{log}");
+
+    let data4 = json!({"descriptions": {"es": {"language": "es", "value": "firmado"}}});
+    let content4 = json!({"op": "add", "id": item, "descriptions": {"es": "firmado"}});
+    let token_one = one.csrf().await;
+    let refused = sdk
+        .edit_entity_signed(
+            &incoming(&one),
+            &item,
+            &data4,
+            None,
+            &[signer.sign(&content4, None).unwrap()],
+            &token_one,
+        )
+        .await
+        .unwrap()
+        .expect_err("the revoked key");
+    assert_eq!(refused.code, "ts-bad-signature", "{refused:?}");
+    let saved = sdk
+        .edit_entity_signed(
+            &incoming(&one),
+            &item,
+            &data4,
+            None,
+            &[next.sign(&content4, None).unwrap()],
+            &token_one,
+        )
+        .await
+        .unwrap()
+        .expect("the new key");
+    assert_eq!(saved["success"], 1, "{saved}");
+    assert!(WriteSignature::param(&[signature]).contains(signer.key_id()));
+}

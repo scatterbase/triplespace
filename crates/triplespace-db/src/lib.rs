@@ -315,6 +315,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0069_cache_epoch_from_the_clock",
         sql: include_str!("../migrations/0069_cache_epoch_from_the_clock.sql"),
     },
+    Migration {
+        name: "0070_signing_key",
+        sql: include_str!("../migrations/0070_signing_key.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

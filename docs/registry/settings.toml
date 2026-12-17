@@ -1547,7 +1547,7 @@ group = "accounts"
 type = "boolean"
 default = false
 default_text = "off: a signature is never required by default"
-meaning = "Require a client signature for the `bot` group"
+meaning = "Require a client signature on a subsidiary's entity writes ([07](07-actors-and-accounts.md) §5.4)"
 source = "[0024](../decisions/0024-subsidiary-accounts.md) §4"
 
 [[setting]]

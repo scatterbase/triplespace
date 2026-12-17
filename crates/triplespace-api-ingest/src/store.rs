@@ -562,6 +562,21 @@ impl IngestStore for PgIngest {
         triplespace_projections::common::remember_encoded(body, op);
     }
 
+    /// Against the actor's keys in `view.signing_key`, read in the write's unit of work,
+    /// so a revocation that committed first refuses the write (01 §2.4; 07 §5.4;
+    /// 0015 §1; 0024 §4).
+    async fn verify_signature(
+        &self,
+        cx: &mut PgCx,
+        tenant: &str,
+        actor: &str,
+        signature: &scatter_ingest::write::ClientSignature,
+        preimage: &scatter_log::hash::Hash,
+        at: u64,
+    ) -> Result<(), IngestError> {
+        crate::signing_keys::verify(cx.conn(), tenant, actor, signature, preimage, at).await
+    }
+
     /// `ANALYZE` of every table in the `log` and `view` schemas: those a load writes, and
     /// the only ones its statements read.
     async fn refresh_statistics(&self, cx: &mut PgCx) -> Result<(), IngestError> {

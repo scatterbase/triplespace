@@ -94,6 +94,11 @@ purpose = "Keys: labels, grants, IP ranges, expiry, last used; issue (the secret
 sources = "[0024](../decisions/0024-subsidiary-accounts.md) §8"
 
 [[route]]
+routes = ["GET /account/subsidiaries/{name}/signing-keys", "POST /account/subsidiaries/{name}/signing-keys", "DELETE /account/subsidiaries/{name}/signing-keys"]
+purpose = "Signing keys ([07](07-actors-and-accounts.md) §5.4): the public halves the subsidiary has registered, revoked ones included; register one (`public_key`, 32 bytes in base64, and optionally `expires_days`); revoke one (`?key_id=`)"
+sources = "[0024](../decisions/0024-subsidiary-accounts.md) §8"
+
+[[route]]
 routes = ["POST /acl/set", "GET /acl/set/{id}", "PUT /acl/set/{id}", "DELETE /acl/set/{id}", "POST /acl/set/{id}/members", "DELETE /acl/set/{id}/members/{kind}/{id}"]
 purpose = "Create a set; the set's ACL; add and remove members"
 sources = "[0056](../decisions/0056-security-model.md) §13"

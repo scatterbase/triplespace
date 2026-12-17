@@ -1072,6 +1072,64 @@ fn membership_columns(record: &Record) -> Result<Columns, String> {
     })
 }
 
+/// A signing key's record as `key/register`, `key/rotate` or `key/revoke` (07 §5.4;
+/// 16 §2.3), on the account, with the key ID in `params`: a revocation where the record
+/// says so, a rotation where the actor holds another current key or the record changes
+/// one already registered, and a registration otherwise. Public, as the operator
+/// relation is. An erased record is no row.
+async fn key_columns(cx: &PgCx, record: &Record) -> Result<Option<Columns>, String> {
+    use scatter_actors::signing::{KeyRecord, current_keys};
+    let h = record.header();
+    let key = h
+        .key
+        .as_deref()
+        .ok_or("a key record is keyed by its actor")?;
+    let decode = |r: &Record| -> Result<Option<KeyRecord>, String> {
+        match content(r)? {
+            Some(v) => scatter_log::cbor::from_value(v)
+                .map(Some)
+                .map_err(|e| e.to_string()),
+            None => Ok(None),
+        }
+    };
+    let Some(this) = decode(record)? else {
+        return Ok(None);
+    };
+    let action = if this.revoked {
+        "revoke"
+    } else {
+        let mut earlier = Vec::new();
+        for (offset, r) in scatter_log_postgres::log::read_by_key(cx, h.partition, key)
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            if offset < h.offset && r.header().payload_type == crate::actors::payload::KEY {
+                earlier.extend(decode(&r)?);
+            }
+        }
+        if current_keys(&earlier).is_empty() {
+            "register"
+        } else {
+            "rotate"
+        }
+    };
+    Ok(Some(Columns {
+        kind: "log",
+        target: Target {
+            kind: Some(target_kind::ACTOR),
+            id: Some(key.to_string()),
+            member: None,
+        },
+        log_type: Some("key".into()),
+        log_action: Some(action.into()),
+        params: Some(serde_json::json!({
+            "key_id": this.key_id,
+            "valid_until": this.valid_until.map(|t| t.0),
+        })),
+        ..Columns::default()
+    }))
+}
+
 /// A block record as `block/block`, `block/reblock` (a block where the previous record
 /// under the key is one too) or `block/unblock` (09 §3.3), on the account, with what it
 /// removes and its expiry in `params`. Public, as MediaWiki's block log is.
@@ -1278,6 +1336,11 @@ pub(crate) async fn apply_record(cx: &PgCx, record: &Record) -> Result<Applied, 
             Some(c) => c,
             None => return Ok(Applied::rows(0)),
         }
+    } else if h.payload_type == crate::actors::payload::KEY {
+        match key_columns(cx, record).await? {
+            Some(c) => c,
+            None => return Ok(Applied::rows(0)),
+        }
     } else if h.payload_type == crate::erasure::PAYLOAD {
         match erase_columns(cx, record).await? {
             Some(c) => c,
@@ -1479,6 +1542,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ActivityProjection {
                 || header.payload_type == crate::actors::payload::MEMBERSHIP
                 || header.payload_type == crate::actors::payload::BLOCK
                 || header.payload_type == crate::actors::payload::ACTOR
+                || header.payload_type == crate::actors::payload::KEY
                 || header.payload_type == crate::erasure::PAYLOAD)
     }
 

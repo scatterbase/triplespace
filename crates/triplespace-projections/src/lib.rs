@@ -76,6 +76,7 @@ pub fn milestone_pipeline<B: Backend<Cx = PgCx>>(
         .with(actors::GroupProjection)?
         .with(actors::MembershipProjection)?
         .with(actors::BlockProjection)?
+        .with(actors::SigningKeyProjection)?
         .with(actors::AclProjection)?
         .with(RevisionStateProjection)?
         .with(EntitySourceProjection)?

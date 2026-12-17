@@ -16,7 +16,9 @@
 //! a request; [`threads`] the one writer of thread records (0019 §1–§4), shared by the
 //! thread API and the import jobs; [`import`] the import of a MediaWiki XML export
 //! (0008 §9) and [`talk_import`] the talk-page conversion after an adoption or an import
-//! (0090 §10), shared by `triplespace-cli` and `action=import`; [`jobs`] the job queue
+//! (0090 §10), shared by `triplespace-cli` and `action=import`; [`signing_keys`] the one
+//! writer of a subsidiary's signing keys and the verifier of a write's client signature
+//! (07 §5.4); [`jobs`] the job queue
 //! and the runner (0104 §4), which `triplespace-server` runs and the surfaces submit to.
 
 #![forbid(unsafe_code)]
@@ -46,6 +48,7 @@ pub mod roles;
 pub mod rollback;
 pub mod settings;
 pub mod shallow;
+pub mod signing_keys;
 pub mod sources;
 pub mod store;
 pub mod subsidiaries;

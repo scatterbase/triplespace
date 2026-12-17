@@ -50,6 +50,7 @@ pub mod reports;
 pub mod response;
 pub mod served;
 pub mod shared;
+pub mod signing;
 pub mod talk_html;
 pub mod talk_text;
 pub mod tenant;
