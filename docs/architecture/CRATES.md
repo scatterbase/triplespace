@@ -210,7 +210,7 @@ Planning the thread records of a converted talk page, for every import job: `sca
 
 The `scatter:v0/upload` and `scatter:v0/expunge` payload types ([0039](../decisions/0039-files-and-media.md) §2, §10); the `file-name` normalizer; the file-type registry, embedding `docs/registry/file-types.toml`; type detection and the script and SVG checks (§5); metadata extraction; the transform grammar and the raster and SVG thumbnailers (§6). Pure
 
-**As built** (`scatter-files`): not a crate in the workspace yet.
+**As built** (`scatter-files`, from its `//!` docs and `implements` claims): Upload records and the checks on uploaded bytes (0039 §2, §5; 12 §1.2–1.3, §3.1–3.2). Claims no section in full yet.
 
 ### scatter-activitypub
 

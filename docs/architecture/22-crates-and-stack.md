@@ -98,7 +98,7 @@ The crate map is [`../registry/crates.toml`](../registry/crates.toml): one entry
 |  | [`scatter-threads`](CRATES.md#scatter-threads) | The `scatter:v0/thread` payload type and its four parts | `scatter-pages` | pure | yes |
 |  | [`scatter-talk`](CRATES.md#scatter-talk) | The wikitext talk-page splitter: sections, comments, signatures, depth and parents, heading, closing and collapsing… | `scatter-wikitext` | pure | yes |
 |  | [`scatter-talk-import`](CRATES.md#scatter-talk-import) | Planning the thread records of a converted talk page, for every import job: `scatter-talk`'s conversion mapped onto… | `scatter-talk`, `scatter-threads`, `sha2` | pure | yes |
-|  | [`scatter-files`](CRATES.md#scatter-files) | The upload and expunge payload types | `image`, `resvg` | pure |  |
+|  | [`scatter-files`](CRATES.md#scatter-files) | The upload and expunge payload types | `image`, `resvg` | pure | yes |
 |  | [`scatter-activitypub`](CRATES.md#scatter-activitypub) | The Activity Streams 2.0 profile of 0019 §10 and 0021: object building, actor, WebFinger and NodeInfo documents,… | `serde_json`, a signature crate (§6) | pure |  |
 | Wikibase | [`scatter-wikibase-model`](CRATES.md#scatter-wikibase-model) | Entities, terms, sitelinks, statements, snaks, data values and data types | `scatter-normalize`, `scatter-pages` | pure | yes |
 |  | [`scatter-wikibase-ids`](CRATES.md#scatter-wikibase-ids) | How Triplespace names Wikibase entities: the ID forms, and value IRIs stored as entity IDs | `scatter-wikibase-model`, `scatter-providers`, `scatter-keyed`, `scatter-wikibase-rdf`, `oxrdf` | pure | yes |

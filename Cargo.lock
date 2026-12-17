@@ -3196,6 +3196,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "scatter-files"
+version = "0.1.0"
+dependencies = [
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "scatter-identity"
 version = "0.1.0"
 

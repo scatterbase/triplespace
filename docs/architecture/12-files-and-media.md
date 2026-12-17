@@ -30,7 +30,7 @@ Three reserved numbers are implemented, as [0008](../decisions/0008-namespaces-a
 
 ### 1.3 Upload records
 
-*Sources: [0039](../decisions/0039-files-and-media.md) §2.*
+*Sources: [0039](../decisions/0039-files-and-media.md) §2, A18.*
 
 A file version is a record of the payload type **`scatter:v0/upload`**, appended to the tenant's `pages` partition and keyed by the file page's ID. Like every record in `pages` it takes a revision ID ([0013](../decisions/0013-postgres-storage.md) §6) and needs a base offset ([0006](../decisions/0006-log-integrity-and-erasure.md) §8). So **a file page has one history** in which text revisions, statement change sets and uploads interleave in the order they were made ([0038](../decisions/0038-page-metadata-and-categories.md) §1).
 
@@ -39,6 +39,10 @@ A file version is a record of the payload type **`scatter:v0/upload`**, appended
 | Content | `action` (`upload`, `overwrite`, `revert`, `import`); `sha256` (32 bytes), the address of the bytes ([03](03-storage-caches-and-search.md) §8); `sha1` (20 bytes), for MediaWiki compatibility only; `size`; `mime`; `media_type` (MediaWiki's `BITMAP`, `DRAWING`, `AUDIO`, `VIDEO`, `MULTIMEDIA`, `OFFICE`, `TEXT`, `ARCHIVE`, `3D`); `width`, `height`, `pages` and `duration` where the type has them; for `revert`, the coordinates of the version reverted to; for `import`, the upstream timestamp and uploader ([0007](../decisions/0007-actor-identity.md) §5) |
 | Comment | The upload summary |
 | Attestation | Who uploaded, as for every record |
+
+**In the content part, `sha256` and `sha1` are lowercase hexadecimal strings** ([0039](../decisions/0039-files-and-media.md) A18): the part is JSON whose CBOR is its structure ([01](01-log-and-records.md) §3.2), which has no byte strings. `duration` is whole milliseconds, so the part holds no float.
+
+**A signed upload carries its own content part** ([0039](../decisions/0039-files-and-media.md) A18). A client that signs an upload ([01](01-log-and-records.md) §2.4) supplies every field of the content part, and the server, which computes the same fields from the bytes, refuses the upload when any differs. Nothing the server fills in therefore enters a signed part. An unsigned upload supplies none, and the server fills them.
 
 **The log commits to the bytes without holding them.** The content part carries the SHA-256 of the bytes, and the content part is committed to by the header ([0015](../decisions/0015-record-format-and-partition-registry.md) §1). A verifier holding the record and the blob can check one against the other (§9); a verifier without the blob can still check the log. The content part is salted like every part, so the hash of an erased version cannot be read from its header.
 
@@ -73,11 +77,13 @@ Bytes live in the blob store of [03](03-storage-caches-and-search.md) §8, addre
 
 ### 3.1 The stash and the type registry
 
-*Sources: [0039](../decisions/0039-files-and-media.md) §5.*
+*Sources: [0039](../decisions/0039-files-and-media.md) §5, A18.*
 
 **The stash** holds uploads that have no record yet: a chunked upload being assembled, or a file stashed with warnings for the uploader to confirm. MediaWiki's `filekey`, `stash` and chunked `offset`/`filesize` parameters work against it. A stash entry belongs to one actor, is not readable by anyone else, and expires (`files.stash_ttl`, default 48 hours); its row is in `ops.upload_stash` ([03](03-storage-caches-and-search.md) §4.9). The write path from stash to `sha256/` key to record is in [03](03-storage-caches-and-search.md) §8.
 
 **The type registry**, `docs/registry/file-types.toml`, lists each permitted type: extensions, MIME type, MediaWiki media type, the magic-byte signature used to detect it, whether it may be served `inline` or only as an `attachment` (§4.4), and its thumbnailer (§3.4). The instance `site` setting `files.types` lists the types the instance allows, by default the registry's `default = true` entries (raster images, SVG, PDF, common audio and video); a tenant `site` setting may narrow that list but not widen it. Types MediaWiki prohibits outright (executables, HTML, JavaScript, `.php` and the rest of `$wgProhibitedFileExtensions`) are never permitted, whatever configuration says.
+
+**The `json` type** ([0039](../decisions/0039-files-and-media.md) A18) is `default = false`, is served only as an attachment, and is detected by a strict parse: the whole file is one JSON value in UTF-8, and nothing else. It is allowed on a tenant whose `credentials.registry` is on, whatever `files.types` says, which is the one case of a tenant allowing a type its instance's list leaves out ([25](25-credential-registries.md) §1).
 
 `files.stash_ttl`, `files.max_size`, `files.thumb_widths` and `files.thumb_concurrency` are tenant `site` settings ([23](23-configuration-and-registry.md) §3).
 
