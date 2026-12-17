@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-09
-- **Updated:** 2026-12-05 (A2)
+- **Updated:** 2026-12-16 (A3)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [Wikibase data model and ontology contract](../api/wikibase-compat.md), [MediaWiki compatibility contract](../api/mediawiki-compat.md), [0082](0082-source-form-and-the-shared-view.md), [0083](0083-write-path-in-three-tiers.md)
 
@@ -85,3 +85,10 @@ James's direction, from the design review of 2026-10-09:
 - **Source:** Direct: Claude, while building the refusal of a value change on a mirror-owned statement (SCA-407), 2026-12-05; unconfirmed
 - **Change:** extends §3
 - **Summary:** The `ts-foreign-statement` error carries a `foreign` member: `statement`, the first mirror-owned statement whose value the submission changes; `graphs`, the graphs that assert it; and `statements`, every such statement. §3 said the refusal names the statement's graph and did not say how, and the site's editor and the client libraries need it as data, not as a sentence. The refusal is made by the Action API's write modules before the diff; a revert builds its change set with the same diff and is not refused, so a revert that takes a mirror-owned statement's value back suppresses it and adds the earlier state under a new local GUID, which is what the diff did for every caller before the refusal was built. A change to such a statement's rank alone is now written as `override{rank}`, as §2 says, where the diff had suppressed and re-added it. Text added to 18 §2.5.
+
+### A3. A snak written without a data type is stored with its property's
+
+- **Date:** 2026-12-16
+- **Source:** Direct: Claude, while building the indexing of identifiers written without a data type (found with SCA-639), 2026-12-16; unconfirmed
+- **Change:** extends §1
+- **Summary:** Before the diff, every snak of a Wikibase write that names no `datatype` (main snak, qualifier or reference) is given its property's, read from the property's current state; a snak whose property has no state keeps none, and one that names a type keeps it. Wikibase clients leave `datatype` out, since Wikibase derives it from the property, and such snaks were stored untyped, so `view.identifier`, which indexes only `external-id` main snaks, inference and the RDF passed them over: an identifier written through `wbeditentity` or `wbsetclaim` was never found by `GET /identifiers`, a `create-or-add` match key or a resolver. `wbcreateclaim` and `wbsetqualifier` already typed their snak from the property. Filling at write time was chosen over deriving the type when projecting, which would make the identifier index of one entity depend on another's state; adoption already types its snaks this way (05 §7.1), and the page bundle's `datatypes` (0012 A92) stays for snaks stored untyped before. The diff compares Wikibase hashes, which leave the data type out, so an echoed statement stored untyped is not rewritten; data stored before this keeps no type until its statement is next written, and indexing it needs a backfill that types the stored snaks, not a re-projection. Text added to 18 §2.5.

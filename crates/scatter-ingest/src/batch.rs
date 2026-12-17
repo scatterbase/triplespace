@@ -281,6 +281,9 @@ async fn prepare<S: IngestStore>(
             }
         };
         op.complete(order);
+        // A snak stored without its property's data type is passed over by what reads it
+        // by type, the identifier index among them (05 §3.7).
+        op.type_snaks(&datatypes);
         let problems = validate(&op, &cx_v);
         if !problems.is_empty() {
             out.push((

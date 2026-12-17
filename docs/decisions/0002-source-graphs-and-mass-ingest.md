@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-24
-- **Updated:** 2026-12-13 (A51)
+- **Updated:** 2026-12-16 (A52)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -543,3 +543,9 @@ Replaced text: 05 §3.2 ("`create-or-add` with `overwrite` and a base revision i
 - **Change:** extends §8.2
 - **Summary:** The `add` an `overwrite` becomes carries its `baserevid` to the write, which checks it and does not store it, as payloads.md §3.3 has for any base. A `baserevid` in a provider's range asserts only that the entity has no local record, as any base in a mirror's range does; one in the local range that names no record of the entity is refused. An `overwrite` is written alone, never in a block, so that it gets its base check. Chapter text: payloads.md §3.3.
 
+### A52. A batch types the snaks that name no data type
+
+- **Date:** 2026-12-16
+- **Source:** Direct: Claude, while building the indexing of identifiers written without a data type (found with SCA-639), 2026-12-16; unconfirmed
+- **Change:** extends §8.6
+- **Summary:** The property type map a batch is validated against also gives each snak of a `create`, `create-or-add` or `add` that names no data type its property's, before validation; a snak whose property the map does not know stays untyped, a `put` keeps the state its mirror served, and an `adopt` is typed by its adoption. It is the ingest API's half of 0084 A3: an untyped `external-id` snak was stored without its type and never reached `view.identifier`, so a later `create-or-add` could not match on it. Text added to 05 §3.7.

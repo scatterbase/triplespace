@@ -10,6 +10,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 |---|---|---|
 | [0002 A48](0002-source-graphs-and-mass-ingest.md#a48-an-edit-that-only-repeats-a-statement-writes-nothing) | 2026-11-09 | An edit that only repeats a statement writes nothing |
 | [0002 A51](0002-source-graphs-and-mass-ingest.md#a51-how-an-overwrites-base-is-checked) | 2026-12-13 | How an overwrite's base is checked |
+| [0002 A52](0002-source-graphs-and-mass-ingest.md#a52-a-batch-types-the-snaks-that-name-no-data-type) | 2026-12-16 | A batch types the snaks that name no data type |
 | [0003 A21](0003-statement-ui.md#a21-a-tenants-role-record-written-from-the-command-line) | 2026-11-30 | A tenant's role record, written from the command line |
 | [0003 A22](0003-statement-ui.md#a22-the-role-map-is-reported-in-siteinfo) | 2026-12-04 | The role map is reported in `siteinfo` |
 | [0003 A23](0003-statement-ui.md#a23-the-full-view-is-property-on-the-entitys-address-and-the-rest-of-a-large-group-stays-folded-on-the-page) | 2026-12-04 | The full view is `?property=` on the entity's address, and the rest of a large group stays folded on the page |
@@ -133,6 +134,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0083 A8](0083-write-path-in-three-tiers.md#a8-the-workers-commands-and-the-first-fan-out-on-the-queue) | 2026-11-23 | The worker's commands, and the first fan-out on the queue |
 | [0083 A9](0083-write-path-in-three-tiers.md#a9-the-write-in-two-transactions-as-built) | 2026-11-23 | The write in two transactions, as built |
 | [0084 A2](0084-wikibase-writes-against-the-resolved-view.md#a2-the-refusal-of-a-value-change-names-its-statements-and-graphs-in-a-foreign-member-and-a-revert-is-not-refused) | 2026-12-05 | The refusal of a value change names its statements and graphs in a `foreign` member, and a revert is not refused |
+| [0084 A3](0084-wikibase-writes-against-the-resolved-view.md#a3-a-snak-written-without-a-data-type-is-stored-with-its-propertys) | 2026-12-16 | A snak written without a data type is stored with its property's |
 | [0086 A15](0086-theming.md#a15-control-boundaries-and-the-focus-outline-on-the-pages-canvas) | 2026-12-05 | Control boundaries and the focus outline on the page's canvas |
 | [0087 A6](0087-account-registration-and-challenges.md#a6-registration-loose-ends-from-building-the-challenge) | 2026-10-30 | Registration: loose ends from building the challenge |
 | [0090 A9](0090-converting-talk-pages-comment-by-comment.md#a9-imported-posts-on-the-page-what-the-thread-read-sends-and-how-a-heading-post-is-drawn) | 2026-12-06 | Imported posts on the page: what the thread read sends, and how a heading post is drawn |
