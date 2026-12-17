@@ -38,10 +38,14 @@ export interface FileData extends Common {
 	datatypes: string[];
 	/** Where the mapped table is posted: `Special:CreateManyEntities`. */
 	open: string;
-	/** The draft the file fills, or nothing. */
+	/** The draft the file fills, or nothing: a draft with rows waiting is not filled. */
 	draft: string;
-	/** That draft's headers when it is a saved mapping: columns and no rows. */
+	/** The named draft's headers: its saved mapping (ADR 0106 A13). */
 	columns: string[] | null;
+	/** That draft's statements on every item, one per line. */
+	shared?: string | null;
+	/** That draft's reference on every statement, one snak per line. */
+	reference?: string | null;
 }
 
 /** A column of a Table page. */

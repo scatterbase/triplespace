@@ -1923,6 +1923,7 @@
 	"ts-createentities-more": "One run writes $1 rows. The first $1 are written first, and the page then goes on with the $2 after them, a run at a time, under the same batch.",
 	"ts-createentities-report-next": "$1 {{PLURAL:$1|row is|rows are}} still to be written, in the next run.",
 	"ts-createentities-continue": "Write the next rows",
+	"ts-createfromfile-waiting": "$1 has $2 rows waiting to be written. Its columns are used as a saved mapping, and the file opens as a new table, so those rows stay as they are.",
 	"ts-createfromfile-title": "Create items from a file",
 	"ts-createfromfile-intro": "Choose a file of items to create. A table (CSV, TSV, XLSX or JSON Lines) has its columns mapped onto labels, descriptions and properties, and then opens in Special:CreateManyEntities. A file of QuickStatements commands is read as Special:QuickStatements reads them. Nothing is written until you have checked the rows there.",
 	"ts-createfromfile-file": "File",

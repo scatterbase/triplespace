@@ -1352,6 +1352,49 @@ async fn a_file_and_quickstatements_open_as_the_table() {
         .await;
     assert!(none.body.contains("Choose a file first."), "{}", none.body);
 
+    // 21 §6.8; 0106 A13: a draft's columns are a mapping even with rows waiting in it, and
+    // a file then opens as a new table, leaving those rows where they are.
+    let token = Browser::field(&opened.body, "token");
+    let saved = owner
+        .post_form(
+            "/wiki/Special:CreateManyEntities",
+            &[
+                ("token", &token),
+                ("wpStep", "preview"),
+                ("wpSave", "1"),
+                ("rows", &format!("label,{p_kind}\nWaiting,{city}\n")),
+                ("draftname", "monthly"),
+            ],
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::SEE_OTHER, "{}", saved.body);
+    let draft = "Table:Drafts/Owner/monthly";
+    let page = owner
+        .get(&format!("/wiki/Special:CreateEntitiesFromFile/{draft}"))
+        .await;
+    assert!(
+        page.body.contains("has 1 rows waiting to be written"),
+        "{}",
+        page.body
+    );
+    let opened = owner
+        .post_multipart(
+            &format!("/wiki/Special:CreateEntitiesFromFile/{draft}"),
+            &[],
+            Some(format!("label,{p_kind}\nSalem,{city}\n").as_bytes()),
+        )
+        .await;
+    assert_eq!(opened.status, StatusCode::OK, "{}", opened.body);
+    assert!(
+        !opened
+            .body
+            .contains(&format!("name=\"draft\" value=\"{draft}\"")),
+        "a new table, not the draft: {}",
+        opened.body
+    );
+    let kept = stored_table(&mut owner, draft).await;
+    assert_eq!(kept["staged"]["rows"][0]["cells"][0], "Waiting");
+
     // A file of QuickStatements commands is read as that page reads them.
     let commands = format!(
         "CREATE\nLAST|Len|\"Salem\"\nLAST|Den|\"capital of Oregon\"\nLAST|{p_kind}|{city}|S{}|\"https://example.org/salem\"\n{city}|Aen|\"town\"\n",

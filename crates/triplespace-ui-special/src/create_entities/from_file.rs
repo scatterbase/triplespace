@@ -9,8 +9,10 @@
 //! (`ui/src/grid`), and the result is posted to `Special:CreateManyEntities` as text. A
 //! QuickStatements file is sent here as any form's file is.
 //!
-//! `Special:CreateEntitiesFromFile/{table title}` fills a draft: a draft holding columns
-//! and no rows is a saved mapping, which a file of its shape goes under without the step.
+//! `Special:CreateEntitiesFromFile/{table title}` fills a draft, and its columns are a saved
+//! mapping, which a file of their shape goes under without the step. A draft with rows
+//! still waiting is not filled, which would put the file's rows in place of them: the
+//! file opens as a new table under its columns (0106 A13).
 
 use std::collections::BTreeMap;
 
@@ -21,7 +23,7 @@ use super::table::rows_of;
 use super::{HandoffPage, Typed, draft, error, handoff, open, quickstatements, viewer};
 use crate::new_entity::offered;
 use triplespace_ui_kit::Site;
-use triplespace_ui_kit::codex::{Action, Button, Weight};
+use triplespace_ui_kit::codex::{Action, Button, Message, MessageKind, Weight};
 use triplespace_ui_kit::controls::{ControlModel, FieldRow};
 use triplespace_ui_kit::frame::title_url;
 use triplespace_ui_kit::pages::{self, Context, Params, Peer};
@@ -37,9 +39,17 @@ fn draft_of(title: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The page: one file, for the draft `draft` where one is named. `columns` are that
-/// draft's headers when it holds columns and no rows (a saved mapping).
-fn model(cx: &Context, draft: &str, columns: Option<&[String]>, can_new: bool) -> HandoffPage {
+/// The page: one file, for the draft `draft` where one is named. `saved` is that draft's
+/// table, whose header row, statements on every item and reference on every statement are
+/// its saved mapping; `fills` is whether the file fills the draft, which it does when no
+/// rows wait in it.
+fn model(
+    cx: &Context,
+    draft: &str,
+    saved: Option<&draft::Text>,
+    fills: bool,
+    can_new: bool,
+) -> HandoffPage {
     let m = &cx.m;
     let data = serde_json::json!({
         "page": "file",
@@ -50,8 +60,10 @@ fn model(cx: &Context, draft: &str, columns: Option<&[String]>, can_new: bool) -
         "datatypes": offered(&cx.site),
         "conceptBase": cx.site.concept_base,
         "open": format!("/wiki/{}", super::TITLE),
-        "draft": draft,
-        "columns": columns,
+        "draft": if fills { draft } else { "" },
+        "columns": saved.and_then(|s| s.rows.first()),
+        "shared": saved.map(|s| s.shared.as_str()),
+        "reference": saved.map(|s| s.reference.as_str()),
         "messages": m.with_prefix("ts-sheet-"),
     });
     HandoffPage {
@@ -125,7 +137,8 @@ pub async fn serve(
     };
     let mut named = draft_of(title);
     let mut notices = Vec::new();
-    let mut columns: Option<Vec<String>> = None;
+    let mut saved: Option<draft::Text> = None;
+    let mut fills = true;
     if gate.is_none() && !named.is_empty() {
         match super::stored(site, &cx, &incoming, &named).await {
             Err(e) => return pages::api_failed(&cx, headers, &e),
@@ -135,17 +148,29 @@ pub async fn serve(
             }
             Ok(Ok(found)) => {
                 named = found.title;
-                // A saved mapping: columns, and no rows left to write.
-                if let Ok(text) = draft::text(&found.definition, &cx.site.lang)
-                    && text.rows.len() == 1
-                {
-                    columns = text.rows.into_iter().next();
+                // Its columns are a saved mapping; rows waiting in it are kept, and the
+                // file opens as a new table (0106 A13).
+                if let Ok(text) = draft::text(&found.definition, &cx.site.lang) {
+                    fills = text.rows.len() <= 1;
+                    if !fills {
+                        notices.push(
+                            Message::block(
+                                MessageKind::Notice,
+                                &cx.m.with(
+                                    "ts-createfromfile-waiting",
+                                    &[&named, &(text.rows.len() - 1).to_string()],
+                                ),
+                            )
+                            .model(),
+                        );
+                    }
+                    saved = Some(text);
                 }
             }
         }
     }
     let can_new = gate.is_none() && super::may_create_properties(site, &incoming).await;
-    let mut page = model(&cx, &named, columns.as_deref(), can_new);
+    let mut page = model(&cx, &named, saved.as_ref(), fills, can_new);
     page.gate = gate;
     page.notices = notices;
     handoff(
@@ -175,7 +200,7 @@ pub async fn post(
     };
     let named = draft_of(title);
     let again = |cx: &Context, gate, problem: Option<String>| {
-        let mut page = model(cx, &named, None, false);
+        let mut page = model(cx, &named, None, true, false);
         page.gate = gate;
         page.notices = problem.iter().map(|p| error(p)).collect();
         handoff(
@@ -211,9 +236,22 @@ pub async fn post(
         let problem = cx.m.with("ts-createfromfile-empty", &[name]);
         return again(&cx, None, Some(problem));
     }
+    // A draft with rows waiting is not filled: the file opens as a new table (0106 A13).
+    // A draft that cannot be read is named anyway, for the form to say why.
+    let waiting = !named.is_empty()
+        && match super::stored(site, &cx, &incoming, &named).await {
+            Ok(Ok(found)) => {
+                draft::text(&found.definition, &cx.site.lang).is_ok_and(|t| t.rows.len() > 1)
+            }
+            _ => false,
+        };
     let typed = Typed {
         rows: text,
-        draft: named.clone(),
+        draft: if waiting {
+            String::new()
+        } else {
+            named.clone()
+        },
         ..Typed::default()
     };
     open(site, &mut cx, headers, &incoming, typed, Vec::new()).await

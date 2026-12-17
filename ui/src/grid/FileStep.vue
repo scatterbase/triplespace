@@ -21,10 +21,10 @@
 // The file of Special:CreateEntitiesFromFile (ADR 0106 §7, A6, A9; 21 §6.8). A chosen
 // file is read here and never uploaded: its columns are mapped, and the table that
 // comes of it is posted as text to Special:CreateManyEntities, whose form opens holding
-// it. A draft with columns and no rows is a saved mapping: a file of its shape goes
-// under its columns without the step. A file of QuickStatements commands is not a
-// table: the page's own form sends it, and the server reads it as
-// Special:QuickStatements does.
+// it. A draft's columns are a saved mapping: a file of its shape goes under them
+// without the step, filling the draft, or a new table where rows wait in it (A13). A
+// file of QuickStatements commands is not a table: the page's own form sends it, and
+// the server reads it as Special:QuickStatements does.
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { CdxMessage } from '@wikimedia/codex';
 import type { Api } from '../edit/api';
@@ -48,8 +48,9 @@ const mapping = ref<FileSheet | null>( null );
 const problem = ref( '' );
 const sending = ref( '' );
 
-// Posts the table to the page that edits it.
-function open( rows: string[][], reference: string[] ): void {
+// Posts the table to the page that edits it, with the statements on every item where a
+// saved mapping has them.
+function open( rows: string[][], reference: string[], shared = '' ): void {
 	const doc = props.form.ownerDocument;
 	const post = doc.createElement( 'form' );
 	post.method = 'post';
@@ -59,6 +60,7 @@ function open( rows: string[][], reference: string[] ): void {
 		[ 'wpStep', 'open' ],
 		[ 'rows', textOf( rows, false ) ],
 		[ 'reference', reference.join( '\n' ) ],
+		[ 'shared', shared ],
 		[ 'draft', props.data.draft ]
 	];
 	for ( const [ name, value ] of fields ) {
@@ -97,9 +99,11 @@ async function chosen(): Promise<void> {
 		const kept = ( props.data.columns ?? [] ).filter( ( h ) => h.toLowerCase() !== 'id' );
 		const known = kept.some( ( h ) => column( h, props.data.lang ).kind !== 'plain' );
 		if ( known && kept.length === sheet.headers.length ) {
-			// A saved mapping: a draft with columns and no rows, and a file of its shape.
+			// A saved mapping: the draft's columns, and a file of their shape, under the
+			// draft's statements on every item and its reference on every statement.
 			sending.value = t( 'ts-sheet-map-saved', String( sheet.rows.length ) );
-			open( [ kept, ...sheet.rows ], [] );
+			const reference = ( props.data.reference ?? '' ).split( '\n' ).filter( ( l ) => l.trim() );
+			open( [ kept, ...sheet.rows ], reference, props.data.shared ?? '' );
 			return;
 		}
 		mapping.value = sheet;
