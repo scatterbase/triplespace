@@ -37,6 +37,7 @@ scatter-wikibase-rdf.workspace = true
 scatter-wikibase-shape.workspace = true
 scatter-wikibase-resolve.workspace = true
 triplespace-accounts.workspace = true
+triplespace-client.workspace = true
 triplespace-notify.workspace = true
 triplespace-api-ingest.workspace = true
 triplespace-db.workspace = true

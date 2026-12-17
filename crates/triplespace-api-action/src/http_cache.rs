@@ -27,46 +27,10 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
 use sha2::{Digest as _, Sha256};
 
-/// How long a proxy keeps a public response by default (0014 §6), and the value a
-/// deployment's `cache.s_maxage` replaces ([`with_s_maxage`]).
-pub const S_MAXAGE: u32 = 60;
-
-/// How long a proxy may serve a public response past `s-maxage` while it fetches it again,
-/// at the default `s-maxage`.
-pub const STALE_WHILE_REVALIDATE: u32 = 300;
-
-/// `cache_control` with the deployment's `s-maxage` (`cache.s_maxage`; 03 §9.6 step 3,
-/// §10.1) in place of the default, or `None` where nothing changes: a value that is not
-/// public, or carries an `s-maxage` other than the default, is left as it is. A proxy that
-/// cannot purge by tag is given a shorter one, so that a restriction reaches it sooner; one
-/// that can may be given a longer one. `stale-while-revalidate` is at most five times the
-/// `s-maxage`, so that a short one is not undone by serving a stale answer for five
-/// minutes, and is left out at 0 (0014 A43).
-#[must_use]
-pub fn with_s_maxage(cache_control: &str, s_maxage: u32) -> Option<String> {
-    let default = format!("s-maxage={S_MAXAGE}");
-    if s_maxage == S_MAXAGE
-        || !cache_control.starts_with("public")
-        || !cache_control.split(',').any(|d| d.trim() == default)
-    {
-        return None;
-    }
-    let stale = STALE_WHILE_REVALIDATE.min(s_maxage.saturating_mul(5));
-    let directives: Vec<String> = cache_control
-        .split(',')
-        .map(str::trim)
-        .filter_map(|d| {
-            if d == default {
-                Some(format!("s-maxage={s_maxage}"))
-            } else if d.starts_with("stale-while-revalidate=") {
-                (stale > 0).then(|| format!("stale-while-revalidate={stale}"))
-            } else {
-                Some(d.to_string())
-            }
-        })
-        .collect();
-    Some(directives.join(", "))
-}
+/// The default `s-maxage` and `stale-while-revalidate` of a public response, and the rule
+/// that puts a deployment's `cache.s_maxage` in place of the default (0014 §6, A43), shared
+/// with the site's pages (0005 A140).
+pub use triplespace_client::cache_control::{S_MAXAGE, STALE_WHILE_REVALIDATE, with_s_maxage};
 
 /// How long a client may keep a [`Class::Stable`] response without revalidating, and the
 /// ceiling of the web tier's `web.cache.max_ttl` (0057 §5).

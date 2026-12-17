@@ -28,6 +28,7 @@ pub mod account;
 pub mod activity;
 pub mod api;
 pub mod cache;
+pub mod cache_control;
 pub mod create;
 pub mod email;
 pub mod entity;

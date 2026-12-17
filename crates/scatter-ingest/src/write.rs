@@ -454,7 +454,7 @@ impl Base {
     }
 }
 
-/// The base check of a write to a key (01 §7; implements 0006 §8 (A46)), inside the unit of
+/// The base check of a write to a key (01 §7; implements 0006 §8 (A59)), inside the unit of
 /// work. With
 /// a base, the partition is locked first, so that no record appended after the check
 /// and before the write goes unseen; then a newer record than the base, or with

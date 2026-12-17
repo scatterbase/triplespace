@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-15 (A139)
+- **Updated:** 2026-12-16 (A140)
 - **Author:** James Hare / Claude Opus; revision by James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -1196,5 +1196,14 @@ Replaced text: none.
 - **Source:** 0121 §2
 - **Change:** extends §2
 - **Summary:** A new substrate crate, `scatter-zbase32`, pure and building for WebAssembly, holds z-base-32 and the key ID of a public key, which `scatter-log` and `scatter-actors` each encoded on their own; both now depend on it, and `scatter-log` re-exports the two functions under their old names. Chapter text: 22 §2.1.
+
+Replaced text: none.
+
+### A140. The `s-maxage` rule lives in `triplespace-client`
+
+- **Date:** 2026-12-16
+- **Source:** Direct: Claude, while removing the copy of the `s-maxage` rule a code review found, 2026-12-16; unconfirmed
+- **Change:** extends §2
+- **Summary:** `triplespace-client` holds the default `s-maxage` and `stale-while-revalidate` of a public answer and the rule that puts a deployment's `s-maxage` in their place (0014 A43, A48), and the API crates depend on it; the API sends its public answers by that rule and the site its public pages, where `triplespace-ui-kit` had kept a copy of it, since rule 10 keeps the site's crates from the API's. `triplespace-client` is the one crate both may reach that opens no store on the instance's behalf, and it already holds the site's cache of public API answers, which reads the same headers. The alternatives were a new pure crate holding only the rule, as `scatter-zbase32` was made for z-base-32 (A139), a crate for two constants and a function; and keeping the copy, which two releases could let drift apart. Chapter text: 22 §2.1 (`crates.toml`).
 
 Replaced text: none.

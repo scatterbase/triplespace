@@ -1,6 +1,6 @@
 # 0119. The shared cache in Valkey
 
-- **Status:** Accepted with proposed amendment (A11)
+- **Status:** Accepted
 - **Date:** 2026-12-13
 - **Updated:** 2026-12-16 (A11)
 - **Author:** James Hare / Claude Opus
