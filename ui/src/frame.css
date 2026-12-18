@@ -110,6 +110,14 @@ h3 {
 	font-weight: 500;
 }
 
+/* The site's logo (`site.logo`, 12 §4.5), before its name. */
+.ts-header__logo {
+	height: 1.75em;
+	width: auto;
+	margin-inline-end: 0.5em;
+	vertical-align: middle;
+}
+
 .ts-header__site:visited {
 	color: var( --color-base, #202122 );
 }

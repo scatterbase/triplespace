@@ -38,6 +38,8 @@ members = [
     "crates/scatter-log",
     "crates/scatter-mail",
     "crates/scatter-blob",
+    "crates/scatter-files",
+    "crates/triplespace-files",
     "crates/scatter-integrity",
     "crates/scatter-log-postgres",
     "crates/triplespace-db",
@@ -107,6 +109,8 @@ scatter-challenge = { path = "crates/scatter-challenge" }
 scatter-log = { path = "crates/scatter-log" }
 scatter-mail = { path = "crates/scatter-mail" }
 scatter-blob = { path = "crates/scatter-blob" }
+scatter-files = { path = "crates/scatter-files" }
+triplespace-files = { path = "crates/triplespace-files" }
 scatter-integrity = { path = "crates/scatter-integrity" }
 scatter-log-postgres = { path = "crates/scatter-log-postgres" }
 triplespace-db = { path = "crates/triplespace-db" }

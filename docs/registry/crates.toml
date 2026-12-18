@@ -608,9 +608,9 @@ The OAuth 2.0 authorization server: metadata, authorize, token, device, revoke a
 names = ["triplespace-files"]
 layer = "triplespace"
 summary = "The upload pipeline and stash"
-depends = ["triplespace-db", "triplespace-projections", "triplespace-cache", "triplespace-upstream", "scatter-blob", "scatter-files", "scatter-actors"]
+depends = ["triplespace-db", "triplespace-projections", "triplespace-cache", "triplespace-upstream", "scatter-log-postgres", "scatter-blob", "scatter-files", "scatter-actors"]
 contents = """
-The upload pipeline and stash; the media routes, signed URLs and response headers; thumbnail rendering and caching; reclamation, the orphan sweep and `ops.blob_delete`; takedown and expunge execution; the `tenant` and `mediawiki` file repositories in `proxy`, `link` and `mirror` modes, and the mirror job; file import and the adoption step ([0039](../decisions/0039-files-and-media.md) §5–11, §14); the site-asset route `{media base}/asset/{h}/{name}` ([0085](../decisions/0085-settings-and-preferences.md) §9)
+The upload pipeline and stash; the media routes, signed URLs and response headers; thumbnail rendering and caching; reclamation, the orphan sweep and `ops.blob_delete`; takedown and expunge execution; the `tenant` and `mediawiki` file repositories in `proxy`, `link` and `mirror` modes, and the mirror job; file import and the adoption step ([0039](../decisions/0039-files-and-media.md) §5–11, §14); the site-asset route `{media base}/asset/{h}/{name}` ([0085](../decisions/0085-settings-and-preferences.md) §9); the pipeline ends at the upload record's content part, which the API crates append in their own unit of work, and it takes its connection as `scatter-log-postgres`'s client, as the query layer does ([0039](../decisions/0039-files-and-media.md) A20)
 """
 
 [[crate]]

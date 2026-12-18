@@ -493,6 +493,8 @@ action_modules! { ctx, action;
     "edit", true => modules::editpage::run(ctx).await;
     "move", true => modules::movepage::run(ctx).await;
     "import", true => modules::import::run(ctx).await;
+    "upload", true => modules::upload::run(ctx).await;
+    "filerevert", true => modules::upload::revert(ctx).await;
     "delete", true => modules::moderation::delete(ctx).await;
     "undelete", true => modules::moderation::undelete(ctx).await;
     "protect", true => modules::moderation::protect(ctx).await;

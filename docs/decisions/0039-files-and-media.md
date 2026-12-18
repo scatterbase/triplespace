@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-11-17 (A17)
+- **Updated:** 2026-12-17 (A22)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0007](0007-actor-identity.md), [0019](0019-discussions.md), [0040](0040-instance-prerogatives.md), [0041](0041-content-models.md)
 
@@ -291,3 +291,40 @@ Replaced text: 12 §4.1.
 - **Summary:** `scatter-blob` defines the store over a small backend trait of its own and implements the `fs` backend itself, in place of `object_store`. `chrono` and `humantime` were declared unmaintained (RUSTSEC-2026-0543, RUSTSEC-2026-0542), and `object_store` depends on both in every release, `chrono` as part of its public API, so `cargo deny` failed on every branch. The calls made: (1) the trait holds only what the store uses: put, replacing or only if absent; a streamed write that takes its key when it completes and removes its temporary file if it is dropped unfinished; copy-if-absent; whole, ranged and streamed reads; metadata; delete; and a listing under a prefix; (2) the `s3` backend implements the same trait when it is built, on a client that does not bring in `chrono`, not yet chosen; (3) the `fs` backend keeps the directory form `object_store` gave it, so an existing store is read unchanged: each key segment percent-encoded with `object_store`'s character set, `.` and `..` encoded whole, writes made under `{path}#{n}` and renamed or hard-linked into place, such a temporary name never listed, empty directories removed after a delete, and nothing fsynced, as `object_store` did not by default; a listing now decodes the segments it returns, so a stash key with an encoded character parses back to itself, where it parsed to its encoded form before; and a prefix deletion lists every object before it deletes any. The chapter text is 03 §8, §9.2.
 
 Replaced text: 03 §8, §9.2.
+
+### A18. The `json` type, signed uploads and hashes as hexadecimal
+
+- **Date:** 2026-12-17
+- **Source:** Direct: James, design discussion of 2026-12-17, decided (1) and (2); (3) is Claude's, while building `scatter-files`; confirmed by James, 2026-12-17
+- **Change:** extends §2, §5
+- **Summary:** Three additions for credential registries (0122 A8) and the upload record's first build. (1) The file-type registry gains `json`: `default = false`, attachment only, detected by a strict parse of the whole file as one JSON value, and allowed on a tenant with `credentials.registry` on whatever `files.types` says, so that a registry can store its signed credentials as uploads without the instance allowing JSON everywhere. (2) A client that signs an upload supplies every field of the content part and the server refuses a mismatch with what it computes from the bytes, so that no server-filled value enters a signed part (01 §2.4). (3) In the content part `sha256` and `sha1` are lowercase hexadecimal strings, because the JSON to CBOR mapping is structural and has no byte strings (01 §3.2), and `duration` is whole milliseconds, so that the part holds no float. The chapter text is 12 §1.3, §3.1.
+
+### A19. How the file tables keep their counts
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building the file projection, 2026-12-17; confirmed by James, 2026-12-17
+- **Change:** extends §20
+- **Summary:** Five calls made in the file projection. (1) Hashes in `view.file`, `view.file_version`, `view.blob` and the two `ops` tables are lowercase hexadecimal text, as the upload record (A18) and the blob store's keys hold them, so no layer converts. (2) A hash's row of `view.blob` is recomputed from the version rows that name it, not incremented and decremented, so that a record applied twice leaves the same count; a count that reaches zero keeps its row with `refs = 0`. (3) `unreadable_since` is the time of the record that took the last readable reference, so a rebuild reproduces it. (4) The file projection moves `view.page`'s latest revision on, since an upload record is the page's revision and no text revision is written beside it. (5) A backup carries `ops.blob_delete`, so that an erasure whose bytes were still to go is finished after a restore, and leaves `ops.upload_stash`, whose entries expire in hours. The chapter text is 03 §4.9.
+
+### A20. Where the upload pipeline ends, and what its stash counts
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building the upload pipeline, 2026-12-17; confirmed by James, 2026-12-17
+- **Change:** amends §9; extends §5, §23
+- **Summary:** Six calls made in `triplespace-files`. (1) The pipeline ends at the upload record's content part: it stashes, checks, warns and copies the bytes to their address, and the API crate appends the record, with the page's `create` on a first upload, in its own unit of work, as it appends a page edit; the write path, the permission checks, the batch and the edit-conflict answer stay in one place, and `triplespace-files` needs no edge to the ingest crates. (2) `triplespace-files` gains the edge to `scatter-log-postgres`, for the client the query layer's functions take. (3) The checks run when the bytes arrive and again when they are published, since a stashed file may be published under another name, and so another type. (4) A stash entry is not counted in `view.blob`, where §9 counted it: its bytes are under `stash/`, not at a content address, so no count protects or frees them, and the entry's own row and expiry do. (5) A file with no bytes is refused with MediaWiki's `empty-file`. (6) A stash key is the time, the process and a counter with the file's extension; it is a name and no secret, since an entry is read only by its own actor. The chapter text is 12 §3.1, §5.3 and 03 §8.
+
+Replaced text: 12 §5.3.
+
+### A21. What the upload API answers, and what a version row keeps
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building the upload API, 2026-12-17; confirmed by James, 2026-12-17
+- **Change:** extends §5, §17, §20
+- **Summary:** Eight calls made in `action=upload`, `action=filerevert`, `prop=imageinfo` and `GET /file/{title}`. (1) `files.max_size` is 100 MB where nothing sets it, MediaWiki's own default. (2) An upload needs `upload` and `edit`, `createpage` on a new title, and `reupload` over an existing file, or `reupload-own` where the caller uploaded the current version; the page's ACLs are enforced as an edit's are. (3) The same bytes as the current version are refused with `fileexists-no-change` whatever `ignorewarnings` says, as in MediaWiki. (4) The description page's text on a first upload is `text`, else the comment; `text` is ignored on an overwrite. (5) An upload record takes no base offset from the caller: an edit of the description page in the meantime is no conflict with a new version. (6) `filerevert` names a version by MediaWiki's archive name, the second it was uploaded in before `!`; a version whose bytes are hidden or erased cannot be named, and a revert to the bytes the file already has is `filerevert-identical`. (7) `view.file_version` keeps each record's time, uploader and comment, since no other projection reads upload records yet: uploads do not yet appear in recent changes, page history or the logs. (8) `GET /file/{title}` answers a file whose current bytes are hidden or erased as a missing one, gives `preferred` as the original until thumbnails exist, and adds `sha256`. The chapter text is 12 §3.1 and 03 §4.9.
+
+### A22. How the media base answers, and how a site asset is named
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building the media routes and site assets, 2026-12-17; confirmed by James, 2026-12-17
+- **Change:** extends §7
+- **Summary:** Seven calls made in the file and asset routes and the settings check. (1) The media routes are served at the wiki's own origin under `/media`, the default `media.base_url`; a media base on another origin is the deployment's to route to the same handlers, and until signed URLs exist a request there, carrying no session, is served only what anyone may read. (2) A response to a caller with no identity is `public` with the long `s-maxage`; one a session opened is `private, max-age=86400`, since the hash makes the bytes immutable and the reader could read them. (3) A deleted file's versions are 404 to everyone from the media routes, the deletion group included, until signed URLs carry the check for them. (4) A recorded type the registry does not know is served as `application/octet-stream`, as an attachment. (5) A site asset is drawn by the site itself: it is served inline whatever its type, under the policy without `sandbox` that 12 §4.5 gave SVG assets. (6) A `site-asset` value resolves to the newest standing version of the titled file whose bytes have the pinned SHA-1, and the asset route names that version by its SHA-256 as every media route does; whether a version may be named is answered to the settings planner by the route that can read the tenant's files, so the command line, which cannot, refuses to set one, and an asset has no instance default, a file being one wiki's. (7) `siteinfo`'s `general` reports `uploadsenabled` and `maxuploadsize` where the server keeps a blob store, and `logo` and `favicon` as the asset URLs. The chapter text is 12 §4.1, §4.4 and §4.5.

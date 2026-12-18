@@ -12,6 +12,9 @@ publish = false
 [dependencies]
 ed25519-dalek.workspace = true
 scatter-blob.workspace = true
+scatter-files.workspace = true
+futures-util.workspace = true
+triplespace-files.workspace = true
 scatter-actors.workspace = true
 scatter-challenge.workspace = true
 scatter-ingest.workspace = true

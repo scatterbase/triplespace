@@ -332,7 +332,9 @@ async fn the_backup_key_set() {
             "ops.entity_fetch",
             "ops.visibility_epoch",
             "ops.tenant_epoch",
-            "ops.cache_epoch"
+            "ops.cache_epoch",
+            // Deletions of bytes still owed (03 §4.9).
+            "ops.blob_delete"
         ]
     );
     let live_sequences: Vec<(String, i64, bool)> = triplespace_cli::common::connect(&database)

@@ -10854,6 +10854,56 @@
           }
         }
       }
+    },
+    "/file/{title}": {
+      "parameters": [
+        {
+          "name": "title",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "The file's title, with or without the `File:` prefix."
+        }
+      ],
+      "get": {
+        "operationId": "getFile",
+        "summary": "Read a file's current version",
+        "description": "The current version of a file in the shape of MediaWiki REST's `v1/file` (architecture 12 §7.1): who uploaded it and when, and its original. `preferred` is the original until thumbnails are built, and there is no `thumbnail`. A file the caller may not read, or whose current version's bytes are hidden or erased, is answered as a missing one.",
+        "responses": {
+          "200": {
+            "description": "The file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`ts-no-file`: no file has this title, or none the caller may read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalidtitle`: the title is not one a file can have.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -15352,6 +15402,157 @@
               "integer",
               "null"
             ]
+          }
+        }
+      },
+      "FileView": {
+        "type": "object",
+        "description": "A file's current version, in the shape of MediaWiki REST's `v1/file` (architecture 12 §7.1).",
+        "required": [
+          "title",
+          "file_description_url",
+          "latest",
+          "preferred",
+          "original"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The file's title without its namespace prefix."
+          },
+          "file_description_url": {
+            "type": "string"
+          },
+          "latest": {
+            "type": "object",
+            "required": [
+              "timestamp",
+              "user"
+            ],
+            "properties": {
+              "timestamp": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "user": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "description": "The uploader; both fields `null` where the uploader is hidden or erased."
+              }
+            }
+          },
+          "preferred": {
+            "type": "object",
+            "required": [
+              "mediatype",
+              "size",
+              "width",
+              "height",
+              "duration",
+              "url"
+            ],
+            "properties": {
+              "mediatype": {
+                "type": "string",
+                "description": "MediaWiki's media type: `BITMAP`, `DRAWING`, `AUDIO`, `VIDEO`, `OFFICE`, `TEXT`, `3D`, `UNKNOWN` and the rest."
+              },
+              "size": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The size in bytes."
+              },
+              "width": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "height": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "duration": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "The duration in seconds, for a timed type."
+              },
+              "url": {
+                "type": "string",
+                "description": "Where the bytes are served: `{media base}/file/{sha256}/{name}`."
+              }
+            }
+          },
+          "original": {
+            "type": "object",
+            "required": [
+              "mediatype",
+              "size",
+              "width",
+              "height",
+              "duration",
+              "url"
+            ],
+            "properties": {
+              "mediatype": {
+                "type": "string",
+                "description": "MediaWiki's media type: `BITMAP`, `DRAWING`, `AUDIO`, `VIDEO`, `OFFICE`, `TEXT`, `3D`, `UNKNOWN` and the rest."
+              },
+              "size": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The size in bytes."
+              },
+              "width": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "height": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "duration": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "The duration in seconds, for a timed type."
+              },
+              "url": {
+                "type": "string",
+                "description": "Where the bytes are served: `{media base}/file/{sha256}/{name}`."
+              }
+            }
+          },
+          "sha256": {
+            "type": "string",
+            "description": "The SHA-256 of the bytes, which MediaWiki's shape does not carry."
           }
         }
       }

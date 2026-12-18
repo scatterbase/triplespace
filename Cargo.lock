@@ -3196,6 +3196,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "scatter-files"
+version = "0.1.0"
+dependencies = [
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "scatter-identity"
 version = "0.1.0"
 
@@ -4335,6 +4345,7 @@ dependencies = [
  "base64",
  "deadpool-postgres",
  "ed25519-dalek",
+ "futures-util",
  "moka",
  "mwdump",
  "percent-encoding",
@@ -4342,6 +4353,7 @@ dependencies = [
  "scatter-actors",
  "scatter-blob",
  "scatter-challenge",
+ "scatter-files",
  "scatter-ingest",
  "scatter-keyed",
  "scatter-log",
@@ -4375,6 +4387,7 @@ dependencies = [
  "triplespace-cache",
  "triplespace-cache-control",
  "triplespace-db",
+ "triplespace-files",
  "triplespace-notify",
  "triplespace-projections",
  "triplespace-rdf",
@@ -4565,6 +4578,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "triplespace-files"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "futures",
+ "scatter-blob",
+ "scatter-files",
+ "scatter-log-postgres",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-postgres",
+ "triplespace-db",
+ "triplespace-projections",
+]
+
+[[package]]
 name = "triplespace-notify"
 version = "0.1.0"
 dependencies = [
@@ -4588,6 +4619,7 @@ dependencies = [
  "ed25519-dalek",
  "oxrdf",
  "scatter-actors",
+ "scatter-files",
  "scatter-identity",
  "scatter-keyed",
  "scatter-log",

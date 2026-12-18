@@ -199,3 +199,15 @@ magic = "woff"
 serve = "attachment"
 thumbnailer = "none"
 default = true
+
+# JSON documents: a credential registry's signed Open Badges credentials and status lists
+# (0039 A18; 0122 A8). Detected by a strict parse of the whole file, since JSON has no
+# signature. Allowed on a tenant with `credentials.registry` on, whatever `files.types` says.
+[[type]]
+extensions = ["json"]
+mime = "application/json"
+media_type = "TEXT"
+magic = "json"
+serve = "attachment"
+thumbnailer = "none"
+default = false

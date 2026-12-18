@@ -378,6 +378,38 @@ pub(crate) fn check_token(
     }
 }
 
+/// Whether each site asset a patch names may be named (0085 §8): read here, where the
+/// tenant's files can be, and answered to the planner. The refusals, by key.
+async fn asset_refusals(
+    app: &App,
+    origin: &Origin,
+    headers: &HeaderMap,
+    patch: &Patch,
+    scope: Scope,
+) -> Result<BTreeMap<String, String>, Response> {
+    use triplespace_accounts::settings::{SettingType, SettingsRegistry};
+    let is_asset = |k: &String| {
+        SettingsRegistry::embedded()
+            .get(k)
+            .is_some_and(|d| d.ty == SettingType::SiteAsset)
+    };
+    if !patch.set.keys().any(is_asset) {
+        return Ok(BTreeMap::new());
+    }
+    if scope != Scope::Tenant {
+        return Ok(patch
+            .set
+            .keys()
+            .filter(|k| is_asset(k))
+            .map(|k| (k.clone(), format!("`{k}` is set at a wiki's own base")))
+            .collect());
+    }
+    let ctx = crate::acl::context(app, origin.clone(), headers).await?;
+    triplespace_api_action::modules::media::asset_refusals(&ctx, &patch.set)
+        .await
+        .map_err(|e| internal(&e.info))
+}
+
 /// `PATCH /settings`.
 pub async fn patch(
     State(app): State<App>,
@@ -430,7 +462,14 @@ pub async fn patch(
         Scope::Tenant => Target::Tenant,
         Scope::Instance => Target::Instance,
     };
-    let rights = |r: &str| holds(&caller, scope, r);
+    let refusals = match asset_refusals(&app, &origin, &headers, &patch, scope).await {
+        Ok(r) => r,
+        Err(r) => return r,
+    };
+    let rights = triplespace_api_action::modules::media::AssetRights {
+        holds: |r: &str| holds(&caller, scope, r),
+        refusals: &refusals,
+    };
     let now = triplespace_api_action::edit::now_micros();
     // The checks of a login change read logins and OAuth clients through the accounts
     // service (0013 §4, A101); the save itself is the public API's.

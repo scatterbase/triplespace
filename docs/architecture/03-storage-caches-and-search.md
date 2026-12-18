@@ -948,18 +948,20 @@ The talk listing reads `view.thread_attachment` and `view.foreign_thread` and me
 
 ### 4.9 Files
 
-*Sources: [0039](../decisions/0039-files-and-media.md) §20; [0065](../decisions/0065-mediainfo-captions-and-commons.md) §4.*
+*Sources: [0039](../decisions/0039-files-and-media.md) §20, A19, A21; [0065](../decisions/0065-mediainfo-captions-and-commons.md) §4.*
 
 | Schema | Table | Holds |
 |---|---|---|
 | `view` | `file` | `(tenant, page_id, current_partition, current_offset, sha256, mime, media_type, size, width, height)`: the current version of each file page; gains `mediainfo_id` for the foreign file's `WDM` ([0065](../decisions/0065-mediainfo-captions-and-commons.md) §4) |
-| `view` | `file_version` | `(tenant, page_id, partition, offset, revid, action, sha256, sha1, size, mime, media_type, width, height, pages, duration, metadata jsonb, visibility)`, indexed by `sha256` and by `sha1` |
+| `view` | `file_version` | `(tenant, page_id, partition, offset, revid, time, actor_key, comment, action, sha256, sha1, size, mime, media_type, width, height, pages, duration, metadata jsonb, visibility)`, indexed by `sha256` and by `sha1`; `time`, `actor_key` and `comment` are the record's own, kept here since no other projection reads upload records yet ([0039](../decisions/0039-files-and-media.md) A21) |
 | `view` | `blob` | `(scope, sha256, size, refs, readable_refs, unreadable_since, state)`: the reference count of [0039](../decisions/0039-files-and-media.md) §9, `unreadable_since` for reclamation, `state` `present` or `gone`. The projection is a pure count with no side effect: byte destruction is an `ops` job that takes a hash whose count reached zero, re-checks the count at the live head under a lock, and deletes, so a replay destroys nothing (§6.1) |
 | `view` | `file_link` | `(tenant, from_page_id, file_name)`: file usage ([0039](../decisions/0039-files-and-media.md) §13) |
 | `view` | `file_block` | `(alg, hash, takedown_id, expunged boolean)`: from `blob` ACLs and `expunge` records ([0039](../decisions/0039-files-and-media.md) §10), read on every upload and every serve |
 | `view` | `file-repo` in `registry` | Repository configuration ([0039](../decisions/0039-files-and-media.md) §11) |
 | `ops` | `upload_stash` | `(key, tenant, actor_key, sha256, sha1, size, mime, warnings, created, expires)` ([0039](../decisions/0039-files-and-media.md) §5) |
 | `ops` | `blob_delete` | Objects queued for deletion by erasure, expunge and the orphan sweep, with attempts, so that a store outage delays deletion and never forgets it |
+
+**How the count is kept** ([0039](../decisions/0039-files-and-media.md) A19). Hashes in these tables are lowercase hexadecimal text, as the upload record and the blob store's keys hold them. A hash's row of `view.blob` is recomputed from the version rows that name it each time one of them changes, never stepped up or down, so that applying a record twice leaves what applying it once does. A count that reaches zero keeps its row, with `refs = 0`, which is what the `ops` job reads. `unreadable_since` is the time of the record that took the hash's last readable reference, not the time it was projected, so a rebuild computes the same instant. An upload record is its page's revision ([12](12-files-and-media.md) §1.3), so the file projection also moves `view.page`'s latest revision on. A backup carries `ops.blob_delete`, so that an erasure whose bytes were still to go is finished after a restore, and leaves `ops.upload_stash`, whose entries expire in hours.
 
 **Projection order.** The file projection runs in step 2 of §6.1 with pages, after the ACL projection, since `visibility` and `readable_refs` read ACLs; for an interactive write it is applied for the written file page in the after-commit slot of §6.2, so an upload, deletion or takedown is effective on the next request. Metadata extraction ([0039](../decisions/0039-files-and-media.md) §6) runs behind, as the search indexer does, and a version is served before its metadata is ready.
 
@@ -1373,7 +1375,7 @@ Everything derived from shared source graphs alone is computed once, for the ins
 
 ## 8. The blob store
 
-*Sources: [0039](../decisions/0039-files-and-media.md) §3, A17; [0033](../decisions/0033-backend-stack.md) §5, A32.*
+*Sources: [0039](../decisions/0039-files-and-media.md) §3, A17, A20; [0033](../decisions/0033-backend-stack.md) §5, A32.*
 
 **Bytes live in a blob store, addressed by SHA-256.** A substrate crate, `scatter-blob`, defines the store over a small backend trait of its own: put (replacing, or only if absent), a streamed write that takes its key only when it completes, copy-if-absent, whole, ranged and streamed reads, metadata, delete, and a listing under a prefix ([0039](../decisions/0039-files-and-media.md) A17). It implements the `fs` backend itself, on tokio's filesystem calls, and the `s3` backend implements the same trait when it is built, on a client not yet chosen that does not bring in `chrono`. The store was first built over the [`object_store`](https://crates.io/crates/object_store) crate (Apache Arrow), which was dropped when `chrono`, part of its public API, was declared unmaintained; the `fs` backend keeps the directory form `object_store` gave it, so a directory written by either is read by the other: each key segment percent-encoded with the same characters, writes made under a temporary `{path}#{n}` name that is never listed, and the directories a deletion empties removed. Two backends are supported and tested:
 
@@ -1396,7 +1398,7 @@ The backend is **deployment configuration**, read from the server's configuratio
 
 Objects under `sha256/` are **immutable**: a key's bytes never change, and identical bytes have one key. So the store needs no locks, a move or rename touches no object, deduplication is free, and two servers writing the same file at once write the same bytes to the same key, which is harmless.
 
-**Bytes first, then the record.** An upload streams into `stash/` while the server computes SHA-256 and SHA-1 and enforces the size limit, is validated ([0039](../decisions/0039-files-and-media.md) §5), and is copied to its `sha256/` key unless an object is already there. Only then is the `upload` record appended. A crash leaves at worst an unreferenced object, which the **orphan sweep** deletes after a grace period (`files.orphan_grace`, default 24 hours); it never leaves a record pointing at bytes that were never stored.
+**Bytes first, then the record.** An upload streams into `stash/` while the server computes SHA-256 and SHA-1 and enforces the size limit, is validated ([0039](../decisions/0039-files-and-media.md) §5), and is copied to its `sha256/` key unless an object is already there. Only then is the `upload` record appended. A crash leaves at worst an unreferenced object, which the **orphan sweep** deletes after a grace period (`files.orphan_grace`, default 24 hours); it never leaves a record pointing at bytes that were never stored. The pipeline, `triplespace-files`, ends at the record's content part: the API crate appends the record, with the page's `create` on a first upload, in its own unit of work, as it appends a page edit ([0039](../decisions/0039-files-and-media.md) A20).
 
 **Staging in `scatter-blob`** ([0039](../decisions/0039-files-and-media.md) A15). A streamed write whose caller names no stash key is staged under a store-generated key, `stash/tmp-{pid}-{nanos}-{n}`, which a crash leaves for the orphan sweep like any other. Committing a staged write is copy-if-absent to the `sha256/` key and then deletion of the stash object; a commit retried after the stash object is already gone succeeds when the address holds an object, so a crash between the two steps is retried harmlessly, and fails as not found only when neither exists. The `fs` backend creates its root directory if it is missing and removes a shard directory when its last object goes.
 

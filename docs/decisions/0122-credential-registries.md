@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-17 (A7)
+- **Updated:** 2026-12-17 (A8)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -216,3 +216,12 @@ Replaced text: 25 §3.
 - **Source:** Direct: Claude, while building the public profile route, 2026-12-17; confirmed by James, 2026-12-17
 - **Change:** extends §4
 - **Summary:** Two calls made while building `GET /actor/{key}` (07 §3.1). (1) An account whose name is hidden from the reader answers `actor-not-found`, the answer for an account that does not exist, and not a profile with the name left out: its links would name the person the hide covers. An operator or a bot whose name is hidden is left out of another account's profile. (2) A link on the profile has the shape `GET /account` gives the holder, `target` included, since the target is in the public record already. The RDF of a link is still not built: nothing in the code projects the metadata graph's accounts yet (0007 §7), and a link's triples wait on that.
+
+### A8. A local file, two writes, and names from the award's ID
+
+- **Date:** 2026-12-17
+- **Source:** Direct: James, design discussion of 2026-12-17, decided (1)–(3); the file names in (2) and (3) and the rule in (4) are Claude's, while planning file uploads; confirmed by James, 2026-12-17
+- **Change:** amends §7, §9, §10; extends §1
+- **Summary:** Four changes found while planning the uploads a registry needs. (1) The `credential` role is `localMedia`, not `commonsMedia`: the document is an upload in the tenant's own File namespace, which is what `localMedia` names (12 §7.1). (2) An award is carried out in two signed writes, not one change set: the award item first, then the upload of its credential and the `credential` statement. The credential's status entry takes its position from the award's ID, which the server mints, so the credential cannot be signed before the award exists. The file is `File:Credential {award ID}.json`, so a second issuer's upload finds it there and reads that as done, which keeps carrying out a request idempotent. (3) A status list is `File:Credential status {n}.json`, each signing a new version of the one file. (4) An issuer that finds an award with no `credential` statement finishes it, whoever began it, so an issuer that stops between the two writes leaves nothing undone. A registry tenant also allows the `json` file type (0039 A18). The chapter text is 25 §1, §3, §4.3, §5.1.
+
+Replaced text: 25 §3, §4.3, §5.1.

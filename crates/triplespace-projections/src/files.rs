@@ -1,0 +1,336 @@
+//! `view.file`, `view.file_version` and `view.blob` (step 2; 0039 §20; 03 §4.9) from the
+//! `scatter:v0/upload` records of a tenant's `pages` partition (12 §1.3).
+//!
+//! Each upload record is one row of `view.file_version`; the page's newest is its row of
+//! `view.file`; and `view.blob` counts, for each scope and hash, the versions whose content
+//! part stands. An upload is a revision of its page, so the record also moves
+//! `view.page`'s latest revision on.
+//!
+//! **The count is recomputed, never stepped** ([`recount`]): a hash's row is the count of
+//! the version rows that name it, so applying a record twice leaves what applying it once
+//! does. **Nothing here destroys bytes** (0039 §9; 0083 §6): a count that reaches zero is
+//! a row with `refs = 0`, which the `ops` job reads.
+//!
+//! A version is *readable* when its content is not hidden (`visibility`'s content bit,
+//! which the moderation projection sets from `record` ACLs, [`set_visibility`]) and its
+//! page is not deleted ([`page_changed`]). `unreadable_since` is when a hash's last
+//! readable version went, by the time of the record that took it, so that a rebuild
+//! computes the same instant.
+//!
+//! Not built yet: an erasure made while the views stand does not reach these rows (a
+//! rebuild does, since an erased record's content part is absent on replay), stash entries
+//! are not counted, the scope is always the tenant's (`files.separation = tenant`, 12 §2),
+//! and metadata is not extracted.
+
+use scatter_files::{PAYLOAD_UPLOAD, Upload};
+use scatter_log::header::Header;
+use scatter_log::record::Record;
+use scatter_log_postgres::PgClient;
+use scatter_projection::{Applied, Backend, BoxFuture, Projection, Step};
+
+use crate::backend::PgCx;
+use crate::common::{attested, comment, content, partition_info, time_of, to_jsonb};
+
+fn sql(e: &tokio_postgres::Error) -> String {
+    crate::common::describe(e)
+}
+
+/// The scope of the instance's own files, which no tenant's slug can name (12 §2).
+pub const INSTANCE_SCOPE: &str = "_instance";
+
+/// The blob-store scope a tenant's references count against under `tenant` separation:
+/// its slug, and the instance's own scope for the instance's pages.
+#[must_use]
+pub fn scope_of(tenant: &str) -> &str {
+    if tenant.is_empty() {
+        INSTANCE_SCOPE
+    } else {
+        tenant
+    }
+}
+
+/// `view.file`, `view.file_version` and `view.blob`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct FileProjection;
+
+/// Recomputes a hash's row of `view.blob` from the versions that name it in the tenant,
+/// as of `at`, the time of the record that changed them.
+pub async fn recount<C: PgClient>(
+    cx: &C,
+    tenant: &str,
+    sha256: &str,
+    at: std::time::SystemTime,
+) -> Result<u64, String> {
+    cx.execute(
+        "INSERT INTO view.blob AS b (scope, sha256, size, refs, readable_refs, unreadable_since)
+         SELECT $2, $3, coalesce(max(v.size), 0), count(*)::int,
+                (count(*) FILTER (WHERE v.visibility & 1 = 0 AND NOT coalesce(p.deleted, false)))::int,
+                NULL
+           FROM view.file_version v
+           LEFT JOIN view.page p ON p.tenant = v.tenant AND p.page_id = v.page_id
+          WHERE v.tenant = $1 AND v.sha256 = $3
+         ON CONFLICT (scope, sha256) DO UPDATE SET
+           refs = EXCLUDED.refs,
+           readable_refs = EXCLUDED.readable_refs,
+           size = CASE WHEN EXCLUDED.refs > 0 THEN EXCLUDED.size ELSE b.size END",
+        &[&tenant, &scope_of(tenant), &sha256],
+    )
+    .await
+    .map_err(|e| sql(&e))?;
+    cx.execute(
+        "UPDATE view.blob SET unreadable_since =
+           CASE WHEN readable_refs > 0 THEN NULL ELSE coalesce(unreadable_since, $3) END
+         WHERE scope = $1 AND sha256 = $2
+           AND (readable_refs > 0) IS DISTINCT FROM (unreadable_since IS NULL)",
+        &[&scope_of(tenant), &sha256, &at],
+    )
+    .await
+    .map_err(|e| sql(&e))
+}
+
+/// Sets a version's visibility bits, from a `record` ACL on its upload record, and
+/// recounts its hash. A record that is no file version is left alone.
+pub async fn set_visibility<C: PgClient>(
+    cx: &C,
+    tenant: &str,
+    partition: i64,
+    offset: i64,
+    visibility: i16,
+    at: std::time::SystemTime,
+) -> Result<u64, String> {
+    let row = cx
+        .query_opt(
+            "UPDATE view.file_version SET visibility = $4
+              WHERE tenant = $1 AND partition = $2 AND \"offset\" = $3
+             RETURNING sha256",
+            &[&tenant, &partition, &offset, &visibility],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    let Some(row) = row else {
+        return Ok(0);
+    };
+    if let Some(sha256) = row.get::<_, Option<String>>(0) {
+        recount(cx, tenant, &sha256, at).await?;
+    }
+    Ok(1)
+}
+
+/// Recounts every hash a page's versions name: what a deletion or undeletion of the page
+/// changes, since a deleted page's versions are unreadable and still count (12 §5.3).
+pub async fn page_changed<C: PgClient>(
+    cx: &C,
+    tenant: &str,
+    page_id: i64,
+    at: std::time::SystemTime,
+) -> Result<(), String> {
+    let rows = cx
+        .query(
+            "SELECT DISTINCT sha256 FROM view.file_version
+              WHERE tenant = $1 AND page_id = $2 AND sha256 IS NOT NULL",
+            &[&tenant, &page_id],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    for row in rows {
+        recount(cx, tenant, &row.get::<_, String>(0), at).await?;
+    }
+    Ok(())
+}
+
+/// Writes a version's row; whether it is new.
+async fn write_version(
+    cx: &PgCx,
+    tenant: &str,
+    page_id: i64,
+    (partition, offset): (i64, i64),
+    revid: Option<i64>,
+    (at, actor, comment): (std::time::SystemTime, Option<&str>, Option<&str>),
+    u: Option<&Upload>,
+) -> Result<bool, String> {
+    let int = |n: Option<u32>| n.and_then(|n| i32::try_from(n).ok());
+    let big = |n: Option<u64>| n.and_then(|n| i64::try_from(n).ok());
+    cx.query_one(
+        "INSERT INTO view.file_version
+               (tenant, page_id, partition, \"offset\", revid, action, sha256, sha1, size, mime,
+                media_type, width, height, pages, duration, time, actor_key, comment)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+                     $16, $17, $18)
+             ON CONFLICT (partition, \"offset\") DO UPDATE SET
+               tenant = EXCLUDED.tenant, page_id = EXCLUDED.page_id, revid = EXCLUDED.revid,
+               action = EXCLUDED.action, sha256 = EXCLUDED.sha256, sha1 = EXCLUDED.sha1,
+               size = EXCLUDED.size, mime = EXCLUDED.mime, media_type = EXCLUDED.media_type,
+               width = EXCLUDED.width, height = EXCLUDED.height, pages = EXCLUDED.pages,
+               duration = EXCLUDED.duration, time = EXCLUDED.time,
+               actor_key = EXCLUDED.actor_key, comment = EXCLUDED.comment
+             RETURNING (xmax = 0)",
+        &[
+            &tenant,
+            &page_id,
+            &partition,
+            &offset,
+            &revid,
+            &u.map(|u| u.action.name()),
+            &u.map(|u| u.sha256.as_str()),
+            &u.map(|u| u.sha1.as_str()),
+            &u.and_then(|u| i64::try_from(u.size).ok()),
+            &u.map(|u| u.mime.as_str()),
+            &u.and_then(|u| {
+                serde_json::to_value(u.media_type)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_owned))
+            }),
+            &u.and_then(|u| int(u.width)),
+            &u.and_then(|u| int(u.height)),
+            &u.and_then(|u| int(u.pages)),
+            &u.and_then(|u| big(u.duration)),
+            &at,
+            &actor,
+            &comment,
+        ],
+    )
+    .await
+    .map(|r| r.get(0))
+    .map_err(|e| sql(&e))
+}
+
+async fn apply_record(cx: &PgCx, record: &Record) -> Result<Applied, String> {
+    let h = record.header();
+    let info = partition_info(cx, h.partition).await?;
+    let tenant = info.tenant.as_str();
+    let page_id = h
+        .page_id
+        .and_then(|p| i64::try_from(p).ok())
+        .ok_or("an upload record carries its page ID")?;
+    let partition = scatter_log_postgres::ids::partition_to_db(h.partition);
+    let offset = i64::try_from(h.offset).map_err(|e| e.to_string())?;
+    let revid = h.revid.and_then(|r| i64::try_from(r).ok());
+    let at = time_of(h.appended_at);
+    // An erased content part leaves a version with no bytes: its row stays, naming none.
+    let upload = match content(record)? {
+        Some(v) => Some(Upload::from_json(to_jsonb(&v))?),
+        None => None,
+    };
+    // The hash the row named before, where the record was applied already.
+    let before: Option<String> = cx
+        .query_opt(
+            "SELECT sha256 FROM view.file_version WHERE partition = $1 AND \"offset\" = $2",
+            &[&partition, &offset],
+        )
+        .await
+        .map_err(|e| sql(&e))?
+        .and_then(|r| r.get(0));
+    let (who, said) = (attested(record), comment(record));
+    let inserted = write_version(
+        cx,
+        tenant,
+        page_id,
+        (partition, offset),
+        revid,
+        (at, who.actor.as_deref(), said.as_deref()),
+        upload.as_ref(),
+    )
+    .await?;
+
+    // The current version is the page's newest upload record (12 §1.3).
+    cx.execute(
+        "INSERT INTO view.file
+           (tenant, page_id, current_partition, current_offset, sha256, mime, media_type, size, width, height)
+         SELECT tenant, page_id, partition, \"offset\", sha256, mime, media_type, size, width, height
+           FROM view.file_version
+          WHERE tenant = $1 AND page_id = $2
+          ORDER BY \"offset\" DESC LIMIT 1
+         ON CONFLICT (tenant, page_id) DO UPDATE SET
+           current_partition = EXCLUDED.current_partition, current_offset = EXCLUDED.current_offset,
+           sha256 = EXCLUDED.sha256, mime = EXCLUDED.mime, media_type = EXCLUDED.media_type,
+           size = EXCLUDED.size, width = EXCLUDED.width, height = EXCLUDED.height",
+        &[&tenant, &page_id],
+    )
+    .await
+    .map_err(|e| sql(&e))?;
+
+    // An upload is the page's revision: no null text revision is written beside it.
+    cx.execute(
+        "UPDATE view.page SET latest_offset = $3, latest_revid = $4, latest_at = $5,
+                revisions = revisions + $6
+          WHERE tenant = $1 AND page_id = $2 AND (latest_offset IS NULL OR latest_offset < $3)",
+        &[
+            &tenant,
+            &page_id,
+            &offset,
+            &revid,
+            &at,
+            &i32::from(inserted),
+        ],
+    )
+    .await
+    .map_err(|e| sql(&e))?;
+
+    let now = upload.map(|u| u.sha256);
+    for sha256 in [&before, &now].into_iter().flatten() {
+        recount(cx, tenant, sha256, at).await?;
+    }
+    Ok(Applied::rows(1))
+}
+
+impl<B: Backend<Cx = PgCx>> Projection<B> for FileProjection {
+    fn name(&self) -> &'static str {
+        "file"
+    }
+
+    fn step(&self) -> Step {
+        Step::Sources
+    }
+
+    fn accepts(&self, header: &Header) -> bool {
+        header.payload_type == PAYLOAD_UPLOAD
+    }
+
+    fn apply<'a>(
+        &'a self,
+        cx: &'a mut PgCx,
+        record: &'a Record,
+    ) -> BoxFuture<'a, Result<Applied, String>> {
+        Box::pin(async move { apply_record(cx, record).await })
+    }
+
+    fn reset<'a>(&'a self, cx: &'a mut PgCx, partition: u64) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            let info = partition_info(cx, partition).await?;
+            let p = scatter_log_postgres::ids::partition_to_db(partition);
+            let tenant = info.tenant.as_str();
+            // The hashes the partition's versions named: their counts are recomputed from
+            // what is left, which is nothing unless another partition names them.
+            cx.execute(
+                "DELETE FROM view.file f USING view.file_version v
+                  WHERE v.partition = $1 AND f.tenant = v.tenant AND f.page_id = v.page_id",
+                &[&p],
+            )
+            .await
+            .map_err(|e| sql(&e))?;
+            cx.execute(
+                "WITH gone AS (DELETE FROM view.file_version WHERE partition = $1 RETURNING sha256)
+                 DELETE FROM view.blob b USING gone
+                  WHERE b.scope = $2 AND b.sha256 = gone.sha256
+                    AND NOT EXISTS (SELECT 1 FROM view.file_version v
+                                     WHERE v.tenant = $3 AND v.sha256 = b.sha256 AND v.partition <> $1)",
+                &[&p, &scope_of(tenant), &tenant],
+            )
+            .await
+            .map(|_| ())
+            .map_err(|e| sql(&e))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // 0039 §4: a scope name beginning with `_` is the instance's own.
+    #[test]
+    fn a_tenants_scope_is_its_slug() {
+        assert_eq!(scope_of("librarybase"), "librarybase");
+        assert_eq!(scope_of(""), INSTANCE_SCOPE);
+    }
+}

@@ -228,6 +228,10 @@ pub struct WatchControl {
 pub struct Chrome<'a> {
     /// The site's name.
     pub sitename: &'a str,
+    /// The site's logo and icon, where settings name them (12 §4.5).
+    pub logo: Option<&'a str>,
+    /// The site's icon.
+    pub favicon: Option<&'a str>,
     /// The main page's title.
     pub mainpage: &'a str,
     /// What the site offers.
@@ -271,6 +275,10 @@ pub struct Model {
     pub dir: String,
     /// The site's name.
     pub sitename: String,
+    /// The logo's URL, drawn before the site's name in the header.
+    pub logo: Option<String>,
+    /// The icon's URL, linked from `<head>`.
+    pub favicon: Option<String>,
     /// The title, as shown.
     pub title: String,
     /// The title's language, where it differs from the page's.
@@ -671,6 +679,8 @@ pub fn model(
         lang: m.lang().to_string(),
         dir: m.dir().to_string(),
         sitename: chrome.sitename.to_string(),
+        logo: chrome.logo.map(str::to_string),
+        favicon: chrome.favicon.map(str::to_string),
         title: page.title.clone(),
         title_lang: page.title_lang.clone(),
         doc_title: page.doc_title.clone().unwrap_or_else(|| page.title.clone()),
@@ -830,6 +840,8 @@ mod tests {
     fn chrome(features: &Features) -> Chrome<'_> {
         Chrome {
             sitename: "Librarybase",
+            logo: Some("/media/asset/ab/Logo.png"),
+            favicon: Some("/media/asset/cd/Icon.png"),
             mainpage: "Project:Home",
             features,
             assets: assets::entries(),
@@ -871,13 +883,18 @@ mod tests {
         assert!(html.contains("class=\"ts-appearance__nojs\""));
         assert!(!html.contains("data-appearance"));
         assert!(html.contains("<title>Main Page – Librarybase</title>"));
+        // 0085 §8: the site's icon and logo are drawn from the asset route.
+        assert!(html.contains("<link rel=\"icon\" href=\"/media/asset/cd/Icon.png\">"));
+        assert!(html.contains(
+            "<img class=\"ts-header__logo\" src=\"/media/asset/ab/Logo.png\" alt=\"\">Librarybase</a>"
+        ));
         assert!(html.contains(">Librarybase</a>"));
         assert!(html.contains("name=\"search\""));
         // 0034 §4: what the box's suggestions start from is written beside it.
         assert!(html.contains(
             r#"<script type="application/json" id="ts-search-data">{"chain":["en","mul"],"kinds":["item","property","domain"],"lang":"en","messages":{"ts-typeahead-footer":"#
         ));
-        assert!(html.contains("href=\"/wiki/Project:Home\">Librarybase</a>"));
+        assert!(html.contains("href=\"/wiki/Project:Home\"><img class=\"ts-header__logo\""));
         assert!(html.contains("aria-current=\"page\">Read</a>"));
         assert!(html.contains(&Theme::shipped().href(Sheet::Palette, "parchment").unwrap()));
         assert!(html.contains("<p>x</p>"));

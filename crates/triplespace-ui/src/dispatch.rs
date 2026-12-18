@@ -301,7 +301,14 @@ pub async fn index_post(
 
 /// `/`: a redirect to the main page.
 pub async fn root(State(site): State<Site>, headers: HeaderMap, peer: Peer) -> Response {
-    dispatch(&site, &headers, peer, String::new(), &Params::default()).await
+    Box::pin(dispatch(
+        &site,
+        &headers,
+        peer,
+        String::new(),
+        &Params::default(),
+    ))
+    .await
 }
 
 /// `/wiki/{title}`.
@@ -316,7 +323,14 @@ pub async fn wiki(
     if resolver::is_resolver_title(&title) && !params.map.contains_key("action") {
         return resolver::serve(&site, &headers, peer, &title, &params).await;
     }
-    dispatch(&site, &headers, peer, display_title(&title), &params).await
+    Box::pin(dispatch(
+        &site,
+        &headers,
+        peer,
+        display_title(&title),
+        &params,
+    ))
+    .await
 }
 
 /// `/w/index.php` and `/index.php`: the title in `title=`.
@@ -333,7 +347,7 @@ pub async fn index_php(
         return resolver::serve(&site, &headers, peer, &raw, &params).await;
     }
     let title = display_title(raw);
-    dispatch(&site, &headers, peer, title, &params).await
+    Box::pin(dispatch(&site, &headers, peer, title, &params)).await
 }
 
 /// Everything else: the site's own 404.

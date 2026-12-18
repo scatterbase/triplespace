@@ -504,7 +504,11 @@ fn row_model(
     let label_text = label(m, def);
     let help_text = help(m, def);
     let edits = editable && kind != Kind::ReadOnly;
-    let (mut control, mut shown, mut reset) = (None, None, None);
+    let (mut control, mut shown, mut reset, mut lock) = (None, None, None, None);
+    let pinned = (kind == Kind::Asset)
+        .then(|| r.value.as_ref()?.get("sha1")?.as_str())
+        .flatten()
+        .map(|h| m.with("ts-settings-asset-pinned", &[&h[..h.len().min(8)]]));
     if edits {
         let typed;
         let value = match back.sent(&def.group) {
@@ -544,6 +548,21 @@ fn row_model(
             Scope::Instance => r.origin == "instance",
         };
         reset = own.then(|| reset_model(m, &def.key, &label_text));
+        // An asset pins a version: the box moves the pin to the file's newest (0085 §8).
+        if kind == Kind::Asset && r.value.is_some() {
+            lock = Some(ControlModel::Checkbox {
+                id: Some(format!("ts-n-{}", def.key)),
+                name: format!("n.{}", def.key),
+                value: "1".into(),
+                checked: back
+                    .sent(&def.group)
+                    .is_some_and(|f| f.contains_key(&format!("n.{}", def.key))),
+                label: Some(m.get("ts-settings-asset-newest")),
+                note: None,
+                disabled: false,
+                described_by: None,
+            });
+        }
     } else {
         shown = Some(match &r.value {
             None => absent(m, def),
@@ -561,11 +580,12 @@ fn row_model(
         control,
         shown,
         reset,
-        lock: None,
+        lock,
         shown_chip: None,
         note: r
             .unresolved_default
-            .then(|| m.get("ts-settings-unresolved-default")),
+            .then(|| m.get("ts-settings-unresolved-default"))
+            .or(pinned.filter(|_| edits)),
         history: Some(HistoryLink::of(m, &def.key, &label_text)),
         label: label_text,
     }
@@ -907,7 +927,8 @@ fn defaults_model(
     let editable = loaded.token.is_some() && may_configure(schema, &loaded.settings);
     let keys: Vec<&str> = tenant_defs
         .iter()
-        .filter(|d| Kind::of(d.edited_as()) != Kind::ReadOnly)
+        // An asset is a file of one wiki: it has no default for wikis (12 §4.5).
+        .filter(|d| !matches!(Kind::of(d.edited_as()), Kind::ReadOnly | Kind::Asset))
         .map(|d| d.key.as_str())
         .collect();
     let rows = tenant_defs
@@ -918,7 +939,7 @@ fn defaults_model(
             let id = format!("ts-d-{}", def.key);
             let name = format!("d.{}", def.key);
             let label_text = label(m, def);
-            let edits = editable && kind != Kind::ReadOnly;
+            let edits = editable && !matches!(kind, Kind::ReadOnly | Kind::Asset);
             let (mut control, mut shown, mut reset, mut lock, mut shown_chip) =
                 (None, None, None, None, None);
             if edits {
@@ -1276,6 +1297,10 @@ fn group_patch(
             continue;
         };
         let kind = Kind::of(def.edited_as());
+        if kind == Kind::Asset {
+            // Read from the wiki's files, in `asset_patch`.
+            continue;
+        }
         let current = loaded
             .settings
             .settings
@@ -1296,6 +1321,66 @@ fn group_patch(
         }
     }
     set
+}
+
+/// The site assets of a group section the reader changed (0085 §8). A value pins one
+/// version of a file by its SHA-1, so a save with the title unchanged and **Use the
+/// newest version** clear keeps the pin; a new title, or the box ticked, pins the
+/// file's current version, read from the wiki as the reader.
+async fn asset_patch(
+    site: &Site,
+    incoming: &Incoming,
+    m: &Messages,
+    f: &BTreeMap<String, String>,
+    loaded: &Loaded,
+    errors: &mut Errors,
+) -> Result<Map<String, Value>, ClientError> {
+    let mut set = Map::new();
+    let keys = f.get("keys").map_or("", String::as_str);
+    for key in keys.split_whitespace() {
+        let Some(def) = loaded.schema.settings.iter().find(|d| d.key == key) else {
+            continue;
+        };
+        if Kind::of(def.edited_as()) != Kind::Asset {
+            continue;
+        }
+        let Some(typed) = f.get(&format!("v.{key}")).map(|s| s.trim()) else {
+            continue;
+        };
+        if typed.is_empty() {
+            continue;
+        }
+        let current = loaded
+            .settings
+            .settings
+            .get(key)
+            .and_then(|r| r.value.as_ref());
+        let newest = f.contains_key(&format!("n.{key}"));
+        if !newest && current.and_then(|v| v["title"].as_str()) == Some(typed) {
+            continue;
+        }
+        let has_prefix = typed
+            .split_once(':')
+            .is_some_and(|(ns, _)| ns.trim().eq_ignore_ascii_case("file"));
+        let title = if has_prefix {
+            typed.to_string()
+        } else {
+            format!("File:{typed}")
+        };
+        match site.client().file_current(incoming, &title).await? {
+            None => errors
+                .entry(key.to_string())
+                .or_default()
+                .push(m.with("ts-settings-asset-missing", &[&title])),
+            Some((title, sha1)) => {
+                let value = json!({"title": title, "sha1": sha1});
+                if current != Some(&value) {
+                    set.insert(key.to_string(), value);
+                }
+            }
+        }
+    }
+    Ok(set)
 }
 
 /// The body of a section's save, and the reasons the form itself is not a save.
@@ -1369,7 +1454,19 @@ pub async fn post(
         Ok(d) => d,
         Err(e) => return pages::api_failed(&cx, headers, &e),
     };
-    let (body, errors) = patch_of(form, &loaded, &defs);
+    let (mut body, mut errors) = patch_of(form, &loaded, &defs);
+    if ![TENANCY, DEFAULTS].contains(&section.as_str()) && !form.map.contains_key("reset") {
+        match asset_patch(site, &incoming, &cx.m, &form.map, &loaded, &mut errors).await {
+            Ok(assets) if assets.is_empty() => {}
+            Ok(mut assets) => {
+                let set = body.entry("set").or_insert_with(|| json!({}));
+                if let Some(set) = set.as_object_mut() {
+                    set.append(&mut assets);
+                }
+            }
+            Err(e) => return pages::api_failed(&cx, headers, &e),
+        }
+    }
     let back_to = |saved: bool| {
         format!(
             "/wiki/{}{}#{}",

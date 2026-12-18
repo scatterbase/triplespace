@@ -210,7 +210,7 @@ Planning the thread records of a converted talk page, for every import job: `sca
 
 The `scatter:v0/upload` and `scatter:v0/expunge` payload types ([0039](../decisions/0039-files-and-media.md) §2, §10); the `file-name` normalizer; the file-type registry, embedding `docs/registry/file-types.toml`; type detection and the script and SVG checks (§5); metadata extraction; the transform grammar and the raster and SVG thumbnailers (§6). Pure
 
-**As built** (`scatter-files`): not a crate in the workspace yet.
+**As built** (`scatter-files`, from its `//!` docs and `implements` claims): Upload records and the checks on uploaded bytes (0039 §2, §5; 12 §1.2–1.3, §3.1–3.2). Claims no section in full yet.
 
 ### scatter-activitypub
 
@@ -476,11 +476,11 @@ The OAuth 2.0 authorization server: metadata, authorize, token, device, revoke a
 
 ### triplespace-files
 
-**Depends on:** `triplespace-db`, `triplespace-projections`, `triplespace-cache`, `triplespace-upstream`, `scatter-blob`, `scatter-files`, `scatter-actors`
+**Depends on:** `triplespace-db`, `triplespace-projections`, `triplespace-cache`, `triplespace-upstream`, `scatter-log-postgres`, `scatter-blob`, `scatter-files`, `scatter-actors`
 
-The upload pipeline and stash; the media routes, signed URLs and response headers; thumbnail rendering and caching; reclamation, the orphan sweep and `ops.blob_delete`; takedown and expunge execution; the `tenant` and `mediawiki` file repositories in `proxy`, `link` and `mirror` modes, and the mirror job; file import and the adoption step ([0039](../decisions/0039-files-and-media.md) §5–11, §14); the site-asset route `{media base}/asset/{h}/{name}` ([0085](../decisions/0085-settings-and-preferences.md) §9)
+The upload pipeline and stash; the media routes, signed URLs and response headers; thumbnail rendering and caching; reclamation, the orphan sweep and `ops.blob_delete`; takedown and expunge execution; the `tenant` and `mediawiki` file repositories in `proxy`, `link` and `mirror` modes, and the mirror job; file import and the adoption step ([0039](../decisions/0039-files-and-media.md) §5–11, §14); the site-asset route `{media base}/asset/{h}/{name}` ([0085](../decisions/0085-settings-and-preferences.md) §9); the pipeline ends at the upload record's content part, which the API crates append in their own unit of work, and it takes its connection as `scatter-log-postgres`'s client, as the query layer does ([0039](../decisions/0039-files-and-media.md) A20)
 
-**As built** (`triplespace-files`): not a crate in the workspace yet.
+**As built** (`triplespace-files`, from its `//!` docs and `implements` claims): The upload pipeline and stash (0039 §5; 12 §3.1–3.2; 03 §8): bytes into the blob store, the checks and warnings, and the content part of the upload record. Claims no section in full yet.
 
 ### triplespace-upstream
 

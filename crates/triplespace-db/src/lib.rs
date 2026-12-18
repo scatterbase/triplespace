@@ -330,6 +330,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0072_account_links",
         sql: include_str!("../migrations/0072_account_links.sql"),
     },
+    Migration {
+        name: "0073_files",
+        sql: include_str!("../migrations/0073_files.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.
