@@ -48,6 +48,7 @@
 						:placeholder="t( 'ts-sheet-lines-value-item' )"
 						:initial-id="line.value"
 						:initial-label="line.valueLabel"
+						accept-label
 						@pick="( id, label ) => pickValue( line, id, label )"
 					/>
 					<input
