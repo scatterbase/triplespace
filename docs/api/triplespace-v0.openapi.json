@@ -4536,7 +4536,7 @@
       "post": {
         "operationId": "erasePage",
         "summary": "Erase a page's revisions",
-        "description": "Erases every revision of the page in the tenant's `pages` partition, its first included, in one unit of work, with one `erase` record that names them by offset (architecture 01 §5.1, §5.3; ADR 0006 A39). With no `parts` the page is gone, as a rebuild leaves it: its title, links, categories and search text go, redirects to it no longer resolve, and its title may be created again under a new page ID. Needs `ts-erase`; a request made with a session cookie carries its CSRF token as `token` in the body.",
+        "description": "Erases every revision of the page in the tenant's `pages` partition, its first included, in one unit of work, with one `erase` record that names them by offset (architecture 01 §5.1, §5.3; ADR 0006 A39). With no `parts` the page is gone, as a rebuild leaves it: its title, links, categories and search text go, redirects to it no longer resolve, and its title may be created again under a new page ID. A thread is erased by its page ID too: with no `parts` its records lose their `text`, `comment` and `attestation` and the thread keeps its shell, its subject line, the tree of its posts and its place on its talk pages; with `parts` naming `content`, `text`, `comment` and `attestation` the thread is gone (ADR 0006 A63, A64). Needs `ts-erase`; a request made with a session cookie carries its CSRF token as `token` in the body.",
         "parameters": [
           {
             "name": "id",
