@@ -576,11 +576,20 @@ async fn ensure_restores_what_migrations_granted() {
         role::NOTIFY.into(),
         "SELECT".into()
     )));
+    // The public API's role may vacuum it, for the erasure worker (01 §5.2; 0013 A121),
+    // which shows it no row.
+    let vacuums = |g: &(String, String, String, String)| g.2 == role::SERVER && g.3 == "MAINTAIN";
     assert!(
         !granted
             .iter()
-            .any(|g| g.1 == "log.record_0000000000000008" && g.2 != role::ACCOUNTS),
+            .any(|g| g.1 == "log.record_0000000000000008" && g.2 != role::ACCOUNTS && !vacuums(g)),
         "the accounts partition is hidden from every role but the accounts role"
+    );
+    assert!(
+        granted
+            .iter()
+            .any(|g| g.1 == "log.record_0000000000000008" && vacuums(g)),
+        "and the public API's role may vacuum it"
     );
     assert_eq!(
         granted.iter().filter(|g| g.0 == "policy").count(),

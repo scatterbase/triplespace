@@ -48,6 +48,7 @@ pub mod site_stats;
 pub mod sources;
 pub mod tenants;
 pub mod threads;
+pub mod vacuum;
 pub mod watched;
 
 pub use activity::{ActivityProjection, observe_log_events};

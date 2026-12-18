@@ -94,6 +94,8 @@ REVOKE ALL ON FUNCTION ops.autoblock_note(text, text, text, integer), ops.autobl
 GRANT EXECUTE ON FUNCTION ops.autoblock_note(text, text, text, integer), ops.autoblock_for(text, text, text), ops.autoblock_list(text), ops.autoblock_lift(text, bigint) TO ts_server, ts_accounts;
 REVOKE ALL ON FUNCTION ops.ip_block_set(text, text, text[], text, text, timestamptz, boolean, boolean), ops.ip_block_for(text, text), ops.ip_block_list(text, text), ops.ip_block_lift(text, text, bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION ops.ip_block_set(text, text, text[], text, text, timestamptz, boolean, boolean), ops.ip_block_for(text, text), ops.ip_block_list(text, text), ops.ip_block_lift(text, text, bigint) TO ts_server, ts_accounts;
+GRANT MAINTAIN ON ALL TABLES IN SCHEMA log, view TO ts_server;
+ALTER DEFAULT PRIVILEGES IN SCHEMA log, view GRANT MAINTAIN ON TABLES TO ts_server;
 ";
 
 /// The row-level security of `log.record` that `0034_record_policies` gives, each policy
@@ -188,7 +190,9 @@ pub async fn ensure<C: GenericClient>(client: &C) -> Result<Ensured, tokio_postg
 }
 
 /// Grants a partition's record table to the roles that may see it. An `accounts`
-/// partition is granted to the accounts role alone and revoked from the others.
+/// partition is granted to the accounts role alone and revoked from the others. The
+/// public API's role may vacuum either (`MAINTAIN`), which shows it no row: the erasure
+/// worker connects as it (01 §5.2; 0013 A121).
 pub async fn grant_partition<C: GenericClient>(
     client: &C,
     partition: u64,
@@ -198,22 +202,26 @@ pub async fn grant_partition<C: GenericClient>(
     let sql = if is_accounts {
         format!(
             "REVOKE ALL ON {table} FROM {}, {}, {}, {};
-             GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO {};",
+             GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO {};
+             GRANT MAINTAIN ON {table} TO {};",
             role::SERVER,
             role::NOTIFY,
             role::FEDERATION,
             role::VERIFY,
-            role::ACCOUNTS
+            role::ACCOUNTS,
+            role::SERVER
         )
     } else {
         format!(
             "GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO {}, {}, {}, {};
-             GRANT SELECT ON {table} TO {};",
+             GRANT SELECT ON {table} TO {};
+             GRANT MAINTAIN ON {table} TO {};",
             role::SERVER,
             role::ACCOUNTS,
             role::NOTIFY,
             role::FEDERATION,
-            role::VERIFY
+            role::VERIFY,
+            role::SERVER
         )
     };
     client.batch_execute(&sql).await
