@@ -17,10 +17,13 @@
 //! readable version went, by the time of the record that took it, so that a rebuild
 //! computes the same instant.
 //!
-//! Not built yet: an erasure made while the views stand does not reach these rows (a
-//! rebuild does, since an erased record's content part is absent on replay), stash entries
-//! are not counted, the scope is always the tenant's (`files.separation = tenant`, 12 §2),
-//! and metadata is not extracted.
+//! An erasure made while the views stand brings a version's row to what a rebuild derives
+//! ([`erased`]; 12 §5.2, §5.3): with its content part gone it names no bytes, so no route
+//! serves them, and a hash whose count that brings to zero is queued in `ops.blob_delete`.
+//!
+//! Not built yet: the job that drains `ops.blob_delete` (12 §5.3), stash entries are not
+//! counted, the scope is always the tenant's (`files.separation = tenant`, 12 §2), and
+//! metadata is not extracted.
 
 use scatter_files::{PAYLOAD_UPLOAD, Upload};
 use scatter_log::header::Header;
@@ -34,6 +37,9 @@ use crate::common::{attested, comment, content, partition_info, time_of, to_json
 fn sql(e: &tokio_postgres::Error) -> String {
     crate::common::describe(e)
 }
+
+/// The payload type of an upload record, a file version (12 §1.3).
+pub const PAYLOAD: &str = PAYLOAD_UPLOAD;
 
 /// The scope of the instance's own files, which no tenant's slug can name (12 §2).
 pub const INSTANCE_SCOPE: &str = "_instance";
@@ -271,6 +277,52 @@ async fn apply_record(cx: &PgCx, record: &Record) -> Result<Applied, String> {
         recount(cx, tenant, sha256, at).await?;
     }
     Ok(Applied::rows(1))
+}
+
+/// Brings an upload record's version row to what a rebuild derives from it, once an
+/// erasure has taken some of its parts while the views stand (12 §5.2, §5.3; 0039 A23):
+/// with its content part gone the row names no hash, so neither the media route nor
+/// `prop=imageinfo` finds the bytes, and the page's current version, if it was this one,
+/// names none either; with its attestation or comment gone the row loses its uploader or
+/// comment. Where the erasure took the last reference to a hash, the hash is queued in
+/// `ops.blob_delete`, keyed by the object so that a repeat is a no-op, for the job that
+/// re-checks the count and destroys the bytes. A rebuild queues nothing, since destroying
+/// bytes is never a projection step (0083 §6).
+///
+/// # Errors
+///
+/// The database's, or a record that does not decode.
+pub async fn erased(cx: &PgCx, record: &Record) -> Result<(), String> {
+    let h = record.header();
+    let partition = scatter_log_postgres::ids::partition_to_db(h.partition);
+    let offset = i64::try_from(h.offset).map_err(|e| e.to_string())?;
+    let before: Option<String> = cx
+        .query_opt(
+            "SELECT sha256 FROM view.file_version WHERE partition = $1 AND \"offset\" = $2",
+            &[&partition, &offset],
+        )
+        .await
+        .map_err(|e| sql(&e))?
+        .and_then(|r| r.get(0));
+    apply_record(cx, record).await?;
+    let Some(sha256) = before else {
+        return Ok(());
+    };
+    if content(record)?.is_some() {
+        return Ok(());
+    }
+    let info = partition_info(cx, h.partition).await?;
+    let scope = scope_of(info.tenant.as_str());
+    cx.execute(
+        "INSERT INTO ops.blob_delete (scope, sha256, reason)
+         SELECT scope, sha256, 'erase' FROM view.blob
+          WHERE scope = $1 AND sha256 = $2 AND refs = 0
+         ON CONFLICT (scope, sha256) DO NOTHING",
+        &[&scope, &sha256],
+    )
+    .await
+    .map_err(|e| sql(&e))?;
+    Ok(())
 }
 
 impl<B: Backend<Cx = PgCx>> Projection<B> for FileProjection {

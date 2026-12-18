@@ -388,7 +388,28 @@ pub(crate) async fn bump_record_subject(
             }
             Err(_) => None,
         },
-        _ => None,
+        // A file version has no activity row yet (0039 A21), and its page is its subject:
+        // the page's answers, `prop=imageinfo` among them, show the version (0039 A24).
+        _ => {
+            let page: Option<i64> = cx
+                .query_opt(
+                    "SELECT page_id FROM view.file_version WHERE partition = $1 AND \"offset\" = $2",
+                    &[
+                        &scatter_log_postgres::ids::partition_to_db(partition),
+                        &i64::try_from(offset).map_err(|e| e.to_string())?,
+                    ],
+                )
+                .await
+                .map_err(|e| sql(&e))?
+                .map(|r| r.get(0));
+            match page {
+                Some(page) => {
+                    crate::generation::bump(cx, tenant, &[], &[page]).await?;
+                    Some(format!("page:{page}"))
+                }
+                None => None,
+            }
+        }
     })
 }
 

@@ -72,15 +72,18 @@ pub async fn get(
     }
     let db: &tokio_postgres::Client = &client;
     // A name or a key, as `/activity?actor=` takes either (18 §3.2). A name whose
-    // account is hidden leads nowhere, by the check below.
-    let key = match queries::actors::key_of(db, &tenant.slug, key.trim()).await {
+    // account is hidden leads nowhere, by the check below. Every answer that there is no
+    // such account echoes what was asked, never the key it resolved to, so that a hidden
+    // account answers as a name with no account does (0122 A7).
+    let asked_for = key.trim().to_owned();
+    let key = match queries::actors::key_of(db, &tenant.slug, &asked_for).await {
         Ok(Some((k, _))) => k,
-        Ok(None) => return none(&key),
+        Ok(None) => return none(&asked_for),
         Err(e) => return internal(&e),
     };
     let account = match queries::actors::account(db, &tenant.slug, &key).await {
         Ok(Some(a)) => a,
-        Ok(None) => return none(&key),
+        Ok(None) => return none(&asked_for),
         Err(e) => return internal(&e),
     };
     // The account, its operator and its bots: any of them may be hidden from this reader.
@@ -105,7 +108,7 @@ pub async fn get(
         Err(e) => return internal(&e),
     };
     if hidden.contains(&key) {
-        return none(&key);
+        return none(&asked_for);
     }
     let held = match links::of(db, &tenant.slug, &key).await {
         Ok(l) => l,

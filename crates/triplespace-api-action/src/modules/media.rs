@@ -10,12 +10,16 @@
 //!
 //! Every response carries the headers of 12 §4.4 (`triplespace_files::serve`), honours
 //! `Range` and `If-None-Match`, and is streamed from the store. What anyone may read is
-//! `public`; what the caller's own identity opened is `private`.
+//! `public`; what the caller's own identity opened is `private`. Its `Cache-Tag` names the
+//! bytes and the file (`blob:`, `file:`), and the version's record, the file's page and
+//! the tenant (`record:`, `page:`, `tenant:`; 0039 A24), the tags that hiding or erasing a
+//! version, deleting its page and making the wiki private already queue, so none of them leaves a public copy
+//! at the proxy for the 30 days of its `s-maxage`.
 //!
 //! Not built yet: thumbnails, proxied repositories, signed URLs for a media base on
 //! another origin than the wiki's (a request there carries no session, so it is served
-//! only what anyone may read), a type set's font files as assets, and the purge of the
-//! `blob:` and `file:` tags when a version becomes unreadable.
+//! only what anyone may read), a type set's font files as assets, and a purge of the
+//! `blob:` and `file:` tags themselves, which nothing queues yet.
 
 use std::collections::BTreeMap;
 
@@ -175,6 +179,20 @@ impl<F: Fn(&str) -> bool> triplespace_accounts::settings::plan::Rights for Asset
     }
 }
 
+/// A version's `Cache-Tag` (12 §4.4; 0039 A24): its bytes' and its file's, then its
+/// record's, its page's and its tenant's, which moderation and erasure purge.
+fn cache_tags(scope: &Scope, h: &str, tenant: &str, version: &Version) -> String {
+    let page_id = version.page_id;
+    let page = crate::http_cache::page_tag(u64::try_from(page_id).unwrap_or(0));
+    let partition = scatter_log_postgres::ids::partition_from_db(version.partition);
+    let tenant_tag = crate::http_cache::tenant_tag(tenant);
+    format!(
+        "blob:{}:{h},file:{tenant}:{page_id},record:{partition}:{},{page},{tenant_tag}",
+        scope.as_str(),
+        version.offset
+    )
+}
+
 fn not_found() -> Response {
     (
         StatusCode::NOT_FOUND,
@@ -296,14 +314,7 @@ async fn serve_inner(
             "private, max-age=86400"
         }),
     );
-    out.insert(
-        "cache-tag",
-        value(&format!(
-            "blob:{}:{h},file:{tenant}:{}",
-            scope.as_str(),
-            version.page_id
-        )),
-    );
+    out.insert("cache-tag", value(&cache_tags(&scope, h, tenant, &version)));
     if is_asset && policy.font {
         out.insert(
             header::ACCESS_CONTROL_ALLOW_ORIGIN,
@@ -348,4 +359,40 @@ async fn serve_inner(
     }
     let body = Body::from_stream(reader.stream.map_err(std::io::Error::other));
     Ok((status, out, body).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // 12 §4.4 (0039 A24): a version is tagged by its record, its page and its tenant,
+    // beside its bytes and its file.
+    #[test]
+    fn a_version_carries_its_records_pages_and_tenants_tags() {
+        let scope = Scope::tenant("lb").unwrap();
+        let version = Version {
+            page_id: 42,
+            partition: scatter_log_postgres::ids::partition_to_db(7),
+            offset: 9,
+            revid: None,
+            action: None,
+            sha256: None,
+            sha1: None,
+            size: None,
+            mime: None,
+            media_type: None,
+            width: None,
+            height: None,
+            pages: None,
+            duration: None,
+            visibility: 0,
+            time: None,
+            actor_key: None,
+            comment: None,
+        };
+        assert_eq!(
+            cache_tags(&scope, "ab", "lb", &version),
+            "blob:lb:ab,file:lb:42,record:7:9,page:42,tenant:lb"
+        );
+    }
 }

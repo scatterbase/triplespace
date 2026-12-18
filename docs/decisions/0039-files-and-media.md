@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-17 (A22)
+- **Updated:** 2026-12-18 (A24)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0007](0007-actor-identity.md), [0019](0019-discussions.md), [0040](0040-instance-prerogatives.md), [0041](0041-content-models.md)
 
@@ -328,3 +328,21 @@ Replaced text: 12 §5.3.
 - **Source:** Direct: Claude, while building the media routes and site assets, 2026-12-17; confirmed by James, 2026-12-17
 - **Change:** extends §7
 - **Summary:** Seven calls made in the file and asset routes and the settings check. (1) The media routes are served at the wiki's own origin under `/media`, the default `media.base_url`; a media base on another origin is the deployment's to route to the same handlers, and until signed URLs exist a request there, carrying no session, is served only what anyone may read. (2) A response to a caller with no identity is `public` with the long `s-maxage`; one a session opened is `private, max-age=86400`, since the hash makes the bytes immutable and the reader could read them. (3) A deleted file's versions are 404 to everyone from the media routes, the deletion group included, until signed URLs carry the check for them. (4) A recorded type the registry does not know is served as `application/octet-stream`, as an attachment. (5) A site asset is drawn by the site itself: it is served inline whatever its type, under the policy without `sandbox` that 12 §4.5 gave SVG assets. (6) A `site-asset` value resolves to the newest standing version of the titled file whose bytes have the pinned SHA-1, and the asset route names that version by its SHA-256 as every media route does; whether a version may be named is answered to the settings planner by the route that can read the tenant's files, so the command line, which cannot, refuses to set one, and an asset has no instance default, a file being one wiki's. (7) `siteinfo`'s `general` reports `uploadsenabled` and `maxuploadsize` where the server keeps a blob store, and `logo` and `favicon` as the asset URLs. The chapter text is 12 §4.1, §4.4 and §4.5.
+
+### A23. The erase route takes upload records, and an erasure reaches the file tables
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while fixing the findings of the daily review of 2026-12-18, 2026-12-18; unconfirmed
+- **Change:** extends §9
+- **Summary:** An upload record is a revision the erase route takes, as §9 and 12 §5.2 describe erasing a version. (1) By offset it may lose any of its `content`, `comment` and `attestation`, all three where none are named: its content is the version's hash, not an operation that sets a title, so it is not refused as structural, and no version is refused as the current one, since a file whose current bytes are erased answers as missing (A21). (2) Erasing a page by subject takes its upload records with its page records. (3) An erasure made while the views stand writes the version's row of `view.file_version` and the page's row of `view.file` again from the erased record, as a rebuild derives them: an erased content part names no hash, so the media route and `prop=imageinfo` stop finding the bytes; an erased attestation or comment leaves the row without its uploader or summary. (4) Where that brings a hash's count to zero, the erasure queues a row of `ops.blob_delete` with reason `erase`, keyed by scope and hash; a rebuild queues nothing. The job that drains `ops.blob_delete`, re-checks the count and destroys the bytes and thumbnails is still not built. 12 §5.2, §5.3; 01 §5.1.
+
+Replaced text: none.
+
+### A24. A version's media response is tagged by its record, its page and its tenant
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while fixing the findings of the daily review of 2026-12-18, 2026-12-18; unconfirmed
+- **Change:** amends §7
+- **Summary:** A public media response's `Cache-Tag` adds `record:{partition}:{offset}` of the version's upload record, `page:{page id}` of its file page and `tenant:{slug}` to `blob:{scope}:{h}` and `file:{tenant}:{page id}`, since those three are what hiding or erasing a version, deleting its page and making the wiki private already queue, and nothing queued the other two, so such a change left a public copy at the proxy for up to 30 days. A version's file page is the subject of its upload record for these purges, as an activity row would make it: hiding or erasing a version bumps the page's generation and queues its tag, which `prop=imageinfo` answers carry. A purge of the `blob:` and `file:` tags themselves is still not built. 12 §4.4.
+
+Replaced text: 12 §4.4.

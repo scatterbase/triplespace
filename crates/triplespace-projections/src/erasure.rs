@@ -301,9 +301,11 @@ pub struct Rederived {
 /// (module docs). For each target: its activity row again from the erased record; with
 /// its content erased, a change set's entity folded again, its version cursor set back
 /// and recomposed; with its text
-/// erased, a page record's stored text deleted; a thread record's post left without its
-/// author where its attestation went, and its thread's links written again from the text
-/// that is left (`crate::threads`); and, whatever part went, the generation of its page or entity
+/// erased, a page record's stored text deleted; an upload record's version row written
+/// again, naming no bytes where its content went (`crate::files::erased`); a thread
+/// record's post left without its author where its attestation went, its thread's links
+/// written again from the text that is left (`crate::threads`), and the talk pages that
+/// list the thread bumped and tagged; and, whatever part went, the generation of its page or entity
 /// bumped with the tag queued (03 §9.6 items 1 and 3), and an entity's public form queued
 /// for the update stream (item 6).
 ///
@@ -334,6 +336,9 @@ pub async fn rederive(
             continue;
         };
         crate::activity::apply_record(cx, record).await?;
+        if record.header().payload_type == scatter_files::PAYLOAD_UPLOAD {
+            crate::files::erased(cx, record).await?;
+        }
         if record.header().payload_type == crate::threads::PAYLOAD {
             crate::threads::unauthor(cx, tenant, record).await?;
             if let Some(thread) = record.header().page_id
@@ -388,9 +393,19 @@ pub async fn rederive(
         }
     }
     // Each thread whose records lost a part, once however many did: the links its posts
-    // write, from the text that is left.
+    // write, from the text that is left; and the talk pages that list it, whose answers
+    // draw its posts, bumped and tagged as the thread's own page is (0019 A45).
     for thread in threads {
         crate::threads::relink(cx, tenant, partition, thread, erase_offset).await?;
+        let talks = crate::threads::talks(cx, tenant, thread).await?;
+        crate::generation::bump(cx, tenant, &[], &talks).await?;
+        for talk in talks {
+            let tag = format!("page:{talk}");
+            if !out.tags.contains(&tag) {
+                queue_purge(cx, tenant, &tag, p, erase_offset).await?;
+                out.tags.push(tag);
+            }
+        }
     }
     // Each entity whose change sets lost their content, once however many did: its states
     // and graph state folded again, its cursor moved to the newest change set left, and
