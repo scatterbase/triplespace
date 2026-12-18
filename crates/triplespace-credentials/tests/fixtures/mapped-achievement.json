@@ -1,0 +1,15 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    "https://purl.imsglobal.org/spec/ob/v3p0/context-3.0.3.json"
+  ],
+  "criteria": {
+    "id": "https://registry.example/wiki/Criteria"
+  },
+  "description": "Passed the editing assessment.",
+  "id": "https://registry.example/credential/achievement/Q12",
+  "name": "Certified Wikidata Editor",
+  "type": [
+    "Achievement"
+  ]
+}

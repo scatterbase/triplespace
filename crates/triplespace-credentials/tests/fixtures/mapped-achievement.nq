@@ -1,0 +1,4 @@
+<https://registry.example/credential/achievement/Q12> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://purl.imsglobal.org/spec/vc/ob/vocab.html#Achievement> .
+<https://registry.example/credential/achievement/Q12> <https://purl.imsglobal.org/spec/vc/ob/vocab.html#Criteria> <https://registry.example/wiki/Criteria> .
+<https://registry.example/credential/achievement/Q12> <https://schema.org/description> "Passed the editing assessment." .
+<https://registry.example/credential/achievement/Q12> <https://schema.org/name> "Certified Wikidata Editor" .

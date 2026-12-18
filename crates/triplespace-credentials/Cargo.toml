@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "Credential registries: a credential's canonical form, its eddsa-rdfc-2022 proof over pinned contexts, and Multikey verification methods"
+description = "Credential registries: the Open Badges 3.0 mapping, a credential's canonical form and eddsa-rdfc-2022 proof over pinned contexts, Bitstring Status Lists, and Multikey verification methods"
 publish = false
 
 [dependencies]
@@ -15,6 +15,9 @@ oxrdf = { workspace = true, features = ["rdfc-10"] }
 oxjsonld.workspace = true
 ed25519-dalek.workspace = true
 sha2.workspace = true
+# A status list's bits, GZIP in multibase base64url (25 §5.1)
+flate2.workspace = true
+base64.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 

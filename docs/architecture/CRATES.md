@@ -492,11 +492,11 @@ The live upstream client: cache, rate limits and the error mapping of [0012](../
 
 ### triplespace-credentials
 
-**Depends on:** `oxrdf`, `oxjsonld`, `sha2`, `serde_json`, `ed25519-dalek` · **Rules:** pure
+**Depends on:** `oxrdf`, `oxjsonld`, `sha2`, `serde_json`, `ed25519-dalek`, `flate2`, `base64` · **Rules:** pure
 
-Credential registries: the Open Badges 3.0 mapping of achievements, awards and the issuer profile from a registry's role properties, the credential's canonical form and its `eddsa-rdfc-2022` Data Integrity proof over pinned contexts, Bitstring Status Lists built from the log, and `Multikey` verification methods from `scatter:v0/key` records; used by the issuer in `triplespace-cli` to build and sign credentials, and by the server to build the achievement, issuer and key documents and check a stored credential before serving it ([0122](../decisions/0122-credential-registries.md) §10, §15); the canonical form is RDFC-1.0 by `oxrdf` over the expansion `oxjsonld` gives, with a document refused where a term is defined by none of its contexts, and base58btc is written in the crate ([0122](../decisions/0122-credential-registries.md) A11)
+Credential registries: the Open Badges 3.0 mapping of achievements, awards and the issuer profile from a registry's role properties, the credential's canonical form and its `eddsa-rdfc-2022` Data Integrity proof over pinned contexts, Bitstring Status Lists built from the log, and `Multikey` verification methods from `scatter:v0/key` records; used by the issuer in `triplespace-cli` to build and sign credentials, and by the server to build the achievement, issuer and key documents and check a stored credential before serving it ([0122](../decisions/0122-credential-registries.md) §10, §15); the canonical form is RDFC-1.0 by `oxrdf` over the expansion `oxjsonld` gives, with a document refused where a term is defined by none of its contexts, and base58btc is written in the crate ([0122](../decisions/0122-credential-registries.md) A11); the mapping is built from the values the roles hold, read by the caller, and a status list's bits are GZIP by `flate2` in base64url by `base64` ([0122](../decisions/0122-credential-registries.md) A13)
 
-**As built** (`triplespace-credentials`, from its `//!` docs and `implements` claims): Credential registries (0122 §10, §15; 25 §5): a credential's canonical form, its `eddsa-rdfc-2022` Data Integrity proof over pinned contexts, and `Multikey` verification methods. Claims no section in full yet.
+**As built** (`triplespace-credentials`, from its `//!` docs and `implements` claims): Credential registries (0122 §10, §15; 25 §5): the Open Badges 3.0 mapping of a registry's awards and achievements, a credential's canonical form and its `eddsa-rdfc-2022` Data Integrity proof over pinned contexts, Bitstring Status Lists, and `Multikey` verification methods. Claims no section in full yet.
 
 ### triplespace-publish
 

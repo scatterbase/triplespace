@@ -4535,7 +4535,9 @@ dependencies = [
 name = "triplespace-credentials"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "ed25519-dalek",
+ "flate2",
  "oxjsonld",
  "oxrdf",
  "serde_json",
