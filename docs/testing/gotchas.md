@@ -30,8 +30,13 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   same way, and a test that builds a database's URL itself must use the same name. A run that
   is killed leaves its databases; the next run of the same test drops those whose process is
   gone. The scripts in `tools/` that make a database (`client_compat.sh`, `acl_check.sh`,
-  `shallow_check.sh`, `skin_corpus.sh`, `mw_import_check.sh`, `inverse_bench.sh`) still use
-  fixed names: run one copy of each at a time on a server.
+  `shallow_check.sh`, `skin_corpus.sh`, `mw_import_check.sh`, `inverse_bench.sh`) and
+  `ui/e2e/run.sh` name theirs the same way (`tscompat_p41877`) unless `DB` (`E2E_DB`) names
+  one. Their ports are still fixed, so a second copy of one refuses to start while its port is
+  taken, where it would otherwise have talked to the first copy's server: move it with `PORT`
+  (`E2E_PORT`). `mw_import_check.sh`'s containers have fixed names too, so only one copy of it
+  runs at a time. A script that is killed outright (`kill -9`) leaves its database; nothing
+  sweeps those.
 - A test that creates a database registers it with
   `triplespace_db::scratch::drop_at_thread_end` right after `CREATE DATABASE`, and the database
   is dropped when the test's thread ends, whether it passed or panicked. A `cleanup()` call at
@@ -181,7 +186,7 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
 - The Mac's Python is 3.10: `docs/check.sh` adds the vendored `tomli` wheel itself; a checker
   run directly needs `PYTHONPATH=docs/tomli-2.4.1-py3-none-any.whl`.
 - The `ui/e2e` suite needs `npx playwright install chromium` once, and a Postgres admin URL
-  (`postgres://jh@localhost/postgres`): it creates its own `tse2e` database.
+  (`postgres://jh@localhost/postgres`): it creates its own database (`tse2e_p` and the process ID).
 
 ## Git history
 

@@ -10,15 +10,23 @@
 #
 # `E2E_WORK` names the working directory and keeps it, with `api.log` and `web-*.log`.
 # `E2E_PORT` moves the suite's ports, the edge's (18100 by default) and the others after
-# it, and `E2E_DB` names its database (`tse2e`), so that two runs can share a machine.
+# it, and `E2E_DB` names its database (`tse2e_p` and the process ID otherwise), so that two
+# runs can share a machine.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 bin="${BIN:-$root/target/debug}"
 admin="${TRIPLESPACE_TEST_DATABASE_URL:?set TRIPLESPACE_TEST_DATABASE_URL}"
-db="${E2E_DB:-tse2e}"
+# The database is this run's own (`tse2e_p` and the process ID) unless E2E_DB names one, so that two
+# runs on one server do not drop each other's.
+db="${E2E_DB:-tse2e_p$$}"
 edge="${E2E_PORT:-18100}"
+# Another copy of this script on the same port would have this one talk to that one's server.
+if (exec 3<>"/dev/tcp/127.0.0.1/$edge") 2>/dev/null; then
+	echo "port $edge is in use, by another run of this script perhaps: set E2E_PORT to move this one" >&2
+	exit 1
+fi
 api_port=$((edge + 80))
 wiki_port=$((edge + 90))
 url="${admin%/*}/$db"

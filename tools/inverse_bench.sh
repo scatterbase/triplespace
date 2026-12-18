@@ -21,7 +21,7 @@ HOSTDIR=${PGHOST:-/var/run/postgresql}
 url() { echo "postgresql://${PGUSER:-$(id -un)}@$(printf %s "$HOSTDIR" | sed 's|/|%2F|g')/$1"; }
 secs() { local s e; s=$(date +%s.%N); "$@" >/dev/null 2>"$WORK/err" || { cat "$WORK/err"; exit 1; }; e=$(date +%s.%N); printf "%.1f" "$(echo "$e - $s" | bc)"; }
 run() { # NAME DATA PRE
-  local name=$1 data=$2 pre=$3 db=tsinversebench_$1
+  local name=$1 data=$2 pre=$3 db=tsinversebench_$1_p$$ # this run's own
   local q="psql -At -h $HOSTDIR -d $db -c"
   psql -q -h "$HOSTDIR" -d postgres -c "DROP DATABASE IF EXISTS $db WITH (FORCE)" -c "CREATE DATABASE $db" 2>/dev/null
   echo "bench-owner-password" > "$WORK/owner.pw"
