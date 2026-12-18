@@ -287,6 +287,33 @@ pub async fn file(ctx: &mut Ctx, body: &Map<String, Value>) -> Result<Value, Api
     Ok(json!({"request": entry_json(&entry, State::Pending)}))
 }
 
+/// Whether a pending request to award holds `id` for the caller (07 §5.4; 25 §4.3): the
+/// tenant is a credential registry, the caller is one of its issuers, and a request that
+/// no refusal answers names `id` as its award's. The request is the reservation, held
+/// for the group; the create's own check that `id` has no record yet is what uses it up.
+/// 0024 A36
+///
+/// # Errors
+///
+/// The store's.
+pub(crate) async fn reserves(ctx: &Ctx, id: &str) -> Result<bool, ApiError> {
+    if settings(ctx).await.is_err() {
+        return Ok(false);
+    }
+    let Some(actor) = ctx.caller.identity.actor_key.as_deref() else {
+        return Ok(false);
+    };
+    if !is_issuer(ctx, actor).await? {
+        return Ok(false);
+    }
+    let entries = store::list(ctx.db(), &ctx.tenant.slug)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(entries.iter().any(|e| {
+        e.refusal.is_none() && e.params["act"] == "award" && e.params["award"].as_str() == Some(id)
+    }))
+}
+
 /// What an issuer's checks need of the holder a request names (25 §4.3): the account the
 /// required link's name resolves to, or the account whose actor key it is where the
 /// registry requires no link; its links; and the name the holder provided.

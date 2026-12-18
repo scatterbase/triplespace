@@ -636,7 +636,7 @@ async fn subject_from_id_or_new(ctx: &Ctx) -> Result<(Subject, bool), ApiError> 
             )
             .await
             .map_err(ApiError::internal)?;
-            if !held {
+            if !held && !super::credential_requests::reserves(ctx, id.as_str()).await? {
                 return Err(edit::not_reserved(&id));
             }
             id

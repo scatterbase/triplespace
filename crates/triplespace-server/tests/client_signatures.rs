@@ -1119,4 +1119,77 @@ async fn a_subsidiary_signs_its_writes() {
         .api_post(&create(&lapsed, "Late", None, &token_one))
         .await;
     assert_eq!(refused["error"]["code"], "ts-id-not-reserved", "{refused}");
+
+    // 0024 A36; 0122 A17; 25 §4.3: a pending request to award holds its award's ID for
+    // the registry's issuers. An issuer creates under it with no reservation of its own;
+    // no one else does, and a refused request holds nothing.
+    let ask = json!({"act": "award", "achievement": "Q12", "holder": "Nobody",
+        "name": "No One", "name_source": "self"});
+    let r = alice
+        .write("POST", "/credential/requests", ask.clone())
+        .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
+    let award = r.body["request"]["award"].as_str().unwrap().to_owned();
+    let refused = two
+        .api_post(&create(&award, "Award", None, &token_two))
+        .await;
+    assert_eq!(
+        refused["error"]["code"], "ts-id-not-reserved",
+        "a subsidiary that is no issuer: {refused}"
+    );
+    let refused = alice
+        .api_post(&create(&award, "Award", None, &token_alice))
+        .await;
+    assert_eq!(
+        refused["error"]["code"], "ts-id-not-reserved",
+        "staff file requests and write no awards: {refused}"
+    );
+    let entity = |id: &str| {
+        json!({"op": "create", "id": id, "entity": {"id": id, "type": "item",
+            "labels": {"en": {"language": "en", "value": "Award"}},
+            "descriptions": {}, "aliases": {}, "claims": {}, "sitelinks": {}}})
+    };
+    let proof = next.sign(&entity(&award), None).unwrap();
+    let made = one
+        .api_post(&create(&award, "Award", Some(&proof), &token_one))
+        .await;
+    assert_eq!(made["success"], 1, "{made}");
+    assert_eq!(made["entity"]["id"], award.as_str(), "{made}");
+    // Once: the ID has a record now.
+    let again = one
+        .api_post(&create(&award, "Award", Some(&proof), &token_one))
+        .await;
+    assert!(again.get("error").is_some(), "{again}");
+    assert_eq!(revisions(&db, &award).await, 1);
+    // A refused request's ID is nobody's.
+    let r = alice.write("POST", "/credential/requests", ask).await;
+    let filed = r.body["request"].clone();
+    let lost = filed["award"].as_str().unwrap().to_owned();
+    let now = u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_micros(),
+    )
+    .unwrap();
+    let event = json!({"type": "credential", "action": "refuse", "time": now,
+        "target": {"kind": "record", "partition": filed["partition"], "offset": filed["offset"]},
+        "params": {"reason": "ts-credential-recipient"}});
+    let r = one
+        .write(
+            "POST",
+            &format!(
+                "/credential/requests/{}/refusal",
+                filed["id"].as_str().unwrap()
+            ),
+            json!({"reason": "ts-credential-recipient", "time": now,
+                "ts-signature": next.sign(&event, None).unwrap().to_json()}),
+        )
+        .await;
+    assert_eq!(r.body["refused"], true, "{}", r.body);
+    let proof = next.sign(&entity(&lost), None).unwrap();
+    let refused = one
+        .api_post(&create(&lost, "Award", Some(&proof), &token_one))
+        .await;
+    assert_eq!(refused["error"]["code"], "ts-id-not-reserved", "{refused}");
 }
