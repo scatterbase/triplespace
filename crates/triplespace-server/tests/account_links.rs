@@ -797,9 +797,17 @@ async fn account_links() {
                 "url": "https://github.com/dana-dev",
             }],
             "subsidiaries": [],
+            // 0122 §6: on a registry the profile is the user page, and says which
+            // issuer's link an award requires.
+            "registry": {"required_link": "wikimedia-central"},
         }),
         "the profile is the public record and no more"
     );
+    // The route takes a name as well as a key.
+    let by_name = stranger
+        .send("GET", &format!("{REST}/actor/Dana"), None, None)
+        .await;
+    assert_eq!(by_name.body, r.body, "{}", by_name.body);
     let r = stranger
         .send("GET", &format!("{REST}/actor/nobody:0"), None, None)
         .await;

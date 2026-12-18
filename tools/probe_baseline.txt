@@ -198,7 +198,6 @@ route GET /account/authorizations
 route GET /account/export
 route GET /account/pending-subsidiaries
 route GET /acl/set/{}
-route GET /actor/{}
 route GET /actor/{}/contributions
 route GET /auth/authorize
 route GET /auth/invitation

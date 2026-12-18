@@ -68,6 +68,34 @@ pub struct Binding {
     pub available: bool,
 }
 
+/// An account's public profile (`GET /actor/{key}`; 07 §3.1).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ActorProfile {
+    /// The actor key.
+    pub key: String,
+    /// The account's name.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// `registered`, `bot`, ….
+    pub kind: String,
+    /// `active`, `retired`, ….
+    pub status: String,
+    /// The public account links.
+    #[serde(default)]
+    pub links: Vec<AccountLink>,
+    /// On a credential registry, where the profile is the user page (0122 §6).
+    #[serde(default)]
+    pub registry: Option<RegistryProfile>,
+}
+
+/// What a credential registry adds to a profile.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RegistryProfile {
+    /// The issuer whose link an award requires, where one is.
+    #[serde(default)]
+    pub required_link: Option<String>,
+}
+
 /// One public account link (0122 §4; 07 §3.1).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct AccountLink {
@@ -129,6 +157,29 @@ impl Client {
             s => Err(ClientError::Unexpected(format!(
                 "pending identity: HTTP {s}"
             ))),
+        }
+    }
+
+    /// `GET /actor/{key}`: the public profile of the account with this name or key;
+    /// `None` where there is none the reader may see.
+    pub async fn actor(
+        &self,
+        incoming: &Incoming,
+        name: &str,
+    ) -> Result<Option<ActorProfile>, ClientError> {
+        let path: String = url::form_urlencoded::byte_serialize(name.as_bytes()).collect();
+        let r = self
+            .get(
+                incoming,
+                &format!("{REST}/actor/{}", path.replace('+', "%20")),
+            )
+            .await?;
+        match r.status {
+            StatusCode::OK => serde_json::from_slice(&r.body)
+                .map(Some)
+                .map_err(|e| ClientError::Unexpected(format!("actor: {e}"))),
+            StatusCode::NOT_FOUND | StatusCode::FORBIDDEN => Ok(None),
+            s => Err(ClientError::Unexpected(format!("actor: HTTP {s}"))),
         }
     }
 

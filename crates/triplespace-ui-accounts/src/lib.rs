@@ -27,6 +27,7 @@ pub mod invitation;
 pub mod login;
 pub mod notifications;
 pub mod preferences;
+pub mod profile;
 pub mod register;
 pub mod renameuser;
 pub mod subsidiaries;

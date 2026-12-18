@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-17 (A9)
+- **Updated:** 2026-12-17 (A10)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -233,3 +233,9 @@ Replaced text: 25 §3, §4.3, §5.1.
 - **Change:** extends §10, §12
 - **Summary:** Six calls on how the two routes that read stored bytes answer. (1) Anything they cannot serve is one answer, 404 `ts-no-credential`: a tenant that is no registry, an ID that is not a local item's, an award the caller may not read or with no `credential` statement, a file the caller may not read or that is not a JSON document, and a list number not written as an issuer writes it, in decimal with no leading zero. (2) An award's status is read from its statements of every rank but deprecated: `revoked` where a `revoked` statement stands, whatever it holds, else `expired` where an `expires` statement's time has passed; an expiry that names no instant, such as a year alone, does not expire the award here, the credential's own `validUntil` being what a verifier checks. (3) `?status=1` answers `{status, credential}` as `application/json`, the credential parsed from the stored bytes. (4) The `ETag` is the bytes' SHA-256 with the status, and every answer is `no-cache`, so a revocation shows on the next read while an unchanged answer costs a 304. (5) Both answers carry `Access-Control-Allow-Origin: *`, exposing `Credential-Status`, since a verifier is usually a page on another origin. (6) A status list has no `Credential-Status` header. The chapter text is 25 §5.2.
 
+### A10. How a registry's user page is drawn and its writes refused
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building the rendered user page, 2026-12-17; confirmed by James, 2026-12-17
+- **Change:** extends §6
+- **Summary:** Five calls made while building (25 §2.2; 10 §3.4). (1) The site draws the page, from `GET /actor/{key}`: the API's own page reads (`action=parse`, `action=query`) still say a registry's user page does not exist, since no page does. (2) So that the site can ask by the title, `GET /actor/{key}` takes a user name as well as a key, as `/activity?actor=` does, and on a registry answers `registry: {required_link}`, which is also how the site knows the title is a profile. (3) Only the root title with no `action` is drawn; a name with no account, or one hidden from the reader, is an ordinary title with no page, and a subpage is too. (4) Writes are refused in `action=edit` and `action=move`, a move from or to the `User` namespace included; import, revert and rollback are not checked, since a registry has no stored user page for them to act on unless it had some before the setting was turned on. (5) The page shows links only: its credentials wait on awards (§7, §8), and the JSON-LD form at `{base}/user/{id}` on the accounts' RDF (A7). Where the profile cannot be read, the site shows the title as an ordinary page's and no error.

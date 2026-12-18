@@ -164,6 +164,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         }
     };
     held("edit")?;
+    crate::external::no_registry_userpage(ctx, &[ns]).await?;
     // Interface pages change what every reader sees (0095 §4), as MediaWiki's do.
     if ns == scatter_titles::INTERFACE {
         held("editinterface")?;

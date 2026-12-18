@@ -130,8 +130,8 @@ sources = "[0023](../decisions/0023-moderation.md) §8"
 
 [[route]]
 routes = ["GET /actor/{key}"]
-purpose = "The public profile: current name, kind, status, linked accounts as `GET /account` lists them, and `operator` for a subsidiary or `subsidiaries` for a primary account. An account whose name is hidden from the reader answers `actor-not-found` ([07](07-actors-and-accounts.md) §3.1)"
-sources = "[0012](../decisions/0012-api-requirements.md) §5; [0024](../decisions/0024-subsidiary-accounts.md) §8; [0122](../decisions/0122-credential-registries.md) §4"
+purpose = "The public profile: current name, kind, status, linked accounts as `GET /account` lists them, and `operator` for a subsidiary or `subsidiaries` for a primary account. `{key}` is an actor key or a user name. On a credential registry, `registry: {required_link}` ([25](25-credential-registries.md) §2.2). An account whose name is hidden from the reader answers `actor-not-found` ([07](07-actors-and-accounts.md) §3.1)"
+sources = "[0012](../decisions/0012-api-requirements.md) §5; [0024](../decisions/0024-subsidiary-accounts.md) §8; [0122](../decisions/0122-credential-registries.md) §4, §6"
 
 [[route]]
 routes = ["GET /actor/{key}/contributions"]
