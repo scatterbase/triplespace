@@ -41,12 +41,16 @@ fn refused(e: &EraseError) -> Response {
         EraseError::NoRecord(_) => (StatusCode::NOT_FOUND, "ts-no-record"),
         EraseError::NotRevision(_) => (StatusCode::BAD_REQUEST, "ts-erase-not-revision"),
         EraseError::CurrentRevision(_) => (StatusCode::CONFLICT, "ts-erase-current"),
-        EraseError::Structural(_) => (StatusCode::BAD_REQUEST, "ts-erase-structural"),
+        EraseError::Structural(_) | EraseError::Minted(_) => {
+            (StatusCode::BAD_REQUEST, "ts-erase-structural")
+        }
         EraseError::Part(_) | EraseError::Empty => (StatusCode::BAD_REQUEST, "ts-erase-part"),
         EraseError::Reason(_) => (StatusCode::BAD_REQUEST, "ts-erase-reason"),
         EraseError::NoSubject => (StatusCode::NOT_FOUND, "ts-erase-no-revisions"),
         EraseError::Keyed => (StatusCode::BAD_REQUEST, "ts-erase-keyed"),
-        EraseError::SubjectParts => (StatusCode::BAD_REQUEST, "ts-erase-subject-parts"),
+        EraseError::SubjectParts | EraseError::ThreadContent => {
+            (StatusCode::BAD_REQUEST, "ts-erase-subject-parts")
+        }
         // No route builds a key target: one is a bug, not a request to refuse.
         EraseError::Store(_) | EraseError::KeyTarget => return internal(e),
     };

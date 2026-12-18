@@ -7,15 +7,21 @@
 //! partitions, by offset, checked first ([`check`]). A change set loses any of its three
 //! parts, all of them where none are named. A page record loses its `text`, `comment` or
 //! `attestation`, those three where none are named, but not its `content`, the operation
-//! that sets its title and model ([`triplespace_projections::erasure`]). [`append_erase`] is the mechanism
+//! that sets its title and model ([`triplespace_projections::erasure`]). A thread record,
+//! which is in `pages` too, loses its `text` or `comment`, and its `attestation` unless
+//! that holds what the server minted for the thread (14 §1.5; 0019 A43): a post's text
+//! goes and the post keeps its place. [`erase_subject`] takes every revision of an entity
+//! or a page, or every record of a thread, whose shell stays. [`append_erase`] is the mechanism
 //! alone, for a caller that erases its own kind of record and keeps its own views, as
 //! unlinking an account does with its binding (`crate::accounts`).
 
 use scatter_ingest::write::append_projected;
 use scatter_log::body::{ATTESTATION, Body, COMMENT, CONTENT};
 use scatter_log::cbor::Value;
+use scatter_log::record::Record;
 use scatter_log::store::{Draft, StoreError};
 use scatter_projection::{Budget, Pipeline};
+use scatter_threads::{PAYLOAD_THREAD, ThreadOp};
 use scatter_wikibase_model::id::EntityId;
 use triplespace_projections::PgCx;
 use triplespace_projections::common::{
@@ -25,6 +31,7 @@ use triplespace_projections::erasure::{
     Erase, PAYLOAD, REASONS, Rederived, Targets, clear_page, current_page_revision, part_index,
     reached, rederive,
 };
+use triplespace_projections::threads;
 
 use crate::PgIngest;
 
@@ -48,6 +55,17 @@ pub enum EraseError {
         "the content of the page record at offset {0} sets its title and model; erase its text"
     )]
     Structural(u64),
+    /// A thread record's attestation, where it holds what the server minted for the
+    /// thread: its title, or the talk page it is on (14 §1.5).
+    #[error(
+        "the attestation of the thread record at offset {0} holds its thread's title or talk page; hide its author instead"
+    )]
+    Minted(u64),
+    /// A thread's content, by subject: the erasure that leaves no shell.
+    #[error(
+        "erasing a thread's content, so that the thread is gone, is not supported yet; name no parts, and its shell stays"
+    )]
+    ThreadContent,
     /// A part this payload does not have.
     #[error("this record has no part named {0}")]
     Part(String),
@@ -165,21 +183,12 @@ pub async fn check(
         return Err(EraseError::KeyTarget);
     }
     let pages = info.name == "pages";
-    let mut erase = erase.clone();
-    if pages && erase.parts.is_none() {
-        erase.parts = Some(PAGE_PARTS.map(String::from).to_vec());
-    }
-    let parts = indices(&erase)?;
     let offsets = erase.offsets();
-    if offsets.is_empty() || parts.is_empty() {
+    if offsets.is_empty() {
         return Err(EraseError::Empty);
     }
-    let want = if pages {
-        scatter_pages::PAYLOAD_PAGE
-    } else {
-        PAYLOAD_CHANGESET
-    };
-    for offset in offsets {
+    let mut records = Vec::with_capacity(offsets.len());
+    for &offset in &offsets {
         let slot = match scatter_log_postgres::log::read(cx, partition, offset).await {
             Ok(s) => s,
             Err(StoreError::NoOffset { .. } | StoreError::Compacted { .. }) => {
@@ -190,10 +199,44 @@ pub async fn check(
         let Some(record) = slot.record() else {
             return Err(EraseError::NoRecord(offset));
         };
-        let h = record.header();
-        if h.payload_type != want {
+        let payload = record.header().payload_type.as_str();
+        let revision = if pages {
+            payload == scatter_pages::PAYLOAD_PAGE || payload == PAYLOAD_THREAD
+        } else {
+            payload == PAYLOAD_CHANGESET
+        };
+        if !revision {
             return Err(EraseError::NotRevision(offset));
         }
+        records.push((offset, record.clone()));
+    }
+    let thread = |r: &Record| r.header().payload_type == PAYLOAD_THREAD;
+    let mut erase = erase.clone();
+    if pages && erase.parts.is_none() {
+        // A thread record loses what it holds of these, and keeps an attestation that
+        // holds what the server minted.
+        let held = records
+            .iter()
+            .filter(|(_, r)| thread(r))
+            .map(|(_, r)| r.body().parts().len())
+            .min();
+        let minted = records.iter().any(|(_, r)| thread(r) && mints(r));
+        erase.parts = Some(
+            PAGE_PARTS
+                .iter()
+                .filter(|n| !(minted && **n == "attestation"))
+                .filter(|n| held.is_none_or(|h| part_index(n).is_some_and(|p| p < h)))
+                .map(|n| (*n).to_string())
+                .collect(),
+        );
+    }
+    let parts = indices(&erase)?;
+    if parts.is_empty() {
+        return Err(EraseError::Empty);
+    }
+    for (offset, record) in &records {
+        let offset = *offset;
+        let h = record.header();
         let held = record.body().parts().len();
         if let Some(&p) = parts.iter().find(|&&p| p >= held) {
             let name = erase
@@ -206,6 +249,12 @@ pub async fn check(
         if pages && parts.contains(&CONTENT) {
             return Err(EraseError::Structural(offset));
         }
+        if thread(record) {
+            if parts.contains(&ATTESTATION) && mints(record) {
+                return Err(EraseError::Minted(offset));
+            }
+            continue;
+        }
         if pages
             && parts.contains(&scatter_pages::TEXT_PART)
             && let Some(page) = h.page_id
@@ -217,6 +266,16 @@ pub async fn check(
         }
     }
     Ok(erase)
+}
+
+/// Whether a thread record's attestation holds what the server minted for the thread (14
+/// §1.5): every operation's but a `post`'s and an `edit`'s, which mint nothing. Erasing it
+/// would take the thread's title or its place on a talk page with it (0019 A43).
+fn mints(record: &Record) -> bool {
+    match threads::read_record(record) {
+        Ok(Some(r)) => !matches!(r.op, ThreadOp::Post { .. } | ThreadOp::Edit { .. }),
+        _ => threads::minted(record) != scatter_threads::Minted::default(),
+    }
 }
 
 /// An `erase` record to append, and what it erases.
@@ -335,7 +394,7 @@ pub enum Subject {
     /// A local entity: every change set under its key in the tenant's `local` partition.
     Entity(EntityId),
     /// A page, by page ID: every revision of it in the tenant's `pages` partition, its
-    /// first, which carries no key, included.
+    /// first, which carries no key, included; or, for a thread, every record of it.
     Page(u64),
 }
 
@@ -380,16 +439,27 @@ pub async fn erase_subject(
     if !reasons(cx, tenant).await?.contains(&asked.reason) {
         return Err(EraseError::Reason(asked.reason.clone()));
     }
-    let names = subject_parts(subject, asked.parts.as_deref())?;
-    let indices: Vec<usize> = names.iter().filter_map(|n| part_index(n)).collect();
+    // A page's rule for the parts, which a thread, found below, does not follow.
+    let names = subject_parts(subject, asked.parts.as_deref());
     let graph = match subject {
         Subject::Entity(_) => "local",
         Subject::Page(_) => "pages",
     };
-    let partition = partition_of(cx, tenant, graph)
-        .await
-        .map_err(store_error)?
-        .ok_or(EraseError::NoSubject)?;
+    let Some(partition) = partition_of(cx, tenant, graph).await.map_err(store_error)? else {
+        names?;
+        return Err(EraseError::NoSubject);
+    };
+    if let Subject::Page(page) = subject {
+        let records = thread_records(cx, partition, *page).await?;
+        if !records.is_empty() {
+            return erase_thread(
+                store, pipeline, cx, tenant, partition, *page, &records, asked,
+            )
+            .await;
+        }
+    }
+    let names = names?;
+    let indices: Vec<usize> = names.iter().filter_map(|n| part_index(n)).collect();
     let (targets, how) = subject_targets(cx, tenant, partition, subject, &indices).await?;
     if targets.is_empty() {
         return Err(EraseError::NoSubject);
@@ -430,6 +500,122 @@ pub async fn erase_subject(
             .await
             .map_err(EraseError::Store)?;
     }
+    Ok(Erased {
+        offset,
+        parts: names,
+        rederived,
+    })
+}
+
+/// A thread's records, in order: those under its page ID's key that are thread records of
+/// that page. Empty for any other page.
+async fn thread_records(
+    cx: &PgCx,
+    partition: u64,
+    page: u64,
+) -> Result<Vec<(u64, Record)>, EraseError> {
+    Ok(
+        scatter_log_postgres::log::read_by_key(cx, partition, &page.to_string())
+            .await
+            .map_err(store_error)?
+            .into_iter()
+            .filter(|(_, r)| {
+                r.header().payload_type == PAYLOAD_THREAD && r.header().page_id == Some(page)
+            })
+            .collect(),
+    )
+}
+
+/// The parts a thread loses by subject, which leave its shell (0019 A43): what its posts
+/// said, their summaries and their authors. Its `content`, the operations that give it
+/// its subject and its tree, stays.
+const THREAD_PARTS: [&str; 3] = ["text", "comment", "attestation"];
+
+/// The parts an erasure of a thread by subject takes, by name: the three of
+/// [`THREAD_PARTS`] where none are named, else those of them that are.
+fn thread_parts(wanted: Option<&[String]>) -> Result<Vec<String>, EraseError> {
+    let Some(wanted) = wanted else {
+        return Ok(THREAD_PARTS.map(String::from).to_vec());
+    };
+    if let Some(bad) = wanted
+        .iter()
+        .find(|n| *n != "content" && !THREAD_PARTS.contains(&n.as_str()))
+    {
+        return Err(EraseError::Part(bad.clone()));
+    }
+    if wanted.is_empty() {
+        return Err(EraseError::Empty);
+    }
+    if wanted.iter().any(|n| n == "content") {
+        return Err(EraseError::ThreadContent);
+    }
+    Ok(THREAD_PARTS
+        .iter()
+        .filter(|n| wanted.iter().any(|w| w == *n))
+        .map(|n| (*n).to_string())
+        .collect())
+}
+
+/// Erases a thread by subject (0019 A43; 01 §5.1): the parts asked for, of every record
+/// of the thread that holds them, in one `erase` record that names the records by offset
+/// and the thread in its header. A record whose attestation holds what the server minted
+/// keeps it ([`mints`]), so the thread keeps its title and its place; with its content it
+/// is the shell that stays.
+#[allow(clippy::too_many_arguments)]
+async fn erase_thread(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    cx: &mut PgCx,
+    tenant: &str,
+    partition: u64,
+    page: u64,
+    records: &[(u64, Record)],
+    asked: &Asked<'_>,
+) -> Result<Erased, EraseError> {
+    let names = thread_parts(asked.parts.as_deref())?;
+    let indices: Vec<usize> = names.iter().filter_map(|n| part_index(n)).collect();
+    let targets: Vec<(u64, Vec<usize>)> = records
+        .iter()
+        .map(|(o, r)| {
+            let held = r.body().parts().len();
+            let kept = mints(r);
+            let parts: Vec<usize> = indices
+                .iter()
+                .copied()
+                .filter(|&p| p < held && !(kept && p == ATTESTATION))
+                .collect();
+            (*o, parts)
+        })
+        .filter(|(_, parts)| !parts.is_empty())
+        .collect();
+    if targets.is_empty() {
+        return Err(EraseError::NoSubject);
+    }
+    let offsets: Vec<u64> = targets.iter().map(|(o, _)| *o).collect();
+    let erase = Erase {
+        targets: Targets::Offsets(offsets.clone()),
+        parts: Some(names.clone()),
+        reason: asked.reason.clone(),
+        authority: asked.authority.clone(),
+    };
+    let offset = append_erase(
+        store,
+        pipeline,
+        cx,
+        Append {
+            partition,
+            erase: &erase,
+            targets: &targets,
+            page_id: Some(page),
+            comment: asked.comment,
+            actor: asked.actor,
+            now: asked.now,
+        },
+    )
+    .await?;
+    let rederived = rederive(cx, tenant, partition, &offsets, offset)
+        .await
+        .map_err(EraseError::Store)?;
     Ok(Erased {
         offset,
         parts: names,
