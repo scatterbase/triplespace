@@ -32,7 +32,8 @@ fn admin_config() -> Option<Config> {
 /// A fresh database for one test; each test in this file has its own, so they run in
 /// parallel.
 async fn fresh_database(name: &str) -> String {
-    let db = format!("{DB}_{name}");
+    // This run's own database, so that two runs on one server do not drop each other's.
+    let db = triplespace_db::scratch::name(&format!("{DB}_{name}"));
     let (client, connection) = admin_config()
         .unwrap()
         .connect(NoTls)
@@ -957,7 +958,12 @@ async fn an_imported_post_shows_at_its_original_time() {
     let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").unwrap();
     let database = url
         .rsplit_once('/')
-        .map(|(head, _)| format!("{head}/{DB}_importtime"))
+        .map(|(head, _)| {
+            format!(
+                "{head}/{}",
+                triplespace_db::scratch::name(&format!("{DB}_importtime"))
+            )
+        })
         .unwrap();
     let app = App::new(
         triplespace_db::scratch::pools(&database, 2),
@@ -1985,7 +1991,12 @@ async fn an_imported_thread_on_the_page() {
     let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").unwrap();
     let database = url
         .rsplit_once('/')
-        .map(|(head, _)| format!("{head}/{DB}_importedpage"))
+        .map(|(head, _)| {
+            format!(
+                "{head}/{}",
+                triplespace_db::scratch::name(&format!("{DB}_importedpage"))
+            )
+        })
         .unwrap();
     let app = App::new(
         triplespace_db::scratch::pools(&database, 2),
