@@ -176,11 +176,11 @@ Tag `0x02` is the body commitment; `0x04` never appears in the header tree (§3.
 
 ### 2.4 The attestation
 
-*Sources: [0005](../decisions/0005-crate-organization.md) §4.3; [0006](../decisions/0006-log-integrity-and-erasure.md) §3, A37, A52; [0015](../decisions/0015-record-format-and-partition-registry.md) §1; [0079](../decisions/0079-derived-issuer-codes.md) §4; [0083](../decisions/0083-write-path-in-three-tiers.md) §6.*
+*Sources: [0005](../decisions/0005-crate-organization.md) §4.3; [0006](../decisions/0006-log-integrity-and-erasure.md) §3, A37, A52, A65; [0015](../decisions/0015-record-format-and-partition-registry.md) §1; [0079](../decisions/0079-derived-issuer-codes.md) §4; [0083](../decisions/0083-write-path-in-three-tiers.md) §6.*
 
 **The attestation is in the body because it can identify people.** In Triplespace it is a CBOR map holding the actor and the job ([0002](../decisions/0002-source-graphs-and-mass-ingest.md) §8.3), the change tags ([0030](../decisions/0030-edit-filters.md) §5), a client `signature`, and, for a post that arrived from the fediverse, the signed remote activity as `evidence` ([0022](../decisions/0022-federation.md) §8); the instance key is the only signer of checkpoints and manifests, and an actor may additionally sign its own record. In Scatterbase it holds the attribution and the client and server signatures, and it can later hold prior-use acknowledgments. Nothing below the claim level reads it.
 
-**Server-filled values never enter a client-signed part.** A value the server mints into a record while appending it, such as a thread's talk-page ID and suffixed title ([0019](../decisions/0019-discussions.md) §2; [14](14-discussions.md)) or a sync job's `n` ([0053](../decisions/0053-mirrored-pages.md) §5; [13](13-mirrored-pages.md)), is carried in the attestation map, so that the content and comment parts stay the bytes the client submitted and a client signature over them verifies. The same holds for a decision the write path makes from the state of another partition at append time, autopatrol from the actor's memberships ([09](09-security-and-moderation.md) §6.4) or the operator of a transfer ([07](07-actors-and-accounts.md) §4.4): the decision is written into the attestation map, and the projection reads it there rather than reconstructing "as of" across partitions, which a vanish could make unreconstructible ([0083](../decisions/0083-write-path-in-three-tiers.md) §6).
+**Server-filled values never enter a client-signed part.** A value the server mints into a record while appending it, such as a thread's talk-page ID and suffixed title ([0019](../decisions/0019-discussions.md) §2; [14](14-discussions.md)) or a sync job's `n` ([0053](../decisions/0053-mirrored-pages.md) §5; [13](13-mirrored-pages.md)), is carried in the attestation map, so that the content and comment parts stay the bytes the client submitted and a client signature over them verifies. The same holds for a decision the write path makes from the state of another partition at append time, autopatrol from the actor's memberships ([09](09-security-and-moderation.md) §6.4) or the operator of a transfer ([07](07-actors-and-accounts.md) §4.4): the decision is written into the attestation map, and the projection reads it there rather than reconstructing "as of" across partitions, which a vanish could make unreconstructible ([0083](../decisions/0083-write-path-in-three-tiers.md) §6). A **beacon** is such a value too: the first record appended to a partition after a newer beacon is stored carries it as `beacon` (§4.5; [0123](../decisions/0123-anchors-and-beacons.md) §4; [0006](../decisions/0006-log-integrity-and-erasure.md) A65).
 
 **Client signatures.** The attestation map may carry a **`signature`** field: `{key: <key ID>, alg: "ed25519", sig: <64 bytes>}`, a signature by the *actor's own key* over `H(0x05 ‖ H(0x03 ‖ content) ‖ H(0x03 ‖ comment))`, where `0x03` is the content hash and `0x05` is a domain tag that never appears in the header tree (§3.3). The preimage is the canonical bytes of the two parts before the server salts them, so a client that produces canonical CBOR can sign what it submits and a verifier holding the record can check it; erasing either part makes the signature unverifiable. **Keys are actor records:** a `scatter:v0/key` record in the tenant `actors` partition, keyed by the actor, whose content holds the key ID (the Base32z hash of the public key), algorithm, public key and validity; a later record rotates or revokes it. The server verifies a submitted signature against the actor's current key before appending and refuses a mismatch with `ts-bad-signature`; `verify` (§8, level 2) checks every present signature against the key records in the bundle. Which actors may hold keys, and how they sign, is [0024](../decisions/0024-subsidiary-accounts.md) §4: subsidiaries. The instance key (§4.3) still signs every checkpoint; a client signature is in addition, never instead. Scatterbase's client and server signatures are the same field shape in its own part layout.
 
@@ -369,7 +369,7 @@ The hash function is fixed for a partition when the partition is created, and is
 
 ### 4.2 Checkpoints
 
-*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §6, A33, A36, A51, A55, A57; [0081](../decisions/0081-recovery-keys-and-continuations.md) §5, §6.*
+*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §6, A33, A36, A51, A55, A57, A65; [0081](../decisions/0081-recovery-keys-and-continuations.md) §5, §6.*
 
 **Format.** Checkpoints use the [C2SP tlog-checkpoint](https://c2sp.org/tlog-checkpoint) format, signed as a [C2SP signed note](https://c2sp.org/signed-note):
 
@@ -391,7 +391,7 @@ Records appended after the latest checkpoint are durable but not yet signed. A `
 
 Checkpoints are stored beside their partition. They are not log records, since a checkpoint cannot be a leaf of the tree it signs. Every checkpoint is kept, so consistency between any two of them can be proved: a store keeps the first checkpoint of each tree size and the first manifest of each segment, takes the same root again as a no-op, and refuses another root, which only a fork could have signed, rather than replace the first ([0006](../decisions/0006-log-integrity-and-erasure.md) A55). A segment manifest is keyed `(partition, segment)`, one per sealed segment and never re-signed: it carries no list of manifests it replaces and no sealing time in its key, since compaction leaves a sealed segment's tree unchanged (§6).
 
-**Checkpoints are served** at `{base}/.well-known/tlog/{partition}/checkpoint`, with historical checkpoints and manifests beside it, and the key chain at `/.well-known/tlog/keys` ([0022](../decisions/0022-federation.md) §1). The key chain a base serves is its tenant's own, the `key:` records of the tenant's `config` partition (§4.3), and a tenant's bundles and exports carry the same; the instance's chain, in partition 0, goes only with a bundle of the whole instance ([0006](../decisions/0006-log-integrity-and-erasure.md) A51). Witness cosignatures are to be served as additional signature lines on the checkpoint (§4.3); witnessing is not built yet, so a checkpoint carries the instance's signature alone.
+**Checkpoints are served** at `{base}/.well-known/tlog/{partition}/checkpoint`, with historical checkpoints and manifests beside it, and the key chain at `/.well-known/tlog/keys` ([0022](../decisions/0022-federation.md) §1). The key chain a base serves is its tenant's own, the `key:` records of the tenant's `config` partition (§4.3), and a tenant's bundles and exports carry the same; the instance's chain, in partition 0, goes only with a bundle of the whole instance ([0006](../decisions/0006-log-integrity-and-erasure.md) A51). Witness cosignatures are to be served as additional signature lines on the checkpoint (§4.3); witnessing is not built yet, so a checkpoint carries the instance's signature alone. A checkpoint's anchors, the evidence of when it existed, are stored and served beside it and are no part of the note (§4.4; [0006](../decisions/0006-log-integrity-and-erasure.md) A65).
 
 ### 4.3 Keys and witnesses
 
@@ -406,6 +406,57 @@ Checkpoints are stored beside their partition. They are not log records, since a
 **An instance can be a witness.** With the instance setting `witness.enabled`, `triplespace-server` serves the tlog-witness API at the farm base for the origins and keys its operator lists, keeping its last cosigned size and root per origin in durable state that is never rolled back. Federation partners may witness each other's key chains ([0022](../decisions/0022-federation.md) §1).
 
 **What is built** ([0081](../decisions/0081-recovery-keys-and-continuations.md) A2). The key chain: its founding record, rotation and their verification, as above. Recovery keys, continuations and moves are not built, so a tenant cannot yet continue to a new key. Nor is witnessing, in either direction: nothing reads `integrity.witnesses`, `integrity.witness_partitions` or `witness.enabled`, no checkpoint is submitted, no cosignature is stored or served (§4.2), and `triplespace-server` serves no tlog-witness API.
+
+### 4.4 Anchors
+
+*Sources: [0123](../decisions/0123-anchors-and-beacons.md) §1, §2, §3, §8.*
+
+**An anchor grounds a checkpoint's time in something outside the instance** ([0123](../decisions/0123-anchors-and-beacons.md) §1). Every time the log holds is the instance's own: a record's *appended at* (§2.2) is the server's clock, and a checkpoint is signed by the instance key. An anchor is a service that, given a hash, returns evidence that the hash existed by some time, and whose evidence holds without trusting the instance. A tenant lists its anchors in the setting `integrity.anchors`, each with a name, a kind and what its kind needs; the list is empty by default, and an instance whose tenants list none makes no outbound call. **The instance's own partitions have a setting of their own,** the instance setting `integrity.instance_anchors`, of the same form and empty by default, so the operator decides for the farm and each tenant for itself; they are anchored in the same rounds, an hour apart, and carry beacons by the same rule (§4.5). A kind is defined by an ADR, and there is one, `opentimestamps`.
+
+An anchor is not a witness (§4.3). A witness refuses a fork, and the time on its cosignature is its own clock, a second party to trust; an anchor says nothing about forks and gives a time that rests on no party's word. A tenant may have either, both or neither.
+
+**What is anchored is the signed note** ([0123](../decisions/0123-anchors-and-beacons.md) §2): the SHA-256 of a checkpoint's or a segment manifest's note as it is stored, with the instance's signature and no cosignature, so the evidence covers the signature as well as the root. Anchoring runs in rounds, `integrity.anchor_interval` apart, an hour by default. In each round, for every partition of a tenant that lists anchors:
+
+- the newest checkpoint of a `logged` partition is submitted to each anchor, where the partition has grown since the last checkpoint anchored;
+- each segment manifest of a `hashed` partition not yet anchored is submitted, once.
+
+Checkpoints between rounds are not anchored themselves: an anchored checkpoint covers every record below its tree size, by the inclusion proof of §8.4, and every earlier checkpoint, by the consistency proof. Records appended after the newest anchored checkpoint have no anchor yet.
+
+**A proof is `pending`, then `complete`, or `failed`.** A pending proof is the anchor's promise and needs the anchor to check; a complete one verifies without it. A proof still pending after seven days is marked failed and kept; later rounds anchor newer checkpoints regardless, and those cover what the failed one would have. Proofs are stored beside their checkpoint or manifest, in the kind's own format ([03](03-storage-caches-and-search.md) §2.2), and served with it ([17](17-federation-and-publication.md) §1.1).
+
+**`triplespace anchor` runs a round,** by cron as `triplespace checkpoint` does, and after it. It holds no key and needs none: anyone can anchor a signed note. It is the only process that calls an anchor, so the process that holds the instance key makes no outbound call. An anchor receives a hash, and learns the address it came from and when; the hash of a private partition's checkpoint tells it nothing of the partition.
+
+**The `opentimestamps` kind** ([0123](../decisions/0123-anchors-and-beacons.md) §3) names `calendars`, the URLs of OpenTimestamps calendar servers, and `headers`, the URL of an Esplora-compatible API that serves Bitcoin block headers. A round submits the digest to every calendar and stores what each returns as one proof, in OpenTimestamps' serialized proof format, so that the standard tools verify it against the note. On later rounds it asks each calendar for the rest of the path, and the proof is complete when one path ends in a Bitcoin block that the header source shows at that height with that Merkle root and at least six blocks above it. No nonce is added to the digest: a signed note is public or already opaque. A proof whose path uses a hash other than SHA-256 is refused: the format also allows SHA-1, RIPEMD-160 and Keccak-256 steps, which no path to a Bitcoin block needs, and they stay refused until a calendar in use is seen to emit one. What a complete proof shows is that the note existed **no later than the block's time**, which Bitcoin lets a miner set up to two hours off.
+
+Anchoring is not built.
+
+### 4.5 Beacons
+
+*Sources: [0123](../decisions/0123-anchors-and-beacons.md) §4.*
+
+**A beacon grounds time from the other side** ([0123](../decisions/0123-anchors-and-beacons.md) §4): it is a value nobody could have known before some moment, so whatever carries it was made after. For the `opentimestamps` kind the beacon is a Bitcoin block, its height and header hash: the block six below the tip, as the anchor's `headers` source gives it, which `triplespace anchor` fetches and stores in each round.
+
+**The first record appended to a partition after a newer beacon is stored carries it,** in its attestation map as `beacon`, with the kind, the height and the hash: a value the server fills while appending (§2.4), read in the appending transaction, which also notes the beacon as the last the partition carried. No record is written for a beacon, so nothing needs an attestor and an idle partition does not grow. A partition is given beacons where its tenant, or for an instance partition the instance, lists an anchor whose kind has one. The attestation part is covered by the record's body commitment, so the beacon is under the tree; erasing that part (§5) takes the beacon with it, and the records after it then rest on the beacon before.
+
+A beacon needs no trust in where it came from. A verifier checks that the hash is the chain's block at that height; a hash that is not proves nothing, and an old one proves less than it could have, never more.
+
+Beacons are not built.
+
+### 4.6 The time of a record
+
+*Sources: [0123](../decisions/0123-anchors-and-beacons.md) §5.*
+
+**A record's time has three parts** ([0123](../decisions/0123-anchors-and-beacons.md) §5), for the record at offset *o* of a partition:
+
+- **not before:** the time of the newest beacon carried by a record at or below *o* (§4.5);
+- **appended at:** the header's own time, the instance's clock (§2.2);
+- **not after:** the time of the earliest complete anchor on a checkpoint whose tree size is above *o*, or on the manifest of *o*'s segment (§4.4).
+
+The two outer times hold without trusting the instance; a reader may check that the middle one lies between them. Either bound may be missing: a partition with no beacons has no *not before*, and a record no anchored checkpoint covers yet has no *not after*.
+
+**Anchors and beacons are evidence for readers, and nothing the instance decides waits on one.** Every rule of the write path keeps using the log: a signature by a key that is no longer current is refused at the append (§2.4), whatever time it claims. What the bounds add is that an outsider can confirm such a thing across partitions, which the log's order does not compare: a record was signed before a key was revoked where the record's *not after* is earlier than the revocation record's *not before*.
+
+`GET /record/{partition}/{offset}/time` answers with the three, each bound naming what it rests on: the beacon and the offset of the record that carries it, and the anchor, its kind, the checkpoint's tree size or the segment, and the block. The proofs themselves are at their own routes ([17](17-federation-and-publication.md) §1.1). It is not built.
 
 ## 5. Erasure
 
@@ -531,18 +582,18 @@ Scatterbase's prior-use acknowledgments are the same check applied to each term 
 
 ### 8.1 What a bundle holds
 
-*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §9.1; [0015](../decisions/0015-record-format-and-partition-registry.md) §1; [0058](../decisions/0058-packed-record-storage.md) §1; [0103](../decisions/0103-export-transfer-and-backup.md) A15.*
+*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §9.1, A65; [0015](../decisions/0015-record-format-and-partition-registry.md) §1; [0058](../decisions/0058-packed-record-storage.md) §1; [0103](../decisions/0103-export-transfer-and-backup.md) A15; [0123](../decisions/0123-anchors-and-beacons.md) §6.*
 
 **An export bundle** holds, for each exported partition:
 
 - its segments, with headers and bodies;
-- every checkpoint and segment manifest;
+- every checkpoint and segment manifest, each with its anchor proofs (§4.4; [0123](../decisions/0123-anchors-and-beacons.md) §6);
 - the configuration records that register and rotate keys, and the `graph:` record that names the partition, its hash function, `k` and its policies (§1.2);
 - for each exported partition that holds client-signed records, the `scatter:v0/key` records of the `actors` partition for every actor whose signatures appear (§2.4).
 
 It needs nothing else to verify. Bundles are written in the logical form (§2.7), whichever backend is live.
 
-**What is built** ([0103](../decisions/0103-export-transfer-and-backup.md) A15). Every bundle holds the first three. The `graph:` records travel in the `config` partition that holds them: a tenant's export and backup include its `config`, whose policy is `public`, and a backup of the instance includes every `config`. No bundle yet carries actors' `scatter:v0/key` records apart from their partition, since no record is client-signed yet (§2.4): a backup holds the `actors` partition whole, and an export, which leaves it out, will carry its signers' keys once client signatures are written.
+**What is built** ([0103](../decisions/0103-export-transfer-and-backup.md) A15). Every bundle holds the first three, without anchor proofs, since anchoring is not built. The `graph:` records travel in the `config` partition that holds them: a tenant's export and backup include its `config`, whose policy is `public`, and a backup of the instance includes every `config`. No bundle yet carries actors' `scatter:v0/key` records apart from their partition, since no record is client-signed yet (§2.4): a backup holds the `actors` partition whole, and an export, which leaves it out, will carry its signers' keys once client signatures are written.
 
 ### 8.2 Scopes
 
@@ -568,15 +619,15 @@ Bundles also take `--blobs include|list|omit` ([0039](../decisions/0039-files-an
 
 ### 8.3 `verify`
 
-*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §9.3; [0015](../decisions/0015-record-format-and-partition-registry.md) §1; [0081](../decisions/0081-recovery-keys-and-continuations.md) §8.*
+*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) §9.3, A65; [0015](../decisions/0015-record-format-and-partition-registry.md) §1; [0081](../decisions/0081-recovery-keys-and-continuations.md) §8; [0123](../decisions/0123-anchors-and-beacons.md) §6.*
 
 **`verify` checks three levels:**
 
-1. **Structure.** Strict CBOR decoding, leaf hashes, the root at every checkpoint, checkpoint signatures, consistency proofs between successive checkpoints, and gapless offsets. For a tenant, level 1 also reports its **chain of custody** ([08](08-tenants-and-instances.md) §6.8): the tenant's origins in order, each with its key and the record linking it to the next (a signed rotation, a `recovered` continuation with whether its delay has passed and whether it was cancelled, or an `unauthorized` one); each partition's tail ranges attested only by the host that appended them; the witness cosignatures on each `config` checkpoint; and any fork. A `recovery-key` record without valid recovery signatures is reported and ignored.
+1. **Structure.** Strict CBOR decoding, leaf hashes, the root at every checkpoint, checkpoint signatures, consistency proofs between successive checkpoints, and gapless offsets. For a tenant, level 1 also reports its **chain of custody** ([08](08-tenants-and-instances.md) §6.8): the tenant's origins in order, each with its key and the record linking it to the next (a signed rotation, a `recovered` continuation with whether its delay has passed and whether it was cancelled, or an `unauthorized` one); each partition's tail ranges attested only by the host that appended them; the witness cosignatures on each `config` checkpoint; and any fork. A `recovery-key` record without valid recovery signatures is reported and ignored. Level 1 also replays every **anchor proof** from its note's digest (§4.4) and lists, for each partition, the tree sizes and segments anchored, with each proof's state and the block it ends in; a proof that does not replay from its note is a failure. Whether a block or a beacon (§4.5) is the chain's is checked only where `--headers` names a source of Bitcoin block headers, a URL or a file; without it they are reported as unconfirmed, which fails nothing, so that `verify` still needs no network ([0123](../decisions/0123-anchors-and-beacons.md) §6).
 2. **Bodies.** Every present part against its leaf and the commitment: a present part hashes to a leaf that reproduces the commitment; a missing part carries its leaf and is named by an `erase` record, and the verifier reports it as erased, naming the erasing offset; a missing part with no `erase` record, or anything else, is a failure. Every blob a present upload record names, at depth `presence` or `full`; a missing object with no `erase` accounting for it is a failure ([0039](../decisions/0039-files-and-media.md) §14). Every present client signature against the key records in the bundle (§2.4). Every instance attestation's signature against the key chain, with the key current when the record was appended ([0040](../decisions/0040-instance-prerogatives.md) §8).
 3. **Projections** (optional and expensive). Rebuild projections from the log and compare them with the stored ones.
 
-**What is built.** `triplespace verify {dir}` checks levels 1 and 2 (`--level structure|bodies`, `bodies` by default), counts what the bundle withheld beside what was erased, prints one line per partition with its problems, and exits non-zero on any; a body that no longer matches its header already fails as the bundle is opened. Level 1 does not yet report the chain of custody, and level 2 does not yet check blobs or client signatures: it counts and reports the client signatures it left unchecked, since it loads no actor keys (§2.4; [0006](../decisions/0006-log-integrity-and-erasure.md) A52). Level 3 needs a database and is not built ([0006](../decisions/0006-log-integrity-and-erasure.md) A28, A29).
+**What is built.** `triplespace verify {dir}` checks levels 1 and 2 (`--level structure|bodies`, `bodies` by default), counts what the bundle withheld beside what was erased, prints one line per partition with its problems, and exits non-zero on any; a body that no longer matches its header already fails as the bundle is opened. Level 1 does not yet report the chain of custody or anchors, and level 2 does not yet check blobs or client signatures: it counts and reports the client signatures it left unchecked, since it loads no actor keys (§2.4; [0006](../decisions/0006-log-integrity-and-erasure.md) A52). Level 3 needs a database and is not built ([0006](../decisions/0006-log-integrity-and-erasure.md) A28, A29).
 
 ### 8.4 Inclusion proofs
 

@@ -24,6 +24,11 @@ purpose = "The checkpoint of one tree size, a segment's manifest and the consist
 sources = "[0022](../decisions/0022-federation.md) §1; [0108](../decisions/0108-routes-modules-and-tenancy-switches-checked-against-the-running-code.md) §1.2"
 
 [[route]]
+routes = ["/.well-known/tlog/{partition}/anchors/{size}", "/.well-known/tlog/{partition}/segment/{n}/anchors"]
+purpose = "The anchor proofs of one checkpoint or one segment manifest, for a partition published to the caller ([01](01-log-and-records.md) §4.4); not built"
+sources = "[0123](../decisions/0123-anchors-and-beacons.md) §9"
+
+[[route]]
 routes = ["GET /account"]
 purpose = "Holder only. Name, bindings (private), public account links with the issuers still to link ([07](07-actors-and-accounts.md) §3.1), and preferences"
 sources = "[0012](../decisions/0012-api-requirements.md) §5"
@@ -718,6 +723,11 @@ sources = "[0006](../decisions/0006-log-integrity-and-erasure.md) A38"
 routes = ["GET /record/{partition}/{offset}/checkpoint"]
 purpose = "The earliest checkpoint that includes the record, as its signed note; a `hashed` partition has none"
 sources = "[0012](../decisions/0012-api-requirements.md) §5"
+
+[[route]]
+routes = ["GET /record/{partition}/{offset}/time"]
+purpose = "A record's time: when it was appended, the beacon it is not before and the anchor it is not after ([01](01-log-and-records.md) §4.6); not built"
+sources = "[0123](../decisions/0123-anchors-and-beacons.md) §5, §9"
 
 [[route]]
 routes = ["GET /record/{partition}/{offset}/proof?checkpoint="]

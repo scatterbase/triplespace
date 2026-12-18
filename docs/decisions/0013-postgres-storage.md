@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-18 (A122)
+- **Updated:** 2026-12-18 (A123)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0014](0014-caches-and-search.md)
 
@@ -1141,5 +1141,14 @@ Replaced text: 01 §5.2 ("The erasure worker is to run `VACUUM` on the affected 
 - **Source:** Direct: Claude, while building the erasure worker, 2026-12-18; confirmed by James, 2026-12-18
 - **Change:** extends §3; extends §4
 - **Summary:** The erasure's transaction queues every table of `log` and `view` it updated or deleted rows of, read from `pg_stat_xact_user_tables`, with the partition's record table added in any case, so that no list of tables is kept in code and a projection added later is covered; an erased entity's later composition queues what it rewrote the same way. Each row carries its transaction's ID, and a pass vacuums a table only once that ID is older than every transaction still running in the cluster, then deletes the rows that old: an earlier vacuum could not remove what the erasure left. A snapshot held without a transaction ID, a replication slot's or a prepared transaction's is not seen, since reading other sessions' horizons needs a further privilege; under one the vacuum leaves the old versions to autovacuum. The worker waits 5 seconds after a pass that vacuumed nothing, passes take turns under an advisory lock, a table dropped since is taken off the queue, and one the role may not vacuum is an error, since Postgres would skip it with a warning. `ts_server` holds `MAINTAIN` on the accounts partition's record table too, which shows it no row. `ops.erase_vacuum` is left out of a backup, a restore writing its tables anew. Chapter text: 01 §5.2; 03 §1.2.
+
+Replaced text: none.
+
+### A123. `log.anchor` and `log.beacon`
+
+- **Date:** 2026-12-18
+- **Source:** 0123 §7
+- **Change:** extends §2
+- **Summary:** Two tables beside `log.checkpoint`: `log.anchor`, a proof for each checkpoint or manifest submitted to each anchor, with its state and the block a complete one ends in, and `log.beacon`, each beacon value fetched; a partition's row notes the last beacon its records carried (03 §2.2).
 
 Replaced text: none.

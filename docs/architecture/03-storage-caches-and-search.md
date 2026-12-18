@@ -141,7 +141,7 @@ Packed storage (§3) adds `storage` to `log.partition` and `codec` and `dict` to
 
 ### 2.2 Merkle nodes, checkpoints and manifests
 
-*Sources: [0013](../decisions/0013-postgres-storage.md) §2.*
+*Sources: [0013](../decisions/0013-postgres-storage.md) §2, A123; [0123](../decisions/0123-anchors-and-beacons.md) §7.*
 
 **Merkle nodes are persisted.**
 
@@ -185,6 +185,36 @@ CREATE TABLE log.segment_manifest (
 A manifest is signed once and is never re-signed, and no manifest lists a manifest it replaces. **A `hashed` partition has segment manifests only.** Its "checkpoint" at the end of a job is the manifest of the last sealed segment together with an unsigned head offset; records in the open segment are uncommitted until the segment seals; `log.checkpoint` rows exist for `logged` partitions only. **Checkpoints are signed by the projection worker**, under an advisory lock per partition, and that worker is the only process that holds the instance key; the API processes append and never sign.
 
 `GET /record/{partition}/{offset}/checkpoint` ([0012](../decisions/0012-api-requirements.md) §5) is `SELECT min(tree_size) WHERE tree_size > offset` on a `logged` partition, and the last sealed segment's manifest on a `hashed` one.
+
+**Anchor proofs and beacons** ([01](01-log-and-records.md) §4.4, §4.5; [0123](../decisions/0123-anchors-and-beacons.md) §7; [0013](../decisions/0013-postgres-storage.md) A123) are rows beside the checkpoints. A proof is kept for each checkpoint or manifest submitted to each anchor, and is rewritten as it completes; a beacon is kept for each value fetched, and each partition's row notes the height of the last beacon one of its records carried.
+
+```sql
+CREATE TABLE log.anchor (
+  partition    bigint NOT NULL,
+  tree_size    bigint,                          -- the checkpoint anchored, or
+  segment      bigint,                          -- the segment whose manifest is
+  anchor       text   NOT NULL,                 -- its name in integrity.anchors
+  kind         text   NOT NULL,
+  digest       bytea  NOT NULL,                 -- SHA-256 of the signed note
+  proof        bytea  NOT NULL,                 -- in the kind's own format
+  state        text   NOT NULL,                 -- pending, complete, failed
+  height       bigint,                          -- the block a complete proof ends in
+  proven_at    timestamptz,                     -- that block's time
+  submitted_at timestamptz NOT NULL,
+  CHECK ((tree_size IS NULL) <> (segment IS NULL)),
+  UNIQUE NULLS NOT DISTINCT (partition, tree_size, segment, anchor)
+);
+
+CREATE TABLE log.beacon (
+  kind    text   NOT NULL,
+  height  bigint NOT NULL,
+  hash    bytea  NOT NULL,
+  seen_at timestamptz NOT NULL,
+  PRIMARY KEY (kind, height)
+);
+```
+
+Neither table is built.
 
 ### 2.3 Global revision, log and page IDs
 

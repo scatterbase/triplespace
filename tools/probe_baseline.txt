@@ -177,6 +177,8 @@ permission upload_by_url
 permission viewmyprivateinfo
 permission viewsuppressed
 route /.well-known/oauth-authorization-server
+route /.well-known/tlog/{}/anchors/{}
+route /.well-known/tlog/{}/segment/{}/anchors
 route /deny
 route /dumps/updates
 route /oauth/authorize
@@ -275,6 +277,7 @@ route GET /query/{}/run
 route GET /record/proofs
 route GET /record/{}/{}/checkpoint
 route GET /record/{}/{}/proof
+route GET /record/{}/{}/time
 route GET /repo/{}
 route GET /reports
 route GET /reports/{}
@@ -429,6 +432,9 @@ setting fork.max_revisions
 setting fork.refollow
 setting fork.refollow_after
 setting fork.talk
+setting integrity.anchor_interval
+setting integrity.anchors
+setting integrity.instance_anchors
 setting integrity.witness_partitions
 setting integrity.witnesses
 setting jobs.max_attempts
