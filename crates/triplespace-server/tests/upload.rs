@@ -163,6 +163,35 @@ impl Browser {
         (status, headers, bytes.to_vec())
     }
 
+    /// A page of the site, as HTML.
+    async fn page(&mut self, path: &str) -> String {
+        let (status, _, body) = self.raw("GET", path, &[], None).await;
+        assert_eq!(status, axum::http::StatusCode::OK, "{path}");
+        String::from_utf8_lossy(&body).into_owned()
+    }
+
+    /// A form posted to the site: the status and the body.
+    async fn form(&mut self, path: &str, body: String) -> (axum::http::StatusCode, String) {
+        let mut req = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header(header::HOST, HOST)
+            .header(header::ORIGIN, format!("https://{HOST}"))
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+        if let Some(c) = &self.cookie {
+            req = req.header(header::COOKIE, format!("triplespace_session={c}"));
+        }
+        let r = self
+            .router
+            .clone()
+            .oneshot(req.body(Body::from(body)).unwrap())
+            .await
+            .unwrap();
+        let status = r.status();
+        let bytes = r.into_body().collect().await.unwrap().to_bytes();
+        (status, String::from_utf8_lossy(&bytes).into_owned())
+    }
+
     async fn api(&mut self, query: &str) -> Value {
         self.send(
             "GET",
@@ -668,4 +697,137 @@ async fn files_and_site_assets_are_served() {
     }
     let info = anon.api("action=query&meta=siteinfo&siprop=general").await;
     assert!(info["query"]["general"].get("logo").is_none(), "{info}");
+}
+
+/// A hidden field of a page's first form that has it.
+fn hidden(page: &str, name: &str) -> String {
+    let marker = format!("name=\"{name}\" value=\"");
+    let at = page.find(&marker).unwrap_or_else(|| panic!("no {name}")) + marker.len();
+    page[at..at + page[at..].find('"').unwrap()].to_string()
+}
+
+// 0085 §8: Special:WikiSettings names a site asset by its file's title; the value pins
+// the version, and only "Use the newest version" moves the pin after a new upload.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn the_settings_form_names_and_re_pins_a_site_asset() {
+    use axum::http::StatusCode;
+    use triplespace_client::{Client, ServiceTransport};
+    let Some((database, key_file, blobs)) = setup("tsasseteditor_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let api = site(&database, &key_file, &blobs).await;
+    let router = api
+        .clone()
+        .fallback_service(triplespace_ui::router(Client::new(ServiceTransport::new(
+            api.clone(),
+        ))));
+    let mut owner = Browser {
+        router,
+        cookie: None,
+    };
+    owner.login("Owner", "owner-secret-1234").await;
+    let token = owner.csrf().await;
+    let upload = |fill: u8| png(fill);
+    let (first, second) = (upload(3), upload(4));
+    let r = owner
+        .multipart(
+            "upload",
+            &[("filename", "Logo.png"), ("token", &token)],
+            Some(&first),
+        )
+        .await;
+    assert_eq!(r["upload"]["result"], "Success", "{r}");
+    let logo = |v: &Value| v["query"]["general"]["logo"].as_str().map(str::to_string);
+    let url = |bytes: &[u8]| {
+        format!(
+            "https://{HOST}/media/asset/{}/Logo.png",
+            scatter_blob::Sha256::of(bytes).hex()
+        )
+    };
+
+    // The page offers the title's field; with nothing named there is no box to tick.
+    let page = owner.page("/wiki/Special:WikiSettings").await;
+    assert!(page.contains("name=\"v.site.logo\""), "{page}");
+    assert!(!page.contains("name=\"n.site.logo\""));
+    let save = |page: &str, fields: &[(&str, &str)]| {
+        let mut pairs = vec![
+            ("section", "site".to_string()),
+            ("base", hidden(page, "base")),
+            ("token", hidden(page, "token")),
+            ("keys", "site.logo".to_string()),
+        ];
+        pairs.extend(fields.iter().map(|(k, v)| (*k, (*v).to_string())));
+        pairs
+            .iter()
+            .map(|(k, v)| format!("{}={}", enc(k), enc(v)))
+            .collect::<Vec<_>>()
+            .join("&")
+    };
+
+    // A file that is not there is refused on the row.
+    let (status, body) = owner
+        .form(
+            "/w/index.php?title=Special:WikiSettings",
+            save(&page, &[("v.site.logo", "Nothing.png")]),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body.contains("There is no file named File:Nothing.png"),
+        "{body}"
+    );
+
+    // The title alone, without its namespace: the current version is pinned.
+    let (status, body) = owner
+        .form(
+            "/w/index.php?title=Special:WikiSettings",
+            save(&page, &[("v.site.logo", "Logo.png")]),
+        )
+        .await;
+    assert_eq!(status, StatusCode::SEE_OTHER, "{body}");
+    let info = owner.api("action=query&meta=siteinfo&siprop=general").await;
+    assert_eq!(logo(&info), Some(url(&first)), "{info}");
+
+    // A new version is uploaded. Saving the form as it stands keeps the pin.
+    let r = owner
+        .multipart(
+            "upload",
+            &[
+                ("filename", "Logo.png"),
+                ("ignorewarnings", "1"),
+                ("token", &token),
+            ],
+            Some(&second),
+        )
+        .await;
+    assert_eq!(r["upload"]["result"], "Success", "{r}");
+    let page = owner.page("/wiki/Special:WikiSettings").await;
+    assert!(page.contains("value=\"File:Logo.png\""), "{page}");
+    assert!(page.contains("name=\"n.site.logo\""));
+    assert!(page.contains("Pinned to version"));
+    let (status, body) = owner
+        .form(
+            "/w/index.php?title=Special:WikiSettings",
+            save(&page, &[("v.site.logo", "File:Logo.png")]),
+        )
+        .await;
+    assert_eq!(status, StatusCode::SEE_OTHER, "{body}");
+    let info = owner.api("action=query&meta=siteinfo&siprop=general").await;
+    assert_eq!(logo(&info), Some(url(&first)), "{info}");
+
+    // The box ticked: the pin moves to the newest version.
+    let (status, body) = owner
+        .form(
+            "/w/index.php?title=Special:WikiSettings",
+            save(
+                &page,
+                &[("v.site.logo", "File:Logo.png"), ("n.site.logo", "1")],
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::SEE_OTHER, "{body}");
+    let info = owner.api("action=query&meta=siteinfo&siprop=general").await;
+    assert_eq!(logo(&info), Some(url(&second)), "{info}");
 }

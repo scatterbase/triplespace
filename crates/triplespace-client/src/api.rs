@@ -558,6 +558,25 @@ impl Client {
         })
     }
 
+    /// The current version of a file, as `prop=imageinfo` gives it: the page's title and
+    /// the SHA-1 of the bytes. `None` where there is no such file, or the viewer may not
+    /// read it.
+    pub async fn file_current(
+        &self,
+        incoming: &Incoming,
+        title: &str,
+    ) -> Result<Option<(String, String)>, ClientError> {
+        let path = format!(
+            "/w/api.php?action=query&prop=imageinfo&iiprop=sha1&titles={}&format=json&formatversion=2",
+            percent_encoding::utf8_percent_encode(title, percent_encoding::NON_ALPHANUMERIC)
+        );
+        let v = check(&self.get(incoming, &path).await?)?;
+        let page = &v["query"]["pages"][0];
+        Ok(page["imageinfo"][0]["sha1"]
+            .as_str()
+            .and_then(|sha1| Some((page["title"].as_str()?.to_string(), sha1.to_string()))))
+    }
+
     /// `meta=siteinfo&siprop=general|triplespace|providers`, alone, so that the API may
     /// mark it stable and the response is the same for every viewer (0057 §5).
     #[allow(clippy::too_many_lines)]

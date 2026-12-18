@@ -36,7 +36,10 @@ pub enum Kind {
     Namespaces,
     /// A text area holding JSON.
     Json,
-    /// Shown, not edited here: a site asset (0085 §8).
+    /// A file's title, the value pinning one of its versions: a site asset (0085 §8).
+    /// The form resolves the version; the field holds the title alone.
+    Asset,
+    /// Shown, not edited here.
     ReadOnly,
 }
 
@@ -55,7 +58,7 @@ impl Kind {
             "integer-list" => Self::IntegerLines,
             "namespace-list" => Self::Namespaces,
             "map" | "json" => Self::Json,
-            "site-asset" => Self::ReadOnly,
+            "site-asset" => Self::Asset,
             _ => Self::Line,
         }
     }
@@ -75,6 +78,10 @@ pub fn as_text(kind: Kind, v: &Value) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
         (Kind::Json, v) => serde_json::to_string_pretty(v).unwrap_or_default(),
+        (Kind::Asset, v) => v
+            .get("title")
+            .and_then(Value::as_str)
+            .map_or_else(|| v.to_string(), str::to_string),
         (Kind::ReadOnly, v) => match (
             v.get("title").and_then(Value::as_str),
             v.get("sha1").and_then(Value::as_str),
@@ -103,6 +110,8 @@ pub fn shown(m: &Messages, kind: Kind, v: Option<&Value>) -> String {
             as_text(kind, v).replace('\n', ", ")
         }
         (Kind::Json, Some(v)) => v.to_string(),
+        // An asset is shown with the version it pins.
+        (Kind::Asset, Some(v)) => as_text(Kind::ReadOnly, v),
         (_, Some(v)) => as_text(kind, v),
     }
 }
@@ -319,7 +328,7 @@ impl Control<'_> {
                     described_by,
                 }
             }
-            Kind::Integer | Kind::Line => ControlModel::Input {
+            Kind::Integer | Kind::Line | Kind::Asset => ControlModel::Input {
                 id,
                 name,
                 input_type: if self.kind == Kind::Integer {
@@ -652,6 +661,8 @@ pub fn parse(kind: Kind, raw: Option<&str>) -> Result<Option<Value>, String> {
     match kind {
         Kind::Boolean => Ok(Some(Value::Bool(raw.is_some()))),
         Kind::ReadOnly => Ok(None),
+        // The title as typed: the caller reads the version it names from the wiki.
+        Kind::Asset => Ok((!trimmed.is_empty()).then(|| Value::String(trimmed.to_string()))),
         Kind::Lines | Kind::IntegerLines | Kind::Namespaces if raw.is_some() => {
             let items: Vec<&str> = trimmed
                 .lines()
@@ -698,7 +709,7 @@ mod tests {
         assert_eq!(Kind::of("language-list"), Kind::Lines);
         assert_eq!(Kind::of("duration"), Kind::Line);
         assert_eq!(Kind::of("map"), Kind::Json);
-        assert_eq!(Kind::of("site-asset"), Kind::ReadOnly);
+        assert_eq!(Kind::of("site-asset"), Kind::Asset);
     }
 
     #[test]
@@ -724,6 +735,18 @@ mod tests {
         );
         assert!(parse(Kind::Json, Some("{")).is_err());
         assert_eq!(parse(Kind::ReadOnly, Some("x")), Ok(None));
+        // 0085 §8: an asset's field holds the title; shown, it names the pinned version.
+        let logo = json!({"title": "File:Logo.svg", "sha1": "0123456789abcdef"});
+        assert_eq!(as_text(Kind::Asset, &logo), "File:Logo.svg");
+        assert_eq!(
+            shown(&Messages::for_language("en"), Kind::Asset, Some(&logo)),
+            "File:Logo.svg (01234567)"
+        );
+        assert_eq!(
+            parse(Kind::Asset, Some(" Logo.svg ")),
+            Ok(Some(json!("Logo.svg")))
+        );
+        assert_eq!(parse(Kind::Asset, Some("")), Ok(None));
         assert_eq!(as_text(Kind::Lines, &json!(["en", "de"])), "en\nde");
         assert_eq!(as_text(Kind::Integer, &json!(20)), "20");
     }

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-17
-- **Updated:** 2026-11-15 (A5)
+- **Updated:** 2026-12-17 (A6)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0014](0014-caches-and-search.md)
 
@@ -161,3 +161,10 @@ James's direction, from the design discussion of 2026-10-17:
 - **Source:** Direct: Claude, while building per-setting history (SCA-273), 2026-11-15; confirmed by James, 2026-12-03
 - **Change:** extends §4
 - **Summary:** The link from a settings row to the setting's history is built, with these calls. (1) The history is `Special:Log` with `type=settings&setting={key}`, not a page of its own: the log of `settings/change` events, narrowed to those whose changes name the key. (2) `GET /activity` takes `setting={key}` for it, matching the key whole against the event's `changes`, whatever their scope (a tenant's value, the instance's default for it, its lock, a tenancy switch of that name). (3) A `settings/change` row reads as what it changed: each setting as `key: before → after`, an absent value as a dash. (4) Narrowed to a setting, the log is not cut off at its period of days. (5) Every row of `Special:WikiSettings` and `Special:InstanceSettings` has the link, the instance's defaults for wikis included, also a setting nobody has changed, whose log is empty. (6) The log offers **Settings log** among its types. Chapter text: 19 §2.8; `routes.toml`, shown in 18 §3.2.
+
+### A6. A site asset is edited by its file's title, with a box that moves the pin
+
+- **Date:** 2026-12-17
+- **Source:** Direct: James, design discussion of 2026-12-17, chose the title field with the checkbox over a field for the SHA-1; the calls in the building are Claude's and unconfirmed
+- **Change:** extends §4, §8
+- **Summary:** On `Special:WikiSettings` a `site-asset` setting is a field for the file's title with a checkbox, **Use the newest version**, and a note naming the version pinned. Saving with the title unchanged and the box clear keeps the pin, so a later upload still changes nothing until someone with the right asks; a new title, or the box ticked, pins the file's current version. Calls made in the building: the title may be typed without its `File:` namespace; the version is read with `prop=imageinfo` as the person saving, so a file they may not read is refused on the row as one that is not there; the box is offered only once a value is set; an emptied field changes nothing, and **Reset** unsets the asset as it does any setting; the instance's Defaults for wikis lists no asset, an asset having no instance default (0039 A22). The **Public files** list of 19 §2.8 is not built. The chapter text is 19 §2.8.

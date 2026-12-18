@@ -280,11 +280,12 @@ Every page's global header has an **Appearance** button beside the account menu 
 
 ### 2.8 Wiki and instance settings
 
-*Sources: [0085](../decisions/0085-settings-and-preferences.md) §4; [0028](../decisions/0028-tenancy-policy.md) §11; [0046](../decisions/0046-primary-tenant.md) §9; [0056](../decisions/0056-security-model.md) §13.*
+*Sources: [0085](../decisions/0085-settings-and-preferences.md) §4, §8, A6; [0028](../decisions/0028-tenancy-policy.md) §11; [0046](../decisions/0046-primary-tenant.md) §9; [0056](../decisions/0056-security-model.md) §13.*
 
 **`Special:WikiSettings`**, at a tenant base, shows the tenant's settings, and **`Special:InstanceSettings`**, at the farm base, the instance's. Both are built from the registry and `GET /settings` ([23](23-configuration-and-registry.md) §3.1; [18](18-api.md) §3.2), with no code per setting:
 
 - **Tabs** are the registry's groups. Each row shows the label and help (`ts-setting-{key}`), the value with a control drawn from its type, an origin chip (*Default*, *Instance default*, *Set on this wiki*, *Locked by the instance*, *Capped at N*), **Reset** to inherit again, and **History**, a link to the setting's history in the log: `Special:Log` narrowed to the `settings/change` events that changed that one setting (`type=settings&setting={key}`), each reading as what it changed, the setting with its value before and after, and reaching back to the setting's first change where the log otherwise stops at its period of days ([0085](../decisions/0085-settings-and-preferences.md) A5). The feed is `GET /activity?setting={key}` ([18](18-api.md) §3.2).
+- **A site asset** (`site-asset`, such as `site.logo`; [12](12-files-and-media.md) §4.5) is a field for the file's title, which may be typed without its namespace, with a checkbox, **Use the newest version**, and a note naming the version pinned ([0085](../decisions/0085-settings-and-preferences.md) A6). Saving with the title unchanged and the box clear keeps the pin; a new title, or the box ticked, pins the file's current version, read as the person saving, so a file they may not read is refused as one that is not there. An emptied field changes nothing, and **Reset** unsets the asset. *Defaults for wikis* lists no asset.
 - **Anyone who may read the tenant may read them.** A viewer without `ts-config`, or the entry's stronger right, sees the values without controls.
 - **Saving** sends one `PATCH /settings` per tab with a summary field. Without JavaScript the tab is a form posted to the web tier, which answers 303 or re-renders the form with the API's errors ([20](20-web-tier.md) §3.1).
 

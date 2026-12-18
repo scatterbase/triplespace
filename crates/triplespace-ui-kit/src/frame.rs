@@ -894,7 +894,7 @@ mod tests {
         assert!(html.contains(
             r#"<script type="application/json" id="ts-search-data">{"chain":["en","mul"],"kinds":["item","property","domain"],"lang":"en","messages":{"ts-typeahead-footer":"#
         ));
-        assert!(html.contains("href=\"/wiki/Project:Home\">Librarybase</a>"));
+        assert!(html.contains("href=\"/wiki/Project:Home\"><img class=\"ts-header__logo\""));
         assert!(html.contains("aria-current=\"page\">Read</a>"));
         assert!(html.contains(&Theme::shipped().href(Sheet::Palette, "parchment").unwrap()));
         assert!(html.contains("<p>x</p>"));

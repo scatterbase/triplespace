@@ -138,6 +138,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0083 A8](0083-write-path-in-three-tiers.md#a8-the-workers-commands-and-the-first-fan-out-on-the-queue) | 2026-11-23 | The worker's commands, and the first fan-out on the queue |
 | [0083 A9](0083-write-path-in-three-tiers.md#a9-the-write-in-two-transactions-as-built) | 2026-11-23 | The write in two transactions, as built |
 | [0084 A2](0084-wikibase-writes-against-the-resolved-view.md#a2-the-refusal-of-a-value-change-names-its-statements-and-graphs-in-a-foreign-member-and-a-revert-is-not-refused) | 2026-12-05 | The refusal of a value change names its statements and graphs in a `foreign` member, and a revert is not refused |
+| [0085 A6](0085-settings-and-preferences.md#a6-a-site-asset-is-edited-by-its-files-title-with-a-box-that-moves-the-pin) | 2026-12-17 | A site asset is edited by its file's title, with a box that moves the pin |
 | [0086 A15](0086-theming.md#a15-control-boundaries-and-the-focus-outline-on-the-pages-canvas) | 2026-12-05 | Control boundaries and the focus outline on the page's canvas |
 | [0087 A6](0087-account-registration-and-challenges.md#a6-registration-loose-ends-from-building-the-challenge) | 2026-10-30 | Registration: loose ends from building the challenge |
 | [0090 A9](0090-converting-talk-pages-comment-by-comment.md#a9-imported-posts-on-the-page-what-the-thread-read-sends-and-how-a-heading-post-is-drawn) | 2026-12-06 | Imported posts on the page: what the thread read sends, and how a heading post is drawn |
