@@ -165,6 +165,6 @@ James's direction, from the design discussion of 2026-10-17:
 ### A6. A site asset is edited by its file's title, with a box that moves the pin
 
 - **Date:** 2026-12-17
-- **Source:** Direct: James, design discussion of 2026-12-17, chose the title field with the checkbox over a field for the SHA-1; the calls in the building are Claude's and unconfirmed
+- **Source:** Direct: James, design discussion of 2026-12-17, chose the title field with the checkbox over a field for the SHA-1; the calls in the building are Claude's; confirmed by James, 2026-12-17
 - **Change:** extends §4, §8
 - **Summary:** On `Special:WikiSettings` a `site-asset` setting is a field for the file's title with a checkbox, **Use the newest version**, and a note naming the version pinned. Saving with the title unchanged and the box clear keeps the pin, so a later upload still changes nothing until someone with the right asks; a new title, or the box ticked, pins the file's current version. Calls made in the building: the title may be typed without its `File:` namespace; the version is read with `prop=imageinfo` as the person saving, so a file they may not read is refused on the row as one that is not there; the box is offered only once a value is set; an emptied field changes nothing, and **Reset** unsets the asset as it does any setting; the instance's Defaults for wikis lists no asset, an asset having no instance default (0039 A22). The **Public files** list of 19 §2.8 is not built. The chapter text is 19 §2.8.

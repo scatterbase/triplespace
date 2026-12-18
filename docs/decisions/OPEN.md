@@ -106,9 +106,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0034 A20](0034-frontend-stack.md#a20-the-headers-search-box-suggests-on-codexs-lookup) | 2026-11-15 | The header's search box suggests, on Codex's Lookup |
 | [0039 A16](0039-files-and-media.md#a16-a-fifth-kind-of-key-what-a-job-wrote) | 2026-11-13 | A fifth kind of key: what a job wrote |
 | [0039 A17](0039-files-and-media.md#a17-the-blob-store-over-a-backend-trait-of-its-own) | 2026-11-17 | The blob store over a backend trait of its own |
-| [0039 A19](0039-files-and-media.md#a19-how-the-file-tables-keep-their-counts) | 2026-12-17 | How the file tables keep their counts |
-| [0039 A20](0039-files-and-media.md#a20-where-the-upload-pipeline-ends-and-what-its-stash-counts) | 2026-12-17 | Where the upload pipeline ends, and what its stash counts |
-| [0039 A21](0039-files-and-media.md#a21-what-the-upload-api-answers-and-what-a-version-row-keeps) | 2026-12-17 | What the upload API answers, and what a version row keeps |
 | [0040 A11](0040-instance-prerogatives.md#a11-one-instanceact-event-and-acts-opened-on-the-unit-of-work) | 2026-12-13 | One `instance/act` event, and acts opened on the unit of work |
 | [0040 A13](0040-instance-prerogatives.md#a13-a-tenants-surrogates-are-its-actors-and-strict-names-needs-the-instance-key) | 2026-12-14 | A tenant's surrogates are its actors, and strict names needs the instance key |
 | [0042 A22](0042-template-expansion-and-parsoid.md#a22-which-template-drew-a-block) | 2026-11-04 | Which template drew a block |
@@ -138,7 +135,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0083 A8](0083-write-path-in-three-tiers.md#a8-the-workers-commands-and-the-first-fan-out-on-the-queue) | 2026-11-23 | The worker's commands, and the first fan-out on the queue |
 | [0083 A9](0083-write-path-in-three-tiers.md#a9-the-write-in-two-transactions-as-built) | 2026-11-23 | The write in two transactions, as built |
 | [0084 A2](0084-wikibase-writes-against-the-resolved-view.md#a2-the-refusal-of-a-value-change-names-its-statements-and-graphs-in-a-foreign-member-and-a-revert-is-not-refused) | 2026-12-05 | The refusal of a value change names its statements and graphs in a `foreign` member, and a revert is not refused |
-| [0085 A6](0085-settings-and-preferences.md#a6-a-site-asset-is-edited-by-its-files-title-with-a-box-that-moves-the-pin) | 2026-12-17 | A site asset is edited by its file's title, with a box that moves the pin |
 | [0086 A15](0086-theming.md#a15-control-boundaries-and-the-focus-outline-on-the-pages-canvas) | 2026-12-05 | Control boundaries and the focus outline on the page's canvas |
 | [0087 A6](0087-account-registration-and-challenges.md#a6-registration-loose-ends-from-building-the-challenge) | 2026-10-30 | Registration: loose ends from building the challenge |
 | [0090 A9](0090-converting-talk-pages-comment-by-comment.md#a9-imported-posts-on-the-page-what-the-thread-read-sends-and-how-a-heading-post-is-drawn) | 2026-12-06 | Imported posts on the page: what the thread read sends, and how a heading post is drawn |

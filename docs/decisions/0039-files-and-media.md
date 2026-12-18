@@ -302,14 +302,14 @@ Replaced text: 03 §8, §9.2.
 ### A19. How the file tables keep their counts
 
 - **Date:** 2026-12-17
-- **Source:** Direct: Claude, while building the file projection, 2026-12-17; unconfirmed
+- **Source:** Direct: Claude, while building the file projection, 2026-12-17; confirmed by James, 2026-12-17
 - **Change:** extends §20
 - **Summary:** Five calls made in the file projection. (1) Hashes in `view.file`, `view.file_version`, `view.blob` and the two `ops` tables are lowercase hexadecimal text, as the upload record (A18) and the blob store's keys hold them, so no layer converts. (2) A hash's row of `view.blob` is recomputed from the version rows that name it, not incremented and decremented, so that a record applied twice leaves the same count; a count that reaches zero keeps its row with `refs = 0`. (3) `unreadable_since` is the time of the record that took the last readable reference, so a rebuild reproduces it. (4) The file projection moves `view.page`'s latest revision on, since an upload record is the page's revision and no text revision is written beside it. (5) A backup carries `ops.blob_delete`, so that an erasure whose bytes were still to go is finished after a restore, and leaves `ops.upload_stash`, whose entries expire in hours. The chapter text is 03 §4.9.
 
 ### A20. Where the upload pipeline ends, and what its stash counts
 
 - **Date:** 2026-12-17
-- **Source:** Direct: Claude, while building the upload pipeline, 2026-12-17; unconfirmed
+- **Source:** Direct: Claude, while building the upload pipeline, 2026-12-17; confirmed by James, 2026-12-17
 - **Change:** amends §9; extends §5, §23
 - **Summary:** Six calls made in `triplespace-files`. (1) The pipeline ends at the upload record's content part: it stashes, checks, warns and copies the bytes to their address, and the API crate appends the record, with the page's `create` on a first upload, in its own unit of work, as it appends a page edit; the write path, the permission checks, the batch and the edit-conflict answer stay in one place, and `triplespace-files` needs no edge to the ingest crates. (2) `triplespace-files` gains the edge to `scatter-log-postgres`, for the client the query layer's functions take. (3) The checks run when the bytes arrive and again when they are published, since a stashed file may be published under another name, and so another type. (4) A stash entry is not counted in `view.blob`, where §9 counted it: its bytes are under `stash/`, not at a content address, so no count protects or frees them, and the entry's own row and expiry do. (5) A file with no bytes is refused with MediaWiki's `empty-file`. (6) A stash key is the time, the process and a counter with the file's extension; it is a name and no secret, since an entry is read only by its own actor. The chapter text is 12 §3.1, §5.3 and 03 §8.
 
@@ -318,7 +318,7 @@ Replaced text: 12 §5.3.
 ### A21. What the upload API answers, and what a version row keeps
 
 - **Date:** 2026-12-17
-- **Source:** Direct: Claude, while building the upload API, 2026-12-17; unconfirmed
+- **Source:** Direct: Claude, while building the upload API, 2026-12-17; confirmed by James, 2026-12-17
 - **Change:** extends §5, §17, §20
 - **Summary:** Eight calls made in `action=upload`, `action=filerevert`, `prop=imageinfo` and `GET /file/{title}`. (1) `files.max_size` is 100 MB where nothing sets it, MediaWiki's own default. (2) An upload needs `upload` and `edit`, `createpage` on a new title, and `reupload` over an existing file, or `reupload-own` where the caller uploaded the current version; the page's ACLs are enforced as an edit's are. (3) The same bytes as the current version are refused with `fileexists-no-change` whatever `ignorewarnings` says, as in MediaWiki. (4) The description page's text on a first upload is `text`, else the comment; `text` is ignored on an overwrite. (5) An upload record takes no base offset from the caller: an edit of the description page in the meantime is no conflict with a new version. (6) `filerevert` names a version by MediaWiki's archive name, the second it was uploaded in before `!`; a version whose bytes are hidden or erased cannot be named, and a revert to the bytes the file already has is `filerevert-identical`. (7) `view.file_version` keeps each record's time, uploader and comment, since no other projection reads upload records yet: uploads do not yet appear in recent changes, page history or the logs. (8) `GET /file/{title}` answers a file whose current bytes are hidden or erased as a missing one, gives `preferred` as the original until thumbnails exist, and adds `sha256`. The chapter text is 12 §3.1 and 03 §4.9.
 
