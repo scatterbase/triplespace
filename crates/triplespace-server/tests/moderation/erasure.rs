@@ -877,6 +877,66 @@ async fn a_page_erased_by_key_is_gone() {
     rebuilds_alike(&database).await;
 }
 
+/// 01 §5.1 (0006 A58, A61): a subject that is here and has no revisions to erase answers
+/// `ts-erase-no-revisions`. A thread is one: it is a page, and none of its records is a
+/// page revision, which is all `POST /page/{id}/erase` takes. The refusal writes nothing,
+/// and the thread still reads.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_with_no_revisions_of_its_own_is_refused() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("erasenorevs").await;
+    grant(&app, "Alice", "suppress").await;
+    grant(&app, "Alice", "board").await;
+    let at = alice.csrf().await;
+    let t = enc(&at);
+    let e = alice
+        .api_post(&format!(
+            "action=edit&title=Project:Porch&text=Open.&token={t}"
+        ))
+        .await;
+    let page = e["edit"]["pageid"].as_u64().expect("a page");
+    let r = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(
+                json!({"target": {"kind": "page", "id": page}, "subject": "A subject",
+                "text": "First post.", "token": at}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let thread = r.body["thread"].as_u64().unwrap();
+
+    let r = erase_subject(
+        &mut alice,
+        &format!("/page/{thread}"),
+        json!({"reason": "privacy", "authority": "ticket:7", "token": at}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    assert_eq!(r.body["code"], "ts-erase-no-revisions", "{}", r.body);
+
+    // Nothing was erased or logged.
+    let read = alice.rest("GET", &format!("/thread/{thread}"), None).await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+    assert!(
+        read.body.to_string().contains("First post."),
+        "{}",
+        read.body
+    );
+    let log = alice.api("action=query&list=logevents&letype=erase").await;
+    assert_eq!(
+        log["query"]["logevents"].as_array().map(Vec::len),
+        Some(0),
+        "{log}"
+    );
+    rebuilds_alike(&database).await;
+}
+
 /// 03 §9.6 step 2; 0014 §5: an erasure deletes the erased record's `d:` keys from L1, so
 /// the erased diff leaves memory rather than wait out the 24-hour TTL of 03 §12.1. The
 /// erasure queued only the entity's tag, which deletes no `d:` key, so the diff stayed

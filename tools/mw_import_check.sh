@@ -25,9 +25,16 @@ root="$(cd "$here/.." && pwd)"
 bin="${BIN:-$root/target/debug}"
 runtime="${RUNTIME:-docker}"
 admin="${TRIPLESPACE_TEST_DATABASE_URL:?set TRIPLESPACE_TEST_DATABASE_URL}"
-db="${DB:-tsmwimport}"
+# The database is this run's own (`tsmwimport_p` and the process ID) unless DB names one, so that two
+# runs on one server do not drop each other's.
+db="${DB:-tsmwimport_p$$}"
 url="${admin%/*}/$db"
 port="${PORT:-18380}"
+# Another copy of this script on the same port would have this one talk to that one's server.
+if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+	echo "port $port is in use, by another run of this script perhaps: set PORT to move this one" >&2
+	exit 1
+fi
 mwport="${MW_PORT:-18480}"
 api="http://127.0.0.1:$port"
 mw="http://127.0.0.1:$mwport"
