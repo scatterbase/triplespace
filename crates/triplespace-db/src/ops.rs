@@ -86,6 +86,9 @@ pub const OPS_TABLES: &[(&str, Backup)] = &[
     // Tables to vacuum after an erasure (01 §5.2): a restore writes its tables anew, so
     // they hold no old row versions.
     ("erase_vacuum", Backup::Left),
+    // Entity IDs held for a signed create (07 §5.4): they lapse in hours, and one that is
+    // lost leaves a gap in the sequence, as a lapsed one does.
+    ("entity_reservation", Backup::Left),
 ];
 
 /// Why the live schema disagrees with [`OPS_TABLES`].

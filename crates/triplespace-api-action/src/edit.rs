@@ -373,6 +373,58 @@ async fn patch_base(
     Ok(latest)
 }
 
+/// The refusal of a create under an ID the caller holds no reservation of (07 §5.4).
+pub(crate) fn not_reserved(id: &EntityId) -> ApiError {
+    ApiError::new(
+        "ts-id-not-reserved",
+        format!(
+            "{id} is not an ID reserved for this account: it was never reserved, was reserved for another account, has been used, or has lapsed."
+        ),
+    )
+    .with("id", json!(id.as_str()))
+}
+
+/// The reserved ID a create is made under (07 §5.4; 0024 A34): `id` beside `new`, where
+/// the edit's first record creates that entity.
+fn reserved_create(ctx: &Ctx, ops: &[Operation]) -> Option<EntityId> {
+    ctx.params.get("new")?;
+    let stated = ctx.params.get("id")?;
+    match ops.first() {
+        Some(Operation::Create { id: Some(id), .. }) if id.as_str() == stated => Some(id.clone()),
+        _ => None,
+    }
+}
+
+/// What a write does in its unit of work before it appends: joins the batch the edit
+/// names (0104 §1), and for a create under a reserved ID gives the reservation up, so
+/// that a create that fails keeps it and no two creates use one (0024 A34). The ID has
+/// no record yet, which the write then checks too.
+async fn join(
+    ctx: &Ctx,
+    cx: &mut triplespace_projections::PgCx,
+    request: &mut Request,
+    ops: &[Operation],
+) -> Result<(), ApiError> {
+    crate::batch::attach(ctx, cx, &mut request.attestation).await?;
+    let Some(id) = reserved_create(ctx, ops) else {
+        return Ok(());
+    };
+    let taken = triplespace_api_ingest::reservations::take(
+        cx,
+        &ctx.tenant.slug,
+        request.attestation.actor.as_str(),
+        &id,
+        std::time::SystemTime::now(),
+    )
+    .await
+    .map_err(ApiError::internal)?;
+    if !taken {
+        return Err(not_reserved(&id));
+    }
+    request.base_absent = true;
+    Ok(())
+}
+
 /// Writes the operations of one edit in one unit of work.
 pub async fn commit(
     ctx: &Ctx,
@@ -432,8 +484,9 @@ pub async fn commit(
     // is keyed by its own ID and takes no keyed surrogate (0078 §2).
     let registry = ctx.registry().await?;
     let mut cx = store.begin().await?;
-    // The batch the edit names, joined in the same unit of work (0104 §1).
-    if let Err(e) = crate::batch::attach(ctx, &mut cx, &mut request.attestation).await {
+    // The batch the edit names is joined, and a create under a reserved ID gives its
+    // reservation up, in the same unit of work (0104 §1; 0024 A34).
+    if let Err(e) = join(ctx, &mut cx, &mut request, ops).await {
         let _ = store.rollback(cx).await;
         return Err(e);
     }

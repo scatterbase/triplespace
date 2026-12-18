@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-17 (A33)
+- **Updated:** 2026-12-18 (A35)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0018](0018-tenants.md), [0023](0023-moderation.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -371,3 +371,20 @@ Replaced text: 07 §5.4; 01 §2.4.
 - **Summary:** A client that signs the creation of a numbered entity first reserves the ID: it asks the server for one, the server mints it from the tenant's ordinary sequence and records it against the account, and the client then signs and sends a create that names it. The server accepts a create under a stated ID only from the account it reserved that ID for, and only once; a reservation that is never used lapses and leaves a gap in the sequence, which is never filled. So the content a signature covers holds the entity's ID and its statements' IDs before it is signed, the server still fills nothing into a signed part, and a subsidiary under `signing.require_for_bot` can create an entity, which a credential registry's award needs (0122 §9). The alternatives were keyed awards, whose IDs the client chooses, which would have changed how a status list's position is derived from the award's number (25 §5.1), and moving the minted ID out of the signed content, a change to the record format. Settles Q9. The route, the reservation's lifetime and `create-or-add` over HTTP are not built yet. The chapter text is 07 §5.4.
 
 Replaced text: 07 §5.4.
+
+### A34. How an ID is reserved, held and used
+
+- **Date:** 2026-12-18
+- **Source:** Direct: James, design discussion of 2026-12-18
+- **Change:** extends §4, §8
+- **Summary:** Four choices that A33 left open. (1) A reservation is a row of `ops.entity_reservation`, not a log record: the tenant, the ID, the account and when it lapses, deleted by the create that uses it. A lapsed reservation leaves no history, only its gap. (2) It lapses after `signing.reservation_ttl`, a tenant setting of 48 hours by default, as `files.stash_ttl` is for a stashed upload. (3) The route is `POST /entities/reserve` with `{type, count}`, `item` or `property` and up to 50 IDs in one call, answering `{ids, expires}`; it asks what creating an entity of the type asks, and the create asks it again. (4) The create is `action=wbeditentity` with `new=` and `id=` together, which was `param-illegal` before: it is accepted from the account that holds the reservation, signed or not, and the entity must not exist, checked in the write's unit of work with the reservation's removal. The alternatives were a log record or a row of `private` for (1), a fixed lifetime or none for (2), one ID a call for (3), and signed writes only for (4). `create-or-add` over HTTP is still not built. The chapter text is 07 §5.4.
+
+Replaced text: 07 §5.4.
+
+### A35. What building the reservation settled
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while building `POST /entities/reserve` and the create under a reserved ID, 2026-12-18; unconfirmed
+- **Change:** extends §4, §8
+- **Summary:** Seven calls made while building. (1) An account holds at most 500 unused reservations in a tenant, so that it cannot run the sequence away; more is refused with `ts-too-many-reservations`, and a count outside 1 to 50 with `ts-reservation-count`. (2) A create under an ID the caller holds no reservation of is refused with `ts-id-not-reserved`, whether the ID was never reserved, is another account's, was used or has lapsed: the answer does not say which. An `id` that is not a numbered ID of the type `new` names is `param-illegal`. (3) A create that fails, a signature that does not verify among them, keeps its reservation, since the reservation is given up in the write's own unit of work. (4) Lapsed reservations of a tenant are deleted by the next reservation made in it; nothing else sweeps them, and a lapsed one is refused whether or not its row is still there. (5) The table is left out of a backup, as the upload stash is: a reservation lost with a restore leaves a gap, as a lapsed one does. (6) The content a create's signature covers is the whole entity as the server writes it, its empty `descriptions`, `aliases`, `claims` and `sitelinks` included; a refusal names it under `expected`. (7) The reservation asks `createpage`, `property-create` for a property, and the ACLs a new entity of the type is created under, and needs an account. The chapter text is 07 §5.4.
+

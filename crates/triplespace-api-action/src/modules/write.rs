@@ -520,20 +520,97 @@ pub async fn run(ctx: &mut Ctx, action: &str) -> Result<ApiResponse, ApiError> {
     }
 }
 
+/// The ID `id` names beside `new`: a numbered ID of the type being created.
+fn reserved_id(id: &str, entity_type: &EntityType) -> Result<EntityId, ApiError> {
+    let parsed = parse_id(id)?;
+    let letter = match entity_type {
+        EntityType::Property => 'P',
+        _ => 'Q',
+    };
+    let numbered = id
+        .strip_prefix(letter)
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    if !numbered {
+        return Err(ApiError::new(
+            "param-illegal",
+            format!(
+                "With \"new\", \"id\" names a reserved ID of the new entity's type, as {letter}123."
+            ),
+        ));
+    }
+    Ok(parsed)
+}
+
+/// Reserves `count` IDs of `entity_type` for the caller (07 §5.4; 0024 A33, A34): what
+/// `POST /entities/reserve` answers. It asks what creating an entity of the type asks,
+/// since a reservation is the first half of one. Answers the IDs and when they lapse.
+pub async fn reserve(
+    ctx: &Ctx,
+    kind: &str,
+    count: usize,
+) -> Result<(Vec<EntityId>, std::time::SystemTime), ApiError> {
+    use triplespace_api_ingest::reservations::{self, ReservationError};
+    let entity_type = match kind {
+        "item" => EntityType::Item,
+        "property" => EntityType::Property,
+        other => return Err(ApiError::bad_value("type", other)),
+    };
+    let actor = ctx
+        .caller
+        .identity
+        .actor_key
+        .clone()
+        .ok_or_else(|| ApiError::permission_denied("createpage"))?;
+    ctx.caller.require("createpage")?;
+    if entity_type == EntityType::Property {
+        ctx.caller.require("property-create")?;
+    }
+    enforce_new(ctx, &entity_type).await?;
+    let (settings, _) =
+        triplespace_accounts::settings::load(ctx.db(), Some(&ctx.tenant.slug)).await?;
+    let ttl = settings
+        .value("signing.reservation_ttl")
+        .as_ref()
+        .and_then(Value::as_str)
+        .and_then(triplespace_accounts::settings::value::duration_seconds)
+        .filter(|s| *s > 0.0)
+        .map_or(DEFAULT_RESERVATION_TTL, std::time::Duration::from_secs_f64);
+    let now = std::time::SystemTime::now();
+    let ids = reservations::reserve(
+        ctx.app.store(),
+        &ctx.tenant.slug,
+        &actor,
+        kind,
+        count,
+        now,
+        ttl,
+    )
+    .await
+    .map_err(|e| match e {
+        ReservationError::Count => ApiError::new("ts-reservation-count", e.to_string()),
+        ReservationError::TooMany(_) => ApiError::new("ts-too-many-reservations", e.to_string()),
+        ReservationError::Type(_) | ReservationError::Store(_) => ApiError::internal(e),
+    })?;
+    Ok((ids, now + ttl))
+}
+
+/// `signing.reservation_ttl` where nothing sets it: the registry's 48 hours.
+const DEFAULT_RESERVATION_TTL: std::time::Duration = std::time::Duration::from_hours(48);
+
 /// The subject named by `id` / `new` (and not by `site`+`title`).
 async fn subject_from_id_or_new(ctx: &Ctx) -> Result<(Subject, bool), ApiError> {
     if let Some(kind) = ctx.params.get("new") {
-        if ctx.params.get("id").is_some() {
-            return Err(ApiError::new(
-                "param-illegal",
-                "Either provide \"id\" or \"new\", not both.",
-            ));
-        }
         let entity_type = match kind {
             "item" => EntityType::Item,
             "property" => EntityType::Property,
             other => return Err(ApiError::bad_value("new", other)),
         };
+        // `id` with `new` names an ID the caller reserved (07 §5.4; 0024 A34).
+        let reserved = ctx
+            .params
+            .get("id")
+            .map(|id| reserved_id(id, &entity_type))
+            .transpose()?;
         // A new entity asks `createpage` as well as the `edit` every write asks: taking
         // `createpage` from a group stops its members creating entities too (0016 A54).
         ctx.caller.require("createpage")?;
@@ -546,16 +623,36 @@ async fn subject_from_id_or_new(ctx: &Ctx) -> Result<(Subject, bool), ApiError> 
         // whose ACLs may restrict it (09 §4.4). It is checked there before an ID is
         // minted, so a refused create takes none.
         enforce_new(ctx, &entity_type).await?;
-        let mut cx = scatter_projection::Backend::begin(ctx.app.store()).await?;
-        let id = scatter_ingest::write::mint_entity_id(
-            ctx.app.store(),
-            &mut cx,
-            &ctx.tenant.slug,
-            entity_type.name(),
-        )
-        .await
-        .map_err(ApiError::internal)?;
-        scatter_projection::Backend::commit(ctx.app.store(), cx).await?;
+        let id = if let Some(id) = reserved {
+            // Refused here before anything is built; the write gives the reservation up
+            // in its own unit of work, which is what decides (`edit::commit`).
+            let actor = ctx.caller.identity.actor_key.as_deref().unwrap_or_default();
+            let held = triplespace_api_ingest::reservations::holds(
+                ctx.db(),
+                &ctx.tenant.slug,
+                actor,
+                &id,
+                std::time::SystemTime::now(),
+            )
+            .await
+            .map_err(ApiError::internal)?;
+            if !held {
+                return Err(edit::not_reserved(&id));
+            }
+            id
+        } else {
+            let mut cx = scatter_projection::Backend::begin(ctx.app.store()).await?;
+            let id = scatter_ingest::write::mint_entity_id(
+                ctx.app.store(),
+                &mut cx,
+                &ctx.tenant.slug,
+                entity_type.name(),
+            )
+            .await
+            .map_err(ApiError::internal)?;
+            scatter_projection::Backend::commit(ctx.app.store(), cx).await?;
+            id
+        };
         let mut base = Entity::new(id.clone(), entity_type);
         if base.entity_type == EntityType::Property {
             base.datatype = Some(DataType::String);

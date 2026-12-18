@@ -92,6 +92,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0024 A25](0024-subsidiary-accounts.md#a25-the-contributions-headers-operator-relation) | 2026-11-19 | The Contributions header's operator relation |
 | [0024 A26](0024-subsidiary-accounts.md#a26-the-read-class-is-counted-by-a-layer-of-the-apis-router-in-process) | 2026-12-05 | The `read` class is counted by a layer of the API's router, in process |
 | [0024 A31](0024-subsidiary-accounts.md#a31-signing-keys-and-signed-entity-writes-as-built) | 2026-12-17 | Signing keys and signed entity writes as built |
+| [0024 A35](0024-subsidiary-accounts.md#a35-what-building-the-reservation-settled) | 2026-12-18 | What building the reservation settled |
 | [0026 A8](0026-sitelinks.md#a8-a-stray-does-not-gain-an-escape-from-a-decoded-digit) | 2026-11-06 | A stray `%` does not gain an escape from a decoded digit |
 | [0029 A11](0029-resolver-namespaces.md#a11-a-doi-is-percent-decoded-only-when-written-as-a-uri) | 2026-11-06 | A DOI is percent-decoded only when written as a URI |
 | [0029 A12](0029-resolver-namespaces.md#a12-resolver-pages-and-get-resolve-as-built) | 2026-11-22 | Resolver pages and `GET /resolve`, as built |

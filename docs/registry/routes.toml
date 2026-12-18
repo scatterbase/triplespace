@@ -99,6 +99,11 @@ purpose = "Signing keys ([07](07-actors-and-accounts.md) §5.4): the public halv
 sources = "[0024](../decisions/0024-subsidiary-accounts.md) §8"
 
 [[route]]
+routes = ["POST /entities/reserve"]
+purpose = "Reserve entity IDs for a signed create ([07](07-actors-and-accounts.md) §5.4): `{type, count}`, `item` or `property` and up to 50, answers `{ids, expires}`; each ID is minted now and held for the caller until `signing.reservation_ttl` passes, and `wbeditentity` with `new` and `id` creates the entity under it"
+sources = "[0024](../decisions/0024-subsidiary-accounts.md) §8"
+
+[[route]]
 routes = ["POST /acl/set", "GET /acl/set/{id}", "PUT /acl/set/{id}", "DELETE /acl/set/{id}", "POST /acl/set/{id}/members", "DELETE /acl/set/{id}/members/{kind}/{id}"]
 purpose = "Create a set; the set's ACL; add and remove members"
 sources = "[0056](../decisions/0056-security-model.md) §13"

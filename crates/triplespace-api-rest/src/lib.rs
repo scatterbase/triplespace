@@ -105,6 +105,7 @@ pub mod purges;
 pub mod record;
 pub mod referrers;
 pub mod reports;
+pub mod reserve;
 pub mod resolve;
 pub mod settings;
 pub mod subsidiaries;
@@ -257,6 +258,7 @@ rest_operations! {
     get "/record/proofs" => record::proofs;
     post "/record/{partition}/{offset}/erase" => erase::post;
     post "/entity/{id}/erase" => erase::entity;
+    post "/entities/reserve" => reserve::handle;
     post "/page/{id}/erase" => erase::page;
     post "/export" => export::post;
     get "/export/{id}" => export_job::get;

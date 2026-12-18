@@ -1874,6 +1874,90 @@
         }
       }
     },
+    "/entities/reserve": {
+      "post": {
+        "operationId": "reserveEntityIds",
+        "summary": "Reserve entity IDs",
+        "description": "Mints entity IDs from the tenant's sequence and holds them for the caller, so that a client can sign a create that names its ID. Each ID is held until `signing.reservation_ttl` passes; `action=wbeditentity` with `new` and `id` creates the entity under it, once. An ID never used is never minted again. Needs what creating an entity of the type needs: `createpage`, and `property-create` for a property.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "item",
+                      "property"
+                    ]
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "default": 1
+                  },
+                  "token": {
+                    "type": "string",
+                    "description": "The CSRF token, for a session write."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The reserved IDs and when they lapse.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "expires": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`badbody`, `ts-reservation-count` or `ts-too-many-reservations`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`permissiondenied` or `badtoken`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/entity/{id}/referrers": {
       "get": {
         "operationId": "getEntityReferrers",
