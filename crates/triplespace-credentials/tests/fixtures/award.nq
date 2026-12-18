@@ -1,0 +1,28 @@
+<https://registry.example/credential/Q1234> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://purl.imsglobal.org/spec/vc/ob/vocab.html#OpenBadgeCredential> .
+<https://registry.example/credential/Q1234> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://www.w3.org/2018/credentials#VerifiableCredential> .
+<https://registry.example/credential/Q1234> <https://schema.org/name> "Certified Wikidata Editor" .
+<https://registry.example/credential/Q1234> <https://www.w3.org/2018/credentials#credentialStatus> <https://registry.example/credential/status/0#1234> .
+<https://registry.example/credential/Q1234> <https://www.w3.org/2018/credentials#credentialSubject> <https://registry.example/user/7f3a> .
+<https://registry.example/credential/Q1234> <https://www.w3.org/2018/credentials#issuer> <https://registry.example/credential/issuer> .
+<https://registry.example/credential/Q1234> <https://www.w3.org/2018/credentials#validFrom> "2026-12-17T10:00:00Z"^^<http://www.w3.org/2001/XMLSchema#dateTime> .
+<https://registry.example/credential/Q1234> <https://www.w3.org/2018/credentials#validUntil> "2029-12-17T10:00:00Z"^^<http://www.w3.org/2001/XMLSchema#dateTime> .
+<https://registry.example/credential/achievement/Q12> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://purl.imsglobal.org/spec/vc/ob/vocab.html#Achievement> .
+<https://registry.example/credential/achievement/Q12> <https://purl.imsglobal.org/spec/vc/ob/vocab.html#Criteria> _:c14n0 .
+<https://registry.example/credential/achievement/Q12> <https://purl.imsglobal.org/spec/vc/ob/vocab.html#achievementType> "Certification" .
+<https://registry.example/credential/achievement/Q12> <https://schema.org/description> "Passed the editing assessment." .
+<https://registry.example/credential/achievement/Q12> <https://schema.org/name> "Certified Wikidata Editor" .
+<https://registry.example/credential/issuer> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://purl.imsglobal.org/spec/vc/ob/vocab.html#Profile> .
+<https://registry.example/credential/issuer> <https://schema.org/name> "Example Registry" .
+<https://registry.example/credential/issuer> <https://schema.org/url> "https://registry.example/"^^<https://www.w3.org/2001/XMLSchema#anyURI> .
+<https://registry.example/credential/status/0#1234> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://www.w3.org/ns/credentials/status#BitstringStatusListEntry> .
+<https://registry.example/credential/status/0#1234> <https://www.w3.org/ns/credentials/status#statusListCredential> <https://registry.example/credential/status/0> .
+<https://registry.example/credential/status/0#1234> <https://www.w3.org/ns/credentials/status#statusListIndex> "1234" .
+<https://registry.example/credential/status/0#1234> <https://www.w3.org/ns/credentials/status#statusPurpose> "revocation" .
+<https://registry.example/user/7f3a> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://purl.imsglobal.org/spec/vc/ob/vocab.html#AchievementSubject> .
+<https://registry.example/user/7f3a> <https://purl.imsglobal.org/spec/vc/ob/vocab.html#achievement> <https://registry.example/credential/achievement/Q12> .
+<https://registry.example/user/7f3a> <https://purl.imsglobal.org/spec/vc/ob/vocab.html#identifier> _:c14n1 .
+_:c14n0 <https://purl.imsglobal.org/spec/vc/ob/vocab.html#narrative> "Complete the course and pass the assessment." .
+_:c14n1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://purl.imsglobal.org/spec/vc/ob/vocab.html#IdentityObject> .
+_:c14n1 <https://purl.imsglobal.org/spec/vc/ob/vocab.html#hashed> "false"^^<https://www.w3.org/2001/XMLSchema#boolean> .
+_:c14n1 <https://purl.imsglobal.org/spec/vc/ob/vocab.html#identityHash> "Zoë \"Zed\" O'Neil\n日本語" .
+_:c14n1 <https://purl.imsglobal.org/spec/vc/ob/vocab.html#identityType> "name" .

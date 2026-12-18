@@ -57,6 +57,7 @@ members = [
     "crates/scatter-talk-import",
     "crates/scatter-threads",
     "xtask",
+    "crates/triplespace-credentials",
 ]
 
 # Crates are added here as they are built, in the order of ADR 0005 §7. The dependency
@@ -118,6 +119,7 @@ triplespace-cache = { path = "crates/triplespace-cache" }
 triplespace-cache-control = { path = "crates/triplespace-cache-control" }
 triplespace-projections = { path = "crates/triplespace-projections" }
 triplespace-rdf = { path = "crates/triplespace-rdf" }
+triplespace-credentials = { path = "crates/triplespace-credentials" }
 scatter-projection = { path = "crates/scatter-projection" }
 scatter-pages = { path = "crates/scatter-pages" }
 scatter-titles = { path = "crates/scatter-titles" }
@@ -132,6 +134,9 @@ scatter-threads = { path = "crates/scatter-threads" }
 oxrdf = "0.3"
 # N-Triples and Turtle for dumps and Special:EntityData, without a store (02 §4.1; 0033 §8)
 oxttl = "0.2"
+# JSON-LD to RDF, for a credential's canonical form (25 §5.1; 0122 A10). Like `oxttl`, each release
+# pins one release of `oxrdf`, so the family moves together.
+oxjsonld = "0.2"
 
 # Identifiers, URLs, case and normalization (0033 §9.3); all build for wasm32
 idna = "1"
@@ -142,9 +147,9 @@ icu_casemap = "2"
 icu_plurals = "2"
 icu_locale_core = "2"
 # Only on wasm targets, with the `wasm_js` feature (see .cargo/config.toml). The release
-# oxrdf's rand uses (rand 0.9 → getrandom 0.3): the feature has to land on that copy, so
+# oxrdf's rand uses (rand 0.10 → getrandom 0.4): the feature has to land on that copy, so
 # this moves when oxrdf does (.github/dependabot.yml ignores its majors).
-getrandom = "0.3"
+getrandom = "0.4"
 
 # Ordered maps for JSON objects whose order is data (qualifiers-order, snaks-order)
 indexmap = { version = "2", features = ["serde"] }

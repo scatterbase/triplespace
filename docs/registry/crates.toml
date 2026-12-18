@@ -627,9 +627,9 @@ names = ["triplespace-credentials"]
 layer = "triplespace"
 summary = "Credential registries: the Open Badges 3.0 mapping of achievements, awards and the issuer profile, the canonical…"
 pure = true
-depends = ["serde_json", "ed25519-dalek"]
+depends = ["oxrdf", "oxjsonld", "sha2", "serde_json", "ed25519-dalek"]
 contents = """
-Credential registries: the Open Badges 3.0 mapping of achievements, awards and the issuer profile from a registry's role properties, the credential's canonical form and its `eddsa-rdfc-2022` Data Integrity proof over pinned contexts, Bitstring Status Lists built from the log, and `Multikey` verification methods from `scatter:v0/key` records; used by the issuer in `triplespace-cli` to build and sign credentials, and by the server to build the achievement, issuer and key documents and check a stored credential before serving it ([0122](../decisions/0122-credential-registries.md) §10, §15)
+Credential registries: the Open Badges 3.0 mapping of achievements, awards and the issuer profile from a registry's role properties, the credential's canonical form and its `eddsa-rdfc-2022` Data Integrity proof over pinned contexts, Bitstring Status Lists built from the log, and `Multikey` verification methods from `scatter:v0/key` records; used by the issuer in `triplespace-cli` to build and sign credentials, and by the server to build the achievement, issuer and key documents and check a stored credential before serving it ([0122](../decisions/0122-credential-registries.md) §10, §15); the canonical form is RDFC-1.0 by `oxrdf` over the expansion `oxjsonld` gives, with a document refused where a term is defined by none of its contexts, and base58btc is written in the crate ([0122](../decisions/0122-credential-registries.md) A10)
 """
 
 [[crate]]

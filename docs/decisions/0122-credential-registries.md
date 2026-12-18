@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-17 (A9)
+- **Updated:** 2026-12-17 (A10)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -148,6 +148,7 @@ James's direction, from the design discussion of 2026-12-15:
 - **Q4. A registry's own name for a holder.** *Settled by §7: a holder may provide one, labeled as provided by the holder.*
 - **Q5. A shared credentials crate.** *Settled by §15: `triplespace-credentials`.*
 - **Q6. The cryptosuite.** *Settled by §10: `eddsa-rdfc-2022`.*
+- **Q7. The terms of the pinned Open Badges context.** `triplespace-credentials` compiles in a copy of 1EdTech's context file, `context-3.0.3.json`, since a proof must not depend on a fetched one (A10). The W3C's context is under the W3C Software and Document License; the Open Badges file is part of a 1EdTech specification, whose terms are 1EdTech's own. Is redistributing it unchanged inside a GPL-3.0-or-later program within those terms, or should the build take it from a path the operator supplies?
 
 ## References
 
@@ -233,3 +234,11 @@ Replaced text: 25 §3, §4.3, §5.1.
 - **Change:** extends §10, §12
 - **Summary:** Six calls on how the two routes that read stored bytes answer. (1) Anything they cannot serve is one answer, 404 `ts-no-credential`: a tenant that is no registry, an ID that is not a local item's, an award the caller may not read or with no `credential` statement, a file the caller may not read or that is not a JSON document, and a list number not written as an issuer writes it, in decimal with no leading zero. (2) An award's status is read from its statements of every rank but deprecated: `revoked` where a `revoked` statement stands, whatever it holds, else `expired` where an `expires` statement's time has passed; an expiry that names no instant, such as a year alone, does not expire the award here, the credential's own `validUntil` being what a verifier checks. (3) `?status=1` answers `{status, credential}` as `application/json`, the credential parsed from the stored bytes. (4) The `ETag` is the bytes' SHA-256 with the status, and every answer is `no-cache`, so a revocation shows on the next read while an unchanged answer costs a 304. (5) Both answers carry `Access-Control-Allow-Origin: *`, exposing `Credential-Status`, since a verifier is usually a page on another origin. (6) A status list has no `Credential-Status` header. The chapter text is 25 §5.2.
 
+### A10. The canonical form comes from the `oxrdf` family, behind a check for undefined terms
+
+- **Date:** 2026-12-17
+- **Source:** Direct: James, review of the `eddsa-rdfc-2022` spike, 2026-12-17, decided (1); (2)–(6) are Claude's, while building `triplespace-credentials`, 2026-12-17; unconfirmed
+- **Change:** amends §15; extends §10
+- **Summary:** `triplespace-credentials` takes JSON-LD expansion from `oxjsonld` and RDFC-1.0 from `oxrdf`'s `rdfc-10` feature, with `sha2`, beside `serde_json` and `ed25519-dalek`, and stays pure. (1) A spike held the two crates to the W3C's `eddsa-rdfc-2022` vectors and to pyld's canonical form of an Open Badges award and a status list: the first vector's canonical forms, hashes and signature are reproduced byte for byte, and so are pyld's forms. Writing our own would mean owning JSON-LD context processing and expansion, some seven thousand lines in `oxjsonld`, most of which the two contexts a credential names exercise; `oxjsonld` is of the family 22 §1.2 rule 5 names and adds three crates to the build. (2) A document with a term none of its contexts defines is refused, found by expanding it a second time under a catch-all vocabulary put first: `oxjsonld` has no safe mode, and Data Integrity asks one of a signer. The same check turns a fault of `oxjsonld` 0.2.8 into a refusal: a node with two types that each bring a scoped context gets only the last, which the W3C's second vector shows. No node of a registry's credentials has two such types. (3) Base58btc, for a proof's value and a `Multikey`, is written in the crate rather than taken from one. (4) `oxjsonld` and `oxttl` each pin one release of `oxrdf`, so the three move together, here to `oxrdf` 0.3.6, and `getrandom` moves to 0.4 with it. (5) Checking a document accepts the first proof by this cryptosuite for `assertionMethod` that verifies, with the key given by the caller for the proof's `verificationMethod`, and leaves the key's validity at that time to the caller; contexts are a value passed in, the pinned set being Verifiable Credentials 2.0 and Open Badges 3.0.3. (6) The vectors are a sample set, `docs/samples/vc-di-eddsa/`. The crate holds the canonical form, the proof and `Multikey` so far; the Open Badges mapping and the status lists are not built. The chapter text is 25 §5.1, §6.
+
+Replaced text: 22 §2.1.
