@@ -233,6 +233,18 @@ const QUIET: &[(&str, &str)] = &[
 /// the test does not cover yet. Checked both ways, as [`QUIET`] is.
 const UNFILLED: &[(&str, &str)] = &[
     (
+        "GET /credential/achievement/{id}",
+        "an achievement built from its item (25 §5.2): the fixtures' wiki is no registry",
+    ),
+    (
+        "GET /credential/issuer",
+        "the registry's issuer profile (25 §5.2): the fixtures' wiki is no registry",
+    ),
+    (
+        "GET /credential/key/{id}",
+        "an issuer's key (25 §5.2): the fixtures' wiki is no registry",
+    ),
+    (
         "GET /credential/requests",
         "a registry's requests, which name holders and awards (25 §4.1): the fixtures' wiki is \
          no registry",

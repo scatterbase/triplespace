@@ -636,8 +636,16 @@ async fn subject_from_id_or_new(ctx: &Ctx) -> Result<(Subject, bool), ApiError> 
             )
             .await
             .map_err(ApiError::internal)?;
-            if !held && !super::credential_requests::reserves(ctx, id.as_str()).await? {
-                return Err(edit::not_reserved(&id));
+            if !held {
+                if !super::credential_requests::reserves(ctx, id.as_str()).await? {
+                    return Err(edit::not_reserved(&id));
+                }
+                // 0122 A20; 25 §4.3: another issuer has carried the request out. The
+                // award stands as it is, and this issuer is told so by name.
+                let there = super::entities::entity_json(ctx, &id, id.as_str()).await?;
+                if there.get("missing").is_none() {
+                    return Err(super::credential_requests::awarded(id.as_str()));
+                }
             }
             id
         } else {

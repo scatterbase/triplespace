@@ -314,6 +314,16 @@ pub(crate) async fn reserves(ctx: &Ctx, id: &str) -> Result<bool, ApiError> {
     }))
 }
 
+/// The answer to an issuer's create under a request's ID that already has its award
+/// (25 §4.3): nothing is appended, and the issuer reads this as done.
+pub(crate) fn awarded(id: &str) -> ApiError {
+    ApiError::new(
+        "ts-credential-awarded",
+        format!("{id} is already written: the request it carries out is awarded."),
+    )
+    .with("id", json!(id))
+}
+
 /// What an issuer's checks need of the holder a request names (25 §4.3): the account the
 /// required link's name resolves to, or the account whose actor key it is where the
 /// registry requires no link; its links; and the name the holder provided.

@@ -382,6 +382,188 @@ pub async fn award(ctx: &mut Ctx, id: &str) -> Result<(Stored, Status), ApiError
     Ok((credential, status))
 }
 
+/// A document the registry builds, as [`Stored`]: its bytes and their SHA-256.
+fn built(doc: &Value) -> Stored {
+    let bytes = Bytes::from(doc.to_string());
+    let sha256 = Sha256::of(&bytes).hex();
+    Stored { bytes, sha256 }
+}
+
+/// The registry as its documents name it: the tenant's base and `site.name`, or its
+/// slug where it has none.
+fn name_of(ctx: &Ctx, settings: &triplespace_accounts::settings::Snapshot) -> String {
+    settings
+        .value("site.name")
+        .as_ref()
+        .and_then(Value::as_str)
+        .filter(|n| !n.is_empty())
+        .map_or_else(|| ctx.tenant.slug.clone(), str::to_owned)
+}
+
+/// A signing key as a `Multikey` document (25 §5.2), `None` where it is no Ed25519 key.
+fn method(
+    registry: &triplespace_credentials::badge::Registry<'_>,
+    key: &queries::actors::SigningKey,
+) -> Option<Value> {
+    let public = <[u8; 32]>::try_from(key.public_key.as_slice())
+        .ok()
+        .and_then(|bytes| ed25519_dalek::VerifyingKey::from_bytes(&bytes).ok())?;
+    let revoked = key.revoked_at.map(triplespace_projections::feed::iso8601);
+    Some(triplespace_credentials::multibase::multikey(
+        &registry.key(&key.key_id),
+        &registry.issuer(),
+        &public,
+        revoked.as_deref(),
+    ))
+}
+
+/// `GET /credential/issuer`: the registry's issuer profile, with the verification
+/// method of every key of an issuer that is in force now (25 §5.2).
+///
+/// # Errors
+///
+/// `ts-no-credential` where the tenant is no registry; the store's.
+pub async fn issuer(ctx: &mut Ctx) -> Result<Stored, ApiError> {
+    ctx.caller.require("read").map_err(|_| missing())?;
+    let settings = settings(ctx).await?;
+    let name = name_of(ctx, &settings);
+    let registry = triplespace_credentials::badge::Registry {
+        base: &ctx.tenant.public_base,
+        name: &name,
+    };
+    let now = crate::edit::now_micros();
+    let tenant = &ctx.tenant.slug;
+    let members = queries::actors::members(
+        ctx.db(),
+        tenant,
+        ISSUERS,
+        i64::try_from(now).unwrap_or(i64::MAX),
+    )
+    .await?;
+    let mut methods = Vec::new();
+    for actor in members {
+        for key in queries::actors::signing_keys(ctx.db(), tenant, &actor).await? {
+            let in_force = now >= key.valid_from
+                && key.valid_until.is_none_or(|t| now < t)
+                && key.revoked_at.is_none();
+            if in_force && let Some(m) = method(&registry, &key) {
+                methods.push(m);
+            }
+        }
+    }
+    Ok(built(&triplespace_credentials::badge::issuer_profile(
+        &registry, methods,
+    )))
+}
+
+/// `GET /credential/key/{key id}`: one verification method of an issuer of this
+/// registry, revoked or not, so that a proof's `verificationMethod` resolves and what a
+/// key signed before it was revoked still verifies (25 §5.2).
+///
+/// # Errors
+///
+/// `ts-no-credential` where the tenant is no registry, or the key is none, is not an
+/// issuer's, or is not an Ed25519 key; the store's.
+pub async fn key(ctx: &mut Ctx, key_id: &str) -> Result<Stored, ApiError> {
+    ctx.caller.require("read").map_err(|_| missing())?;
+    let settings = settings(ctx).await?;
+    if key_id.is_empty() || !key_id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err(missing());
+    }
+    let tenant = &ctx.tenant.slug;
+    let (actor, key) = queries::actors::signing_key(ctx.db(), tenant, key_id)
+        .await?
+        .ok_or_else(missing)?;
+    let now = i64::try_from(crate::edit::now_micros()).unwrap_or(i64::MAX);
+    let issuer = queries::actors::memberships(ctx.db(), tenant, &actor, now)
+        .await?
+        .iter()
+        .any(|(group, _)| group == ISSUERS);
+    if !issuer {
+        return Err(missing());
+    }
+    let name = name_of(ctx, &settings);
+    let registry = triplespace_credentials::badge::Registry {
+        base: &ctx.tenant.public_base,
+        name: &name,
+    };
+    method(&registry, &key)
+        .as_ref()
+        .map(built)
+        .ok_or_else(missing)
+}
+
+/// An achievement from its item (25 §3): the label and description in `language`, and
+/// the `criteria` statement's address. `None` for an item with a `recipient` statement,
+/// which is an award, and for one with no label in the language.
+#[must_use]
+pub fn achievement_of(
+    entity: &Value,
+    language: &str,
+    recipient: Option<&str>,
+    criteria: Option<&str>,
+) -> Option<triplespace_credentials::badge::Achievement> {
+    if recipient.is_some_and(|p| standing(entity, p).next().is_some()) {
+        return None;
+    }
+    let text = |part: &str| entity[part][language]["value"].as_str();
+    Some(triplespace_credentials::badge::Achievement {
+        item: entity["id"].as_str()?.to_owned(),
+        name: text("labels")?.to_owned(),
+        description: text("descriptions").unwrap_or_default().to_owned(),
+        criteria: criteria.and_then(|p| {
+            standing(entity, p)
+                .find_map(|s| s["mainsnak"]["datavalue"]["value"].as_str())
+                .map(str::to_owned)
+        }),
+    })
+}
+
+/// `GET /credential/achievement/{id}`: the achievement as an Open Badges `Achievement`,
+/// built from the item in the registry's content language, unsigned (25 §5.2).
+///
+/// # Errors
+///
+/// `ts-no-credential` where the tenant is no registry, `id` names no local item the
+/// caller may read, the item is an award, or it has no label in the content language;
+/// the store's.
+pub async fn achievement(ctx: &mut Ctx, id: &str) -> Result<Stored, ApiError> {
+    ctx.caller.require("read").map_err(|_| missing())?;
+    let settings = settings(ctx).await?;
+    let local = id
+        .strip_prefix('Q')
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    if !local {
+        return Err(missing());
+    }
+    let entity_id = super::entities::parse_id(id).map_err(|_| missing())?;
+    let entity = super::entities::entity_json(ctx, &entity_id, id).await?;
+    if entity.get("missing").is_some() {
+        return Err(missing());
+    }
+    let language = settings
+        .value("site.language")
+        .as_ref()
+        .and_then(Value::as_str)
+        .filter(|l| !l.is_empty())
+        .map_or_else(|| "en".to_owned(), str::to_owned);
+    let found = achievement_of(
+        &entity,
+        &language,
+        role(&settings, "recipient").as_deref(),
+        role(&settings, "criteria").as_deref(),
+    )
+    .ok_or_else(missing)?;
+    let name = name_of(ctx, &settings);
+    let registry = triplespace_credentials::badge::Registry {
+        base: &ctx.tenant.public_base,
+        name: &name,
+    };
+    Ok(built(&triplespace_credentials::badge::achievement(
+        &registry, &found,
+    )))
+}
+
 /// `GET /credential/status/{n}`: status list `n`, the newest version an issuer signed.
 ///
 /// # Errors

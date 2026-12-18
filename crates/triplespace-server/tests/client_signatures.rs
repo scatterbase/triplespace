@@ -1155,12 +1155,77 @@ async fn a_subsidiary_signs_its_writes() {
         .await;
     assert_eq!(made["success"], 1, "{made}");
     assert_eq!(made["entity"]["id"], award.as_str(), "{made}");
-    // Once: the ID has a record now.
+    // Once: the ID has a record now, and an issuer that comes second is told the
+    // request is awarded (0122 A20).
     let again = one
         .api_post(&create(&award, "Award", Some(&proof), &token_one))
         .await;
-    assert!(again.get("error").is_some(), "{again}");
+    assert_eq!(again["error"]["code"], "ts-credential-awarded", "{again}");
+    assert_eq!(again["error"]["id"], award.as_str(), "{again}");
     assert_eq!(revisions(&db, &award).await, 1);
+    // 0122 §10, §12; 25 §5.2: the registry's issuer profile lists the key in force,
+    // each key resolves as a Multikey, the revoked one included, and an achievement is
+    // served from its item. Anyone reads them.
+    let mut reader = Client {
+        router: api.clone(),
+        cookie: None,
+        bearer: None,
+    };
+    let profile = reader.rest("GET", "/credential/issuer", None).await;
+    assert_eq!(profile.status, StatusCode::OK, "{}", profile.text);
+    let base = format!("https://{HOST}");
+    assert_eq!(
+        profile.body["id"],
+        format!("{base}/credential/issuer").as_str()
+    );
+    assert_eq!(profile.body["type"], json!(["Profile"]));
+    let methods = profile.body["verificationMethod"].as_array().unwrap();
+    assert_eq!(
+        methods.len(),
+        1,
+        "the key in force, not the revoked one: {}",
+        profile.body
+    );
+    let key_iri = format!("{base}/credential/key/{}", next.key_id());
+    assert_eq!(methods[0]["id"], key_iri.as_str(), "{}", profile.body);
+    assert_eq!(methods[0]["type"], "Multikey");
+    assert_eq!(methods[0]["controller"], profile.body["id"]);
+    let public = triplespace_credentials::multibase::public_key(
+        methods[0]["publicKeyMultibase"].as_str().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(public.to_bytes(), next.public_key());
+    let r = reader
+        .rest("GET", &format!("/credential/key/{}", next.key_id()), None)
+        .await;
+    assert_eq!(r.body, methods[0], "{}", r.text);
+    let r = reader
+        .rest("GET", &format!("/credential/key/{}", signer.key_id()), None)
+        .await;
+    assert_eq!(
+        r.status,
+        StatusCode::OK,
+        "a revoked key stays resolvable: {}",
+        r.text
+    );
+    assert!(r.body["revoked"].is_string(), "{}", r.body);
+    let r = reader.rest("GET", "/credential/key/nosuchkey", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.text);
+    let r = reader
+        .rest("GET", &format!("/credential/achievement/{award}"), None)
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(
+        r.body["id"],
+        format!("{base}/credential/achievement/{award}").as_str()
+    );
+    assert_eq!(r.body["type"], json!(["Achievement"]));
+    assert_eq!(r.body["name"], "Award");
+    let r = reader
+        .rest("GET", "/credential/achievement/Q999999", None)
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.text);
+
     // A refused request's ID is nobody's.
     let r = alice.write("POST", "/credential/requests", ask).await;
     let filed = r.body["request"].clone();

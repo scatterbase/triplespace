@@ -11002,6 +11002,216 @@
         }
       }
     },
+    "/credential/achievement/{id}": {
+      "get": {
+        "operationId": "getCredentialAchievement",
+        "summary": "An achievement as an Open Badges Achievement",
+        "description": "In a credential registry (architecture 25 §5.2): the achievement item as an Open Badges 3.0 `Achievement`, built from its label and description in the registry's content language and its `criteria` statement, unsigned. An item that is an award, one with no label in that language, and one the caller may not read are answered as missing.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The achievement's item ID, such as `Q12`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The achievement.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/ld+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "404": {
+            "description": "`ts-no-credential`: there is no such document, or the tenant is no credential registry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "`misdirected`: not a tenant of this instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/credential/issuer": {
+      "get": {
+        "operationId": "getCredentialIssuer",
+        "summary": "The registry's issuer profile",
+        "description": "In a credential registry (architecture 25 §5.2): the Open Badges `Profile` every credential names as its issuer, with the registry's name and address, and under `verificationMethod` a `Multikey` document for each signing key in force of each member of `credential-issuer`.",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The profile.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/ld+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "404": {
+            "description": "`ts-no-credential`: there is no such document, or the tenant is no credential registry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "`misdirected`: not a tenant of this instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/credential/key/{id}": {
+      "get": {
+        "operationId": "getCredentialKey",
+        "summary": "One issuer key as a Multikey verification method",
+        "description": "In a credential registry (architecture 25 §5.2): what a proof's `verificationMethod` resolves to. A revoked key keeps its document, with `revoked`, so that what it signed before then still verifies. A key whose account is not a member of `credential-issuer` is answered as missing.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The signing key's ID.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The verification method.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/ld+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "404": {
+            "description": "`ts-no-credential`: there is no such document, or the tenant is no credential registry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "`misdirected`: not a tenant of this instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/credential/requests": {
       "get": {
         "operationId": "listCredentialRequests",

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-18 (A19)
+- **Updated:** 2026-12-18 (A20)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -319,3 +319,12 @@ Replaced text: 25 §4.3.
 - **Summary:** Two calls added to the check before serving (A12). (1) A stored document's `id` must be the IRI of the route that serves it, `{tenant base}…/credential/{award ID}` for an award and `{tenant base}…/credential/status/{n}` for list `n`, as A13 builds them, under either REST base the route is served at, as (2) of A12 reads a proof's key; without it, an award's `credential` statement could name another holder's file, or one list's file hold another list, and either would be served. (2) A status list is refused, answered as a missing one with no older version in its place, where an older version of its file passes the same check and gives a later `validFrom`: otherwise anyone who may upload could store a list an issuer signed before a revocation and undo it. Only older versions that claim a later `validFrom` are verified, so a list re-signed in order costs no extra proof check; an older version whose bytes are erased or gone counts for nothing; and a list whose `validFrom` equals the newest stored one's is served, since two issuers that sign at once write the same bits. The alternative weighed for (2) was a stored high-water mark per list, which needs a table and a writer, where the file's own versions already hold the answer. 25 §6.
 
 Replaced text: none.
+
+### A20. An award is a create under its request's ID, and the documents the registry builds
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while building the issuer's award write and the issuer documents, 2026-12-18; unconfirmed
+- **Change:** amends §9; extends §10, §12
+- **Summary:** Four calls. (1) An award is written with an ordinary signed create under the ID its request names, not with `create-or-add` matched on its `request` statement: since A17 the ID is what ties the write to the request, and a signed write covers one record whose bytes the client states, which the job path's match does not give. (2) An issuer whose create finds the award already written is answered `ts-credential-awarded` with the ID, or `editconflict` where two creates crossed, and nothing is appended; this stands in for a matched write that answers with the award as it stands. (3) The issuer profile lists a `Multikey` for each key in force of each member of `credential-issuer`; a key's own document is served, revoked or not, while its account is a member, and not after it leaves, as A12 has it for a credential the key signed. (4) An achievement is built in `site.language`; an item with no label in it, or with a `recipient` statement, is answered as missing. The three documents are `application/ld+json`. Whether a third-party verifier resolves `verificationMethod` on the profile under the Open Badges contexts alone has not been tested. The chapter text is 25 §4.3, §5.2.
+
+Replaced text: 25 §4.3.
