@@ -337,11 +337,12 @@ async fn touched_by<C: GenericClient>(
     }
     let actors = actors_of(client, tenant, request).await?;
     let (from, until) = window(client, tenant, request, now).await?;
+    let p = scatter_log_postgres::registry::join("p", "a.partition");
     let rows = client
         .query(
             &format!(
                 "SELECT a.partition, p.name, a.target_id, count(*)::bigint, min(a.\"offset\")
-                 FROM view.activity a JOIN log.partition p ON p.partition = a.partition
+                 FROM view.activity a {p}
                  WHERE a.tenant = $1 AND a.kind = 'edit' AND a.target_id IS NOT NULL
                    AND ((a.target_kind = 1 AND p.name = 'local')
                         OR (a.target_kind = 2 AND p.name = 'pages'))
@@ -893,11 +894,12 @@ async fn hide_summaries<C: GenericClient>(
         .filter_map(|c| c.id.split_once(':').map(|(_, key)| key.to_string()))
         .collect();
     let (from, until) = window(client, tenant, request, now()).await?;
+    let p = scatter_log_postgres::registry::join("p", "a.partition");
     let rows = client
         .query(
             &format!(
                 "SELECT a.partition, a.\"offset\"
-                 FROM view.activity a JOIN log.partition p ON p.partition = a.partition
+                 FROM view.activity a {p}
                  WHERE a.tenant = $1 AND a.kind = 'edit' AND a.target_id = ANY($6)
                    AND p.name IN ('local', 'pages') AND coalesce(a.comment, '') <> ''
                    AND {THEIRS}

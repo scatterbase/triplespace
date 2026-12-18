@@ -135,24 +135,13 @@ pub async fn partitions<C: GenericClient>(
     tenant: Option<&str>,
 ) -> Result<Partitions, tokio_postgres::Error> {
     let slug = tenant.unwrap_or("");
-    let parts = client
-        .query(
-            "SELECT partition, tenant, name, next_offset FROM log.partition
-             WHERE name IN ('config', 'log') AND (tenant IS NULL OR tenant = $1)",
-            &[&slug],
-        )
-        .await?;
+    let parts = triplespace_db::registry::read_by(client.client(), slug).await?;
     let mut p = Partitions::default();
     let mut by: BTreeMap<(bool, String), (u64, u64)> = BTreeMap::new();
-    for r in &parts {
-        let partition: i64 = r.get(0);
-        let t: Option<String> = r.get(1);
-        let name: String = r.get(2);
-        let next: i64 = r.get(3);
-        by.insert(
-            (t.is_some(), name),
-            (scatter_log_id(partition), u64_of(next)),
-        );
+    for r in parts {
+        if r.name == "config" || r.name == "log" {
+            by.insert((r.tenant.is_some(), r.name), (r.partition, r.next_offset));
+        }
     }
     if let Some((id, next)) = by.get(&(false, "config".to_string())) {
         p.instance_config = *id;
@@ -165,12 +154,6 @@ pub async fn partitions<C: GenericClient>(
         p.tenant_log = by.get(&(true, "log".to_string())).map(|(id, _)| *id);
     }
     Ok(p)
-}
-
-/// A partition ID as `log.partition` stores it (a signed `bigint` holding 64 random
-/// bits) back to the log's `u64`.
-fn scatter_log_id(db: i64) -> u64 {
-    u64::from_ne_bytes(db.to_ne_bytes())
 }
 
 /// The instance's `setting:` records over the embedded registry, for a reader that needs

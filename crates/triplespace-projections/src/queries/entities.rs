@@ -85,6 +85,30 @@ pub async fn sources_of<C: PgClient>(
         .collect())
 }
 
+/// Those of `ids` whose entity is kept whole through compaction: `retention` `retain`
+/// (0013 §3).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn retained<C: PgClient>(
+    client: &C,
+    ids: &[String],
+) -> Result<std::collections::BTreeSet<String>, Error> {
+    if ids.is_empty() {
+        return Ok(std::collections::BTreeSet::new());
+    }
+    Ok(client
+        .query(
+            "SELECT DISTINCT id FROM view.entity WHERE id = ANY($1) AND retention = 'retain'",
+            &[&ids],
+        )
+        .await?
+        .iter()
+        .map(|r| r.get(0))
+        .collect())
+}
+
 /// Whether a statement the tenant's statements project onto an entity (06 §7.6) has this
 /// ID.
 ///

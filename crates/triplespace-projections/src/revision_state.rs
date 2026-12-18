@@ -344,21 +344,14 @@ async fn apply_block(cx: &PgCx, records: &[Record]) -> Result<Option<Applied>, S
             .iter()
             .filter_map(|(r, _)| r.header().key.as_deref())
             .collect();
-        let earlier: std::collections::BTreeSet<String> = cx
-            .query(
-                "SELECT DISTINCT key FROM log.record
-                 WHERE partition = $1 AND key = ANY($2) AND \"offset\" < $3",
-                &[
-                    &scatter_log_postgres::ids::partition_to_db(first.header().partition),
-                    &keys,
-                    &i64::try_from(first.header().offset).map_err(|e| e.to_string())?,
-                ],
-            )
-            .await
-            .map_err(|e| sql(&e))?
-            .iter()
-            .map(|r| r.get(0))
-            .collect();
+        let earlier = scatter_log_postgres::reads::keys_before(
+            cx,
+            first.header().partition,
+            &keys,
+            first.header().offset,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
         for (record, id) in unseeded {
             let mut seed = LocalState::new();
             let has_earlier = record

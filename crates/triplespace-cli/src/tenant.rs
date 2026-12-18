@@ -321,22 +321,13 @@ pub fn authority_of(partition: u64, appended: &Appended) -> Authority {
 
 /// The instance's founding record as an authority: offset 0 of the instance `config`.
 pub async fn instance_founding(client: &Client) -> Result<Authority> {
-    let row = client
-        .query_opt(
-            "SELECT leaf FROM log.record WHERE partition = $1 AND \"offset\" = 0",
-            &[&scatter_log_postgres::ids::partition_to_db(
-                CONFIG_PARTITION,
-            )],
-        )
+    let leaf = scatter_log_postgres::reads::leaf_at(client, CONFIG_PARTITION, 0)
         .await?
         .context("the instance `config` has no founding record")?;
-    let leaf: Vec<u8> = row.get(0);
     Ok(Authority {
         partition: CONFIG_PARTITION,
         offset: 0,
-        leaf: leaf
-            .try_into()
-            .map_err(|_| anyhow::anyhow!("leaf is not 32 bytes"))?,
+        leaf,
     })
 }
 

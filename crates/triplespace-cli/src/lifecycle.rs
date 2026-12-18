@@ -44,14 +44,10 @@ const MICROS_PER_DAY: u64 = 86_400 * 1_000_000;
 
 /// The tenant's partitions.
 async fn partitions_of(client: &Client, slug: &str) -> Result<Vec<i64>> {
-    Ok(client
-        .query(
-            "SELECT partition FROM log.partition WHERE tenant = $1",
-            &[&slug],
-        )
+    Ok(scatter_log_postgres::registry::of_tenant(client, slug)
         .await?
         .iter()
-        .map(|r| r.get(0))
+        .map(|r| scatter_log_postgres::ids::partition_to_db(r.partition))
         .collect())
 }
 
@@ -329,22 +325,13 @@ impl Provisioner {
     /// status `erased`.
     async fn erase(&self, client: &Client, farm: &Farm, slug: &str, request: u64) -> Result<()> {
         let instance_log = crate::provision::instance_log(client).await?;
-        let leaf: Vec<u8> = client
-            .query_one(
-                "SELECT leaf FROM log.record WHERE partition = $1 AND \"offset\" = $2",
-                &[
-                    &scatter_log_postgres::ids::partition_to_db(instance_log),
-                    &i64::try_from(request)?,
-                ],
-            )
+        let leaf = scatter_log_postgres::reads::leaf_at(client, instance_log, request)
             .await?
-            .get(0);
+            .context("the request's record has no row")?;
         let authority = Authority {
             partition: instance_log,
             offset: request,
-            leaf: leaf
-                .try_into()
-                .map_err(|_| anyhow::anyhow!("leaf is not 32 bytes"))?,
+            leaf,
         };
         let partitions = partitions_of(client, slug).await?;
         let t = now();

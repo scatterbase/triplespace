@@ -17,7 +17,7 @@ pub struct Target {
     pub database: String,
 }
 
-/// A partition as `log.partition` describes it.
+/// A partition as the registry describes it.
 struct Partition {
     id: u64,
     tenant: Option<String>,
@@ -26,21 +26,21 @@ struct Partition {
 }
 
 async fn partitions(client: &tokio_postgres::Client) -> Result<Vec<Partition>> {
-    let rows = client
-        .query(
-            "SELECT partition, tenant, name, next_offset FROM log.partition ORDER BY tenant NULLS FIRST, name",
-            &[],
-        )
-        .await?;
-    Ok(rows
-        .iter()
+    let mut rows: Vec<Partition> = scatter_log_postgres::registry::all(client)
+        .await?
+        .into_iter()
         .map(|r| Partition {
-            id: scatter_log_postgres::ids::partition_from_db(r.get(0)),
-            tenant: r.get(1),
-            name: r.get(2),
-            size: u64::try_from(r.get::<_, i64>(3)).unwrap_or(0),
+            id: r.partition,
+            tenant: r.tenant,
+            name: r.name,
+            size: r.next_offset,
         })
-        .collect())
+        .collect();
+    // The instance's first, then by tenant and name.
+    rows.sort_by(|a, b| {
+        (a.tenant.is_some(), &a.tenant, &a.name).cmp(&(b.tenant.is_some(), &b.tenant, &b.name))
+    });
+    Ok(rows)
 }
 
 /// The replay order of a rebuild (03 §6.1; 0013 A116): every partition, the instance's and

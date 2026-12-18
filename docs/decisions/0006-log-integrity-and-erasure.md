@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-17 (A62)
+- **Updated:** 2026-12-18 (A62)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -631,9 +631,9 @@ Replaced text: 01 §3.1 (the rule "no floats where an integer will do"); 01 §3.
 
 Replaced text: 01 §5.1 ("`ts-erase-no-revisions` (404) for an entity or page that is not here").
 
-### A62. The log store's reads check the partition's hash; the statements outside it do not yet
+### A62. Every read of the log, in every crate, checks the partition's hash
 
-- **Date:** 2026-12-17
-- **Source:** Direct: Claude, while fixing the hash-check finding of the 2026-12-17 code review, 2026-12-17; unconfirmed
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while fixing the hash-check finding of the 2026-12-17 code review, 2026-12-17; confirmed by James, 2026-12-18
 - **Change:** extends A61
-- **Summary:** Every read through `scatter-log-postgres` now checks the partition's hash function, `offset_of_revid` and `older_claims` included, in the statement that reads, as A61 did for the reads by key, by several offsets and of founding leaves. The statements that read `log.record` directly from other crates (`triplespace-api-ingest`'s `store.rs` and `tenant_requests.rs` among them, 50 `log` table references in `xtask/sql-remaining.toml` across five crates) do not check it, and 01 §1.2 now says so: adding a join to `log.partition` there would raise their counts in that list, which only shrinks (22 §1.2 rule 8), so each gains the check when it moves into the log store. Most of them read offsets, revision IDs, keys or page IDs and hash nothing. The other choice, moving them all now so that "refused at every read" holds without exception, is James's to make. Chapter text: 01 §1.2.
+- **Summary:** Every read through `scatter-log-postgres` now checks the partition's hash function in the statement that reads, `offset_of_revid` and `older_claims` included, as A61 did for the reads by key, by several offsets and of founding leaves. The statements that named `log` from other crates, 50 table references in 21 files of five crates in `xtask/sql-remaining.toml`, have moved into the log store, so "refused at every read" (01 §1.2) holds without exception and the list holds no `log` entry. James chose to move them now rather than as each was next touched. The log store gains two modules. `registry` reads `log.partition`: every partition, one by ID, one by tenant and name, a tenant's own, those a tenant reads, and whether the table exists; these read no record and hash nothing. `reads` holds the narrow reads of `log.record` the other crates made (the highest revision ID of keys, the newest header of a key, the keys in an offset range or before an offset, the page ID a key carries, a leaf, the records under a key prefix, the highest numbered key), each rooted on the partition's registry row so that a partition naming another function is refused whether or not a record is found. Where another crate's statement sets its own `view` rows against the registry or the records (the activity feed's graph rule, Nuke, job revert, the bundle's withholding), it takes the SQL from the log store, `registry::join`, `registry::named` and `reads::slice`, as 0118 §4 lets a schema's owner export predicates; the bundle's statement checks each row's function with `reads::check_hash`. `triplespace-db` re-exports `registry` for `triplespace-accounts`, which does not depend on the log store. Statements that joined `log.partition` only to compare offsets with `ops` (composition and addressing behind, stalled compositions, the restore's visibility epochs) now read the registry and compare in Rust. Chapter text: 01 §1.2.

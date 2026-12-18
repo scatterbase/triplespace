@@ -342,7 +342,7 @@ pub async fn offset_of_revid<C: PgClient>(
 /// Refuses a partition whose hash function this release does not compute (01 §1.2; 0006
 /// A61): every read and append checks it, the reads that take no partition row in the
 /// statement that reads.
-fn computes(name: &str, hash: &str) -> Result<(), StoreError> {
+pub(crate) fn computes(name: &str, hash: &str) -> Result<(), StoreError> {
     if hash == HASH_SHA256 {
         Ok(())
     } else {
@@ -926,7 +926,7 @@ async fn copy_nodes<C: PgClient>(
     Ok(())
 }
 
-fn record_from(header: &[u8], body: &[u8]) -> Result<Record, StoreError> {
+pub(crate) fn record_from(header: &[u8], body: &[u8]) -> Result<Record, StoreError> {
     Ok(Record::new(Header::decode(header)?, Body::decode(body)?)?)
 }
 

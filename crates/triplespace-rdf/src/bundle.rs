@@ -30,7 +30,7 @@ fn now_micros() -> u64 {
     .unwrap_or(u64::MAX)
 }
 
-/// One partition as `log.partition` registers it.
+/// One partition as the registry describes it.
 #[derive(Debug, Clone)]
 pub struct PartitionRow {
     /// The partition ID.
@@ -75,28 +75,26 @@ pub async fn partition_rows<C: GenericClient>(
     client: &C,
     tenant: Option<&str>,
 ) -> Result<Vec<PartitionRow>, String> {
-    let rows = client
-        .query(
-            "SELECT partition, COALESCE(tenant, ''), name, integrity, export, origin, graph_iri,
-                    history, hash
-             FROM log.partition
-             WHERE $1::text IS NULL OR tenant = $1 ORDER BY partition",
-            &[&tenant],
-        )
-        .await
-        .map_err(|e| format!("reading log.partition: {e}"))?;
+    // The driver's client of the connection: a statement through it runs in the
+    // transaction `client` may be.
+    let client = client.client();
+    let rows = match tenant {
+        Some(t) => scatter_log_postgres::registry::of_tenant(client, t).await,
+        None => scatter_log_postgres::registry::all(client).await,
+    }
+    .map_err(|e| format!("reading the partition registry: {e}"))?;
     Ok(rows
-        .iter()
+        .into_iter()
         .map(|r| PartitionRow {
-            partition: scatter_log_postgres::ids::partition_from_db(r.get(0)),
-            tenant: r.get(1),
-            name: r.get(2),
-            integrity: r.get(3),
-            export: r.get(4),
-            origin: r.get(5),
-            graph_iri: r.get(6),
-            history: r.get(7),
-            hash: r.get(8),
+            partition: r.partition,
+            tenant: r.tenant.unwrap_or_default(),
+            name: r.name,
+            integrity: r.integrity,
+            export: r.export,
+            origin: r.origin,
+            graph_iri: r.graph_iri,
+            history: r.history,
+            hash: r.hash,
         })
         .collect())
 }
@@ -286,13 +284,14 @@ impl Reader {
         let targets = feed::visible_targets(&self.viewer.hidden, &mut params)
             .unwrap_or_else(|| "true".into());
         let suppressions = feed::visible_suppressions(&self.viewer, &mut params);
+        let lp = scatter_log_postgres::registry::join("lp", "a.partition");
         let sql = format!(
             "SELECT a.partition, a.\"offset\", a.target_kind, a.target_id,
                     a.params->'of'->>'kind', a.params->'of'->>'id', a.visibility,
                     a.actor_key, lp.name,
                     coalesce(({targets}), false), coalesce(({suppressions}), false)
              FROM view.activity a
-             JOIN log.partition lp ON lp.partition = a.partition
+             {lp}
              WHERE a.tenant = $1 AND a.partition = ANY($2)
                AND ($3::bigint IS NULL OR a.\"offset\" >= $3)
                AND ($4::bigint IS NULL OR a.\"offset\" < $4)
@@ -418,22 +417,20 @@ impl Reader {
         let targets = feed::visible_targets(&self.viewer.hidden, &mut params)
             .unwrap_or_else(|| "true".into());
         let (entity, page) = (target_kind::ENTITY, target_kind::PAGE);
+        let records = scatter_log_postgres::reads::slice("$2", "$3", "$4", "$5");
+        let lp = scatter_log_postgres::registry::join("lp", "a.partition");
         let sql = format!(
             "SELECT a.partition, a.\"offset\", a.target_kind, a.target_id, lp.name,
-                    coalesce(({targets}), false)
+                    coalesce(({targets}), false), lp.hash
              FROM (SELECT r.partition, r.\"offset\", $1::text AS tenant,
                           (CASE WHEN r.payload_type = $6 THEN {entity} ELSE {page} END)::smallint
                               AS target_kind,
                           CASE WHEN r.payload_type = $6 THEN r.key
                                ELSE coalesce(r.page_id::text, r.key) END AS target_id,
                           NULL::jsonb AS params
-                   FROM log.record r
-                   WHERE r.partition = ANY($2)
-                     AND (r.payload_type = $6 OR r.payload_type = ANY($7))
-                     AND ($3::bigint IS NULL OR r.\"offset\" >= $3)
-                     AND ($4::bigint IS NULL OR r.\"offset\" < $4)
-                     AND ($5::bigint[] IS NULL OR r.\"offset\" = ANY($5))) a
-             JOIN log.partition lp ON lp.partition = a.partition
+                   FROM {records} r
+                   WHERE r.payload_type = $6 OR r.payload_type = ANY($7)) a
+             {lp}
              WHERE a.target_id IS NOT NULL
                AND (a.target_kind = {page}
                     OR NOT coalesce(({targets}), false)
@@ -456,8 +453,10 @@ impl Reader {
         let rows = tx
             .query(&sql, &refs)
             .await
-            .map_err(|e| format!("reading log.record: {e}"))?;
+            .map_err(|e| format!("reading the log's records: {e}"))?;
         for r in &rows {
+            scatter_log_postgres::reads::check_hash(r.get(4), r.get(6))
+                .map_err(|e| e.to_string())?;
             let at_record = (
                 scatter_log_postgres::ids::partition_from_db(r.get(0)),
                 u64::try_from(r.get::<_, i64>(1)).unwrap_or_default(),

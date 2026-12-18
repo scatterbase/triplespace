@@ -1261,3 +1261,156 @@ async fn mirror_partition(client: &tokio_postgres::Transaction<'_>, partition: u
         .await
         .unwrap();
 }
+
+// 0006 A62: the reads of `log.record` that other crates make answer from the records, and
+// refuse a partition whose row names a hash function this release does not compute,
+// whether or not they find a record; the registry's reads describe the partitions.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn the_reads_other_crates_make_check_the_hash() {
+    use scatter_log::store::StoreError;
+    use scatter_log_postgres::{reads, registry};
+    if skipped() {
+        return;
+    }
+    let mut client = fresh().await;
+    let tx = client.transaction().await.unwrap();
+    let mut info = scatter_log_postgres::partition::PartitionInfo::unnamed(0);
+    info.name = "kept".into();
+    info.tenant = Some("alpha".into());
+    log::create_partition(&tx, 41, Segments::new(2).unwrap(), &info)
+        .await
+        .unwrap();
+    let mut numbered = draft(2);
+    numbered.key = Some("login:7".into());
+    for d in [draft(0), draft(1), numbered] {
+        log::append(&tx, 41, d, &scatter_log_postgres::check::Unchecked)
+            .await
+            .unwrap();
+    }
+
+    assert!(registry::present(&tx).await.unwrap());
+    let row = registry::find(&tx, Some("alpha"), "kept")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((row.partition, row.next_offset), (41, 3));
+    assert_eq!(
+        registry::describe(&tx, 41).await.unwrap(),
+        Some(row.clone())
+    );
+    assert!(registry::find(&tx, None, "kept").await.unwrap().is_none());
+    assert_eq!(
+        registry::of_tenant(&tx, "alpha").await.unwrap(),
+        std::slice::from_ref(&row)
+    );
+    assert!(
+        registry::read_by(&tx, "alpha")
+            .await
+            .unwrap()
+            .contains(&row)
+    );
+    assert!(!registry::read_by(&tx, "beta").await.unwrap().contains(&row));
+
+    let keys = ["Q0".to_string(), "Q1".to_string(), "none".to_string()];
+    assert_eq!(reads::highest_revid(&tx, 41, "Q1").await.unwrap(), Some(2));
+    assert_eq!(reads::highest_revid(&tx, 41, "none").await.unwrap(), None);
+    let revids = reads::highest_revids(&tx, 41, &keys).await.unwrap();
+    assert_eq!(
+        revids.into_iter().collect::<Vec<_>>(),
+        [("Q0".into(), 1), ("Q1".into(), 2)]
+    );
+    let (offset, header) = reads::latest_header(&tx, 41, "Q1").await.unwrap().unwrap();
+    assert_eq!((offset, header.revid), (1, Some(2)));
+    let mut between = reads::keys_between(&tx, 41, 0, 2).await.unwrap();
+    between.sort();
+    assert_eq!(between, ["Q0", "Q1"]);
+    let before = reads::keys_before(&tx, 41, &["Q0", "Q1"], 1).await.unwrap();
+    assert_eq!(before.into_iter().collect::<Vec<_>>(), ["Q0"]);
+    assert_eq!(
+        reads::page_id_of(&tx, Some("alpha"), "Q1").await.unwrap(),
+        Some(101)
+    );
+    assert_eq!(
+        reads::page_id_of(&tx, Some("beta"), "Q1").await.unwrap(),
+        None
+    );
+    let pages = reads::page_ids_of(&tx, Some("alpha"), &keys).await.unwrap();
+    assert_eq!(
+        pages.into_iter().collect::<Vec<_>>(),
+        [("Q0".into(), 100), ("Q1".into(), 101)]
+    );
+    assert!(reads::leaf_at(&tx, 41, 0).await.unwrap().is_some());
+    assert!(reads::leaf_at(&tx, 41, 9).await.unwrap().is_none());
+    let prefixed = reads::by_key_prefix(&tx, 41, "Q").await.unwrap();
+    assert_eq!(
+        prefixed.iter().map(|(o, ..)| *o).collect::<Vec<_>>(),
+        [0, 1]
+    );
+    assert_eq!(
+        reads::highest_numbered(&tx, 41, "login:").await.unwrap(),
+        Some(7)
+    );
+    assert_eq!(
+        reads::highest_numbered(&tx, 41, "Q").await.unwrap(),
+        Some(1)
+    );
+    assert_eq!(
+        reads::highest_numbered(&tx, 41, "login").await.unwrap(),
+        None
+    );
+
+    tx.execute(
+        "UPDATE log.partition SET hash = 'blake3' WHERE partition = 41",
+        &[],
+    )
+    .await
+    .unwrap();
+    let refused = |e: StoreError| {
+        let StoreError::Refused(why) = e else {
+            panic!("{e:?}")
+        };
+        assert_eq!(
+            why,
+            "partition `kept`: hash function `blake3` is not one this release computes"
+        );
+    };
+    for key in ["Q1", "none"] {
+        refused(reads::highest_revid(&tx, 41, key).await.unwrap_err());
+        refused(reads::latest_header(&tx, 41, key).await.unwrap_err());
+        refused(
+            reads::page_id_of(&tx, Some("alpha"), key)
+                .await
+                .unwrap_err(),
+        );
+        let keys = [key.to_string()];
+        refused(reads::highest_revids(&tx, 41, &keys).await.unwrap_err());
+        refused(
+            reads::page_ids_of(&tx, Some("alpha"), &keys)
+                .await
+                .unwrap_err(),
+        );
+        refused(reads::keys_before(&tx, 41, &[key], 2).await.unwrap_err());
+        refused(reads::by_key_prefix(&tx, 41, key).await.unwrap_err());
+    }
+    for offset in [0, 9] {
+        refused(reads::leaf_at(&tx, 41, offset).await.unwrap_err());
+        refused(
+            reads::keys_between(&tx, 41, offset, offset + 2)
+                .await
+                .unwrap_err(),
+        );
+    }
+    refused(
+        reads::highest_numbered(&tx, 41, "login:")
+            .await
+            .unwrap_err(),
+    );
+    refused(reads::check_hash("kept", "blake3").unwrap_err());
+    reads::check_hash("kept", "sha-256").unwrap();
+    // The registry's row holds no record: it is read whatever function it names.
+    assert_eq!(
+        registry::describe(&tx, 41).await.unwrap().unwrap().hash,
+        "blake3"
+    );
+}

@@ -14,6 +14,10 @@
 //!   `log.segment_manifest`.
 //! - [`sequences`] are the per-tenant revision, log, page and entity-ID sequences of
 //!   0013 §6, with the floors an adoption sets (0035 §4).
+//! - [`registry`] reads `log.partition`, the partitions and what each is, and gives the
+//!   predicates by which another crate's statement joins it; [`reads`] are the narrow reads
+//!   of `log.record` other crates make (keys, revision IDs, page IDs, leaves), each checking
+//!   the partition's hash function in the statement that reads (01 §1.2; 0006 A62).
 //! - [`check`] is the hook through which a caller's [`check::AppendPolicy`] judges each
 //!   record an append writes before it is written: who may attest what, where, is the
 //!   caller's to say (01 §1.4; 0046 A15).
@@ -29,6 +33,8 @@ pub mod ids;
 pub mod log;
 pub mod merkle;
 pub mod partition;
+pub mod reads;
+pub mod registry;
 pub mod sequences;
 
 pub use checkpoints::PgCheckpoints;

@@ -543,10 +543,7 @@ pub fn visible_targets(hidden: &Hidden, params: &mut Vec<Param>) -> Option<Strin
     if !hidden.graphs.is_empty() {
         let graphs: Vec<String> = hidden.graphs.iter().cloned().collect();
         let n = param(params, Box::new(graphs));
-        rules.push(format!(
-            "EXISTS (SELECT 1 FROM log.partition lp WHERE lp.partition = a.partition
-                     AND lp.name = ANY({n}))"
-        ));
+        rules.push(scatter_log_postgres::registry::named("a.partition", &n));
         // And every row of an entity one of them holds a record of, whichever graph the
         // row's own record is in: the entity is absent, as its chain reads (09 §9.2).
         rules.push(format!(
@@ -1152,15 +1149,11 @@ pub fn parse_marks(token: &str) -> Option<Marks> {
 /// an activity row past its mark in `from`; a partition with no such row keeps its mark,
 /// and one `from` does not name starts at `-1`.
 async fn tops<C: PgClient>(client: &C, tenant: &str, from: &Marks) -> Result<Marks, String> {
-    let partitions: Vec<i64> = client
-        .query(
-            "SELECT partition FROM log.partition WHERE tenant = $1 OR tenant IS NULL",
-            &[&tenant],
-        )
+    let partitions: Vec<i64> = scatter_log_postgres::registry::read_by(client, tenant)
         .await
         .map_err(|e| e.to_string())?
         .iter()
-        .map(|r| r.get(0))
+        .map(|r| scatter_log_postgres::ids::partition_to_db(r.partition))
         .collect();
     let lo: Vec<i64> = partitions
         .iter()
@@ -1604,6 +1597,6 @@ mod tests {
             sql.contains("x.type = ANY($4)"),
             "an entity namespace, by type: {sql}"
         );
-        assert!(sql.contains("lp.name = ANY($5)"), "{sql}");
+        assert!(sql.contains("named_p.name = ANY($5)"), "{sql}");
     }
 }
