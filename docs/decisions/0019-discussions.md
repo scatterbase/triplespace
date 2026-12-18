@@ -475,7 +475,7 @@ Replaced text: none.
 ### A44. `view.talk_page_thread`: each thread that has been on a talk page
 
 - **Date:** 2026-12-18
-- **Source:** Direct: Claude, while building the erasure of a thread whole, 2026-12-18; unconfirmed
+- **Source:** Direct: Claude, while building the erasure of a thread whole, 2026-12-18; confirmed by James, 2026-12-18
 - **Change:** extends §11
 - **Summary:** A new view table, `view.talk_page_thread`, holds for each talk page every thread that has been attached to it, with the offset, revision ID and time of the thread's newest record while it was there; each thread record writes it for the talk pages the thread is then attached to. It exists so that a thread erased whole (0006 A64) can be taken out of its talk pages exactly: a talk page stands while any thread's record names it and its latest revision is the newest such record, and a thread that moved away or was detached counts for both while `view.thread_attachment` no longer shows it. Without the table the writer would have to read every thread of the tenant from the log to learn what a rebuild derives. The alternative weighed was to leave a talk page standing whenever in doubt, which a rebuild would not match where the erased thread was the only one to name it. Migration 0075 fills the table from the attachments that stand, so a thread that left a talk page before the migration is missing there until the thread projection is rebuilt; until then an erasure may remove a talk page that such a thread's record still names. 03 §4.8.
 
