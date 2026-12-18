@@ -957,6 +957,8 @@
 	"ts-setting-scopes-refresh-help": "Refresh interval of query scopes.",
 	"ts-setting-search-inherited": "Search inherited",
 	"ts-setting-search-inherited-help": "Whether pages-{repo} indexes are searched beside the tenant's.",
+	"ts-setting-signing-reservation_ttl": "Signing reservation TTL",
+	"ts-setting-signing-reservation_ttl-help": "How long an entity ID reserved for a signed create is held before it lapses.",
 	"ts-setting-signing-require_for_bot": "Signing require for bot",
 	"ts-setting-signing-require_for_bot-help": "Require a client signature on a subsidiary's entity writes.",
 	"ts-setting-site-icon": "Icon",
