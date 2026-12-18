@@ -269,7 +269,9 @@ pub struct Rederived {
 /// (module docs). For each target: its activity row again from the erased record; with
 /// its content erased, a change set's entity folded again, its version cursor set back
 /// and recomposed; with its text
-/// erased, a page record's stored text deleted; and, whatever part went, the generation of its page or entity
+/// erased, a page record's stored text deleted; a thread record's post left without its
+/// author where its attestation went, and its thread's links written again from the text
+/// that is left (`crate::threads`); and, whatever part went, the generation of its page or entity
 /// bumped with the tag queued (03 §9.6 items 1 and 3), and an entity's public form queued
 /// for the update stream (item 6).
 ///
@@ -289,6 +291,7 @@ pub async fn rederive(
 ) -> Result<Rederived, String> {
     let mut out = Rederived::default();
     let mut refold = Vec::new();
+    let mut threads: Vec<u64> = Vec::new();
     let p = scatter_log_postgres::ids::partition_to_db(partition);
     for &offset in offsets {
         let slot = scatter_log_postgres::log::read(&*cx, partition, offset)
@@ -298,6 +301,14 @@ pub async fn rederive(
             continue;
         };
         crate::activity::apply_record(cx, record).await?;
+        if record.header().payload_type == crate::threads::PAYLOAD {
+            crate::threads::unauthor(cx, tenant, record).await?;
+            if let Some(thread) = record.header().page_id
+                && !threads.contains(&thread)
+            {
+                threads.push(thread);
+            }
+        }
         let o = i64::try_from(offset).map_err(|e| e.to_string())?;
         let content_gone = text_erased(record);
         if content_gone && record.header().payload_type == PAYLOAD_CHANGESET {
@@ -342,6 +353,11 @@ pub async fn rederive(
             queue_purge(cx, tenant, &tag, p, erase_offset).await?;
             out.tags.push(tag);
         }
+    }
+    // Each thread whose records lost a part, once however many did: the links its posts
+    // write, from the text that is left.
+    for thread in threads {
+        crate::threads::relink(cx, tenant, partition, thread, erase_offset).await?;
     }
     // Each entity whose change sets lost their content, once however many did: its states
     // and graph state folded again, its cursor moved to the newest change set left, and

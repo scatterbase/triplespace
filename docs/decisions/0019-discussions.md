@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-13 (A42)
+- **Updated:** 2026-12-18 (A43)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0018](0018-tenants.md), [0022](0022-federation.md)
 
@@ -462,3 +462,12 @@ Replaced text: 16 §6.1.
 - **Summary:** A subject's talk page is drawn on the subject's own page, as a Discussion section at the end of its first tab, and viewing a talk title redirects there; the talk page is unchanged as data and to the API, and user talk pages and boards keep their own page. Each attachment of a thread may carry an anchor, naming the part of that page's subject the thread is about or a post of another thread attached there, by the new `anchor` field on `create`, `also`, `move` and `attach` and the new `anchor` operation; an anchor is resolved when read, and one whose part has gone leaves the thread at the end of the section. `anchor` is a revision, not a log event, and a talk page's wikitext says under each anchored thread's heading what it is about. The talk page's composite history is the Discussion scope of the subject's history. The Discussion tab is a link to the section. Chapter text: 14 §1.2, §1.3, §1.5, §1.7, §3.6; 16 §6.1; 19 §6.1; `docs/registry/routes.toml`.
 
 Replaced text: 19 §6.1.
+
+### A43. What an erasure may take of a thread record
+
+- **Date:** 2026-12-18
+- **Source:** Direct: James, design discussion of 2026-12-17
+- **Change:** extends §4
+- **Summary:** A thread record's `text` and `comment` may always be erased, and its `content`, the operation, never on its own. Its `attestation` may be erased on a `post` and an `edit`, where it holds only who wrote the record; on every other operation it also holds what the server minted for the thread, the title or the talk page, and erasing it is refused with `ts-erase-structural`: a rebuild would title the thread by its page ID and attach it nowhere. The author of such a record is hidden instead. §4 said that `erase` accepts `text` for this payload type and said nothing of the attestation; nothing erased a thread record until now (0006 A63). 14 §1.5; 01 §5.1.
+
+Replaced text: none.

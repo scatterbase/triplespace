@@ -241,6 +241,138 @@ pub fn post_links(
         .collect()
 }
 
+/// What the current text of every post of a thread links to: each post's own text, or
+/// its latest `edit`'s, among the thread's records up to `upto` where one is given, and
+/// nothing for text that was erased.
+async fn current_links(
+    cx: &PgCx,
+    partition: u64,
+    thread: u64,
+    upto: Option<u64>,
+    config: &scatter_wikitext::Config,
+    page: &scatter_wikitext::Title,
+) -> Result<std::collections::BTreeSet<(i16, String)>, String> {
+    use std::collections::{BTreeSet, HashMap};
+    let records = scatter_log_postgres::log::read_by_key(cx, partition, &thread.to_string())
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut current: HashMap<u64, (String, Option<String>)> = HashMap::new();
+    for (o, r) in &records {
+        if upto.is_some_and(|u| *o > u) {
+            break;
+        }
+        if r.header().payload_type != PAYLOAD_THREAD {
+            continue;
+        }
+        let Some(prior) = read_record(r)? else {
+            continue;
+        };
+        let media = prior
+            .op
+            .media_type()
+            .unwrap_or(scatter_threads::MARKDOWN)
+            .to_string();
+        match &prior.op {
+            ThreadOp::Create { .. } | ThreadOp::Post { .. } => {
+                current.insert(prior.revid, (media, text(r)));
+            }
+            ThreadOp::Edit { object, .. } => {
+                current.insert(*object, (media, text(r)));
+            }
+            _ => {}
+        }
+    }
+    let mut links = BTreeSet::new();
+    for (media, t) in current.values() {
+        if let Some(t) = t {
+            links.extend(post_links(t, media, config, page));
+        }
+    }
+    Ok(links)
+}
+
+/// Deletes the links a thread's posts wrote, and returns the tags of the titles they named.
+async fn unlink(
+    cx: &PgCx,
+    tenant: &str,
+    thread: i64,
+) -> Result<std::collections::BTreeSet<String>, String> {
+    let mut touched = std::collections::BTreeSet::new();
+    for r in cx
+        .query(
+            "DELETE FROM view.page_link WHERE tenant = $1 AND from_page = $2 AND NOT from_render
+             RETURNING target_kind, target_id",
+            &[&tenant, &thread],
+        )
+        .await
+        .map_err(|e| sql(&e))?
+    {
+        if r.get::<_, i16>(0) == crate::common::target_kind::TITLE {
+            touched.insert(format!("title:{}", r.get::<_, String>(1)));
+        }
+    }
+    Ok(touched)
+}
+
+/// A post whose record lost its attestation to an erasure has no author, as a rebuild
+/// leaves it (01 §5.3; 0019 A43).
+pub(crate) async fn unauthor(cx: &PgCx, tenant: &str, record: &Record) -> Result<(), String> {
+    if !record.body().attestation().is_erased() {
+        return Ok(());
+    }
+    let Some(revid) = record.header().revid else {
+        return Ok(());
+    };
+    cx.execute(
+        "UPDATE view.post SET actor = NULL WHERE tenant = $1 AND revid = $2",
+        &[&tenant, &i64_of(revid)?],
+    )
+    .await
+    .map_err(|e| sql(&e))?;
+    Ok(())
+}
+
+/// Writes a thread's links again from the text its posts still hold, after the erasure at
+/// `offset` took some of it, as a rebuild derives them (01 §5.3; 0019 A43).
+pub(crate) async fn relink(
+    cx: &PgCx,
+    tenant: &str,
+    partition: u64,
+    thread: u64,
+    offset: u64,
+) -> Result<(), String> {
+    const TITLE: i16 = crate::common::target_kind::TITLE;
+    let id = i64_of(thread)?;
+    let title: String = cx
+        .query_opt(
+            "SELECT title FROM view.page WHERE tenant = $1 AND page_id = $2",
+            &[&tenant, &id],
+        )
+        .await
+        .map_err(|e| sql(&e))?
+        .map(|r| r.get(0))
+        .unwrap_or_default();
+    let page = scatter_wikitext::Title::new(NS_THREAD, &title);
+    let config = crate::pages::TenantNames::load(cx.conn(), tenant)
+        .await?
+        .config();
+    let links = current_links(cx, partition, thread, None, &config, &page).await?;
+    let mut touched = unlink(cx, tenant, id).await?;
+    for (kind, target) in &links {
+        cx.execute(
+            "INSERT INTO view.page_link (tenant, from_page, target_kind, target_id, from_render)
+             VALUES ($1, $2, $3, $4, false) ON CONFLICT DO NOTHING",
+            &[&tenant, &id, kind, target],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+        if *kind == TITLE {
+            touched.insert(format!("title:{target}"));
+        }
+    }
+    crate::reports::queue(cx, tenant, partition, offset, &touched).await
+}
+
 /// Writes the `view.page_link` rows a record's text makes, from the thread's page (14
 /// §1.6). A `create` or `post` adds its links. An `edit` may have removed some, so the
 /// thread's rows are rewritten from the current text of every post: the text a post's
@@ -253,7 +385,7 @@ async fn link(
     rec: &scatter_threads::Record,
     record: &Record,
 ) -> Result<u64, String> {
-    use std::collections::{BTreeSet, HashMap};
+    use std::collections::BTreeSet;
     const TITLE: i16 = crate::common::target_kind::TITLE;
     if !rec.op.has_text() {
         return Ok(0);
@@ -280,54 +412,9 @@ async fn link(
     let mut links: BTreeSet<(i16, String)> = BTreeSet::new();
     let mut touched: BTreeSet<String> = BTreeSet::new();
     if editing {
-        // Each post's current text: its own, or its latest edit's.
-        let records = scatter_log_postgres::log::read_by_key(
-            cx,
-            partition,
-            &u64::try_from(at.thread).unwrap_or(0).to_string(),
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-        let mut current: HashMap<u64, (String, Option<String>)> = HashMap::new();
-        for (o, r) in &records {
-            if *o > offset {
-                break;
-            }
-            if r.header().payload_type != PAYLOAD_THREAD {
-                continue;
-            }
-            let Some(prior) = read_record(r)? else {
-                continue;
-            };
-            let media = markup(prior.op.media_type());
-            match &prior.op {
-                ThreadOp::Create { .. } | ThreadOp::Post { .. } => {
-                    current.insert(prior.revid, (media, text(r)));
-                }
-                ThreadOp::Edit { object, .. } => {
-                    current.insert(*object, (media, text(r)));
-                }
-                _ => {}
-            }
-        }
-        for (media, t) in current.values() {
-            if let Some(t) = t {
-                links.extend(post_links(t, media, &config, &page));
-            }
-        }
-        for r in cx
-            .query(
-                "DELETE FROM view.page_link WHERE tenant = $1 AND from_page = $2 AND NOT from_render
-                 RETURNING target_kind, target_id",
-                &[&at.tenant, &at.thread],
-            )
-            .await
-            .map_err(|e| sql(&e))?
-        {
-            if r.get::<_, i16>(0) == TITLE {
-                touched.insert(format!("title:{}", r.get::<_, String>(1)));
-            }
-        }
+        let thread = u64::try_from(at.thread).unwrap_or(0);
+        links = current_links(cx, partition, thread, Some(offset), &config, &page).await?;
+        touched = unlink(cx, at.tenant, at.thread).await?;
     } else if let Some(t) = &own {
         links = post_links(t, &markup(rec.op.media_type()), &config, &page);
     }

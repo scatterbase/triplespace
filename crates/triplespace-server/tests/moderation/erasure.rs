@@ -25,7 +25,7 @@ async fn drain(database: &str) {
 /// The tenant's rows in every view an erasure of local revisions reaches, one string per
 /// row, so a rebuild can be compared with what the erasure wrote (01 §5.3).
 async fn views(database: &str) -> Vec<Vec<String>> {
-    const QUERIES: [&str; 12] = [
+    const QUERIES: [&str; 16] = [
         "SELECT concat_ws('|', p.name, \"offset\", kind, target_kind, target_id, actor_key, comment,
                 visibility, log_type, log_action)
          FROM view.activity a JOIN log.partition p USING (partition)
@@ -49,6 +49,15 @@ async fn views(database: &str) -> Vec<Vec<String>> {
         "SELECT concat_ws('|', page_id, category, from_render)
          FROM view.page_category WHERE tenant = $1 ORDER BY 1",
         "SELECT concat_ws('|', entity_id) FROM view.identifier WHERE tenant = $1 ORDER BY 1",
+        "SELECT concat_ws('|', page_id, target_kind, target_id, talk_page_id, subject, status, post_count)
+         FROM view.thread WHERE tenant = $1 ORDER BY 1",
+        "SELECT concat_ws('|', revid, thread_id, coalesce(parent_revid::text, '-'),
+                coalesce(actor, '-'), latest_offset)
+         FROM view.post WHERE tenant = $1 ORDER BY 1",
+        "SELECT concat_ws('|', thread_id, talk_page_id, home, attached_revid)
+         FROM view.thread_attachment WHERE tenant = $1 ORDER BY 1",
+        "SELECT concat_ws('|', page_id, target_kind, target_id)
+         FROM view.talk_page WHERE tenant = $1 ORDER BY 1",
     ];
     let db = direct(database).await;
     let mut out = Vec::new();
@@ -877,10 +886,269 @@ async fn a_page_erased_by_key_is_gone() {
     rebuilds_alike(&database).await;
 }
 
+/// A page to talk on, a thread on it whose opening post links `Project:Target`, a reply
+/// that links `Project:Libelled`, and a reply to that: the thread, its three posts'
+/// revision IDs, and its talk page.
+async fn a_thread(alice: &mut Client, at: &str) -> (u64, [u64; 3], u64) {
+    let e = alice
+        .api_post(&format!(
+            "action=edit&title=Project:Porch&text=Open.&token={}",
+            enc(at)
+        ))
+        .await;
+    let page = e["edit"]["pageid"].as_u64().expect("a page");
+    let r = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(
+                json!({"target": {"kind": "page", "id": page}, "subject": "A subject",
+                "text": "First post. [[Project:Target]]", "token": at}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let thread = r.body["thread"].as_u64().unwrap();
+    let first = r.body["revid"].as_u64().unwrap();
+    let mut posts = [first, 0, 0];
+    for (i, (parent, text)) in [(first, "A libel. [[Project:Libelled]]"), (0, "A reply.")]
+        .into_iter()
+        .enumerate()
+    {
+        let parent = if parent == 0 { posts[1] } else { parent };
+        let r = alice
+            .rest(
+                "POST",
+                &format!("/thread/{thread}/post"),
+                Some(json!({"inReplyTo": parent, "text": text, "token": at})),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        posts[i + 1] = r.body["revid"].as_u64().unwrap();
+    }
+    let read = alice.rest("GET", &format!("/thread/{thread}"), None).await;
+    let talk = read.body["home"]["talk_page_id"].as_u64().unwrap();
+    (thread, posts, talk)
+}
+
+/// The titles a thread's posts link, from `view.page_link`.
+async fn thread_links(database: &str, thread: u64) -> Vec<String> {
+    direct(database)
+        .await
+        .query(
+            "SELECT target_id FROM view.page_link
+             WHERE tenant = $1 AND from_page = $2 ORDER BY 1",
+            &[&TENANT, &i64::try_from(thread).unwrap()],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get::<_, String>(0))
+        .collect()
+}
+
+/// Each post's author in `view.post`, by revision ID.
+async fn post_authors(database: &str, thread: u64) -> Vec<(u64, bool)> {
+    direct(database)
+        .await
+        .query(
+            "SELECT revid, actor IS NOT NULL FROM view.post
+             WHERE tenant = $1 AND thread_id = $2 ORDER BY 1",
+            &[&TENANT, &i64::try_from(thread).unwrap()],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| (u64::try_from(r.get::<_, i64>(0)).unwrap(), r.get(1)))
+        .collect()
+}
+
+/// 14 §1.5; 16 §6.3; 01 §5.1 (0019 A43; 0006 A63): `POST /record/{partition}/{offset}/erase`
+/// takes a post's text and leaves the post in its place, with its reply under it; the
+/// links its text wrote go and the other posts' stay. A thread record's `content`, its
+/// operation, is refused, and so is the attestation of the record that minted the
+/// thread's title. With no parts named a post loses its text, summary and author, and the
+/// opening record keeps its attestation. A rebuild derives the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_posts_text_is_erased_and_the_post_keeps_its_place() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("erasepost").await;
+    grant(&app, "Alice", "suppress").await;
+    grant(&app, "Alice", "board").await;
+    let at = alice.csrf().await;
+    let (thread, [first, libel, reply], _) = a_thread(&mut alice, &at).await;
+    let body = |parts: Option<Value>| {
+        let mut b = json!({"reason": "legal", "authority": "court:3", "token": at});
+        if let Some(p) = parts {
+            b["parts"] = p;
+        }
+        b
+    };
+    assert_eq!(
+        thread_links(&database, thread).await.len(),
+        2,
+        "both posts' links"
+    );
+
+    let opening = record_of(&mut alice, first).await;
+    let target = record_of(&mut alice, libel).await;
+    let r = erase(&mut alice, target, body(Some(json!(["content"])))).await;
+    assert_eq!(r.body["code"], "ts-erase-structural", "{}", r.body);
+    let r = erase(&mut alice, opening, body(Some(json!(["attestation"])))).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    assert_eq!(r.body["code"], "ts-erase-structural", "{}", r.body);
+
+    // The text alone.
+    let r = erase(&mut alice, target, body(Some(json!(["text"])))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["erased"]["parts"], json!(["text"]), "{}", r.body);
+    let read = alice.rest("GET", &format!("/thread/{thread}"), None).await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+    let shown = read.body.to_string();
+    assert!(!shown.contains("A libel"), "the text is gone: {shown}");
+    assert!(
+        shown.contains("First post.") && shown.contains("A reply."),
+        "{shown}"
+    );
+    assert!(
+        shown.contains(&libel.to_string()),
+        "the post keeps its place: {shown}"
+    );
+    let links = thread_links(&database, thread).await;
+    assert_eq!(links.len(), 1, "the erased text's link went: {links:?}");
+    assert!(links[0].ends_with("Target"), "{links:?}");
+    assert!(
+        post_authors(&database, thread)
+            .await
+            .iter()
+            .all(|(_, a)| *a),
+        "every post still has its author"
+    );
+
+    // No parts named: the reply loses its author too; the opening record keeps the
+    // attestation that holds the thread's title and talk page.
+    let replied = record_of(&mut alice, reply).await;
+    let r = erase(&mut alice, replied, body(None)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.body["erased"]["parts"],
+        json!(["text", "comment", "attestation"]),
+        "{}",
+        r.body
+    );
+    let r = erase(&mut alice, opening, body(None)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.body["erased"]["parts"],
+        json!(["text", "comment"]),
+        "{}",
+        r.body
+    );
+    assert_eq!(
+        post_authors(&database, thread).await,
+        [(first, true), (libel, true), (reply, false)]
+    );
+    assert!(thread_links(&database, thread).await.is_empty());
+    let read = alice.rest("GET", &format!("/thread/{thread}"), None).await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+    assert_eq!(read.body["subject"], "A subject", "{}", read.body);
+    assert!(
+        !read.body.to_string().contains("First post."),
+        "{}",
+        read.body
+    );
+    let log = alice.api("action=query&list=logevents&letype=erase").await;
+    assert_eq!(
+        log["query"]["logevents"].as_array().map(Vec::len),
+        Some(3),
+        "{log}"
+    );
+    rebuilds_alike(&database).await;
+}
+
+/// 01 §5.1; 14 §1.5 (0019 A43; 0006 A63): `POST /page/{id}/erase` on a thread takes what
+/// its posts said, their summaries and their authors, and leaves its shell: the subject,
+/// the tree, and its place on its talk page. The record that minted its title keeps its
+/// attestation. Naming its `content`, which would leave no shell, is refused. One `erase`
+/// record does it, and a rebuild derives the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thread_erased_by_subject_keeps_its_shell() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("erasethread").await;
+    grant(&app, "Alice", "suppress").await;
+    grant(&app, "Alice", "board").await;
+    let at = alice.csrf().await;
+    let (thread, [first, libel, reply], talk) = a_thread(&mut alice, &at).await;
+    let path = format!("/page/{thread}");
+    let body = |parts: Option<Value>| {
+        let mut b = json!({"reason": "privacy", "authority": "ticket:9", "token": at});
+        if let Some(p) = parts {
+            b["parts"] = p;
+        }
+        b
+    };
+
+    for parts in [
+        json!(["content"]),
+        json!(["content", "text", "comment", "attestation"]),
+    ] {
+        let r = erase_subject(&mut alice, &path, body(Some(parts))).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+        assert_eq!(r.body["code"], "ts-erase-subject-parts", "{}", r.body);
+    }
+    let r = erase_subject(&mut alice, &path, body(Some(json!(["title"])))).await;
+    assert_eq!(r.body["code"], "ts-erase-part", "{}", r.body);
+
+    let r = erase_subject(&mut alice, &path, body(None)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.body["erased"]["parts"],
+        json!(["text", "comment", "attestation"]),
+        "{}",
+        r.body
+    );
+
+    let read = alice.rest("GET", &format!("/thread/{thread}"), None).await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+    assert_eq!(read.body["subject"], "A subject", "{}", read.body);
+    assert_eq!(read.body["home"]["talk_page_id"], talk, "{}", read.body);
+    let shown = read.body.to_string();
+    for text in ["First post.", "A libel", "A reply."] {
+        assert!(!shown.contains(text), "{text} is gone: {shown}");
+    }
+    for post in [libel, reply] {
+        assert!(shown.contains(&post.to_string()), "the tree stays: {shown}");
+    }
+    let listing = alice
+        .rest("GET", &format!("/page/{talk}/threads"), None)
+        .await;
+    assert_eq!(listing.body["threads"][0]["id"], thread, "{}", listing.body);
+    assert_eq!(listing.body["threads"][0]["posts"], 3, "{}", listing.body);
+    assert_eq!(
+        post_authors(&database, thread).await,
+        [(first, true), (libel, false), (reply, false)],
+        "the replies lose their authors; the record that minted the title keeps its own"
+    );
+    assert!(thread_links(&database, thread).await.is_empty());
+    let log = alice.api("action=query&list=logevents&letype=erase").await;
+    assert_eq!(
+        log["query"]["logevents"].as_array().map(Vec::len),
+        Some(1),
+        "{log}"
+    );
+    rebuilds_alike(&database).await;
+}
+
 /// 01 §5.1 (0006 A58, A61): a subject that is here and has no revisions to erase answers
-/// `ts-erase-no-revisions`. A thread is one: it is a page, and none of its records is a
-/// page revision, which is all `POST /page/{id}/erase` takes. The refusal writes nothing,
-/// and the thread still reads.
+/// `ts-erase-no-revisions`. A talk page is one: it is a page that lists its threads and
+/// has no record of its own, and each thread on it is an erasure of its own. The refusal
+/// writes nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_page_with_no_revisions_of_its_own_is_refused() {
     if admin_config().is_none() {
@@ -891,29 +1159,11 @@ async fn a_page_with_no_revisions_of_its_own_is_refused() {
     grant(&app, "Alice", "suppress").await;
     grant(&app, "Alice", "board").await;
     let at = alice.csrf().await;
-    let t = enc(&at);
-    let e = alice
-        .api_post(&format!(
-            "action=edit&title=Project:Porch&text=Open.&token={t}"
-        ))
-        .await;
-    let page = e["edit"]["pageid"].as_u64().expect("a page");
-    let r = alice
-        .rest(
-            "POST",
-            "/thread",
-            Some(
-                json!({"target": {"kind": "page", "id": page}, "subject": "A subject",
-                "text": "First post.", "token": at}),
-            ),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
-    let thread = r.body["thread"].as_u64().unwrap();
+    let (thread, _, talk) = a_thread(&mut alice, &at).await;
 
     let r = erase_subject(
         &mut alice,
-        &format!("/page/{thread}"),
+        &format!("/page/{talk}"),
         json!({"reason": "privacy", "authority": "ticket:7", "token": at}),
     )
     .await;

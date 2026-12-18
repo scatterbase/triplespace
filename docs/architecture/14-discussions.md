@@ -78,7 +78,7 @@ The title says what the thread is about and when it began, it can be typed, and 
 
 ### 1.5 The record: four parts
 
-*Sources: [0019](../decisions/0019-discussions.md) §4; [0049](../decisions/0049-boards.md) §6; [0069](../decisions/0069-synchronized-talk-pages.md) §4; [0067](../decisions/0067-proposals.md) §3; [0090](../decisions/0090-converting-talk-pages-comment-by-comment.md) §3, §8; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §3.*
+*Sources: [0019](../decisions/0019-discussions.md) §4, A43; [0049](../decisions/0049-boards.md) §6; [0069](../decisions/0069-synchronized-talk-pages.md) §4; [0067](../decisions/0067-proposals.md) §3; [0090](../decisions/0090-converting-talk-pages-comment-by-comment.md) §3, §8; [0120](../decisions/0120-discussion-on-the-subjects-page.md) §3.*
 
 The payload type `scatter:v0/thread` is in the `pages` partition's list ([registry](../registry/graphs.toml)). It declares **four** body parts. The first three keep the meaning and index that [0015](../decisions/0015-record-format-and-partition-registry.md) §1 gives every Triplespace payload type; the fourth is this type's own:
 
@@ -90,6 +90,8 @@ The payload type `scatter:v0/thread` is in the `pages` partition's list ([regist
 | 3 | **Text** | The post's markdown source, for `create`, `post` and `edit`; null otherwise | text |
 
 **Why a fourth part.** Erasure is per part. When a post's text has to be erased, the thread must keep its shape: the erased post still has a parent, and its replies still hang from it. If the parent pointer shared a part with the text, erasing the text would erase the tree. So the structure and the text are separate parts, and `erase` ([0006](../decisions/0006-log-integrity-and-erasure.md) §7, 0015 §1; [01](01-log-and-records.md)) accepts `text` in its `parts` field for this payload type. An erased post renders as a tombstone in its place ([16](16-logs-feeds-and-notifications.md)). The content hash `0x03` is computed over part 0 as before; it identifies the operation, not the prose.
+
+**What an erasure may take** ([0019](../decisions/0019-discussions.md) A43; [01](01-log-and-records.md) §5.1). A thread record's text and comment may always go. Its content never goes on its own: it is the operation, and the tree is made of them. Its attestation may go where it holds only who wrote the record, which is a `post`'s and an `edit`'s. Every other operation's attestation also holds what the server minted for the thread (§1.3, §1.4), the title on `create` and `rename` and the talk page on `create`, `move`, `attach`, `detach`, `pin` and `unpin`, and erasing it would leave a thread that a rebuild titles by its page ID and attaches nowhere; it is refused, and the author of such a record is hidden instead. A whole thread is erased by its page ID and keeps its shell: every record loses the parts that may go, and the subject line, the tree and the thread's place on its talk pages stay. Taking the shell too is decided and not built ([01](01-log-and-records.md) §5.1).
 
 0015 §1 therefore reads: every Triplespace payload type has *at least* three parts, in that order, and a type may declare more. `verify` already checks *n* parts.
 
