@@ -1,0 +1,7 @@
+<div class="ts-profile"><p class="ts-profile__intro">{{ intro }}</p>
+<section class="ts-links" id="linked-accounts" aria-labelledby="ts-links-heading"><h2 id="ts-links-heading">{{ heading }}</h2>
+{%- if empty %}<p class="ts-links__none">{{ empty }}</p>{% endif -%}
+{%- if links %}<ul class="ts-signin__list">
+{%- for l in links %}<li class="ts-signin__item"><span class="ts-signin__name">{{ l.label }}</span> {% if l.href %}<a class="ts-links__account" href="{{ l.href }}" rel="me noopener">{{ l.text }}</a>{% else %}<span class="ts-links__account">{{ l.text }}</span>{% endif %}{% if l.required %} <span class="ts-links__required">{{ l.required }}</span>{% endif %}</li>{% endfor -%}
+</ul>{% endif -%}
+</section></div>

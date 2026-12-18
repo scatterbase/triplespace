@@ -235,6 +235,7 @@ async fn check(
     };
     held("move", &source_scope)?;
     held("edit", &source_scope)?;
+    crate::external::no_registry_userpage(ctx, &[page.ns, ns]).await?;
     if page.ns == 6 || ns == 6 {
         held("movefile", &source_scope)?;
     }

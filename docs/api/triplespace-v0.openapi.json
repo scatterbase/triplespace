@@ -3265,7 +3265,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "The account's actor key."
+            "description": "The account's actor key, or its user name."
           }
         ],
         "responses": {
@@ -3360,6 +3360,19 @@
                           "status": {
                             "type": "string"
                           }
+                        }
+                      }
+                    },
+                    "registry": {
+                      "type": "object",
+                      "description": "On a credential registry, where this profile is the account's user page (25 §2.2).",
+                      "properties": {
+                        "required_link": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "The issuer whose link an award requires (`credentials.require_link`), or `null` for none."
                         }
                       }
                     }

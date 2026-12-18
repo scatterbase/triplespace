@@ -15,7 +15,7 @@ use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Request, StatusCode, header};
 use http_body_util::BodyExt as _;
 use scatter_actors::issuer::OAuthEndpoints;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio_postgres::{Config, NoTls};
 use tower::ServiceExt as _;
 use triplespace_accounts::Secret;
@@ -468,4 +468,61 @@ async fn external_login_through_the_site() {
     );
     let page = anon.get("/wiki/Special:Account").await;
     assert!(page.body.contains("Log in to see your account."));
+
+    // 0122 §6; 25 §2.2; 10 §3.4: on a credential registry a user page is drawn from the
+    // account's public record, and nobody writes one.
+    let page = anon.get("/wiki/User:Alice").await;
+    assert!(
+        !page.body.contains("drawn from the account"),
+        "an ordinary wiki's user page is a document page"
+    );
+    let v = alice.api("action=query&meta=tokens").await;
+    let token = v["query"]["tokens"]["csrftoken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let settings = "/w/rest.php/triplespace/v0/settings";
+    let base: Value = serde_json::from_str(&alice.get(settings).await.body).unwrap();
+    let r = alice
+        .send(
+            "PATCH",
+            settings,
+            Some(
+                json!({"set": {"credentials.registry": true}, "base": base["base"], "token": token})
+                    .to_string(),
+            ),
+            true,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let page = anon.get("/wiki/User:Alice").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(
+        page.body.contains("drawn from the account")
+            && page
+                .body
+                .contains("This account has not linked any accounts."),
+        "the profile is drawn: {}",
+        page.body
+    );
+    // An account that does not exist has no profile.
+    let page = anon.get("/wiki/User:Nobody").await;
+    assert!(!page.body.contains("drawn from the account"));
+    // No user page or subpage is created, by the holder or anyone.
+    for title in ["User:Alice", "User:Alice/notes"] {
+        let r = alice
+            .post(
+                "/w/api.php",
+                &[
+                    ("action", "edit"),
+                    ("format", "json"),
+                    ("title", title),
+                    ("text", "About me"),
+                    ("token", &token),
+                ],
+            )
+            .await;
+        let v: Value = serde_json::from_str(&r.body).unwrap();
+        assert_eq!(v["error"]["code"], "ts-registry-userpage", "{title}: {v}");
+    }
 }
