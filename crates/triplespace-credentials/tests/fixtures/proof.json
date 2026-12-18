@@ -1,0 +1,1 @@
+{"type": "DataIntegrityProof", "cryptosuite": "eddsa-rdfc-2022", "created": "2026-12-17T10:00:01Z", "verificationMethod": "https://registry.example/credential/key/abc", "proofPurpose": "assertionMethod"}

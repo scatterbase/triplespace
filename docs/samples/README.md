@@ -13,6 +13,7 @@ here keeps the licence of its source, given below and in its README (22 §3.3).
 | [`wikibase-1.43/`](wikibase-1.43/README.md) | A reference install of MediaWiki 1.43.9 with Wikibase REL1_43: `paraminfo`, `siteinfo`, the REST API's OpenAPI document, the ontology, RDF dumps and entity JSON | GPL-2.0-or-later for the software's own documents; see its README | `scatter-wikibase-model`, `scatter-vocab`; `docs/api/*-compat.md` |
 | [`wikidata/`](wikidata/README.md) | Four Wikidata entities as `Special:EntityData` serves them; `big/` (not in git) a 50,000-item random sample | CC0-1.0 | `scatter-wikibase-model`, `scatter-wikibase-shape`, `triplespace-ui` |
 | [`librarybase/`](librarybase/README.md) | `dump/`: XML dumps of librarybase.org (a 254-entity sample with history, and its wikitext pages). `parse/`: every revision of its wikitext pages with Librarybase's own `action=parse` render | CC BY-SA 4.0 | `triplespace-server`, `triplespace-cli`, `scatter-wikitext`; `tools/client_compat.sh`, `acl_check.sh`, `skin_corpus.sh` |
+| [`vc-di-eddsa/`](vc-di-eddsa/README.md) | The W3C's test vectors for the `eddsa-rdfc-2022` cryptosuite: two credentials with their canonical forms, hashes and signatures, and the contexts they name | W3C Software and Document License | `triplespace-credentials` |
 | [`enwiki-talk/`](enwiki-talk/README.md) | Ten English Wikipedia talk pages (one with its whole history) beside DiscussionTools' parse of each | CC BY-SA 4.0 (older revisions also GFDL) | `scatter-talk`, `scatter-talk-import` |
 
 ## Rules

@@ -1,0 +1,22 @@
+[package]
+name = "triplespace-credentials"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Credential registries: a credential's canonical form, its eddsa-rdfc-2022 proof over pinned contexts, and Multikey verification methods"
+publish = false
+
+[dependencies]
+# RDFC-1.0, the canonical form `eddsa-rdfc-2022` signs (25 §5.1; 0122 A11)
+oxrdf = { workspace = true, features = ["rdfc-10"] }
+oxjsonld.workspace = true
+ed25519-dalek.workspace = true
+sha2.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

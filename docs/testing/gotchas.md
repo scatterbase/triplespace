@@ -413,3 +413,9 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   tests takes the target as a string: a tenant's is `acl:tenant:{slug}`, and a misspelt one
   (`acl:tenant`) is stored and read by nothing, so the test passes while restricting nothing.
   Assert that the restriction changed an answer before asserting what it left alone.
+- **Two free ports asked for one after the other can be the same port.** A test that binds
+  `127.0.0.1:0`, reads the port and drops the listener, twice, may be handed one port for both;
+  the process under test then binds the first listener and fails on the second. Hold both
+  listeners until both ports are read (`free_ports` in `crates/triplespace-web/tests/ready.rs`),
+  and wait for the start-up line of the listener meant, not for any line with the port in it
+  (2026-12-17).

@@ -1,0 +1,14 @@
+{
+  "@context": ["https://www.w3.org/ns/credentials/v2"],
+  "id": "https://registry.example/credential/status/0",
+  "type": ["VerifiableCredential", "BitstringStatusListCredential"],
+  "issuer": "https://registry.example/credential/issuer",
+  "validFrom": "2026-12-17T10:00:00Z",
+  "validUntil": "2027-12-17T10:00:00Z",
+  "credentialSubject": {
+    "id": "https://registry.example/credential/status/0#list",
+    "type": "BitstringStatusList",
+    "statusPurpose": "revocation",
+    "encodedList": "uH4sIAAAAAAAAA-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+  }
+}

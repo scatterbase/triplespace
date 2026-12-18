@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-17 (A10)
+- **Updated:** 2026-12-17 (A11)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -148,6 +148,7 @@ James's direction, from the design discussion of 2026-12-15:
 - **Q4. A registry's own name for a holder.** *Settled by §7: a holder may provide one, labeled as provided by the holder.*
 - **Q5. A shared credentials crate.** *Settled by §15: `triplespace-credentials`.*
 - **Q6. The cryptosuite.** *Settled by §10: `eddsa-rdfc-2022`.*
+- **Q7. The terms of the pinned Open Badges context.** `triplespace-credentials` compiles in a copy of 1EdTech's context file, `context-3.0.3.json`, since a proof must not depend on a fetched one (A11). The W3C's context is under the W3C Software and Document License; the Open Badges file is part of a 1EdTech specification, whose terms are 1EdTech's own. Is redistributing it unchanged inside a GPL-3.0-or-later program within those terms, or should the build take it from a path the operator supplies?
 
 ## References
 
@@ -239,3 +240,12 @@ Replaced text: 25 §3, §4.3, §5.1.
 - **Source:** Direct: Claude, while building the rendered user page, 2026-12-17; confirmed by James, 2026-12-17
 - **Change:** extends §6
 - **Summary:** Five calls made while building (25 §2.2; 10 §3.4). (1) The site draws the page, from `GET /actor/{key}`: the API's own page reads (`action=parse`, `action=query`) still say a registry's user page does not exist, since no page does. (2) So that the site can ask by the title, `GET /actor/{key}` takes a user name as well as a key, as `/activity?actor=` does, and on a registry answers `registry: {required_link}`, which is also how the site knows the title is a profile. (3) Only the root title with no `action` is drawn; a name with no account, or one hidden from the reader, is an ordinary title with no page, and a subpage is too. (4) Writes are refused in `action=edit` and `action=move`, a move from or to the `User` namespace included; import, revert and rollback are not checked, since a registry has no stored user page for them to act on unless it had some before the setting was turned on. (5) The page shows links only: its credentials wait on awards (§7, §8), and the JSON-LD form at `{base}/user/{id}` on the accounts' RDF (A7). Where the profile cannot be read, the site shows the title as an ordinary page's and no error.
+
+### A11. The canonical form comes from the `oxrdf` family, behind a check for undefined terms
+
+- **Date:** 2026-12-17
+- **Source:** Direct: James, review of the `eddsa-rdfc-2022` spike, 2026-12-17, decided (1); (2)–(6) are Claude's, while building `triplespace-credentials`, 2026-12-17; unconfirmed
+- **Change:** amends §15; extends §10
+- **Summary:** `triplespace-credentials` takes JSON-LD expansion from `oxjsonld` and RDFC-1.0 from `oxrdf`'s `rdfc-10` feature, with `sha2`, beside `serde_json` and `ed25519-dalek`, and stays pure. (1) A spike held the two crates to the W3C's `eddsa-rdfc-2022` vectors and to pyld's canonical form of an Open Badges award and a status list: the first vector's canonical forms, hashes and signature are reproduced byte for byte, and so are pyld's forms. Writing our own would mean owning JSON-LD context processing and expansion, some seven thousand lines in `oxjsonld`, most of which the two contexts a credential names exercise; `oxjsonld` is of the family 22 §1.2 rule 5 names and adds three crates to the build. (2) A document with a term none of its contexts defines is refused, found by expanding it a second time under a catch-all vocabulary put first: `oxjsonld` has no safe mode, and Data Integrity asks one of a signer. The same check turns a fault of `oxjsonld` 0.2.8 into a refusal: a node with two types that each bring a scoped context gets only the last, which the W3C's second vector shows. No node of a registry's credentials has two such types. (3) Base58btc, for a proof's value and a `Multikey`, is written in the crate rather than taken from one. (4) `oxjsonld` and `oxttl` each pin one release of `oxrdf`, so the three move together, here to `oxrdf` 0.3.6, and `getrandom` moves to 0.4 with it. (5) Checking a document accepts the first proof by this cryptosuite for `assertionMethod` that verifies, with the key given by the caller for the proof's `verificationMethod`, and leaves the key's validity at that time to the caller; contexts are a value passed in, the pinned set being Verifiable Credentials 2.0 and Open Badges 3.0.3. (6) The vectors are a sample set, `docs/samples/vc-di-eddsa/`. The crate holds the canonical form, the proof and `Multikey` so far; the Open Badges mapping and the status lists are not built. The chapter text is 25 §5.1, §6.
+
+Replaced text: 22 §2.1.

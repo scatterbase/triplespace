@@ -1,0 +1,29 @@
+{
+  "@context": ["https://www.w3.org/ns/credentials/v2", "https://purl.imsglobal.org/spec/ob/v3p0/context-3.0.3.json"],
+  "id": "https://registry.example/credential/Q1234",
+  "type": ["VerifiableCredential", "OpenBadgeCredential"],
+  "issuer": {"id": "https://registry.example/credential/issuer", "type": ["Profile"], "name": "Example Registry", "url": "https://registry.example/"},
+  "validFrom": "2026-12-17T10:00:00Z",
+  "validUntil": "2029-12-17T10:00:00Z",
+  "name": "Certified Wikidata Editor",
+  "credentialSubject": {
+    "id": "https://registry.example/user/7f3a",
+    "type": ["AchievementSubject"],
+    "identifier": [{"type": "IdentityObject", "identityHash": "Zoë \"Zed\" O'Neil\n日本語", "identityType": "name", "hashed": false}],
+    "achievement": {
+      "id": "https://registry.example/credential/achievement/Q12",
+      "type": ["Achievement"],
+      "name": "Certified Wikidata Editor",
+      "description": "Passed the editing assessment.",
+      "criteria": {"narrative": "Complete the course and pass the assessment."},
+      "achievementType": "Certification"
+    }
+  },
+  "credentialStatus": {
+    "id": "https://registry.example/credential/status/0#1234",
+    "type": "BitstringStatusListEntry",
+    "statusPurpose": "revocation",
+    "statusListIndex": "1234",
+    "statusListCredential": "https://registry.example/credential/status/0"
+  }
+}
