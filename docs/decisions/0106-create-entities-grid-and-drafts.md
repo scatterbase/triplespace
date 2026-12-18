@@ -205,7 +205,7 @@ Replaced text: 21 §6.8.
 ### A15. Rows of one table match by an identifier's key
 
 - **Date:** 2026-12-17
-- **Source:** Direct: Claude, while fixing the row-matching finding of the 2026-12-17 code review, 2026-12-17; unconfirmed
+- **Source:** Direct: Claude, while fixing the row-matching finding of the 2026-12-17 code review, 2026-12-17; confirmed by James, 2026-12-18
 - **Change:** amends A12 (3); extends A12 (2)
 - **Summary:** Two rows of one table hold one identifier when their cells have one key, as `view.identifier` keys them, not when the cells are written alike. A12 matched an item by the key, through `GET /identifiers`, but matched rows of the table by the cells as written, so `10.1000/ABC` and `10.1000/abc` in a DOI column became two items, which the index then holds under one key: the duplicate A12 (3) exists to prevent. The page cannot compute a key itself (a site crate reaches the instance through its public API only, and the resolvers live below it), so `GET /identifiers` now answers `keys`, each value as given with its key, held or not: the value as a bound resolver normalizes it, or the value itself, without the data type `view.identifier` prefixes it with. The page matches a cell by its key and a cell the answer leaves out as written; a `new:` column has no property to key by and is still matched as written. Whether `keys` should be its own route, or the page should match by the key some other way, is open.
 
