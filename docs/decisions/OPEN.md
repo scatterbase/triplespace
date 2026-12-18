@@ -185,7 +185,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0119 A9](0119-the-shared-cache-in-valkey.md#a9-the-d-th-tp-and-sug-keys-and-what-a-vis-segment-is-computed-for) | 2026-12-14 | The `d:`, `th:`, `tp:` and `sug:` keys, and what a `{vis}` segment is computed for |
 | [0122 A3](0122-credential-registries.md#a3-a-random-name-is-drawn-when-the-account-is-made) | 2026-12-17 | A random name is drawn when the account is made |
 | [0122 A9](0122-credential-registries.md#a9-how-the-stored-credential-and-status-list-are-answered) | 2026-12-17 | How the stored credential and status list are answered |
-| [0122 A10](0122-credential-registries.md#a10-the-canonical-form-comes-from-the-oxrdf-family-behind-a-check-for-undefined-terms) | 2026-12-17 | The canonical form comes from the `oxrdf` family, behind a check for undefined terms |
+| [0122 A11](0122-credential-registries.md#a11-the-canonical-form-comes-from-the-oxrdf-family-behind-a-check-for-undefined-terms) | 2026-12-17 | The canonical form comes from the `oxrdf` family, behind a check for undefined terms |
 
 ## Open questions
 
@@ -590,7 +590,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0118 Q13](0118-enforcement-below-the-handler.md) | A `read` ACL on a statement or a property, which no emitter reads | `triplespace acl set` writes a `read` restriction on a `statement` or a `property` target and `view.acl` holds it, while nothing that gives a statement reads it: `wbgetentities`, the entity routes, `Special:EntityData`, … |
 | [0118 Q14](0118-enforcement-below-the-handler.md) | The talk page of a confidential page's subpage | A restriction with `talk` takes the page's talk page, and the page encloses its subpages, but nothing takes a subpage's talk page: `Project talk:Foo/bar` stays open while `Project:Foo` and `Project:Foo/bar` are the group… |
 | [0118 Q15](0118-enforcement-below-the-handler.md) | A list of entities and a cluster the shared view decides | An entity's chain names every graph whose record is in its view, the other members' of its cluster among them (§3). |
-| [0122 Q7](0122-credential-registries.md) | The terms of the pinned Open Badges context | `triplespace-credentials` compiles in a copy of 1EdTech's context file, `context-3.0.3.json`, since a proof must not depend on a fetched one (A10). |
+| [0122 Q7](0122-credential-registries.md) | The terms of the pinned Open Badges context | `triplespace-credentials` compiles in a copy of 1EdTech's context file, `context-3.0.3.json`, since a proof must not depend on a fetched one (A11). |
 
 ## Pending registry allocations
 

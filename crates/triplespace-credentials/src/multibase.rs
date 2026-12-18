@@ -2,7 +2,7 @@
 //!
 //! A proof's value and a key's public half are both written as `z` and base58btc
 //! (the Bitcoin alphabet). The encoding is thirty lines, so it is written here rather
-//! than taken from a crate (0122 A10).
+//! than taken from a crate (0122 A11).
 
 use ed25519_dalek::VerifyingKey;
 use serde_json::{Value, json};

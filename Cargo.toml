@@ -134,7 +134,7 @@ scatter-threads = { path = "crates/scatter-threads" }
 oxrdf = "0.3"
 # N-Triples and Turtle for dumps and Special:EntityData, without a store (02 §4.1; 0033 §8)
 oxttl = "0.2"
-# JSON-LD to RDF, for a credential's canonical form (25 §5.1; 0122 A10). Like `oxttl`, each release
+# JSON-LD to RDF, for a credential's canonical form (25 §5.1; 0122 A11). Like `oxttl`, each release
 # pins one release of `oxrdf`, so the family moves together.
 oxjsonld = "0.2"
 

@@ -186,7 +186,7 @@ fn an_undefined_term_is_refused() {
 }
 
 // 25 §5.1: the specification's second vector has a node of two types that each bring a
-// context, which `oxjsonld` 0.2.8 reads wrongly, applying only the last (0122 A10). The
+// context, which `oxjsonld` 0.2.8 reads wrongly, applying only the last (0122 A11). The
 // check for undefined terms turns that into a refusal. When this test fails because the
 // document is read, the processor is fixed: compare with the vector as the first test does.
 #[test]
