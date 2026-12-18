@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-18 (A35)
+- **Updated:** 2026-12-18 (A36)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0018](0018-tenants.md), [0023](0023-moderation.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -388,3 +388,11 @@ Replaced text: 07 §5.4.
 - **Change:** extends §4, §8
 - **Summary:** Seven calls made while building. (1) An account holds at most 500 unused reservations in a tenant, so that it cannot run the sequence away; more is refused with `ts-too-many-reservations`, and a count outside 1 to 50 with `ts-reservation-count`. (2) A create under an ID the caller holds no reservation of is refused with `ts-id-not-reserved`, whether the ID was never reserved, is another account's, was used or has lapsed: the answer does not say which. An `id` that is not a numbered ID of the type `new` names is `param-illegal`. (3) A create that fails, a signature that does not verify among them, keeps its reservation, since the reservation is given up in the write's own unit of work. (4) Lapsed reservations of a tenant are deleted by the next reservation made in it; nothing else sweeps them, and a lapsed one is refused whether or not its row is still there. (5) The table is left out of a backup, as the upload stash is: a reservation lost with a restore leaves a gap, as a lapsed one does. (6) The content a create's signature covers is the whole entity as the server writes it, its empty `descriptions`, `aliases`, `claims` and `sitelinks` included; a refusal names it under `expected`. (7) The reservation asks `createpage`, `property-create` for a property, and the ACLs a new entity of the type is created under, and needs an account. The chapter text is 07 §5.4.
 
+### A36. A credential request reserves an ID for a registry's issuers
+
+- **Date:** 2026-12-18
+- **Source:** Direct: James, design discussion of 2026-12-18 (0122 A17)
+- **Change:** extends §4
+- **Summary:** In a credential registry, a pending request to award holds the award's ID, minted when the request was filed, and a signed create under that ID is accepted from any member of `credential-issuer` and from no other account, without a reservation of the caller's own. The request is the reservation, held for the group, and is used up when the award is written or the request refused. Not built. The chapter text is 07 §5.4.
+
+Replaced text: none.

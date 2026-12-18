@@ -215,6 +215,7 @@ route GET /corrections
 route GET /credential/achievement/{}
 route GET /credential/issuer
 route GET /credential/key/{}
+route GET /credential/requests
 route GET /credential/status/{}
 route GET /credential/{}
 route GET /entity-sources
@@ -324,6 +325,8 @@ route POST /actor/{}/transfer
 route POST /auth/invitation
 route POST /category-mappings/{}/make-real
 route POST /constraints/recheck
+route POST /credential/requests
+route POST /credential/requests/{}/refusal
 route POST /entities/reserve
 route POST /entity/{}/convert
 route POST /entity/{}/retention
@@ -397,9 +400,11 @@ setting credentials.property.awarded
 setting credentials.property.credential
 setting credentials.property.criteria
 setting credentials.property.expires
+setting credentials.property.name-source
 setting credentials.property.recipient
 setting credentials.property.recipient-name
 setting credentials.property.request
+setting credentials.property.revocation-reason
 setting credentials.property.revoked
 setting credentials.require_link
 setting credentials.status_validity

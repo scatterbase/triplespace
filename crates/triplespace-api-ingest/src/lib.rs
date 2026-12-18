@@ -30,6 +30,7 @@ pub mod batch;
 pub mod blocks;
 pub mod composition;
 pub mod crawl;
+pub mod credential_requests;
 pub mod diff;
 pub mod erasure;
 pub mod fetch;

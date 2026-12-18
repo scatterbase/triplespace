@@ -2307,6 +2307,28 @@ meaning = "The property that holds what earning an achievement requires ([25](25
 source = "[0122](../decisions/0122-credential-registries.md) §11"
 
 [[setting]]
+key = "credentials.property.name-source"
+scope = "tenant"
+bound = "tenant"
+group = "entities"
+type = "string"
+values = "a property ID of this tenant, or empty"
+default = ""
+meaning = "The property that qualifies an award's recipient name with where the name came from, a login issuer or `self` ([25](25-credential-registries.md) §3)"
+source = "[0122](../decisions/0122-credential-registries.md) §11, A16"
+
+[[setting]]
+key = "credentials.property.revocation-reason"
+scope = "tenant"
+bound = "tenant"
+group = "entities"
+type = "string"
+values = "a property ID of this tenant, or empty"
+default = ""
+meaning = "The property that qualifies an award's revocation with its reason ([25](25-credential-registries.md) §3)"
+source = "[0122](../decisions/0122-credential-registries.md) §11, A16"
+
+[[setting]]
 key = "credentials.status_validity"
 scope = "tenant"
 bound = "tenant"

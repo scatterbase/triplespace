@@ -6,6 +6,7 @@ pub mod block;
 pub mod changes;
 pub mod compare;
 pub mod credential;
+pub mod credential_requests;
 pub mod dumps;
 pub mod editpage;
 pub mod entities;

@@ -313,6 +313,6 @@ sources = "0011 §6.1; 0025 §5"
 [[event]]
 events = ["credential/request", "credential/refuse"]
 from = "A credential request in a registry's `log`, filed by a holder of `ts-requestcredential` on `Special:AwardCredential` or the API; and the refusal an issuer appends when a check fails, whose target is the request ([25](25-credential-registries.md) §4)"
-parameters = "`credential/request`: `act`, `award` or `revoke`, and the achievement; the holder, name, expiry or award are under `request`, which nothing projects; `credential/refuse`: `reason`, the refusal's code"
+parameters = "`credential/request`: `act`, `award` or `revoke`, the achievement, and `award`, the ID minted for an award (0122 A17); the holder, name, expiry or award are under `request`, which nothing projects; `credential/refuse`: `reason`, the refusal's code"
 visible_to = "Everyone"
 sources = "0122 §8, §9, §14"

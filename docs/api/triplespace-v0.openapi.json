@@ -11002,6 +11002,347 @@
         }
       }
     },
+    "/credential/requests": {
+      "get": {
+        "operationId": "listCredentialRequests",
+        "summary": "A credential registry's requests, newest first, with their states",
+        "description": "In a credential registry (architecture 25 §4.1, §4.3), for holders of `ts-requestcredential` and members of `credential-issuer`: each request `pending`, `awarded`, `revoked`, or `refused` with the refusal's reason. A member of `credential-issuer` also reads, on each pending request, the `facts` an issuer's checks need that are not public. Read from the log; not cached.",
+        "responses": {
+          "200": {
+            "description": "The requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "requests": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CredentialRequest"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`permissiondenied`: neither `ts-requestcredential` nor membership in `credential-issuer`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`notloggedin`: a credential request is an account's.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`ts-no-credential`: the tenant is no credential registry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "`misdirected`: not a tenant of this instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "fileCredentialRequest",
+        "summary": "File a credential request",
+        "description": "In a credential registry, for holders of `ts-requestcredential` (architecture 25 §4.1): files a request to award an achievement to a holder, or to revoke an award, which an issuer carries out. Only the request's shape is checked: a request whose holder, link or name fails an issuer's checks is filed and refused with the reason. A request to award is given the item ID its award is to have. A request made with a session cookie carries its CSRF token as `token`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "act"
+                ],
+                "properties": {
+                  "act": {
+                    "type": "string",
+                    "enum": [
+                      "award",
+                      "revoke"
+                    ]
+                  },
+                  "achievement": {
+                    "type": "string",
+                    "description": "For an award: the achievement's item ID."
+                  },
+                  "holder": {
+                    "type": "string",
+                    "description": "For an award: the holder's name under the required link, or the account's actor key where the registry requires none."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "For an award: the name the credential is to show."
+                  },
+                  "name_source": {
+                    "type": "string",
+                    "description": "For an award: the login issuer whose display name `name` is, or `self` for the name the holder provided."
+                  },
+                  "expires": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "For an award: when it lapses, if it does."
+                  },
+                  "award": {
+                    "type": "string",
+                    "description": "For a revocation: the award's item ID."
+                  },
+                  "revocation_reason": {
+                    "type": "string",
+                    "description": "For a revocation: why, for the `revoked` statement's qualifier."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "The request's public reason."
+                  },
+                  "token": {
+                    "type": "string",
+                    "description": "The CSRF token, where the request carries a session cookie."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The request, filed and `pending`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "request": {
+                      "$ref": "#/components/schemas/CredentialRequest"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`ts-credential-request-invalid`: the body lacks what its `act` needs; `badbody`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`permissiondenied`: no `ts-requestcredential`; `badtoken`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`notloggedin`: a credential request is an account's.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`ts-no-credential`: the tenant is no credential registry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "`misdirected`: not a tenant of this instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/credential/requests/{id}/refusal": {
+      "post": {
+        "operationId": "refuseCredentialRequest",
+        "summary": "Refuse a credential request, as an issuer",
+        "description": "In a credential registry, for members of `credential-issuer` (architecture 25 §4.3): appends the refusal of a request that failed a check, with its reason. The refusal is the issuer's own record: the issuer composes the event `{type: \"credential\", action: \"refuse\", time, target: {kind: \"record\", partition, offset}, params: {reason}}`, signs it with the comment (architecture 07 §5.4), and sends `time` and `ts-signature` with the reason; the server appends those bytes after verifying the signature against them. Where the tenant sets `signing.require_for_bot`, a subsidiary's unsigned refusal is refused. A request already answered, by a refusal or by its award, is left as it is and the answer says `refused: false`, which an issuer reads as done.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The request's identifier.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "ts-not-entitled",
+                      "ts-credential-recipient",
+                      "ts-credential-link-required",
+                      "ts-credential-achievement",
+                      "ts-credential-name",
+                      "ts-credential-award"
+                    ]
+                  },
+                  "comment": {
+                    "type": "string",
+                    "description": "The refusal's public comment."
+                  },
+                  "time": {
+                    "type": "integer",
+                    "description": "With `ts-signature`: the event's time as the issuer signed it, in microseconds since the epoch, within five minutes of the server's clock."
+                  },
+                  "ts-signature": {
+                    "type": "object",
+                    "description": "The issuer's signature over the refusal's event and comment.",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "The signing key's ID."
+                      },
+                      "alg": {
+                        "type": "string",
+                        "enum": [
+                          "ed25519"
+                        ]
+                      },
+                      "sig": {
+                        "type": "string",
+                        "description": "The signature's 64 bytes in base64."
+                      }
+                    }
+                  },
+                  "token": {
+                    "type": "string",
+                    "description": "The CSRF token, where the request carries a session cookie."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Whether a refusal was appended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "refused": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`ts-credential-request-invalid`: `reason` is none of the six, or a signed `time` is missing or far from the server's clock; `ts-bad-signature`, with the bytes the signature had to cover under `expected`; `ts-signature-required`; `badbody`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`permissiondenied`: not a member of `credential-issuer`; `badtoken`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`notloggedin`: a credential request is an account's.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`ts-no-credential`: no such request, or the tenant is no credential registry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "`misdirected`: not a tenant of this instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/credential/{id}": {
       "get": {
         "operationId": "getCredential",
@@ -15827,6 +16168,158 @@
           "credential": {
             "type": "object",
             "description": "The stored credential, as signed."
+          }
+        }
+      },
+      "CredentialRequest": {
+        "type": "object",
+        "description": "A credential request as the registry's log holds it, with what became of it.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The request's identifier, the `n` of its key `credential:{n}`: 128 random bits in z-base-32."
+          },
+          "partition": {
+            "type": "integer",
+            "description": "The registry's `log` partition."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "The request's offset in it."
+          },
+          "actor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The actor key of the account that filed it; null when erased or hidden."
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was filed: an award's `awarded`."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The public reason."
+          },
+          "act": {
+            "type": "string",
+            "enum": [
+              "award",
+              "revoke"
+            ]
+          },
+          "achievement": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The achievement's item ID, for an award."
+          },
+          "award": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For an award, the item ID minted for it when the request was filed."
+          },
+          "request": {
+            "type": "object",
+            "description": "For an award: `holder`, the holder's name under the required link; `name`, the name the credential is to show; `name_source`, a login issuer's code or `self`; and `expires`, if any. For a revocation: `award` and `reason`."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "awarded",
+              "revoked",
+              "refused"
+            ]
+          },
+          "refusal": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "description": "The refusal's code (architecture 25 §4.3)."
+              },
+              "comment": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "facts": {
+            "type": "object",
+            "description": "For a member of `credential-issuer`, on a pending request: what its checks need that is not public.",
+            "properties": {
+              "entitled": {
+                "type": "boolean",
+                "description": "Whether the request's actor held `ts-requestcredential` when it was filed."
+              },
+              "required_link": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The login issuer a holder must have linked; null where the registry requires none."
+              },
+              "holder": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "The account the request's `holder` resolves to; null where none does.",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "account": {
+                    "type": "string",
+                    "description": "The account's IRI."
+                  },
+                  "vanished": {
+                    "type": "boolean"
+                  },
+                  "links": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "issuer": {
+                          "type": "string"
+                        },
+                        "username": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "own_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The name the holder provided, private until an award uses it."
+                  }
+                }
+              }
+            }
           }
         }
       }

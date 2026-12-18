@@ -4,7 +4,9 @@
 //! LinkedIn by their keys; an identity bound to no login becoming a sign-in method; a
 //! provider account that signs in to someone else refused; the username and the display
 //! name following the provider's profile at the next login; and
-//! `DELETE /account/links/{target}`, which erases the record. Needs
+//! `DELETE /account/links/{target}`, which erases the record; and, with those accounts,
+//! credential requests (0122 §8, §9; 25 §4.1, §4.3): filing, the issuers' list with its
+//! facts, and a refusal. Needs
 //! `TRIPLESPACE_TEST_DATABASE_URL`; vacuous without it.
 
 use std::collections::BTreeMap;
@@ -875,6 +877,286 @@ async fn account_links() {
             .starts_with("https://github.com/login/oauth/authorize"),
         "{:?}",
         r.location
+    );
+
+    // 0122 §8, §9, A16–A18; 25 §4.1, §4.3: credential requests. Carol is staff, Bob an
+    // issuer, and Dana a holder with the required link.
+    fake.codes.lock().unwrap().insert(
+        "wm-dana".into(),
+        code("9001", "Dana W", Some("Dana Developer")),
+    );
+    let r = dana.link(WIKIMEDIA, "wm-dana").await;
+    assert!(
+        r.location.as_deref().unwrap().contains("ts-link-made"),
+        "{:?}",
+        r.location
+    );
+    let rights = alice.token("userrights").await;
+    for (user, group) in [("Carol", "credential-staff"), ("Bob", "credential-issuer")] {
+        let v = alice
+            .post(&format!(
+                "action=userrights&user={user}&add={group}&token={}",
+                enc(&rights)
+            ))
+            .await;
+        assert_eq!(v["error"], Value::Null, "{v}");
+    }
+    let requests = format!("{REST}/credential/requests");
+    let file = |token: &str, holder: &str| {
+        json!({"act": "award", "achievement": "Q12", "holder": holder,
+            "name": "Dana D. Developer", "name_source": "self",
+            "reason": "Completed the course", "token": token})
+        .to_string()
+    };
+    // Filing is an account's, with the right.
+    let r = stranger
+        .send(
+            "POST",
+            &requests,
+            Some("application/json"),
+            Some(file("+\\", "Dana W")),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.body);
+    let dana_token = dana.token("csrf").await;
+    let r = dana
+        .send(
+            "POST",
+            &requests,
+            Some("application/json"),
+            Some(file(&dana_token, "Dana W")),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let r = dana.send("GET", &requests, None, None).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let carol_token = carol.token("csrf").await;
+    let r = carol
+        .send(
+            "POST",
+            &requests,
+            Some("application/json"),
+            Some(file("wrong", "Dana W")),
+        )
+        .await;
+    assert_eq!(r.body["code"], "badtoken", "{}", r.body);
+    // A request without what its act needs is not filed.
+    let r = carol
+        .send(
+            "POST",
+            &requests,
+            Some("application/json"),
+            Some(json!({"act": "award", "achievement": "Q12", "token": carol_token}).to_string()),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    assert_eq!(
+        r.body["code"], "ts-credential-request-invalid",
+        "{}",
+        r.body
+    );
+    // Carol files one: it is pending, and its award's ID is minted with it (A17).
+    let r = carol
+        .send(
+            "POST",
+            &requests,
+            Some("application/json"),
+            Some(file(&carol_token, "Dana W")),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
+    let filed = r.body["request"].clone();
+    assert_eq!(filed["state"], "pending", "{filed}");
+    assert_eq!(filed["act"], "award", "{filed}");
+    assert_eq!(filed["request"]["holder"], "Dana W", "{filed}");
+    let id = filed["id"].as_str().unwrap().to_string();
+    assert_eq!(id.len(), 26, "128 random bits in z-base-32: {id}");
+    let award = filed["award"].as_str().unwrap().to_string();
+    assert!(
+        award
+            .strip_prefix('Q')
+            .is_some_and(|n| n.parse::<u64>().is_ok()),
+        "{award}"
+    );
+    assert!(filed["partition"].as_u64().is_some(), "{filed}");
+    let under: i64 = db
+        .query_one(
+            "SELECT count(*) FROM log.record WHERE key = $1 AND \"offset\" = $2",
+            &[
+                &format!("credential:{id}"),
+                &i64::try_from(filed["offset"].as_u64().unwrap()).unwrap(),
+            ],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(under, 1, "the request is keyed by its identifier");
+    // A second award request is given the next ID.
+    let r = carol
+        .send(
+            "POST",
+            &requests,
+            Some("application/json"),
+            Some(file(&carol_token, "Nobody")),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
+    let other = r.body["request"].clone();
+    assert_ne!(other["award"], filed["award"], "{other}");
+    let other_id = other["id"].as_str().unwrap().to_string();
+
+    // Whoever files requests reads them with their states, and without the facts.
+    let r = carol.send("GET", &requests, None, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let listed = r.body["requests"].as_array().unwrap().clone();
+    assert_eq!(listed.len(), 2, "{}", r.body);
+    assert_eq!(listed[0]["id"], other_id.as_str(), "newest first");
+    assert!(
+        listed.iter().all(|e| e.get("facts").is_none()),
+        "{}",
+        r.body
+    );
+    assert_eq!(listed[1]["reason"], "Completed the course");
+    assert_eq!(
+        listed[1]["actor"].as_str(),
+        carol.account().await["actor"].as_str()
+    );
+
+    // An issuer reads each pending request with what its checks need (A16): the holder
+    // the required link's name resolves to, the links, and the name the holder
+    // provided, which no public route gives.
+    let r = bob2.send("GET", &requests, None, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let listed = r.body["requests"].as_array().unwrap().clone();
+    let facts = &listed[1]["facts"];
+    assert_eq!(facts["entitled"], true, "{facts}");
+    assert_eq!(facts["required_link"], WIKIMEDIA, "{facts}");
+    let holder = &facts["holder"];
+    assert_eq!(holder["key"], key.as_str(), "{facts}");
+    assert_eq!(
+        holder["account"],
+        format!("https://{HOST}/user/{}", key.split_once(':').unwrap().1).as_str(),
+        "{facts}"
+    );
+    assert_eq!(holder["vanished"], false, "{facts}");
+    assert_eq!(holder["own_name"], "Dana D. Developer", "{facts}");
+    assert!(
+        holder["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l
+                == &json!({"issuer": WIKIMEDIA, "username": "Dana W", "name": "Dana Developer"})),
+        "{facts}"
+    );
+    assert_eq!(
+        listed[0]["facts"]["holder"],
+        Value::Null,
+        "no account is linked as Nobody"
+    );
+
+    // An issuer refuses the request that names no one; only an issuer may, only with a
+    // reason of 25 §4.3, and only once.
+    let refusal = format!("{requests}/{other_id}/refusal");
+    let refuse = |token: &str, reason: &str| {
+        json!({"reason": reason, "comment": "No such holder", "token": token}).to_string()
+    };
+    let r = carol
+        .send(
+            "POST",
+            &refusal,
+            Some("application/json"),
+            Some(refuse(&carol_token, "ts-credential-recipient")),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let bob_token = bob2.token("csrf").await;
+    let r = bob2
+        .send(
+            "POST",
+            &refusal,
+            Some("application/json"),
+            Some(refuse(&bob_token, "because")),
+        )
+        .await;
+    assert_eq!(
+        r.body["code"], "ts-credential-request-invalid",
+        "{}",
+        r.body
+    );
+    let r = bob2
+        .send(
+            "POST",
+            &refusal,
+            Some("application/json"),
+            Some(refuse(&bob_token, "ts-credential-recipient")),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["refused"], true, "{}", r.body);
+    let r = bob2
+        .send(
+            "POST",
+            &refusal,
+            Some("application/json"),
+            Some(refuse(&bob_token, "ts-credential-name")),
+        )
+        .await;
+    assert_eq!(
+        r.body["refused"], false,
+        "a second refusal appends nothing: {}",
+        r.body
+    );
+    let r = bob2
+        .send(
+            "POST",
+            &format!("{requests}/nosuchrequest/refusal"),
+            Some("application/json"),
+            Some(refuse(&bob_token, "ts-credential-recipient")),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    let r = carol.send("GET", &requests, None, None).await;
+    let listed = r.body["requests"].as_array().unwrap().clone();
+    assert_eq!(listed[0]["state"], "refused", "{}", r.body);
+    assert_eq!(
+        listed[0]["refusal"],
+        json!({"reason": "ts-credential-recipient", "comment": "No such holder"}),
+        "{}",
+        r.body
+    );
+    assert_eq!(listed[1]["state"], "pending", "{}", r.body);
+    let under: i64 = db
+        .query_one(
+            "SELECT count(*) FROM log.record WHERE key = $1",
+            &[&format!("credential:{other_id}")],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(under, 2, "the request and one refusal");
+    // 25 §4.1: nothing projects `request`, so the public log shows that a request was
+    // filed and for which achievement, and not whom it names.
+    let v = stranger.api("action=query&list=logevents&lelimit=50").await;
+    let events = v["query"]["logevents"].to_string();
+    assert!(events.contains("credential"), "{events}");
+    assert!(
+        !events.contains("Dana D. Developer") && !events.contains("Nobody"),
+        "{events}"
+    );
+    let r = stranger
+        .send(
+            "GET",
+            &format!("{REST}/record/{}/{}", filed["partition"], filed["offset"]),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(
+        r.status,
+        StatusCode::NOT_FOUND,
+        "the registry's log is not a published partition: {}",
+        r.body
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
