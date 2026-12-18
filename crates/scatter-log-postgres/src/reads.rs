@@ -9,7 +9,7 @@
 //! trip. Most of these hash nothing themselves; they are refused all the same, so that the
 //! rule reads without exception.
 //!
-//! [`slice`] is the one read that another crate's statement holds as a part: the rows of
+//! [`slice()`] is the one read that another crate's statement holds as a part: the rows of
 //! some partitions' records, for a statement that sets them against `view`. That
 //! statement joins the registry ([`crate::registry::join`]) for the rows' partitions and
 //! hands each row's name and function to [`check_hash`].
@@ -27,7 +27,7 @@ use crate::log::{computes, record_from};
 use crate::storage_error;
 
 /// Refuses a partition whose registry row names a hash function this release does not
-/// compute (01 §1.2): for a statement that reads records through [`slice`] and has the
+/// compute (01 §1.2): for a statement that reads records through [`slice()`] and has the
 /// row's `name` and `hash` beside each.
 ///
 /// # Errors
