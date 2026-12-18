@@ -24,7 +24,7 @@ pub struct Named {
     pub values: Vec<String>,
 }
 
-/// What `GET /identifiers` answers for one property's values (18 §3.3; 0106 A12, A14).
+/// What `GET /identifiers` answers for one property's values (18 §3.3; 0106 A12, A15).
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct Identifiers {
     /// The entities holding each value, keyed by the value as given; a value no entity

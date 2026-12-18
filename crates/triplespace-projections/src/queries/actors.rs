@@ -261,6 +261,119 @@ pub async fn active_account_named<C: PgClient>(
         .is_some())
 }
 
+/// A public account link (0007 §7; 0122 §4), as `view.account_link` holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    /// The local account.
+    pub local: String,
+    /// The foreign account's key; `None` where the link names its account by username.
+    pub foreign: Option<String>,
+    /// The issuer.
+    pub issuer: String,
+    /// The username the provider's profile last gave.
+    pub username: Option<String>,
+    /// The display name it last gave.
+    pub name: Option<String>,
+    /// The offset of the link's record in the tenant's `actors` partition.
+    pub offset: i64,
+}
+
+const LINK_COLUMNS: &str = "local_actor, foreign_actor, issuer, username, name, \"offset\"";
+
+fn link_of(r: &tokio_postgres::Row) -> Link {
+    Link {
+        local: r.get(0),
+        foreign: r.get(1),
+        issuer: r.get(2),
+        username: r.get(3),
+        name: r.get(4),
+        offset: r.get(5),
+    }
+}
+
+/// An account's public links, oldest first.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn links<C: PgClient>(client: &C, tenant: &str, local: &str) -> Result<Vec<Link>, Error> {
+    Ok(client
+        .query(
+            &format!(
+                "SELECT {LINK_COLUMNS} FROM view.account_link
+                 WHERE tenant = $1 AND local_actor = $2 ORDER BY \"offset\""
+            ),
+            &[&tenant, &local],
+        )
+        .await?
+        .iter()
+        .map(link_of)
+        .collect())
+}
+
+/// The link to a foreign account by its key, whoever holds it.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn link_by_key<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    foreign: &str,
+) -> Result<Option<Link>, Error> {
+    Ok(client
+        .query_opt(
+            &format!(
+                "SELECT {LINK_COLUMNS} FROM view.account_link
+                 WHERE tenant = $1 AND foreign_actor = $2"
+            ),
+            &[&tenant, &foreign],
+        )
+        .await?
+        .as_ref()
+        .map(link_of))
+}
+
+/// The link that names an account by issuer and username, whoever holds it.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn link_by_name<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    issuer: &str,
+    username: &str,
+) -> Result<Option<Link>, Error> {
+    Ok(client
+        .query_opt(
+            &format!(
+                "SELECT {LINK_COLUMNS} FROM view.account_link
+                 WHERE tenant = $1 AND issuer = $2 AND username = $3 AND foreign_actor IS NULL"
+            ),
+            &[&tenant, &issuer, &username],
+        )
+        .await?
+        .as_ref()
+        .map(link_of))
+}
+
+/// Drops the row of the link whose record is at `offset`, as its erasure does when the
+/// projection replays it (0007 §7): for the caller that has just erased the record.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn forget_link<C: PgClient>(client: &C, tenant: &str, offset: i64) -> Result<(), Error> {
+    client
+        .query(
+            "DELETE FROM view.account_link WHERE tenant = $1 AND \"offset\" = $2",
+            &[&tenant, &offset],
+        )
+        .await?;
+    Ok(())
+}
+
 /// The bots an account operates on the tenant, by name: key, name and status.
 ///
 /// # Errors

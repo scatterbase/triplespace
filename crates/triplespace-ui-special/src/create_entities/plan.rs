@@ -583,7 +583,7 @@ pub fn plan(m: &Messages, read: &Read, lookup: &Lookup) -> Vec<Plan> {
 /// resource cited on several lines becomes one item; earlier rows that would become
 /// different items make it ambiguous. Rows hold one identifier when their cells have one
 /// key: `keys` gives a cell's key, as `view.identifier` keys it (`10.1000/ABC` and `10.1000/abc`
-/// for a DOI property, 21 §6.6; 0106 A14), and a cell it leaves out is its own key. A
+/// for a DOI property, 21 §6.6; 0106 A15), and a cell it leaves out is its own key. A
 /// skipped row, or one whose `id` names `new`, is matched by nothing, though a later row
 /// may still match it.
 pub fn match_rows(
@@ -1062,7 +1062,7 @@ mod tests {
         Read::of(&rows[0], &rows[1..], ok(shared), ok(reference), "en")
     }
 
-    // 21 §6.6; 0106 A14: two cells with one key are one identifier, so the rows holding
+    // 21 §6.6; 0106 A15: two cells with one key are one identifier, so the rows holding
     // them are one item, as a DOI in either case is one item once written; a cell the keys
     // leave out is matched as written.
     #[test]

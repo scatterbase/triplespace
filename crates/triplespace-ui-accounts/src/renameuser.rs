@@ -97,6 +97,7 @@ fn refusal_text(m: &Messages, code: &str, info: &str) -> String {
         "invaliduser" => m.get("ts-renameuser-invalid"),
         "ts-name-reserved" => m.get("ts-renameuser-reserved"),
         "ts-strict-name" => m.get("ts-renameuser-strict"),
+        "ts-random-name" => m.get("ts-random-name"),
         _ => {
             if info.is_empty() {
                 code.to_string()

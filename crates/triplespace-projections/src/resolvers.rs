@@ -205,7 +205,7 @@ fn identifier_key(pid: &scatter_wikibase_model::id::EntityId, value: &str) -> St
 }
 
 /// The key each of `values` is matched by as a value of the external-id property
-/// `property` (21 §6.6; 0106 A12, A14), keyed by each value as given, trimmed, empty
+/// `property` (21 §6.6; 0106 A12, A15), keyed by each value as given, trimmed, empty
 /// values left out: two values with one key are one identifier, as [`holders`] finds
 /// them. The key is the value as a bound resolver normalizes it (`10.1000/abc` for the DOI
 /// `10.1000/ABC`), or the value itself, without the data type `view.identifier` prefixes
@@ -365,7 +365,7 @@ mod tests {
         assert!(!is_notation_key("wikimedia:enwiki-p12"));
     }
 
-    // 21 §6.6; 0106 A14: a table's identifier cells are matched by the key the index gives
+    // 21 §6.6; 0106 A15: a table's identifier cells are matched by the key the index gives
     // them, so two spellings of one DOI are one identifier, and an unbound property's
     // values are their own keys.
     #[test]

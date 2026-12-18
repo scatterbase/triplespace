@@ -79,7 +79,7 @@ pub use issuer::{
     MAX_REGISTERED_CODE, RESERVED_CODES, derived_code, is_derived_code,
 };
 pub use key::{ActorKey, ActorKeyError, normalize_sub};
-pub use link::{AccountLink, LinkError, LinkRequest, check_link};
+pub use link::{AccountLink, LinkError, LinkRequest, LinkTarget, check_link};
 pub use membership::{
     Appended, Block, BlockScope, Membership, MembershipAction, blocked_as_of, blocked_in_layers,
     memberships_as_of,

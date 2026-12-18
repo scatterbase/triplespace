@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-08
-- **Updated:** 2026-12-17 (A14)
+- **Updated:** 2026-12-17 (A15)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0043](0043-lua-modules.md), [0064](0064-entityschema-and-validation.md), [0073](0073-lines-links-and-url-patterns.md)
 
@@ -195,7 +195,14 @@ Replaced text: 21 §6.6.
 
 Replaced text: 21 §6.8.
 
-### A14. Rows of one table match by an identifier's key
+### A14. A label typed in full is a pick
+
+- **Date:** 2026-12-17
+- **Source:** Direct: James, 2026-12-17, after the FamilySearch demo's rehearsal from scratch (SCA-639). Asked "should a reference value typed as an exact label resolve without picking it?", he answered "Yes".
+- **Change:** extends §6
+- **Summary:** In the lists beside the grid (the statements on every item, the reference on every statement, a statement's own reference), an item's label typed in full counts as that item picked, when the search finds one item of that label, ignoring case. An alias does not name an item, and neither does a label two items share: those are still chosen from the menu. The rehearsal typed "FamilySearch Research Wiki" as the value of *stated in* without choosing it from the menu; the field read the same as after a pick, and the line was then either not written or written as text, which left every one of the table's 1201 rows invalid. Text the form already holds in place of an ID, as the page without JavaScript takes it, is looked up in the same way when the list is drawn. Chapter section changed: 21 §6.7.
+
+### A15. Rows of one table match by an identifier's key
 
 - **Date:** 2026-12-17
 - **Source:** Direct: Claude, while fixing the row-matching finding of the 2026-12-17 code review, 2026-12-17; unconfirmed

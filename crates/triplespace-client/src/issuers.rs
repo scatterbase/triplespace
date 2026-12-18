@@ -13,6 +13,9 @@ use crate::{Client, Incoming, WithCookies};
 
 const REST: &str = "/w/rest.php/triplespace/v0";
 
+/// The path a link button posts to: `POST /account/links` (0122 §4).
+pub const LINK_PATH: &str = "/w/rest.php/triplespace/v0/account/links";
+
 /// The path a login button posts to: the API's start route.
 #[must_use]
 pub fn start_path(issuer: &str) -> String {
@@ -44,6 +47,9 @@ pub struct Pending {
     /// Under strict names, the name the account will have (0102 §1).
     #[serde(default)]
     pub name: Option<String>,
+    /// Under random names, that the instance draws the account's name (0122 §5).
+    #[serde(default)]
+    pub random: bool,
 }
 
 /// One sign-in method.
@@ -60,6 +66,26 @@ pub struct Binding {
     pub last_used: Option<u64>,
     /// Whether the wiki still offers the issuer.
     pub available: bool,
+}
+
+/// One public account link (0122 §4; 07 §3.1).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AccountLink {
+    /// What it points at, as `DELETE /account/links/{target}` takes it.
+    pub target: String,
+    /// The issuer.
+    pub issuer: String,
+    /// What the issuer is called.
+    pub label: String,
+    /// The account's username there, where the provider gives one.
+    #[serde(default)]
+    pub username: Option<String>,
+    /// The display name the provider gave.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The account's own page, where the provider has one.
+    #[serde(default)]
+    pub url: Option<String>,
 }
 
 /// The holder's account, as `GET /account` answers.
@@ -80,6 +106,12 @@ pub struct AccountInfo {
     /// (`login.external_required`, 0101 §1).
     #[serde(default)]
     pub external_required: bool,
+    /// The public account links.
+    #[serde(default)]
+    pub links: Vec<AccountLink>,
+    /// The issuers the account can still be linked under.
+    #[serde(default)]
+    pub can_link: Vec<LoginIssuer>,
 }
 
 impl Client {
@@ -142,6 +174,45 @@ impl Client {
             Err(e) => return Err(e),
         };
         Ok(WithCookies { value, set_cookies })
+    }
+
+    /// `DELETE /account/links/{target}`: removes a public link. `Ok(Err(code))` when
+    /// refused (`ts-no-link`, `badtoken`).
+    pub async fn unlink_account(
+        &self,
+        incoming: &Incoming,
+        target: &str,
+        token: &str,
+    ) -> Result<Result<(), String>, ClientError> {
+        let encode = |s: &str| -> String {
+            url::form_urlencoded::byte_serialize(s.as_bytes())
+                .collect::<String>()
+                .replace('+', "%20")
+        };
+        let r = self
+            .send_json(
+                incoming,
+                axum::http::Method::DELETE,
+                &format!(
+                    "{REST}/account/links/{}?token={}",
+                    encode(target),
+                    encode(token)
+                ),
+                &serde_json::Value::Null,
+            )
+            .await?;
+        if r.status.is_success() {
+            return Ok(Ok(()));
+        }
+        let body: serde_json::Value =
+            serde_json::from_slice(&r.body).unwrap_or(serde_json::Value::Null);
+        match body["code"].as_str() {
+            Some(code) => Ok(Err(code.to_string())),
+            None => Err(ClientError::Unexpected(format!(
+                "unlink: HTTP {}",
+                r.status
+            ))),
+        }
     }
 
     /// `action=unlinkaccount`: removes a sign-in method. `Ok(Err(code))` when refused

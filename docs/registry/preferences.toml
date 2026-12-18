@@ -154,6 +154,14 @@ group = "appearance"
 follows = "choice"
 from = "0097 §8"
 
+# The name a holder gives for their credentials (0122 §7; 25 §3): private until an award uses it,
+# and offered only on a credential registry (`credentials.registry`). No default: no name is given.
+[[preference]]
+key = "credentials.name"
+type = "string"
+group = "interface"
+from = "0122 §7"
+
 # --- History and feeds ----------------------------------------------------------------------
 [[preference]]
 key = "ts-upstream-fold"

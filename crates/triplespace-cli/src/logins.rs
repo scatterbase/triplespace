@@ -399,6 +399,7 @@ pub async fn run_migration(database: &str, key_file: &std::path::Path) -> Result
                     added: std::time::SystemTime::UNIX_EPOCH,
                     last_used: None,
                     username: None,
+                    name: None,
                 };
                 erase_binding(
                     &store,

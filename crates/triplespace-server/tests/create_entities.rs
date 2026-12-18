@@ -31,6 +31,8 @@ fn admin_config() -> Option<Config> {
 }
 
 async fn fresh_database(name: &str) -> String {
+    // This run's own database, so that two runs on one server do not drop each other's.
+    let name = &triplespace_db::scratch::name(name);
     let admin = admin_config().expect("checked by the caller");
     let (client, connection) = admin.connect(NoTls).await.expect("connect");
     tokio::spawn(async move {
@@ -647,7 +649,7 @@ async fn rows_match_by_identifier() {
     assert_eq!(found["1804886"].as_array().map(Vec::len), Some(1), "{held}");
     assert_ne!(found["2000"][0].as_str(), Some(land.as_str()));
     // Every value has its key, held or not; an unbound property's values are their own
-    // (0106 A14).
+    // (0106 A15).
     assert_eq!(
         held["keys"],
         json!({"1804886": "1804886", "2000": "2000", "9": "9"}),

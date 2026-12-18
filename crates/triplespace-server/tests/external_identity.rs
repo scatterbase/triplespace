@@ -40,6 +40,8 @@ fn admin_config() -> Option<Config> {
 }
 
 async fn fresh_database() -> String {
+    // This run's own database, so that two runs on one server do not drop each other's.
+    let db = &triplespace_db::scratch::name(DB);
     let (client, connection) = admin_config()
         .unwrap()
         .connect(NoTls)
@@ -49,16 +51,16 @@ async fn fresh_database() -> String {
         let _ = connection.await;
     });
     let _ = client
-        .batch_execute(&format!("DROP DATABASE IF EXISTS {DB} WITH (FORCE)"))
+        .batch_execute(&format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)"))
         .await;
     client
-        .batch_execute(&format!("CREATE DATABASE {DB}"))
+        .batch_execute(&format!("CREATE DATABASE {db}"))
         .await
         .expect("create database");
-    triplespace_db::scratch::drop_at_thread_end(DB);
+    triplespace_db::scratch::drop_at_thread_end(db);
     let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").unwrap();
     url.rsplit_once('/')
-        .map(|(head, _)| format!("{head}/{DB}"))
+        .map(|(head, _)| format!("{head}/{db}"))
         .unwrap()
 }
 
@@ -100,6 +102,8 @@ impl Upstream for Fake {
             Ok(Profile {
                 sub: sub.clone(),
                 username: username.clone(),
+                // The display name the provider gives (0122 §3).
+                name: Some(format!("{username} Example")),
             })
         })
     }
@@ -602,6 +606,12 @@ async fn external_identity_providers() {
             .unwrap(),
         1
     );
+    // The binding keeps the provider's display name beside the username (0122 §3).
+    let kept = triplespace_accounts::bindings::of_login(&**db, bob_login)
+        .await
+        .unwrap();
+    assert_eq!(kept[0].username.as_deref(), Some("Bob"));
+    assert_eq!(kept[0].name.as_deref(), Some("Bob Example"));
     let a = anon
         .send("GET", &format!("{REST}/account"), None, None)
         .await;
@@ -681,6 +691,13 @@ async fn external_identity_providers() {
         None,
         "the outcome is the tool's session's"
     );
+    // Every login refreshes the display name (0122 §3): cleared by hand, it is back.
+    db.execute(
+        "UPDATE private.binding SET name = NULL WHERE holder = $1",
+        &[&triplespace_accounts::logins::key_of(bob_login)],
+    )
+    .await
+    .unwrap();
     let r = tool
         .post(&format!(
             "action=clientlogin&logincontinue=1&state={}&logintoken={}",
@@ -691,6 +708,10 @@ async fn external_identity_providers() {
     assert_eq!(r["clientlogin"]["status"], "PASS", "{r}");
     assert_eq!(r["clientlogin"]["username"], "Bob");
     assert_eq!(tool.whoami().await.as_deref(), Some("Bob"));
+    let kept = triplespace_accounts::bindings::of_login(&**db, bob_login)
+        .await
+        .unwrap();
+    assert_eq!(kept[0].name.as_deref(), Some("Bob Example"));
 
     // Alice, with a password, adds a sign-in method, and removes it.
     let mut alice = Browser::new(&router, [198, 51, 100, 1]);

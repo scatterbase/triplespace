@@ -24,6 +24,8 @@ fn admin_config() -> Option<Config> {
 }
 
 async fn fresh_database() -> String {
+    // This run's own database, so that two runs on one server do not drop each other's.
+    let db = &triplespace_db::scratch::name(DB);
     let (client, connection) = admin_config()
         .unwrap()
         .connect(NoTls)
@@ -33,16 +35,16 @@ async fn fresh_database() -> String {
         let _ = connection.await;
     });
     let _ = client
-        .batch_execute(&format!("DROP DATABASE IF EXISTS {DB} WITH (FORCE)"))
+        .batch_execute(&format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)"))
         .await;
     client
-        .batch_execute(&format!("CREATE DATABASE {DB}"))
+        .batch_execute(&format!("CREATE DATABASE {db}"))
         .await
         .expect("create database");
-    triplespace_db::scratch::drop_at_thread_end(DB);
+    triplespace_db::scratch::drop_at_thread_end(db);
     let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").unwrap();
     url.rsplit_once('/')
-        .map(|(head, _)| format!("{head}/{DB}"))
+        .map(|(head, _)| format!("{head}/{db}"))
         .unwrap()
 }
 
@@ -92,8 +94,13 @@ fn endpoints() -> OAuthEndpoints {
         token: "https://provider.example/token".into(),
         profile: "https://provider.example/profile".into(),
         subject: SubjectKind::Central,
+        subject_field: "sub".into(),
+        username_field: "username".into(),
+        name_field: "name".into(),
+        scope: None,
         register: None,
         label: "Provider".into(),
+        page: None,
     }
 }
 
@@ -141,6 +148,7 @@ async fn identify(
     flow.outcome = Some(Outcome::Identity {
         subject: "5001".into(),
         username: "Bob".into(),
+        name: None,
     });
     flows::set_outcome(app, db, &flow).await.unwrap();
     let flow = flows::find(app, db, tenant, state).await.unwrap().unwrap();

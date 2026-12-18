@@ -48,11 +48,23 @@ the operator is a local account and not the subsidiary itself; `anonymous`, `imp
 
 ```json
 {"foreign": "wikidatawiki:12345"}
+{"foreign": "github:583231", "username": "octocat", "name": "The Octocat"}
+{"issuer": "wikimedia-central", "username": "Example", "name": "Jane Doe"}
 ```
 
-Only the holder creates one, having proved control; a foreign account links to at most
-one local account; removal is an `erase` (0007 §7). The farm-signup link names the farm
-account (0028 §2).
+| Field | Values |
+|---|---|
+| `foreign` | The foreign account's actor key. Absent where the link names its account by `issuer` and `username` |
+| `issuer` | An issuer whose login subjects are never published (`subject = "central"` in `issuers.toml`); only without `foreign`, and then with `username` (0122 §4) |
+| `username` | The account's username as the provider's profile last gave it; optional beside `foreign`. Never contains `:` in a link by name |
+| `name` | The display name the profile last gave; optional (0122 §3) |
+
+A record names its account one way, never both; `username` and `name` are non-empty, at
+most 1020 bytes, with no control characters. Only the holder creates one, having proved
+control; a foreign account links to at most one local account; removal is an `erase`
+(0007 §7). One live record stands for a link: a changed username or display name erases
+the record and writes it again (07 §3.1). The farm-signup link names the farm account
+(0028 §2).
 
 ## membership
 

@@ -20,6 +20,15 @@
 {%- if s.note %}{% if s.last %}<p class="ts-signin__last" id="ts-signin-last">{{ s.note }}</p>{% else %}<p class="ts-signin__note">{{ s.note }}</p>{% endif %}{% endif -%}
 {%- if s.add %}{{ account.issuers(s.add) }}{% endif -%}
 </section>{% endif -%}
+{%- if links %}{% set k = links %}<section class="ts-links" id="linked-accounts" aria-labelledby="ts-links-heading"><h2 id="ts-links-heading">{{ k.heading }} <span class="ts-signin__private">{{ k.public }}</span></h2><p class="ts-links__intro">{{ k.intro }}</p>
+{%- if k.empty %}<p class="ts-links__none">{{ k.empty }}</p>{% endif -%}
+{%- if k.items %}<ul class="ts-signin__list">
+{%- for l in k.items %}<li class="ts-signin__item"><span class="ts-signin__name">{{ l.label }}</span> {% if l.href %}<a class="ts-links__account" href="{{ l.href }}" rel="me noopener">{{ l.text }}</a>{% else %}<span class="ts-links__account">{{ l.text }}</span>{% endif %}<form class="ts-signin__remove" method="post" action="{{ k.action }}"><input type="hidden" name="link_action" value="unlink"><input type="hidden" name="target" value="{{ l.target }}"><input type="hidden" name="token" value="{{ k.token }}">{{ codex.button(k.remove) }}</form></li>{% endfor -%}
+</ul>{% endif -%}
+{%- if k.remove_note %}<p class="ts-signin__note">{{ k.remove_note }}</p>{% endif -%}
+{%- for b in k.add %}<form class="ts-form ts-login__issuer" method="post" action="{{ k.link_action }}"><input type="hidden" name="issuer" value="{{ b.issuer }}"><input type="hidden" name="token" value="{{ k.token }}">{{ codex.button(b.button) }}</form>{% endfor -%}
+{%- if k.note %}<p class="ts-login__issuers-note">{{ k.note }}</p>{% endif -%}
+</section>{% endif -%}
 {%- if email %}{% set e = email %}<section class="ts-email" id="email-addresses" aria-labelledby="ts-email-heading"><h2 id="ts-email-heading">{{ e.heading }} <span class="ts-signin__private">{{ e.private }}</span></h2><p class="ts-email__intro">{{ e.intro }}</p>
 {%- if e.warning %}<p class="ts-email__warning cdx-message cdx-message--block cdx-message--warning" role="status"><span class="cdx-message__content">{{ e.warning }}</span></p>{% endif -%}
 {%- if e.addresses %}<ul class="ts-email__list">

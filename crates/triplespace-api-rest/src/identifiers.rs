@@ -12,7 +12,7 @@
 //! value; the answer is keyed by each value as given and leaves out a value no entity
 //! holds. A value is keyed as `view.identifier` keys it, so a bound resolver's normalizer
 //! applies; `keys` gives each value as given its key, held or not, so that a caller can
-//! tell two spellings of one identifier apart from two identifiers (21 §6.6; 0106 A14). Each entity is the canonical member of its cluster; what the caller may not
+//! tell two spellings of one identifier apart from two identifiers (21 §6.6; 0106 A15). Each entity is the canonical member of its cluster; what the caller may not
 //! read is not reported, so the response is public only for a caller without
 //! credentials. It carries the `Cache-Tag` of each entity it names.
 

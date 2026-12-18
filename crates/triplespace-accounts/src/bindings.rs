@@ -39,6 +39,9 @@ pub struct Binding {
     /// For an external identity: the username the provider's profile last gave, from
     /// which strict names are derived (0102 §1); `None` until it authenticates.
     pub username: Option<String>,
+    /// For an external identity: the display name the provider's profile last gave
+    /// (0122 §3); `None` where it gave none, and until it authenticates.
+    pub name: Option<String>,
 }
 
 fn u64_of(n: i64) -> u64 {
@@ -59,11 +62,12 @@ fn binding_of(r: &tokio_postgres::Row) -> Binding {
         added: r.get("added"),
         last_used: r.get("last_used"),
         username: r.get("username"),
+        name: r.get("name"),
     }
 }
 
 const COLUMNS: &str =
-    "issuer, subject, holder, \"partition\", \"offset\", added, last_used, username";
+    "issuer, subject, holder, \"partition\", \"offset\", added, last_used, username, name";
 
 /// The binding record for a subject of an issuer (payloads.md §8), keyed by its holder:
 /// a login's key for an external identity, an account's actor key for its login.
@@ -215,6 +219,28 @@ pub async fn set_username<C: GenericClient>(
         .execute(
             "UPDATE private.binding SET username = $3 WHERE tenant = '' AND issuer = $1 AND subject = $2",
             &[&issuer, &subject, &username],
+        )
+        .await?;
+    Ok(())
+}
+
+/// Keeps the display name the provider's profile gave for an external identity, or
+/// clears it where the profile gave none: refreshed at every login, and private like the
+/// binding. This implements 0122 §3 (A2).
+///
+/// # Errors
+///
+/// If the store fails.
+pub async fn set_name<C: GenericClient>(
+    client: &C,
+    issuer: &str,
+    subject: &str,
+    name: Option<&str>,
+) -> Result<(), AccountsError> {
+    client
+        .execute(
+            "UPDATE private.binding SET name = $3 WHERE tenant = '' AND issuer = $1 AND subject = $2",
+            &[&issuer, &subject, &name],
         )
         .await?;
     Ok(())

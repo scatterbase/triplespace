@@ -17,6 +17,21 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   TRUE, INHERIT FALSE` (the roles must exist: run the tests once, or create them `NOLOGIN`). CI
   runs as the `postgres` superuser, which may set any role. `cargo test --workspace` stops at the
   first failing test binary; use `--no-fail-fast` to run the rest.
+- Two runs of the database tests may share a Postgres server, since 2026-12-17: a test names
+  its database with `triplespace_db::scratch::name`, which adds the run's process ID
+  (`tsmoderation_test_marker_p41877`). Before that the name was the test's alone and each test
+  began with `DROP DATABASE IF EXISTS … WITH (FORCE)`, so a second run, from another worktree
+  or another agent's session on the same machine, dropped the first run's database under it
+  and made its own, which the first run's pools then reconnected to. The first run failed
+  wherever it next looked for what it wrote, differently each time: in `moderation`'s
+  `marker::no_operation_answers_with_a_marker_its_reader_may_not_read`, a fixture entity
+  reported `missing` "after the probes", or an `unwrap` on a login token in `Who::ensure`. It
+  looked like a flaky test and was not one. A new test that makes a database must name it the
+  same way, and a test that builds a database's URL itself must use the same name. A run that
+  is killed leaves its databases; the next run of the same test drops those whose process is
+  gone. The scripts in `tools/` that make a database (`client_compat.sh`, `acl_check.sh`,
+  `shallow_check.sh`, `skin_corpus.sh`, `mw_import_check.sh`, `inverse_bench.sh`) still use
+  fixed names: run one copy of each at a time on a server.
 - A test that creates a database registers it with
   `triplespace_db::scratch::drop_at_thread_end` right after `CREATE DATABASE`, and the database
   is dropped when the test's thread ends, whether it passed or panicked. A `cleanup()` call at
@@ -82,6 +97,12 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   so a crate built from one tree is reused, stale, for the other whenever its sources there
   are older: a test then passes or fails against the other tree's code, and a build fails
   on items "missing" from a crate that has them. Give each worktree its own `target/`.
+- Two checkouts must not run the database tests against one Postgres at the same time. Each
+  test binary drops and creates a scratch database of a fixed name (`tsmoderation_test_marker`,
+  `tsstrict_test`, …) under `TRIPLESPACE_TEST_DATABASE_URL`, so a second run from another
+  worktree or session drops the first one's database under it: tests then fail on fixtures
+  that have gone "missing", a different test each time. `ps aux | grep target/debug/deps`
+  shows the other run; wait for it, or give each checkout its own Postgres.
 - A site page that makes an API call it did not make before fails `triplespace-ui`'s
   `parity` test with `503` and "not recorded: GET …" for every corpus case that reaches
   it: the corpus replays recorded exchanges. Record it again with `tools/skin_corpus.sh`

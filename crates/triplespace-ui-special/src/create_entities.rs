@@ -1354,7 +1354,7 @@ async fn check(
         }
     }
     let mut held: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
-    // Each cell's key, so that `10.1000/ABC` and `10.1000/abc` are one DOI (21 §6.6; 0106 A14).
+    // Each cell's key, so that `10.1000/ABC` and `10.1000/abc` are one DOI (21 §6.6; 0106 A15).
     let mut keys: BTreeMap<(String, String), String> = BTreeMap::new();
     for (property, values) in &wanted {
         match site.client().identifiers(incoming, property, values).await {

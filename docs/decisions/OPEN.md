@@ -170,7 +170,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0106 A8](0106-create-entities-grid-and-drafts.md#a8-a-literal-backslash-in-a-cell-of-several-values) | 2026-11-10 | A literal backslash in a cell of several values |
 | [0106 A11](0106-create-entities-grid-and-drafts.md#a11-keeping-a-table-runs-past-500-rows-locked-columns-and-reference-chips-found-while-building) | 2026-11-16 | Keeping a table, runs past 500 rows, locked columns and reference chips, found while building |
 | [0106 A13](0106-create-entities-grid-and-drafts.md#a13-a-draft-with-rows-waiting-is-still-a-mapping-found-while-building) | 2026-12-17 | A draft with rows waiting is still a mapping, found while building |
-| [0106 A14](0106-create-entities-grid-and-drafts.md#a14-rows-of-one-table-match-by-an-identifiers-key) | 2026-12-17 | Rows of one table match by an identifier's key |
+| [0106 A15](0106-create-entities-grid-and-drafts.md#a15-rows-of-one-table-match-by-an-identifiers-key) | 2026-12-17 | Rows of one table match by an identifier's key |
 | [0108 A1](0108-routes-modules-and-tenancy-switches-checked-against-the-running-code.md#a1-the-routes-outside-restphp-that-the-route-catalogue-lists-are-reported) | 2026-12-10 | The routes outside `rest.php` that the route catalogue lists are reported |
 | [0110 A13](0110-remote-pages-and-revisions.md#a13-a-propertys-only-scheme-is-filled-in-and-scheme-statements-are-checked) | 2026-11-30 | A property's only scheme is filled in, and scheme statements are checked |
 | [0111 A1](0111-creating-a-tenant-by-request.md#a1-calls-made-building-the-provisioner) | 2026-11-16 | Calls made building the provisioner |
@@ -185,6 +185,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0119 A4](0119-the-shared-cache-in-valkey.md#a4-how-an-external-login-flow-is-kept-in-valkey) | 2026-12-13 | How an external-login flow is kept in Valkey |
 | [0119 A8](0119-the-shared-cache-in-valkey.md#a8-shared-entity-entries-and-the-t-and-prov-keys) | 2026-12-14 | Shared entity entries, and the `t:` and `prov:` keys |
 | [0119 A9](0119-the-shared-cache-in-valkey.md#a9-the-d-th-tp-and-sug-keys-and-what-a-vis-segment-is-computed-for) | 2026-12-14 | The `d:`, `th:`, `tp:` and `sug:` keys, and what a `{vis}` segment is computed for |
+| [0122 A3](0122-credential-registries.md#a3-a-random-name-is-drawn-when-the-account-is-made) | 2026-12-17 | A random name is drawn when the account is made |
 
 ## Open questions
 
@@ -594,7 +595,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 
 From [`../registry/README.md`](../registry/README.md): entries whose field the embedding crate's parser does not accept yet, and values still to be confirmed.
 
-- **GitHub and LinkedIn as login issuers** ([0122](../decisions/0122-credential-registries.md) §2): two entries in `issuers.toml`, with `subject = "provider"` and the profile field map `subject_field`, `username_field` and `name_field` on `[issuer.oauth]`. Written as comments until the issuer parser accepts the new value and fields, since it rejects unknown ones.
 - **Provider `agent_iri` values** in `providers.toml`: OpenAlex's (its Wikidata item) is still "to be set when confirmed", and OpenStreetMap and GDELT carry the same comment. **MusicBrainz's type codes** there were proposed when the adapter was drafted and never explicitly confirmed. (From the working notes, 0099 §5.)
 - **What a route answers an outsider of a private tenant, and whether it writes** ([0118](../decisions/0118-enforcement-below-the-handler.md) §2): a field on each entry of `routes.toml` and `action-api.toml`, `outsider = "served" | "limited" | "absent"` with `absent` the default, and the entry's statement that the route writes, which the request edge reads. Not written yet: the field is added, with each entry's value, in the change that builds the edge and teaches the parsers it, and the values are James's to confirm then.
 - **What each `view` table shows the reader role** ([0118](../decisions/0118-enforcement-below-the-handler.md) §12): a new file, `view-tables.toml`, with an entry for every table of `view`: its name, `read = "policy" | "public"`, and for `public` the reason. Not written yet: written with the policy of §7 and the check that compares it to a migrated database. The file's name is confirmed (0118 A4); its fields are the draft's until the file is written.

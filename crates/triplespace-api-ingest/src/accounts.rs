@@ -84,6 +84,10 @@ pub enum CreateError {
         "on this instance the account is named `{0}`, after the account held with the provider"
     )]
     StrictName(String),
+    /// Under random names the instance draws the name, and none is supplied:
+    /// `ts-random-name` (0122 §5).
+    #[error("on this instance an account's name is drawn at random, not chosen")]
+    RandomName,
     /// Under strict names a login holds one external identity: `ts-strict-identity`
     /// (0102 §4).
     #[error("on this instance a login holds one external identity, the one its name derives from")]
@@ -129,6 +133,33 @@ pub async fn check_derived(
     available(cx, secret, tenant, name, true).await
 }
 
+/// How many names [`draw_name`] draws before giving up: with 40 bits a collision is
+/// rare, and this many in a row means something else is wrong.
+const DRAWS: usize = 16;
+
+/// Draws a name under random names (0122 §5): `Account-` and eight base32 characters,
+/// drawn again when it collides with a name or a tombstone. Nothing is written.
+///
+/// # Errors
+///
+/// [`CreateError::Store`] if the store or the random source fails, or no free name was
+/// drawn.
+pub async fn draw_name(
+    cx: &mut PgCx,
+    secret: &Secret,
+    tenant: &str,
+) -> Result<String, CreateError> {
+    for _ in 0..DRAWS {
+        let candidate = logins::random_name().map_err(store_error)?;
+        match available(cx, secret, tenant, &candidate, true).await {
+            Ok(name) => return Ok(name),
+            Err(CreateError::Taken | CreateError::Tombstoned) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(CreateError::Store(format!("no free name in {DRAWS} draws")))
+}
+
 /// The registry every name is checked against.
 fn registry() -> &'static IssuerRegistry {
     IssuerRegistry::default_registry()
@@ -152,6 +183,12 @@ pub(crate) async fn available(
             i.oauth
                 .as_ref()
                 .map_or_else(|| i.name.clone(), |o| o.label.clone()),
+        ));
+    }
+    // `Account-` is reserved the same way, for the names an instance draws (0122 §5).
+    if !derived && logins::has_random_prefix(&name) {
+        return Err(CreateError::Reserved(
+            logins::RANDOM_PREFIX.trim_end_matches('-').to_string(),
         ));
     }
     if requests::name_taken(cx.conn(), tenant, &name)
@@ -209,6 +246,13 @@ pub(crate) fn draft(
 /// [`CreateError::StrictName`]. This implements 0102 §1 with the Action API's
 /// `createaccount` and the site's `Special:CreateAccount`.
 ///
+/// Under random names (0122 §5) an empty `name` is drawn here; a name of a drawn
+/// one's shape is taken as drawn a moment ago by the caller, or when a request was
+/// filed; any other is [`CreateError::RandomName`]. The surfaces a person reaches
+/// refuse every supplied name before they get here. With the Action API's
+/// `createaccount` and `renameuser` and the site's `Special:CreateAccount`, this
+/// implements 0122 §5 (A4).
+///
 /// # Errors
 ///
 /// A [`CreateError`]; the caller rolls back.
@@ -225,6 +269,20 @@ pub async fn create(
     comment: &str,
     now: u64,
 ) -> Result<String, CreateError> {
+    if logins::random_names(cx.conn()).await.map_err(store_error)? {
+        let chosen = normalize_name(name);
+        let name = if chosen.is_empty() {
+            draw_name(cx, secret, tenant).await?
+        } else if logins::is_random_name(&chosen) {
+            available(cx, secret, tenant, &chosen, true).await?
+        } else {
+            return Err(CreateError::RandomName);
+        };
+        return create_named(
+            store, pipeline, cx, tenant, name, credential, performer, comment, now,
+        )
+        .await;
+    }
     let strict = logins::strict_names(cx.conn()).await.map_err(store_error)?;
     let derived = match credential {
         Credential::External {
@@ -245,6 +303,25 @@ pub async fn create(
         // A request filed under strict names carries the derived name already.
         None => available(cx, secret, tenant, name, strict && performer.is_some()).await?,
     };
+    create_named(
+        store, pipeline, cx, tenant, name, credential, performer, comment, now,
+    )
+    .await
+}
+
+/// [`create`], once the account's name is settled and known to be free.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+async fn create_named(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    cx: &mut PgCx,
+    tenant: &str,
+    name: String,
+    credential: Credential<'_>,
+    performer: Option<&str>,
+    comment: &str,
+    now: u64,
+) -> Result<String, CreateError> {
     if let Credential::Password(p) = credential
         && p.chars().count() < 8
     {

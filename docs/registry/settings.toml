@@ -880,7 +880,7 @@ group = "accounts"
 type = "choice"
 choices = ["chosen", "provider", "random"]
 default = "chosen"
-meaning = "`chosen`: a person chooses each account's name. `provider`, strict names: every account's name is derived from its login's one external identity as `{label}-{username}`, renamed when the provider renames, with the prefixes reserved; needs `login.external_required`, and turning it on is refused with `ts-strict-names-unmet` until every login holds one identity and every name matches ([07](07-actors-and-accounts.md) §2.10). `random`: every new name is drawn by the instance as `Holder-` and eight base32 characters, never chosen or renamed by hand, and a login may hold several identities ([07](07-actors-and-accounts.md) §2.11)"
+meaning = "`chosen`: a person chooses each account's name. `provider`, strict names: every account's name is derived from its login's one external identity as `{label}-{username}`, renamed when the provider renames, with the prefixes reserved; needs `login.external_required`, and turning it on is refused with `ts-strict-names-unmet` until every login holds one identity and every name matches ([07](07-actors-and-accounts.md) §2.10). `random`: every new name is drawn by the instance as `Account-` and eight base32 characters, never chosen or renamed by hand, and a login may hold several identities ([07](07-actors-and-accounts.md) §2.11)"
 source = "[0102](../decisions/0102-strict-names-from-the-provider.md) §6; [0122](../decisions/0122-credential-registries.md) §5"
 reported = true
 

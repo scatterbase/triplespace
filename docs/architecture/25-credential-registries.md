@@ -4,13 +4,13 @@ This chapter covers a tenant that records credentials: who may sign in to it and
 
 ## 1. A tenant as a credential registry
 
-*Sources: [0122](../decisions/0122-credential-registries.md) §1.*
+*Sources: [0122](../decisions/0122-credential-registries.md) §1, A1.*
 
 **A credential registry is a tenant with `credentials.registry` on** ([0122](../decisions/0122-credential-registries.md) §1). It is an ordinary tenant: its credentials are entities, its awards are made by subsidiaries, its requests are log events, and its rules are settings and ACLs. Turning the setting on changes four things: the tenant's user pages are rendered from data (§2.2); the award routes and `Special:AwardCredential` are served (§4, §5); the issuer's checks apply to every write to a credential entity (§4.3); and the tenant's account names follow `login.names` as the instance sets it, for which a registry is expected to choose `random` ([07](07-actors-and-accounts.md) §2.11).
 
 **What a registry does not do.** Teaching, coursework, examinations and grading happen elsewhere, in a learning platform such as Open edX. The registry learns that someone passed only from a request a person files (§4.1). It holds the credential, the holder's proven accounts, and the record of who awarded what, when, and on whose authority.
 
-**Who edits.** A registry's holders edit nothing. The tenant restricts `edit` on its local graph, by an ACL ([09](09-security-and-moderation.md) §4), to the `credential-issuer` group, which holds only issuer subsidiaries (§4.2). Holders sign in, link accounts and read.
+**Who edits.** A registry's holders edit nothing. The tenant restricts `edit` by its own `tenant` ACL ([09](09-security-and-moderation.md) §4.7), the target that encloses everything in the tenant, to the `credential-issuer` group, which holds only issuer subsidiaries (§4.2): most of a registry's users cannot edit anything, and that is a fact about the tenant, not about one of its graphs ([0122](../decisions/0122-credential-registries.md) A1). Holders sign in, link accounts and read.
 
 ## 2. Holders and their profiles
 
@@ -20,7 +20,7 @@ This chapter covers a tenant that records credentials: who may sign in to it and
 
 *Sources: [0122](../decisions/0122-credential-registries.md) §2, §3, §4, §5.*
 
-**A holder signs in with Wikimedia, GitHub or LinkedIn** ([0122](../decisions/0122-credential-registries.md) §2; [07](07-actors-and-accounts.md) §2.7). Signing in makes a binding, which is private and shown to no one ([07](07-actors-and-accounts.md) §2.1). **A holder's public profile is made of links** ([07](07-actors-and-accounts.md) §3.1): each is made only by the holder, after authenticating with that provider again, and one foreign account is linked to at most one holder. A registry prompts for links right after an account is created, and encourages several, since each proven account is one more way a verifier can tell this holder from another with the same name ([0122](../decisions/0122-credential-registries.md) §4).
+**A holder signs in with Wikimedia, GitHub or LinkedIn** ([0122](../decisions/0122-credential-registries.md) §2; [07](07-actors-and-accounts.md) §2.7). Signing in makes a binding, which is private and shown to no one ([07](07-actors-and-accounts.md) §2.1). **A holder's public profile is made of links** ([07](07-actors-and-accounts.md) §3.1): each is made only by the holder, after authenticating with that provider again, and one foreign account is linked to at most one holder. A registry prompts for links right after an account is created ([07](07-actors-and-accounts.md) §3.1), and encourages several, since each proven account is one more way a verifier can tell this holder from another with the same name ([0122](../decisions/0122-credential-registries.md) §4).
 
 **A link to the learning platform's identity is required before an award** (`credentials.require_link`, by default `wikimedia-central`, the global Wikimedia account; [07](07-actors-and-accounts.md) §3.1): WikiLearn admits only Wikimedia logins, so the global Wikimedia account is the one key that joins a grade there to a holder here, and an instructor names the holder by it (§4.1). A holder who signed in with GitHub links a Wikimedia account before they can be certified.
 
@@ -52,7 +52,7 @@ This chapter covers a tenant that records credentials: who may sign in to it and
 
 **An award points at its holder; the holder's profile does not point at its awards.** One award is one record, signed once, and revoking it changes the award alone. The profile finds awards by looking up `recipient` (§2.2). The holder is named by the account IRI rather than the holder node of [07](07-actors-and-accounts.md) §3.1, which exists only while a link does.
 
-**The name an award shows is the provider's display name at the award** ([0122](../decisions/0122-credential-registries.md) §3): the instructor picks it from the display names kept on the holder's links ([07](07-actors-and-accounts.md) §2.7), and the award records it with the issuer it came from, so a verifier reads "Jane Doe, as LinkedIn gives it". **A holder may also provide a name themselves,** in their account settings, where it is private until an award uses it; an award that shows it says so, with the source `self` in place of an issuer, and the profile and the Open Badges credential label it as provided by the holder. It is a snapshot either way: a later rename upstream, or a change to the holder's own name, does not change an award.
+**The name an award shows is the provider's display name at the award** ([0122](../decisions/0122-credential-registries.md) §3): the instructor picks it from the display names kept on the holder's links ([07](07-actors-and-accounts.md) §2.7), and the award records it with the issuer it came from, so a verifier reads "Jane Doe, as LinkedIn gives it". **A holder may also provide a name themselves,** as the preference `credentials.name` ([07](07-actors-and-accounts.md) §8.1), which `Special:Preferences` and `GET /account/preferences` offer only on a registry, and which is private until an award uses it; an award that shows it says so, with the source `self` in place of an issuer, and the profile and the Open Badges credential label it as provided by the holder. It is a snapshot either way: a later rename upstream, or a change to the holder's own name, does not change an award.
 
 **A holder who vanishes** ([07](07-actors-and-accounts.md) §3.2) takes their awards with them: the issuer erases each award naming the account, with reason class `privacy`, as a step of the vanish. The erased records leave the gap [01](01-log-and-records.md) §5 describes, and the checkpoints still verify.
 
