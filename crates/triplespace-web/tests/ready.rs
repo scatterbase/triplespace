@@ -8,12 +8,14 @@ use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+/// Two free ports that differ. Both are held until both are known: asked for one after
+/// the other, the system may hand the same port out twice, and the tier then cannot bind
+/// its public listener.
+fn free_ports() -> (u16, u16) {
+    let hold = || TcpListener::bind("127.0.0.1:0").unwrap();
+    let (first, second) = (hold(), hold());
+    let port = |l: &TcpListener| l.local_addr().unwrap().port();
+    (port(&first), port(&second))
 }
 
 /// An API that answers every request `200 ok`, with the `api_version` header it is given.
@@ -44,7 +46,7 @@ fn api(version: Option<&'static str>) -> u16 {
 
 /// The web tier in front of the API at `api_port`; its admin listener's port.
 fn web(api_port: u16) -> (Child, u16) {
-    let (port, admin) = (free_port(), free_port());
+    let (port, admin) = free_ports();
     let mut child = Command::new(env!("CARGO_BIN_EXE_triplespace-web"))
         .args([
             "--api",
@@ -64,7 +66,7 @@ fn web(api_port: u16) -> (Child, u16) {
     let listening = lines
         .by_ref()
         .map_while(Result::ok)
-        .any(|l| l.contains(&format!("127.0.0.1:{port}")));
+        .any(|l| l.starts_with("triplespace-web ") && l.contains(&format!("127.0.0.1:{port}")));
     assert!(listening, "the web tier did not start listening");
     (child, admin)
 }
