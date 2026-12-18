@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-08
-- **Updated:** 2026-12-17 (A13)
+- **Updated:** 2026-12-17 (A14)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0043](0043-lua-modules.md), [0064](0064-entityschema-and-validation.md), [0073](0073-lines-links-and-url-patterns.md)
 
@@ -194,3 +194,10 @@ Replaced text: 21 §6.6.
 - **Summary:** Any draft's columns are a saved mapping, and a file under them fills the draft only when no rows wait in it; otherwise it opens as a new table, and the page says how many rows wait. A mapping was a draft with columns and no rows, so the table a monthly import leaves behind, holding the rows a check refused (term conflicts to settle), could never be its own mapping: the importer had to build a second, empty table by hand. Filling a draft replaces its rows with the file's, so a draft with rows waiting is not filled, with or without JavaScript, which keeps the rows that wait from being lost to the next file. A file under a saved mapping also takes the draft's statements on every item and reference on every statement, which a new table would otherwise lack.
 
 Replaced text: 21 §6.8.
+
+### A14. A label typed in full is a pick
+
+- **Date:** 2026-12-17
+- **Source:** Direct: James, 2026-12-17, after the FamilySearch demo's rehearsal from scratch (SCA-639). Asked "should a reference value typed as an exact label resolve without picking it?", he answered "Yes".
+- **Change:** extends §6
+- **Summary:** In the lists beside the grid (the statements on every item, the reference on every statement, a statement's own reference), an item's label typed in full counts as that item picked, when the search finds one item of that label, ignoring case. An alias does not name an item, and neither does a label two items share: those are still chosen from the menu. The rehearsal typed "FamilySearch Research Wiki" as the value of *stated in* without choosing it from the menu; the field read the same as after a pick, and the line was then either not written or written as text, which left every one of the table's 1201 rows invalid. Text the form already holds in place of an ID, as the page without JavaScript takes it, is looked up in the same way when the list is drawn. Chapter section changed: 21 §6.7.

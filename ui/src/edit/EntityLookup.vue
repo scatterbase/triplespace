@@ -17,11 +17,14 @@
 // With `acceptTyped`, an ID typed in full counts as picked without choosing it from the
 // menu, for a form that only records the ID; a picker that acts on its pick at once
 // leaves it off, so that typing `P31` does not stop at `P3`.
-import { ref, watch } from 'vue';
+// With `acceptLabel`, a label typed in full counts as picked in the same way, when the
+// search finds one entity of that label (0106 A14; 21 §6.7); so does text the form
+// already held in place of an ID, which is looked up when the picker is made.
+import { onMounted, ref, watch } from 'vue';
 import { CdxLookup } from '@wikimedia/codex';
 import type { MenuItemData } from '@wikimedia/codex';
 import type { Api } from './api';
-import { typedId } from './typed';
+import { namedHit, typedId } from './typed';
 
 const props = defineProps<{
 	api: Api;
@@ -33,16 +36,37 @@ const props = defineProps<{
 	initialLabel?: string;
 	disabled?: boolean;
 	acceptTyped?: boolean;
+	acceptLabel?: boolean;
 }>();
 
 const emit = defineEmits<{
 	pick: [ id: string, label: string ];
 }>();
 
-const selected = ref<string | null>( props.initialId || null );
+// What the form held when it is not an ID: text to look up, not an entity already picked.
+const unresolved = !!props.acceptLabel && !!props.initialId && !props.initialLabel &&
+	typedId( props.initialId.toUpperCase() ) === null;
+const selected = ref<string | null>( unresolved ? null : props.initialId || null );
 const text = ref( props.initialLabel || props.initialId || '' );
 const items = ref<MenuItemData[]>( [] );
 let latest = 0;
+
+// The entity the text named when it was last emitted as named, so that editing the
+// label away clears the pick.
+let named: string | null = null;
+
+function name( hit: { id: string; label: string } | null ): void {
+	if ( !props.acceptLabel || selected.value !== null ) {
+		return;
+	}
+	if ( hit !== null && hit.id !== named ) {
+		named = hit.id;
+		emit( 'pick', hit.id, hit.label );
+	} else if ( hit === null && named !== null ) {
+		named = null;
+		emit( 'pick', '', '' );
+	}
+}
 
 async function search( value: string ): Promise<void> {
 	const query = value.trim();
@@ -50,6 +74,7 @@ async function search( value: string ): Promise<void> {
 	const mine = latest;
 	if ( !query ) {
 		items.value = [];
+		name( null );
 		return;
 	}
 	try {
@@ -77,6 +102,7 @@ async function search( value: string ): Promise<void> {
 			found.unshift( { value: query, label: query } );
 		}
 		items.value = found;
+		name( namedHit( query, found.map( ( f ) => ( { id: String( f.value ), label: f.label ?? '' } ) ) ) );
 	} catch {
 		items.value = [];
 	}
@@ -101,6 +127,7 @@ watch( text, ( value ) => {
 } );
 
 function pick( value: string | number | null ): void {
+	named = null;
 	if ( value === null ) {
 		// Editing a picked entry clears it, unless what is left is an ID typed in full.
 		const id = props.acceptTyped ? typedId( text.value ) : null;
@@ -112,4 +139,10 @@ function pick( value: string | number | null ): void {
 	const item = items.value.find( ( i ) => i.value === value );
 	emit( 'pick', String( value ), item?.label ?? String( value ) );
 }
+
+onMounted( () => {
+	if ( unresolved ) {
+		search( text.value );
+	}
+} );
 </script>
