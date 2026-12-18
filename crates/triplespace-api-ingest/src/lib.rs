@@ -39,6 +39,7 @@ pub mod import;
 pub mod instance_act;
 pub mod jobs;
 pub mod labels;
+pub mod links;
 pub mod membership;
 pub mod nuke;
 pub mod policy;

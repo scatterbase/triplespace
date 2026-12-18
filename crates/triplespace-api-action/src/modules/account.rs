@@ -348,10 +348,19 @@ pub async fn createaccount(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         // Under strict names the name is derived when the identity comes back
         // (0102 §1); a chosen one is not carried.
         let strict = triplespace_accounts::logins::strict_names(ctx.accounts().await?).await?;
-        if chosen.is_empty() && !strict {
+        // Under random names the name is drawn when the identity comes back, and a
+        // supplied one is refused (0122 §5).
+        let random = triplespace_accounts::logins::random_names(ctx.accounts().await?).await?;
+        if random && !chosen.is_empty() {
+            return Ok(fail(
+                "ts-random-name",
+                crate::external::message("ts-random-name"),
+            ));
+        }
+        if chosen.is_empty() && !strict && !random {
             return Ok(fail("noname", "You have not specified a valid username."));
         }
-        let name = if strict {
+        let name = if strict || random {
             None
         } else {
             let tenant = ctx.tenant.slug.clone();
@@ -426,6 +435,23 @@ pub async fn createaccount(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let password = ctx.params.get("password").unwrap_or_default().to_string();
     let retype = ctx.params.get("retype").map(str::to_owned);
     let statement = ctx.params.get("tsstatement").map(str::to_owned);
+    // Under random names the instance draws the name here, and a supplied one is
+    // refused (0122 §5); the answer names the account.
+    let username = if policy.names == "random" {
+        if !username.is_empty() {
+            return Ok(fail(
+                "ts-random-name",
+                crate::external::message("ts-random-name"),
+            ));
+        }
+        let mut cx = scatter_projection::Backend::begin(ctx.app.accounts_store()).await?;
+        let drawn =
+            triplespace_api_ingest::accounts::draw_name(&mut cx, ctx.app.secret(), &tenant).await;
+        scatter_projection::Backend::rollback(ctx.app.accounts_store(), cx).await?;
+        drawn.map_err(ApiError::internal)?
+    } else {
+        username
+    };
     if username.is_empty() {
         return Ok(fail("noname", "You have not specified a valid username."));
     }
@@ -451,13 +477,24 @@ pub async fn createaccount(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let files_request = policy.approval && !ctx.caller.effective.holds("confirmaccount");
     {
         let mut cx = scatter_projection::Backend::begin(ctx.app.accounts_store()).await?;
-        let checked = triplespace_api_ingest::accounts::check_available(
-            &mut cx,
-            ctx.app.secret(),
-            &tenant,
-            &username,
-        )
-        .await;
+        // A drawn name carries the reserved `Account-` prefix (0122 §5).
+        let checked = if policy.names == "random" {
+            triplespace_api_ingest::accounts::check_derived(
+                &mut cx,
+                ctx.app.secret(),
+                &tenant,
+                &username,
+            )
+            .await
+        } else {
+            triplespace_api_ingest::accounts::check_available(
+                &mut cx,
+                ctx.app.secret(),
+                &tenant,
+                &username,
+            )
+            .await
+        };
         scatter_projection::Backend::rollback(ctx.app.accounts_store(), cx).await?;
         match checked {
             Ok(_) => {}
@@ -600,6 +637,10 @@ pub async fn createaccount(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
                     "ts-strict-identity",
                     crate::external::message("ts-strict-identity"),
                 )),
+                CreateError::RandomName => Ok(fail(
+                    "ts-random-name",
+                    crate::external::message("ts-random-name"),
+                )),
                 CreateError::Store(m) => Err(ApiError::internal(m)),
             };
         }
@@ -612,10 +653,23 @@ pub async fn createaccount(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         &address,
     )
     .await?;
-    Ok(ApiResponse::ok(json!({"createaccount": {
+    let mut body = json!({
         "status": "PASS",
         "username": scatter_actors::actor::normalize_name(&username),
-    }})))
+    });
+    // A registry asks someone who made their own account to link the accounts they hold
+    // (0122 §4; 25 §2.1).
+    if !ctx.caller.identity.is_authenticated()
+        && crate::external::registry(crate::external::Scope {
+            app: &ctx.app,
+            db: ctx.db(),
+            tenant: &ctx.tenant,
+        })
+        .await?
+    {
+        body["tslinkprompt"] = json!(true);
+    }
+    Ok(ApiResponse::ok(json!({"createaccount": body})))
 }
 
 fn field(kind: &str, label: &str, help: &str) -> Value {

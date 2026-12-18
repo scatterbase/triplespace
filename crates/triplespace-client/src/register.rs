@@ -84,6 +84,9 @@ pub enum CreateResult {
     Pass {
         /// The account's name, normalized.
         username: String,
+        /// That the wiki asks a new holder to link the accounts they hold next
+        /// (`tslinkprompt`; 25 §2.1).
+        link_prompt: bool,
     },
     /// Filed as a request for review (`ts-account-requested`).
     Requested,
@@ -294,6 +297,7 @@ pub(crate) fn create_result(v: &Value) -> CreateResult {
     match c["status"].as_str() {
         Some("PASS") => CreateResult::Pass {
             username: c["username"].as_str().unwrap_or_default().to_string(),
+            link_prompt: c["tslinkprompt"].as_bool().unwrap_or(false),
         },
         Some("UI") => ChallengeInfo::from_answer(&c["challenge"]).map_or_else(
             || CreateResult::Fail {
@@ -324,7 +328,8 @@ mod tests {
         assert_eq!(
             create_result(&json!({"createaccount": {"status": "PASS", "username": "Bob"}})),
             CreateResult::Pass {
-                username: "Bob".into()
+                username: "Bob".into(),
+                link_prompt: false,
             }
         );
         assert_eq!(

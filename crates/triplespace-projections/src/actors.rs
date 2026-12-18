@@ -236,18 +236,45 @@ impl ActorProjection {
                 .await
                 .map_err(|e| sql(&e));
         };
-        let foreign = value
-            .get("foreign")
-            .and_then(Value::as_text)
-            .ok_or("a link-account record has `foreign`")?;
-        cx.execute(
-                "INSERT INTO view.account_link (tenant, local_actor, foreign_actor, \"offset\")
-                 VALUES ($1, $2, $3, $4)
-                 ON CONFLICT (tenant, local_actor, foreign_actor) DO UPDATE SET \"offset\" = EXCLUDED.\"offset\"",
-                &[&tenant, &key.to_string(), &foreign, &offset_db(record)?],
-            )
-            .await
-            .map_err(|e| sql(&e))
+        // A link names its account by key, or by issuer and username (0122 §4); a later
+        // record naming the same account replaces the row.
+        let text = |k: &str| value.get(k).and_then(Value::as_text);
+        let (username, name) = (text("username"), text("name"));
+        let offset = offset_db(record)?;
+        let local = key.to_string();
+        match (text("foreign"), text("issuer")) {
+            (Some(foreign), None) => {
+                let issuer = foreign.split_once(':').map_or(foreign, |(i, _)| i);
+                cx.execute(
+                    "INSERT INTO view.account_link
+                       (tenant, local_actor, foreign_actor, issuer, username, name, \"offset\")
+                     VALUES ($1, $2, $3, $4, $5, $6, $7)
+                     ON CONFLICT (tenant, foreign_actor) WHERE foreign_actor IS NOT NULL
+                     DO UPDATE SET local_actor = EXCLUDED.local_actor, username = EXCLUDED.username,
+                       name = EXCLUDED.name, \"offset\" = EXCLUDED.\"offset\"",
+                    &[
+                        &tenant, &local, &foreign, &issuer, &username, &name, &offset,
+                    ],
+                )
+                .await
+                .map_err(|e| sql(&e))
+            }
+            (None, Some(issuer)) => {
+                let username = username.ok_or("a link-account record by name has `username`")?;
+                cx.execute(
+                    "INSERT INTO view.account_link
+                       (tenant, local_actor, issuer, username, name, \"offset\")
+                     VALUES ($1, $2, $3, $4, $5, $6)
+                     ON CONFLICT (tenant, issuer, username) WHERE foreign_actor IS NULL
+                     DO UPDATE SET local_actor = EXCLUDED.local_actor, name = EXCLUDED.name,
+                       \"offset\" = EXCLUDED.\"offset\"",
+                    &[&tenant, &local, &issuer, &username, &name, &offset],
+                )
+                .await
+                .map_err(|e| sql(&e))
+            }
+            _ => Err("a link-account record has `foreign`, or `issuer` with `username`".into()),
+        }
     }
 }
 

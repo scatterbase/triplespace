@@ -97,6 +97,12 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   so a crate built from one tree is reused, stale, for the other whenever its sources there
   are older: a test then passes or fails against the other tree's code, and a build fails
   on items "missing" from a crate that has them. Give each worktree its own `target/`.
+- Two checkouts must not run the database tests against one Postgres at the same time. Each
+  test binary drops and creates a scratch database of a fixed name (`tsmoderation_test_marker`,
+  `tsstrict_test`, …) under `TRIPLESPACE_TEST_DATABASE_URL`, so a second run from another
+  worktree or session drops the first one's database under it: tests then fail on fixtures
+  that have gone "missing", a different test each time. `ps aux | grep target/debug/deps`
+  shows the other run; wait for it, or give each checkout its own Postgres.
 - A site page that makes an API call it did not make before fails `triplespace-ui`'s
   `parity` test with `503` and "not recorded: GET …" for every corpus case that reaches
   it: the corpus replays recorded exchanges. Record it again with `tools/skin_corpus.sh`

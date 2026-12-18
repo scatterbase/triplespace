@@ -980,9 +980,16 @@ fn paths(path: &str, f: &Fixtures) -> Vec<String> {
             "issuer" => vec!["password".to_string()],
             // A registry provider, which nothing mirrors here, and the loaded source.
             "code" => vec!["WD".to_string(), "lb".to_string()],
+            // A profile's key is an account's (07 §3.1): the one whose name is hidden.
+            "key" if path.starts_with("/actor/") => vec![f.hidden_key.clone()],
             "key" => vec!["language".to_string()],
             "revid" => revs.clone(),
             "member" => vec![f.sealed_id.to_string(), f.entity.clone()],
+            // An account link's target (07 §3.1): no fixture account holds one.
+            "target" => vec![
+                "github:1".to_string(),
+                "wikimedia-central:Alice".to_string(),
+            ],
             other => panic!("the fixtures have no value for {{{other}}} in {path}"),
         }
     };

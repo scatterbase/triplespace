@@ -27,28 +27,44 @@ pub enum SubjectKind {
     Central,
     /// The wiki's own user IDs.
     Local,
+    /// The provider's own IDs, kept as given (0122 §2): GitHub's are numbers, LinkedIn's
+    /// opaque strings.
+    Provider,
 }
 
+/// The most bytes a provider's own subject may have (0122 §2).
+pub const PROVIDER_SUBJECT_MAX_BYTES: usize = 255;
+
 impl SubjectKind {
-    /// The provider name MediaWiki's OAuth writes in `mw:{provider}:{id}`.
+    /// The provider name MediaWiki's OAuth writes in `mw:{provider}:{id}`; `None` for
+    /// an issuer that is not MediaWiki.
     #[must_use]
-    pub fn provider(self) -> &'static str {
+    pub fn provider(self) -> Option<&'static str> {
         match self {
-            Self::Central => "CentralAuth",
-            Self::Local => "local",
+            Self::Central => Some("CentralAuth"),
+            Self::Local => Some("local"),
+            Self::Provider => None,
         }
     }
 
     /// Normalizes a `sub` claim to the bare number (0007 §3; 0088 §1): `7654321` and
     /// `mw:CentralAuth:7654321` are one subject; a `sub` naming the other numbering, or
-    /// that is not a number, is `None`.
+    /// that is not a number, is `None`. A provider's own subject (0122 §2) is kept as
+    /// given, trimmed: `None` when it is empty, longer than
+    /// [`PROVIDER_SUBJECT_MAX_BYTES`], or holds white space or a control character.
     #[must_use]
     pub fn normalize(self, sub: &str) -> Option<String> {
         let sub = sub.trim();
+        let Some(mediawiki) = self.provider() else {
+            let ok = !sub.is_empty()
+                && sub.len() <= PROVIDER_SUBJECT_MAX_BYTES
+                && !sub.chars().any(|c| c.is_whitespace() || c.is_control());
+            return ok.then(|| sub.to_string());
+        };
         let bare = match sub.strip_prefix("mw:") {
             Some(rest) => {
                 let (provider, id) = rest.split_once(':')?;
-                if !provider.eq_ignore_ascii_case(self.provider()) {
+                if !provider.eq_ignore_ascii_case(mediawiki) {
                     return None;
                 }
                 id
@@ -71,10 +87,48 @@ pub struct OAuthEndpoints {
     pub profile: String,
     /// What the subjects number.
     pub subject: SubjectKind,
+    /// The profile's field that holds the subject (0122 §2); `sub` by default.
+    pub subject_field: String,
+    /// The profile's field that holds the username; `username` by default. A profile
+    /// without it names the account by its subject.
+    pub username_field: String,
+    /// The profile's field that holds the display name (0122 §3); `name` by default.
+    pub name_field: String,
+    /// The `scope` the authorization request asks for, where the provider needs one to
+    /// answer the profile call (0122 A1): identity only.
+    pub scope: Option<String>,
     /// Where an operator registers a consumer.
     pub register: Option<String>,
     /// What a login button names: "Log in with {label}".
     pub label: String,
+    /// The account's own page by username, with `{name}` (0122 §4): where a public link
+    /// to the account points a reader. Absent where the provider has no such page.
+    pub page: Option<String>,
+}
+
+impl OAuthEndpoints {
+    /// Whether a public link names the account by its username and never by its subject
+    /// (0122 §4): central IDs are not published (0007 §1).
+    #[must_use]
+    pub fn linked_by_name(&self) -> bool {
+        self.subject == SubjectKind::Central
+    }
+
+    /// The account's own page for `username`, percent-encoded into the template.
+    #[must_use]
+    pub fn page_for(&self, username: &str) -> Option<String> {
+        use std::fmt::Write as _;
+        let template = self.page.as_deref()?;
+        let mut encoded = String::with_capacity(username.len());
+        for b in username.bytes() {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+                encoded.push(char::from(b));
+            } else {
+                let _ = write!(encoded, "%{b:02X}");
+            }
+        }
+        Some(template.replace("{name}", &encoded))
+    }
 }
 
 /// The most bytes an OAuth issuer's `label` may have (0102 §2): with its hyphen, a strict
@@ -177,9 +231,19 @@ struct RawOAuth {
     profile: String,
     subject: String,
     #[serde(default)]
+    subject_field: Option<String>,
+    #[serde(default)]
+    username_field: Option<String>,
+    #[serde(default)]
+    name_field: Option<String>,
+    #[serde(default)]
+    scope: Option<String>,
+    #[serde(default)]
     register: Option<String>,
     #[serde(default)]
     label: Option<String>,
+    #[serde(default)]
+    page: Option<String>,
 }
 
 /// The template code every tenant issuer is instantiated from.
@@ -254,7 +318,9 @@ fn is_code(s: &str) -> bool {
 }
 
 impl IssuerRegistry {
-    /// Parses an `issuers.toml`.
+    /// Parses an `issuers.toml`, the profile field map of an `oauth` table included.
+    /// With [`SubjectKind::Provider`] and the registry's `github` and `linkedin` entries,
+    /// this implements 0122 §2 (A2).
     #[allow(clippy::too_many_lines)]
     pub fn parse(text: &str) -> Result<Self, IssuerRegistryError> {
         let raw: RawRegistry =
@@ -302,13 +368,34 @@ impl IssuerRegistry {
                     let subject = match o.subject.as_str() {
                         "central" => SubjectKind::Central,
                         "local" => SubjectKind::Local,
+                        "provider" => SubjectKind::Provider,
                         other => {
                             return Err(IssuerRegistryError::Toml(format!(
-                                "issuer `{}`: oauth.subject must be \"central\" or \"local\", not \"{other}\"",
+                                "issuer `{}`: oauth.subject must be \"central\", \"local\" or \"provider\", not \"{other}\"",
                                 r.code
                             )));
                         }
                     };
+                    // The profile's field map (0122 §2): each names one top-level field.
+                    let field = |given: Option<String>, default: &str, what: &str| {
+                        let f = given.unwrap_or_else(|| default.to_string());
+                        if f.is_empty() {
+                            return Err(IssuerRegistryError::Toml(format!(
+                                "issuer `{}`: oauth.{what} must not be empty",
+                                r.code
+                            )));
+                        }
+                        Ok(f)
+                    };
+                    let subject_field = field(o.subject_field, "sub", "subject_field")?;
+                    let username_field = field(o.username_field, "username", "username_field")?;
+                    let name_field = field(o.name_field, "name", "name_field")?;
+                    if o.scope.as_deref().is_some_and(|s| s.trim().is_empty()) {
+                        return Err(IssuerRegistryError::Toml(format!(
+                            "issuer `{}`: oauth.scope must not be empty",
+                            r.code
+                        )));
+                    }
                     for u in [&o.authorize, &o.token, &o.profile] {
                         if !u.starts_with("https://") {
                             return Err(IssuerRegistryError::Toml(format!(
@@ -339,11 +426,25 @@ impl IssuerRegistry {
                             r.code
                         )));
                     }
+                    // The account's page by username (0122 §4).
+                    if let Some(p) = &o.page
+                        && (!p.starts_with("https://") || !p.contains("{name}"))
+                    {
+                        return Err(IssuerRegistryError::Toml(format!(
+                            "issuer `{}`: oauth.page `{p}` must be https and contain `{{name}}`",
+                            r.code
+                        )));
+                    }
                     Some(OAuthEndpoints {
+                        page: o.page,
                         authorize: o.authorize,
                         token: o.token,
                         profile: o.profile,
                         subject,
+                        subject_field,
+                        username_field,
+                        name_field,
+                        scope: o.scope,
                         register: o.register,
                         label,
                     })
@@ -581,7 +682,64 @@ mod tests {
         assert_eq!(o.label, "Wikimedia");
         assert!(o.authorize.starts_with("https://meta.wikimedia.org/"));
         let codes: Vec<&str> = r.oauth_providers().map(|i| i.code.as_str()).collect();
-        assert_eq!(codes, ["wikimedia-central"]);
+        assert_eq!(codes, ["wikimedia-central", "github", "linkedin"]);
+        // The field map defaults to what MediaWiki's profile calls them (0122 §2).
+        assert_eq!(
+            (
+                o.subject_field.as_str(),
+                o.username_field.as_str(),
+                o.name_field.as_str()
+            ),
+            ("sub", "username", "name")
+        );
+        assert_eq!(o.scope, None);
+    }
+
+    #[test]
+    fn github_and_linkedin_serve_login() {
+        // 0122 §2
+        let r = IssuerRegistry::default_registry();
+        let gh = r.by_code("github").unwrap();
+        let o = gh.oauth.as_ref().expect("an oauth table");
+        assert_eq!(o.subject, SubjectKind::Provider);
+        assert_eq!(
+            (
+                o.subject_field.as_str(),
+                o.username_field.as_str(),
+                o.name_field.as_str()
+            ),
+            ("id", "login", "name")
+        );
+        assert_eq!(gh.iri.as_deref(), Some("https://api.github.com/user/{id}"));
+        let li = r.by_code("linkedin").unwrap();
+        let o = li.oauth.as_ref().expect("an oauth table");
+        assert_eq!(o.subject, SubjectKind::Provider);
+        assert_eq!(o.subject_field, "sub");
+        assert_eq!(o.scope.as_deref(), Some("openid profile"));
+        assert!(li.iri.is_none(), "LinkedIn publishes no page for a subject");
+        assert_eq!(
+            r.reserving("GitHub-octocat").map(|i| i.code.as_str()),
+            Some("github")
+        );
+    }
+
+    #[test]
+    fn a_providers_own_subject_is_kept_as_given() {
+        // 0122 §2
+        let p = SubjectKind::Provider;
+        assert_eq!(p.normalize(" 583231 ").as_deref(), Some("583231"));
+        assert_eq!(p.normalize("782bbtaQ").as_deref(), Some("782bbtaQ"));
+        assert_eq!(
+            p.normalize("mw:CentralAuth:7").as_deref(),
+            Some("mw:CentralAuth:7")
+        );
+        assert_eq!(p.normalize(""), None);
+        assert_eq!(p.normalize("a b"), None);
+        assert_eq!(
+            p.normalize(&"x".repeat(PROVIDER_SUBJECT_MAX_BYTES + 1)),
+            None
+        );
+        assert_eq!(p.provider(), None);
     }
 
     #[test]
@@ -618,6 +776,21 @@ mod tests {
         assert!(IssuerRegistry::parse(&plain_http).is_err());
         let ok = bad_subject.replace("\"global\"", "\"local\"");
         assert!(IssuerRegistry::parse(&ok).is_ok());
+        // The field map and the scope (0122 §2).
+        let mapped = format!(
+            "{}subject_field = \"id\"\nusername_field = \"login\"\nscope = \"openid profile\"\n",
+            ok.replace("\"local\"", "\"provider\"")
+        );
+        let parsed = IssuerRegistry::parse(&mapped).unwrap();
+        let o = parsed.by_code("x").unwrap().oauth.clone().unwrap();
+        assert_eq!(o.subject, SubjectKind::Provider);
+        assert_eq!(
+            (o.subject_field.as_str(), o.username_field.as_str()),
+            ("id", "login")
+        );
+        assert_eq!(o.name_field, "name");
+        assert!(IssuerRegistry::parse(&format!("{ok}subject_field = \"\"\n")).is_err());
+        assert!(IssuerRegistry::parse(&format!("{ok}scope = \" \"\n")).is_err());
         // The label with its hyphen is at most 20 bytes, with no hyphen of its own
         // (0102 §2).
         let long_label = format!("{ok}label = \"{}\"\n", "x".repeat(LABEL_MAX_BYTES + 1));

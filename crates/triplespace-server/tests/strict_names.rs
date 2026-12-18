@@ -97,6 +97,7 @@ impl Upstream for Fake {
             Ok(Profile {
                 sub: sub.clone(),
                 username: username.clone(),
+                name: None,
             })
         })
     }

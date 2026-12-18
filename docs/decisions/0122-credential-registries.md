@@ -2,6 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
+- **Updated:** 2026-12-17 (A7)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -135,8 +136,9 @@ James's direction, from the design discussion of 2026-12-15:
   request it carries out, so a request is carried out once.
 - **The learning platform is outside.** Grading, the exam and access to the paid module stay in
   Open edX; the registry learns of a pass only through a request an instructor files.
-- **New login issuers cost code.** GitHub's profile is not OpenID Connect, so the issuer registry
-  needs a field map, which its parser does not accept yet (pending allocation).
+- ~~**New login issuers cost code.** GitHub's profile is not OpenID Connect, so the issuer registry
+  needs a field map, which its parser does not accept yet (pending allocation).~~ *The parser
+  accepts the field map, and a new issuer is a registry entry (A2).*
 
 ## Open questions
 
@@ -153,3 +155,64 @@ James's direction, from the design discussion of 2026-12-15:
 - [Verifiable Credentials Data Model v2.0](https://www.w3.org/TR/vc-data-model-2.0/), W3C.
 - [Data Integrity EdDSA Cryptosuites v1.0](https://www.w3.org/TR/vc-di-eddsa/), W3C.
 - [WikiLearn](https://meta.wikimedia.org/wiki/WikiLearn), Wikimedia Foundation.
+
+## Amendment log
+
+### A1. Edit is restricted on the tenant, not on its local graph
+
+- **Date:** 2026-12-17
+- **Source:** Direct: James, review of the certification project plan, 2026-12-17
+- **Change:** amends §1
+- **Summary:** A registry restricts `edit` by its `tenant` ACL, to the `credential-issuer` group, rather than by an ACL on its local graph. James: "an edit restriction on the target reflects how the Triplespace tenant issuing the credentials will work—most users won't be able to edit." The tenant is the target that encloses everything in it, and its ACL is served today, while graph ACLs are deferred (09 §4.6); this changed 25 §1.
+
+Replaced text: 25 §1.
+
+### A2. An issuer may name a scope; how a provider's own subject and display name are read
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building the profile field map, 2026-12-17; confirmed by James, 2026-12-17
+- **Change:** extends §2, §3
+- **Summary:** Three calls made while building (07 §2.7). (1) An issuer's `oauth` table may name a `scope`, which the authorization request carries; `linkedin` names `openid profile`, without which LinkedIn's userinfo does not answer, and `wikimedia-central` and `github` name none, so what they are asked is unchanged. §2 gave the field map and no scope. (2) A provider's own subject is trimmed and kept as given, and refused when empty, over 255 bytes, or holding white space or a control character, so that a malformed profile cannot become an actor key. (3) The display name is kept trimmed, without control characters and cut to 255 characters, and cleared when a later profile gives none. Not yet run against GitHub's or LinkedIn's live endpoints: whether LinkedIn accepts the PKCE parameters the client always sends is unverified.
+
+### A3. A random name is drawn when the account is made
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building random names, 2026-12-17; unconfirmed
+- **Change:** amends §5
+- **Summary:** Four calls made while building (07 §2.11). (1) The name is drawn when the account is made, and `Special:CreateAccount` shows no name beforehand: it says the name will be drawn and offers the button. §5 had the page show the drawn name; showing it first means holding it for the visitor or taking it back from them, and taking it back would let a person choose among drawn names. (2) Where the tenant reviews new accounts, the name is drawn when the request is filed. (3) The mode applies to the accounts people register; a subsidiary's name is still chosen by its operator, and the first administrator's by `instance create`, since an issuer subsidiary and an owner have to be nameable. (4) `Holder-` is reserved whether or not the mode is on, as the provider prefixes are.
+
+Replaced text: 07 §2.11.
+
+### A4. Drawn names begin `Account-`, and are placeholders
+
+- **Date:** 2026-12-17
+- **Source:** Direct: James, review of random names as built, 2026-12-17
+- **Change:** amends §5
+- **Summary:** A drawn name is `Account-` and eight base32 characters, not `Holder-`, and the reserved prefix is `Account-`. The name is a placeholder: it is shown where the site needs a username to function and nowhere by special effort, which confirms the first call of A3, that `Special:CreateAccount` does not show it before the account is made. James: "In general there isn't a need to show the randomly generated username since it's more of a placeholder. It should be shown in contexts where you are required to show a username for the site to function. But you don't need to go out of your way to show it." Nothing else in the registries or the code is named `Account-`. This changed 07 §2.11 and `login.names` in the settings registry.
+
+Replaced text: 07 §2.11.
+
+### A5. The link record, the link flow and its routes
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building account links, 2026-12-17; confirmed by James, 2026-12-17
+- **Change:** amends §4
+- **Summary:** Six calls made while building (07 §3.1). (1) A `link-account` record names its account by `foreign`, the actor key, or, with no `foreign`, by `issuer` and `username`, for an issuer whose login subjects are central IDs; both forms carry optional `username` and `name`. James chose this shape of three put to him on 2026-12-17, over publishing the central ID and over a username in the key position; the field names and bounds are the call. (2) Which form an issuer takes is `subject = "central"` in its `oauth` table, and the account's page is that table's new `page` template. (3) A link is made through a binding: an identity bound to another login is refused, and one bound to no login becomes a sign-in method of the holder's login in the same act, refused under strict names. §4 said the link is made through a provider the holder has a binding with; this lets a holder who signed in with GitHub link a Wikimedia account in one round trip, at the cost that the linked account can then sign in. (4) One live record stands for a link: a changed username or display name erases the record and writes it again, at the next login with that provider or the next link request, so that unlinking erases all there is. Appending a second record was the alternative, and would leave dropped names in history. (5) `POST /account/links` takes a form and answers `303` to the provider, as `/auth/{issuer}/start` does, and the flow has its own purpose, `account-link`; `DELETE /account/links/{target}` takes the foreign actor key or `{issuer}:{username}`, where the route catalogue had `{actor}`. (6) Every issuer the tenant offers for login can be linked. Not built by this entry's code: the RDF of a link, the prompt after an account is created, the Wikidata link of 0007 §7 step 2, and the public profile route. This changed 07 §3.1, 03 §4.5 and §4.16, `issuers.toml`, `routes.toml` and the `link-account` payload contract.
+
+Replaced text: 07 §3.1.
+
+### A6. The prompt for links and the holder's own name, as built
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building the link prompt and the holder's name, 2026-12-17; confirmed by James, 2026-12-17
+- **Change:** extends §4; amends §7
+- **Summary:** Four calls made while building (07 §3.1, §8.1; 25 §3). (1) The prompt for links is a page and links nothing by itself: after an account is created on a registry the site sends the holder to `Special:Account` with a notice, in place of the page they came from, and `action=createaccount` answers `tslinkprompt: true`. Linking the account they signed in with is then one press, not a consequence of signing up, since a link is public and only the holder's own request makes one. (2) The authentication that stands in for authenticating again is read as the one sign-in method of that issuer the account's login gained under five minutes ago; `POST /account/links` for that issuer then writes the link without a trip to the provider. A method added by a link request counts the same way. (3) An account made with a password is prompted too, where the registry allows passwords, though nothing links without the provider; an account created for someone else is not. (4) The holder's own name is the preference `credentials.name`: one line of at most 1000 bytes, as every string preference is, on the Interface tab, the tenant account's own and not the farm account's, and offered by `Special:Preferences` and `GET /account/preferences` only where `credentials.registry` is on. It replaces "in their account settings". Nothing reads it yet: the award that shows it is §7's.
+
+Replaced text: 25 §3.
+
+### A7. The public profile shows links, and a hidden account has none
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building the public profile route, 2026-12-17; confirmed by James, 2026-12-17
+- **Change:** extends §4
+- **Summary:** Two calls made while building `GET /actor/{key}` (07 §3.1). (1) An account whose name is hidden from the reader answers `actor-not-found`, the answer for an account that does not exist, and not a profile with the name left out: its links would name the person the hide covers. An operator or a bot whose name is hidden is left out of another account's profile. (2) A link on the profile has the shape `GET /account` gives the holder, `target` included, since the target is in the public record already. The RDF of a link is still not built: nothing in the code projects the metadata graph's accounts yet (0007 §7), and a link's triples wait on that.

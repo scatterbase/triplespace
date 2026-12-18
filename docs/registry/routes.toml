@@ -25,7 +25,7 @@ sources = "[0022](../decisions/0022-federation.md) §1; [0108](../decisions/0108
 
 [[route]]
 routes = ["GET /account"]
-purpose = "Holder only. Name, bindings (private), links and preferences"
+purpose = "Holder only. Name, bindings (private), public account links with the issuers still to link ([07](07-actors-and-accounts.md) §3.1), and preferences"
 sources = "[0012](../decisions/0012-api-requirements.md) §5"
 
 [[route]]
@@ -45,13 +45,13 @@ sources = "[0027](../decisions/0027-preferences-and-portability.md) §6"
 
 [[route]]
 routes = ["POST /account/links"]
-purpose = "Starts the linking flow. The issuer requires the user to log in again ([0007](../decisions/0007-actor-identity.md) §7)"
-sources = "[0012](../decisions/0012-api-requirements.md) §5"
+purpose = "Holder only, in a session. Starts the linking flow: a form with `issuer` and the CSRF `token`, answered `303` to the provider, where the holder logs in again ([0007](../decisions/0007-actor-identity.md) §7); the provider returns to `GET /auth/{issuer}/callback`, which writes the link and answers `303` to `Special:Account` ([07](07-actors-and-accounts.md) §3.1)"
+sources = "[0012](../decisions/0012-api-requirements.md) §5; [0122](../decisions/0122-credential-registries.md) §4"
 
 [[route]]
-routes = ["DELETE /account/links/{actor}"]
-purpose = "Unlinks, by erasing the link"
-sources = "[0012](../decisions/0012-api-requirements.md) §5"
+routes = ["DELETE /account/links/{target}"]
+purpose = "Holder only. Unlinks, by erasing the link's record; the sign-in method behind it stays. `{target}` is the link's `target` as `GET /account` lists it: the foreign actor key, or `{issuer}:{username}` for a link that names its account by username ([07](07-actors-and-accounts.md) §3.1). A session's CSRF token comes as `token=`"
+sources = "[0012](../decisions/0012-api-requirements.md) §5; [0122](../decisions/0122-credential-registries.md) §4"
 
 [[route]]
 routes = ["GET /account/pending-subsidiaries"]
@@ -130,8 +130,8 @@ sources = "[0023](../decisions/0023-moderation.md) §8"
 
 [[route]]
 routes = ["GET /actor/{key}"]
-purpose = "The public profile: current name, kind, status, linked accounts, and `operator` for a subsidiary or `subsidiaries` for a primary account"
-sources = "[0012](../decisions/0012-api-requirements.md) §5; [0024](../decisions/0024-subsidiary-accounts.md) §8"
+purpose = "The public profile: current name, kind, status, linked accounts as `GET /account` lists them, and `operator` for a subsidiary or `subsidiaries` for a primary account. An account whose name is hidden from the reader answers `actor-not-found` ([07](07-actors-and-accounts.md) §3.1)"
+sources = "[0012](../decisions/0012-api-requirements.md) §5; [0024](../decisions/0024-subsidiary-accounts.md) §8; [0122](../decisions/0122-credential-registries.md) §4"
 
 [[route]]
 routes = ["GET /actor/{key}/contributions"]

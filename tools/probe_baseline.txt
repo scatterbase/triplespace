@@ -398,7 +398,6 @@ setting credentials.property.recipient
 setting credentials.property.recipient-name
 setting credentials.property.request
 setting credentials.property.revoked
-setting credentials.registry
 setting credentials.require_link
 setting credentials.status_validity
 setting discussion.share

@@ -71,6 +71,9 @@ async fn prelude(
 }
 
 /// The body every route answers with: the holder's preferences, resolved.
+/// The preference that holds the name a holder gives for their credentials.
+const HOLDER_NAME: &str = "credentials.name";
+
 async fn body(
     client: &tokio_postgres::Client,
     tenant: &Tenant,
@@ -85,11 +88,23 @@ async fn body(
         .await
         .map_err(|e| internal(&e))?;
     let registry = PreferenceRegistry::embedded();
+    // The name a holder gives for their credentials is offered only where credentials
+    // are awarded (0122 §7; 25 §3).
+    let (settings, _) = triplespace_accounts::settings::load(client, Some(&tenant.slug))
+        .await
+        .map_err(|e| internal(&e))?;
+    let credentials = settings
+        .value("credentials.registry")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let mut out = Map::new();
     for (key, r) in &resolved.values {
         let Some(def) = registry.lookup(key) else {
             continue;
         };
+        if key == HOLDER_NAME && !credentials {
+            continue;
+        }
         let mut row = json!({
             "value": r.value,
             "origin": r.origin,

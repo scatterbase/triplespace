@@ -69,7 +69,7 @@ pub use entity::{Entities, Provenance, Referrer, Referrers};
 pub use export::{ExportAnswer, ExportAsk, ExportJob, Exported};
 pub use forward::Incoming;
 pub use import::ImportAsk;
-pub use issuers::{AccountInfo, LoginIssuer, Pending};
+pub use issuers::{AccountInfo, AccountLink, LoginIssuer, Pending};
 pub use jobs::{JobActor, JobInfo, JobReject, RejectAsk};
 pub use notifications::{Counts, Item as Notification, Listing as NotificationPage};
 pub use pages::{

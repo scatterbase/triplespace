@@ -97,6 +97,9 @@ pub struct Registration {
     /// Whether the instance creates a login only from an external identity
     /// (`account.external_required`, 0101 §3).
     pub external_required: bool,
+    /// Whether the instance draws every new account's name (`account.names` is
+    /// `random`, 0122 §5).
+    pub random_names: bool,
 }
 
 /// What the site needs of `meta=siteinfo`.
@@ -614,6 +617,7 @@ impl Client {
                 external_required: ts["account"]["external_required"]
                     .as_bool()
                     .unwrap_or(false),
+                random_names: ts["account"]["names"].as_str() == Some("random"),
             },
             login_issuers: section(&ts["login"], "triplespace.login")?,
             thread_markup: ts["thread"]["markup"]

@@ -558,6 +558,7 @@ mod tests {
             login_needed: None,
             login: None,
             methods: None,
+            links: None,
             email: None,
             subsidiaries: Some(section),
         };

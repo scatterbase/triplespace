@@ -244,13 +244,17 @@ pub async fn create_preserved(
     let Some(triplespace_accounts::oauth::Outcome::Identity {
         subject,
         username: provider_username,
+        ..
     }) = &flow.outcome
     else {
         return Ok(None);
     };
     // Without a name the module goes on as for a password, unless the name is derived
-    // (0102 §1).
-    if username.is_empty() && !triplespace_accounts::logins::strict_names(ctx.db()).await? {
+    // (0102 §1) or drawn (0122 §5).
+    if username.is_empty()
+        && !triplespace_accounts::logins::strict_names(ctx.db()).await?
+        && !triplespace_accounts::logins::random_names(ctx.db()).await?
+    {
         return Ok(None);
     }
     let c = external::create_bound(
@@ -269,13 +273,21 @@ pub async fn create_preserved(
     )
     .await?;
     if matches!(c, Conclusion::LoggedIn { .. } | Conclusion::Requested) {
+        external::keep_name(scope(ctx), &flow).await?;
         crate::flows::finish(&ctx.app, ctx.db(), &flow.state_hash).await?;
     }
-    Ok(Some(answer(ctx, "createaccount", c)))
+    // A registry asks the new holder to link the accounts they hold (25 §2.1).
+    let prompt = matches!(c, Conclusion::LoggedIn { .. }) && external::registry(scope(ctx)).await?;
+    Ok(Some(answer_with(ctx, "createaccount", c, prompt)))
 }
 
 /// A conclusion in a module's shape.
 fn answer(ctx: &mut Ctx, module: &str, c: Conclusion) -> ApiResponse {
+    answer_with(ctx, module, c, false)
+}
+
+/// [`answer`], saying with `tslinkprompt` that the site should offer linking next.
+fn answer_with(ctx: &mut Ctx, module: &str, c: Conclusion, link_prompt: bool) -> ApiResponse {
     match c {
         Conclusion::LoggedIn {
             session,
@@ -291,6 +303,9 @@ fn answer(ctx: &mut Ctx, module: &str, c: Conclusion) -> ApiResponse {
             if reclaimed {
                 body["messagecode"] = json!("ts-reclaimed");
                 body["message"] = json!(external::message("ts-reclaimed"));
+            }
+            if link_prompt {
+                body["tslinkprompt"] = json!(true);
             }
             status(module, body)
         }
@@ -312,7 +327,7 @@ fn answer(ctx: &mut Ctx, module: &str, c: Conclusion) -> ApiResponse {
                 "messagecode": "ts-account-requested",
             }),
         ),
-        Conclusion::Linked => status(module, json!({"status": "PASS"})),
+        Conclusion::Linked | Conclusion::AccountLinked => status(module, json!({"status": "PASS"})),
         Conclusion::Refused(r) => fail(module, &r),
         Conclusion::Request(RequestOutcome::Pending) => {
             fail(module, &Refusal::of("ts-account-pending"))
