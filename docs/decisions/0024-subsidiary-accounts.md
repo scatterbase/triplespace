@@ -359,6 +359,6 @@ Replaced text: 07 §5.4; 01 §2.4.
 ### A32. A signing key signs for one account
 
 - **Date:** 2026-12-17
-- **Source:** Direct: Claude, while fixing the signing-key finding of the 2026-12-17 code review, 2026-12-17; unconfirmed
+- **Source:** Direct: Claude, while fixing the signing-key finding of the 2026-12-17 code review, 2026-12-17; confirmed by James, 2026-12-18
 - **Change:** extends §4
 - **Summary:** A signing key is registered to one account on a tenant. Registering a public key that another account of the tenant has registered, revoked or not, is refused with the new code `ts-signing-key-taken` (409), and a signature verifies only for the account that registered its key first, so that a copy registered before this check signs for nobody else. Without it an account could register another's public key and replay a write the other signed as its own: the preimage covers the content and comment, not the actor (01 §2.4). Registration takes a transaction-scoped advisory lock on the tenant and key ID before the check, so two accounts registering one key at once cannot both pass it. The check is per tenant, as `view.signing_key` and the `actors` partition are; the same public key on two tenants is left allowed, which a signed record copied between tenants could exploit, and an instance-wide check would tell one tenant's operator that a key is in use on another: James's to decide. An account that registers a key before its holder does (having learned the public key elsewhere) keeps it, and the holder must use another. Chapter text: 07 §5.4.
