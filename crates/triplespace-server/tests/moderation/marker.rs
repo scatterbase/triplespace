@@ -980,6 +980,8 @@ fn paths(path: &str, f: &Fixtures) -> Vec<String> {
             "issuer" => vec!["password".to_string()],
             // A registry provider, which nothing mirrors here, and the loaded source.
             "code" => vec!["WD".to_string(), "lb".to_string()],
+            // A profile's key is an account's (07 §3.1): the one whose name is hidden.
+            "key" if path.starts_with("/actor/") => vec![f.hidden_key.clone()],
             "key" => vec!["language".to_string()],
             "revid" => revs.clone(),
             "member" => vec![f.sealed_id.to_string(), f.entity.clone()],

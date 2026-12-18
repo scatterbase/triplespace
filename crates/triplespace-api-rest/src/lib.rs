@@ -79,6 +79,7 @@ pub mod account;
 pub mod account_requests;
 pub mod acl;
 pub mod activity;
+pub mod actor;
 pub mod auth;
 pub mod backup_keys;
 pub mod diff;
@@ -172,6 +173,7 @@ rest_operations! {
     get "/account/requests" => account_requests::list;
     post "/account/requests/{id}/approve" => account_requests::approve;
     post "/account/requests/{id}/reject" => account_requests::reject;
+    get "/actor/{key}" => actor::get;
     get "/account/subsidiaries" => subsidiaries::list;
     post "/account/subsidiaries" => subsidiaries::create;
     post "/account/subsidiaries/{name}/rename" => subsidiaries::rename;

@@ -767,6 +767,44 @@ async fn account_links() {
         })),
         "{a}"
     );
+    // 07 §3.1; 0122 §4: the public profile shows anyone the links, and nothing private.
+    let key: String = db
+        .query_one(
+            "SELECT actor_key FROM view.actor WHERE tenant = $1 AND name = 'Dana'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let mut stranger = Browser::new(&router, [203, 0, 113, 27]);
+    let r = stranger
+        .send("GET", &format!("{REST}/actor/{}", enc(&key)), None, None)
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.body,
+        json!({
+            "key": key,
+            "name": "Dana",
+            "kind": "registered",
+            "status": "active",
+            "links": [{
+                "target": "github:990001",
+                "issuer": "github",
+                "label": "GitHub",
+                "username": "dana-dev",
+                "name": "Dana Dev",
+                "url": "https://github.com/dana-dev",
+            }],
+            "subsidiaries": [],
+        }),
+        "the profile is the public record and no more"
+    );
+    let r = stranger
+        .send("GET", &format!("{REST}/actor/nobody:0"), None, None)
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    assert_eq!(r.body["code"], "actor-not-found", "{}", r.body);
     // Any other account she links by signing in to it.
     let r = dana.link_start(WIKIMEDIA, &token).await;
     assert!(

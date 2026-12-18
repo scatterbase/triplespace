@@ -496,19 +496,7 @@ pub async fn account(
             .map_err(triplespace_api_action::ApiError::internal)?;
         let links: Vec<Value> = held
             .iter()
-            .map(|(target, row)| {
-                let issuer = registry.by_code(&row.issuer);
-                json!({
-                    "target": target.to_string(),
-                    "issuer": row.issuer,
-                    "label": issuer.map_or_else(|| row.issuer.clone(), external::label),
-                    "username": row.username,
-                    "name": row.name,
-                    "url": row.username.as_deref().and_then(|u| {
-                        issuer.and_then(|i| i.oauth.as_ref()).and_then(|o| o.page_for(u))
-                    }),
-                })
-            })
+            .map(|(target, row)| crate::actor::link_json(registry, target, row))
             .collect();
         let can_link: Vec<Value> = if caller.identity.operator.is_some() {
             Vec::new()

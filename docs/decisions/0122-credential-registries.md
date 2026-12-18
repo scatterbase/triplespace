@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-17 (A6)
+- **Updated:** 2026-12-17 (A7)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -209,3 +209,10 @@ Replaced text: 07 §3.1.
 - **Summary:** Four calls made while building (07 §3.1, §8.1; 25 §3). (1) The prompt for links is a page and links nothing by itself: after an account is created on a registry the site sends the holder to `Special:Account` with a notice, in place of the page they came from, and `action=createaccount` answers `tslinkprompt: true`. Linking the account they signed in with is then one press, not a consequence of signing up, since a link is public and only the holder's own request makes one. (2) The authentication that stands in for authenticating again is read as the one sign-in method of that issuer the account's login gained under five minutes ago; `POST /account/links` for that issuer then writes the link without a trip to the provider. A method added by a link request counts the same way. (3) An account made with a password is prompted too, where the registry allows passwords, though nothing links without the provider; an account created for someone else is not. (4) The holder's own name is the preference `credentials.name`: one line of at most 1000 bytes, as every string preference is, on the Interface tab, the tenant account's own and not the farm account's, and offered by `Special:Preferences` and `GET /account/preferences` only where `credentials.registry` is on. It replaces "in their account settings". Nothing reads it yet: the award that shows it is §7's.
 
 Replaced text: 25 §3.
+
+### A7. The public profile shows links, and a hidden account has none
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building the public profile route, 2026-12-17; confirmed by James, 2026-12-17
+- **Change:** extends §4
+- **Summary:** Two calls made while building `GET /actor/{key}` (07 §3.1). (1) An account whose name is hidden from the reader answers `actor-not-found`, the answer for an account that does not exist, and not a profile with the name left out: its links would name the person the hide covers. An operator or a bot whose name is hidden is left out of another account's profile. (2) A link on the profile has the shape `GET /account` gives the holder, `target` included, since the target is in the public record already. The RDF of a link is still not built: nothing in the code projects the metadata graph's accounts yet (0007 §7), and a link's triples wait on that.
