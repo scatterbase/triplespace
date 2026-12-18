@@ -118,7 +118,7 @@ async fn dispatch(
     params: &Params,
 ) -> Response {
     let kind = triplespace_ui_kit::pages::PageKind(kind_of(&title, &params.map));
-    let mut r = dispatch_title(site, headers, peer, title, params).await;
+    let mut r = Box::pin(dispatch_title(site, headers, peer, title, params)).await;
     r.extensions_mut().insert(kind);
     r
 }
@@ -160,6 +160,19 @@ async fn dispatch_title(
     {
         return resolver::serve(site, headers, peer, &title, params).await;
     }
+    // A credential registry's user page is drawn from the account's profile (0122 §6).
+    let cx = if query.contains_key("action") {
+        cx
+    } else {
+        match Box::pin(triplespace_ui_accounts::profile::serve(
+            site, headers, &incoming, cx, &title,
+        ))
+        .await
+        {
+            Ok(r) => return r,
+            Err(cx) => cx,
+        }
+    };
     if cx.features.has(Feature::Pages) {
         // A talk page or a thread (19 §6.1); every other title is a document page's.
         let cx = match discussion::serve(site, headers, &incoming, cx, &title, params).await {

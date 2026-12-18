@@ -928,6 +928,34 @@ pub async fn registry(scope: Scope<'_>) -> Result<bool, ApiError> {
         .unwrap_or(false))
 }
 
+/// Refuses a write to a user page or subpage on a credential registry, where they are
+/// rendered and never stored (0122 §6; 10 §3.4): `ts-registry-userpage` when any of
+/// the namespaces the write touches is `User`.
+///
+/// # Errors
+///
+/// The refusal, or the store's failure.
+pub async fn no_registry_userpage(
+    ctx: &crate::api::Ctx,
+    namespaces: &[i32],
+) -> Result<(), ApiError> {
+    if !namespaces.contains(&2) {
+        return Ok(());
+    }
+    let scope = Scope {
+        app: &ctx.app,
+        db: ctx.db(),
+        tenant: &ctx.tenant,
+    };
+    if registry(scope).await? {
+        return Err(ApiError::new(
+            "ts-registry-userpage",
+            "User pages on a credential registry are drawn from the account's links and credentials; they cannot be created, edited or moved.",
+        ));
+    }
+    Ok(())
+}
+
 /// How long the authentication that created an account stands in for authenticating
 /// again when the account is linked (0122 §4).
 pub const FRESH_LINK: std::time::Duration = std::time::Duration::from_mins(5);

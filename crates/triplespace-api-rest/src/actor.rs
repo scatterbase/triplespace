@@ -1,4 +1,4 @@
-//! `GET /actor/{key}`: an account's public profile (0012 §5; 0024 §8; 0122 §4).
+//! `GET /actor/{key}`: an account's public profile (0012 §5; 0024 §8; 0122 §4, §6).
 //!
 //! What anyone who can read the wiki may know of an account: its current name, kind
 //! and status, the accounts its holder linked it to (07 §3.1), and the account that
@@ -48,6 +48,7 @@ fn none(key: &str) -> Response {
 }
 
 /// `GET /actor/{key}`.
+#[allow(clippy::too_many_lines)]
 pub async fn get(
     State(app): State<App>,
     Extension(origin): Extension<Origin>,
@@ -70,6 +71,13 @@ pub async fn get(
         );
     }
     let db: &tokio_postgres::Client = &client;
+    // A name or a key, as `/activity?actor=` takes either (18 §3.2). A name whose
+    // account is hidden leads nowhere, by the check below.
+    let key = match queries::actors::key_of(db, &tenant.slug, key.trim()).await {
+        Ok(Some((k, _))) => k,
+        Ok(None) => return none(&key),
+        Err(e) => return internal(&e),
+    };
     let account = match queries::actors::account(db, &tenant.slug, &key).await {
         Ok(Some(a)) => a,
         Ok(None) => return none(&key),
@@ -114,6 +122,25 @@ pub async fn get(
             .map(|(target, row)| link_json(registry, target, row))
             .collect::<Vec<_>>(),
     });
+    // On a credential registry the profile is the user page (0122 §6; 25 §2.2): the
+    // answer says so, and which issuer's link an award requires.
+    let settings = match triplespace_accounts::settings::load(db, Some(&tenant.slug)).await {
+        Ok((s, _)) => s,
+        Err(e) => return internal(&e),
+    };
+    if settings
+        .value("credentials.registry")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
+        let required = settings
+            .value("credentials.require_link")
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_else(|| "wikimedia-central".into());
+        body["registry"] = json!({
+            "required_link": (required != "none").then_some(required),
+        });
+    }
     if let Some(operator) = account.operator.filter(|o| !hidden.contains(o)) {
         let name = match queries::actors::name(db, &tenant.slug, &operator).await {
             Ok(n) => n,

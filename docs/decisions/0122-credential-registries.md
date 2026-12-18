@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-17 (A7)
+- **Updated:** 2026-12-17 (A8)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -216,3 +216,10 @@ Replaced text: 25 §3.
 - **Source:** Direct: Claude, while building the public profile route, 2026-12-17; confirmed by James, 2026-12-17
 - **Change:** extends §4
 - **Summary:** Two calls made while building `GET /actor/{key}` (07 §3.1). (1) An account whose name is hidden from the reader answers `actor-not-found`, the answer for an account that does not exist, and not a profile with the name left out: its links would name the person the hide covers. An operator or a bot whose name is hidden is left out of another account's profile. (2) A link on the profile has the shape `GET /account` gives the holder, `target` included, since the target is in the public record already. The RDF of a link is still not built: nothing in the code projects the metadata graph's accounts yet (0007 §7), and a link's triples wait on that.
+
+### A8. How a registry's user page is drawn and its writes refused
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building the rendered user page, 2026-12-17; calls 2 to 5 confirmed by James, 2026-12-17; call 1 unconfirmed
+- **Change:** extends §6
+- **Summary:** Five calls made while building (25 §2.2; 10 §3.4). (1) The site draws the page, from `GET /actor/{key}`: the API's own page reads (`action=parse`, `action=query`) still say a registry's user page does not exist, since no page does. (2) So that the site can ask by the title, `GET /actor/{key}` takes a user name as well as a key, as `/activity?actor=` does, and on a registry answers `registry: {required_link}`, which is also how the site knows the title is a profile. (3) Only the root title with no `action` is drawn; a name with no account, or one hidden from the reader, is an ordinary title with no page, and a subpage is too. (4) Writes are refused in `action=edit` and `action=move`, a move from or to the `User` namespace included; import, revert and rollback are not checked, since a registry has no stored user page for them to act on unless it had some before the setting was turned on. (5) The page shows links only: its credentials wait on awards (§7, §8), and the JSON-LD form at `{base}/user/{id}` on the accounts' RDF (A7). Where the profile cannot be read, the site shows the title as an ordinary page's and no error.
