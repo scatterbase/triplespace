@@ -836,6 +836,40 @@ meaning = "Whether a snak or reference hash that differs from upstream's is kept
 source = "[0006](../decisions/0006-log-integrity-and-erasure.md) §2, A48"
 
 [[setting]]
+key = "integrity.anchor_interval"
+scope = "tenant"
+bound = "tenant"
+group = "exchange"
+type = "duration"
+default = "PT1H"
+meaning = "How far apart the rounds are in which the tenant's newest checkpoints and new segment manifests are submitted to its anchors ([01](01-log-and-records.md) §4.4)"
+source = "[0123](../decisions/0123-anchors-and-beacons.md) §2, §8"
+
+[[setting]]
+key = "integrity.anchors"
+scope = "tenant"
+bound = "tenant"
+group = "exchange"
+type = "json"
+values = "list of anchors, each a name, a kind and what the kind needs: for `opentimestamps`, `calendars` and `headers`"
+default = []
+default_text = "empty"
+meaning = "Services that give evidence of when the tenant's checkpoints existed, and the beacons its records carry ([01](01-log-and-records.md) §4.4, §4.5); empty, the instance calls none"
+source = "[0123](../decisions/0123-anchors-and-beacons.md) §1, §8"
+
+[[setting]]
+key = "integrity.instance_anchors"
+scope = "instance"
+bound = "instance"
+group = "instance"
+type = "json"
+values = "list of anchors, as `integrity.anchors`"
+default = []
+default_text = "empty"
+meaning = "The anchors of the instance's own partitions, and the beacons their records carry ([01](01-log-and-records.md) §4.4, §4.5); empty, they are not anchored"
+source = "[0123](../decisions/0123-anchors-and-beacons.md) §8"
+
+[[setting]]
 key = "integrity.witness_partitions"
 scope = "tenant"
 bound = "tenant"

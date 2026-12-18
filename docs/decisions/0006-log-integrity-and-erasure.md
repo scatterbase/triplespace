@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-18 (A64)
+- **Updated:** 2026-12-18 (A65)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -108,7 +108,7 @@ Three terms are used precisely below:
 ## Open questions
 
 - **Q1. Witnessing.** *Settled by [0081](0081-recovery-keys-and-continuations.md) §6.*
-- **Q2. Timestamp anchoring.** Whether checkpoints should be anchored externally, which is Scatterbase's TS product code.
+- **Q2. Timestamp anchoring.** *Settled by [0123](0123-anchors-and-beacons.md) §1.*
 - **Q3. Where checkpoints are served,.** *Settled by [0022](0022-federation.md) §1.*
 - **Q4. Defaults.** *Settled by A34.*
 - **Q5. Reason classes.** *Settled by [0016](0016-permissions-and-access-control.md) §6.*
@@ -655,3 +655,12 @@ Replaced text: none.
 - **Summary:** `POST /page/{id}/erase` on a thread takes the thread whole where `parts` names `content` with `text`, `comment` and `attestation`: every record loses every part it holds, the attestations that hold what the server minted included, and the thread's rows go, so it is not read, listed or posted to, and its page ID is not used again. James decided that naming `content` does this (A63), and A63 left it unbuilt and refused. The calls made while building it: (1) `content` goes only with all three other parts, and with fewer is still refused with `ts-erase-subject-parts`, since the thread would be gone from every view while the log kept what its posts said; by offset a thread record's `content` stays refused (`ts-erase-structural`). (2) Each talk page the thread was ever on is set back to the newest record of the threads still counted there, and a talk page that no other thread's record names loses its rows, as a rebuild would not mint it; the next thread on that subject mints a talk page under a new ID. A board keeps its page. 0019 A44 adds the table this reads. (3) The talk pages' generations are bumped and their `page:` tags queued with the erasure's. (4) What else names the thread stays as it does for a page erased whole: its activity rows, with their erased bits, its ACLs and its watchers. 01 §5.1, §5.3; 14 §1.5; 03 §4.8.
 
 Replaced text: 01 §5.1; 14 §1.5.
+
+### A65. Anchors and beacons
+
+- **Date:** 2026-12-18
+- **Source:** 0123 §1, §4, §6
+- **Change:** extends §3, §6, §9
+- **Summary:** A checkpoint or segment manifest may be anchored: its signed note's digest is given to services outside the instance whose evidence shows when it existed, stored and served beside the note and no part of it (01 §4.2, §4.4). The attestation map gains `beacon`, a value the server fills on the first record appended to a partition after a newer beacon is stored (01 §2.4, §4.5). A bundle carries each checkpoint's and manifest's anchor proofs, and `verify` replays them at level 1, confirming blocks and beacons against Bitcoin headers only where given a source (01 §8.1, §8.3). Q2 is settled by 0123 §1.
+
+Replaced text: none.

@@ -211,7 +211,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0005 Q3](0005-crate-organization.md) | Publishing to crates.io, | and under which owner. |
 | [0005 Q4](0005-crate-organization.md) | When to extract the shared repository | The trigger in §6 is Scatterbase's first dependency. |
 | [0005 Q5](0005-crate-organization.md) | Whether `scatter.wiki` should redirect | to `scatter.red/terms/v0/` or stay unused. |
-| [0006 Q2](0006-log-integrity-and-erasure.md) | Timestamp anchoring | Whether checkpoints should be anchored externally, which is Scatterbase's TS product code. |
 | [0006 Q6](0006-log-integrity-and-erasure.md) | Key compromise | Revocation and recovery, shared with Scatterbase's identity work. |
 | [0006 Q8](0006-log-integrity-and-erasure.md) | Prior-use acknowledgments for each term | Whether they eventually move from the attestation into a log-level check shared by both products. |
 | [0007 Q2](0007-actor-identity.md) | Issuers in RDF | Whether actor nodes should carry their issuer explicitly, for example `scatter:issuedBy`, or leave consumers to infer it from the IRI template. |
@@ -591,6 +590,9 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0118 Q14](0118-enforcement-below-the-handler.md) | The talk page of a confidential page's subpage | A restriction with `talk` takes the page's talk page, and the page encloses its subpages, but nothing takes a subpage's talk page: `Project talk:Foo/bar` stays open while `Project:Foo` and `Project:Foo/bar` are the group… |
 | [0118 Q15](0118-enforcement-below-the-handler.md) | A list of entities and a cluster the shared view decides | An entity's chain names every graph whose record is in its view, the other members' of its cluster among them (§3). |
 | [0122 Q7](0122-credential-registries.md) | The terms of the pinned Open Badges context | `triplespace-credentials` compiles in a copy of 1EdTech's context file, `context-3.0.3.json`, since a proof must not depend on a fetched one (A11). |
+| [0123 Q4](0123-anchors-and-beacons.md) | The worker | `triplespace anchor` is run by cron, as `triplespace checkpoint` is until the signing worker exists (01 §4.2). |
+| [0123 Q6](0123-anchors-and-beacons.md) | A second kind of beacon | A randomness beacon such as drand gives a new unpredictable value every few seconds where Bitcoin gives one about every ten minutes, and its values verify by a signature rather than a chain of headers. |
+| [0123 Q7](0123-anchors-and-beacons.md) | The header source | §3 names an Esplora-compatible API for block headers. |
 
 ## Pending registry allocations
 

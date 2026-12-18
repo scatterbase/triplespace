@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-11-07 (A13)
+- **Updated:** 2026-12-18 (A14)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0014](0014-caches-and-search.md), [0018](0018-tenants.md), [0023](0023-moderation.md), [0024](0024-subsidiary-accounts.md), [0026](0026-sitelinks.md), [0030](0030-edit-filters.md)
 
@@ -196,3 +196,12 @@ Replaced text: 17 §1.2; 03 §4.2.
 - **Source:** Direct: Claude, while building the record and proof routes (SCA-302), 2026-11-07; confirmed by James, 2026-11-08
 - **Change:** extends §1
 - **Summary:** Calls made building the checkpoint, manifest, consistency and key-chain routes of §1. (1) A partition is named by its name on the tenant, as its origin line has it, so a name may hold `/`; the path is read from its end (`…/checkpoint`, `…/checkpoint/{size}`, `…/segment/{n}`, `…/consistency`). Only a partition published to the caller is served, as on the record routes (0012 A85). (2) `GET /.well-known/tlog/keys` serves the instance's `key:` records, the chain that signs every checkpoint, as a CBOR sequence (RFC 8742) of canonical records; the tenant's `recovery-key`, `continuation` and `continuation-cancel` records (0081 §9) are not written by anything yet, and join the sequence when they are. (3) A consistency proof is served between any two tree sizes up to the head, not only between stored checkpoints, on a `logged` partition; a `hashed` partition has segment manifests and nothing else here. (4) Proofs are computed from the stored interior nodes of `log.merkle_node`. Chapter text: 17 §1.1.
+
+### A14. Anchor proofs and a record's time are published
+
+- **Date:** 2026-12-18
+- **Source:** 0123 §9
+- **Change:** extends §1
+- **Summary:** An instance publishes each checkpoint's and manifest's anchor proofs at `/.well-known/tlog/{partition}/anchors/{tree size}` and `/segment/{n}/anchors`, and a record's time with what each bound rests on at `GET /record/{partition}/{offset}/time` (17 §1.1).
+
+Replaced text: none.

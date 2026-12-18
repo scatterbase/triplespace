@@ -8,7 +8,7 @@ This chapter covers what leaves an instance for another party and what comes bac
 
 ### 1.1 What an instance publishes
 
-*Sources: [0022](../decisions/0022-federation.md) §1; [0081](../decisions/0081-recovery-keys-and-continuations.md) §9; [0013](../decisions/0013-postgres-storage.md) §8; [0012](../decisions/0012-api-requirements.md) §5.*
+*Sources: [0022](../decisions/0022-federation.md) §1, A14; [0081](../decisions/0081-recovery-keys-and-continuations.md) §9; [0013](../decisions/0013-postgres-storage.md) §8; [0012](../decisions/0012-api-requirements.md) §5; [0123](../decisions/0123-anchors-and-beacons.md) §9.*
 
 Every instance, for each tenant that has a provider code ([0015](../decisions/0015-record-format-and-partition-registry.md) §5), publishes at the tenant's base:
 
@@ -20,6 +20,7 @@ Every instance, for each tenant that has a provider code ([0015](../decisions/00
 | The **activity stream**, with `Last-Event-ID` carrying the per-partition resume token ([16](16-logs-feeds-and-notifications.md) §4.4); filtered to `source = local`, `bodies=1` makes each row carry its record's header and body, so a reader need not fetch records one by one | `GET /activity/stream` | [0020](../decisions/0020-change-feeds.md) §4, [0022](../decisions/0022-federation.md) §2 |
 | **Records**: header and body of any record in a public partition, redacted as any response is | `GET /record/{partition}/{offset}` | [0012](../decisions/0012-api-requirements.md) §5 |
 | **Checkpoints and segment manifests**, current and historical, as C2SP signed notes ([01](01-log-and-records.md) §4.2) | `{base}/.well-known/tlog/{partition name}/checkpoint` and `/checkpoint/{tree size}`; manifests at `/segment/{n}` | [0006](../decisions/0006-log-integrity-and-erasure.md) §6 |
+| **Anchor proofs**: for a checkpoint or a segment manifest, each anchor's name and kind, the proof's state, the proof itself and the block a complete one ends in ([01](01-log-and-records.md) §4.4); and a record's time, with what each bound rests on ([01](01-log-and-records.md) §4.6). Not built | `{base}/.well-known/tlog/{partition name}/anchors/{tree size}` and `/segment/{n}/anchors`; `GET /record/{partition}/{offset}/time` | [0123](../decisions/0123-anchors-and-beacons.md) §9 |
 | **Inclusion and consistency proofs** | `GET /record/{partition}/{offset}/proof?checkpoint=`; `GET /.well-known/tlog/{name}/consistency?from=&to=`; and the multi-proof `GET /record/proofs?partition=&checkpoint=&from=&to=` for a range of records against one checkpoint, with their shared upper path sent once | [0006](../decisions/0006-log-integrity-and-erasure.md) §9, [0012](../decisions/0012-api-requirements.md) §5 |
 | The **key chain**: every `key:` record of the tenant's `config` partition ([08](08-tenants-and-instances.md) §2.4), with its `recovery-key`, `continuation` and `continuation-cancel` records, so a reader has the chain of custody from one URL ([0081](../decisions/0081-recovery-keys-and-continuations.md) §9) | `GET /.well-known/tlog/keys` | [0015](../decisions/0015-record-format-and-partition-registry.md) §3, [0018](../decisions/0018-tenants.md) §2 |
 

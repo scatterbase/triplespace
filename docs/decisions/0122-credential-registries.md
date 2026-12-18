@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-18 (A13)
+- **Updated:** 2026-12-18 (A14)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -265,3 +265,12 @@ Replaced text: 22 §2.1.
 - **Summary:** `triplespace-credentials` builds an award's `OpenBadgeCredential`, an achievement's `Achievement` and a status list's credential from plain values, and the calls it took are these. (1) The crate is given the values the roles hold, already read, and has no edge to the Wikibase crates: reading an award's statements is the issuer's and the server's. (2) The name an award shows is the subject's `identifier`, one `IdentityObject` of `identityType` `name`, unhashed, which is where Open Badges puts a recipient's name; where the name came from is the credential's `description`, a sentence the caller words, because neither context has a term for it and a term of our own would need a third context that verifiers fetch. (3) The credential's `name` is the achievement's label. An achievement's `criteria` is the `criteria` statement's address as the criteria's `id`, and an empty object where the item has none, Open Badges requiring the member; its label and description are given in one language, the contexts having no language maps for them. (4) A status entry's `id` is the list's IRI with `#{index}`, the list's subject is the list's IRI with `#list`, and a list names its issuer by IRI where an award embeds the profile. (5) A list's GZIP header carries no time and no system, so the same bits give the same text; reading one refuses fewer than 131,072 bits and more than 1 MiB once decompressed. GZIP is `flate2` and base64url is `base64`, both in the workspace already, which the crate map gains as edges. The issuer profile's verification methods are not built. The chapter text is 25 §5.1.
 
 Replaced text: 22 §2.1.
+
+### A14. A credential's answer names the record that holds it
+
+- **Date:** 2026-12-18
+- **Source:** 0123 §9
+- **Change:** extends §12
+- **Summary:** `GET /credential/{id}?status=1` is to answer with `record` beside `status` and `credential`: the partition and offset of the upload that stored the signed bytes, whose time bounds `GET /record/{partition}/{offset}/time` gives, so that a verifier need not trust the proof's `created` (25 §5.2; 01 §4.6). Not built.
+
+Replaced text: none.
