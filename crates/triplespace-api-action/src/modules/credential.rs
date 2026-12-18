@@ -7,12 +7,19 @@
 //! the file; anything else, and every request on a tenant that is no registry, is
 //! `ts-no-credential`.
 //!
-//! Not built yet: the check of a stored credential's proof before it is served, which
-//! needs `triplespace-credentials` (25 §6), and the achievement, issuer and key documents.
+//! A stored document is checked before it is served (25 §6; 0122 A12): it is the kind of
+//! credential the route serves, and one of its proofs verifies (`triplespace-credentials`)
+//! with a signing key of this tenant that was in force when the proof says it was made
+//! and whose account is in `credential-issuer`. A document that fails is not served,
+//! since its bytes are not what a registry vouches for.
+//!
+//! Not built yet: the achievement, issuer and key documents.
 
 use axum::body::Bytes;
 use scatter_blob::{Key, Scope, Sha256};
 use serde_json::Value;
+use triplespace_credentials::Contexts;
+use triplespace_projections::queries;
 
 use crate::api::Ctx;
 use crate::response::ApiError;
@@ -108,9 +115,100 @@ pub fn status_of(entity: &Value, revoked: Option<&str>, expires: Option<&str>, n
     }
 }
 
-/// The current bytes of the file `title` names, where the caller may read it and it is a
-/// JSON document.
-async fn stored(ctx: &mut Ctx, title: &str) -> Result<Stored, ApiError> {
+/// The group a registry's issuers are in (25 §4.2).
+const ISSUERS: &str = "credential-issuer";
+
+/// Checks a stored document (25 §6): a credential of `kind` with a proof an issuer of
+/// this tenant made with a key in force at the time the proof gives. `Err` says why not.
+async fn check(ctx: &Ctx, bytes: &[u8], kind: &str) -> Result<Result<(), String>, ApiError> {
+    let Ok(Value::Object(doc)) = serde_json::from_slice::<Value>(bytes) else {
+        return Ok(Err("it is not a JSON object".into()));
+    };
+    let is_kind = match doc.get("type") {
+        Some(Value::String(one)) => one == kind,
+        Some(Value::Array(list)) => list.iter().any(|t| t.as_str() == Some(kind)),
+        _ => false,
+    };
+    if !is_kind {
+        return Ok(Err(format!("it is not a {kind}")));
+    }
+    let proofs = match doc.get("proof") {
+        Some(Value::Array(list)) => list.clone(),
+        Some(one) => vec![one.clone()],
+        None => Vec::new(),
+    };
+    // One valid proof is enough (25 §5.1): each is tried alone, so that the key that
+    // verifies is the one whose standing was checked.
+    let mut why = "it has no proof".to_owned();
+    for proof in proofs {
+        let key = match issuer_key(ctx, &proof).await? {
+            Ok(key) => key,
+            Err(e) => {
+                why = e;
+                continue;
+            }
+        };
+        let mut one = doc.clone();
+        one.insert("proof".into(), proof);
+        match triplespace_credentials::verify(&Value::Object(one), &Contexts::pinned(), |_| {
+            Some(key)
+        }) {
+            Ok(_) => return Ok(Ok(())),
+            Err(e) => why = e.to_string(),
+        }
+    }
+    Ok(Err(why))
+}
+
+/// The key a proof names, where it is `{tenant base}…/credential/key/{key id}` (25 §5.2),
+/// a signing key of this tenant in force at the proof's `created`, and its account is an
+/// issuer now. `Err` says why not.
+async fn issuer_key(
+    ctx: &Ctx,
+    proof: &Value,
+) -> Result<Result<ed25519_dalek::VerifyingKey, String>, ApiError> {
+    let text = |name: &str| proof.get(name).and_then(Value::as_str);
+    let key_id = text("verificationMethod")
+        .and_then(|m| m.strip_prefix(ctx.tenant.public_base.trim_end_matches('/')))
+        .and_then(|rest| rest.rsplit_once("/credential/key/"))
+        .map(|(_, id)| id)
+        .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()));
+    let Some(key_id) = key_id else {
+        return Ok(Err("its proof names no key of this registry".into()));
+    };
+    let tenant = &ctx.tenant.slug;
+    let Some((actor, key)) = queries::actors::signing_key(ctx.db(), tenant, key_id).await? else {
+        return Ok(Err(format!("no signing key {key_id} is registered")));
+    };
+    let Some(made) = text("created").and_then(triplespace_projections::feed::parse_timestamp)
+    else {
+        return Ok(Err("its proof's created is not a time".into()));
+    };
+    let in_force = made >= key.valid_from
+        && key.valid_until.is_none_or(|t| made < t)
+        && key.revoked_at.is_none_or(|t| made < t);
+    if !in_force {
+        return Ok(Err(format!(
+            "key {key_id} was not in force when it was signed"
+        )));
+    }
+    let now = i64::try_from(crate::edit::now_micros()).unwrap_or(i64::MAX);
+    let issuer = queries::actors::memberships(ctx.db(), tenant, &actor, now)
+        .await?
+        .iter()
+        .any(|(group, _)| group == ISSUERS);
+    if !issuer {
+        return Ok(Err(format!("key {key_id} is not an issuer's")));
+    }
+    let public = <[u8; 32]>::try_from(key.public_key.as_slice())
+        .ok()
+        .and_then(|bytes| ed25519_dalek::VerifyingKey::from_bytes(&bytes).ok());
+    Ok(public.ok_or_else(|| format!("key {key_id} is not an Ed25519 key")))
+}
+
+/// The current bytes of the file `title` names, where the caller may read it, it is a
+/// JSON document and it passes [`check`] as a credential of `kind`.
+async fn stored(ctx: &mut Ctx, title: &str, kind: &str) -> Result<Stored, ApiError> {
     let (_, version) = super::imageinfo::readable_current(ctx, title)
         .await
         .map_err(|e| if e.code == "internal" { e } else { missing() })?
@@ -126,6 +224,13 @@ async fn stored(ctx: &mut Ctx, title: &str) -> Result<Stored, ApiError> {
         .get(&Key::sha256(scope, hash))
         .await
         .map_err(ApiError::internal)?;
+    if let Err(why) = check(ctx, &bytes, kind).await? {
+        eprintln!(
+            "credential: {}: {title} is not served: {why}",
+            ctx.tenant.slug
+        );
+        return Err(missing());
+    }
     Ok(Stored { bytes, sha256 })
 }
 
@@ -160,7 +265,7 @@ pub async fn award(ctx: &mut Ctx, id: &str) -> Result<(Stored, Status), ApiError
         role(&settings, "expires").as_deref(),
         crate::edit::now_micros(),
     );
-    Ok((stored(ctx, &file).await?, status))
+    Ok((stored(ctx, &file, "OpenBadgeCredential").await?, status))
 }
 
 /// `GET /credential/status/{n}`: status list `n`, the newest version an issuer signed.
@@ -177,7 +282,12 @@ pub async fn status_list(ctx: &mut Ctx, n: &str) -> Result<Stored, ApiError> {
     if !canonical {
         return Err(missing());
     }
-    stored(ctx, &format!("Credential status {n}.json")).await
+    stored(
+        ctx,
+        &format!("Credential status {n}.json"),
+        "BitstringStatusListCredential",
+    )
+    .await
 }
 
 #[cfg(test)]

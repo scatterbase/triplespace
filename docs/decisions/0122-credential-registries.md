@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-17 (A11)
+- **Updated:** 2026-12-18 (A12)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -230,7 +230,7 @@ Replaced text: 25 §3, §4.3, §5.1.
 ### A9. How the stored credential and status list are answered
 
 - **Date:** 2026-12-17
-- **Source:** Direct: Claude, while building `GET /credential/{id}` and `GET /credential/status/{n}`, 2026-12-17; unconfirmed
+- **Source:** Direct: Claude, while building `GET /credential/{id}` and `GET /credential/status/{n}`, 2026-12-17; confirmed by James, 2026-12-17
 - **Change:** extends §10, §12
 - **Summary:** Six calls on how the two routes that read stored bytes answer. (1) Anything they cannot serve is one answer, 404 `ts-no-credential`: a tenant that is no registry, an ID that is not a local item's, an award the caller may not read or with no `credential` statement, a file the caller may not read or that is not a JSON document, and a list number not written as an issuer writes it, in decimal with no leading zero. (2) An award's status is read from its statements of every rank but deprecated: `revoked` where a `revoked` statement stands, whatever it holds, else `expired` where an `expires` statement's time has passed; an expiry that names no instant, such as a year alone, does not expire the award here, the credential's own `validUntil` being what a verifier checks. (3) `?status=1` answers `{status, credential}` as `application/json`, the credential parsed from the stored bytes. (4) The `ETag` is the bytes' SHA-256 with the status, and every answer is `no-cache`, so a revocation shows on the next read while an unchanged answer costs a 304. (5) Both answers carry `Access-Control-Allow-Origin: *`, exposing `Credential-Status`, since a verifier is usually a page on another origin. (6) A status list has no `Credential-Status` header. The chapter text is 25 §5.2.
 
@@ -249,3 +249,10 @@ Replaced text: 25 §3, §4.3, §5.1.
 - **Summary:** `triplespace-credentials` takes JSON-LD expansion from `oxjsonld` and RDFC-1.0 from `oxrdf`'s `rdfc-10` feature, with `sha2`, beside `serde_json` and `ed25519-dalek`, and stays pure. (1) A spike held the two crates to the W3C's `eddsa-rdfc-2022` vectors and to pyld's canonical form of an Open Badges award and a status list: the first vector's canonical forms, hashes and signature are reproduced byte for byte, and so are pyld's forms. Writing our own would mean owning JSON-LD context processing and expansion, some seven thousand lines in `oxjsonld`, most of which the two contexts a credential names exercise; `oxjsonld` is of the family 22 §1.2 rule 5 names and adds three crates to the build. (2) A document with a term none of its contexts defines is refused, found by expanding it a second time under a catch-all vocabulary put first: `oxjsonld` has no safe mode, and Data Integrity asks one of a signer. The same check turns a fault of `oxjsonld` 0.2.8 into a refusal: a node with two types that each bring a scoped context gets only the last, which the W3C's second vector shows. No node of a registry's credentials has two such types. (3) Base58btc, for a proof's value and a `Multikey`, is written in the crate rather than taken from one. (4) `oxjsonld` and `oxttl` each pin one release of `oxrdf`, so the three move together, here to `oxrdf` 0.3.6, and `getrandom` moves to 0.4 with it. (5) Checking a document accepts the first proof by this cryptosuite for `assertionMethod` that verifies, with the key given by the caller for the proof's `verificationMethod`, and leaves the key's validity at that time to the caller; contexts are a value passed in, the pinned set being Verifiable Credentials 2.0 and Open Badges 3.0.3. (6) The vectors are a sample set, `docs/samples/vc-di-eddsa/`. The crate holds the canonical form, the proof and `Multikey` so far; the Open Badges mapping and the status lists are not built. The chapter text is 25 §5.1, §6.
 
 Replaced text: 22 §2.1.
+
+### A12. What the server checks before it serves a stored credential
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while building the check of a stored credential, 2026-12-18; unconfirmed
+- **Change:** extends §10, §15
+- **Summary:** Five calls made building the check. (1) A stored document is served only if it is the kind the route serves (`OpenBadgeCredential` for an award, `BitstringStatusListCredential` for a status list) and one of its proofs verifies by `triplespace-credentials`, which also refuses a term its contexts do not define (A11). (2) The proof's `verificationMethod` must be `{tenant base}…/credential/key/{key id}`, the key a signing key of this tenant, in force at the proof's `created` (registered by then, not expired, not yet revoked), and its account in `credential-issuer` when the document is read. Without the last, anyone who may upload could replace a status list with one signed by a key of their own. (3) Each proof is tried alone, with the key its own `verificationMethod` names, so the key that verifies is the one whose standing was checked. (4) A document that fails is answered as a missing one, 404 `ts-no-credential`, with the reason in the server's log; where the newest version of a status list fails, no older version is served in its place. (5) A proof's `created` is the issuer's own statement and is not compared with the upload's time, so a proof dated in the future passes. Not done: a bound on the work of canonicalising an uploaded document, which `oxrdf` does not offer. The chapter text is 25 §6.
