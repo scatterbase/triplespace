@@ -1,7 +1,7 @@
 //! Badges as the skin draws them (0114 §4; 19 §1.6): one component for every badge, on an
 //! entity, a property, a value, a sitelink or a statement.
 //!
-//! The icons are Codex's (`@wikimedia/codex-icons` 2.8.0), by the names the badge registry
+//! The icons are Codex's (`@wikimedia/codex-icons` 2.9.0), by the names the badge registry
 //! gives (`check`, `star`, …): their SVG paths are copied here under that package's MIT
 //! licence, Copyright (c) 2011-2022 Wikimedia Design & OOUI team and other contributors.
 
