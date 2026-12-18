@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-17 (A32)
+- **Updated:** 2026-12-17 (A33)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0018](0018-tenants.md), [0023](0023-moderation.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -95,7 +95,7 @@ James's direction is to make the relation structural: a bot is a **subsidiary ac
 - **Q6. Key rotation.** Whether to enforce an expiry by default, and whether to notify the operator before one.
 - **Q7. Default limits** in §5, once measured against real bot and human editing rates.
 - **Q8. Subsidiaries of subsidiaries** are refused; whether an organisation account (a primary account held by a group of people) needs a different shape is a policy question for instances that want one.
-- **Q9. Signing the creation of an entity whose ID the server mints.** The content of a `create` holds the entity's ID and its statements' IDs, which contain it, so a client cannot sign a create before the server has minted the ID, and the server may not fill a value into a signed part ([0015](0015-record-format-and-partition-registry.md) A53). Until this is settled a signed write cannot create a numbered entity, and under `signing.require_for_bot` a subsidiary cannot create one at all, which a credential registry's award needs ([0122](0122-credential-registries.md) §9). The options seen while building A31: the client reserves an ID first and creates under it, the server refusing an ID it did not reserve for that account; awards become keyed entities, whose IDs the client chooses; or the minted ID moves out of the content, which the statement IDs make hard. `create-or-add` over HTTP, which the award uses, is not built either.
+- **Q9. Signing the creation of an entity whose ID the server mints.** *Settled by A33.*
 - **Q10. What a signature covers on a page edit.** The preimage is over the content and comment parts, and a page's text is the record's fourth part ([0015](0015-record-format-and-partition-registry.md) A71), so a signature in that form covers the title, model and summary and not the text. Whether the preimage takes every further part a payload type declares, or the page operation carries a hash of its text, is a change to the record format; until it is decided `action=edit` takes no signature.
 
 ## References
@@ -362,3 +362,12 @@ Replaced text: 07 §5.4; 01 §2.4.
 - **Source:** Direct: Claude, while fixing the signing-key finding of the 2026-12-17 code review, 2026-12-17; confirmed by James, 2026-12-18
 - **Change:** extends §4
 - **Summary:** A signing key is registered to one account on a tenant. Registering a public key that another account of the tenant has registered, revoked or not, is refused with the new code `ts-signing-key-taken` (409), and a signature verifies only for the account that registered its key first, so that a copy registered before this check signs for nobody else. Without it an account could register another's public key and replay a write the other signed as its own: the preimage covers the content and comment, not the actor (01 §2.4). Registration takes a transaction-scoped advisory lock on the tenant and key ID before the check, so two accounts registering one key at once cannot both pass it. The check is per tenant, as `view.signing_key` and the `actors` partition are; the same public key on two tenants is left allowed, which a signed record copied between tenants could exploit, and an instance-wide check would tell one tenant's operator that a key is in use on another: James's to decide. An account that registers a key before its holder does (having learned the public key elsewhere) keeps it, and the holder must use another. Chapter text: 07 §5.4.
+
+### A33. A signed create is made under an ID the client reserved
+
+- **Date:** 2026-12-17
+- **Source:** Direct: James, design discussion of 2026-12-17
+- **Change:** amends §4
+- **Summary:** A client that signs the creation of a numbered entity first reserves the ID: it asks the server for one, the server mints it from the tenant's ordinary sequence and records it against the account, and the client then signs and sends a create that names it. The server accepts a create under a stated ID only from the account it reserved that ID for, and only once; a reservation that is never used lapses and leaves a gap in the sequence, which is never filled. So the content a signature covers holds the entity's ID and its statements' IDs before it is signed, the server still fills nothing into a signed part, and a subsidiary under `signing.require_for_bot` can create an entity, which a credential registry's award needs (0122 §9). The alternatives were keyed awards, whose IDs the client chooses, which would have changed how a status list's position is derived from the award's number (25 §5.1), and moving the minted ID out of the signed content, a change to the record format. Settles Q9. The route, the reservation's lifetime and `create-or-add` over HTTP are not built yet. The chapter text is 07 §5.4.
+
+Replaced text: 07 §5.4.

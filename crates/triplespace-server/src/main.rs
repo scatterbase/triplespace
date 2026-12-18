@@ -665,6 +665,11 @@ async fn run() -> Result<()> {
             app.l1().clone(),
         ));
     }
+    // The erasure worker (01 §5.2; 0013 A121): the tables an erasure left old row versions
+    // in are vacuumed as soon as it commits, not when autovacuum next comes to them.
+    tokio::spawn(triplespace_projections::vacuum::run_forever(
+        app.pool().clone(),
+    ));
     // L0 serves what can go stale only while it hears the projections' changes (03 §9.2;
     // 0014 A38).
     tokio::spawn(triplespace_api_action::l0::listen(

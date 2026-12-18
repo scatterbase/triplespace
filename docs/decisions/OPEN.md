@@ -25,6 +25,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0006 A41](0006-log-integrity-and-erasure.md#a41-how-a-stale-base-is-patched) | 2026-12-12 | How a stale base is patched |
 | [0006 A46](0006-log-integrity-and-erasure.md#a46-how-the-base-check-is-held-and-refused) | 2026-12-13 | How the base check is held and refused |
 | [0006 A49](0006-log-integrity-and-erasure.md#a49-how-the-guards-fail-mode-and-total-are-built) | 2026-12-13 | How the guard's fail mode and total are built |
+| [0006 A64](0006-log-integrity-and-erasure.md#a64-a-thread-erased-with-its-content-is-gone-its-talk-pages-are-set-back) | 2026-12-18 | A thread erased with its content is gone; its talk pages are set back |
 | [0008 A55](0008-namespaces-and-document-pages.md#a55-the-site-is-told-the-wikis-names-for-registered-namespaces) | 2026-12-06 | The site is told the wiki's names for registered namespaces |
 | [0009 A17](0009-keyed-entity-types-and-domain.md#a17-only-same-as-with-a-keyword-or-notation-is-refused) | 2026-11-20 | Only `same-as` with a keyword or notation is refused |
 | [0010 A49](0010-site-ui.md#a49-the-compare-form-and-the-diff-views-the-calls-made-building-them) | 2026-11-04 | The compare form and the diff views: the calls made building them |
@@ -77,6 +78,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0019 A34](0019-discussions.md#a34-a-posts-links-rows-from-the-thread-labels-and-missing-pages-in-markdown) | 2026-12-06 | A post's links: rows from the thread, labels and missing pages in markdown |
 | [0019 A35](0019-discussions.md#a35-a-talk-pages-log-is-composite-as-its-history-is) | 2026-12-06 | A talk page's log is composite, as its history is |
 | [0019 A38](0019-discussions.md#a38-a-talk-page-in-one-read-its-latest-revision-and-the-thread-settings-in-siteinfo) | 2026-12-06 | A talk page in one read, its latest revision, and the thread settings in siteinfo |
+| [0019 A44](0019-discussions.md#a44-viewtalkpagethread-each-thread-that-has-been-on-a-talk-page) | 2026-12-18 | `view.talk_page_thread`: each thread that has been on a talk page |
 | [0020 A20](0020-change-feeds.md#a20-there-is-no-actionunwatch) | 2026-11-09 | There is no `action=unwatch` |
 | [0020 A22](0020-change-feeds.md#a22-an-entitys-history-reads-its-cluster-when-it-is-read) | 2026-12-04 | An entity's history reads its cluster when it is read |
 | [0020 A23](0020-change-feeds.md#a23-the-activity-stream-as-built-and-the-live-updates-switch) | 2026-12-04 | The activity stream as built, and the Live updates switch |
@@ -184,7 +186,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0119 A8](0119-the-shared-cache-in-valkey.md#a8-shared-entity-entries-and-the-t-and-prov-keys) | 2026-12-14 | Shared entity entries, and the `t:` and `prov:` keys |
 | [0119 A9](0119-the-shared-cache-in-valkey.md#a9-the-d-th-tp-and-sug-keys-and-what-a-vis-segment-is-computed-for) | 2026-12-14 | The `d:`, `th:`, `tp:` and `sug:` keys, and what a `{vis}` segment is computed for |
 | [0122 A3](0122-credential-registries.md#a3-a-random-name-is-drawn-when-the-account-is-made) | 2026-12-17 | A random name is drawn when the account is made |
-| [0122 A9](0122-credential-registries.md#a9-how-the-stored-credential-and-status-list-are-answered) | 2026-12-17 | How the stored credential and status list are answered |
+| [0122 A12](0122-credential-registries.md#a12-what-the-server-checks-before-it-serves-a-stored-credential) | 2026-12-18 | What the server checks before it serves a stored credential |
 
 ## Open questions
 
@@ -227,7 +229,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0013 Q1](0013-postgres-storage.md) | Measured sizes | Record, `entity_ref` and `term` sizes for a full Wikidata mirror, and the compression ratio of canonical CBOR under `lz4` versus `zstd` (which needs an extension or a newer Postgres). |
 | [0013 Q2](0013-postgres-storage.md) | Where large mirrors live | Whether mirror child tables should go to a separate database or tablespace, or whether their bodies should move to object storage behind the same `LogStore` trait once measured sizes justify it. |
 | [0013 Q4](0013-postgres-storage.md) | Statement rows for the local graph | Whether `statement_assertion` should also index property and rank for every local statement, so that per-property views of large local entities can be paged in SQL instead of from the blob. |
-| [0013 Q5](0013-postgres-storage.md) | Vacuum policy | How soon after an `erase` the affected child table is vacuumed, and whether `VACUUM FULL` is the default for reason class `legal`. |
 | [0013 Q8](0013-postgres-storage.md) | Partition count at farm scale | and whether small tenants share physical child tables (0018 Q1). |
 | [0013 Q9](0013-postgres-storage.md) | The addressing projection's role | §7 runs it under the notifier's role because it writes to `private`; whether `ops.projection_state` should record its position like the others, or `private.inbox` should carry its own high-water mark, is an implementatio… |
 | [0014 Q1](0014-caches-and-search.md) | TTL ceilings and `s-maxage` | in §4 and §6 are starting values. |
@@ -266,7 +267,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0024 Q6](0024-subsidiary-accounts.md) | Key rotation | Whether to enforce an expiry by default, and whether to notify the operator before one. |
 | [0024 Q7](0024-subsidiary-accounts.md) | Default limits | in §5, once measured against real bot and human editing rates. |
 | [0024 Q8](0024-subsidiary-accounts.md) | Subsidiaries of subsidiaries | are refused; whether an organisation account (a primary account held by a group of people) needs a different shape is a policy question for instances that want one. |
-| [0024 Q9](0024-subsidiary-accounts.md) | Signing the creation of an entity whose ID the server mints | The content of a `create` holds the entity's ID and its statements' IDs, which contain it, so a client cannot sign a create before the server has minted the ID, and the server may not fill a value into a signed part (001… |
 | [0024 Q10](0024-subsidiary-accounts.md) | What a signature covers on a page edit | The preimage is over the content and comment parts, and a page's text is the record's fourth part (0015 A71), so a signature in that form covers the title, model and summary and not the text. |
 | [0025 Q1](0025-oauth-server.md) | OAuth 1.0a shim | Whether to serve `Special:OAuth/initiate\|authorize\|token` with HMAC-SHA1 signing for Pywikibot's OAuth login and other 1.0a-only tools, or to point them at bot passwords (0024 §4) and leave 1.0a unimplemented. |
 | [0025 Q2](0025-oauth-server.md) | OpenID Connect | Whether `/oauth/identify` should grow into an OIDC `userinfo` with an ID token, so that other sites can offer "log in with this instance". |

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-18 (A12)
+- **Updated:** 2026-12-18 (A13)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -230,7 +230,7 @@ Replaced text: 25 §3, §4.3, §5.1.
 ### A9. How the stored credential and status list are answered
 
 - **Date:** 2026-12-17
-- **Source:** Direct: Claude, while building `GET /credential/{id}` and `GET /credential/status/{n}`, 2026-12-17; unconfirmed
+- **Source:** Direct: Claude, while building `GET /credential/{id}` and `GET /credential/status/{n}`, 2026-12-17; confirmed by James, 2026-12-17
 - **Change:** extends §10, §12
 - **Summary:** Six calls on how the two routes that read stored bytes answer. (1) Anything they cannot serve is one answer, 404 `ts-no-credential`: a tenant that is no registry, an ID that is not a local item's, an award the caller may not read or with no `credential` statement, a file the caller may not read or that is not a JSON document, and a list number not written as an issuer writes it, in decimal with no leading zero. (2) An award's status is read from its statements of every rank but deprecated: `revoked` where a `revoked` statement stands, whatever it holds, else `expired` where an `expires` statement's time has passed; an expiry that names no instant, such as a year alone, does not expire the award here, the credential's own `validUntil` being what a verifier checks. (3) `?status=1` answers `{status, credential}` as `application/json`, the credential parsed from the stored bytes. (4) The `ETag` is the bytes' SHA-256 with the status, and every answer is `no-cache`, so a revocation shows on the next read while an unchanged answer costs a 304. (5) Both answers carry `Access-Control-Allow-Origin: *`, exposing `Credential-Status`, since a verifier is usually a page on another origin. (6) A status list has no `Credential-Status` header. The chapter text is 25 §5.2.
 
@@ -250,7 +250,14 @@ Replaced text: 25 §3, §4.3, §5.1.
 
 Replaced text: 22 §2.1.
 
-### A12. What an award's credential and a status list hold
+### A12. What the server checks before it serves a stored credential
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while building the check of a stored credential, 2026-12-18; unconfirmed
+- **Change:** extends §10, §15
+- **Summary:** Five calls made building the check. (1) A stored document is served only if it is the kind the route serves (`OpenBadgeCredential` for an award, `BitstringStatusListCredential` for a status list) and one of its proofs verifies by `triplespace-credentials`, which also refuses a term its contexts do not define (A11). (2) The proof's `verificationMethod` must be `{tenant base}…/credential/key/{key id}`, the key a signing key of this tenant, in force at the proof's `created` (registered by then, not expired, not yet revoked), and its account in `credential-issuer` when the document is read. Without the last, anyone who may upload could replace a status list with one signed by a key of their own. (3) Each proof is tried alone, with the key its own `verificationMethod` names, so the key that verifies is the one whose standing was checked. (4) A document that fails is answered as a missing one, 404 `ts-no-credential`, with the reason in the server's log; where the newest version of a status list fails, no older version is served in its place. (5) A proof's `created` is the issuer's own statement and is not compared with the upload's time, so a proof dated in the future passes. Not done: a bound on the work of canonicalising an uploaded document, which `oxrdf` does not offer. The chapter text is 25 §6.
+
+### A13. What an award's credential and a status list hold
 
 - **Date:** 2026-12-18
 - **Source:** Direct: Claude, while building the Open Badges mapping and the status lists in `triplespace-credentials`, 2026-12-18; confirmed by James, 2026-12-18

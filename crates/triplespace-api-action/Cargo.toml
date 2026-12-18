@@ -15,6 +15,7 @@ scatter-blob.workspace = true
 scatter-files.workspace = true
 futures-util.workspace = true
 triplespace-files.workspace = true
+triplespace-credentials.workspace = true
 scatter-actors.workspace = true
 scatter-challenge.workspace = true
 scatter-ingest.workspace = true

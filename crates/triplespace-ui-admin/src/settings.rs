@@ -67,6 +67,8 @@ pub const TENANCY: &str = "tenancy";
 pub const VISIBILITY: &str = "visibility";
 /// The section of the instance's defaults for wikis.
 pub const DEFAULTS: &str = "defaults";
+/// The Public files section's ID (12 §4.5).
+pub const PUBLIC_FILES: &str = "public-files";
 
 /// The text of a registry entry's Markdown description, for the help shown while its
 /// message is missing: links reduced to their text, code marks dropped.
@@ -332,6 +334,28 @@ pub enum SectionBody {
         /// The form, for a viewer holding a token.
         form: Option<Box<VisibilityForm>>,
     },
+    /// The site assets the wiki's settings name (12 §4.5).
+    PublicFiles {
+        /// The files.
+        files: Vec<PublicFile>,
+        /// What to say where there are none.
+        none: String,
+    },
+}
+
+/// One site asset: a file anyone may fetch because a setting names it.
+#[derive(Debug, Clone, Serialize)]
+pub struct PublicFile {
+    /// The file's title, with its namespace.
+    pub title: String,
+    /// The file page.
+    pub href: String,
+    /// The label of the setting that names it.
+    pub setting: String,
+    /// The setting's key.
+    pub key: String,
+    /// Which version is pinned.
+    pub pinned: Option<String>,
 }
 
 /// One tenancy switch.
@@ -866,6 +890,43 @@ fn tenancy_model(
     }
 }
 
+/// **Public files** (12 §4.5; 19 §2.8): every file a `site-asset` setting of the wiki
+/// names, with the setting, since naming it there is what lets anyone fetch it.
+fn public_files_model(m: &Messages, loaded: &Loaded) -> SettingsSection {
+    let files = loaded
+        .schema
+        .settings
+        .iter()
+        .filter(|d| Kind::of(d.edited_as()) == Kind::Asset)
+        .filter_map(|d| {
+            let value = loaded.settings.settings.get(&d.key)?.value.as_ref()?;
+            let title = value.get("title")?.as_str()?.to_owned();
+            Some(PublicFile {
+                href: format!("/wiki/{}", title_url(&title)),
+                title,
+                setting: label(m, d),
+                key: d.key.clone(),
+                pinned: value
+                    .get("sha1")
+                    .and_then(Value::as_str)
+                    .map(|h| m.with("ts-settings-asset-pinned", &[&h[..h.len().min(8)]])),
+            })
+        })
+        .collect();
+    SettingsSection {
+        id: PUBLIC_FILES.into(),
+        title: m.get("ts-settings-group-public-files"),
+        intro: Some(m.get("ts-settings-public-files-intro")),
+        saved: None,
+        errors: Vec::new(),
+        form: None,
+        body: SectionBody::PublicFiles {
+            files,
+            none: m.get("ts-settings-public-files-none"),
+        },
+    }
+}
+
 /// A default's control: a boolean is a select of on, off and no default, since a
 /// checkbox cannot say "none"; other types as their own control.
 fn default_control_model(
@@ -1053,6 +1114,10 @@ fn page_model(
     if let Some(v) = visibility_model(m, cx, loaded, back, saved) {
         tab(m.get("ts-settings-group-visibility"), VISIBILITY);
         sections.push(v);
+    }
+    if scope == Scope::Wiki {
+        tab(m.get("ts-settings-group-public-files"), PUBLIC_FILES);
+        sections.push(public_files_model(m, loaded));
     }
     tab(m.get("ts-settings-group-tenancy"), TENANCY);
     sections.push(tenancy_model(m, scope, loaded, back, saved));

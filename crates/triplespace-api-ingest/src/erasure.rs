@@ -11,7 +11,8 @@
 //! which is in `pages` too, loses its `text` or `comment`, and its `attestation` unless
 //! that holds what the server minted for the thread (14 §1.5; 0019 A43): a post's text
 //! goes and the post keeps its place. [`erase_subject`] takes every revision of an entity
-//! or a page, or every record of a thread, whose shell stays. [`append_erase`] is the mechanism
+//! or a page, or every record of a thread, whose shell stays unless `content` is named
+//! with the rest, which takes the thread whole (0006 A64). [`append_erase`] is the mechanism
 //! alone, for a caller that erases its own kind of record and keeps its own views, as
 //! unlinking an account does with its binding (`crate::accounts`).
 
@@ -28,8 +29,8 @@ use triplespace_projections::common::{
     PAYLOAD_CHANGESET, header_key_for, partition_info, partition_of,
 };
 use triplespace_projections::erasure::{
-    Erase, PAYLOAD, REASONS, Rederived, Targets, clear_page, current_page_revision, part_index,
-    reached, rederive,
+    Erase, PAYLOAD, REASONS, Rederived, Targets, clear_page, clear_thread, current_page_revision,
+    part_index, reached, rederive,
 };
 use triplespace_projections::threads;
 
@@ -61,9 +62,10 @@ pub enum EraseError {
         "the attestation of the thread record at offset {0} holds its thread's title or talk page; hide its author instead"
     )]
     Minted(u64),
-    /// A thread's content, by subject: the erasure that leaves no shell.
+    /// A thread's content, by subject, without the rest of it: the thread would be gone
+    /// and what its posts said would stay in the log.
     #[error(
-        "erasing a thread's content, so that the thread is gone, is not supported yet; name no parts, and its shell stays"
+        "a thread's content goes only with its text, comment and attestation, so that the thread is gone; name all four, or name no parts and its shell stays"
     )]
     ThreadContent,
     /// A part this payload does not have.
@@ -531,12 +533,23 @@ async fn thread_records(
 /// its subject and its tree, stays.
 const THREAD_PARTS: [&str; 3] = ["text", "comment", "attestation"];
 
+/// Every part of a thread record: the parts that take the thread whole (0006 A64).
+const THREAD_WHOLE: [&str; 4] = ["content", "text", "comment", "attestation"];
+
 /// The parts an erasure of a thread by subject takes, by name: the three of
-/// [`THREAD_PARTS`] where none are named, else those of them that are.
+/// [`THREAD_PARTS`] where none are named, else those of them that are; or, where
+/// `content` is named with all three, the four of [`THREAD_WHOLE`], and the thread is
+/// gone. `content` with fewer is refused: the thread would be gone from every view while
+/// the log kept what it said.
 fn thread_parts(wanted: Option<&[String]>) -> Result<Vec<String>, EraseError> {
     let Some(wanted) = wanted else {
         return Ok(THREAD_PARTS.map(String::from).to_vec());
     };
+    if THREAD_WHOLE.iter().all(|n| wanted.iter().any(|w| w == n))
+        && wanted.iter().all(|w| THREAD_WHOLE.contains(&w.as_str()))
+    {
+        return Ok(THREAD_WHOLE.map(String::from).to_vec());
+    }
     if let Some(bad) = wanted
         .iter()
         .find(|n| *n != "content" && !THREAD_PARTS.contains(&n.as_str()))
@@ -560,7 +573,9 @@ fn thread_parts(wanted: Option<&[String]>) -> Result<Vec<String>, EraseError> {
 /// of the thread that holds them, in one `erase` record that names the records by offset
 /// and the thread in its header. A record whose attestation holds what the server minted
 /// keeps it ([`mints`]), so the thread keeps its title and its place; with its content it
-/// is the shell that stays.
+/// is the shell that stays. Where `content` is asked for with the rest (0006 A64), every
+/// record loses every part it holds, the minted attestations included, and the thread's
+/// rows go with them ([`clear_thread`]): it is gone, as a page erased whole is.
 #[allow(clippy::too_many_arguments)]
 async fn erase_thread(
     store: &PgIngest,
@@ -574,11 +589,12 @@ async fn erase_thread(
 ) -> Result<Erased, EraseError> {
     let names = thread_parts(asked.parts.as_deref())?;
     let indices: Vec<usize> = names.iter().filter_map(|n| part_index(n)).collect();
+    let whole = indices.contains(&CONTENT);
     let targets: Vec<(u64, Vec<usize>)> = records
         .iter()
         .map(|(o, r)| {
             let held = r.body().parts().len();
-            let kept = mints(r);
+            let kept = !whole && mints(r);
             let parts: Vec<usize> = indices
                 .iter()
                 .copied()
@@ -613,9 +629,19 @@ async fn erase_thread(
         },
     )
     .await?;
-    let rederived = rederive(cx, tenant, partition, &offsets, offset)
+    let mut rederived = rederive(cx, tenant, partition, &offsets, offset)
         .await
         .map_err(EraseError::Store)?;
+    if whole {
+        let talks = clear_thread(cx, tenant, partition, page, offset)
+            .await
+            .map_err(EraseError::Store)?;
+        for tag in talks {
+            if !rederived.tags.contains(&tag) {
+                rederived.tags.push(tag);
+            }
+        }
+    }
     Ok(Erased {
         offset,
         parts: names,

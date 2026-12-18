@@ -23,6 +23,8 @@
 //! since a page's first record carries no key, with the page ID in the `erase` record's
 //! header. With everything erased the subject is gone, as a rebuild would leave it:
 //! [`rederive`] folds the entity to nothing, and [`clear_page`] takes the page's rows.
+//! A thread erased with its content is gone likewise, and [`clear_thread`] takes its rows
+//! and sets its talk pages back (0006 A64).
 
 use scatter_log::body::{ATTESTATION, COMMENT, CONTENT};
 use scatter_log::record::Record;
@@ -206,6 +208,36 @@ pub async fn clear_page(cx: &PgCx, tenant: &str, page_id: u64) -> Result<(), Str
     crate::pages::clear(cx, tenant, page_id).await
 }
 
+/// Takes the rows a thread's records derive, once the erasure at `erase_offset` of
+/// `partition` has taken the content of every one of them, so that the thread is gone as a
+/// rebuild leaves it (0006 A64; `crate::threads::clear`): its page, its posts and its
+/// attachments, with each talk page it was on set back to the threads left there, its
+/// generation bumped and its tag queued, since its listing changed.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn clear_thread(
+    cx: &PgCx,
+    tenant: &str,
+    partition: u64,
+    thread: u64,
+    erase_offset: u64,
+) -> Result<Vec<String>, String> {
+    let talks = crate::threads::clear(cx, tenant, thread).await?;
+    crate::generation::bump(cx, tenant, &[], &talks).await?;
+    let p = scatter_log_postgres::ids::partition_to_db(partition);
+    let mut tags = Vec::with_capacity(talks.len());
+    for talk in talks {
+        let tag = format!("page:{talk}");
+        queue_purge(cx, tenant, &tag, p, erase_offset).await?;
+        tags.push(tag);
+    }
+    // The rows deleted here hold what the thread said of itself: its subject and its title.
+    crate::vacuum::queue(cx, None).await?;
+    Ok(tags)
+}
+
 /// The index of a part by its name: `content`, `comment`, `attestation`, or a page
 /// record's `text` (payloads.md §9.1).
 #[must_use]
@@ -275,9 +307,10 @@ pub struct Rederived {
 /// bumped with the tag queued (03 §9.6 items 1 and 3), and an entity's public form queued
 /// for the update stream (item 6).
 ///
-/// The erasure worker's `VACUUM` of the affected child table after an `erase` (01 §5.2;
-/// 0013 §3) is not built yet, nor, for a `packed` partition, are its fragment candidates
-/// and the candidate and full sweeps (0058 §6), since no partition is packed yet.
+/// Last, the tables this unit of work left old row versions in are queued for the erasure
+/// worker's `VACUUM` (`crate::vacuum`; 01 §5.2). For a `packed` partition, its fragment
+/// candidates and the candidate and full sweeps (0058 §6) are not built yet, since no
+/// partition is packed yet.
 ///
 /// # Errors
 ///
@@ -369,6 +402,7 @@ pub async fn rederive(
         crate::inverse::queue(cx, tenant, &[recompose_key(p, erase_offset, &id)]).await?;
         out.recomposed.push(id);
     }
+    crate::vacuum::queue(cx, Some(partition)).await?;
     Ok(out)
 }
 
@@ -403,7 +437,10 @@ pub(crate) async fn recomposed(
     partition: i64,
     offset: u64,
 ) -> Result<(), String> {
-    queue_purge(cx, tenant, &format!("suggest:{tenant}"), partition, offset).await
+    queue_purge(cx, tenant, &format!("suggest:{tenant}"), partition, offset).await?;
+    // The composition rewrote the entity's rows in this later unit of work, and their old
+    // versions hold the erased terms.
+    crate::vacuum::queue(cx, None).await
 }
 
 /// Queues `tag` for the purge consumers, as the erasure at `erase_offset` of `partition`'s
