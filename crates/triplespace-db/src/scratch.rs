@@ -4,6 +4,12 @@
 //!
 //! The databases are on the server `TRIPLESPACE_TEST_DATABASE_URL` names, which is also the
 //! connection the drop uses.
+//!
+//! A test names its database with [`name`], which adds the run's process ID: two runs of the
+//! tests on one server, from two worktrees or two sessions, then have databases of their
+//! own, where a name shared between them had each run drop the other's
+//! (`docs/testing/gotchas.md`). A run that is killed leaves its databases behind, and the
+//! next run of the same test drops them once it sees that their process is gone.
 
 use std::cell::RefCell;
 
@@ -49,7 +55,65 @@ fn drop_now(url: &str, names: &[String]) {
                 .batch_execute(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
                 .await;
         }
+        // What a killed run of the same tests left: databases of the same base whose
+        // process is gone.
+        for name in names {
+            let Some((base, _)) = name.rsplit_once(RUN) else {
+                continue;
+            };
+            let pattern = format!("{}{RUN}%", base.replace('_', "\\_"));
+            let Ok(rows) = client
+                .query(
+                    "SELECT datname::text FROM pg_database WHERE datname LIKE $1",
+                    &[&pattern],
+                )
+                .await
+            else {
+                continue;
+            };
+            for row in rows {
+                let left: String = row.get(0);
+                let gone = left
+                    .rsplit_once(RUN)
+                    .and_then(|(_, pid)| pid.parse::<u32>().ok())
+                    .is_some_and(|pid| !running(pid));
+                if gone {
+                    let _ = client
+                        .batch_execute(&format!("DROP DATABASE IF EXISTS {left} WITH (FORCE)"))
+                        .await;
+                }
+            }
+        }
     });
+}
+
+/// What separates a database's base name from its run's process ID.
+const RUN: &str = "_p";
+
+/// This run's database for `base`: `{base}_p{process ID}`, so that two runs of the tests on
+/// one server do not drop each other's databases.
+#[must_use]
+pub fn name(base: &str) -> String {
+    format!("{base}{RUN}{}", std::process::id())
+}
+
+/// Whether a process with this ID is running, as far as this one can tell: where that
+/// cannot be asked, it is taken to be, so that nothing of a live run is dropped.
+fn running(pid: u32) -> bool {
+    if pid == std::process::id() {
+        return true;
+    }
+    if !cfg!(unix) {
+        return true;
+    }
+    // `kill -0` signals nothing: it fails only when there is no such process (a process of
+    // another user answers "not permitted", which `kill` reports on stderr and by status,
+    // so such a database is dropped; the tests' server is the developer's own).
+    std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_or(true, |s| s.success())
 }
 
 /// Drops the database `name` when this thread ends: call it right after creating one.

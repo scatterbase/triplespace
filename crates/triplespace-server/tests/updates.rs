@@ -32,22 +32,24 @@ fn admin_config() -> Option<Config> {
 }
 
 async fn fresh_database() -> String {
+    // This run's own database, so that two runs on one server do not drop each other's.
+    let db = &triplespace_db::scratch::name(DB);
     let admin = admin_config().expect("checked by the caller");
     let (client, connection) = admin.connect(NoTls).await.expect("connect");
     tokio::spawn(async move {
         let _ = connection.await;
     });
     let _ = client
-        .batch_execute(&format!("DROP DATABASE IF EXISTS {DB} WITH (FORCE)"))
+        .batch_execute(&format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)"))
         .await;
     client
-        .batch_execute(&format!("CREATE DATABASE {DB}"))
+        .batch_execute(&format!("CREATE DATABASE {db}"))
         .await
         .expect("create database");
-    triplespace_db::scratch::drop_at_thread_end(DB);
+    triplespace_db::scratch::drop_at_thread_end(db);
     let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").unwrap();
     url.rsplit_once('/')
-        .map(|(head, _)| format!("{head}/{DB}"))
+        .map(|(head, _)| format!("{head}/{db}"))
         .unwrap()
 }
 

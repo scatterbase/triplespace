@@ -31,6 +31,8 @@ fn admin_config() -> Option<Config> {
 }
 
 async fn fresh_database(db: &str) -> String {
+    // This run's own database, so that two runs on one server do not drop each other's.
+    let db = &triplespace_db::scratch::name(db);
     let (client, connection) = admin_config()
         .unwrap()
         .connect(NoTls)

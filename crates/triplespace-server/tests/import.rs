@@ -41,6 +41,8 @@ fn admin_config() -> Option<Config> {
 }
 
 async fn fresh_database(name: &str) -> String {
+    // This run's own database, so that two runs on one server do not drop each other's.
+    let name = &triplespace_db::scratch::name(name);
     let admin = admin_config().expect("checked by the caller");
     let (client, connection) = admin.connect(NoTls).await.expect("connect");
     tokio::spawn(async move {
