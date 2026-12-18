@@ -4,12 +4,16 @@ The demo for FamilySearch (SCA-639): guide pages from the FamilySearch Research 
 reviewed, referenced facts about record collections. It runs on a local instance, from the
 30-page colonial-records slice (`tools/fs_slice_colonial.txt`). Rehearsed on 2026-12-16;
 times are from that run. Polished on 2026-12-17: templates and references render, the report
-flags identifier aliases, and the table is its own saved mapping.
+flags identifier aliases, and the table is its own saved mapping. Rehearsed again from scratch
+on 2026-12-17, on `main` with a fresh database and `setup.py` alone: every count below held.
 
 ## Before the meeting (about 2 minutes)
 
 You need the export in `data/`, built release binaries, Postgres, and Python 3.11 or later
-for the extractor's TOML (on Python 3.9, pass a JSON copy of the vocabulary instead).
+for the extractor's TOML (on Python 3.9, put the vendored tomli on the path instead:
+`PYTHONPATH=$(ls docs/tomli-*.whl)` before `extract.py` and `smw.py`). Build the front end
+(`npm run build` in `ui/`) before the release binaries: the server embeds `ui/dist`, and a
+fresh checkout or worktree has none.
 
 1. Cut the slice (3 seconds):
 
@@ -19,7 +23,8 @@ for the extractor's TOML (on Python 3.9, pass a JSON copy of the vocabulary inst
    ```
 
 2. Set up a fresh instance (61 seconds, 59 of them mirroring from Wikidata; it retries while
-   Wikidata's lag refuses it). It also creates stand-in templates for the 13 the slice calls
+   Wikidata's lag refuses it, and the second rehearsal took 313 seconds, so do this well
+   before the meeting). It also creates stand-in templates for the 13 the slice calls
    (`tools/fs_demo/templates.wiki`), since the export holds none. The database must not exist
    yet:
 
@@ -50,16 +55,19 @@ for the extractor's TOML (on Python 3.9, pass a JSON copy of the vocabulary inst
    templates are stand-ins (the export held none) and that images are not in the export
    either: seven pages show an image as its source.
 
-2. **The extractor.** Show the command and its output: 30 pages, 1201 proposed rows, 265
+2. **The extractor.** Show the command and its output: 30 pages, 1201 proposed rows, 266
    problems, and what it skipped and why. One row per resource per line; every fact will carry
    the page, its revision and the line it came from.
 
 3. **Load the table.** `Special:CreateEntitiesFromFile`, choose `table.csv`. The columns arrive
    mapped (each header is a property ID). Map the two plain columns: **page url** as *Value for
    the reference on every statement* with property `WDP854`, and **line** likewise with `P2`.
-   Put the rows in the table. Name the table *FamilySearch colonial records* and the batch
+   Put the rows in the table. Name the table *FamilySearch colonial records*, tick *Keep it
+   as a table of its own* (step 8 opens it by that name), and name the batch
    (*FamilySearch colonial records, December*).
    Under *The reference on every statement*, add **stated in**: *FamilySearch Research Wiki*.
+   The name typed in full is enough, or pick it from the menu (0106 A14; before that, the
+   name typed and not picked left all 1201 rows invalid).
 
 4. **Check the rows** (under 5 seconds for 1201). The button reads *Create 1138 items, add to
    48, skip 15*. Tick *Only rows with problems* to show the 15 term conflicts.
@@ -73,7 +81,8 @@ for the extractor's TOML (on Python 3.9, pass a JSON copy of the vocabulary inst
    - Check again: *Create 1137 items, add to 49, skip 15*.
 
 5. **Import** (under 10 seconds, three runs of up to 500 under one batch). Open
-   `Special:Jobs`: one job, with Revert on its page. Its *Batch* is a hash, not the name
+   `Special:Jobs`: one job, with Revert on its page. The page the import ends on reports the
+   last run only (*168 items created, 14 added to, 4 not written*), not the three together. Its *Batch* is a hash, not the name
    typed: the log never holds a batch's name, only a hash of it with the operator's key, so
    nobody else can join or pose as the batch (16 §2.2).
 
@@ -101,6 +110,24 @@ for the extractor's TOML (on Python 3.9, pass a JSON copy of the vocabulary inst
    `Special:CreateEntitiesFromFile/Table:FamilySearch colonial records`. The page says the 15
    unresolved rows wait in the table and that a file opens as a new table under its columns:
    choose `table.csv` again and it opens with no mapping step.
+
+9. **Optionally, the same facts for Semantic MediaWiki** (under a second):
+
+   ```sh
+   tools/fs_demo/smw.py data/fsdemo/slice.xml --vocabulary tools/fs_demo/vocabulary.toml \
+       --api http://127.0.0.1:8090/w/api.php --out data/fsdemo/smw
+   ```
+
+   It reads the approved items back from the instance (1143 of them) and writes, for each of
+   the 30 pages, the page with its annotations appended, and all the edits as one diff
+   (`proposed-edits.diff`): a `{{#set:…}}` for the page's own jurisdiction and record type,
+   and a `{{#subobject:…}}` for each resource the page cites, 1167 in all, holding the facts
+   whose reference is that page. Open `Bahamas Colonial Records.wiki` at the slave registers
+   (item Q798 from step 6): its subobject there has the Bahamas' facts only, and Barbados's
+   page has its own. A correction made in the grid is what is proposed: Campeche's subobject
+   on Mexico's page says 1638 and 1944. This is the project's Week 8 work shown as a
+   proposal: nothing is written to a wiki, the block sits at the end of the page and not
+   beside each line, and Semantic MediaWiki has not parsed it (only its braces are checked).
 
 ## What to say it does not do
 
