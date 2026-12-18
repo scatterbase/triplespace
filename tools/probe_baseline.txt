@@ -415,14 +415,11 @@ setting federation.replay_window
 setting federation.talk_pages
 setting feeds.related_limit
 setting files.commons_repo
-setting files.max_size
 setting files.orphan_grace
 setting files.reclaim_after
 setting files.repos
 setting files.share
-setting files.stash_ttl
 setting files.thumb_widths
-setting files.types
 setting follow.max_failures
 setting fork.allow
 setting fork.content_revisions
@@ -481,9 +478,7 @@ setting scopes.max_depth
 setting scopes.max_ids
 setting scopes.max_members
 setting scopes.refresh
-setting site.icon
 setting site.landing_text
-setting site.logo
 setting sitelinks.schemes
 setting sprints.cache_ttl
 setting sprints.claim_ttl

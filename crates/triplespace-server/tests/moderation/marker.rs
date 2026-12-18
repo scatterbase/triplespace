@@ -231,7 +231,10 @@ const QUIET: &[(&str, &str)] = &[
 
 /// Reads that could return a target's content and that these fixtures do not reach: what
 /// the test does not cover yet. Checked both ways, as [`QUIET`] is.
-const UNFILLED: &[(&str, &str)] = &[];
+const UNFILLED: &[(&str, &str)] = &[(
+    "GET /file/{title}",
+    "a file's versions, with who uploaded each and why (12 §5.3): no fixture uploads a file",
+)];
 
 /// Reads that name an entity by its ID to every reader, by design, with the reason: the
 /// fixtures' IDs are not looked for in their answers, and their tokens are. Checked both
@@ -977,6 +980,8 @@ fn paths(path: &str, f: &Fixtures) -> Vec<String> {
             .map(str::to_string)
             .to_vec(),
             "slug" => vec![TENANT.to_string()],
+            // A file's title (12 §5.3): no fixture uploads one.
+            "title" if path.starts_with("/file/") => vec!["Example.png".to_string()],
             "issuer" => vec!["password".to_string()],
             // A registry provider, which nothing mirrors here, and the loaded source.
             "code" => vec!["WD".to_string(), "lb".to_string()],

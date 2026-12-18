@@ -384,7 +384,7 @@ impl Files {
             size: staged.digest.size,
             mime: inspection.file_type.mime.clone(),
             warnings: Vec::new(),
-            expires: now + limits.stash_ttl,
+            expires: to_micros(now + limits.stash_ttl),
         };
         let size = i64::try_from(entry.size).map_err(|e| UploadError::Db(e.to_string()))?;
         let written = db
@@ -572,6 +572,14 @@ impl Files {
         }
         Ok(swept)
     }
+}
+
+/// A time as the database keeps it, to the microsecond: what is stored reads back equal.
+fn to_micros(t: SystemTime) -> SystemTime {
+    t.duration_since(SystemTime::UNIX_EPOCH).map_or(t, |d| {
+        let micros = u64::try_from(d.as_micros()).unwrap_or(u64::MAX);
+        SystemTime::UNIX_EPOCH + std::time::Duration::from_micros(micros)
+    })
 }
 
 #[cfg(test)]
