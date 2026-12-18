@@ -7,6 +7,7 @@
 //!   `Achievement`, and the IRIs of what a registry serves;
 //! - [`status`]: an award's place in a Bitstring Status List, and the list as a
 //!   credential;
+//! - [`issue`]: a credential request, the checks an issuer makes and what it does next;
 //! - [`contexts`]: the JSON-LD contexts a credential may name, as pinned copies;
 //! - [`canon`]: a document's canonical form, RDFC-1.0 over its expansion;
 //! - [`proof`]: making and checking an `eddsa-rdfc-2022` proof;
@@ -19,6 +20,7 @@
 pub mod badge;
 pub mod canon;
 pub mod contexts;
+pub mod issue;
 pub mod multibase;
 pub mod proof;
 pub mod status;

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-18 (A14)
+- **Updated:** 2026-12-18 (A17)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -274,3 +274,30 @@ Replaced text: 22 §2.1.
 - **Summary:** `GET /credential/{id}?status=1` is to answer with `record` beside `status` and `credential`: the partition and offset of the upload that stored the signed bytes, whose time bounds `GET /record/{partition}/{offset}/time` gives, so that a verifier need not trust the proof's `created` (25 §5.2; 01 §4.6). Not built.
 
 Replaced text: none.
+
+### A15. A request's members, and the issuer's checks in one place
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while building the issuer's checks in `triplespace-credentials`, 2026-12-18; confirmed by James, 2026-12-18
+- **Change:** extends §8, §9, §15
+- **Summary:** Five calls made building the first part of the issuer. (1) The checks of 25 §4.3 are a pure decision in `triplespace-credentials`: the caller reads the request, the holder, the achievement and what already names the request, and is told whether the request is done, refused and why, or to be carried out, so the issuer and the server share one reading of the rules. (2) The members under a request's `request` are named: `holder`, `name`, `name_source` (a login issuer, or `self`) and `expires` for an award; `award` and `reason` for a revocation. (3) What already names the request is looked at before the actor's entitlement, so a request once answered stays answered. (4) A revocation of an ID that is no award's had no reason among the five; it is refused with a sixth, `ts-credential-award`. An award already revoked is done, not refused. (5) A request lacking the members its `act` needs is not a refusal: the API is not to file one, and an issuer that meets one reports it. The issuer itself, filing a request and the server's use of these checks are not built. The chapter text is 25 §4.1, §4.3.
+
+Replaced text: none.
+
+### A16. Qualifier roles, random request IDs, one award write after the upload, and a route for issuers
+
+- **Date:** 2026-12-18
+- **Source:** Direct: James, review of the issuer's first part, 2026-12-18, choosing among options put to him; the loser's stray file in (3) is Claude's reading of the consequence, which A17 removes
+- **Change:** amends §9; extends §7, §8, §11, §12
+- **Summary:** Four decisions. (1) The role map gains two roles, `name-source` and `revocation-reason`, the qualifier properties of `recipient-name` and `revoked`, as settings `credentials.property.name-source` and `credentials.property.revocation-reason` (25 §3). (2) A request's key is `credential:{n}` with `n` random, 128 bits in z-base-32, so a registry needs no sequence of its own (25 §4.1). (3) An award is one signed write, made after its credential is uploaded: the issuer reserves the award's ID (0024 A33), signs and uploads the credential under it, then creates the award complete with its `credential` statement. This replaces the two writes of A8, whose reason, that the server mints the ID, no longer holds. An award never exists without its credential; the issuer that loses a race, or stops after its upload, leaves a signed file that names no award, which no credential route serves and which it asks to have deleted (25 §4.3). (4) An issuer reads pending requests, and the facts its checks need that are not public, from `GET /credential/requests`, answered to members of `credential-issuer`: the holder's account, links and provided name, and the requester's entitlement at the request's offset (25 §4.3). The route, the two settings' use and the issuer are not built.
+
+Replaced text: 25 §4.3.
+
+### A17. The award's ID is minted when the request is filed
+
+- **Date:** 2026-12-18
+- **Source:** Direct: James, design discussion of 2026-12-18, choosing convergence over a composite write and over a credential held in the award's own record
+- **Change:** amends §8, §9
+- **Summary:** A request to award carries the ID its award is to have, minted from the tenant's ordinary sequence when the request is filed and written in the request's `params`. Every issuer carries the request out under that ID: it uploads `File:Credential {ID}.json` and creates the item, and either write that finds another issuer's already there is done, so two issuers that race leave one file and one award, and an issuer that stops after its upload is finished by the next run. An issuer reserves nothing; the server accepts a create under a pending request's ID from any member of `credential-issuer` (0024 A36). This removes the stray file A16 left with the issuer that lost a race, and its deletion. It is not atomic: a file may exist for a time before its award does, served by no credential route. The alternatives were one call that commits the upload and the award together, a new write mechanism, and holding the credential in the award's record, which would undo A8. A refused request leaves its number unused. The chapter text is 25 §4.1, §4.3 and 07 §5.4.
+
+Replaced text: 25 §4.3.

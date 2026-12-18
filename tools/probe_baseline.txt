@@ -397,9 +397,11 @@ setting credentials.property.awarded
 setting credentials.property.credential
 setting credentials.property.criteria
 setting credentials.property.expires
+setting credentials.property.name-source
 setting credentials.property.recipient
 setting credentials.property.recipient-name
 setting credentials.property.request
+setting credentials.property.revocation-reason
 setting credentials.property.revoked
 setting credentials.require_link
 setting credentials.status_validity
