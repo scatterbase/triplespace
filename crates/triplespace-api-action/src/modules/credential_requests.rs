@@ -112,44 +112,84 @@ impl State {
     }
 }
 
-/// The award item `id` as it stands: `None` where there is none, else whether a
-/// `revoked` statement stands on it.
-async fn award_at(ctx: &Ctx, id: &str, revoked: Option<&str>) -> Result<Option<bool>, ApiError> {
+/// The role properties a request's state is read from.
+struct Roles {
+    /// `request`: the statement by which an award names the request it carries out.
+    request: Option<String>,
+    /// `revoked`.
+    revoked: Option<String>,
+}
+
+impl Roles {
+    fn of(settings: &triplespace_accounts::settings::Snapshot) -> Self {
+        Self {
+            request: role(settings, "request"),
+            revoked: role(settings, "revoked"),
+        }
+    }
+}
+
+/// The item `id`, where there is one the caller may read.
+async fn item(ctx: &Ctx, id: &str) -> Result<Option<Value>, ApiError> {
     let Ok(entity_id) = super::entities::parse_id(id) else {
         return Ok(None);
     };
     let entity = super::entities::entity_json(ctx, &entity_id, id).await?;
-    if entity.get("missing").is_some() {
-        return Ok(None);
-    }
-    Ok(Some(
-        revoked.is_some_and(|p| standing(&entity, p).next().is_some()),
-    ))
+    Ok(entity.get("missing").is_none().then_some(entity))
+}
+
+/// Whether `entity` is the award that carries out the request at `offset` of
+/// `partition`: its `request` statement holds `{partition}/{offset}` (25 §3), the
+/// partition written as the record route names it. An item at the request's ID that
+/// does not say so is not its award (0122 A18).
+fn carries_out(entity: &Value, property: Option<&str>, partition: u64, offset: u64) -> bool {
+    let named = format!("{partition}/{offset}");
+    property.is_some_and(|p| {
+        standing(entity, p).any(|s| s["mainsnak"]["datavalue"]["value"].as_str() == Some(&*named))
+    })
 }
 
 /// A request's state: refused where a refusal names it; for an award, awarded once the
-/// item its ID names exists (0122 A17); for a revocation, revoked once the award has a
-/// `revoked` statement.
-async fn state_of(ctx: &Ctx, entry: &Entry, revoked: Option<&str>) -> Result<State, ApiError> {
+/// item its ID names exists and names the request (0122 A17, A18); for a revocation,
+/// revoked once the award has a `revoked` statement.
+async fn state_of(ctx: &Ctx, entry: &Entry, roles: &Roles) -> Result<State, ApiError> {
     if entry.refusal.is_some() {
         return Ok(State::Refused);
     }
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
     if entry.params["act"] == "revoke" {
-        let Some(award) = text(&entry.request, "award") else {
-            return Ok(State::Pending);
+        let award = match text(&entry.request, "award") {
+            Some(id) => item(ctx, &id).await?,
+            None => None,
         };
-        return Ok(match award_at(ctx, &award, revoked).await? {
-            Some(true) => State::Revoked,
-            _ => State::Pending,
+        let revoked = award.is_some_and(|e| {
+            roles
+                .revoked
+                .as_deref()
+                .is_some_and(|p| standing(&e, p).next().is_some())
+        });
+        return Ok(if revoked {
+            State::Revoked
+        } else {
+            State::Pending
         });
     }
-    let Some(award) = text(&entry.params, "award") else {
-        return Ok(State::Pending);
+    let award = match text(&entry.params, "award") {
+        Some(id) => item(ctx, &id).await?,
+        None => None,
     };
-    Ok(match award_at(ctx, &award, revoked).await? {
-        Some(_) => State::Awarded,
-        None => State::Pending,
+    let awarded = award.is_some_and(|e| {
+        carries_out(
+            &e,
+            roles.request.as_deref(),
+            entry.filed.partition,
+            entry.filed.offset,
+        )
+    });
+    Ok(if awarded {
+        State::Awarded
+    } else {
+        State::Pending
     })
 }
 
@@ -248,15 +288,17 @@ pub async fn file(ctx: &mut Ctx, body: &Map<String, Value>) -> Result<Value, Api
 }
 
 /// What an issuer's checks need of the holder a request names (25 §4.3): the account the
-/// required link's name resolves to, or the account of that name where the registry
-/// requires no link; its links; and the name the holder provided.
+/// required link's name resolves to, or the account whose actor key it is where the
+/// registry requires no link; its links; and the name the holder provided.
 async fn holder(ctx: &Ctx, required: Option<&str>, name: &str) -> Result<Value, ApiError> {
     let (db, tenant) = (ctx.db(), ctx.tenant.slug.as_str());
     let key = match required {
         Some(issuer) => queries::actors::link_by_name(db, tenant, issuer, name)
             .await?
             .map(|l| l.local),
-        None => queries::actors::key_of_account(db, tenant, name).await?,
+        // 0122 A18: with no link required the request names the account by its key,
+        // since a registry's account names are placeholders (25 §2).
+        None => Some(name.to_owned()),
     };
     let Some(key) = key else {
         return Ok(Value::Null);
@@ -293,7 +335,7 @@ pub async fn list(ctx: &mut Ctx) -> Result<Value, ApiError> {
     if !issuer {
         ctx.caller.require(RIGHT)?;
     }
-    let revoked = role(&settings, "revoked");
+    let roles = Roles::of(&settings);
     let required = settings
         .value("credentials.require_link")
         .and_then(|v| v.as_str().map(str::to_owned))
@@ -304,7 +346,7 @@ pub async fn list(ctx: &mut Ctx) -> Result<Value, ApiError> {
         .map_err(ApiError::internal)?;
     let mut out = Vec::with_capacity(entries.len());
     for entry in entries.iter().rev() {
-        let state = state_of(ctx, entry, revoked.as_deref()).await?;
+        let state = state_of(ctx, entry, &roles).await?;
         let mut v = entry_json(entry, state);
         if issuer && state == State::Pending {
             // 0122 A18: filing is refused without the right, so a request in
@@ -348,8 +390,8 @@ pub async fn refuse(ctx: &mut Ctx, id: &str, body: &Map<String, Value>) -> Resul
     let Some(entry) = entries.iter().find(|e| e.filed.id == id) else {
         return Err(missing());
     };
-    let revoked = role(&settings, "revoked");
-    if state_of(ctx, entry, revoked.as_deref()).await? != State::Pending {
+    let roles = Roles::of(&settings);
+    if state_of(ctx, entry, &roles).await? != State::Pending {
         return Ok(json!({"refused": false}));
     }
     // 0122 A18: the refusal is the issuer's record. A signed one carries the time the
@@ -425,6 +467,31 @@ const CLOCK_SKEW: u64 = 5 * 60 * 1_000_000;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 0122 A17, A18; 25 §3: an item at a request's ID is its award only where its
+    // `request` statement names the request.
+    #[test]
+    fn an_award_names_the_request_it_carries_out() {
+        let with = |value: &str, rank: &str| {
+            json!({"id": "Q1234", "claims": {"P9": [{"rank": rank,
+                "mainsnak": {"snaktype": "value", "datavalue": {"type": "string", "value": value}}}]}})
+        };
+        assert!(carries_out(&with("77/41", "normal"), Some("P9"), 77, 41));
+        assert!(!carries_out(&with("77/42", "normal"), Some("P9"), 77, 41));
+        assert!(!carries_out(
+            &with("77/41", "deprecated"),
+            Some("P9"),
+            77,
+            41
+        ));
+        assert!(!carries_out(&with("77/41", "normal"), None, 77, 41));
+        assert!(!carries_out(
+            &json!({"id": "Q1234", "claims": {}}),
+            Some("P9"),
+            77,
+            41
+        ));
+    }
 
     fn body(v: Value) -> Map<String, Value> {
         match v {

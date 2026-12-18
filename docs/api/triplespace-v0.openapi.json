@@ -11095,7 +11095,7 @@
                   },
                   "holder": {
                     "type": "string",
-                    "description": "For an award: the holder's name under the required link, or the account's name where the registry requires none."
+                    "description": "For an award: the holder's name under the required link, or the account's actor key where the registry requires none."
                   },
                   "name": {
                     "type": "string",

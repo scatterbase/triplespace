@@ -16,7 +16,7 @@ use crate::badge::{Achievement, Award};
 /// holds as `{partition}/{offset}` (25 §3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestRef {
-    /// The partition's name.
+    /// The partition, as the record route names it: its number, in decimal.
     pub partition: String,
     /// The request's offset in it.
     pub offset: u64,
