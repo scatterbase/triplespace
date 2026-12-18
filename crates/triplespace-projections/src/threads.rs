@@ -7,6 +7,9 @@
 //! - **`view.talk_page`**: the target each talk page belongs to.
 //! - **`view.thread`**: the home, subject, status, and the post count and times.
 //! - **`view.thread_attachment`**: the home and the listings, with their pins.
+//! - **`view.talk_page_thread`**: each thread that has been on a talk page, with its newest
+//!   record while it was there, from which `clear` sets a talk page back when a thread is
+//!   erased whole (0019 A44).
 //! - **`view.post`**: one row per post, with the record holding its current text, and an
 //!   imported post's DiscussionTools name, ID and original time.
 //! - **`view.page_link`**: the links its posts write, from the thread's page (14 §1.6;
@@ -170,6 +173,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ThreadProjection {
                    AND NOT l.from_render",
                 "DELETE FROM view.post WHERE tenant = $1",
                 "DELETE FROM view.thread_attachment WHERE tenant = $1",
+                "DELETE FROM view.talk_page_thread WHERE tenant = $1",
                 "DELETE FROM view.thread WHERE tenant = $1",
                 "DELETE FROM view.talk_page WHERE tenant = $1",
             ] {
@@ -185,7 +189,25 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for ThreadProjection {
 /// home or listing, to itself, so `prop=info` reports the `lastrevid` and `touched` that
 /// `prop=revisions` on the talk title begins with. A board, which is a page of its own
 /// with its own revisions, is left alone.
+///
+/// Each talk page also keeps which threads have moved it and how far
+/// (`view.talk_page_thread`; 0019 A44): the record is the thread's newest on every talk
+/// page it is attached to, a board included. A record that mints a talk page attaches the
+/// thread to it, so a talk page has a row here for every thread whose record names it.
 async fn touch_talk_pages(cx: &PgCx, at: &At<'_>) -> Result<u64, String> {
+    cx.execute(
+        "INSERT INTO view.talk_page_thread (tenant, talk_page_id, thread_id, latest_offset,
+           latest_revid, latest_at)
+         SELECT a.tenant, a.talk_page_id, a.thread_id, $5, $3, $4
+           FROM view.thread_attachment a WHERE a.tenant = $1 AND a.thread_id = $2
+         ON CONFLICT (tenant, talk_page_id, thread_id) DO UPDATE
+           SET latest_offset = EXCLUDED.latest_offset, latest_revid = EXCLUDED.latest_revid,
+               latest_at = EXCLUDED.latest_at
+           WHERE view.talk_page_thread.latest_offset < EXCLUDED.latest_offset",
+        &[&at.tenant, &at.thread, &at.revid, &at.time, &at.offset],
+    )
+    .await
+    .map_err(|e| sql(&e))?;
     cx.execute(
         "UPDATE view.page p SET latest_revid = $3, latest_at = $4, latest_offset = $5
          FROM view.thread_attachment a
@@ -330,6 +352,75 @@ pub(crate) async fn unauthor(cx: &PgCx, tenant: &str, record: &Record) -> Result
     .await
     .map_err(|e| sql(&e))?;
     Ok(())
+}
+
+/// Takes the rows a thread's records derived, once an erasure has taken the content of
+/// every one of them, as a rebuild leaves a thread none of whose records it applies (01
+/// §5.1; 0006 A64; 0019 A44): its page row and what hangs from it, its posts, its
+/// attachments and its own row. Each talk page the thread was ever on is set back to the
+/// newest record of the threads still counted there (`view.talk_page_thread`), or, where
+/// this was the only thread whose records named it, goes too: a rebuild would not mint it.
+/// A board, which is a page of its own, keeps its page row either way. Returns the talk
+/// pages, whose listings changed. The links its posts wrote went with their text
+/// ([`relink`]).
+pub(crate) async fn clear(cx: &PgCx, tenant: &str, thread: u64) -> Result<Vec<i64>, String> {
+    let id = i64_of(thread)?;
+    let talks: Vec<i64> = cx
+        .query(
+            "DELETE FROM view.talk_page_thread WHERE tenant = $1 AND thread_id = $2
+             RETURNING talk_page_id",
+            &[&tenant, &id],
+        )
+        .await
+        .map_err(|e| sql(&e))?
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    for talk in &talks {
+        let newest = cx
+            .query_opt(
+                "SELECT latest_offset, latest_revid, latest_at FROM view.talk_page_thread
+                 WHERE tenant = $1 AND talk_page_id = $2 ORDER BY latest_offset DESC LIMIT 1",
+                &[&tenant, talk],
+            )
+            .await
+            .map_err(|e| sql(&e))?;
+        match newest {
+            Some(r) => {
+                cx.execute(
+                    "UPDATE view.page SET latest_offset = $3, latest_revid = $4, latest_at = $5
+                     WHERE tenant = $1 AND page_id = $2 AND content_model = 'triplespace-talk'",
+                    &[
+                        &tenant,
+                        talk,
+                        &r.get::<_, i64>(0),
+                        &r.get::<_, i64>(1),
+                        &r.get::<_, std::time::SystemTime>(2),
+                    ],
+                )
+                .await
+                .map_err(|e| sql(&e))?;
+            }
+            None => {
+                for q in [
+                    "DELETE FROM view.talk_page WHERE tenant = $1 AND page_id = $2",
+                    "DELETE FROM view.page WHERE tenant = $1 AND page_id = $2
+                       AND content_model = 'triplespace-talk' AND NOT reserved",
+                ] {
+                    cx.execute(q, &[&tenant, talk]).await.map_err(|e| sql(&e))?;
+                }
+            }
+        }
+    }
+    for q in [
+        "DELETE FROM view.post WHERE tenant = $1 AND thread_id = $2",
+        "DELETE FROM view.thread_attachment WHERE tenant = $1 AND thread_id = $2",
+        "DELETE FROM view.thread WHERE tenant = $1 AND page_id = $2",
+    ] {
+        cx.execute(q, &[&tenant, &id]).await.map_err(|e| sql(&e))?;
+    }
+    crate::pages::clear(cx, tenant, thread).await?;
+    Ok(talks)
 }
 
 /// Writes a thread's links again from the text its posts still hold, after the erasure at

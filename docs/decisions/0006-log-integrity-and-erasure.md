@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-18 (A63)
+- **Updated:** 2026-12-18 (A64)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -646,3 +646,12 @@ Replaced text: 01 §5.1 ("`ts-erase-no-revisions` (404) for an entity or page th
 - **Summary:** `POST /page/{id}/erase` on a thread erases, with no parts named, the `text`, `comment` and `attestation` of every record of the thread and leaves every record's `content`, so the thread keeps its shell: its subject line, the tree of its posts and its place on its talk pages. An attestation that holds what the server minted for the thread stays (0019 A43), so the record that opened it keeps its author. `parts` may name any of the three; one `erase` record names the records by offset and the thread in its header. Naming `content` too is to take the thread whole, subject line included, as a page is taken: James decided that it does, and it is not built, since the talk pages the thread is on would have to be derived again without it; until then it is refused with `ts-erase-subject-parts`. `POST /record/{partition}/{offset}/erase` takes a thread record as it takes a page record, with the same refusal of `content` and no refusal of a current revision. Before this both routes refused every thread record, `ts-erase-not-revision` by offset and `ts-erase-no-revisions` by subject, so a post could be hidden and never erased; `ts-erase-no-revisions` is now what a talk page answers. 01 §5.1; 14 §1.5; 16 §6.1.
 
 Replaced text: none.
+
+### A64. A thread erased with its content is gone; its talk pages are set back
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while building the erasure of a thread whole, 2026-12-18; unconfirmed
+- **Change:** extends §7
+- **Summary:** `POST /page/{id}/erase` on a thread takes the thread whole where `parts` names `content` with `text`, `comment` and `attestation`: every record loses every part it holds, the attestations that hold what the server minted included, and the thread's rows go, so it is not read, listed or posted to, and its page ID is not used again. James decided that naming `content` does this (A63), and A63 left it unbuilt and refused. The calls made while building it: (1) `content` goes only with all three other parts, and with fewer is still refused with `ts-erase-subject-parts`, since the thread would be gone from every view while the log kept what its posts said; by offset a thread record's `content` stays refused (`ts-erase-structural`). (2) Each talk page the thread was ever on is set back to the newest record of the threads still counted there, and a talk page that no other thread's record names loses its rows, as a rebuild would not mint it; the next thread on that subject mints a talk page under a new ID. A board keeps its page. 0019 A44 adds the table this reads. (3) The talk pages' generations are bumped and their `page:` tags queued with the erasure's. (4) What else names the thread stays as it does for a page erased whole: its activity rows, with their erased bits, its ACLs and its watchers. 01 §5.1, §5.3; 14 §1.5; 03 §4.8.
+
+Replaced text: 01 §5.1; 14 §1.5.

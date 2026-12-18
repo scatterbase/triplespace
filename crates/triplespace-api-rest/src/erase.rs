@@ -3,7 +3,9 @@
 //! `local` or `pages` partition; `POST /entity/{id}/erase` and `POST /page/{id}/erase`
 //! erase every revision of an entity or a page, with no `parts` all of each, so that it
 //! is gone, or with `parts` naming only `comment` and `attestation` those alone. An entity
-//! or page the caller may not read is absent, as on every other route.
+//! or page the caller may not read is absent, as on every other route. A thread keeps its
+//! shell with no `parts`, and is gone where `parts` names `content`, `text`, `comment` and
+//! `attestation` (0006 A64).
 //!
 //! The body is a JSON object: `reason`, a reason class (`legal`, `privacy`, `upstream`,
 //! `operational`, or one the `site` setting `erasure.reasons` adds; 0006 A53); `authority`, the reference to what the erasure answers (a ticket, a

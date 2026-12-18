@@ -875,7 +875,7 @@ CREATE INDEX redirect_target ON view.redirect (target_ns, target_title);
 
 ### 4.8 Threads, talk pages, boards and foreign threads
 
-*Sources: [0019](../decisions/0019-discussions.md) §11; [0049](../decisions/0049-boards.md) §12; [0069](../decisions/0069-synchronized-talk-pages.md) §10; [0090](../decisions/0090-converting-talk-pages-comment-by-comment.md) §9.*
+*Sources: [0019](../decisions/0019-discussions.md) §11; [0049](../decisions/0049-boards.md) §12; [0069](../decisions/0069-synchronized-talk-pages.md) §10; [0090](../decisions/0090-converting-talk-pages-comment-by-comment.md) §9; [0019](../decisions/0019-discussions.md) A44.*
 
 Threads and talk pages get rows in `view.page` (namespace, title, content model `triplespace-thread` or `triplespace-talk` ([0041](../decisions/0041-content-models.md) §10), latest offset and revision ID, deleted, generation), so the title index and `page_link` cover them without change. Beside it:
 
@@ -912,7 +912,15 @@ CREATE TABLE view.talk_page (
   page_id bigint PRIMARY KEY REFERENCES view.page,
   target_kind smallint NOT NULL, target_id text NOT NULL, UNIQUE (target_kind, target_id)
 );
+CREATE TABLE view.talk_page_thread (       -- each thread that has been on a talk page (0019 A44)
+  talk_page_id bigint NOT NULL, thread_id bigint NOT NULL,
+  latest_offset bigint NOT NULL, latest_revid bigint NOT NULL, latest_at timestamptz NOT NULL,
+  PRIMARY KEY (talk_page_id, thread_id)    -- the thread's newest record while attached here
+);
+CREATE INDEX talk_page_thread_thread ON view.talk_page_thread (thread_id);
 ```
+
+**`view.talk_page_thread` is what a talk page is set back from** ([0019](../decisions/0019-discussions.md) A44). A talk page stands while any thread's record names it, and its latest revision is the newest record a thread wrote while attached to it ([16](16-logs-feeds-and-notifications.md) §6.1); a thread that has moved away or been detached still counts for both, and `view.thread_attachment` no longer shows it. So each record of a thread writes, for every talk page the thread is then attached to, a board included, the thread's row here with the record's offset, revision ID and time. When a thread is erased whole ([01](01-log-and-records.md) §5.3) its rows go; a talk page with rows left takes the newest of them as its latest revision, and one with none loses its `view.talk_page` row and its `view.page` row, a board keeping its page. Migration 0075 fills the table from the attachments that stand; a thread that had already left a talk page gets its row there at the next rebuild of the thread projection.
 
 `view.thread_attachment` is the form of [0049](../decisions/0049-boards.md) §12 with the `pinned` column of [0069](../decisions/0069-synchronized-talk-pages.md) §10; [0019](../decisions/0019-discussions.md) §11 gives it with only `(thread_id, talk_page_id, attached)`. `view.thread.talk_page_id` stays, and is the home. The listing query reads `view.thread_attachment`, which replaces the `thread_talk` index. **A board has a `view.talk_page` row** from its creation, with `target_kind` `page` and `target_id` its own page ID, so every query that starts from a talk page works on boards. These are log-replayed projections in the sense of §6, written for the thread or talk page an interactive write touched in the after-commit slot of §6.2, so a posted thread is listed on the next request. An imported post's `dt_name`, `dt_id` and `original` come from its `imported_from`; `Special:GoToComment` finds a post by either index ([0090](../decisions/0090-converting-talk-pages-comment-by-comment.md) §9; [13](13-mirrored-pages.md) §5.17).
 
@@ -1238,6 +1246,7 @@ Each table is specified where it is listed; this table is the index, so that the
 | `view` | `upstream_revision`, with `tenant`; admits page subjects | Backfilled and observed upstream revisions; the stored half of the upstream-edits fold; seeded revisions of forked pages. Not built: no migration creates it ([01](01-log-and-records.md) §2.6) | [0015](../decisions/0015-record-format-and-partition-registry.md) §4; [0054](../decisions/0054-forking-a-mirrored-page.md) §10 | Yes |
 | `view` | `group`, `membership`, `acl`, `block`; `groups text[]` on `actor` | Permissions, ACLs by target and enclosure, blocks | [0016](../decisions/0016-permissions-and-access-control.md) §9; the SQL is in §4.5 | Yes |
 | `view` | `thread`, `post`, `talk_page`; rows in `page` for threads and talk pages | Threads, posts and composite talk pages | [0019](../decisions/0019-discussions.md) §11 | Yes |
+| `view` | `talk_page_thread` | Each thread that has been on a talk page, with its newest record while there | [0019](../decisions/0019-discussions.md) A44 | Yes |
 | `view` | `thread_attachment` | Every attachment of a thread, home or listing; `pinned` when it is pinned there | [0019](../decisions/0019-discussions.md) §11, [0049](../decisions/0049-boards.md) §12, [0069](../decisions/0069-synchronized-talk-pages.md) §10 | **No** |
 | `private` | `watch`, `watch_token` | The watch set, its expiry and `seen`, the Atom token; the four auto-watch preferences | [0020](../decisions/0020-change-feeds.md) §3 | Yes |
 | `private` | `inbox`, `inbox_state` | Notifications, seen and read state (the reason × channel matrix was `notification_pref`, now preferences) | [0021](../decisions/0021-notifications.md) §3, [0027](../decisions/0027-preferences-and-portability.md) §1 | Yes |

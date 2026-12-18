@@ -23,6 +23,8 @@
 //! since a page's first record carries no key, with the page ID in the `erase` record's
 //! header. With everything erased the subject is gone, as a rebuild would leave it:
 //! [`rederive`] folds the entity to nothing, and [`clear_page`] takes the page's rows.
+//! A thread erased with its content is gone likewise, and [`clear_thread`] takes its rows
+//! and sets its talk pages back (0006 A64).
 
 use scatter_log::body::{ATTESTATION, COMMENT, CONTENT};
 use scatter_log::record::Record;
@@ -204,6 +206,36 @@ pub async fn targets<C: PgClient>(
 /// The database's.
 pub async fn clear_page(cx: &PgCx, tenant: &str, page_id: u64) -> Result<(), String> {
     crate::pages::clear(cx, tenant, page_id).await
+}
+
+/// Takes the rows a thread's records derive, once the erasure at `erase_offset` of
+/// `partition` has taken the content of every one of them, so that the thread is gone as a
+/// rebuild leaves it (0006 A64; `crate::threads::clear`): its page, its posts and its
+/// attachments, with each talk page it was on set back to the threads left there, its
+/// generation bumped and its tag queued, since its listing changed.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn clear_thread(
+    cx: &PgCx,
+    tenant: &str,
+    partition: u64,
+    thread: u64,
+    erase_offset: u64,
+) -> Result<Vec<String>, String> {
+    let talks = crate::threads::clear(cx, tenant, thread).await?;
+    crate::generation::bump(cx, tenant, &[], &talks).await?;
+    let p = scatter_log_postgres::ids::partition_to_db(partition);
+    let mut tags = Vec::with_capacity(talks.len());
+    for talk in talks {
+        let tag = format!("page:{talk}");
+        queue_purge(cx, tenant, &tag, p, erase_offset).await?;
+        tags.push(tag);
+    }
+    // The rows deleted here hold what the thread said of itself: its subject and its title.
+    crate::vacuum::queue(cx, None).await?;
+    Ok(tags)
 }
 
 /// The index of a part by its name: `content`, `comment`, `attestation`, or a page

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-18 (A43)
+- **Updated:** 2026-12-18 (A44)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0018](0018-tenants.md), [0022](0022-federation.md)
 
@@ -469,5 +469,14 @@ Replaced text: 19 §6.1.
 - **Source:** Direct: James, design discussion of 2026-12-17
 - **Change:** extends §4
 - **Summary:** A thread record's `text` and `comment` may always be erased, and its `content`, the operation, never on its own. Its `attestation` may be erased on a `post` and an `edit`, where it holds only who wrote the record; on every other operation it also holds what the server minted for the thread, the title or the talk page, and erasing it is refused with `ts-erase-structural`: a rebuild would title the thread by its page ID and attach it nowhere. The author of such a record is hidden instead. §4 said that `erase` accepts `text` for this payload type and said nothing of the attestation; nothing erased a thread record until now (0006 A63). 14 §1.5; 01 §5.1.
+
+Replaced text: none.
+
+### A44. `view.talk_page_thread`: each thread that has been on a talk page
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while building the erasure of a thread whole, 2026-12-18; unconfirmed
+- **Change:** extends §11
+- **Summary:** A new view table, `view.talk_page_thread`, holds for each talk page every thread that has been attached to it, with the offset, revision ID and time of the thread's newest record while it was there; each thread record writes it for the talk pages the thread is then attached to. It exists so that a thread erased whole (0006 A64) can be taken out of its talk pages exactly: a talk page stands while any thread's record names it and its latest revision is the newest such record, and a thread that moved away or was detached counts for both while `view.thread_attachment` no longer shows it. Without the table the writer would have to read every thread of the tenant from the log to learn what a rebuild derives. The alternative weighed was to leave a talk page standing whenever in doubt, which a rebuild would not match where the erased thread was the only one to name it. Migration 0075 fills the table from the attachments that stand, so a thread that left a talk page before the migration is missing there until the thread projection is rebuilt; until then an erasure may remove a talk page that such a thread's record still names. 03 §4.8.
 
 Replaced text: none.

@@ -25,6 +25,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0006 A41](0006-log-integrity-and-erasure.md#a41-how-a-stale-base-is-patched) | 2026-12-12 | How a stale base is patched |
 | [0006 A46](0006-log-integrity-and-erasure.md#a46-how-the-base-check-is-held-and-refused) | 2026-12-13 | How the base check is held and refused |
 | [0006 A49](0006-log-integrity-and-erasure.md#a49-how-the-guards-fail-mode-and-total-are-built) | 2026-12-13 | How the guard's fail mode and total are built |
+| [0006 A64](0006-log-integrity-and-erasure.md#a64-a-thread-erased-with-its-content-is-gone-its-talk-pages-are-set-back) | 2026-12-18 | A thread erased with its content is gone; its talk pages are set back |
 | [0008 A55](0008-namespaces-and-document-pages.md#a55-the-site-is-told-the-wikis-names-for-registered-namespaces) | 2026-12-06 | The site is told the wiki's names for registered namespaces |
 | [0009 A17](0009-keyed-entity-types-and-domain.md#a17-only-same-as-with-a-keyword-or-notation-is-refused) | 2026-11-20 | Only `same-as` with a keyword or notation is refused |
 | [0010 A49](0010-site-ui.md#a49-the-compare-form-and-the-diff-views-the-calls-made-building-them) | 2026-11-04 | The compare form and the diff views: the calls made building them |
@@ -77,6 +78,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0019 A34](0019-discussions.md#a34-a-posts-links-rows-from-the-thread-labels-and-missing-pages-in-markdown) | 2026-12-06 | A post's links: rows from the thread, labels and missing pages in markdown |
 | [0019 A35](0019-discussions.md#a35-a-talk-pages-log-is-composite-as-its-history-is) | 2026-12-06 | A talk page's log is composite, as its history is |
 | [0019 A38](0019-discussions.md#a38-a-talk-page-in-one-read-its-latest-revision-and-the-thread-settings-in-siteinfo) | 2026-12-06 | A talk page in one read, its latest revision, and the thread settings in siteinfo |
+| [0019 A44](0019-discussions.md#a44-viewtalkpagethread-each-thread-that-has-been-on-a-talk-page) | 2026-12-18 | `view.talk_page_thread`: each thread that has been on a talk page |
 | [0020 A20](0020-change-feeds.md#a20-there-is-no-actionunwatch) | 2026-11-09 | There is no `action=unwatch` |
 | [0020 A22](0020-change-feeds.md#a22-an-entitys-history-reads-its-cluster-when-it-is-read) | 2026-12-04 | An entity's history reads its cluster when it is read |
 | [0020 A23](0020-change-feeds.md#a23-the-activity-stream-as-built-and-the-live-updates-switch) | 2026-12-04 | The activity stream as built, and the Live updates switch |
