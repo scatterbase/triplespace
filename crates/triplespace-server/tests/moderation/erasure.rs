@@ -970,6 +970,7 @@ async fn post_authors(database: &str, thread: u64) -> Vec<(u64, bool)> {
 /// thread's title. With no parts named a post loses its text, summary and author, and the
 /// opening record keeps its attestation. A rebuild derives the same.
 #[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
 async fn a_posts_text_is_erased_and_the_post_keeps_its_place() {
     if admin_config().is_none() {
         eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
@@ -1016,6 +1017,28 @@ async fn a_posts_text_is_erased_and_the_post_keeps_its_place() {
     assert!(
         shown.contains(&libel.to_string()),
         "the post keeps its place: {shown}"
+    );
+    // The page draws the post as removed, in its place (16 §6.1).
+    let title = read.body["title"].as_str().unwrap().replace(' ', "_");
+    let mut site = Client {
+        router: alice
+            .router
+            .clone()
+            .fallback_service(triplespace_ui::router(triplespace_client::Client::new(
+                triplespace_client::ServiceTransport::new(alice.router.clone()),
+            ))),
+        cookie: alice.cookie.clone(),
+    };
+    let page = site
+        .send("GET", &format!("/wiki/Thread:{title}"), None, None, &[])
+        .await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let html = page.body.as_str().unwrap_or_default();
+    assert!(html.contains("(comment removed)"), "a tombstone: {html}");
+    assert!(!html.contains("A libel"), "{html}");
+    assert!(
+        html.contains("First post.") && html.contains("A reply."),
+        "{html}"
     );
     let links = thread_links(&database, thread).await;
     assert_eq!(links.len(), 1, "the erased text's link went: {links:?}");
@@ -1069,6 +1092,90 @@ async fn a_posts_text_is_erased_and_the_post_keeps_its_place() {
     rebuilds_alike(&database).await;
 }
 
+/// 14 §1.6; 01 §5.3 (0019 A43): a post's text is its latest `edit`'s. Erasing that edit's
+/// text leaves the post without text, not with what it said before, and the thread's
+/// links are those of the text that is left. An `edit` mints nothing, so its attestation
+/// goes too where no parts are named. A rebuild derives the same, before and after the
+/// whole thread is erased.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_erased_edit_leaves_its_post_without_text() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("eraseedit").await;
+    grant(&app, "Alice", "suppress").await;
+    grant(&app, "Alice", "board").await;
+    let at = alice.csrf().await;
+    let (thread, [_, libel, _], _) = a_thread(&mut alice, &at).await;
+    let read = alice.rest("GET", &format!("/thread/{thread}"), None).await;
+    let base = read.body["base"].as_u64().expect("a base");
+    let r = alice
+        .rest(
+            "PUT",
+            &format!("/thread/{thread}/post/{libel}"),
+            Some(
+                json!({"text": "A worse libel. [[Project:Worse]]", "base": base,
+                "summary": "sharper", "token": at}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let edit = r.body["revid"].as_u64().expect("the edit's revision");
+    let links = thread_links(&database, thread).await;
+    assert_eq!(links.len(), 2, "{links:?}");
+    assert!(links.iter().any(|l| l.ends_with("Worse")), "{links:?}");
+    assert!(!links.iter().any(|l| l.ends_with("Libelled")), "{links:?}");
+
+    let record = record_of(&mut alice, edit).await;
+    let r = erase(
+        &mut alice,
+        record,
+        json!({"reason": "legal", "authority": "court:4", "token": at}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.body["erased"]["parts"],
+        json!(["text", "comment", "attestation"]),
+        "{}",
+        r.body
+    );
+    let read = alice.rest("GET", &format!("/thread/{thread}"), None).await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+    let shown = read.body.to_string();
+    assert!(!shown.contains("A worse libel"), "{shown}");
+    assert!(
+        !shown.contains("A libel."),
+        "the post does not go back to what it said before: {shown}"
+    );
+    assert!(
+        shown.contains("First post.") && shown.contains("A reply."),
+        "{shown}"
+    );
+    let links = thread_links(&database, thread).await;
+    assert_eq!(links.len(), 1, "{links:?}");
+    assert!(links[0].ends_with("Target"), "{links:?}");
+    rebuilds_alike(&database).await;
+
+    let r = erase_subject(
+        &mut alice,
+        &format!("/page/{thread}"),
+        json!({"reason": "legal", "authority": "court:4", "token": at}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(thread_links(&database, thread).await.is_empty());
+    let read = alice.rest("GET", &format!("/thread/{thread}"), None).await;
+    assert_eq!(read.body["subject"], "A subject", "{}", read.body);
+    assert!(
+        !read.body.to_string().contains("First post."),
+        "{}",
+        read.body
+    );
+    rebuilds_alike(&database).await;
+}
+
 /// 01 §5.1; 14 §1.5 (0019 A43; 0006 A63): `POST /page/{id}/erase` on a thread takes what
 /// its posts said, their summaries and their authors, and leaves its shell: the subject,
 /// the tree, and its place on its talk page. The record that minted its title keeps its
@@ -1085,6 +1192,20 @@ async fn a_thread_erased_by_subject_keeps_its_shell() {
     grant(&app, "Alice", "board").await;
     let at = alice.csrf().await;
     let (thread, [first, libel, reply], talk) = a_thread(&mut alice, &at).await;
+    // 03 §9.6 step 2: with a Valkey, the thread is kept in L1 and its keys go with the text.
+    let l1 = super::l1::with_l1(&app, &database).await;
+    let kept = match &l1 {
+        Some(l1) => {
+            alice.rest("GET", &format!("/thread/{thread}"), None).await;
+            let keys = l1
+                .keys_matching(&format!("c{}:{TENANT}:th:{thread}:*", l1.epoch()))
+                .await
+                .unwrap();
+            assert!(!keys.is_empty(), "the thread was kept");
+            keys
+        }
+        None => Vec::new(),
+    };
     let path = format!("/page/{thread}");
     let body = |parts: Option<Value>| {
         let mut b = json!({"reason": "privacy", "authority": "ticket:9", "token": at});
@@ -1113,6 +1234,12 @@ async fn a_thread_erased_by_subject_keeps_its_shell() {
         "{}",
         r.body
     );
+    if let Some(l1) = &l1 {
+        super::l1::purge_l1(&app, l1).await;
+        for k in &kept {
+            assert!(l1.get(k).await.is_none(), "the erasure's purge deleted {k}");
+        }
+    }
 
     let read = alice.rest("GET", &format!("/thread/{thread}"), None).await;
     assert_eq!(read.status, StatusCode::OK, "{}", read.body);
