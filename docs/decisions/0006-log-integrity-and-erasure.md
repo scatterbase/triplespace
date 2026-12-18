@@ -650,7 +650,7 @@ Replaced text: none.
 ### A64. A thread erased with its content is gone; its talk pages are set back
 
 - **Date:** 2026-12-18
-- **Source:** Direct: Claude, while building the erasure of a thread whole, 2026-12-18; unconfirmed
+- **Source:** Direct: Claude, while building the erasure of a thread whole, 2026-12-18; confirmed by James, 2026-12-18
 - **Change:** extends §7
 - **Summary:** `POST /page/{id}/erase` on a thread takes the thread whole where `parts` names `content` with `text`, `comment` and `attestation`: every record loses every part it holds, the attestations that hold what the server minted included, and the thread's rows go, so it is not read, listed or posted to, and its page ID is not used again. James decided that naming `content` does this (A63), and A63 left it unbuilt and refused. The calls made while building it: (1) `content` goes only with all three other parts, and with fewer is still refused with `ts-erase-subject-parts`, since the thread would be gone from every view while the log kept what its posts said; by offset a thread record's `content` stays refused (`ts-erase-structural`). (2) Each talk page the thread was ever on is set back to the newest record of the threads still counted there, and a talk page that no other thread's record names loses its rows, as a rebuild would not mint it; the next thread on that subject mints a talk page under a new ID. A board keeps its page. 0019 A44 adds the table this reads. (3) The talk pages' generations are bumped and their `page:` tags queued with the erasure's. (4) What else names the thread stays as it does for a page erased whole: its activity rows, with their erased bits, its ACLs and its watchers. 01 §5.1, §5.3; 14 §1.5; 03 §4.8.
 
