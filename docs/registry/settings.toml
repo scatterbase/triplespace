@@ -1551,6 +1551,17 @@ meaning = "Require a client signature on a subsidiary's entity writes ([07](07-a
 source = "[0024](../decisions/0024-subsidiary-accounts.md) §4"
 
 [[setting]]
+key = "signing.reservation_ttl"
+scope = "tenant"
+bound = "tenant"
+group = "accounts"
+type = "duration"
+default = "PT48H"
+default_text = "48 hours"
+meaning = "How long an entity ID reserved for a signed create is held before it lapses ([07](07-actors-and-accounts.md) §5.4)"
+source = "[0024](../decisions/0024-subsidiary-accounts.md) §4"
+
+[[setting]]
 key = "site.landing_text"
 scope = "tenant"
 bound = "tenant"

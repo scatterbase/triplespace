@@ -321,6 +321,7 @@ route POST /actor/{}/transfer
 route POST /auth/invitation
 route POST /category-mappings/{}/make-real
 route POST /constraints/recheck
+route POST /entities/reserve
 route POST /entity/{}/convert
 route POST /entity/{}/retention
 route POST /entity/{}/undo/{}/{}
@@ -477,6 +478,7 @@ setting scopes.max_depth
 setting scopes.max_ids
 setting scopes.max_members
 setting scopes.refresh
+setting signing.reservation_ttl
 setting site.landing_text
 setting sitelinks.schemes
 setting sprints.cache_ttl

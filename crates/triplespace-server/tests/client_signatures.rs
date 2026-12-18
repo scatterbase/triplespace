@@ -326,7 +326,7 @@ async fn a_subsidiary_signs_its_writes() {
             .write(
                 "POST",
                 &format!("/account/subsidiaries/{name}/keys"),
-                json!({"label": "issuer", "grants": ["editentity"], "expires_days": 1}),
+                json!({"label": "issuer", "grants": ["editentity", "createeditmovepage"], "expires_days": 1}),
             )
             .await;
         assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
@@ -809,4 +809,156 @@ async fn a_subsidiary_signs_its_writes() {
         .expect("the new key");
     assert_eq!(saved["success"], 1, "{saved}");
     assert!(WriteSignature::param(&[signature]).contains(signer.key_id()));
+
+    // 07 §5.4; 0024 A33, A34: a signed create is made under an ID the client reserved.
+    let r = one
+        .write(
+            "POST",
+            "/entities/reserve",
+            json!({"type": "item", "count": 51}),
+        )
+        .await;
+    assert_eq!(r.body["code"], "ts-reservation-count", "{}", r.body);
+    let r = one
+        .rest("POST", "/entities/reserve", Some(json!({"type": "item"})))
+        .await;
+    assert_eq!(r.body["code"], "badtoken", "{}", r.body);
+    let r = one
+        .write(
+            "POST",
+            "/entities/reserve",
+            json!({"type": "item", "count": 2}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.body["expires"].is_string(), "{}", r.body);
+    let ids: Vec<String> = r.body["ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|id| id.as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(ids.len(), 2, "{}", r.body);
+    let create = |id: &str, label: &str, signature: Option<&WriteSignature>, token: &str| {
+        let data = json!({"labels": {"en": {"language": "en", "value": label}}});
+        let mut form = format!(
+            "action=wbeditentity&new=item&id={id}&data={}&token={}",
+            enc(&data.to_string()),
+            enc(token)
+        );
+        if let Some(s) = signature {
+            form.push_str("&ts-signature=");
+            form.push_str(&enc(&WriteSignature::param(std::slice::from_ref(s))));
+        }
+        form
+    };
+    // Another account does not create under it, nor does anyone under an ID nobody
+    // reserved; an ID of another type is no ID for the create.
+    let mut two = Client {
+        router: api.clone(),
+        cookie: None,
+        bearer: None,
+    };
+    let answer = two.bot_login("IssuerTwo@issuer", &secrets[1]).await;
+    assert_eq!(answer["result"], "Success", "{answer}");
+    let token_two = two.csrf().await;
+    let refused = two
+        .api_post(&create(&ids[0], "Taken", None, &token_two))
+        .await;
+    assert_eq!(refused["error"]["code"], "ts-id-not-reserved", "{refused}");
+    let token_one = one.csrf().await;
+    let refused = one
+        .api_post(&create("Q999999", "Free", None, &token_one))
+        .await;
+    assert_eq!(refused["error"]["code"], "ts-id-not-reserved", "{refused}");
+    let refused = one
+        .api_post(&create("P7", "Property", None, &token_one))
+        .await;
+    assert_eq!(refused["error"]["code"], "param-illegal", "{refused}");
+    // The client states the whole record, its ID included, and signs it: a create's
+    // content is the entity in whole, empty members and all. A signature
+    // that does not verify leaves the reservation as it was.
+    let content = json!({
+        "op": "create",
+        "id": ids[0],
+        "entity": {
+            "id": ids[0],
+            "type": "item",
+            "labels": {"en": {"language": "en", "value": "Signed award"}},
+            "descriptions": {},
+            "aliases": {},
+            "claims": {},
+            "sitelinks": {}
+        }
+    });
+    let wrong = next.sign(&content, Some("not the summary")).unwrap();
+    let refused = one
+        .api_post(&create(&ids[0], "Signed award", Some(&wrong), &token_one))
+        .await;
+    assert_eq!(refused["error"]["code"], "ts-bad-signature", "{refused}");
+    let expected = unb64(refused["error"]["expected"]["content"].as_str().unwrap());
+    assert_eq!(
+        expected,
+        parts(&content, None).unwrap().0,
+        "the server would append {}",
+        scatter_log::cbor::decode(&expected)
+            .unwrap()
+            .to_json()
+            .unwrap()
+    );
+    let valid = next.sign(&content, None).unwrap();
+    let made = one
+        .api_post(&create(&ids[0], "Signed award", Some(&valid), &token_one))
+        .await;
+    assert_eq!(made["success"], 1, "{made}");
+    assert_eq!(made["entity"]["id"], ids[0].as_str(), "{made}");
+    assert_eq!(revisions(&db, &ids[0]).await, 1);
+    // Once: the reservation went with the create.
+    let again = one
+        .api_post(&create(&ids[0], "Signed award", Some(&valid), &token_one))
+        .await;
+    assert_eq!(again["error"]["code"], "ts-id-not-reserved", "{again}");
+    assert_eq!(revisions(&db, &ids[0]).await, 1);
+    // A reserved ID serves an unsigned create too, and the sequence goes on past both.
+    // The subsidiary's own must be signed here, so its operator makes this one.
+    let r = alice
+        .write("POST", "/entities/reserve", json!({"type": "item"}))
+        .await;
+    let hers = r.body["ids"][0].as_str().expect("an ID").to_owned();
+    let token_alice = alice.csrf().await;
+    let made = alice
+        .api_post(&create(&hers, "Unsigned", None, &token_alice))
+        .await;
+    assert_eq!(made["entity"]["id"], hers.as_str(), "{made}");
+    let number = |id: &str| id[1..].parse::<u64>().unwrap();
+    let minted = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={}&token={}",
+            enc(r#"{"labels":{"en":{"language":"en","value":"Minted"}}}"#),
+            enc(&token_alice)
+        ))
+        .await;
+    assert!(
+        number(minted["entity"]["id"].as_str().unwrap()) > number(&hers),
+        "{minted}"
+    );
+    // A lapsed reservation is none.
+    let r = one
+        .write("POST", "/entities/reserve", json!({"type": "item"}))
+        .await;
+    let lapsed = r.body["ids"][0].as_str().unwrap().to_owned();
+    db.server
+        .get()
+        .await
+        .unwrap()
+        .execute(
+            "UPDATE ops.entity_reservation SET expires = now() - interval '1 second' WHERE entity_id = $1",
+            &[&lapsed],
+        )
+        .await
+        .unwrap();
+    let refused = one
+        .api_post(&create(&lapsed, "Late", None, &token_one))
+        .await;
+    assert_eq!(refused["error"]["code"], "ts-id-not-reserved", "{refused}");
 }

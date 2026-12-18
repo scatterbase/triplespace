@@ -957,6 +957,8 @@
 	"ts-setting-scopes-refresh-help": "Help text of the setting `scopes.refresh`, under its label on Special:WikiSettings or Special:InstanceSettings. From the settings catalogue (docs/registry/settings.toml).",
 	"ts-setting-search-inherited": "Label of the setting `search.inherited` on Special:WikiSettings or Special:InstanceSettings (ADR 0085 §1, §4). The key is shown beside it.",
 	"ts-setting-search-inherited-help": "Help text of the setting `search.inherited`, under its label on Special:WikiSettings or Special:InstanceSettings. From the settings catalogue (docs/registry/settings.toml).",
+	"ts-setting-signing-reservation_ttl": "Label of the setting `signing.reservation_ttl` on Special:WikiSettings or Special:InstanceSettings (ADR 0085 §1, §4). The key is shown beside it.",
+	"ts-setting-signing-reservation_ttl-help": "Help text of the setting `signing.reservation_ttl`, under its label on Special:WikiSettings or Special:InstanceSettings. From the settings catalogue (docs/registry/settings.toml).",
 	"ts-setting-signing-require_for_bot": "Label of the setting `signing.require_for_bot` on Special:WikiSettings or Special:InstanceSettings (ADR 0085 §1, §4). The key is shown beside it.",
 	"ts-setting-signing-require_for_bot-help": "Help text of the setting `signing.require_for_bot`, under its label on Special:WikiSettings or Special:InstanceSettings. From the settings catalogue (docs/registry/settings.toml).",
 	"ts-setting-site-icon": "Label of the setting `site.icon` on Special:WikiSettings or Special:InstanceSettings (ADR 0085 §1, §4). The key is shown beside it.",

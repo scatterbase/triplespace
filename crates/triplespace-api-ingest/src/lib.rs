@@ -44,6 +44,7 @@ pub mod membership;
 pub mod nuke;
 pub mod policy;
 pub mod reconcile;
+pub mod reservations;
 pub mod revert;
 pub mod roles;
 pub mod rollback;
