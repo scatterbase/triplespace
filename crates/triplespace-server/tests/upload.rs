@@ -131,6 +131,38 @@ impl Browser {
         serde_json::from_slice(&bytes).unwrap_or(Value::Null)
     }
 
+    /// A request answered raw: the status, the headers and the body's bytes.
+    async fn raw(
+        &mut self,
+        method: &str,
+        path: &str,
+        extra: &[(&str, &str)],
+        body: Option<Value>,
+    ) -> (axum::http::StatusCode, axum::http::HeaderMap, Vec<u8>) {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, HOST)
+            .header(header::ORIGIN, format!("https://{HOST}"));
+        if let Some(c) = &self.cookie {
+            req = req.header(header::COOKIE, format!("triplespace_session={c}"));
+        }
+        for (k, v) in extra {
+            req = req.header(*k, *v);
+        }
+        let req = match body {
+            Some(b) => req
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(b.to_string()))
+                .unwrap(),
+            None => req.body(Body::empty()).unwrap(),
+        };
+        let r = self.router.clone().oneshot(req).await.unwrap();
+        let (status, headers) = (r.status(), r.headers().clone());
+        let bytes = r.into_body().collect().await.unwrap().to_bytes();
+        (status, headers, bytes.to_vec())
+    }
+
     async fn api(&mut self, query: &str) -> Value {
         self.send(
             "GET",
@@ -483,4 +515,157 @@ async fn a_file_is_uploaded_overwritten_and_reverted() {
     };
     // `Logo.png` twice (the upload and the revert) and the copy.
     assert_eq!(counted, (3, 3));
+}
+
+// 0039 §7: the media base serves a version after the access check, with its headers,
+// ranges and validators; 0085 §8: a site asset is public while a setting names it.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn files_and_site_assets_are_served() {
+    use axum::http::StatusCode;
+    let Some((database, key_file, blobs)) = setup("tsmediaserve_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let router = site(&database, &key_file, &blobs).await;
+    let mut owner = Browser {
+        router: router.clone(),
+        cookie: None,
+    };
+    owner.login("Owner", "owner-secret-1234").await;
+    let token = owner.csrf().await;
+    let mut anon = Browser {
+        router: router.clone(),
+        cookie: None,
+    };
+    let bytes = png(7);
+    let sha256 = scatter_blob::Sha256::of(&bytes).hex();
+    let sha1 = scatter_blob::Sha1::of(&bytes).hex();
+    let other = png(8);
+    for (name, b) in [("Logo.png", &bytes), ("Other.png", &other)] {
+        let r = owner
+            .multipart("upload", &[("filename", name), ("token", &token)], Some(b))
+            .await;
+        assert_eq!(r["upload"]["result"], "Success", "{r}");
+    }
+    let head = |h: &axum::http::HeaderMap, name: &str| {
+        h.get(name)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_string()
+    };
+
+    // The original, to anyone: the bytes and the headers of 12 §4.4.
+    let path = format!("/media/file/{sha256}/Logo.png");
+    let (status, h, body) = anon.raw("GET", &path, &[], None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, bytes);
+    assert_eq!(head(&h, "content-type"), "image/png");
+    assert_eq!(head(&h, "x-content-type-options"), "nosniff");
+    assert_eq!(head(&h, "cross-origin-resource-policy"), "cross-origin");
+    assert!(head(&h, "content-security-policy").ends_with("sandbox"));
+    assert!(head(&h, "content-disposition").starts_with("inline; filename=\"Logo.png\""));
+    assert_eq!(
+        head(&h, "cache-control"),
+        "public, max-age=86400, s-maxage=2592000"
+    );
+    assert_eq!(head(&h, "etag"), format!("\"{sha256}\""));
+    assert!(head(&h, "cache-tag").starts_with(&format!("blob:{TENANT}:{sha256},file:{TENANT}:")));
+    assert_eq!(head(&h, "content-length"), bytes.len().to_string());
+    // What a session opened stays in its own cache.
+    let (_, h, _) = owner.raw("GET", &path, &[], None).await;
+    assert_eq!(head(&h, "cache-control"), "private, max-age=86400");
+
+    // A range, a validator, and what is not there.
+    let (status, h, body) = anon
+        .raw("GET", &path, &[("range", "bytes=1-3")], None)
+        .await;
+    assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(body, b"PNG");
+    assert_eq!(
+        head(&h, "content-range"),
+        format!("bytes 1-3/{}", bytes.len())
+    );
+    let (status, _, _) = anon
+        .raw("GET", &path, &[("range", "bytes=9999-")], None)
+        .await;
+    assert_eq!(status, StatusCode::RANGE_NOT_SATISFIABLE);
+    let etag = format!("\"{sha256}\"");
+    let (status, _, body) = anon
+        .raw("GET", &path, &[("if-none-match", &etag)], None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_MODIFIED);
+    assert!(body.is_empty());
+    for missing in [
+        format!("/media/file/{}/Logo.png", "0".repeat(64)),
+        "/media/file/nothex/Logo.png".to_string(),
+    ] {
+        let (status, _, _) = anon.raw("GET", &missing, &[], None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{missing}");
+    }
+
+    // A site asset: named by a setting, with the version pinned by its SHA-1.
+    let rest = "/w/rest.php/triplespace/v0/settings";
+    let bad = serde_json::json!({
+        "set": {"site.logo": {"title": "File:Logo.png", "sha1": "0".repeat(40)}},
+        "token": token,
+    });
+    let (status, _, body) = owner.raw("PATCH", rest, &[], Some(bad)).await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "{}",
+        String::from_utf8_lossy(&body)
+    );
+    assert!(String::from_utf8_lossy(&body).contains("ts-invalid-setting"));
+    // The icon takes PNG, ICO or SVG; the logo's version is of a listed type.
+    let good = serde_json::json!({
+        "set": {"site.logo": {"title": "File:Logo.png", "sha1": sha1}},
+        "token": token,
+    });
+    let (status, _, body) = owner.raw("PATCH", rest, &[], Some(good)).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let info = anon.api("action=query&meta=siteinfo&siprop=general").await;
+    let general = &info["query"]["general"];
+    assert_eq!(
+        general["logo"],
+        format!("https://{HOST}/media/asset/{sha256}/Logo.png"),
+        "{info}"
+    );
+    assert_eq!(general["uploadsenabled"], true);
+    assert!(general.get("favicon").is_none());
+    let asset = format!("/media/asset/{sha256}/Logo.png");
+    let (status, h, body) = anon.raw("GET", &asset, &[], None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, bytes);
+    assert_eq!(
+        head(&h, "content-security-policy"),
+        "default-src 'none'; style-src 'unsafe-inline'"
+    );
+
+    // A deleted file is served to no one from the file route, and its setting resolves
+    // as unset, so the asset route and `siteinfo` stop naming it (12 §4.5).
+    let other_sha = scatter_blob::Sha256::of(&other).hex();
+    for title in ["File:Logo.png", "File:Other.png"] {
+        let r = owner
+            .post_api(
+                "action=delete",
+                &format!("title={title}&reason=test&token={}", enc(&token)),
+            )
+            .await;
+        assert!(r["error"].is_null(), "{r}");
+    }
+    for gone in [
+        path,
+        asset,
+        format!("/media/file/{other_sha}/Other.png"),
+        format!("/media/asset/{other_sha}/Other.png"),
+    ] {
+        for who in [&mut anon, &mut owner] {
+            let (status, _, _) = who.raw("GET", &gone, &[], None).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{gone}");
+        }
+    }
+    let info = anon.api("action=query&meta=siteinfo&siprop=general").await;
+    assert!(info["query"]["general"].get("logo").is_none(), "{info}");
 }

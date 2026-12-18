@@ -991,6 +991,26 @@ async fn siteinfo(ctx: &mut Ctx, query: &mut Map<String, Value>) -> Result<(), A
                     "wikibase-propertytypes": property_types(),
                     "wikibase-conceptbaseuri": format!("{}/entity/", ctx.tenant.base.trim_end_matches('/')),
                 }));
+                // Uploads, where the server keeps a blob store, and the site assets a
+                // setting names (12 §4.5): `logo` and `favicon`, as MediaWiki names them.
+                if let Some(g) = query.get_mut("general").and_then(Value::as_object_mut) {
+                    if ctx.app.blobs().is_some() {
+                        let policy = super::upload::Policy::load(ctx).await?;
+                        g.insert("uploadsenabled".into(), json!(true));
+                        g.insert("maxuploadsize".into(), json!(policy.max_size()));
+                    }
+                    let media = super::imageinfo::media_base(ctx).await?;
+                    for asset in super::media::assets(ctx).await? {
+                        let name = match asset.key.as_str() {
+                            "site.logo" => "logo",
+                            "site.icon" => "favicon",
+                            _ => continue,
+                        };
+                        if let Some(url) = super::media::asset_url(&media, &asset) {
+                            g.insert(name.into(), json!(url));
+                        }
+                    }
+                }
                 // PostgreSQL's version, as MediaWiki reports its database server's, unless
                 // `version.services` withholds versions (0077 §10).
                 if crate::version::disclosure(ctx.db()).await?.versions()

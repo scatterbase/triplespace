@@ -239,3 +239,61 @@ pub async fn duplicates<C: PgClient>(
         })
         .collect())
 }
+
+/// The newest version of the file titled `title` (without its prefix) whose bytes have
+/// this SHA-1, where the page stands and the version's bytes are not hidden: what a
+/// site-asset setting names (12 §4.5).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn named<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    title: &str,
+    sha1: &str,
+) -> Result<Option<Version>, Error> {
+    Ok(client
+        .query_opt(
+            &format!(
+                "SELECT {COLUMNS} FROM view.file_version
+                  WHERE tenant = $1 AND sha1 = $3 AND sha256 IS NOT NULL AND visibility & 1 = 0
+                    AND page_id IN (SELECT page_id FROM view.page
+                                     WHERE tenant = $1 AND ns = 6 AND title = $2 AND NOT deleted)
+                  ORDER BY \"offset\" DESC LIMIT 1"
+            ),
+            &[&tenant, &title, &sha1],
+        )
+        .await?
+        .as_ref()
+        .map(version))
+}
+
+/// The versions with these bytes that a media route may serve, newest first: the page
+/// stands and the version's bytes are not hidden. The caller checks the viewer's `read`
+/// on each page (12 §4.1).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn servable<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    sha256: &str,
+) -> Result<Vec<Version>, Error> {
+    Ok(client
+        .query(
+            &format!(
+                "SELECT {COLUMNS} FROM view.file_version
+                  WHERE tenant = $1 AND sha256 = $2 AND visibility & 1 = 0
+                    AND page_id IN (SELECT page_id FROM view.page
+                                     WHERE tenant = $1 AND ns = 6 AND NOT deleted)
+                  ORDER BY \"offset\" DESC"
+            ),
+            &[&tenant, &sha256],
+        )
+        .await?
+        .iter()
+        .map(version)
+        .collect())
+}

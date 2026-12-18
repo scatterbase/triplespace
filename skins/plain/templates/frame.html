@@ -23,7 +23,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ doc_title }} – {{ sitename }}</title>
-{%- for href in stylesheets %}
+{% if favicon %}<link rel="icon" href="{{ favicon }}">
+{% endif %}{%- for href in stylesheets %}
 <link rel="stylesheet" href="{{ href }}">
 {%- endfor %}
 <script type="application/json" id="ts-theme">{{ theme_data|safe }}</script>
@@ -47,7 +48,7 @@
 <a class="ts-skip" href="#content">{{ msg("plain-skip-to-content") }}</a>
 <header class="ts-header">
 	<div class="ts-header__inner">
-		<a class="ts-header__site" href="{{ mainpage_href }}">{{ sitename }}</a>
+		<a class="ts-header__site" href="{{ mainpage_href }}">{% if logo %}<img class="ts-header__logo" src="{{ logo }}" alt="">{% endif %}{{ sitename }}</a>
 		{%- if search %}
 		<form class="ts-header__search" id="searchform" role="search" action="/w/index.php" method="get">
 			<input type="hidden" name="title" value="Special:Search">

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-17 (A21)
+- **Updated:** 2026-12-17 (A22)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0007](0007-actor-identity.md), [0019](0019-discussions.md), [0040](0040-instance-prerogatives.md), [0041](0041-content-models.md)
 
@@ -321,3 +321,10 @@ Replaced text: 12 §5.3.
 - **Source:** Direct: Claude, while building the upload API, 2026-12-17; unconfirmed
 - **Change:** extends §5, §17, §20
 - **Summary:** Eight calls made in `action=upload`, `action=filerevert`, `prop=imageinfo` and `GET /file/{title}`. (1) `files.max_size` is 100 MB where nothing sets it, MediaWiki's own default. (2) An upload needs `upload` and `edit`, `createpage` on a new title, and `reupload` over an existing file, or `reupload-own` where the caller uploaded the current version; the page's ACLs are enforced as an edit's are. (3) The same bytes as the current version are refused with `fileexists-no-change` whatever `ignorewarnings` says, as in MediaWiki. (4) The description page's text on a first upload is `text`, else the comment; `text` is ignored on an overwrite. (5) An upload record takes no base offset from the caller: an edit of the description page in the meantime is no conflict with a new version. (6) `filerevert` names a version by MediaWiki's archive name, the second it was uploaded in before `!`; a version whose bytes are hidden or erased cannot be named, and a revert to the bytes the file already has is `filerevert-identical`. (7) `view.file_version` keeps each record's time, uploader and comment, since no other projection reads upload records yet: uploads do not yet appear in recent changes, page history or the logs. (8) `GET /file/{title}` answers a file whose current bytes are hidden or erased as a missing one, gives `preferred` as the original until thumbnails exist, and adds `sha256`. The chapter text is 12 §3.1 and 03 §4.9.
+
+### A22. How the media base answers, and how a site asset is named
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building the media routes and site assets, 2026-12-17; confirmed by James, 2026-12-17
+- **Change:** extends §7
+- **Summary:** Seven calls made in the file and asset routes and the settings check. (1) The media routes are served at the wiki's own origin under `/media`, the default `media.base_url`; a media base on another origin is the deployment's to route to the same handlers, and until signed URLs exist a request there, carrying no session, is served only what anyone may read. (2) A response to a caller with no identity is `public` with the long `s-maxage`; one a session opened is `private, max-age=86400`, since the hash makes the bytes immutable and the reader could read them. (3) A deleted file's versions are 404 to everyone from the media routes, the deletion group included, until signed URLs carry the check for them. (4) A recorded type the registry does not know is served as `application/octet-stream`, as an attachment. (5) A site asset is drawn by the site itself: it is served inline whatever its type, under the policy without `sandbox` that 12 §4.5 gave SVG assets. (6) A `site-asset` value resolves to the newest standing version of the titled file whose bytes have the pinned SHA-1, and the asset route names that version by its SHA-256 as every media route does; whether a version may be named is answered to the settings planner by the route that can read the tenant's files, so the command line, which cannot, refuses to set one, and an asset has no instance default, a file being one wiki's. (7) `siteinfo`'s `general` reports `uploadsenabled` and `maxuploadsize` where the server keeps a blob store, and `logo` and `favicon` as the asset URLs. The chapter text is 12 §4.1, §4.4 and §4.5.

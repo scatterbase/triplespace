@@ -28,6 +28,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod serve;
+
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 

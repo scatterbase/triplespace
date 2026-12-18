@@ -141,6 +141,7 @@ macro_rules! rest_operations {
                 $( r = r.route(&format!("{base}{}", $path), $method($handler)); )+
             }
             r.route_layer(middleware::from_fn(report_route))
+                .merge(files::media_routes())
         }
     };
     (@upper get) => { "GET" };

@@ -141,6 +141,20 @@ pub struct Plan {
 pub trait Rights {
     /// Whether the writer holds `right` (or, for `owner`, is in the group).
     fn holds(&self, right: &str) -> bool;
+
+    /// Whether the writer may name this version as a site asset (0085 §8): it exists, is
+    /// of a type the setting lists, is not hidden, and the writer can read it. Only a
+    /// caller that can read the tenant's files can tell, so the default refuses.
+    ///
+    /// # Errors
+    ///
+    /// Why the version cannot be named.
+    fn asset(&self, key: &str, title: &str, sha1: &str) -> Result<(), String> {
+        let _ = (title, sha1);
+        Err(format!(
+            "`{key}` names a site asset, which is set through the wiki's own settings route"
+        ))
+    }
 }
 
 impl<F: Fn(&str) -> bool> Rights for F {
@@ -284,17 +298,13 @@ impl<R: Rights + ?Sized> Planner<'_, R> {
             );
             return false;
         }
-        if def.ty == SettingType::SiteAsset {
-            // 0085 §8 needs the version named to exist and be readable by the setter,
-            // and the asset route to serve it; neither exists until file storage does.
-            self.refuse(
-                "ts-invalid-setting",
-                &def.key,
-                format!(
-                    "`{}` names a site asset, and this instance has no file storage yet",
-                    def.key
-                ),
-            );
+        // 0085 §8: the version named exists, is of a listed type and is readable by the
+        // setter, which whoever holds the tenant's files answers.
+        if def.ty == SettingType::SiteAsset
+            && let Ok(a) = super::value::site_asset(v)
+            && let Err(e) = self.rights.asset(&def.key, a.title, a.sha1)
+        {
+            self.refuse("ts-invalid-setting", &def.key, e);
             return false;
         }
         if def.key == "site.name"
@@ -491,11 +501,13 @@ impl<R: Rights + ?Sized> Planner<'_, R> {
                 self.refuse("ts-invalid-setting", key, format!("`{key}`: {e}"));
                 return;
             }
+            // An instance default would name a file of every tenant at once, and files
+            // are a tenant's own (12 §2).
             if def.ty == SettingType::SiteAsset {
                 self.refuse(
                     "ts-invalid-setting",
                     key,
-                    "site assets need file storage, which this instance lacks",
+                    "a site asset names a file of one wiki, so it has no instance default",
                 );
                 return;
             }

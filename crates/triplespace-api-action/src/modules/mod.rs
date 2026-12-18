@@ -15,6 +15,7 @@ pub mod import;
 pub mod info;
 pub mod issuers;
 pub mod login;
+pub mod media;
 pub mod moderation;
 pub mod movepage;
 pub mod notifications;

@@ -107,6 +107,10 @@ pub struct Registration {
 pub struct SiteInfo {
     /// `general.sitename`.
     pub sitename: String,
+    /// `general.logo`: the URL of the site's logo, where `site.logo` names one (12 §4.5).
+    pub logo: Option<String>,
+    /// `general.favicon`: the URL of the site's icon, where `site.icon` names one.
+    pub favicon: Option<String>,
     /// `general.server`: the tenant base the request is seen under.
     pub server: String,
     /// `general.lang`.
@@ -583,6 +587,8 @@ impl Client {
         let ts = &v["query"]["triplespace"];
         let value = SiteInfo {
             sitename: general["sitename"].as_str().unwrap_or_default().to_string(),
+            logo: general["logo"].as_str().map(str::to_string),
+            favicon: general["favicon"].as_str().map(str::to_string),
             server: general["server"].as_str().unwrap_or_default().to_string(),
             lang: general["lang"].as_str().unwrap_or("en").to_string(),
             api_version: crate::version::ApiVersion::of(&ts["api_version"]),

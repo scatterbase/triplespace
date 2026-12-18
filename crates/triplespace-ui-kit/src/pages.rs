@@ -233,6 +233,8 @@ impl Context {
     pub fn chrome(&self) -> Chrome<'_> {
         Chrome {
             sitename: &self.site.sitename,
+            logo: self.site.logo.as_deref(),
+            favicon: self.site.favicon.as_deref(),
             mainpage: &self.site.mainpage,
             features: &self.features,
             assets: &self.assets,
@@ -547,6 +549,8 @@ fn plain(
     let none = Features::default();
     let chrome = Chrome {
         sitename: &sitename,
+        logo: None,
+        favicon: None,
         mainpage: DEFAULT_MAINPAGE,
         features: &none,
         assets: site.entries(),
