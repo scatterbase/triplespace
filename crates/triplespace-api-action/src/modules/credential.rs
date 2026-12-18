@@ -132,17 +132,29 @@ const AWARD: &str = "OpenBadgeCredential";
 /// A status list, likewise.
 const STATUS_LIST: &str = "BitstringStatusListCredential";
 
-/// The tenant's registry, for the IRIs of the documents it serves (25 §5.1).
-fn registry(ctx: &Ctx) -> Registry<'_> {
-    Registry {
-        base: &ctx.tenant.public_base,
-        name: "",
-    }
+/// The REST bases the credential routes are served under (`triplespace_api_rest::BASES`;
+/// 18 §1), which a document's IRIs name after the tenant's base, as a proof's key does.
+const REST_BASES: [&str; 2] = ["/w/rest.php/triplespace/v0", "/rest.php/triplespace/v0"];
+
+/// The IRIs a route answers to (25 §5.1): `route` of the tenant's registry, under each
+/// REST base.
+fn route_iris(ctx: &Ctx, route: impl Fn(&Registry<'_>) -> String) -> Vec<String> {
+    let tenant = ctx.tenant.public_base.trim_end_matches('/');
+    REST_BASES
+        .iter()
+        .map(|rest| {
+            let base = format!("{tenant}{rest}");
+            route(&Registry {
+                base: &base,
+                name: "",
+            })
+        })
+        .collect()
 }
 
-/// Whether `doc` is a credential of `kind` whose `id` is `id` (25 §6; 0122 A19). `Err`
-/// says why not.
-fn is_document(doc: &Value, kind: &str, id: &str) -> Result<(), String> {
+/// Whether `doc` is a credential of `kind` whose `id` is one of `ids`, the IRIs of the
+/// route that serves it (25 §6; 0122 A19). `Err` says why not.
+fn is_document(doc: &Value, kind: &str, ids: &[String]) -> Result<(), String> {
     let is_kind = match doc.get("type") {
         Some(Value::String(one)) => one == kind,
         Some(Value::Array(list)) => list.iter().any(|t| t.as_str() == Some(kind)),
@@ -151,25 +163,26 @@ fn is_document(doc: &Value, kind: &str, id: &str) -> Result<(), String> {
     if !is_kind {
         return Err(format!("it is not a {kind}"));
     }
-    if doc.get("id").and_then(Value::as_str) != Some(id) {
-        return Err(format!("its id is not {id}"));
+    let id = doc.get("id").and_then(Value::as_str);
+    if !ids.iter().any(|route| Some(route.as_str()) == id) {
+        return Err(format!("its id is not {}", ids.join(" or ")));
     }
     Ok(())
 }
 
-/// Checks a stored document (25 §6): a credential of `kind` whose `id` is the route's,
-/// with a proof an issuer of this tenant made with a key in force at the time the proof
-/// gives. `Err` says why not.
+/// Checks a stored document (25 §6): a credential of `kind` whose `id` is one of the
+/// route's IRIs, `ids`, with a proof an issuer of this tenant made with a key in force at
+/// the time the proof gives. `Err` says why not.
 async fn check(
     ctx: &Ctx,
     bytes: &[u8],
     kind: &str,
-    id: &str,
+    ids: &[String],
 ) -> Result<Result<(), String>, ApiError> {
     let Ok(Value::Object(doc)) = serde_json::from_slice::<Value>(bytes) else {
         return Ok(Err("it is not a JSON object".into()));
     };
-    if let Err(why) = is_document(&Value::Object(doc.clone()), kind, id) {
+    if let Err(why) = is_document(&Value::Object(doc.clone()), kind, ids) {
         return Ok(Err(why));
     }
     let proofs = match doc.get("proof") {
@@ -248,12 +261,12 @@ async fn issuer_key(
 
 /// The current bytes of the file `title` names, and that version, where the caller may
 /// read it, it is a JSON document and it passes [`check`] as a credential of `kind`
-/// whose `id` is `id`.
+/// whose `id` is one of `ids`.
 async fn stored(
     ctx: &mut Ctx,
     title: &str,
     kind: &str,
-    id: &str,
+    ids: &[String],
 ) -> Result<(Stored, Version), ApiError> {
     let (_, version) = super::imageinfo::readable_current(ctx, title)
         .await
@@ -270,7 +283,7 @@ async fn stored(
         .get(&Key::sha256(scope, hash))
         .await
         .map_err(ApiError::internal)?;
-    if let Err(why) = check(ctx, &bytes, kind, id).await? {
+    if let Err(why) = check(ctx, &bytes, kind, ids).await? {
         eprintln!(
             "credential: {}: {title} is not served: {why}",
             ctx.tenant.slug
@@ -294,7 +307,7 @@ async fn rolled_back(
     ctx: &Ctx,
     current: &Version,
     bytes: &[u8],
-    id: &str,
+    ids: &[String],
 ) -> Result<Option<String>, ApiError> {
     let Some(newest) = valid_from(bytes) else {
         return Ok(Some("its validFrom is not a time".into()));
@@ -324,7 +337,7 @@ async fn rolled_back(
         if valid_from(&old).is_none_or(|t| t <= newest) {
             continue;
         }
-        if check(ctx, &old, STATUS_LIST, id).await?.is_ok() {
+        if check(ctx, &old, STATUS_LIST, ids).await?.is_ok() {
             return Ok(Some(format!(
                 "an older version of it, {sha256}, was signed later"
             )));
@@ -364,8 +377,8 @@ pub async fn award(ctx: &mut Ctx, id: &str) -> Result<(Stored, Status), ApiError
         role(&settings, "expires").as_deref(),
         crate::edit::now_micros(),
     );
-    let route = registry(ctx).credential(id);
-    let (credential, _) = stored(ctx, &file, AWARD, &route).await?;
+    let routes = route_iris(ctx, |r| r.credential(id));
+    let (credential, _) = stored(ctx, &file, AWARD, &routes).await?;
     Ok((credential, status))
 }
 
@@ -382,10 +395,10 @@ pub async fn status_list(ctx: &mut Ctx, n: &str) -> Result<Stored, ApiError> {
     let Some(number) = n.parse::<u32>().ok().filter(|v| v.to_string() == n) else {
         return Err(missing());
     };
-    let route = registry(ctx).status_list(u64::from(number));
+    let routes = route_iris(ctx, |r| r.status_list(u64::from(number)));
     let title = format!("Credential status {n}.json");
-    let (list, version) = stored(ctx, &title, STATUS_LIST, &route).await?;
-    if let Some(why) = rolled_back(ctx, &version, &list.bytes, &route).await? {
+    let (list, version) = stored(ctx, &title, STATUS_LIST, &routes).await?;
+    if let Some(why) = rolled_back(ctx, &version, &list.bytes, &routes).await? {
         eprintln!(
             "credential: {}: {title} is not served: {why}",
             ctx.tenant.slug
@@ -417,15 +430,20 @@ mod tests {
             route,
             "https://registry.example/w/rest.php/triplespace/v0/credential/Q7"
         );
+        let routes = [
+            route.clone(),
+            "https://registry.example/rest.php/triplespace/v0/credential/Q7".to_owned(),
+        ];
         let doc = |id: &str, kind: &str| json!({"id": id, "type": ["VerifiableCredential", kind]});
-        assert_eq!(is_document(&doc(&route, AWARD), AWARD, &route), Ok(()));
+        assert_eq!(is_document(&doc(&route, AWARD), AWARD, &routes), Ok(()));
+        assert_eq!(is_document(&doc(&routes[1], AWARD), AWARD, &routes), Ok(()));
         let other = registry.credential("Q8");
-        assert!(is_document(&doc(&other, AWARD), AWARD, &route).is_err());
-        assert!(is_document(&json!({"type": AWARD}), AWARD, &route).is_err());
-        assert!(is_document(&doc(&route, STATUS_LIST), AWARD, &route).is_err());
-        let list = registry.status_list(0);
+        assert!(is_document(&doc(&other, AWARD), AWARD, &routes).is_err());
+        assert!(is_document(&json!({"type": AWARD}), AWARD, &routes).is_err());
+        assert!(is_document(&doc(&route, STATUS_LIST), AWARD, &routes).is_err());
+        let list = [registry.status_list(0)];
         assert_eq!(
-            is_document(&doc(&list, STATUS_LIST), STATUS_LIST, &list),
+            is_document(&doc(&list[0], STATUS_LIST), STATUS_LIST, &list),
             Ok(())
         );
         let list_1 = registry.status_list(1);
