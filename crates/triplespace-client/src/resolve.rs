@@ -24,6 +24,19 @@ pub struct Named {
     pub values: Vec<String>,
 }
 
+/// What `GET /identifiers` answers for one property's values (18 §3.3; 0106 A12, A15).
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct Identifiers {
+    /// The entities holding each value, keyed by the value as given; a value no entity
+    /// holds is left out.
+    #[serde(default)]
+    pub found: BTreeMap<String, Vec<String>>,
+    /// The key each value is matched by, keyed by the value as given: two values with one
+    /// key are one identifier (`10.1000/ABC` and `10.1000/abc` for a DOI property).
+    #[serde(default)]
+    pub keys: BTreeMap<String, String>,
+}
+
 /// What a string names: `kind` is `entity-source`, `entity`, `resolver` or `page`.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct Resolution {
@@ -100,9 +113,8 @@ impl Client {
     }
 
     /// `GET /identifiers`: the entities holding each of `values` for the external-id
-    /// `property`, keyed by each value as given; a value no entity holds is left out. The
-    /// values are asked for [`IDENTIFIERS_PER_CALL`] at a time, so that no request line is
-    /// long.
+    /// `property`, and the key each value is matched by. The values are asked for
+    /// [`IDENTIFIERS_PER_CALL`] at a time, so that no request line is long.
     ///
     /// # Errors
     /// The API's.
@@ -111,13 +123,8 @@ impl Client {
         incoming: &Incoming,
         property: &str,
         values: &[String],
-    ) -> Result<BTreeMap<String, Vec<String>>, ClientError> {
-        #[derive(Deserialize)]
-        struct Holders {
-            #[serde(default)]
-            found: BTreeMap<String, Vec<String>>,
-        }
-        let mut out = BTreeMap::new();
+    ) -> Result<Identifiers, ClientError> {
+        let mut out = Identifiers::default();
         for chunk in values.chunks(IDENTIFIERS_PER_CALL) {
             let mut path = format!(
                 "/w/rest.php/triplespace/v0/identifiers?property={}",
@@ -131,9 +138,10 @@ impl Client {
             if r.status != StatusCode::OK {
                 return Err(crate::entity::rest_error(&r));
             }
-            let h: Holders = serde_json::from_slice(&r.body)
+            let h: Identifiers = serde_json::from_slice(&r.body)
                 .map_err(|e| ClientError::Unexpected(format!("identifiers: {e}")))?;
-            out.extend(h.found);
+            out.found.extend(h.found);
+            out.keys.extend(h.keys);
         }
         Ok(out)
     }

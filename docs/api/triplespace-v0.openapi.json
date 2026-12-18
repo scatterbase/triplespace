@@ -540,7 +540,7 @@
       "get": {
         "operationId": "getIdentifiers",
         "summary": "Which entities hold each of a list of identifier values",
-        "description": "For one external-id property, the entities that hold each of up to 500 values, in the caller's resolved view (ADR 0106 §5, A12; chapter 18 §3.3; chapter 21 §6.6): the lookup a table's identifier cells are matched by on `Special:CreateManyEntities`. `value` is repeated once per value. A value is keyed as `view.identifier` keys it, so the normalizer of a resolver bound to the property applies. `found` is keyed by each value as given and leaves out a value no entity holds; a value several entities hold lists each, at most 50. Each entity is the canonical member of its cluster. What the caller may not read is not reported, so the response is public only for a caller without credentials; it carries the `Cache-Tag` of each entity it names.",
+        "description": "For one external-id property, the entities that hold each of up to 500 values, in the caller's resolved view (ADR 0106 §5, A12; chapter 18 §3.3; chapter 21 §6.6): the lookup a table's identifier cells are matched by on `Special:CreateManyEntities`. `value` is repeated once per value. A value is keyed as `view.identifier` keys it, so the normalizer of a resolver bound to the property applies. `found` is keyed by each value as given and leaves out a value no entity holds; a value several entities hold lists each, at most 50. `keys` gives each value as given, held or not, the key it is matched by: the value as a bound resolver normalizes it, or the value itself (ADR 0106 A15). Each entity is the canonical member of its cluster. What the caller may not read is not reported, so the response is public only for a caller without credentials; it carries the `Cache-Tag` of each entity it names.",
         "parameters": [
           {
             "name": "property",
@@ -600,7 +600,8 @@
                   "type": "object",
                   "required": [
                     "property",
-                    "found"
+                    "found",
+                    "keys"
                   ],
                   "properties": {
                     "property": {
@@ -615,6 +616,13 @@
                         "items": {
                           "type": "string"
                         }
+                      }
+                    },
+                    "keys": {
+                      "type": "object",
+                      "description": "Each value as given, with the key it is matched by: two values with one key are one identifier (`10.1000/ABC` and `10.1000/abc` for a DOI property).",
+                      "additionalProperties": {
+                        "type": "string"
                       }
                     }
                   }
@@ -10358,7 +10366,7 @@
             }
           },
           "409": {
-            "description": "`ts-subsidiary-retired`; `ts-signing-key-limit`: eight current keys already; `ts-signing-key-revoked`: a revoked key is not registered again.",
+            "description": "`ts-subsidiary-retired`; `ts-signing-key-limit`: eight current keys already; `ts-signing-key-revoked`: a revoked key is not registered again; `ts-signing-key-taken`: another account registered the key.",
             "content": {
               "application/json": {
                 "schema": {

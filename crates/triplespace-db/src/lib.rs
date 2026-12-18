@@ -36,6 +36,9 @@ pub use scatter_log_postgres::Migration;
 /// §2), for the crates above this one that write SQL without depending on
 /// `scatter-log-postgres`: a partition ID read as `i64` is half the time negative.
 pub use scatter_log_postgres::ids;
+/// The partition registry, for the same crates: which partitions there are and what each
+/// is (22 §1.2 rule 13; 0006 A62).
+pub use scatter_log_postgres::registry;
 
 /// This crate's migrations, in order, after `scatter-log-postgres`'s.
 pub const MIGRATIONS: &[Migration] = &[

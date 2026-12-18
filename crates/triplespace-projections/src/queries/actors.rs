@@ -654,6 +654,29 @@ pub struct SigningKey {
     pub registered: u64,
 }
 
+/// The actor that registered the signing key `key_id` first on a tenant, where any has
+/// (07 §5.4; 01 §2.4). A key signs for one actor: registering it for another is refused,
+/// and a signature by it verifies for this one alone, so that a write one actor signed
+/// cannot be replayed as another's.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn signing_key_owner<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    key_id: &str,
+) -> Result<Option<String>, Error> {
+    Ok(client
+        .query_opt(
+            "SELECT actor_key FROM view.signing_key WHERE tenant = $1 AND key_id = $2
+             ORDER BY registered, actor_key LIMIT 1",
+            &[&tenant, &key_id],
+        )
+        .await?
+        .map(|r| r.get(0)))
+}
+
 /// Every signing key an actor has registered on a tenant, revoked ones included, in the
 /// order they were registered. Not on a principal's behalf: the write path reads it to
 /// verify a signature, and the operator's routes list their own subsidiary's keys; the

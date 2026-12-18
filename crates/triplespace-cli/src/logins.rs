@@ -175,12 +175,7 @@ pub struct Done {
 pub async fn pending<C: tokio_postgres::GenericClient>(client: &C) -> Result<bool> {
     let passwords = password::unmigrated(client).await?;
     let identities = bindings::unmigrated(client).await?;
-    let partition = client
-        .query_opt(
-            "SELECT 1 FROM log.partition WHERE tenant IS NULL AND name = 'logins'",
-            &[],
-        )
-        .await?;
+    let partition = scatter_log_postgres::registry::find(client.client(), None, "logins").await?;
     Ok(!passwords.is_empty() || !identities.is_empty() || partition.is_none())
 }
 
@@ -223,11 +218,7 @@ pub async fn run_migration(database: &str, key_file: &std::path::Path) -> Result
     let t = now();
 
     // 1. The partition.
-    let exists = client
-        .query_opt(
-            "SELECT 1 FROM log.partition WHERE tenant IS NULL AND name = 'logins'",
-            &[],
-        )
+    let exists = scatter_log_postgres::registry::find(&client, None, "logins")
         .await?
         .is_some();
     if exists {
@@ -368,18 +359,13 @@ pub async fn run_migration(database: &str, key_file: &std::path::Path) -> Result
     }
 
     // 4. The password binding records accounts held before 0089 §3.
-    let accounts: Vec<(i64, String)> = cx
-        .conn()
-        .query(
-            "SELECT partition, tenant FROM log.partition WHERE name = 'accounts' AND tenant IS NOT NULL",
-            &[],
-        )
+    let accounts: Vec<u64> = scatter_log_postgres::registry::all(cx.conn())
         .await?
         .iter()
-        .map(|r| (r.get(0), r.get(1)))
+        .filter(|r| r.name == "accounts" && r.tenant.is_some())
+        .map(|r| r.partition)
         .collect();
-    for (partition_db, _tenant) in accounts {
-        let partition = scatter_log_postgres::ids::partition_from_db(partition_db);
+    for partition in accounts {
         let mut from = 0u64;
         loop {
             let batch = log::scan(cx.conn(), partition, from, 500).await?;

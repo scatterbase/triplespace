@@ -8,6 +8,9 @@
 //! rather than on every attempt, and tried again with backoff rather than every second.
 //! The server's sweep deletes a row once composition has passed its record.
 
+use std::collections::{BTreeMap, BTreeSet};
+
+use scatter_log_postgres::ids::partition_to_db;
 use scatter_projection::ProjectionError;
 
 /// The longest the sweep waits before trying a stopped partition again, in seconds.
@@ -113,20 +116,36 @@ pub async fn compose_behind<'a>(
     client: &tokio_postgres::Client,
     store_for: impl Fn(&str) -> &'a crate::PgIngest,
 ) -> Result<usize, tokio_postgres::Error> {
-    let behind: Vec<(i64, String)> = client
+    // How far the entity projection has read each partition, and the partitions whose
+    // composition waits to be tried again.
+    let applied: BTreeMap<i64, i64> = client
         .query(
-            "SELECT p.partition, p.name FROM log.partition p
-             LEFT JOIN ops.projection_state s
-               ON s.projection = 'entity' AND s.partition = p.partition
-             LEFT JOIN ops.composition_failure f ON f.partition = p.partition
-             WHERE p.next_offset > coalesce(s.applied_offset, 0)
-               AND (f.next_attempt IS NULL OR f.next_attempt <= now())
-             ORDER BY p.partition",
+            "SELECT partition, applied_offset FROM ops.projection_state
+             WHERE projection = 'entity'",
             &[],
         )
         .await?
         .iter()
         .map(|r| (r.get(0), r.get(1)))
+        .collect();
+    let waiting: BTreeSet<i64> = client
+        .query(
+            "SELECT partition FROM ops.composition_failure WHERE next_attempt > now()",
+            &[],
+        )
+        .await?
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    let behind: Vec<(i64, String)> = scatter_log_postgres::registry::all(client)
+        .await?
+        .into_iter()
+        .map(|r| (partition_to_db(r.partition), r))
+        .filter(|(id, r)| {
+            i64::try_from(r.next_offset).unwrap_or(i64::MAX) > applied.get(id).copied().unwrap_or(0)
+                && !waiting.contains(id)
+        })
+        .map(|(id, r)| (id, r.name))
         .collect();
     let mut composed = 0;
     for (partition, name) in behind {
@@ -167,28 +186,36 @@ pub async fn stalled(
 ) -> Result<Vec<Stalled>, tokio_postgres::Error> {
     let rows = client
         .query(
-            "SELECT f.partition, coalesce(p.tenant, ''), coalesce(p.name, ''), f.projection,
-                    f.\"offset\", f.error, f.attempts,
-                    extract(epoch FROM now() - f.first_failed)::bigint,
-                    greatest(coalesce(p.next_offset, 0) - f.\"offset\", 0)
+            "SELECT f.partition, f.projection, f.\"offset\", f.error, f.attempts,
+                    extract(epoch FROM now() - f.first_failed)::bigint
                FROM ops.composition_failure f
-               LEFT JOIN log.partition p USING (partition)
               ORDER BY f.first_failed, f.partition",
             &[],
         )
         .await?;
+    let registry: BTreeMap<u64, scatter_log_postgres::registry::Registered> =
+        scatter_log_postgres::registry::all(client)
+            .await?
+            .into_iter()
+            .map(|r| (r.partition, r))
+            .collect();
     Ok(rows
         .iter()
-        .map(|r| Stalled {
-            partition: scatter_log_postgres::ids::partition_from_db(r.get(0)),
-            tenant: r.get(1),
-            name: r.get(2),
-            projection: r.get(3),
-            offset: u64::try_from(r.get::<_, i64>(4)).unwrap_or(0),
-            error: r.get(5),
-            attempts: r.get(6),
-            since_seconds: u64::try_from(r.get::<_, i64>(7)).unwrap_or(0),
-            behind: u64::try_from(r.get::<_, i64>(8)).unwrap_or(0),
+        .map(|r| {
+            let partition = scatter_log_postgres::ids::partition_from_db(r.get(0));
+            let offset = u64::try_from(r.get::<_, i64>(2)).unwrap_or(0);
+            let row = registry.get(&partition);
+            Stalled {
+                partition,
+                tenant: row.and_then(|p| p.tenant.clone()).unwrap_or_default(),
+                name: row.map(|p| p.name.clone()).unwrap_or_default(),
+                projection: r.get(1),
+                offset,
+                error: r.get(3),
+                attempts: r.get(4),
+                since_seconds: u64::try_from(r.get::<_, i64>(5)).unwrap_or(0),
+                behind: row.map_or(0, |p| p.next_offset.saturating_sub(offset)),
+            }
         })
         .collect())
 }

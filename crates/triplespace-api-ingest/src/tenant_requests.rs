@@ -280,12 +280,14 @@ impl Entry {
     }
 }
 
-fn record_of(header: &[u8], body: &[u8]) -> Result<Record, String> {
-    Record::new(
-        scatter_log::header::Header::decode(header).map_err(|e| e.to_string())?,
-        Body::decode(body).map_err(|e| e.to_string())?,
+/// The instance's `log` partition, where it has one.
+async fn instance_log<C: GenericClient>(client: &C) -> Result<Option<u64>, String> {
+    Ok(
+        scatter_log_postgres::registry::find(client.client(), None, "log")
+            .await
+            .map_err(|e| e.to_string())?
+            .map(|r| r.partition),
     )
-    .map_err(|e| e.to_string())
 }
 
 fn json_of(record: &Record) -> Result<Option<serde_json::Value>, String> {
@@ -301,29 +303,15 @@ fn json_of(record: &Record) -> Result<Option<serde_json::Value>, String> {
 ///
 /// The database's, or an undecodable record.
 pub async fn list<C: GenericClient>(client: &C) -> Result<Vec<Entry>, String> {
-    let partition = match client
-        .query_opt(
-            "SELECT partition FROM log.partition WHERE tenant IS NULL AND name = 'log'",
-            &[],
-        )
-        .await
-        .map_err(|e| e.to_string())?
-    {
-        Some(r) => scatter_log_postgres::ids::partition_from_db(r.get(0)),
-        None => return Ok(Vec::new()),
+    let Some(partition) = instance_log(client).await? else {
+        return Ok(Vec::new());
     };
-    let rows = client
-        .query(
-            "SELECT \"offset\", header, body, leaf FROM log.record
-             WHERE partition = $1 AND key LIKE 'tenant:%' ORDER BY \"offset\"",
-            &[&scatter_log_postgres::ids::partition_to_db(partition)],
-        )
+    let rows = scatter_log_postgres::reads::by_key_prefix(client.client(), partition, "tenant:")
         .await
         .map_err(|e| e.to_string())?;
     let mut entries: Vec<Entry> = Vec::new();
     let mut refusals: Vec<(u64, State)> = Vec::new();
-    for row in &rows {
-        let record = record_of(row.get(1), row.get(2))?;
+    for (offset, record, leaf) in rows {
         if record.header().payload_type != PAYLOAD_LOGEVENT {
             continue;
         }
@@ -336,15 +324,11 @@ pub async fn list<C: GenericClient>(client: &C) -> Result<Vec<Entry>, String> {
                 let Some(ask) = Ask::of_event(&event) else {
                     continue;
                 };
-                let offset = u64::try_from(row.get::<_, i64>(0)).map_err(|e| e.to_string())?;
-                let leaf: Vec<u8> = row.get(3);
                 entries.push(Entry {
                     filed: Filed {
                         partition,
                         offset,
-                        leaf: leaf
-                            .try_into()
-                            .map_err(|_| "leaf is not 32 bytes".to_string())?,
+                        leaf,
                     },
                     actor: attested(&record).actor,
                     time: event
@@ -415,19 +399,12 @@ pub async fn done_for<C: GenericClient>(
     } else {
         key(&ask.slug)
     };
-    let rows = client
-        .query(
-            "SELECT header, body FROM log.record WHERE partition = $1 AND key = $2",
-            &[
-                &scatter_log_postgres::ids::partition_to_db(CONFIG_PARTITION),
-                &config_key,
-            ],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-    for row in &rows {
-        let record = record_of(row.get(0), row.get(1))?;
-        if let Some(v) = json_of(&record)?
+    let rows =
+        scatter_log_postgres::log::read_by_key(client.client(), CONFIG_PARTITION, &config_key)
+            .await
+            .map_err(|e| e.to_string())?;
+    for (_, record) in &rows {
+        if let Some(v) = json_of(record)?
             && v.get("request").and_then(serde_json::Value::as_u64) == Some(offset)
         {
             return Ok(true);
@@ -554,33 +531,18 @@ pub async fn withdraw(
 ///
 /// The database's, or an undecodable record.
 pub async fn open_offers<C: GenericClient>(client: &C, now: u64) -> Result<Vec<Offer>, String> {
-    let Some(partition) = client
-        .query_opt(
-            "SELECT partition FROM log.partition WHERE tenant IS NULL AND name = 'log'",
-            &[],
-        )
-        .await
-        .map_err(|e| e.to_string())?
-        .map(|r| scatter_log_postgres::ids::partition_from_db(r.get(0)))
-    else {
+    let Some(partition) = instance_log(client).await? else {
         return Ok(Vec::new());
     };
-    let rows = client
-        .query(
-            "SELECT \"offset\", header, body FROM log.record
-             WHERE partition = $1 AND key = 'primary' ORDER BY \"offset\"",
-            &[&scatter_log_postgres::ids::partition_to_db(partition)],
-        )
+    let rows = scatter_log_postgres::log::read_by_key(client.client(), partition, "primary")
         .await
         .map_err(|e| e.to_string())?;
     let mut offers = Vec::new();
     let mut closed = std::collections::BTreeSet::new();
-    for row in &rows {
-        let record = record_of(row.get(1), row.get(2))?;
+    for (offset, record) in rows {
         let Some(event) = json_of(&record)? else {
             continue;
         };
-        let offset = u64::try_from(row.get::<_, i64>(0)).map_err(|e| e.to_string())?;
         match event.get("action").and_then(serde_json::Value::as_str) {
             Some("offer") => {
                 let params = event.get("params");
@@ -610,18 +572,12 @@ pub async fn open_offers<C: GenericClient>(client: &C, now: u64) -> Result<Vec<O
         }
     }
     // An offer a `primary` record names as accepted is closed too.
-    let accepted = client
-        .query(
-            "SELECT header, body FROM log.record WHERE partition = $1 AND key = 'primary'",
-            &[&scatter_log_postgres::ids::partition_to_db(
-                CONFIG_PARTITION,
-            )],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-    for row in &accepted {
-        let record = record_of(row.get(0), row.get(1))?;
-        if let Some(v) = json_of(&record)?
+    let accepted =
+        scatter_log_postgres::log::read_by_key(client.client(), CONFIG_PARTITION, "primary")
+            .await
+            .map_err(|e| e.to_string())?;
+    for (_, record) in &accepted {
+        if let Some(v) = json_of(record)?
             && let Some(o) = v.get("offer").and_then(serde_json::Value::as_u64)
         {
             closed.insert(o);

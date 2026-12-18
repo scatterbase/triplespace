@@ -100,14 +100,10 @@ pub struct Provisioner {
 
 /// The instance `log` partition.
 pub async fn instance_log(client: &Client) -> Result<u64> {
-    let row = client
-        .query_opt(
-            "SELECT partition FROM log.partition WHERE tenant IS NULL AND name = 'log'",
-            &[],
-        )
+    Ok(scatter_log_postgres::registry::find(client, None, "log")
         .await?
-        .context("the instance has no `log` partition")?;
-    Ok(scatter_log_postgres::ids::partition_from_db(row.get(0)))
+        .context("the instance has no `log` partition")?
+        .partition)
 }
 
 /// Files a request as `operator`, announces it, and returns where it is. The caller has

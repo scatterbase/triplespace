@@ -9,7 +9,6 @@ use std::sync::Arc;
 use scatter_log::cbor::{self, Value};
 use scatter_log::record::Record;
 use scatter_log_postgres::PgClient;
-use scatter_log_postgres::ids::partition_to_db;
 use scatter_projection::Applied;
 use scatter_wikibase_changeset::Operation;
 use scatter_wikibase_ids::IdForm;
@@ -285,40 +284,32 @@ pub async fn l0_changed<C: PgClient>(client: &C, kind: &str, tenant: &str) -> Re
     Ok(())
 }
 
-/// `log.partition`'s row for a partition, asked of the table.
+/// The registry's row for a partition.
 async fn lookup_info<C: PgClient>(client: &C, partition: u64) -> Result<PartitionInfo, String> {
-    let row = client
-        .query_opt(
-            "SELECT tenant, name FROM log.partition WHERE partition = $1",
-            &[&partition_to_db(partition)],
-        )
+    let row = scatter_log_postgres::registry::describe(client, partition)
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("partition {partition} is not registered"))?;
     Ok(PartitionInfo {
-        tenant: row.get::<_, Option<String>>(0).unwrap_or_default(),
-        name: row.get(1),
+        tenant: row.tenant.unwrap_or_default(),
+        name: row.name,
     })
 }
 
-/// The partition of a tenant's graph, asked of the table.
+/// The partition of a tenant's graph, asked of the registry.
 async fn lookup_partition<C: PgClient>(
     client: &C,
     tenant: &str,
     name: &str,
 ) -> Result<Option<u64>, String> {
     let tenant = (!tenant.is_empty()).then_some(tenant);
-    let row = client
-        .query_opt(
-            "SELECT partition FROM log.partition WHERE tenant IS NOT DISTINCT FROM $1 AND name = $2",
-            &[&tenant, &name],
-        )
+    Ok(scatter_log_postgres::registry::find(client, tenant, name)
         .await
-        .map_err(|e| e.to_string())?;
-    Ok(row.map(|r| scatter_log_postgres::ids::partition_from_db(r.get(0))))
+        .map_err(|e| e.to_string())?
+        .map(|r| r.partition))
 }
 
-/// A plain client, and a pooled connection outside a unit of work, ask the table.
+/// A plain client, and a pooled connection outside a unit of work, ask the registry.
 macro_rules! uncached_partitions {
     ($($t:ty),*) => {$(
         impl Partitions for $t {

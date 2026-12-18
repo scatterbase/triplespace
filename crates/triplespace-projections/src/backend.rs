@@ -185,23 +185,18 @@ impl PgClient for PgCx {
 }
 
 impl Partitions for PgCx {
-    /// The tenant and name of a partition, from the cache or `log.partition`.
+    /// The tenant and name of a partition, from the cache or the registry.
     async fn partition_info(&self, partition: u64) -> Result<PartitionInfo, String> {
         if let Some(info) = self.partitions.lock().expect("cache").info.get(&partition) {
             return Ok(info.clone());
         }
-        let row = self
-            .conn
-            .query_opt(
-                "SELECT tenant, name FROM log.partition WHERE partition = $1",
-                &[&partition_to_db(partition)],
-            )
+        let row = scatter_log_postgres::registry::describe(self, partition)
             .await
             .map_err(|e| crate::common::describe(&e))?
             .ok_or_else(|| format!("partition {partition} is not registered"))?;
         let info = PartitionInfo {
-            tenant: row.get::<_, Option<String>>(0).unwrap_or_default(),
-            name: row.get(1),
+            tenant: row.tenant.unwrap_or_default(),
+            name: row.name,
         };
         let mut cache = self.partitions.lock().expect("cache");
         cache
@@ -219,18 +214,13 @@ impl Partitions for PgCx {
             return Ok(Some(*p));
         }
         let owner = (!tenant.is_empty()).then_some(tenant);
-        let row = self
-            .conn
-            .query_opt(
-                "SELECT partition FROM log.partition WHERE tenant IS NOT DISTINCT FROM $1 AND name = $2",
-                &[&owner, &name],
-            )
+        let row = scatter_log_postgres::registry::find(self, owner, name)
             .await
             .map_err(|e| crate::common::describe(&e))?;
         let Some(row) = row else {
             return Ok(None);
         };
-        let partition = scatter_log_postgres::ids::partition_from_db(row.get(0));
+        let partition = row.partition;
         let mut cache = self.partitions.lock().expect("cache");
         cache.info.insert(
             partition,

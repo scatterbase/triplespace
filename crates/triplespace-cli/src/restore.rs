@@ -547,18 +547,15 @@ impl ChainCheck {
 /// empty: the next login would then be minted as 1 and its record keyed `login:1`, a key
 /// the restored `logins` partition already holds for someone else.
 async fn login_ids_past_the_log(client: &Client) -> Result<()> {
-    let held: Option<i64> = client
-        .query_one(
-            "SELECT max(substring(r.key from '^login:([0-9]{1,18})$')::bigint)
-             FROM log.record r JOIN log.partition p ON p.partition = r.partition
-             WHERE p.tenant IS NULL AND p.name = 'logins'",
-            &[],
-        )
-        .await?
-        .get(0);
-    let Some(held) = held else {
+    let Some(logins) = scatter_log_postgres::registry::find(client, None, "logins").await? else {
         return Ok(());
     };
+    let Some(held) =
+        scatter_log_postgres::reads::highest_numbered(client, logins.partition, "login:").await?
+    else {
+        return Ok(());
+    };
+    let held = i64::try_from(held)?;
     client
         .execute(
             "SELECT setval('private.login_id', $1, true)
@@ -776,14 +773,20 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
     let epoch = i64::try_from(now()).unwrap_or(i64::MAX);
     // Every tenant, not only those the backup holds a row for: a row is made at a
     // tenant's first bump, which the old instance may have reached after the backup.
+    let tenants: Vec<String> = scatter_log_postgres::registry::all(&client)
+        .await?
+        .into_iter()
+        .filter_map(|r| r.tenant)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
     client
         .execute(
             "INSERT INTO ops.visibility_epoch (tenant, epoch, l0_epoch)
-             SELECT DISTINCT tenant, $1::bigint, $1::bigint FROM log.partition
-             WHERE tenant IS NOT NULL
+             SELECT tenant, $1::bigint, $1::bigint FROM unnest($2::text[]) AS t(tenant)
              ON CONFLICT (tenant) DO UPDATE SET epoch = EXCLUDED.epoch,
                                                  l0_epoch = EXCLUDED.l0_epoch",
-            &[&epoch],
+            &[&epoch, &tenants],
         )
         .await?;
     client

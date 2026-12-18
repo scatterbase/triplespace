@@ -90,6 +90,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0024 A25](0024-subsidiary-accounts.md#a25-the-contributions-headers-operator-relation) | 2026-11-19 | The Contributions header's operator relation |
 | [0024 A26](0024-subsidiary-accounts.md#a26-the-read-class-is-counted-by-a-layer-of-the-apis-router-in-process) | 2026-12-05 | The `read` class is counted by a layer of the API's router, in process |
 | [0024 A31](0024-subsidiary-accounts.md#a31-signing-keys-and-signed-entity-writes-as-built) | 2026-12-17 | Signing keys and signed entity writes as built |
+| [0024 A32](0024-subsidiary-accounts.md#a32-a-signing-key-signs-for-one-account) | 2026-12-17 | A signing key signs for one account |
 | [0026 A8](0026-sitelinks.md#a8-a-stray-does-not-gain-an-escape-from-a-decoded-digit) | 2026-11-06 | A stray `%` does not gain an escape from a decoded digit |
 | [0029 A11](0029-resolver-namespaces.md#a11-a-doi-is-percent-decoded-only-when-written-as-a-uri) | 2026-11-06 | A DOI is percent-decoded only when written as a URI |
 | [0029 A12](0029-resolver-namespaces.md#a12-resolver-pages-and-get-resolve-as-built) | 2026-11-22 | Resolver pages and `GET /resolve`, as built |
@@ -169,6 +170,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0106 A8](0106-create-entities-grid-and-drafts.md#a8-a-literal-backslash-in-a-cell-of-several-values) | 2026-11-10 | A literal backslash in a cell of several values |
 | [0106 A11](0106-create-entities-grid-and-drafts.md#a11-keeping-a-table-runs-past-500-rows-locked-columns-and-reference-chips-found-while-building) | 2026-11-16 | Keeping a table, runs past 500 rows, locked columns and reference chips, found while building |
 | [0106 A13](0106-create-entities-grid-and-drafts.md#a13-a-draft-with-rows-waiting-is-still-a-mapping-found-while-building) | 2026-12-17 | A draft with rows waiting is still a mapping, found while building |
+| [0106 A15](0106-create-entities-grid-and-drafts.md#a15-rows-of-one-table-match-by-an-identifiers-key) | 2026-12-17 | Rows of one table match by an identifier's key |
 | [0108 A1](0108-routes-modules-and-tenancy-switches-checked-against-the-running-code.md#a1-the-routes-outside-restphp-that-the-route-catalogue-lists-are-reported) | 2026-12-10 | The routes outside `rest.php` that the route catalogue lists are reported |
 | [0110 A13](0110-remote-pages-and-revisions.md#a13-a-propertys-only-scheme-is-filled-in-and-scheme-statements-are-checked) | 2026-11-30 | A property's only scheme is filled in, and scheme statements are checked |
 | [0111 A1](0111-creating-a-tenant-by-request.md#a1-calls-made-building-the-provisioner) | 2026-11-16 | Calls made building the provisioner |

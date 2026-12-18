@@ -746,8 +746,8 @@ sources = "[0012](../decisions/0012-api-requirements.md) §5; [0029](../decision
 
 [[route]]
 routes = ["GET /identifiers?property=&value="]
-purpose = "For one external-id property, the entities holding each of up to 500 values (`value` repeated), keyed as `view.identifier` keys them: `{property, found}`, `found` keyed by each value as given, a value no entity holds left out. What `Special:CreateManyEntities` matches a table's identifier cells by ([21](21-special-pages.md) §6.6). The caller's resolved view, each entity the canonical member of its cluster; public only for a caller without credentials"
-sources = "[0106](../decisions/0106-create-entities-grid-and-drafts.md) §5, A12"
+purpose = "For one external-id property, the entities holding each of up to 500 values (`value` repeated), keyed as `view.identifier` keys them: `{property, found, keys}`, `found` keyed by each value as given, a value no entity holds left out; `keys` gives every value as given its key, the value as a bound resolver normalizes it or the value itself, so that two spellings of one identifier are seen as one (0106 A15). What `Special:CreateManyEntities` matches a table's identifier cells by ([21](21-special-pages.md) §6.6). The caller's resolved view, each entity the canonical member of its cluster; public only for a caller without credentials"
+sources = "[0106](../decisions/0106-create-entities-grid-and-drafts.md) §5, A12, A15"
 
 [[route]]
 routes = ["GET /resolvers"]

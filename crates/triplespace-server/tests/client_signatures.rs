@@ -5,8 +5,10 @@
 //! `triplespace-client`, and the record carries the signature, which a third party
 //! verifies from the record route alone; a signature over other bytes, by an unregistered
 //! key, by another account's key or by a revoked key is refused with `ts-bad-signature`
-//! and appends nothing; and under `signing.require_for_bot` an unsigned write by a
-//! subsidiary is refused with `ts-signature-required` while a person's is not.
+//! and appends nothing; a key another account holds is not registered for a second one,
+//! and signs only for the first (0024 A32); and under `signing.require_for_bot` an
+//! unsigned write by a subsidiary is refused with `ts-signature-required` while a
+//! person's is not.
 //! Needs `TRIPLESPACE_TEST_DATABASE_URL`; vacuous without it.
 
 use std::net::SocketAddr;
@@ -594,6 +596,72 @@ async fn a_subsidiary_signs_its_writes() {
         .unwrap()
         .expect_err("another account's key");
     assert_eq!(refused.code, "ts-bad-signature", "{refused:?}");
+
+    // 0024 A32: nor does registering the same public key make it the other account's,
+    // which would let IssuerTwo replay what IssuerOne signed as its own.
+    let token = alice.csrf().await;
+    let (code, _) = sdk
+        .register_signing_key(
+            &incoming(&alice),
+            "IssuerTwo",
+            &signer.public_key(),
+            None,
+            &token,
+        )
+        .await
+        .unwrap()
+        .expect_err("a key another account holds");
+    assert_eq!(code, "ts-signing-key-taken");
+    let listed = sdk
+        .signing_keys(&incoming(&alice), "IssuerTwo")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(listed["signing_keys"], json!([]), "{listed}");
+    // A copy registered before that check (written here into the projection) still signs
+    // for the account that registered the key first, and for no other.
+    let two_actor: String = admin
+        .query_one(
+            "SELECT actor_key FROM view.actor WHERE name = 'IssuerTwo'",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let copied = admin
+        .execute(
+            "INSERT INTO view.signing_key
+               (tenant, actor_key, key_id, alg, public_key, valid_from, valid_until,
+                revoked_at, registered, \"offset\")
+             SELECT tenant, $1, key_id, alg, public_key, valid_from, valid_until, revoked_at,
+                    registered + 1000, \"offset\" + 1000
+             FROM view.signing_key WHERE tenant = $2 AND key_id = $3",
+            &[&two_actor, &TENANT, &signer.key_id()],
+        )
+        .await
+        .unwrap();
+    assert_eq!(copied, 1);
+    let refused = sdk
+        .edit_entity_signed(
+            &incoming(&two),
+            &item,
+            &data2,
+            None,
+            &[signer.sign(&content2, None).unwrap()],
+            &token_two,
+        )
+        .await
+        .unwrap()
+        .expect_err("a key another account registered first");
+    assert_eq!(refused.code, "ts-bad-signature", "{refused:?}");
+    assert!(refused.info.contains("another account"), "{refused:?}");
+    admin
+        .execute(
+            "DELETE FROM view.signing_key WHERE tenant = $1 AND actor_key = $2",
+            &[&TENANT, &two_actor],
+        )
+        .await
+        .unwrap();
 
     // A signature is never required by default (07 §5.4): the unsigned write goes in.
     let r = two

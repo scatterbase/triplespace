@@ -98,13 +98,16 @@ async fn records_of<C: GenericClient>(
     tenant: &str,
     job: u64,
 ) -> Result<Vec<JobRecord>, IngestError> {
+    let p = scatter_log_postgres::registry::join("p", "a.partition");
     let rows = GenericClient::query(
         client,
-        "SELECT a.partition, a.\"offset\", a.kind, p.name, a.target_kind, a.target_id,
+        &format!(
+            "SELECT a.partition, a.\"offset\", a.kind, p.name, a.target_kind, a.target_id,
                     a.log_type || '/' || a.log_action
-             FROM view.activity a JOIN log.partition p ON p.partition = a.partition
+             FROM view.activity a {p}
              WHERE a.tenant = $1 AND a.job_id = $2 AND a.kind <> 'job'
-             ORDER BY a.time DESC, a.\"offset\" DESC",
+             ORDER BY a.time DESC, a.\"offset\" DESC"
+        ),
         &[&tenant, &i64::try_from(job).map_err(store_err)?],
     )
     .await

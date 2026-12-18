@@ -99,22 +99,14 @@ pub async fn run(args: Create) -> Result<()> {
 /// it: no migration is applied, and a database without the schema holds none.
 pub async fn exists(database: &str) -> Result<bool> {
     let client = connect(database).await?;
-    let table: Option<String> = client
-        .query_one("SELECT to_regclass('log.partition')::text", &[])
-        .await?
-        .get(0);
-    if table.is_none() {
+    if !scatter_log_postgres::registry::present(&client).await? {
         return Ok(false);
     }
-    Ok(client
-        .query_opt(
-            "SELECT 1 FROM log.partition WHERE partition = $1",
-            &[&scatter_log_postgres::ids::partition_to_db(
-                CONFIG_PARTITION,
-            )],
-        )
-        .await?
-        .is_some())
+    Ok(
+        scatter_log_postgres::registry::describe(&client, CONFIG_PARTITION)
+            .await?
+            .is_some(),
+    )
 }
 
 /// `instance create` with the owner's password already in hand: what `instance setup`
@@ -152,14 +144,7 @@ pub async fn create_with(args: Create, password: Option<&str>) -> Result<()> {
         .apply(&mut client)
         .await
         .context("migrate")?;
-    let exists: Option<tokio_postgres::Row> = client
-        .query_opt(
-            "SELECT 1 FROM log.partition WHERE partition = $1",
-            &[&scatter_log_postgres::ids::partition_to_db(
-                CONFIG_PARTITION,
-            )],
-        )
-        .await?;
+    let exists = scatter_log_postgres::registry::describe(&client, CONFIG_PARTITION).await?;
     if exists.is_some() {
         bail!("this database already holds an instance (partition 0 exists)");
     }

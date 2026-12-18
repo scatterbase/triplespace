@@ -63,12 +63,7 @@ async fn add(args: Add) -> Result<()> {
     let name = provider.mirror_graph();
     let client = connect(&args.database).await?;
     let farm = farm_of(&client).await?;
-    let held = client
-        .query_opt(
-            "SELECT 1 FROM log.partition WHERE tenant IS NULL AND name = $1",
-            &[&name],
-        )
-        .await?;
+    let held = scatter_log_postgres::registry::find(&client, None, &name).await?;
     if held.is_some() {
         bail!("this instance already has `{name}`");
     }

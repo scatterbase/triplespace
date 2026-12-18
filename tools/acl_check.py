@@ -1748,8 +1748,12 @@ def keys(x):
     deny("Mallory revokes Bob's key through her own subsidiary", revoke(m, other, key["key_id"]))
     must("Bob's key still works", {} if acts_as(k) == bot else {"error": acts_as(k)})
     deny("Mallory revokes Bob's signing key through her own subsidiary", revoke(m, other, sid, "signing-keys"))
-    must("Mallory registers the same public key for hers", post(m, f"/{other}/signing-keys", {"public_key": pub}), sid)
-    must("and revokes it there", revoke(m, other, sid, "signing-keys"))
+    # A key signs for one account (01 §2.4; 0024 A32): were Bob's public key registered for
+    # Mallory's subsidiary too, a write Bob's signed could be replayed as hers.
+    st, taken = post(m, f"/{other}/signing-keys", {"public_key": pub})
+    deny("Mallory registers Bob's public signing key for hers", (st, taken))
+    must("refused as a key another account holds",
+         {} if taken.get("code") == "ts-signing-key-taken" else {"error": json.dumps(taken)[:300]})
     must("which leaves Bob's unrevoked", {} if unrevoked(bot) == [sid] else {"error": json.dumps(signing(b, bot))[:300]})
 
     # A key is its bot: it manages no keys, and reaches nothing of its operator's.

@@ -146,10 +146,10 @@ async fn the_page_id_lookup_opens_only_the_tenants_partitions() {
     let keys = vec!["Q1".to_string()];
     for (sql, key) in [
         (
-            triplespace_api_ingest::store::PAGE_ID_OF,
+            scatter_log_postgres::reads::PAGE_ID_OF,
             &"Q1" as &(dyn tokio_postgres::types::ToSql + Sync),
         ),
-        (triplespace_api_ingest::store::PAGE_IDS_OF, &keys),
+        (scatter_log_postgres::reads::PAGE_IDS_OF, &keys),
     ] {
         explain(&client, sql, key).await;
     }

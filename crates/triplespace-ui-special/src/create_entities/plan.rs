@@ -581,15 +581,23 @@ pub fn plan(m: &Messages, read: &Read, lookup: &Lookup) -> Vec<Plan> {
 /// one is picked. None: an identifier cell that an earlier row holds too makes the row add
 /// to that row's item (`row:n`, the earlier row as its own `id` resolves it), so that a
 /// resource cited on several lines becomes one item; earlier rows that would become
-/// different items make it ambiguous. A skipped row, or one whose `id` names `new`, is
-/// matched by nothing, though a later row may still match it.
+/// different items make it ambiguous. Rows hold one identifier when their cells have one
+/// key: `keys` gives a cell's key, as `view.identifier` keys it (`10.1000/ABC` and `10.1000/abc`
+/// for a DOI property, 21 §6.6; 0106 A15), and a cell it leaves out is its own key. A
+/// skipped row, or one whose `id` names `new`, is matched by nothing, though a later row
+/// may still match it.
 pub fn match_rows(
     m: &Messages,
     plans: &mut [Plan],
     held: &BTreeMap<(String, String), Vec<String>>,
+    keys: &BTreeMap<(String, String), String>,
     by_terms: &BTreeMap<usize, Vec<String>>,
 ) -> Vec<(usize, String)> {
-    // Each identifier, with the first row that holds it, as that row resolves.
+    let key_of = |k: &(String, String)| -> (String, String) {
+        let key = keys.get(k).unwrap_or(&k.1);
+        (k.0.clone(), key.clone())
+    };
+    // Each identifier, by its key, with the first row that holds it, as that row resolves.
     let mut first: BTreeMap<(String, String), Target> = BTreeMap::new();
     let mut filled = Vec::new();
     for p in plans.iter_mut() {
@@ -605,7 +613,7 @@ pub fn match_rows(
             if ids.is_empty() {
                 let mut earlier: Vec<Target> = Vec::new();
                 for k in &p.keys {
-                    if let Some(t) = first.get(k)
+                    if let Some(t) = first.get(&key_of(k))
                         && !earlier.contains(t)
                     {
                         earlier.push(t.clone());
@@ -657,7 +665,7 @@ pub fn match_rows(
         };
         if let Some(t) = resolves {
             for k in &p.keys {
-                first.entry(k.clone()).or_insert_with(|| t.clone());
+                first.entry(key_of(k)).or_insert_with(|| t.clone());
             }
         }
     }
@@ -1054,6 +1062,37 @@ mod tests {
         Read::of(&rows[0], &rows[1..], ok(shared), ok(reference), "en")
     }
 
+    // 21 §6.6; 0106 A15: two cells with one key are one identifier, so the rows holding
+    // them are one item, as a DOI in either case is one item once written; a cell the keys
+    // leave out is matched as written.
+    #[test]
+    fn rows_match_by_the_key_of_their_identifiers() {
+        let m = Messages::for_language("en");
+        let r = read(
+            &[
+                &["id", "label", "P9001"],
+                &["", "Upper", "10.1000/ABC"],
+                &["", "Lower", "10.1000/abc"],
+                &["", "Other", "10.1000/ABD"],
+                &["", "Unkeyed", "10.1000/Abd"],
+            ],
+            "",
+            "",
+        );
+        let mut plans = plan(&m, &r, &lookup());
+        let key = |v: &str| (("P9001".to_string(), v.to_string()), v.to_lowercase());
+        let keys = BTreeMap::from([key("10.1000/ABC"), key("10.1000/abc"), key("10.1000/ABD")]);
+        let filled = match_rows(&m, &mut plans, &BTreeMap::new(), &keys, &BTreeMap::new());
+        assert_eq!(filled, [(2, "row:1".to_string())]);
+        assert_eq!(plans[1].status(), Status::MatchesRow(1));
+        assert_eq!(plans[2].target, Target::New);
+        assert_eq!(
+            plans[3].target,
+            Target::New,
+            "no key: `10.1000/Abd` as written"
+        );
+    }
+
     // 0106 §5, A12: a row matches the item holding one of its identifier cells; with none,
     // an earlier row holding one, as that row resolves; several make it ambiguous.
     #[test]
@@ -1094,7 +1133,7 @@ mod tests {
             ),
         ]);
         let by_terms = BTreeMap::from([(7, vec!["Q40".to_string()])]);
-        let filled = match_rows(&m, &mut plans, &held, &by_terms);
+        let filled = match_rows(&m, &mut plans, &held, &BTreeMap::new(), &by_terms);
         assert_eq!(
             filled,
             [

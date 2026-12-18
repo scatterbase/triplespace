@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-08
-- **Updated:** 2026-12-17 (A14)
+- **Updated:** 2026-12-17 (A15)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0043](0043-lua-modules.md), [0064](0064-entityschema-and-validation.md), [0073](0073-lines-links-and-url-patterns.md)
 
@@ -201,3 +201,12 @@ Replaced text: 21 §6.8.
 - **Source:** Direct: James, 2026-12-17, after the FamilySearch demo's rehearsal from scratch (SCA-639). Asked "should a reference value typed as an exact label resolve without picking it?", he answered "Yes".
 - **Change:** extends §6
 - **Summary:** In the lists beside the grid (the statements on every item, the reference on every statement, a statement's own reference), an item's label typed in full counts as that item picked, when the search finds one item of that label, ignoring case. An alias does not name an item, and neither does a label two items share: those are still chosen from the menu. The rehearsal typed "FamilySearch Research Wiki" as the value of *stated in* without choosing it from the menu; the field read the same as after a pick, and the line was then either not written or written as text, which left every one of the table's 1201 rows invalid. Text the form already holds in place of an ID, as the page without JavaScript takes it, is looked up in the same way when the list is drawn. Chapter section changed: 21 §6.7.
+
+### A15. Rows of one table match by an identifier's key
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while fixing the row-matching finding of the 2026-12-17 code review, 2026-12-17; unconfirmed
+- **Change:** amends A12 (3); extends A12 (2)
+- **Summary:** Two rows of one table hold one identifier when their cells have one key, as `view.identifier` keys them, not when the cells are written alike. A12 matched an item by the key, through `GET /identifiers`, but matched rows of the table by the cells as written, so `10.1000/ABC` and `10.1000/abc` in a DOI column became two items, which the index then holds under one key: the duplicate A12 (3) exists to prevent. The page cannot compute a key itself (a site crate reaches the instance through its public API only, and the resolvers live below it), so `GET /identifiers` now answers `keys`, each value as given with its key, held or not: the value as a bound resolver normalizes it, or the value itself, without the data type `view.identifier` prefixes it with. The page matches a cell by its key and a cell the answer leaves out as written; a `new:` column has no property to key by and is still matched as written. Whether `keys` should be its own route, or the page should match by the key some other way, is open.
+
+Replaced text: 18 §3.3 ("`{property, found}`").

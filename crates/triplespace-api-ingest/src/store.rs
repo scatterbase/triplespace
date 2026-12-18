@@ -10,7 +10,7 @@ use scatter_log::record::Record;
 use scatter_log::store::{Appended, Draft, Slot};
 use scatter_log_postgres::PgClient;
 use scatter_log_postgres::ids::{from_db, partition_from_db, partition_to_db};
-use scatter_log_postgres::{log, sequences};
+use scatter_log_postgres::{log, reads, sequences};
 use scatter_projection::{
     Backend, Budget, Pipeline, ProjectionError, QueueLag, Queued, Stored, Work,
 };
@@ -20,27 +20,6 @@ use scatter_wikibase_model::id::EntityId;
 use scatter_wikibase_model::value::{DataType, DataValue};
 use triplespace_projections::common::Partitions;
 use triplespace_projections::{PgBackend, PgCx};
-
-/// The page ID a key's records carry, among a tenant's partitions and the shared ones
-/// (`$1` the key, `$2` the tenant or `NULL`). `log.record` is partitioned by `partition`:
-/// the lateral read is run once for each of those partitions, with the partition as its
-/// parameter, so only their record tables are opened, where a plain join to
-/// `log.partition` opens every tenant's (0013 A109).
-pub const PAGE_ID_OF: &str = "SELECT x.page_id FROM log.partition p
-     CROSS JOIN LATERAL (
-       SELECT r.page_id FROM log.record r
-       WHERE r.partition = p.partition AND r.key = $1 AND r.page_id IS NOT NULL
-       LIMIT 1) x
-     WHERE p.tenant IS NOT DISTINCT FROM $2 OR p.tenant IS NULL
-     LIMIT 1";
-
-/// [`PAGE_ID_OF`] for several keys (`$1` an array): each key with a page ID it carries.
-pub const PAGE_IDS_OF: &str = "SELECT DISTINCT ON (x.key) x.key, x.page_id FROM log.partition p
-     CROSS JOIN LATERAL (
-       SELECT r.key, r.page_id FROM log.record r
-       WHERE r.partition = p.partition AND r.key = ANY($1) AND r.page_id IS NOT NULL
-       OFFSET 0) x
-     WHERE p.tenant IS NOT DISTINCT FROM $2 OR p.tenant IS NULL";
 
 /// The store: the projections' backend plus the ingest reads.
 #[derive(Clone)]
@@ -696,15 +675,7 @@ impl IngestStore for PgIngest {
         partition: u64,
         key: &str,
     ) -> Result<Option<u64>, IngestError> {
-        let row = cx
-            .query_one(
-                "SELECT max(revid) FROM log.record WHERE partition = $1 AND key = $2",
-                &[&partition_to_db(partition), &key],
-            )
-            .await
-            .map_err(db)?;
-        let max: Option<i64> = row.get(0);
-        max.map(from_db).transpose().map_err(store)
+        Ok(reads::highest_revid(cx, partition, key).await?)
     }
 
     async fn lock_partition(&self, cx: &mut PgCx, partition: u64) -> Result<(), IngestError> {
@@ -758,19 +729,7 @@ impl IngestStore for PgIngest {
         partition: u64,
         key: &str,
     ) -> Result<Option<(u64, Header)>, IngestError> {
-        let row = cx.query_opt(
-                "SELECT \"offset\", header FROM log.record WHERE partition = $1 AND key = $2 ORDER BY \"offset\" DESC LIMIT 1",
-                &[&partition_to_db(partition), &key],
-            )
-            .await
-            .map_err(db)?;
-        match row {
-            Some(r) => Ok(Some((
-                from_db(r.get(0))?,
-                Header::decode(r.get(1)).map_err(store)?,
-            ))),
-            None => Ok(None),
-        }
+        Ok(reads::latest_header(cx, partition, key).await?)
     }
 
     async fn page_id_of(
@@ -780,12 +739,7 @@ impl IngestStore for PgIngest {
         key: &str,
     ) -> Result<Option<u64>, IngestError> {
         let tenant = (!tenant.is_empty()).then_some(tenant);
-        let row = cx
-            .query_opt(PAGE_ID_OF, &[&key, &tenant])
-            .await
-            .map_err(db)?;
-        row.map(|r| from_db(r.get(0)).map_err(IngestError::from))
-            .transpose()
+        Ok(reads::page_id_of(cx, tenant, key).await?)
     }
 
     async fn partition(
@@ -907,20 +861,7 @@ impl IngestStore for PgIngest {
         partition: u64,
         keys: &[String],
     ) -> Result<BTreeMap<String, u64>, IngestError> {
-        if keys.is_empty() {
-            return Ok(BTreeMap::new());
-        }
-        let rows = cx
-            .query(
-                "SELECT key, max(revid) FROM log.record
-                 WHERE partition = $1 AND key = ANY($2) AND revid IS NOT NULL GROUP BY key",
-                &[&partition_to_db(partition), &keys],
-            )
-            .await
-            .map_err(db)?;
-        rows.iter()
-            .map(|r| Ok((r.get::<_, String>(0), from_db(r.get(1)).map_err(store)?)))
-            .collect()
+        Ok(reads::highest_revids(cx, partition, keys).await?)
     }
 
     async fn page_ids_of(
@@ -929,19 +870,8 @@ impl IngestStore for PgIngest {
         tenant: &str,
         keys: &[String],
     ) -> Result<BTreeMap<String, u64>, IngestError> {
-        if keys.is_empty() {
-            return Ok(BTreeMap::new());
-        }
         let tenant = (!tenant.is_empty()).then_some(tenant);
-        let rows = cx.query(PAGE_IDS_OF, &[&keys, &tenant]).await.map_err(db)?;
-        rows.iter()
-            .map(|r| {
-                Ok((
-                    r.get::<_, String>(0),
-                    from_db(r.get(1)).map_err(IngestError::from)?,
-                ))
-            })
-            .collect()
+        Ok(reads::page_ids_of(cx, tenant, keys).await?)
     }
 
     async fn entities_of_graph(
@@ -1145,35 +1075,18 @@ impl IngestStore for PgIngest {
         to: u64,
     ) -> Result<u64, IngestError> {
         const PARTS: [usize; 3] = [CONTENT, COMMENT, ATTESTATION];
-        let latest = cx
-            .query_opt(
-                "SELECT 1 FROM log.partition WHERE partition = $1 AND history = 'latest'",
-                &[&partition_to_db(partition)],
-            )
+        let latest = scatter_log_postgres::registry::describe(cx, partition)
             .await
             .map_err(db)?
-            .is_some();
+            .is_some_and(|r| r.history == "latest");
         if !latest || from >= to {
             return Ok(0);
         }
-        let (from, to) = (
-            i64::try_from(from).map_err(store)?,
-            i64::try_from(to).map_err(store)?,
-        );
-        let keys: Vec<String> = cx
-            .query(
-                "SELECT DISTINCT r.key FROM log.record r
-                  WHERE r.partition = $1 AND r.\"offset\" >= $2 AND r.\"offset\" < $3
-                    AND r.key IS NOT NULL
-                    AND NOT EXISTS (SELECT 1 FROM view.entity e
-                                     WHERE e.id = r.key AND e.retention = 'retain')",
-                &[&partition_to_db(partition), &from, &to],
-            )
+        let keys = reads::keys_between(cx, partition, from, to).await?;
+        let retained = triplespace_projections::queries::entities::retained(cx, &keys)
             .await
-            .map_err(db)?
-            .iter()
-            .map(|r| r.get(0))
-            .collect();
+            .map_err(db)?;
+        let keys: Vec<String> = keys.into_iter().filter(|k| !retained.contains(k)).collect();
         if keys.is_empty() {
             return Ok(0);
         }

@@ -188,6 +188,46 @@ pub async fn lookup(
     Ok(found)
 }
 
+/// The key `view.identifier` gives `value` as a value of the external-id property `pid`:
+/// a bound resolver's normalizer applies (`DOI` in any case), and without one the value
+/// is its own key.
+fn identifier_key(pid: &scatter_wikibase_model::id::EntityId, value: &str) -> String {
+    use scatter_wikibase_fusion::key::value_key;
+    use scatter_wikibase_model::value::{DataType, DataValue};
+    value_key(
+        &DataValue::String(value.to_string()),
+        Some(&DataType::ExternalId),
+        pid,
+        bound(),
+    )
+    .as_str()
+    .to_string()
+}
+
+/// The key each of `values` is matched by as a value of the external-id property
+/// `property` (21 §6.6; 0106 A12, A15), keyed by each value as given, trimmed, empty
+/// values left out: two values with one key are one identifier, as [`holders`] finds
+/// them. The key is the value as a bound resolver normalizes it (`10.1000/abc` for the DOI
+/// `10.1000/ABC`), or the value itself, without the data type `view.identifier` prefixes
+/// it with. `property` is read as written.
+#[must_use]
+pub fn identifier_keys(property: &str, values: &[String]) -> BTreeMap<String, String> {
+    let Ok(pid) = scatter_wikibase_model::id::EntityId::parse(property) else {
+        return BTreeMap::new();
+    };
+    values
+        .iter()
+        .take(MAX_HOLDER_VALUES)
+        .map(|v| v.trim())
+        .filter(|v| !v.is_empty())
+        .map(|v| {
+            let key = identifier_key(&pid, v);
+            let bare = key.split_once('\u{1f}').map_or(key.as_str(), |(_, k)| k);
+            (v.to_string(), bare.to_string())
+        })
+        .collect()
+}
+
 /// The most values one [`holders`] call takes: one run of a table (0106 A11).
 pub const MAX_HOLDER_VALUES: usize = 500;
 
@@ -210,9 +250,7 @@ pub async fn holders(
     property: &str,
     values: &[String],
 ) -> Result<BTreeMap<String, Vec<String>>, tokio_postgres::Error> {
-    use scatter_wikibase_fusion::key::value_key;
     use scatter_wikibase_model::id::EntityId;
-    use scatter_wikibase_model::value::{DataType, DataValue};
 
     let Ok(pid) = EntityId::parse(property) else {
         return Ok(BTreeMap::new());
@@ -227,13 +265,7 @@ pub async fn holders(
         if v.is_empty() {
             continue;
         }
-        let k = value_key(
-            &DataValue::String(v.to_string()),
-            Some(&DataType::ExternalId),
-            &pid,
-            bound(),
-        );
-        let list = given.entry(k.as_str().to_string()).or_default();
+        let list = given.entry(identifier_key(&pid, v)).or_default();
         if !list.contains(&v) {
             list.push(v);
         }
@@ -331,5 +363,25 @@ mod tests {
         assert!(!is_remote_key("wikimedia:enwiki"));
         assert!(!is_remote_key("osm:amenity=cafe"));
         assert!(!is_notation_key("wikimedia:enwiki-p12"));
+    }
+
+    // 21 §6.6; 0106 A15: a table's identifier cells are matched by the key the index gives
+    // them, so two spellings of one DOI are one identifier, and an unbound property's
+    // values are their own keys.
+    #[test]
+    fn identifier_keys_are_the_index_keys() {
+        let doi = bound()
+            .properties("doi")
+            .next()
+            .expect("a property bound to doi");
+        let values = ["10.1000/ABC", " 10.1000/abc ", "", "10.1000/x"].map(String::from);
+        let keys = identifier_keys(doi, &values);
+        assert_eq!(keys.len(), 3, "trimmed, empty left out: {keys:?}");
+        assert_eq!(keys["10.1000/ABC"], "10.1000/abc");
+        assert_eq!(keys["10.1000/abc"], "10.1000/abc");
+        assert_eq!(keys["10.1000/x"], "10.1000/x");
+        let plain = identifier_keys("P999999", &values);
+        assert_eq!(plain["10.1000/ABC"], "10.1000/ABC");
+        assert_eq!(plain["10.1000/abc"], "10.1000/abc");
     }
 }

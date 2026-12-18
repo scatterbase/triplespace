@@ -923,13 +923,10 @@ async fn bootstraps(
     if Entities::open(args.dump()?).context("open dump")?.is_xml() {
         return Ok(false);
     }
-    let row = client
-        .query_opt(
-            "SELECT next_offset FROM log.partition WHERE tenant IS NULL AND name = $1",
-            &[&format!("mirror/{}", provider.slug)],
-        )
-        .await?;
-    Ok(row.is_some_and(|r| r.get::<_, i64>(0) == 0))
+    let row =
+        scatter_log_postgres::registry::find(client, None, &format!("mirror/{}", provider.slug))
+            .await?;
+    Ok(row.is_some_and(|r| r.next_offset == 0))
 }
 
 #[cfg(test)]
