@@ -105,7 +105,7 @@ A verifier needs one valid proof, so a second proof by `eddsa-jcs-2022` could be
 
 ### 5.2 Documents the registry serves
 
-*Sources: [0122](../decisions/0122-credential-registries.md) §10, §12.*
+*Sources: [0122](../decisions/0122-credential-registries.md) §10, §12, A9.*
 
 | Route | Serves |
 |---|---|
@@ -114,6 +114,8 @@ A verifier needs one valid proof, so a second proof by `eddsa-jcs-2022` could be
 | `GET /credential/issuer` | The issuer profile: the tenant's name and base, and each issuer subsidiary's current verification method |
 | `GET /credential/status/{n}` | Status list `n`, the newest one an issuer signed, as `application/vc+ld+json` |
 | `GET /credential/key/{key id}` | One verification method, a `Multikey` document for the key record of [07](07-actors-and-accounts.md) §5.4, so that a proof's `verificationMethod` resolves |
+
+**The credential and the status list are read from the registry's uploads** ([0122](../decisions/0122-credential-registries.md) A9): the file the award's `credential` statement names, and `File:Credential status {n}.json`, each served as the bytes stored. Whatever cannot be served is answered alike, 404 `ts-no-credential`: a tenant that is no registry, an ID that is not a local item's, an award the caller may not read or that has no `credential` statement, a file the caller may not read or that is not a JSON document, and a list number not written in decimal with no leading zero. An award's status is read from its statements of every rank but deprecated: `revoked` where a `revoked` statement stands, whatever it holds, else `expired` where an `expires` statement's time has passed. An expiry that names no instant, such as a year alone, does not expire the award here; the credential's own `validUntil` is what a verifier checks. `?status=1` answers `{status, credential}` as `application/json`, the credential parsed from the stored bytes. The `ETag` is the bytes' SHA-256 with the status, and every answer is `no-cache`, so a revocation shows on the next read and an unchanged answer costs a 304. Both answers carry `Access-Control-Allow-Origin: *` and expose `Credential-Status`, since a verifier is usually a page on another origin; a status list carries no `Credential-Status`.
 
 A revoked or rotated issuer key stays resolvable, marked with when it was revoked, so that credentials signed before the revocation still verify.
 

@@ -184,6 +184,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0119 A8](0119-the-shared-cache-in-valkey.md#a8-shared-entity-entries-and-the-t-and-prov-keys) | 2026-12-14 | Shared entity entries, and the `t:` and `prov:` keys |
 | [0119 A9](0119-the-shared-cache-in-valkey.md#a9-the-d-th-tp-and-sug-keys-and-what-a-vis-segment-is-computed-for) | 2026-12-14 | The `d:`, `th:`, `tp:` and `sug:` keys, and what a `{vis}` segment is computed for |
 | [0122 A3](0122-credential-registries.md#a3-a-random-name-is-drawn-when-the-account-is-made) | 2026-12-17 | A random name is drawn when the account is made |
+| [0122 A9](0122-credential-registries.md#a9-how-the-stored-credential-and-status-list-are-answered) | 2026-12-17 | How the stored credential and status list are answered |
 
 ## Open questions
 

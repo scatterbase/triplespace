@@ -10904,6 +10904,161 @@
           }
         }
       }
+    },
+    "/credential/{id}": {
+      "get": {
+        "operationId": "getCredential",
+        "summary": "An award's Open Badges credential, with its status",
+        "description": "In a credential registry (architecture 25 §5.2): the Open Badges 3.0 credential an issuer signed for the award and stored as an upload, served as the bytes signed, with the award's current status, read from its statements, in `Credential-Status`. With `status=1` the answer is JSON holding the status and the credential. An award the caller may not read, one with no credential yet, and any request on a tenant that is no registry are answered as a missing one.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The award's item ID, such as `Q1234`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "`1` for the status and the credential in one JSON object.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The credential.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Credential-Status": {
+                "description": "`valid`, `expired` or `revoked`.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "valid",
+                    "expired",
+                    "revoked"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/vc+ld+json": {
+                "schema": {
+                  "type": "object"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialWithStatus"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "404": {
+            "description": "`ts-no-credential`: no award of this ID has a credential the caller may read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/credential/status/{n}": {
+      "get": {
+        "operationId": "getCredentialStatusList",
+        "summary": "A Bitstring Status List an issuer signed",
+        "description": "In a credential registry (architecture 25 §5.1, §5.2): status list `n`, the newest version an issuer signed and stored as `File:Credential status {n}.json`, served as the bytes signed.",
+        "parameters": [
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "description": "The list's number: an award `Q{k}` is in list `k ÷ 131072`.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The status list credential.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/vc+ld+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "404": {
+            "description": "`ts-no-credential`: no issuer has signed this list, or the tenant is no registry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -15553,6 +15708,28 @@
           "sha256": {
             "type": "string",
             "description": "The SHA-256 of the bytes, which MediaWiki's shape does not carry."
+          }
+        }
+      },
+      "CredentialWithStatus": {
+        "type": "object",
+        "required": [
+          "status",
+          "credential"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "expired",
+              "revoked"
+            ],
+            "description": "The award's current status, read from its statements."
+          },
+          "credential": {
+            "type": "object",
+            "description": "The stored credential, as signed."
           }
         }
       }

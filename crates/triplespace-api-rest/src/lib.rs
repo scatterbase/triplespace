@@ -82,6 +82,7 @@ pub mod activity;
 pub mod actor;
 pub mod auth;
 pub mod backup_keys;
+pub mod credential;
 pub mod diff;
 pub mod email;
 mod entity_route;
@@ -164,6 +165,8 @@ rest_operations! {
     get "/activity/stream" => activity::stream;
     get "/entity/{id}/history" => history::handle;
     get "/file/{title}" => files::get;
+    get "/credential/status/{n}" => credential::status_list;
+    get "/credential/{id}" => credential::award;
     get "/entity/{id}/changes/{partition}/{offset}" => diff::change;
     get "/entity/{id}/compare" => diff::compare;
     get "/entity/{id}/referrers" => referrers::handle;
