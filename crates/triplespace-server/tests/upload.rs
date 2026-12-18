@@ -831,3 +831,239 @@ async fn the_settings_form_names_and_re_pins_a_site_asset() {
     let info = owner.api("action=query&meta=siteinfo&siprop=general").await;
     assert_eq!(logo(&info), Some(url(&second)), "{info}");
 }
+
+// 0122 §10, A8; 25 §1, §5.2: a credential registry takes `json` uploads, and serves an
+// award's stored credential with its status, and a status list, as the bytes uploaded.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_registry_serves_its_stored_credentials() {
+    use axum::http::StatusCode;
+    const REST: &str = "/w/rest.php/triplespace/v0";
+    let Some((database, key_file, blobs)) = setup("tscredserve_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let router = site(&database, &key_file, &blobs).await;
+    let mut owner = Browser {
+        router: router.clone(),
+        cookie: None,
+    };
+    owner.login("Owner", "owner-secret-1234").await;
+    let token = owner.csrf().await;
+    let mut anon = Browser {
+        router: router.clone(),
+        cookie: None,
+    };
+    let head = |h: &axum::http::HeaderMap, name: &str| {
+        h.get(name)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_string()
+    };
+
+    // An award and the properties its roles name.
+    let created = owner
+        .post_api(
+            "action=wbeditentity",
+            &format!(
+                "new=item&data={}&token={}",
+                enc(r#"{"labels":{"en":{"language":"en","value":"An award"}}}"#),
+                enc(&token)
+            ),
+        )
+        .await;
+    let award = created["entity"]["id"]
+        .as_str()
+        .expect("{created}")
+        .to_string();
+    let mut property = Vec::new();
+    for (label, datatype) in [
+        ("credential", "localMedia"),
+        ("expires", "time"),
+        ("revoked", "time"),
+    ] {
+        let data = serde_json::json!({
+            "labels": {"en": {"language": "en", "value": label}},
+            "datatype": datatype,
+        });
+        let r = owner
+            .post_api(
+                "action=wbeditentity",
+                &format!(
+                    "new=property&data={}&token={}",
+                    enc(&data.to_string()),
+                    enc(&token)
+                ),
+            )
+            .await;
+        property.push(
+            r["entity"]["id"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{r}"))
+                .to_string(),
+        );
+    }
+    let (p_credential, p_expires, p_revoked) = (&property[0], &property[1], &property[2]);
+
+    // A wiki that is no registry takes no JSON and serves no credential.
+    let name = format!("Credential {award}.json");
+    let signed = format!(r#"{{"type":["VerifiableCredential"],"id":"urn:award:{award}"}}"#);
+    let r = owner
+        .multipart(
+            "upload",
+            &[("filename", &name), ("token", &token)],
+            Some(signed.as_bytes()),
+        )
+        .await;
+    assert!(r["error"]["code"].is_string(), "{r}");
+    let path = format!("{REST}/credential/{award}");
+    let (status, _, _) = anon.raw("GET", &path, &[], None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // A registry: the roles set, the credential uploaded and named by the award.
+    let (_, _, body) = owner
+        .raw("GET", &format!("{REST}/settings"), &[], None)
+        .await;
+    let base = serde_json::from_slice::<Value>(&body).unwrap()["base"].clone();
+    let registry_on = serde_json::json!({
+        "set": {
+            "credentials.registry": true,
+            "credentials.property.credential": p_credential,
+            "credentials.property.expires": p_expires,
+            "credentials.property.revoked": p_revoked,
+        },
+        "base": base,
+        "token": token,
+    });
+    let (status, _, body) = owner
+        .raw("PATCH", &format!("{REST}/settings"), &[], Some(registry_on))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let r = owner
+        .multipart(
+            "upload",
+            &[("filename", &name), ("token", &token)],
+            Some(signed.as_bytes()),
+        )
+        .await;
+    assert_eq!(r["upload"]["result"], "Success", "{r}");
+    // An award with no credential yet has none to serve.
+    let (status, _, _) = anon.raw("GET", &path, &[], None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let claim = |property: &str, value: Value| {
+        format!(
+            "entity={award}&property={property}&snaktype=value&value={}&token={}",
+            enc(&value.to_string()),
+            enc(&token)
+        )
+    };
+    let time = |t: &str| {
+        serde_json::json!({
+            "time": t, "timezone": 0, "before": 0, "after": 0, "precision": 11,
+            "calendarmodel": "http://www.wikidata.org/entity/Q1985727",
+        })
+    };
+    let r = owner
+        .post_api(
+            "action=wbcreateclaim",
+            &claim(p_credential, Value::String(name.clone())),
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+
+    // The bytes as uploaded, to anyone, with the award's status.
+    let sha256 = scatter_blob::Sha256::of(signed.as_bytes()).hex();
+    let (status, h, body) = anon.raw("GET", &path, &[], None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, signed.as_bytes());
+    assert_eq!(head(&h, "content-type"), "application/vc+ld+json");
+    assert_eq!(head(&h, "credential-status"), "valid");
+    assert_eq!(head(&h, "cache-control"), "public, no-cache");
+    let etag = format!("\"{sha256}-valid\"");
+    assert_eq!(head(&h, "etag"), etag);
+    let (status, _, body) = anon
+        .raw("GET", &path, &[("if-none-match", &etag)], None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_MODIFIED);
+    assert!(body.is_empty());
+    let (status, h, body) = anon
+        .raw("GET", &format!("{path}?status=1"), &[], None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(head(&h, "content-type").starts_with("application/json"));
+    let wrapped: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(wrapped["status"], "valid");
+    assert_eq!(
+        wrapped["credential"],
+        serde_json::from_str::<Value>(&signed).unwrap()
+    );
+
+    // An expiry that has passed, then a revocation: the status changes and the stored
+    // credential does not, so the validator a client held no longer matches.
+    let r = owner
+        .post_api(
+            "action=wbcreateclaim",
+            &claim(p_expires, time("+2020-01-01T00:00:00Z")),
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    let (status, h, body) = anon
+        .raw("GET", &path, &[("if-none-match", &etag)], None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(head(&h, "credential-status"), "expired");
+    assert_eq!(body, signed.as_bytes());
+    let r = owner
+        .post_api(
+            "action=wbcreateclaim",
+            &claim(p_revoked, time("+2026-12-01T00:00:00Z")),
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    let (_, h, body) = anon.raw("GET", &path, &[], None).await;
+    assert_eq!(head(&h, "credential-status"), "revoked");
+    assert_eq!(body, signed.as_bytes());
+
+    // What is no award with a credential.
+    for missing in ["Q999999", "P1", "Example", &format!("{award}x")] {
+        let (status, _, _) = anon
+            .raw("GET", &format!("{REST}/credential/{missing}"), &[], None)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{missing}");
+    }
+
+    // A status list: the newest version an issuer uploaded.
+    let list = format!("{REST}/credential/status/0");
+    let (status, _, _) = anon.raw("GET", &list, &[], None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    for version in [r#"{"encodedList":"a"}"#, r#"{"encodedList":"b"}"#] {
+        let r = owner
+            .multipart(
+                "upload",
+                &[
+                    ("filename", "Credential status 0.json"),
+                    ("ignorewarnings", "1"),
+                    ("token", &token),
+                ],
+                Some(version.as_bytes()),
+            )
+            .await;
+        assert_eq!(r["upload"]["result"], "Success", "{r}");
+        let (status, h, body) = anon.raw("GET", &list, &[], None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, version.as_bytes());
+        assert_eq!(head(&h, "content-type"), "application/vc+ld+json");
+        assert_eq!(head(&h, "credential-status"), "");
+    }
+    for missing in ["1", "00", "-0", "x"] {
+        let (status, _, _) = anon
+            .raw(
+                "GET",
+                &format!("{REST}/credential/status/{missing}"),
+                &[],
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{missing}");
+    }
+}

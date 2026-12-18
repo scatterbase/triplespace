@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-17 (A8)
+- **Updated:** 2026-12-17 (A9)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -225,3 +225,11 @@ Replaced text: 25 §3.
 - **Summary:** Four changes found while planning the uploads a registry needs. (1) The `credential` role is `localMedia`, not `commonsMedia`: the document is an upload in the tenant's own File namespace, which is what `localMedia` names (12 §7.1). (2) An award is carried out in two signed writes, not one change set: the award item first, then the upload of its credential and the `credential` statement. The credential's status entry takes its position from the award's ID, which the server mints, so the credential cannot be signed before the award exists. The file is `File:Credential {award ID}.json`, so a second issuer's upload finds it there and reads that as done, which keeps carrying out a request idempotent. (3) A status list is `File:Credential status {n}.json`, each signing a new version of the one file. (4) An issuer that finds an award with no `credential` statement finishes it, whoever began it, so an issuer that stops between the two writes leaves nothing undone. A registry tenant also allows the `json` file type (0039 A18). The chapter text is 25 §1, §3, §4.3, §5.1.
 
 Replaced text: 25 §3, §4.3, §5.1.
+
+### A9. How the stored credential and status list are answered
+
+- **Date:** 2026-12-17
+- **Source:** Direct: Claude, while building `GET /credential/{id}` and `GET /credential/status/{n}`, 2026-12-17; unconfirmed
+- **Change:** extends §10, §12
+- **Summary:** Six calls on how the two routes that read stored bytes answer. (1) Anything they cannot serve is one answer, 404 `ts-no-credential`: a tenant that is no registry, an ID that is not a local item's, an award the caller may not read or with no `credential` statement, a file the caller may not read or that is not a JSON document, and a list number not written as an issuer writes it, in decimal with no leading zero. (2) An award's status is read from its statements of every rank but deprecated: `revoked` where a `revoked` statement stands, whatever it holds, else `expired` where an `expires` statement's time has passed; an expiry that names no instant, such as a year alone, does not expire the award here, the credential's own `validUntil` being what a verifier checks. (3) `?status=1` answers `{status, credential}` as `application/json`, the credential parsed from the stored bytes. (4) The `ETag` is the bytes' SHA-256 with the status, and every answer is `no-cache`, so a revocation shows on the next read while an unchanged answer costs a 304. (5) Both answers carry `Access-Control-Allow-Origin: *`, exposing `Credential-Status`, since a verifier is usually a page on another origin. (6) A status list has no `Credential-Status` header. The chapter text is 25 §5.2.
+

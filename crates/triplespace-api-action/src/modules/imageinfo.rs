@@ -267,30 +267,46 @@ pub async fn run(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiErr
     Ok(())
 }
 
-/// A file's current version in the shape of MediaWiki REST's `v1/file` (12 §7.1), for
-/// `GET /file/{title}`: `preferred` is the original until thumbnails are built. A file
-/// the caller may not read, and one whose current bytes are hidden or erased, is
-/// `ts-no-file`, as a title no file has is.
-pub async fn file_view(ctx: &mut Ctx, title: &str) -> Result<Value, ApiError> {
+/// The current version of the file `title` names, where the caller may read the file and
+/// the version's bytes are neither hidden nor erased; `None` otherwise, and for a title
+/// no file has. Replaces the request's `titles`.
+///
+/// # Errors
+///
+/// `invalidtitle` for a title no file can have; the caller lacking `read`; the store's.
+pub async fn readable_current(
+    ctx: &mut Ctx,
+    title: &str,
+) -> Result<Option<(crate::modules::upload::FileTitle, Version)>, ApiError> {
     ctx.caller.require("read")?;
     let site = Site::load(ctx).await?;
-    let missing = || ApiError::new("ts-no-file", "There is no file with this title.");
     let t = crate::modules::upload::file_title(ctx, &site, title)
         .await
         .map_err(|_| ApiError::new("invalidtitle", format!("Bad title \"{title}\".")))?;
     // Through the page set, which leaves out what the caller may not read.
     ctx.params = ctx.params.with("titles", Some(t.prefixed.clone()));
     let set = pageset::resolve(ctx, &site).await?;
-    let page = set
+    let Some(page) = set
         .pages
         .iter()
         .find(|p| p.doc.as_ref().is_some_and(|d| d.ns == NS_FILE))
-        .ok_or_else(missing)?;
+    else {
+        return Ok(None);
+    };
     let page_id = i64::try_from(page.page_id).unwrap_or(0);
     let v = queries::files::current(ctx.db(), &ctx.tenant.slug, page_id)
         .await?
-        .filter(|v| v.visibility & hidden::FILE == 0)
-        .ok_or_else(missing)?;
+        .filter(|v| v.visibility & hidden::FILE == 0 && v.sha256.is_some());
+    Ok(v.map(|v| (t, v)))
+}
+
+/// A file's current version in the shape of MediaWiki REST's `v1/file` (12 §7.1), for
+/// `GET /file/{title}`: `preferred` is the original until thumbnails are built. A file
+/// the caller may not read, and one whose current bytes are hidden or erased, is
+/// `ts-no-file`, as a title no file has is.
+pub async fn file_view(ctx: &mut Ctx, title: &str) -> Result<Value, ApiError> {
+    let missing = || ApiError::new("ts-no-file", "There is no file with this title.");
+    let (t, v) = readable_current(ctx, title).await?.ok_or_else(missing)?;
     let sha256 = v.sha256.clone().ok_or_else(missing)?;
     let names = names(ctx, std::slice::from_ref(&v)).await?;
     let user = match &v.actor_key {

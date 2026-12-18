@@ -71,11 +71,13 @@ pub struct Policy {
 
 impl Policy {
     /// Reads `files.max_size`, `files.stash_ttl` and `files.types` as the tenant resolves
-    /// them; the types default to the registry's `default = true` entries.
+    /// them; the types default to the registry's `default = true` entries. A credential
+    /// registry allows `json` whatever `files.types` says, since its credentials and
+    /// status lists are uploads (25 §1; 0122 A8).
     pub async fn load(ctx: &Ctx) -> Result<Self, ApiError> {
         let (settings, _) =
             triplespace_accounts::settings::load(ctx.db(), Some(&ctx.tenant.slug)).await?;
-        let allowed = match settings
+        let mut allowed: Vec<String> = match settings
             .value("files.types")
             .as_ref()
             .and_then(Value::as_array)
@@ -89,6 +91,13 @@ impl Policy {
                 .map(str::to_owned)
                 .collect(),
         };
+        let registry = settings
+            .value("credentials.registry")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if registry && !allowed.iter().any(|t| t == "json") {
+            allowed.push("json".to_owned());
+        }
         Ok(Self {
             max_size: settings
                 .value("files.max_size")
