@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-17 (A11)
+- **Updated:** 2026-12-18 (A12)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -244,8 +244,17 @@ Replaced text: 25 §3, §4.3, §5.1.
 ### A11. The canonical form comes from the `oxrdf` family, behind a check for undefined terms
 
 - **Date:** 2026-12-17
-- **Source:** Direct: James, review of the `eddsa-rdfc-2022` spike, 2026-12-17, decided (1); (2)–(6) are Claude's, while building `triplespace-credentials`, 2026-12-17; unconfirmed
+- **Source:** Direct: James, review of the `eddsa-rdfc-2022` spike, 2026-12-17, decided (1); (2)–(6) are Claude's, while building `triplespace-credentials`, 2026-12-17; confirmed by James, 2026-12-18
 - **Change:** amends §15; extends §10
 - **Summary:** `triplespace-credentials` takes JSON-LD expansion from `oxjsonld` and RDFC-1.0 from `oxrdf`'s `rdfc-10` feature, with `sha2`, beside `serde_json` and `ed25519-dalek`, and stays pure. (1) A spike held the two crates to the W3C's `eddsa-rdfc-2022` vectors and to pyld's canonical form of an Open Badges award and a status list: the first vector's canonical forms, hashes and signature are reproduced byte for byte, and so are pyld's forms. Writing our own would mean owning JSON-LD context processing and expansion, some seven thousand lines in `oxjsonld`, most of which the two contexts a credential names exercise; `oxjsonld` is of the family 22 §1.2 rule 5 names and adds three crates to the build. (2) A document with a term none of its contexts defines is refused, found by expanding it a second time under a catch-all vocabulary put first: `oxjsonld` has no safe mode, and Data Integrity asks one of a signer. The same check turns a fault of `oxjsonld` 0.2.8 into a refusal: a node with two types that each bring a scoped context gets only the last, which the W3C's second vector shows. No node of a registry's credentials has two such types. (3) Base58btc, for a proof's value and a `Multikey`, is written in the crate rather than taken from one. (4) `oxjsonld` and `oxttl` each pin one release of `oxrdf`, so the three move together, here to `oxrdf` 0.3.6, and `getrandom` moves to 0.4 with it. (5) Checking a document accepts the first proof by this cryptosuite for `assertionMethod` that verifies, with the key given by the caller for the proof's `verificationMethod`, and leaves the key's validity at that time to the caller; contexts are a value passed in, the pinned set being Verifiable Credentials 2.0 and Open Badges 3.0.3. (6) The vectors are a sample set, `docs/samples/vc-di-eddsa/`. The crate holds the canonical form, the proof and `Multikey` so far; the Open Badges mapping and the status lists are not built. The chapter text is 25 §5.1, §6.
+
+Replaced text: 22 §2.1.
+
+### A12. What an award's credential and a status list hold
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while building the Open Badges mapping and the status lists in `triplespace-credentials`, 2026-12-18; confirmed by James, 2026-12-18
+- **Change:** extends §10; amends §15
+- **Summary:** `triplespace-credentials` builds an award's `OpenBadgeCredential`, an achievement's `Achievement` and a status list's credential from plain values, and the calls it took are these. (1) The crate is given the values the roles hold, already read, and has no edge to the Wikibase crates: reading an award's statements is the issuer's and the server's. (2) The name an award shows is the subject's `identifier`, one `IdentityObject` of `identityType` `name`, unhashed, which is where Open Badges puts a recipient's name; where the name came from is the credential's `description`, a sentence the caller words, because neither context has a term for it and a term of our own would need a third context that verifiers fetch. (3) The credential's `name` is the achievement's label. An achievement's `criteria` is the `criteria` statement's address as the criteria's `id`, and an empty object where the item has none, Open Badges requiring the member; its label and description are given in one language, the contexts having no language maps for them. (4) A status entry's `id` is the list's IRI with `#{index}`, the list's subject is the list's IRI with `#list`, and a list names its issuer by IRI where an award embeds the profile. (5) A list's GZIP header carries no time and no system, so the same bits give the same text; reading one refuses fewer than 131,072 bits and more than 1 MiB once decompressed. GZIP is `flate2` and base64url is `base64`, both in the workspace already, which the crate map gains as edges. The issuer profile's verification methods are not built. The chapter text is 25 §5.1.
 
 Replaced text: 22 §2.1.
