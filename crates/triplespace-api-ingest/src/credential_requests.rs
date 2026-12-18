@@ -11,7 +11,7 @@
 
 use scatter_ingest::IngestError;
 use scatter_ingest::store::{IngestStore, Sequence};
-use scatter_ingest::write::append_projected;
+use scatter_ingest::write::{ClientSignature, Parts, append_projected, verify_client_signature};
 use scatter_log::body::Body;
 use scatter_log::cbor::Value;
 use scatter_log::record::Record;
@@ -109,8 +109,20 @@ async fn append(
     event: &serde_json::Value,
     actor: &str,
     reason: Option<&str>,
+    signature: Option<&ClientSignature>,
     now: u64,
 ) -> Result<u64, IngestError> {
+    let content = Value::from_json(event);
+    let comment = reason.map_or(Value::Null, Value::text);
+    let mut attestation = vec![(Value::text("actor"), Value::text(actor))];
+    if let Some(signature) = signature {
+        let parts = Parts {
+            content: &content,
+            comment: &comment,
+        };
+        verify_client_signature(store, cx, tenant, actor, signature, parts, now).await?;
+        attestation.push((Value::text("signature"), signature.to_value()));
+    }
     let logid = store.next_id(cx, tenant, &Sequence::Log).await?;
     let draft = Draft {
         appended_at: now,
@@ -119,12 +131,8 @@ async fn append(
         revid: None,
         logid: Some(logid),
         page_id: None,
-        body: Body::core(
-            &Value::from_json(event),
-            &reason.map_or(Value::Null, Value::text),
-            &Value::map(vec![(Value::text("actor"), Value::text(actor))]),
-        )
-        .map_err(|e| IngestError::Store(format!("body: {e}")))?,
+        body: Body::core(&content, &comment, &Value::map(attestation))
+            .map_err(|e| IngestError::Store(format!("body: {e}")))?,
     };
     let (record, _) = append_projected(store, pipeline, cx, partition, draft, Budget::NONE).await?;
     Ok(record.header().offset)
@@ -137,7 +145,7 @@ async fn log_of(store: &PgIngest, cx: &mut PgCx, tenant: &str) -> Result<u64, In
         .ok_or_else(|| IngestError::Store(format!("no `log` partition for `{tenant}`")))
 }
 
-/// Files `event` (see [`event`]) in `tenant`'s `log` as `actor`, in the caller's unit of
+/// Files `event` (see [`event()`]) in `tenant`'s `log` as `actor`, in the caller's unit of
 /// work, projected inline, under a new identifier.
 ///
 /// # Errors
@@ -166,6 +174,7 @@ pub async fn file(
         event,
         actor,
         reason,
+        None,
         now,
     )
     .await?;
@@ -183,7 +192,7 @@ pub async fn file(
 ///
 /// # Errors
 ///
-/// As [`file`].
+/// As [`file()`].
 #[allow(clippy::too_many_arguments)]
 pub async fn file_award(
     store: &PgIngest,
@@ -210,13 +219,28 @@ pub async fn file_award(
     Ok((filed, award))
 }
 
-/// Refuses the request `id`, at `offset`, with `code`, as the issuer `actor`. The refusal
-/// is appended only while the request is the newest record under its key, so a second
-/// refusal of one request appends nothing (25 §4.3): `false` says it was answered already.
+/// A refusal as its issuer composed it (25 §4.3).
+#[derive(Debug, Clone, Copy)]
+pub struct Refusing<'a> {
+    /// The reason's code.
+    pub code: &'a str,
+    /// The event's `time`: the issuer's, where it signs, since it signs the event.
+    pub time: u64,
+    /// The comment.
+    pub why: Option<&'a str>,
+    /// The issuer's signature over the event [`refusal_event`] gives and the comment.
+    pub signature: Option<&'a ClientSignature>,
+}
+
+/// Refuses the request `id`, at `offset`, as the issuer `actor`. The refusal is appended
+/// only while the request is the newest record under its key, so a second refusal of one
+/// request appends nothing (25 §4.3): `false` says it was answered already. A signature
+/// is verified against the bytes appended, which are the issuer's: the server fills
+/// nothing into them (0122 A18).
 ///
 /// # Errors
 ///
-/// The store's or a projection's, or a tenant without a `log` partition.
+/// `BadSignature`; the store's or a projection's; a tenant without a `log` partition.
 #[allow(clippy::too_many_arguments)]
 pub async fn refuse(
     store: &PgIngest,
@@ -225,9 +249,8 @@ pub async fn refuse(
     tenant: &str,
     id: &str,
     offset: u64,
-    code: &str,
+    refusal: Refusing<'_>,
     actor: &str,
-    why: Option<&str>,
     now: u64,
 ) -> Result<bool, IngestError> {
     let partition = log_of(store, cx, tenant).await?;
@@ -236,9 +259,19 @@ pub async fn refuse(
         Some((newest, _)) if newest == offset => {}
         _ => return Ok(false),
     }
-    let event = refusal_event(partition, offset, code, now);
+    let event = refusal_event(partition, offset, refusal.code, refusal.time);
     append(
-        store, pipeline, cx, tenant, partition, &key, &event, actor, why, now,
+        store,
+        pipeline,
+        cx,
+        tenant,
+        partition,
+        &key,
+        &event,
+        actor,
+        refusal.why,
+        refusal.signature,
+        now,
     )
     .await?;
     Ok(true)

@@ -718,6 +718,164 @@ async fn a_subsidiary_signs_its_writes() {
         .await;
     assert_eq!(r["success"], 1, "a person signs nothing: {r}");
 
+    // 0122 §9, A18; 25 §4.3: an issuer's refusal of a credential request is its own
+    // record. The issuer composes the event and signs it with the comment; the server
+    // appends those bytes or refuses, and under `signing.require_for_bot` takes no
+    // unsigned one from a subsidiary.
+    let base = alice.rest("GET", "/settings", None).await.body["base"].clone();
+    let r = alice
+        .rest(
+            "PATCH",
+            "/settings",
+            Some(json!({"set": {"credentials.registry": true}, "base": base, "token": token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let rights = alice.api("action=query&meta=tokens&type=userrights").await["query"]["tokens"]
+        ["userrightstoken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for (user, group) in [
+        ("Alice", "credential-staff"),
+        ("IssuerOne", "credential-issuer"),
+    ] {
+        let r = alice
+            .api_post(&format!(
+                "action=userrights&user={user}&add={group}&token={}",
+                enc(&rights)
+            ))
+            .await;
+        assert_eq!(r["error"], Value::Null, "{r}");
+    }
+    let r = alice
+        .write(
+            "POST",
+            "/credential/requests",
+            json!({"act": "award", "achievement": "Q12", "holder": "Nobody",
+                "name": "No One", "name_source": "self"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
+    let filed = r.body["request"].clone();
+    let refusal_path = format!(
+        "/credential/requests/{}/refusal",
+        filed["id"].as_str().unwrap()
+    );
+    let r = one
+        .write(
+            "POST",
+            &refusal_path,
+            json!({"reason": "ts-credential-recipient"}),
+        )
+        .await;
+    assert_eq!(r.body["code"], "ts-signature-required", "{}", r.body);
+    let now = u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_micros(),
+    )
+    .unwrap();
+    let event = |reason: &str, time: u64| {
+        json!({"type": "credential", "action": "refuse", "time": time,
+            "target": {"kind": "record", "partition": filed["partition"], "offset": filed["offset"]},
+            "params": {"reason": reason}})
+    };
+    let refuse = |reason: &str, time: u64, signed: &Value| {
+        json!({"reason": reason, "comment": "No such holder", "time": time,
+            "ts-signature": signer.sign(signed, Some("No such holder")).unwrap().to_json()})
+    };
+    // A signature over another reason than the one sent covers other bytes.
+    let other = event("ts-credential-name", now);
+    let r = one
+        .write(
+            "POST",
+            &refusal_path,
+            refuse("ts-credential-recipient", now, &other),
+        )
+        .await;
+    assert_eq!(r.body["code"], "ts-bad-signature", "{}", r.body);
+    // The time is the issuer's, and near the server's.
+    let stale = now - 3_600_000_000;
+    let r = one
+        .write(
+            "POST",
+            &refusal_path,
+            refuse(
+                "ts-credential-recipient",
+                stale,
+                &event("ts-credential-recipient", stale),
+            ),
+        )
+        .await;
+    assert_eq!(
+        r.body["code"], "ts-credential-request-invalid",
+        "{}",
+        r.body
+    );
+    let good = event("ts-credential-recipient", now);
+    let r = one
+        .write(
+            "POST",
+            &refusal_path,
+            refuse("ts-credential-recipient", now, &good),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["refused"], true, "{}", r.body);
+    let r = one
+        .write(
+            "POST",
+            &refusal_path,
+            refuse("ts-credential-recipient", now, &good),
+        )
+        .await;
+    assert_eq!(r.body["refused"], false, "answered already: {}", r.body);
+    // The refusal in the log carries the issuer's signature and the issuer's time.
+    let rows = db
+        .server
+        .get()
+        .await
+        .unwrap()
+        .query(
+            "SELECT header, body FROM log.record WHERE key = $1 ORDER BY \"offset\"",
+            &[&format!("credential:{}", filed["id"].as_str().unwrap())],
+        )
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2, "the request and its refusal");
+    {
+        use ed25519_dalek::Verifier as _;
+        let body = scatter_log::body::Body::decode(rows[1].get::<_, &[u8]>(1)).unwrap();
+        let attestation = body.attestation().value().unwrap().unwrap();
+        assert_eq!(
+            attestation.get("actor").and_then(|a| a.as_text()),
+            Some(bot_actor.as_str())
+        );
+        let stored = attestation.get("signature").expect("signed");
+        assert_eq!(
+            stored.get("key").and_then(|k| k.as_text()),
+            Some(signer.key_id())
+        );
+        let preimage = scatter_log::hash::signature_preimage(
+            body.content().bytes().unwrap(),
+            body.comment().bytes().unwrap(),
+        );
+        ed25519_dalek::VerifyingKey::from_bytes(&signer.public_key())
+            .unwrap()
+            .verify(
+                &preimage,
+                &ed25519_dalek::Signature::from_slice(
+                    stored.get("sig").and_then(|s| s.as_bytes()).unwrap(),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let content = body.content().value().unwrap().unwrap().to_json().unwrap();
+        assert_eq!(content, good, "the bytes appended are the issuer's");
+    }
+
     // Rotation: a second key beside the first (`key/rotate`), then the first revoked
     // (`key/revoke`). The revoked key verifies nothing new and stays resolvable.
     let next = Signer::from_seed(&[8; 32]);

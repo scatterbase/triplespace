@@ -157,6 +157,21 @@ impl Reason {
             Self::Award => "ts-credential-award",
         }
     }
+
+    /// The reason a code names.
+    #[must_use]
+    pub fn from_code(code: &str) -> Option<Self> {
+        [
+            Self::NotEntitled,
+            Self::Recipient,
+            Self::LinkRequired,
+            Self::Achievement,
+            Self::Name,
+            Self::Award,
+        ]
+        .into_iter()
+        .find(|r| r.code() == code)
+    }
 }
 
 /// One of a holder's public links (25 §2.1).

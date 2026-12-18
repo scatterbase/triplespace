@@ -1065,6 +1065,11 @@ purpose = "An award's stored Open Badges 3.0 credential, with its current status
 sources = "[0122](../decisions/0122-credential-registries.md) §10, §12"
 
 [[route]]
+routes = ["POST /credential/requests", "GET /credential/requests", "POST /credential/requests/{id}/refusal"]
+purpose = "In a credential registry. `POST` files a credential request, `{act: \"award\", achievement, holder, name, name_source, expires?, reason?}` or `{act: \"revoke\", award, revocation_reason, reason?}`, for holders of `ts-requestcredential`, and answers `202` with it, `pending`, and for an award the ID minted for it; only its shape is checked. `GET` lists the requests, newest first, each `pending`, `awarded`, `revoked` or `refused`, for those who file them, and for a member of `credential-issuer` gives each pending one its `facts`: the requester's entitlement, the required link, and the holder's account, links and provided name. `POST …/refusal`, `{reason, comment?, time, ts-signature}`, is an issuer's refusal, the event it composed and signed, with a reason of [25](25-credential-registries.md) §4.3; `{refused: false}` says the request was answered already ([25](25-credential-registries.md) §4.1, §4.3)"
+sources = "[0122](../decisions/0122-credential-registries.md) §8, §9, A18"
+
+[[route]]
 routes = ["GET /credential/achievement/{id}", "GET /credential/issuer", "GET /credential/key/{key id}", "GET /credential/status/{n}"]
 purpose = "An achievement as an Open Badges `Achievement`, the registry's issuer profile, one issuer key as a `Multikey` verification method, and a Bitstring Status List an issuer signed ([25](25-credential-registries.md) §5.2)"
 sources = "[0122](../decisions/0122-credential-registries.md) §10, §12"

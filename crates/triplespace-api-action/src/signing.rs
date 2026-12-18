@@ -112,7 +112,7 @@ pub async fn for_records(ctx: &Ctx, records: usize) -> Result<Vec<ClientSignatur
 }
 
 /// Whether the tenant sets `signing.require_for_bot`.
-async fn required(ctx: &Ctx) -> Result<bool, ApiError> {
+pub(crate) async fn required(ctx: &Ctx) -> Result<bool, ApiError> {
     let (settings, _) = triplespace_accounts::settings::load(&**ctx.client, Some(&ctx.tenant.slug))
         .await
         .map_err(ApiError::internal)?;

@@ -186,6 +186,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0119 A9](0119-the-shared-cache-in-valkey.md#a9-the-d-th-tp-and-sug-keys-and-what-a-vis-segment-is-computed-for) | 2026-12-14 | The `d:`, `th:`, `tp:` and `sug:` keys, and what a `{vis}` segment is computed for |
 | [0122 A3](0122-credential-registries.md#a3-a-random-name-is-drawn-when-the-account-is-made) | 2026-12-17 | A random name is drawn when the account is made |
 | [0122 A12](0122-credential-registries.md#a12-what-the-server-checks-before-it-serves-a-stored-credential) | 2026-12-18 | What the server checks before it serves a stored credential |
+| [0122 A18](0122-credential-registries.md#a18-the-request-routes-and-what-building-them-settled) | 2026-12-18 | The request routes, and what building them settled |
 
 ## Open questions
 

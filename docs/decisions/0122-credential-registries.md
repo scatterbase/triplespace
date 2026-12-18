@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-18 (A17)
+- **Updated:** 2026-12-18 (A18)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -299,5 +299,14 @@ Replaced text: 25 §4.3.
 - **Source:** Direct: James, design discussion of 2026-12-18, choosing convergence over a composite write and over a credential held in the award's own record
 - **Change:** amends §8, §9
 - **Summary:** A request to award carries the ID its award is to have, minted from the tenant's ordinary sequence when the request is filed and written in the request's `params`. Every issuer carries the request out under that ID: it uploads `File:Credential {ID}.json` and creates the item, and either write that finds another issuer's already there is done, so two issuers that race leave one file and one award, and an issuer that stops after its upload is finished by the next run. An issuer reserves nothing; the server accepts a create under a pending request's ID from any member of `credential-issuer` (0024 A36). This removes the stray file A16 left with the issuer that lost a race, and its deletion. It is not atomic: a file may exist for a time before its award does, served by no credential route. The alternatives were one call that commits the upload and the award together, a new write mechanism, and holding the credential in the award's record, which would undo A8. A refused request leaves its number unused. The chapter text is 25 §4.1, §4.3 and 07 §5.4.
+
+Replaced text: 25 §4.3.
+
+### A18. The request routes, and what building them settled
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while building the credential request routes, 2026-12-18; unconfirmed. Call (6) is James's, design discussion of 2026-12-18
+- **Change:** amends §9; extends §8, §12
+- **Summary:** Three routes carry requests: `POST /credential/requests` files one, `GET /credential/requests` lists them, and `POST /credential/requests/{id}/refusal` is an issuer's refusal. Six calls were made building them. (1) Filing checks the right and the request's shape only; a request whose holder, link or name fails is filed and refused by an issuer, as 0111 has it for tenants. (2) The list is read by holders of `ts-requestcredential` as well as by issuers, without the facts, so that the site can show what became of a request. (3) The `entitled` fact is what filing established: the server files only for a holder of the right, so the route answers true for every request whose actor is still attested, and does not re-evaluate rights at a past offset, which no projection keeps. (4) Where `credentials.require_link` is `none`, `holder` is the account's own name. (5) A request to award reads as `awarded` once the item its ID names exists; that only an issuer can create that item (0024 A36) is not built. (6) A refusal is the issuer's own signed record, as §9 has every write of an issuer: the issuer composes the refusal's event, with its own time, and signs it with the comment; the server appends those bytes, filling nothing in, after verifying the signature against them, refuses a time more than five minutes from its clock, and under `signing.require_for_bot` refuses an unsigned refusal from a subsidiary. The signature check of 0015 §1, until now made only on entity writes, is opened to any record a client composes. A request stays attested and unsigned, since staff file from a browser session with no key; the issuer's signature on the award is what vouches for the outcome. A refusal is appended only while the request is the newest record under its key, and a second one answers `refused: false`, in place of an edit conflict on a base offset. In the body, a revocation's reason is `revocation_reason`, `reason` being the public comment. The chapter text is 25 §4.1, §4.3.
 
 Replaced text: 25 §4.3.

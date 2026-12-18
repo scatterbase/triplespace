@@ -150,6 +150,50 @@ impl ClientSignature {
     }
 }
 
+/// The two parts of a record a client signature covers (01 §2.4).
+#[derive(Debug, Clone, Copy)]
+pub struct Parts<'a> {
+    /// The content part.
+    pub content: &'a Value,
+    /// The comment part.
+    pub comment: &'a Value,
+}
+
+/// Verifies a client signature against the canonical bytes of the parts about to be
+/// appended, as `actor`'s own key in force at `now` (01 §2.4; 0015 §1): for any record a
+/// client composed, an entity write's or a log event's (0122 A18). The caller then adds
+/// the signature's [`ClientSignature::to_value`] to the attestation as `signature`.
+///
+/// # Errors
+///
+/// `BadSignature`, naming the bytes the signature had to cover, so that the caller can
+/// compare them with what it signed; the store's.
+pub async fn verify_client_signature<S: IngestStore>(
+    store: &S,
+    cx: &mut S::Cx,
+    tenant: &str,
+    actor: &str,
+    signature: &ClientSignature,
+    parts: Parts<'_>,
+    now: u64,
+) -> Result<(), IngestError> {
+    let content = scatter_log::cbor::encode(parts.content).map_err(|e| e.to_string())?;
+    let comment = scatter_log::cbor::encode(parts.comment).map_err(|e| e.to_string())?;
+    let preimage = scatter_log::hash::signature_preimage(&content, &comment);
+    match store
+        .verify_signature(cx, tenant, actor, signature, &preimage, now)
+        .await
+    {
+        Ok(()) => Ok(()),
+        Err(IngestError::BadSignature { reason, .. }) => Err(IngestError::BadSignature {
+            reason,
+            content,
+            comment,
+        }),
+        Err(e) => Err(e),
+    }
+}
+
 /// The attestation part of a record a request writes. An unsigned request's is its
 /// attestation as it stands. A signed one's is verified first, against the canonical
 /// bytes of `content` and `comment`, the parts about to be appended, by the store's
@@ -171,32 +215,16 @@ async fn attestation_part<S: IngestStore>(
     if request.attestation.hidden || request.attestation.actor.is_empty() {
         return Err(IngestError::bad_signature("a signed write names its actor"));
     }
-    let content = scatter_log::cbor::encode(content).map_err(|e| e.to_string())?;
-    let comment = scatter_log::cbor::encode(comment).map_err(|e| e.to_string())?;
-    let preimage = scatter_log::hash::signature_preimage(&content, &comment);
-    match store
-        .verify_signature(
-            cx,
-            &request.tenant,
-            &request.attestation.actor,
-            signature,
-            &preimage,
-            request.now,
-        )
-        .await
-    {
-        Ok(()) => {}
-        // The refusal names the bytes the signature had to cover: the caller submitted
-        // what they were made from, and can compare them with what it signed.
-        Err(IngestError::BadSignature { reason, .. }) => {
-            return Err(IngestError::BadSignature {
-                reason,
-                content,
-                comment,
-            });
-        }
-        Err(e) => return Err(e),
-    }
+    verify_client_signature(
+        store,
+        cx,
+        &request.tenant,
+        &request.attestation.actor,
+        signature,
+        Parts { content, comment },
+        request.now,
+    )
+    .await?;
     let Value::Map(mut pairs) = request.attestation.to_value() else {
         return Err(IngestError::Store("an attestation is a map".into()));
     };

@@ -166,6 +166,9 @@ rest_operations! {
     get "/activity/stream" => activity::stream;
     get "/entity/{id}/history" => history::handle;
     get "/file/{title}" => files::get;
+    get "/credential/requests" => credential::requests;
+    post "/credential/requests" => credential::file_request;
+    post "/credential/requests/{id}/refusal" => credential::refuse_request;
     get "/credential/status/{n}" => credential::status_list;
     get "/credential/{id}" => credential::award;
     get "/entity/{id}/changes/{partition}/{offset}" => diff::change;

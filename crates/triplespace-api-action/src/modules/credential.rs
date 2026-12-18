@@ -56,12 +56,14 @@ pub struct Stored {
     pub sha256: String,
 }
 
-fn missing() -> ApiError {
+pub(super) fn missing() -> ApiError {
     ApiError::new("ts-no-credential", "There is no such credential.")
 }
 
 /// The tenant's settings the routes read: whether it is a registry, and its role map.
-async fn settings(ctx: &Ctx) -> Result<triplespace_accounts::settings::Snapshot, ApiError> {
+pub(super) async fn settings(
+    ctx: &Ctx,
+) -> Result<triplespace_accounts::settings::Snapshot, ApiError> {
     let (settings, _) =
         triplespace_accounts::settings::load(ctx.db(), Some(&ctx.tenant.slug)).await?;
     let on = settings
@@ -72,7 +74,10 @@ async fn settings(ctx: &Ctx) -> Result<triplespace_accounts::settings::Snapshot,
 }
 
 /// The property a role names, where the tenant has set one.
-fn role(settings: &triplespace_accounts::settings::Snapshot, role: &str) -> Option<String> {
+pub(super) fn role(
+    settings: &triplespace_accounts::settings::Snapshot,
+    role: &str,
+) -> Option<String> {
     settings
         .value(&format!("credentials.property.{role}"))
         .as_ref()
@@ -82,7 +87,7 @@ fn role(settings: &triplespace_accounts::settings::Snapshot, role: &str) -> Opti
 }
 
 /// The statements of `property` that stand: every rank but deprecated.
-fn standing<'a>(entity: &'a Value, property: &str) -> impl Iterator<Item = &'a Value> {
+pub(super) fn standing<'a>(entity: &'a Value, property: &str) -> impl Iterator<Item = &'a Value> {
     entity["claims"][property]
         .as_array()
         .into_iter()
@@ -116,7 +121,7 @@ pub fn status_of(entity: &Value, revoked: Option<&str>, expires: Option<&str>, n
 }
 
 /// The group a registry's issuers are in (25 §4.2).
-const ISSUERS: &str = "credential-issuer";
+pub(super) const ISSUERS: &str = "credential-issuer";
 
 /// Checks a stored document (25 §6): a credential of `kind` with a proof an issuer of
 /// this tenant made with a key in force at the time the proof gives. `Err` says why not.
