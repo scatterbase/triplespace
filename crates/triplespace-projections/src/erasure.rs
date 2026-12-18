@@ -275,9 +275,10 @@ pub struct Rederived {
 /// bumped with the tag queued (03 §9.6 items 1 and 3), and an entity's public form queued
 /// for the update stream (item 6).
 ///
-/// The erasure worker's `VACUUM` of the affected child table after an `erase` (01 §5.2;
-/// 0013 §3) is not built yet, nor, for a `packed` partition, are its fragment candidates
-/// and the candidate and full sweeps (0058 §6), since no partition is packed yet.
+/// Last, the tables this unit of work left old row versions in are queued for the erasure
+/// worker's `VACUUM` (`crate::vacuum`; 01 §5.2). For a `packed` partition, its fragment
+/// candidates and the candidate and full sweeps (0058 §6) are not built yet, since no
+/// partition is packed yet.
 ///
 /// # Errors
 ///
@@ -369,6 +370,7 @@ pub async fn rederive(
         crate::inverse::queue(cx, tenant, &[recompose_key(p, erase_offset, &id)]).await?;
         out.recomposed.push(id);
     }
+    crate::vacuum::queue(cx, Some(partition)).await?;
     Ok(out)
 }
 
@@ -403,7 +405,10 @@ pub(crate) async fn recomposed(
     partition: i64,
     offset: u64,
 ) -> Result<(), String> {
-    queue_purge(cx, tenant, &format!("suggest:{tenant}"), partition, offset).await
+    queue_purge(cx, tenant, &format!("suggest:{tenant}"), partition, offset).await?;
+    // The composition rewrote the entity's rows in this later unit of work, and their old
+    // versions hold the erased terms.
+    crate::vacuum::queue(cx, None).await
 }
 
 /// Queues `tag` for the purge consumers, as the erasure at `erase_offset` of `partition`'s

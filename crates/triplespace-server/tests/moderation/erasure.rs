@@ -1492,3 +1492,119 @@ async fn a_suggestion_kept_before_the_recomposition_is_deleted_after_it() {
         s.body
     );
 }
+
+/// The tables queued for the erasure worker, in order.
+async fn vacuum_queue(db: &tokio_postgres::Client) -> Vec<String> {
+    db.query(
+        "SELECT DISTINCT relation FROM ops.erase_vacuum ORDER BY 1",
+        &[],
+    )
+    .await
+    .expect("the queue")
+    .iter()
+    .map(|r| r.get(0))
+    .collect()
+}
+
+/// How many times `table` has been vacuumed.
+async fn vacuums(db: &tokio_postgres::Client, table: &str) -> i64 {
+    db.query_one(
+        "SELECT vacuum_count FROM pg_stat_all_tables WHERE relid = $1::text::regclass",
+        &[&table],
+    )
+    .await
+    .unwrap_or_else(|e| panic!("{table}: {e}"))
+    .get(0)
+}
+
+/// 01 §5.2 (0013 §3, A121, A122): the erasure's own transaction queues the tables it
+/// left old row versions in, the partition's record table and the views it rewrote; the
+/// worker vacuums each once no transaction as old as the erasure is still running, and
+/// the public API's role may vacuum them all.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_erasure_queues_its_tables_and_the_worker_vacuums_them() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("erasevacuum").await;
+    grant(&app, "Alice", "suppress").await;
+    grant(&app, "Alice", "board").await;
+    let at = alice.csrf().await;
+    let (_, [_, libel, _], _) = a_thread(&mut alice, &at).await;
+    let db = direct(&database).await;
+    assert!(vacuum_queue(&db).await.is_empty(), "nothing erased yet");
+
+    // A transaction that began before the erasure and is still running.
+    let older = direct(&database).await;
+    older
+        .batch_execute("BEGIN; SELECT pg_current_xact_id();")
+        .await
+        .expect("an older transaction");
+
+    let record = record_of(&mut alice, libel).await;
+    let r = erase(
+        &mut alice,
+        record,
+        json!({"reason": "privacy", "authority": "request:9", "token": at}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    let table = scatter_log_postgres::ids::record_table(record.0);
+    let queued = vacuum_queue(&db).await;
+    assert!(queued.contains(&table), "the record table: {queued:?}");
+    assert!(
+        queued.contains(&"view.post".to_string()),
+        "a view the erasure rewrote: {queued:?}"
+    );
+    assert!(
+        queued
+            .iter()
+            .all(|t| t.starts_with("log.") || t.starts_with("view.")),
+        "{queued:?}"
+    );
+    let may: bool = db
+        .query_one(
+            "SELECT bool_and(has_table_privilege('ts_server', t::regclass, 'MAINTAIN'))
+             FROM unnest($1::text[]) t",
+            &[&queued],
+        )
+        .await
+        .expect("the privilege")
+        .get(0);
+    assert!(may, "ts_server may vacuum each of {queued:?}");
+
+    let before = vacuums(&db, &table).await;
+
+    // While the older transaction runs, a vacuum could not remove what the erasure left.
+    let n = triplespace_projections::vacuum::pass(app.pool())
+        .await
+        .expect("a pass");
+    assert_eq!(n, 0, "nothing can be reclaimed yet");
+    assert_eq!(vacuum_queue(&db).await, queued, "the rows wait");
+
+    // Once it ends the tables are vacuumed, each once: in the pass that finds no older
+    // transaction anywhere in the cluster, which other tests' databases share.
+    older.batch_execute("COMMIT").await.expect("it ends");
+    let mut n = 0;
+    for _ in 0..600 {
+        n += triplespace_projections::vacuum::pass(app.pool())
+            .await
+            .expect("a pass");
+        if vacuum_queue(&db).await.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(vacuum_queue(&db).await.is_empty(), "the queue is drained");
+    assert_eq!(n, queued.len(), "each table once");
+    assert!(
+        vacuums(&db, &table).await > before,
+        "the record table was vacuumed"
+    );
+    let n = triplespace_projections::vacuum::pass(app.pool())
+        .await
+        .expect("a pass");
+    assert_eq!(n, 0, "and not again");
+}

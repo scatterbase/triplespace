@@ -419,3 +419,9 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   listeners until both ports are read (`free_ports` in `crates/triplespace-web/tests/ready.rs`),
   and wait for the start-up line of the listener meant, not for any line with the port in it
   (2026-12-17).
+- **A transaction in one test's database holds back vacuums in every other's.** The oldest
+  running transaction is the cluster's, and the tests' databases share one server, so a test
+  of the erasure worker (`triplespace_projections::vacuum::pass`) that passes alone finds
+  nothing ready to vacuum while other tests run. Repeat the pass until the queue is empty, as
+  `an_erasure_queues_its_tables_and_the_worker_vacuums_them` does, and never assert on the
+  first one (2026-12-18).

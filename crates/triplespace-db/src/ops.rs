@@ -83,6 +83,9 @@ pub const OPS_TABLES: &[(&str, Backup)] = &[
     // Uploads with no record yet (12 §3.1): they expire in hours, and their bytes are in
     // the blob store's `stash/`, which the orphan sweep clears.
     ("upload_stash", Backup::Left),
+    // Tables to vacuum after an erasure (01 §5.2): a restore writes its tables anew, so
+    // they hold no old row versions.
+    ("erase_vacuum", Backup::Left),
 ];
 
 /// Why the live schema disagrees with [`OPS_TABLES`].

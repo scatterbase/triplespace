@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-15 (A120)
+- **Updated:** 2026-12-18 (A122)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0014](0014-caches-and-search.md)
 
@@ -135,7 +135,7 @@ PostgreSQL is already part of the deployment stack, and the only question the st
 - **Q2. Where large mirrors live.** Whether mirror child tables should go to a separate database or tablespace, or whether their bodies should move to object storage behind the same `LogStore` trait once measured sizes justify it. Sharding is out of scope until then.
 - **Q3. Whether `revid` and `logid` enter the header.** *Settled by [0015](0015-record-format-and-partition-registry.md) §2.*
 - **Q4. Statement rows for the local graph.** Whether `statement_assertion` should also index property and rank for every local statement, so that per-property views of large local entities can be paged in SQL instead of from the blob.
-- **Q5. Vacuum policy.** How soon after an `erase` the affected child table is vacuumed, and whether `VACUUM FULL` is the default for reason class `legal`.
+- **Q5. Vacuum policy.** *Settled by A121.*
 - **Q6. Which projections are synchronous.** *Settled by A11.* *Extended by A53.*
 - **Q7. `page_id` for entities on rebuild.** *Settled by [0015](0015-record-format-and-partition-registry.md) §2.*
 - **Q8. Partition count at farm scale** and whether small tenants share physical child tables ([0018](0018-tenants.md) Q1). [0028](0028-tenancy-policy.md) §2 adds three instance partitions per farm, which does not change the shape of the question.
@@ -1123,5 +1123,23 @@ Replaced text: none.
 - **Source:** Direct: James, design discussion of 2026-12-15
 - **Change:** extends §3
 - **Summary:** 01 §6 now names `triplespace compact`'s `--window {n}`, the offsets to a transaction, 10,000 by default, which the command took but the chapter did not list, and says that a key any tenant retains is kept, since a provider's mirror is the instance's and every tenant reads it; a test runs the command itself. An architecture review found both. Chapter text: 01 §6.
+
+Replaced text: none.
+
+### A121. The erasure worker vacuums after an erase: its own queue, the views too, a plain `VACUUM` for every class
+
+- **Date:** 2026-12-18
+- **Source:** Direct: James, design discussion of 2026-12-18
+- **Change:** extends §3; extends §4
+- **Summary:** The erasure worker is built, on four choices James made from Claude's recommendations. It has a queue of its own, `ops.erase_vacuum`, written by the erasure's transaction and drained by a task of the server, not a kind of the job queue and not a task the request starts. The public API's role is granted `MAINTAIN` on the tables of `log` and `view`, which Postgres 17 and later ask of whoever vacuums a table it does not own. Every reason class gets a plain `VACUUM` as soon as the erasure commits, and `VACUUM FULL` or `pg_repack` stays an operator's step for a legal deadline, which settles Q5. The worker vacuums the `view` tables the erasure rewrote as well as the partition's record table, since their old rows hold the same bytes; the text had named the record table alone and said the worker was not built. Chapter text: 01 §5.2; 03 §1.2.
+
+Replaced text: 01 §5.2 ("The erasure worker is to run `VACUUM` on the affected child table after an `erase`; it is not built yet, so the table's autovacuum reclaims them instead").
+
+### A122. The queue names the tables Postgres says the transaction rewrote; a table waits for older transactions to end
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while building the erasure worker, 2026-12-18; confirmed by James, 2026-12-18
+- **Change:** extends §3; extends §4
+- **Summary:** The erasure's transaction queues every table of `log` and `view` it updated or deleted rows of, read from `pg_stat_xact_user_tables`, with the partition's record table added in any case, so that no list of tables is kept in code and a projection added later is covered; an erased entity's later composition queues what it rewrote the same way. Each row carries its transaction's ID, and a pass vacuums a table only once that ID is older than every transaction still running in the cluster, then deletes the rows that old: an earlier vacuum could not remove what the erasure left. A snapshot held without a transaction ID, a replication slot's or a prepared transaction's is not seen, since reading other sessions' horizons needs a further privilege; under one the vacuum leaves the old versions to autovacuum. The worker waits 5 seconds after a pass that vacuumed nothing, passes take turns under an advisory lock, a table dropped since is taken off the queue, and one the role may not vacuum is an error, since Postgres would skip it with a warning. `ts_server` holds `MAINTAIN` on the accounts partition's record table too, which shows it no row. `ops.erase_vacuum` is left out of a backup, a restore writing its tables anew. Chapter text: 01 §5.2; 03 §1.2.
 
 Replaced text: none.
