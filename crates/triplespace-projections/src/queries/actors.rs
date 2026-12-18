@@ -677,6 +677,44 @@ pub async fn signing_key_owner<C: PgClient>(
         .map(|r| r.get(0)))
 }
 
+/// The signing key `key_id` on a tenant with the actor it signs for, the one that
+/// registered it first (07 §5.4), revoked or not: what a credential's
+/// `verificationMethod` resolves to (25 §5.2).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn signing_key<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    key_id: &str,
+) -> Result<Option<(String, SigningKey)>, Error> {
+    let micros = |n: i64| u64::try_from(n).unwrap_or(0);
+    Ok(client
+        .query_opt(
+            "SELECT actor_key, key_id, alg, public_key, valid_from, valid_until, revoked_at,
+                    registered
+             FROM view.signing_key WHERE tenant = $1 AND key_id = $2
+             ORDER BY registered, actor_key LIMIT 1",
+            &[&tenant, &key_id],
+        )
+        .await?
+        .map(|r| {
+            (
+                r.get(0),
+                SigningKey {
+                    key_id: r.get(1),
+                    alg: r.get(2),
+                    public_key: r.get(3),
+                    valid_from: micros(r.get(4)),
+                    valid_until: r.get::<_, Option<i64>>(5).map(micros),
+                    revoked_at: r.get::<_, Option<i64>>(6).map(micros),
+                    registered: micros(r.get(7)),
+                },
+            )
+        }))
+}
+
 /// Every signing key an actor has registered on a tenant, revoked ones included, in the
 /// order they were registered. Not on a principal's behalf: the write path reads it to
 /// verify a signature, and the operator's routes list their own subsidiary's keys; the

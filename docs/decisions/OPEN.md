@@ -184,8 +184,8 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0119 A8](0119-the-shared-cache-in-valkey.md#a8-shared-entity-entries-and-the-t-and-prov-keys) | 2026-12-14 | Shared entity entries, and the `t:` and `prov:` keys |
 | [0119 A9](0119-the-shared-cache-in-valkey.md#a9-the-d-th-tp-and-sug-keys-and-what-a-vis-segment-is-computed-for) | 2026-12-14 | The `d:`, `th:`, `tp:` and `sug:` keys, and what a `{vis}` segment is computed for |
 | [0122 A3](0122-credential-registries.md#a3-a-random-name-is-drawn-when-the-account-is-made) | 2026-12-17 | A random name is drawn when the account is made |
-| [0122 A9](0122-credential-registries.md#a9-how-the-stored-credential-and-status-list-are-answered) | 2026-12-17 | How the stored credential and status list are answered |
 | [0122 A11](0122-credential-registries.md#a11-the-canonical-form-comes-from-the-oxrdf-family-behind-a-check-for-undefined-terms) | 2026-12-17 | The canonical form comes from the `oxrdf` family, behind a check for undefined terms |
+| [0122 A12](0122-credential-registries.md#a12-what-the-server-checks-before-it-serves-a-stored-credential) | 2026-12-18 | What the server checks before it serves a stored credential |
 
 ## Open questions
 
@@ -267,7 +267,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0024 Q6](0024-subsidiary-accounts.md) | Key rotation | Whether to enforce an expiry by default, and whether to notify the operator before one. |
 | [0024 Q7](0024-subsidiary-accounts.md) | Default limits | in §5, once measured against real bot and human editing rates. |
 | [0024 Q8](0024-subsidiary-accounts.md) | Subsidiaries of subsidiaries | are refused; whether an organisation account (a primary account held by a group of people) needs a different shape is a policy question for instances that want one. |
-| [0024 Q9](0024-subsidiary-accounts.md) | Signing the creation of an entity whose ID the server mints | The content of a `create` holds the entity's ID and its statements' IDs, which contain it, so a client cannot sign a create before the server has minted the ID, and the server may not fill a value into a signed part (001… |
 | [0024 Q10](0024-subsidiary-accounts.md) | What a signature covers on a page edit | The preimage is over the content and comment parts, and a page's text is the record's fourth part (0015 A71), so a signature in that form covers the title, model and summary and not the text. |
 | [0025 Q1](0025-oauth-server.md) | OAuth 1.0a shim | Whether to serve `Special:OAuth/initiate\|authorize\|token` with HMAC-SHA1 signing for Pywikibot's OAuth login and other 1.0a-only tools, or to point them at bot passwords (0024 §4) and leave 1.0a unimplemented. |
 | [0025 Q2](0025-oauth-server.md) | OpenID Connect | Whether `/oauth/identify` should grow into an OIDC `userinfo` with an ID token, so that other sites can offer "log in with this instance". |

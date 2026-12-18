@@ -751,6 +751,9 @@ async fn the_settings_form_names_and_re_pins_a_site_asset() {
     let page = owner.page("/wiki/Special:WikiSettings").await;
     assert!(page.contains("name=\"v.site.logo\""), "{page}");
     assert!(!page.contains("name=\"n.site.logo\""));
+    // 12 §4.5; 19 §2.8: Public files, with nothing named.
+    assert!(page.contains("id=\"public-files\""), "{page}");
+    assert!(page.contains("the wiki has no public files"), "{page}");
     let save = |page: &str, fields: &[(&str, &str)]| {
         let mut pairs = vec![
             ("section", "site".to_string()),
@@ -789,6 +792,13 @@ async fn the_settings_form_names_and_re_pins_a_site_asset() {
     assert_eq!(status, StatusCode::SEE_OTHER, "{body}");
     let info = owner.api("action=query&meta=siteinfo&siprop=general").await;
     assert_eq!(logo(&info), Some(url(&first)), "{info}");
+    // The file is now listed as public, with the setting that names it.
+    let listed = owner.page("/wiki/Special:WikiSettings").await;
+    assert!(
+        listed.contains("<ul class=\"ts-settings__public-files\"><li><a href=\"/wiki/File:Logo.png\">File:Logo.png</a>")
+            && listed.contains("<code class=\"ts-setting__key\">site.logo</code> <span class=\"ts-setting__help\">Pinned to version"),
+        "{listed}"
+    );
 
     // A new version is uploaded. Saving the form as it stands keeps the pin.
     let r = owner
@@ -832,8 +842,9 @@ async fn the_settings_form_names_and_re_pins_a_site_asset() {
     assert_eq!(logo(&info), Some(url(&second)), "{info}");
 }
 
-// 0122 §10, A8; 25 §1, §5.2: a credential registry takes `json` uploads, and serves an
-// award's stored credential with its status, and a status list, as the bytes uploaded.
+// 0122 §10, A8, A11; 25 §1, §5.2, §6: a credential registry takes `json` uploads, and
+// serves an award's stored credential with its status, and a status list, as the bytes
+// uploaded, once it has checked that an issuer of the registry signed them.
 #[tokio::test]
 #[allow(clippy::too_many_lines)]
 async fn a_registry_serves_its_stored_credentials() {
@@ -906,8 +917,92 @@ async fn a_registry_serves_its_stored_credentials() {
     let (p_credential, p_expires, p_revoked) = (&property[0], &property[1], &property[2]);
 
     // A wiki that is no registry takes no JSON and serves no credential.
+    // An issuer: a subsidiary with a signing key. The registry's own documents are
+    // signed with it, here as the issuer command will.
+    let seed = [11; 32];
+    let public = ed25519_dalek::SigningKey::from_bytes(&seed)
+        .verifying_key()
+        .to_bytes();
+    let key_url = format!(
+        "https://{HOST}{REST}/credential/key/{}",
+        scatter_zbase32::key_id(&public)
+    );
+    // A proof made after the key is registered below: the key was in force then.
+    let made = triplespace_api_action::entity_json::iso8601(
+        u64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_micros(),
+        )
+        .unwrap()
+            + 5_000_000,
+    );
+    let made = made.as_str();
+    let (status, _, body) = owner
+        .raw(
+            "POST",
+            &format!("{REST}/account/subsidiaries"),
+            &[],
+            Some(serde_json::json!({"name": "Issuer", "token": token})),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "{}",
+        String::from_utf8_lossy(&body)
+    );
+    let (status, _, body) = owner
+        .raw(
+            "POST",
+            &format!("{REST}/account/subsidiaries/Issuer/signing-keys"),
+            &[],
+            Some(serde_json::json!({
+                "public_key": base64::Engine::encode(
+                    &base64::engine::general_purpose::STANDARD,
+                    public
+                ),
+                "token": token,
+            })),
+        )
+        .await;
+    assert!(status.is_success(), "{}", String::from_utf8_lossy(&body));
     let name = format!("Credential {award}.json");
-    let signed = format!(r#"{{"type":["VerifiableCredential"],"id":"urn:award:{award}"}}"#);
+    let unsigned = serde_json::json!({
+        "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://purl.imsglobal.org/spec/ob/v3p0/context-3.0.3.json"
+        ],
+        "id": format!("https://{HOST}{REST}/credential/{award}"),
+        "type": ["VerifiableCredential", "OpenBadgeCredential"],
+        "issuer": format!("https://{HOST}{REST}/credential/issuer"),
+        "validFrom": made,
+        "credentialSubject": {
+            "id": format!("https://{HOST}/user/1"),
+            "type": ["AchievementSubject"],
+            "achievement": {
+                "id": format!("https://{HOST}{REST}/credential/achievement/Q1"),
+                "type": ["Achievement"],
+                "name": "An achievement",
+                "criteria": {"narrative": "Pass."}
+            }
+        }
+    });
+    let sign = |doc: &serde_json::Value| {
+        triplespace_credentials::sign(
+            doc,
+            &triplespace_credentials::ProofOptions {
+                created: made.to_owned(),
+                verification_method: key_url.clone(),
+            },
+            &triplespace_credentials::Contexts::pinned(),
+            &ed25519_dalek::SigningKey::from_bytes(&seed),
+        )
+        .unwrap()
+        .to_string()
+    };
+    let signed = sign(&unsigned);
     let r = owner
         .multipart(
             "upload",
@@ -970,6 +1065,23 @@ async fn a_registry_serves_its_stored_credentials() {
         )
         .await;
     assert_eq!(r["success"], 1, "{r}");
+
+    // 25 §6: signed by a key that is no issuer's, the credential is not served.
+    let (status, _, _) = anon.raw("GET", &path, &[], None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let rights = owner
+        .api("action=query&meta=tokens&type=userrights")
+        .await["query"]["tokens"]["userrightstoken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = owner
+        .post_api(
+            "action=userrights",
+            &format!("user=Issuer&add=credential-issuer&token={}", enc(&rights)),
+        )
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
 
     // The bytes as uploaded, to anyone, with the award's status.
     let sha256 = scatter_blob::Sha256::of(signed.as_bytes()).hex();
@@ -1036,7 +1148,23 @@ async fn a_registry_serves_its_stored_credentials() {
     let list = format!("{REST}/credential/status/0");
     let (status, _, _) = anon.raw("GET", &list, &[], None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    for version in [r#"{"encodedList":"a"}"#, r#"{"encodedList":"b"}"#] {
+    let list_of = |encoded: &str| {
+        serde_json::json!({
+            "@context": ["https://www.w3.org/ns/credentials/v2"],
+            "id": format!("https://{HOST}{REST}/credential/status/0"),
+            "type": ["VerifiableCredential", "BitstringStatusListCredential"],
+            "issuer": format!("https://{HOST}{REST}/credential/issuer"),
+            "validFrom": made,
+            "credentialSubject": {
+                "id": format!("https://{HOST}{REST}/credential/status/0#list"),
+                "type": "BitstringStatusList",
+                "statusPurpose": "revocation",
+                "encodedList": encoded,
+            }
+        })
+    };
+    let lists = ["uH4sIAAAA", "uH4sIBBBB"].map(|encoded| sign(&list_of(encoded)));
+    for version in &lists {
         let r = owner
             .multipart(
                 "upload",
@@ -1054,6 +1182,26 @@ async fn a_registry_serves_its_stored_credentials() {
         assert_eq!(body, version.as_bytes());
         assert_eq!(head(&h, "content-type"), "application/vc+ld+json");
         assert_eq!(head(&h, "credential-status"), "");
+    }
+    // 25 §6: a newer version nobody signed, or that was changed after signing, takes the
+    // list out of service: nothing older is served in its place.
+    let mut changed: Value = serde_json::from_str(&lists[1]).unwrap();
+    changed["credentialSubject"]["encodedList"] = serde_json::json!("uH4sICCCC");
+    for bad in [list_of("uH4sIDDDD").to_string(), changed.to_string()] {
+        let r = owner
+            .multipart(
+                "upload",
+                &[
+                    ("filename", "Credential status 0.json"),
+                    ("ignorewarnings", "1"),
+                    ("token", &token),
+                ],
+                Some(bad.as_bytes()),
+            )
+            .await;
+        assert_eq!(r["upload"]["result"], "Success", "{r}");
+        let (status, _, _) = anon.raw("GET", &list, &[], None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{bad}");
     }
     for missing in ["1", "00", "-0", "x"] {
         let (status, _, _) = anon
