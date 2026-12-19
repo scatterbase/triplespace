@@ -226,6 +226,15 @@ async fn instance(name: &str) -> (String, App, Client) {
 
 /// [`instance`], the tenant adopting `adopt` (its base URL) when given.
 async fn instance_with(name: &str, adopt: Option<String>) -> (String, App, Client) {
+    instance_mirroring(name, adopt, vec![]).await
+}
+
+/// [`instance_with`], the instance mirroring `providers`.
+async fn instance_mirroring(
+    name: &str,
+    adopt: Option<String>,
+    providers: Vec<String>,
+) -> (String, App, Client) {
     let database = fresh_database(name).await;
     let dir = std::env::temp_dir().join(format!("tsmoderation-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -244,7 +253,7 @@ async fn instance_with(name: &str, adopt: Option<String>) -> (String, App, Clien
         farm_slug: "testfarm".into(),
         tenancy: "isolated".into(),
         farm_base: None,
-        providers: vec![],
+        providers,
         adopt,
         owner: Some(7),
         owner_name: "Alice".into(),

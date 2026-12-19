@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-24
-- **Updated:** 2026-12-16 (A52)
+- **Updated:** 2026-12-18 (A53)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -549,3 +549,12 @@ Replaced text: 05 §3.2 ("`create-or-add` with `overwrite` and a base revision i
 - **Source:** Direct: Claude, while building the indexing of identifiers written without a data type (found with SCA-639), 2026-12-16; confirmed by James, 2026-12-16
 - **Change:** extends §8.6
 - **Summary:** The property type map a batch is validated against also gives each snak of a `create`, `create-or-add` or `add` that names no data type its property's, before validation; a snak whose property the map does not know stays untyped, a `put` keeps the state its mirror served, and an `adopt` is typed by its adoption. It is the ingest API's half of 0084 A3: an untyped `external-id` snak was stored without its type and never reached `view.identifier`, so a later `create-or-add` could not match on it. Text added to 05 §3.7.
+
+### A53. The `hold` operation
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while building the takedown of a mirrored entity, 2026-12-18; unconfirmed
+- **Change:** extends §8.2
+- **Summary:** A mirror graph takes one more operation, `hold`: `{"op": "hold", "id": …}` holds its entity's key, and with `"release": true` lets it go. While a key is held no sync, batch or single write puts a record under it (0006 A66). It is written only by an operator's takedown of a mirrored entity and by its release, and validation refuses it in a batch or a job, in every graph. Its record carries no header key, revision ID or page ID: a record under the key would be the key's newest, which the version cursor, the base check and compaction all read as a state of the entity. It was made an operation of the change-set payload, as `retain` is one that states a policy about an entity, so that a mirror partition that exists takes it without a new payload type. Chapter text: 05 §3.2; 01 §5.4.
+
+Replaced text: none.

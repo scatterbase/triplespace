@@ -79,7 +79,7 @@ pub struct Scope<'a> {
 }
 
 impl Scope<'_> {
-    fn registry() -> &'static IssuerRegistry {
+    pub(crate) fn registry() -> &'static IssuerRegistry {
         IssuerRegistry::default_registry()
     }
 

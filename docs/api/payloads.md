@@ -164,6 +164,8 @@ Every operation has `op` and a subject, `id` (an entity) or `page` (a page ID):
 {"op": "put", "id": "OAW123", "entity": {…}, "upstream": {"version": "2026-08-30"}, "size": 2210}
 {"op": "tombstone", "id": "WDQ77", "upstream": {"revid": 2148580000, "time": "…"}}
 {"op": "redirect", "from": "WDQ99", "to": "WDQ42", "upstream": {"revid": 2148581000}}
+{"op": "hold", "id": "WDQ13"}
+{"op": "hold", "id": "WDQ13", "release": true}
 ```
 
 - `entity` is the entity's canonical JSON in the **storage form**: `numeric-id` dropped,
@@ -189,6 +191,12 @@ Every operation has `op` and a subject, `id` (an entity) or `page` (a page ID):
   `keyed_map` index records: the newest `put` under a key decides all of the key's rows,
   the owner and its aliases, and moves any of those items' rows held under other keys. A
   clearing `put` (the empty state, no `upstream_id`) removes the key's rows.
+- A `hold` holds its entity's key in the mirror, and with `release` lets it go
+  (architecture 01 §5.4; 0002 A53): while a key is held no sync writes it. Unlike every
+  other operation its record carries **no header key**, no revision ID and no page ID: it
+  is about the key and is no state under it, so it moves no cursor and compaction leaves
+  it. The comment part holds the public reason. It is written by an operator's takedown
+  and its release alone, and is refused on the wire.
 - An upstream revision belongs to one page, so a mirror `put` claims its `revid` (and the
   record's revision ID, 0013 §6) only the first time that revision is recorded. A state
   re-written at a revision already recorded, because the mapping moved rather than the

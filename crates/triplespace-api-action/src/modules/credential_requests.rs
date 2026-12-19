@@ -287,6 +287,43 @@ pub async fn file(ctx: &mut Ctx, body: &Map<String, Value>) -> Result<Value, Api
     Ok(json!({"request": entry_json(&entry, State::Pending)}))
 }
 
+/// Whether a pending request to award holds `id` for the caller (07 §5.4; 25 §4.3): the
+/// tenant is a credential registry, the caller is one of its issuers, and a request that
+/// no refusal answers names `id` as its award's. The request is the reservation, held
+/// for the group; the create's own check that `id` has no record yet is what uses it up.
+/// 0024 A36
+///
+/// # Errors
+///
+/// The store's.
+pub(crate) async fn reserves(ctx: &Ctx, id: &str) -> Result<bool, ApiError> {
+    if settings(ctx).await.is_err() {
+        return Ok(false);
+    }
+    let Some(actor) = ctx.caller.identity.actor_key.as_deref() else {
+        return Ok(false);
+    };
+    if !is_issuer(ctx, actor).await? {
+        return Ok(false);
+    }
+    let entries = store::list(ctx.db(), &ctx.tenant.slug)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(entries.iter().any(|e| {
+        e.refusal.is_none() && e.params["act"] == "award" && e.params["award"].as_str() == Some(id)
+    }))
+}
+
+/// The answer to an issuer's create under a request's ID that already has its award
+/// (25 §4.3): nothing is appended, and the issuer reads this as done.
+pub(crate) fn awarded(id: &str) -> ApiError {
+    ApiError::new(
+        "ts-credential-awarded",
+        format!("{id} is already written: the request it carries out is awarded."),
+    )
+    .with("id", json!(id))
+}
+
 /// What an issuer's checks need of the holder a request names (25 §4.3): the account the
 /// required link's name resolves to, or the account whose actor key it is where the
 /// registry requires no link; its links; and the name the holder provided.
@@ -315,7 +352,13 @@ async fn holder(ctx: &Ctx, required: Option<&str>, name: &str) -> Result<Value, 
         "vanished": row.status == "vanished",
         "links": links
             .iter()
-            .map(|l| json!({"issuer": l.issuer, "username": l.username, "name": l.name}))
+            .map(|l| {
+                let issuer_name = crate::external::Scope::registry()
+                    .by_code(&l.issuer)
+                    .map_or_else(|| l.issuer.clone(), |i| i.name.clone());
+                json!({"issuer": l.issuer, "issuer_name": issuer_name,
+                    "username": l.username, "name": l.name})
+            })
             .collect::<Vec<_>>(),
         "own_name": own.get("credentials.name").and_then(Value::as_str).filter(|s| !s.is_empty()),
     }))
@@ -355,11 +398,83 @@ pub async fn list(ctx: &mut Ctx) -> Result<Value, ApiError> {
             if let Some(name) = entry.request.get("holder").and_then(Value::as_str) {
                 facts["holder"] = holder(ctx, required.as_deref(), name).await?;
             }
+            if entry.params["act"] == "revoke" {
+                // 0122 A21: an item with a `recipient` statement is an award (25 §3).
+                let award = match entry.request.get("award").and_then(Value::as_str) {
+                    Some(id) => item(ctx, id).await?,
+                    None => None,
+                };
+                let is_award = |e: &Value| {
+                    role(&settings, "recipient").is_some_and(|p| standing(e, &p).next().is_some())
+                };
+                facts["award"] = match award.filter(is_award) {
+                    None => Value::Null,
+                    Some(e) => {
+                        let revoked = roles
+                            .revoked
+                            .as_deref()
+                            .is_some_and(|p| standing(&e, p).next().is_some());
+                        json!(if revoked { "revoked" } else { "stands" })
+                    }
+                };
+            }
             v["facts"] = facts;
         }
         out.push(v);
     }
-    Ok(json!({"requests": out}))
+    let mut answer = json!({"requests": out});
+    if issuer {
+        answer["registry"] = registry(ctx, &settings);
+    }
+    Ok(answer)
+}
+
+/// The roles a registry's statements fill (25 §3).
+const ROLES: [&str; 11] = [
+    "achievement",
+    "recipient",
+    "recipient-name",
+    "awarded",
+    "expires",
+    "revoked",
+    "request",
+    "credential",
+    "criteria",
+    "name-source",
+    "revocation-reason",
+];
+
+/// What an issuer needs of the registry to build an award and its credential, so that
+/// it reads no setting itself (0122 A21): the base its documents' IRIs carry, which is
+/// that of the credential routes, the registry's own address and name, the
+/// content language, the property each role names, and how long a status list is valid,
+/// in seconds.
+fn registry(ctx: &Ctx, settings: &triplespace_accounts::settings::Snapshot) -> Value {
+    let text = |key: &str| {
+        settings
+            .value(key)
+            .as_ref()
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let roles: Map<String, Value> = ROLES
+        .iter()
+        .map(|r| ((*r).to_owned(), json!(role(settings, r))))
+        .collect();
+    let validity = text("credentials.status_validity")
+        .as_deref()
+        .and_then(triplespace_accounts::settings::value::duration_seconds)
+        .filter(|s| *s > 0.0)
+        .unwrap_or(365.0 * 86_400.0);
+    json!({
+        "base": super::credential::base_of(ctx),
+        "site": ctx.tenant.public_base,
+        "name": text("site.name").unwrap_or_else(|| ctx.tenant.slug.clone()),
+        "language": text("site.language").unwrap_or_else(|| "en".into()),
+        "roles": roles,
+        "status_validity": validity,
+    })
 }
 
 /// `POST /credential/requests/{id}/refusal`: an issuer's refusal of the request `id`,

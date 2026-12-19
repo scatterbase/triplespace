@@ -1,6 +1,6 @@
 //! [`PgIngest`]: the ingest store over Postgres.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use scatter_ingest::{Cursor, IngestError, IngestStore, Sequence};
@@ -853,6 +853,23 @@ impl IngestStore for PgIngest {
             .await?
             .into_iter()
             .collect())
+    }
+
+    async fn held(
+        &self,
+        cx: &mut PgCx,
+        partition: u64,
+        keys: &[String],
+    ) -> Result<BTreeSet<String>, IngestError> {
+        Ok(triplespace_projections::queries::entities::held(
+            &*cx,
+            scatter_log_postgres::ids::partition_to_db(partition),
+            keys,
+        )
+        .await
+        .map_err(db)?
+        .into_iter()
+        .collect())
     }
 
     async fn highest_revids(

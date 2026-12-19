@@ -66,6 +66,16 @@ name = "viewdeleted"
 permissions = ["deletedhistory", "deletedtext", "browsearchive"]
 
 [[grant]]
+name = "uploadfile"
+description = "Upload new files, and new versions of files the account uploaded"
+permissions = ["upload", "reupload-own"]   # 0024 A37, as MediaWiki's uploadfile grant
+
+[[grant]]
+name = "uploadeditmovefile"
+description = "uploadfile plus new versions of any file, uploads by URL and moving files"
+permissions = ["upload", "reupload-own", "reupload", "reupload-shared", "upload_by_url", "movefile"]   # 0024 A37, as MediaWiki's uploadeditmovefile grant; a credential registry's issuer takes it (25 §4.2)
+
+[[grant]]
 name = "editmywatchlist"
 permissions = ["editmywatchlist"]
 

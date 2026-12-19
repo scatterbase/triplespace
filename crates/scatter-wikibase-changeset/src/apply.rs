@@ -131,6 +131,7 @@ impl LocalState {
             | Operation::DifferentFrom { .. }
             | Operation::EquivalentProperty { .. }
             | Operation::Put { .. }
+            | Operation::Hold { .. }
             | Operation::Tombstone { .. }
             | Operation::Redirect { .. }
             | Operation::Adopt { .. }

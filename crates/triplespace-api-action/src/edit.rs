@@ -418,7 +418,9 @@ async fn join(
     )
     .await
     .map_err(ApiError::internal)?;
-    if !taken {
+    // 0024 A36: in a credential registry a pending request to award holds its award's
+    // ID for the registry's issuers, in place of a reservation of the caller's own.
+    if !taken && !crate::modules::credential_requests::reserves(ctx, id.as_str()).await? {
         return Err(not_reserved(&id));
     }
     request.base_absent = true;

@@ -1874,6 +1874,277 @@
         }
       }
     },
+    "/entity/{id}/mirror/erase": {
+      "post": {
+        "operationId": "eraseMirroredEntity",
+        "summary": "Take down a mirrored entity",
+        "description": "An operator's takedown of a mirrored entity (architecture 01 §5.4; ADR 0006 A66): erases every part of every record under the entity's key in its provider's mirror partition, in one unit of work, with one `erase` record that names the key, and holds the key, so that no sync writes it again until it is released. A mirror is the instance's and every tenant reads it: the request is made to the primary tenant and needs `ts-erase` there; anywhere else it is refused. A request made with a session cookie carries its CSRF token as `token` in the body. An entity the mirror has no record of is held all the same, and `erase` in the answer is `null`. Refused: `ts-erase-subject-parts` (400) where `parts` is given, `ts-erase-not-mirrored` (404) for an entity of no registered provider's mirror, `ts-erase-keyed` (400) for a keyed entity.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The entity ID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason",
+                  "authority"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "legal",
+                      "privacy",
+                      "upstream",
+                      "operational"
+                    ],
+                    "description": "The reason class."
+                  },
+                  "authority": {
+                    "type": "string",
+                    "description": "A reference to what the erasure answers: a ticket, a notice."
+                  },
+                  "comment": {
+                    "type": "string",
+                    "description": "The public reason, held in the `erase` record's comment part."
+                  },
+                  "token": {
+                    "type": "string",
+                    "description": "The CSRF token, where the request carries a session cookie."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The `erase` record, the `hold` record and what was erased.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "erase",
+                    "hold",
+                    "erased"
+                  ],
+                  "properties": {
+                    "erase": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "The `erase` record; `null` where the mirror held no record of the entity.",
+                      "properties": {
+                        "partition": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "hold": {
+                      "type": "object",
+                      "description": "The `hold` record.",
+                      "properties": {
+                        "partition": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "erased": {
+                      "type": "object",
+                      "properties": {
+                        "entity": {
+                          "type": "string"
+                        },
+                        "parts": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`missingparam`, `ts-erase-part`, `ts-erase-reason`, `ts-erase-subject-parts` (parts other than only `comment` and `attestation`) or `ts-erase-keyed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks `ts-erase`, or the CSRF token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such subject the caller may read, or one with no revisions in the tenant's partition (`ts-erase-no-revisions`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/entity/{id}/mirror/release": {
+      "post": {
+        "operationId": "releaseMirroredEntity",
+        "summary": "Release a held mirrored entity",
+        "description": "Lifts the hold a takedown put on a mirrored entity's key (architecture 01 §5.4; ADR 0006 A66), so that syncs write the entity again, when upstream next changes it or a sync next reads it. Nothing erased comes back by the release itself. Made to the primary tenant, with `ts-erase` there. A key that is not held is refused with `ts-not-held` (409).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The entity ID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "comment": {
+                    "type": "string",
+                    "description": "The public reason, held in the `hold` record's comment part."
+                  },
+                  "token": {
+                    "type": "string",
+                    "description": "The CSRF token, where the request carries a session cookie."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The `hold` record that releases the key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "release",
+                    "released"
+                  ],
+                  "properties": {
+                    "release": {
+                      "type": "object",
+                      "properties": {
+                        "partition": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "released": {
+                      "type": "object",
+                      "properties": {
+                        "entity": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`missingparam`, `ts-erase-part`, `ts-erase-reason`, `ts-erase-subject-parts` (parts other than only `comment` and `attestation`) or `ts-erase-keyed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks `ts-erase`, or the CSRF token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such subject the caller may read, or one with no revisions in the tenant's partition (`ts-erase-no-revisions`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/entities/reserve": {
       "post": {
         "operationId": "reserveEntityIds",
@@ -11002,6 +11273,216 @@
         }
       }
     },
+    "/credential/achievement/{id}": {
+      "get": {
+        "operationId": "getCredentialAchievement",
+        "summary": "An achievement as an Open Badges Achievement",
+        "description": "In a credential registry (architecture 25 §5.2): the achievement item as an Open Badges 3.0 `Achievement`, built from its label and description in the registry's content language and its `criteria` statement, unsigned. An item that is an award, one with no label in that language, and one the caller may not read are answered as missing.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The achievement's item ID, such as `Q12`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The achievement.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/ld+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "404": {
+            "description": "`ts-no-credential`: there is no such document, or the tenant is no credential registry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "`misdirected`: not a tenant of this instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/credential/issuer": {
+      "get": {
+        "operationId": "getCredentialIssuer",
+        "summary": "The registry's issuer profile",
+        "description": "In a credential registry (architecture 25 §5.2): the Open Badges `Profile` every credential names as its issuer, with the registry's name and address, and under `verificationMethod` a `Multikey` document for each signing key in force of each member of `credential-issuer`.",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The profile.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/ld+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "404": {
+            "description": "`ts-no-credential`: there is no such document, or the tenant is no credential registry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "`misdirected`: not a tenant of this instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/credential/key/{id}": {
+      "get": {
+        "operationId": "getCredentialKey",
+        "summary": "One issuer key as a Multikey verification method",
+        "description": "In a credential registry (architecture 25 §5.2): what a proof's `verificationMethod` resolves to. A revoked key keeps its document, with `revoked`, so that what it signed before then still verifies. A key whose account is not a member of `credential-issuer` is answered as missing.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The signing key's ID.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The verification method.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/ld+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "404": {
+            "description": "`ts-no-credential`: there is no such document, or the tenant is no credential registry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "`misdirected`: not a tenant of this instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/credential/requests": {
       "get": {
         "operationId": "listCredentialRequests",
@@ -11019,6 +11500,41 @@
                       "type": "array",
                       "items": {
                         "$ref": "#/components/schemas/CredentialRequest"
+                      }
+                    },
+                    "registry": {
+                      "type": "object",
+                      "description": "For a member of `credential-issuer`: what an issuer needs of the registry to build an award and its credential.",
+                      "properties": {
+                        "base": {
+                          "type": "string",
+                          "description": "The base of the registry's documents: where its credential routes are served, which every IRI in a credential begins with."
+                        },
+                        "site": {
+                          "type": "string",
+                          "description": "The registry's own address, which its issuer profile shows."
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "language": {
+                          "type": "string",
+                          "description": "The content language, in which achievements are named."
+                        },
+                        "roles": {
+                          "type": "object",
+                          "description": "The property each role names (`credentials.property.{role}`); null where none is set.",
+                          "additionalProperties": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "status_validity": {
+                          "type": "number",
+                          "description": "How long a status list is valid, in seconds."
+                        }
                       }
                     }
                   }
@@ -16306,6 +16822,10 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "issuer_name": {
+                          "type": "string",
+                          "description": "The login issuer's name, as a button names it."
                         }
                       }
                     }
@@ -16318,6 +16838,18 @@
                     "description": "The name the holder provided, private until an award uses it."
                   }
                 }
+              },
+              "award": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "stands",
+                  "revoked",
+                  null
+                ],
+                "description": "On a request to revoke: whether the award stands or is revoked already; null where the ID names no award."
               }
             }
           }

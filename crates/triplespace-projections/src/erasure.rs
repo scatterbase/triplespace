@@ -429,6 +429,61 @@ pub async fn rederive(
     Ok(out)
 }
 
+/// [`rederive`] for a takedown in a mirror partition (01 §5.4; 0006 A66): the targets at
+/// `offsets` of the mirror `partition` are every record of the entity `id` there, erased
+/// whole by the `erase` record at `erase_offset`. The shared rows are brought to what a
+/// rebuild derives, as [`rederive`] does for a tenant's; then every tenant that overlays
+/// the entity composes it again without the mirror's state, with its generation bumped,
+/// and the entity's tag is queued for every tenant, since each serves the shared rows.
+///
+/// # Errors
+///
+/// The database's, or a target that does not decode.
+pub async fn rederive_mirror(
+    cx: &mut PgCx,
+    partition: u64,
+    id: &EntityId,
+    offsets: &[u64],
+    erase_offset: u64,
+) -> Result<Rederived, String> {
+    let mut out = rederive(cx, "", partition, offsets, erase_offset).await?;
+    let p = scatter_log_postgres::ids::partition_to_db(partition);
+    let key = id.as_str().to_string();
+    for tenant in crate::entities::EntityProjection::overlay_tenants(cx, id).await? {
+        crate::generation::bump(cx, &tenant, std::slice::from_ref(&key), &[]).await?;
+        // The row's `first_seen` is the earliest of its sources' and only ever moves
+        // back, so the mirror's, now erased, would stay: the composition sets it again
+        // from the sources that are left, as a rebuild does.
+        cx.execute(
+            "UPDATE view.entity SET first_seen = 'infinity' WHERE tenant = $1 AND id = $2",
+            &[&tenant, &key],
+        )
+        .await
+        .map_err(|e| crate::common::describe(&e))?;
+        crate::inverse::queue(cx, &tenant, &[recompose_key(p, erase_offset, &key)]).await?;
+        crate::rdf_work::queue(cx, &tenant, &[key.as_str()]).await?;
+    }
+    let tag = format!("entity:{key}");
+    let tenants = crate::tenants::tenants(cx.conn())
+        .await
+        .map_err(|e| crate::common::describe(&e))?;
+    for tenant in tenants {
+        queue_purge(cx, &tenant.slug, &tag, p, erase_offset).await?;
+        queue_purge(
+            cx,
+            &tenant.slug,
+            &format!("suggest:{}", tenant.slug),
+            p,
+            erase_offset,
+        )
+        .await?;
+    }
+    if !out.tags.contains(&tag) {
+        out.tags.push(tag);
+    }
+    Ok(out)
+}
+
 /// The start of the entity projection's key for an erased entity's composition: no entity
 /// ID starts with `!` ([`crate::inverse::RECONCILE_KEY`]).
 const RECOMPOSE: &str = "!erased:";
