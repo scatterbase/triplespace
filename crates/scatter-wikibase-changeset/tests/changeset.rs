@@ -1154,3 +1154,41 @@ fn a_put_carries_its_summary() {
         }
     );
 }
+
+// 01 §5.4 (0006 A66): a `hold` names its entity and nothing else, with `release` where it
+// lifts the hold. It is a mirror's record but carries no key, since it is about the key
+// and no state under it; and no batch or job may write one, in any graph.
+#[test]
+fn a_hold_is_about_a_key_and_is_no_batchs_to_write() {
+    let hold = op(json!({"op": "hold", "id": "WDQ42"}));
+    assert_eq!(
+        hold,
+        Operation::Hold {
+            id: id("WDQ42"),
+            release: false
+        }
+    );
+    assert_eq!(
+        serde_json::to_string(&hold).unwrap(),
+        r#"{"op":"hold","id":"WDQ42"}"#
+    );
+    let release = op(json!({"op": "hold", "id": "WDQ42", "release": true}));
+    assert_eq!(
+        serde_json::to_string(&release).unwrap(),
+        r#"{"op":"hold","id":"WDQ42","release":true}"#
+    );
+    for o in [&hold, &release] {
+        assert_eq!(o.name(), "hold");
+        assert!(o.is_mirror() && o.is_record_shape());
+        assert_eq!(o.key(), None);
+        assert!(o.subject().is_none());
+        for graph in ["mirror/wikidata", "local", "pages"] {
+            assert!(
+                problems(o, graph, None)
+                    .iter()
+                    .any(|p| matches!(p, Problem::WrongGraph { .. })),
+                "{graph}"
+            );
+        }
+    }
+}

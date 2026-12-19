@@ -2194,6 +2194,24 @@ def erasure(x):
         absent(f"its text reaches no one ({who.name})",
                who.api(action="query", list="search", srsearch="Erasable whole libel", srnamespace=4),
                ["Erasable whole"])
+    # A mirror is the instance's (01 §5.4; 0006 A66): a mirrored entity is taken down, and
+    # its key released, only with `ts-erase` at the primary tenant, which this one is. The
+    # mirror has no record of the entity, so the takedown erases nothing and holds its key.
+    taken, freed = "/entity/XDQ900001/mirror/erase", "/entity/XDQ900001/mirror/release"
+    for path in (taken, freed):
+        deny(f"anonymous asks {path}", anon.rest("POST", path, body))
+        deny(f"sysop outside suppress asks {path}", b.rest("POST", path, {**body, "token": b.token()}))
+    with suppressor(a):
+        deny("owner in suppress releases a key that is not held",
+             a.rest("POST", freed, {"token": a.token()}))
+        deny("owner in suppress takes down an entity of no mirrored provider",
+             a.rest("POST", "/entity/Q1/mirror/erase", {**body, "token": a.token()}))
+        must("owner in suppress takes down a mirrored entity",
+             a.rest("POST", taken, {**body, "token": a.token()}), "\"hold\"")
+        must("owner in suppress releases its key",
+             a.rest("POST", freed, {"comment": "released", "token": a.token()}), "\"released\"")
+        deny("a key released is not released again",
+             a.rest("POST", freed, {"token": a.token()}))
 
 
 def moves(x):

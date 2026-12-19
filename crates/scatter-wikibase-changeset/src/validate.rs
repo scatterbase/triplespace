@@ -401,7 +401,12 @@ fn graph_and_mode(op: &Operation, cx: &Context<'_>, out: &mut Vec<Problem>) {
         (Graph::Local, Operation::Add { page, .. } | Operation::Remove { page, .. }) => {
             page.is_none()
         }
-        (Graph::Local, Operation::Put { .. } | Operation::Tombstone { .. })
+        // A hold among them, in every graph: it is written by an operator's takedown and
+        // its release alone (01 §5.4), never by a batch or a job.
+        (
+            Graph::Local,
+            Operation::Put { .. } | Operation::Tombstone { .. } | Operation::Hold { .. },
+        )
         | (Graph::Mirror(_) | Graph::Source(_) | Graph::Pages, _) => false,
         (Graph::Local, _) => true,
     };
@@ -574,6 +579,8 @@ fn shape(op: &Operation, cx: &Context<'_>, out: &mut Vec<Problem>) {
             check_mirror_id(id, cx, false, out);
             check_upstream(upstream, out);
         }
+        // Refused in every graph (`graph_and_mode`): nothing more to say of its shape.
+        Operation::Hold { .. } => {}
         Operation::Redirect { from, to, upstream } => {
             shape_redirect(from, to, upstream.as_ref(), cx, out);
         }

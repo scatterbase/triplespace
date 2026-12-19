@@ -887,6 +887,32 @@ async fn sync_job<S: IngestStore, H: BeforeCommit<S> + Send>(
             cx = store.begin().await?;
         }
         first_unit = false;
+        // A held key is skipped, whatever upstream says of it (01 §5.4; 0006 A66): an
+        // operator's takedown erased it here, and it is written again once released. The
+        // partition is locked first, as the unit's first append would lock it, so that a
+        // takedown is either seen here or waits for the unit and erases what it wrote.
+        let unit = if matches!(graph, Graph::Mirror(_)) {
+            store.lock_partition(&mut cx, partition).await?;
+            let subjects: Vec<String> = unit
+                .iter()
+                .filter_map(subject_of)
+                .map(|id| id.as_str().to_string())
+                .collect();
+            let held = store.held(&mut cx, partition, &subjects).await?;
+            if held.is_empty() {
+                unit
+            } else {
+                let before = unit.len();
+                let kept: Vec<SyncItem> = unit
+                    .into_iter()
+                    .filter(|item| !subject_of(item).is_some_and(|id| held.contains(id.as_str())))
+                    .collect();
+                counts.unchanged += (before - kept.len()) as u64;
+                kept
+            }
+        } else {
+            unit
+        };
         for segment in segments(unit, provider, &owners_before, &upstream_of) {
             let item = match segment {
                 Segment::Block(unit) => {

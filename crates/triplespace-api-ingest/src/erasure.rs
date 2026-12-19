@@ -19,6 +19,10 @@
 //! with the rest, which takes the thread whole (0006 A64). [`append_erase`] is the mechanism
 //! alone, for a caller that erases its own kind of record and keeps its own views, as
 //! unlinking an account does with its binding (`crate::accounts`).
+//!
+//! [`erase_mirror`] is an operator's takedown of a mirrored entity (01 §5.4; 0006 A66):
+//! every record under its key in the provider's mirror partition, whole, and a `hold` on
+//! the key, so that no sync writes it again until [`release_mirror`] lifts the hold.
 
 use scatter_ingest::write::append_projected;
 use scatter_log::body::{ATTESTATION, Body, COMMENT, CONTENT};
@@ -34,7 +38,7 @@ use triplespace_projections::common::{
 };
 use triplespace_projections::erasure::{
     Erase, PAYLOAD, REASONS, Rederived, Targets, clear_page, clear_thread, current_page_revision,
-    part_index, reached, rederive,
+    part_index, reached, rederive, rederive_mirror,
 };
 use triplespace_projections::threads;
 
@@ -96,6 +100,15 @@ pub enum EraseError {
     /// A keyed entity, whose records are filed under its surrogate.
     #[error("erasing a keyed entity by subject is not supported yet")]
     Keyed,
+    /// Not an entity of a provider this instance mirrors.
+    #[error("`{0}` is not an entity of a provider this instance mirrors")]
+    NotMirrored(String),
+    /// A release of a key that is not held.
+    #[error("`{0}` is not held")]
+    NotHeld(String),
+    /// Parts named for a takedown, which takes every part.
+    #[error("a takedown of a mirrored entity takes every part of its records; name no parts")]
+    MirrorParts,
     /// Some parts but not only comments and attestations, which would leave a subject
     /// standing without its content or text.
     #[error("by subject, name no parts to erase everything, or only comment and attestation")]
@@ -519,6 +532,214 @@ pub async fn erase_subject(
         parts: names,
         rederived,
     })
+}
+
+/// The mirror partition that holds `id`, a foreign entity of a registered provider, with
+/// the entity's key there.
+async fn mirror_of(
+    cx: &PgCx,
+    registry: &scatter_providers::Registry,
+    id: &EntityId,
+) -> Result<(u64, String), EraseError> {
+    if triplespace_projections::erasure::keyed(id) {
+        return Err(EraseError::Keyed);
+    }
+    let not_mirrored = || EraseError::NotMirrored(id.as_str().to_string());
+    let foreign = registry
+        .parse_foreign_id(id.as_str())
+        .map_err(|_| not_mirrored())?;
+    let partition = partition_of(cx, "", &format!("mirror/{}", foreign.provider().slug))
+        .await
+        .map_err(store_error)?
+        .ok_or_else(not_mirrored)?;
+    Ok((partition, id.as_str().to_string()))
+}
+
+/// Appends a `hold` operation about `id` to its mirror partition (01 §5.4; 0006 A66), or
+/// with `release` the one that lifts it. The record carries no key: it is about the key,
+/// and moves no cursor. Returns its offset.
+#[allow(clippy::too_many_arguments)]
+async fn append_hold(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    cx: &mut PgCx,
+    partition: u64,
+    id: &EntityId,
+    release: bool,
+    comment: Option<&str>,
+    actor: &str,
+    now: u64,
+) -> Result<u64, EraseError> {
+    let op = scatter_wikibase_changeset::Operation::Hold {
+        id: id.clone(),
+        release,
+    };
+    let d = Draft {
+        appended_at: now,
+        payload_type: PAYLOAD_CHANGESET.into(),
+        key: None,
+        revid: None,
+        logid: None,
+        page_id: None,
+        body: Body::core(
+            &Value::from_json(&serde_json::to_value(&op).map_err(store_error)?),
+            &comment.map_or(Value::Null, Value::text),
+            &Value::map(vec![(Value::text("actor"), Value::text(actor))]),
+        )
+        .map_err(store_error)?,
+    };
+    let (record, _) = append_projected(store, pipeline, cx, partition, d, Budget::NONE)
+        .await
+        .map_err(store_error)?;
+    Ok(record.header().offset)
+}
+
+/// What a takedown of a mirrored entity wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TakenDown {
+    /// The mirror partition.
+    pub partition: u64,
+    /// The erasure; `None` where the entity had no record there and only the hold was
+    /// written.
+    pub erased: Option<Erased>,
+    /// The `hold` record's offset.
+    pub hold: u64,
+}
+
+/// An operator's takedown of a mirrored entity (01 §5.4; 0006 A66): every part of every
+/// record under `id`'s key in its provider's mirror partition is erased, by one `erase`
+/// record that names the key, the views are brought to what a rebuild derives, for the
+/// shared rows and for every tenant that overlays the entity, and a `hold` is written, so
+/// that no sync writes the key until it is released ([`release_mirror`]). An entity with
+/// no record there is held all the same: a takedown may come before the first sync.
+/// `tenant` is the one the operator acts from, whose reason classes apply; that it is the
+/// primary tenant is the caller's to check.
+///
+/// # Errors
+///
+/// The refusal, or the store's or a projection's error; the caller rolls back.
+pub async fn erase_mirror(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    cx: &mut PgCx,
+    registry: &scatter_providers::Registry,
+    tenant: &str,
+    id: &EntityId,
+    asked: &Asked<'_>,
+) -> Result<TakenDown, EraseError> {
+    if !reasons(cx, tenant).await?.contains(&asked.reason) {
+        return Err(EraseError::Reason(asked.reason.clone()));
+    }
+    if asked.parts.is_some() {
+        return Err(EraseError::MirrorParts);
+    }
+    let (partition, key) = mirror_of(cx, registry, id).await?;
+    // Every other append waits: a sync either wrote the key before this, and its records
+    // are read and erased here, or checks the hold after it.
+    scatter_log_postgres::log::lock_partition(cx, partition)
+        .await
+        .map_err(store_error)?;
+    let records = scatter_log_postgres::log::read_by_key(cx, partition, &key)
+        .await
+        .map_err(store_error)?;
+    let targets: Vec<(u64, Vec<usize>)> = held(
+        records
+            .iter()
+            .filter(|(_, r)| r.header().payload_type == PAYLOAD_CHANGESET)
+            .map(|(o, r)| (*o, r)),
+        &[CONTENT, COMMENT, ATTESTATION],
+    );
+    let erased = if targets.is_empty() {
+        None
+    } else {
+        let erase = Erase {
+            targets: Targets::Key(key),
+            parts: None,
+            reason: asked.reason.clone(),
+            authority: asked.authority.clone(),
+        };
+        let offset = append_erase(
+            store,
+            pipeline,
+            cx,
+            Append {
+                partition,
+                erase: &erase,
+                targets: &targets,
+                page_id: None,
+                comment: asked.comment,
+                actor: asked.actor,
+                now: asked.now,
+            },
+        )
+        .await?;
+        let offsets: Vec<u64> = targets.iter().map(|(o, _)| *o).collect();
+        let rederived = rederive_mirror(cx, partition, id, &offsets, offset)
+            .await
+            .map_err(EraseError::Store)?;
+        Some(Erased {
+            offset,
+            parts: erase.part_names(),
+            rederived,
+        })
+    };
+    let hold = append_hold(
+        store,
+        pipeline,
+        cx,
+        partition,
+        id,
+        false,
+        asked.comment,
+        asked.actor,
+        asked.now,
+    )
+    .await?;
+    Ok(TakenDown {
+        partition,
+        erased,
+        hold,
+    })
+}
+
+/// Releases a held key of a mirror (01 §5.4; 0006 A66): a `hold` operation with `release`,
+/// after which syncs write the entity again, at upstream's next change to it or the next
+/// full sync. Nothing erased comes back by the release itself. Returns the mirror
+/// partition and the record's offset.
+///
+/// # Errors
+///
+/// [`EraseError::NotHeld`] for a key that is not held; the store's or a projection's.
+#[allow(clippy::too_many_arguments)]
+pub async fn release_mirror(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    cx: &mut PgCx,
+    registry: &scatter_providers::Registry,
+    id: &EntityId,
+    comment: Option<&str>,
+    actor: &str,
+    now: u64,
+) -> Result<(u64, u64), EraseError> {
+    let (partition, key) = mirror_of(cx, registry, id).await?;
+    scatter_log_postgres::log::lock_partition(cx, partition)
+        .await
+        .map_err(store_error)?;
+    let held = triplespace_projections::queries::entities::held(
+        &*cx,
+        scatter_log_postgres::ids::partition_to_db(partition),
+        std::slice::from_ref(&key),
+    )
+    .await
+    .map_err(store_error)?;
+    if held.is_empty() {
+        return Err(EraseError::NotHeld(key));
+    }
+    let offset = append_hold(
+        store, pipeline, cx, partition, id, true, comment, actor, now,
+    )
+    .await?;
+    Ok((partition, offset))
 }
 
 /// A thread's records, in order: those under its page ID's key that are thread records of

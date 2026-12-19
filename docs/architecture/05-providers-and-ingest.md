@@ -250,13 +250,14 @@ All writes use a single internal change-set type. There are three ways to submit
 
 ### 3.2 Operations
 
-*Sources: [0002](../decisions/0002-source-graphs-and-mass-ingest.md) §8.2; [0035](../decisions/0035-adopting-a-wikibase.md) §3; [0084](../decisions/0084-wikibase-writes-against-the-resolved-view.md) §2, §3, §5.*
+*Sources: [0002](../decisions/0002-source-graphs-and-mass-ingest.md) §8.2, A53; [0035](../decisions/0035-adopting-a-wikibase.md) §3; [0084](../decisions/0084-wikibase-writes-against-the-resolved-view.md) §2, §3, §5.*
 
 | Operation | Graph | Meaning |
 |---|---|---|
 | `put` | Mirror | Replaces the entity's mirrored state. It is skipped when the upstream version is not newer or the content hash is unchanged; a bulk job evaluates the skip for a whole block against `view.entity_source` before the block is written (§3.10). It carries `prev_upstream`, `first_seen`, the old and new sizes, a summary of what changed and, optionally, the statement-level delta, so that history survives compaction (§2.6). |
 | `tombstone` | Mirror | Records an upstream deletion and applies the entity's retention policy (§2.1). |
 | `redirect` | Mirror or local | In a mirror graph, records an upstream merge. In the local graph, records a merge within one namespace; for properties only, it may cross namespaces, retiring a local property in favour of a mirrored one ([0004](../decisions/0004-identity-clusters-and-equivalence.md) §9). |
+| `hold` | Mirror | Holds the entity's key, or with `release` lets it go: while a key is held no sync, batch or single write puts a record under it ([01](01-log-and-records.md) §5.4; [0002](../decisions/0002-source-graphs-and-mass-ingest.md) A53). Written only by an operator's takedown of a mirrored entity and by its release; refused in a batch or a job, in every graph. The record carries no header key. |
 | `create` | Local | Creates a new local entity under a freshly minted ID. It takes an optional temporary `ref` (§3.5). It never writes to an entity that exists: a keyed entity, which exists by its key ([0009](../decisions/0009-keyed-entity-types-and-domain.md) §4), is written with `add`. |
 | `create-or-add` | Local | `create` with a `match` key (§3.5): if an entity with that identifier exists, the operation becomes an `add` to it; otherwise it creates one. With `overwrite` and an explicit base revision, it replaces the matched entity's state instead of merging. |
 | `add` | Local | Merges statements, terms or references onto any subject, local or foreign. |

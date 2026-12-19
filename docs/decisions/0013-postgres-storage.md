@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-18 (A123)
+- **Updated:** 2026-12-18 (A124)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0014](0014-caches-and-search.md)
 
@@ -1150,5 +1150,14 @@ Replaced text: none.
 - **Source:** 0123 §7
 - **Change:** extends §2
 - **Summary:** Two tables beside `log.checkpoint`: `log.anchor`, a proof for each checkpoint or manifest submitted to each anchor, with its state and the block a complete one ends in, and `log.beacon`, each beacon value fetched; a partition's row notes the last beacon its records carried (03 §2.2).
+
+Replaced text: none.
+
+### A124. `view.mirror_hold`
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while building the takedown of a mirrored entity, 2026-12-18; unconfirmed
+- **Change:** extends §5.1
+- **Summary:** One table, `view.mirror_hold`, holds the keys of each mirror partition that an operator's takedown holds (0006 A66), with the `hold` record that set each: keyed by partition and entity ID, with no `tenant` column, since a mirror is the instance's. The projection that keeps `view.entity_source` writes it from `hold` operations (0002 A53), so a rebuild derives it. A sync reads it once for each unit of items, by the unit's keys, and a batch or single write into a mirror for the keys it names; migration 0077 creates it empty. Chapter text: 03 §4.2.
 
 Replaced text: none.

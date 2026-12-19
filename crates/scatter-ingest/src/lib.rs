@@ -95,6 +95,10 @@ pub enum IngestError {
         /// The graph.
         graph: String,
     },
+    /// The key is held in its mirror (01 §5.4): an operator's takedown erased it, and
+    /// nothing writes it until it is released.
+    #[error("`{0}` is held: an operator took it down, and it is not written until released")]
+    Held(String),
     /// An operation names a provider the registry does not know.
     #[error("no provider for `{0}`")]
     UnknownProvider(String),
