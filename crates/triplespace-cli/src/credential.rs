@@ -175,9 +175,9 @@ async fn run_issue(args: Issue) -> Result<()> {
     });
     let mut issuer = Issuer::new(Session::new(client, None, &origin, None), &seed);
     issuer.session.login(&args.username, &password).await?;
+    // The account's name stays out of the output: it is half of what signs in.
     eprintln!(
-        "credential issue: signed in as {}, key {}",
-        args.username,
+        "credential issue: signed in, key {}",
         issuer.signer.key_id()
     );
     loop {
