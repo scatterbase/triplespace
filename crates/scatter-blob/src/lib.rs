@@ -22,10 +22,10 @@
 //!   the walk the orphan sweep and `verify` make, and [`BlobStore::verify`] is the `full`
 //!   check of one object (0039 §14).
 //!
-//! What decides when a file's bytes go (01 §5.5; 0039 §8–10) is not built yet. The upload
-//! record is `scatter-files`', and the file projection counts each blob's references
-//! (03 §4.9), but no job reads a count that reached zero and the expunge record does not
-//! exist: erasing an upload's content frees nothing, and nothing expunges.
+//! What decides when a file's bytes go (01 §5.5; 0039 §8–10) is not this crate's: the
+//! upload record is `scatter-files`', the file projection counts each blob's references
+//! (03 §4.9), and the job that deletes an object whose count an erasure brought to zero is
+//! the product's (12 §5.3). The expunge record does not exist yet, so nothing expunges.
 //!
 //! Async, like `scatter-log-postgres` (22 §1.2 rule 2 names the pure crates; this is not one).
 //! No `triplespace-*` crate is reachable from here (rule 1).

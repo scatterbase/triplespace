@@ -310,6 +310,20 @@ async fn append(
         let _ = store.rollback(cx).await;
         return Err(e);
     }
+    // A version's bytes are held from here until its record commits, so that the job
+    // that destroys unreferenced bytes cannot take them in between (12 §5.3).
+    for r in records.iter().filter(|r| r.payload_type == PAYLOAD_UPLOAD) {
+        let held = match (ctx.app.blobs(), r.content["sha256"].as_str()) {
+            (Some(blobs), Some(sha256)) => {
+                triplespace_files::destroy::hold(blobs, &cx, &ctx.tenant.slug, sha256).await
+            }
+            _ => Ok(()),
+        };
+        if let Err(e) = held {
+            let _ = store.rollback(cx).await;
+            return Err(e.into());
+        }
+    }
     let mut last = (0, None);
     for r in records {
         let raw = RawRecord {

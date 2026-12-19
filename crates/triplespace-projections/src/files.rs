@@ -21,7 +21,9 @@
 //! ([`erased`]; 12 §5.2, §5.3): with its content part gone it names no bytes, so no route
 //! serves them, and a hash whose count that brings to zero is queued in `ops.blob_delete`.
 //!
-//! Not built yet: the job that drains `ops.blob_delete` (12 §5.3), stash entries are not
+//! The job that drains it is `triplespace_files::destroy` (0039 A25).
+//!
+//! Not built yet: stash entries are not
 //! counted, the scope is always the tenant's (`files.separation = tenant`, 12 §2), and
 //! metadata is not extracted.
 
@@ -80,6 +82,14 @@ pub async fn recount<C: PgClient>(
            readable_refs = EXCLUDED.readable_refs,
            size = CASE WHEN EXCLUDED.refs > 0 THEN EXCLUDED.size ELSE b.size END",
         &[&tenant, &scope_of(tenant), &sha256],
+    )
+    .await
+    .map_err(|e| sql(&e))?;
+    // A hash no version names has no row, which is what a rebuild derives for it once an
+    // erasure has taken its last version's content (0039 A25).
+    cx.execute(
+        "DELETE FROM view.blob WHERE scope = $1 AND sha256 = $2 AND refs = 0",
+        &[&scope_of(tenant), &sha256],
     )
     .await
     .map_err(|e| sql(&e))?;
@@ -286,13 +296,14 @@ async fn apply_record(cx: &PgCx, record: &Record) -> Result<Applied, String> {
 /// names none either; with its attestation or comment gone the row loses its uploader or
 /// comment. Where the erasure took the last reference to a hash, the hash is queued in
 /// `ops.blob_delete`, keyed by the object so that a repeat is a no-op, for the job that
-/// re-checks the count and destroys the bytes. A rebuild queues nothing, since destroying
-/// bytes is never a projection step (0083 §6).
+/// re-checks the count and destroys the bytes, and returned with its scope, for the caller
+/// to purge its tag. A rebuild queues nothing, since destroying bytes is never a
+/// projection step (0083 §6).
 ///
 /// # Errors
 ///
 /// The database's, or a record that does not decode.
-pub async fn erased(cx: &PgCx, record: &Record) -> Result<(), String> {
+pub async fn erased(cx: &PgCx, record: &Record) -> Result<Option<(String, String)>, String> {
     let h = record.header();
     let partition = scatter_log_postgres::ids::partition_to_db(h.partition);
     let offset = i64::try_from(h.offset).map_err(|e| e.to_string())?;
@@ -306,23 +317,153 @@ pub async fn erased(cx: &PgCx, record: &Record) -> Result<(), String> {
         .and_then(|r| r.get(0));
     apply_record(cx, record).await?;
     let Some(sha256) = before else {
-        return Ok(());
+        return Ok(None);
     };
     if content(record)?.is_some() {
-        return Ok(());
+        return Ok(None);
     }
     let info = partition_info(cx, h.partition).await?;
-    let scope = scope_of(info.tenant.as_str());
+    let scope = scope_of(info.tenant.as_str()).to_owned();
+    Ok(queue_destruction(cx, &scope, &sha256, "erase")
+        .await?
+        .then_some((scope, sha256)))
+}
+
+/// The hash an upload record names, where its content part stands: the bytes it
+/// references (12 §5.3). `None` for a record of another type and for a version whose
+/// content an erasure took, which references nothing.
+///
+/// # Errors
+///
+/// A content part that does not decode as an upload.
+pub fn names(record: &Record) -> Result<Option<String>, String> {
+    if record.header().payload_type != PAYLOAD {
+        return Ok(None);
+    }
+    match content(record)? {
+        Some(v) => Ok(Some(Upload::from_json(to_jsonb(&v))?.sha256)),
+        None => Ok(None),
+    }
+}
+
+/// Whether a page holds a file version whose bytes are still named: erasing the page
+/// then takes bytes, which only some reason classes may (12 §5.2).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn holds_bytes<C: PgClient>(cx: &C, tenant: &str, page_id: u64) -> Result<bool, String> {
+    let page = i64::try_from(page_id).map_err(|e| e.to_string())?;
+    cx.query_opt(
+        "SELECT 1 FROM view.file_version
+          WHERE tenant = $1 AND page_id = $2 AND sha256 IS NOT NULL LIMIT 1",
+        &[&tenant, &page],
+    )
+    .await
+    .map(|r| r.is_some())
+    .map_err(|e| sql(&e))
+}
+
+/// Takes the lock on a hash until the caller's transaction ends (12 §5.3): the job that
+/// destroys a hash's bytes holds it while it checks the count and deletes, and an upload
+/// holds it from before its record is appended until the record commits, so that the job
+/// never deletes bytes a record is about to name.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn lock<C: PgClient>(cx: &C, scope: &str, sha256: &str) -> Result<(), String> {
     cx.execute(
-        "INSERT INTO ops.blob_delete (scope, sha256, reason)
-         SELECT scope, sha256, 'erase' FROM view.blob
-          WHERE scope = $1 AND sha256 = $2 AND refs = 0
-         ON CONFLICT (scope, sha256) DO NOTHING",
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        &[&format!("blob:{scope}:{sha256}")],
+    )
+    .await
+    .map(|_| ())
+    .map_err(|e| sql(&e))
+}
+
+/// How many versions reference a hash now: what the job that destroys bytes asks, under
+/// [`lock`], before it deletes anything.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn references<C: PgClient>(cx: &C, scope: &str, sha256: &str) -> Result<i64, String> {
+    cx.query_opt(
+        "SELECT refs::bigint FROM view.blob WHERE scope = $1 AND sha256 = $2",
         &[&scope, &sha256],
     )
     .await
-    .map_err(|e| sql(&e))?;
-    Ok(())
+    .map(|r| r.map_or(0, |r| r.get(0)))
+    .map_err(|e| sql(&e))
+}
+
+/// Whether the file views hold every upload record of `tenant` ("" for the instance's
+/// own pages): the `file` projection has read the tenant's `pages` partition to its end.
+/// While it has not, as during a rebuild, a hash with no row is not a hash with no
+/// reference, and nothing may be destroyed on the strength of it (12 §5.3).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn caught_up<C: PgClient>(cx: &C, tenant: &str) -> Result<bool, String> {
+    let partitions = scatter_log_postgres::registry::all(cx)
+        .await
+        .map_err(|e| sql(&e))?;
+    for r in partitions {
+        if r.name != "pages" || r.tenant.as_deref().unwrap_or("") != tenant {
+            continue;
+        }
+        let p = scatter_log_postgres::ids::partition_to_db(r.partition);
+        let applied: i64 = cx
+            .query_opt(
+                "SELECT applied_offset FROM ops.projection_state
+                  WHERE projection = 'file' AND partition = $1",
+                &[&p],
+            )
+            .await
+            .map_err(|e| sql(&e))?
+            .map_or(0, |row| row.get(0));
+        if i64::try_from(r.next_offset).unwrap_or(i64::MAX) > applied {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Queues a hash for the job that destroys its bytes, where no version references it:
+/// `true` where it is queued, by this call or an earlier one. The job checks the count
+/// again before it deletes anything (12 §5.3).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn queue_destruction<C: PgClient>(
+    cx: &C,
+    scope: &str,
+    sha256: &str,
+    reason: &str,
+) -> Result<bool, String> {
+    let queued = cx
+        .execute(
+            "INSERT INTO ops.blob_delete (scope, sha256, reason)
+             SELECT $1, $2, $3
+              WHERE NOT EXISTS (SELECT 1 FROM view.blob WHERE scope = $1 AND sha256 = $2 AND refs > 0)
+             ON CONFLICT (scope, sha256) DO NOTHING",
+            &[&scope, &sha256, &reason],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    if queued == 1 {
+        return Ok(true);
+    }
+    cx.query_opt(
+        "SELECT 1 FROM ops.blob_delete WHERE scope = $1 AND sha256 = $2",
+        &[&scope, &sha256],
+    )
+    .await
+    .map(|r| r.is_some())
+    .map_err(|e| sql(&e))
 }
 
 impl<B: Backend<Cx = PgCx>> Projection<B> for FileProjection {

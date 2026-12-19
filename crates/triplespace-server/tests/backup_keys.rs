@@ -218,6 +218,8 @@ async fn the_backup_key_set() {
             tenant: tenant.map(str::to_owned),
             out,
             without_private,
+            blobs: None,
+            blob_dir: None,
         };
         async move { log_bundle::export(&args).await }
     };

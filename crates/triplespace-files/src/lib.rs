@@ -23,11 +23,16 @@
 //!
 //! Not built yet: chunked uploads, the `exists-normalized` warning, checks 4 and 5 (the
 //! block list and the edit filters), upload by URL, the media routes, thumbnails,
-//! reclamation, the orphan sweep and the file repositories (0039 §6–11, §14). A stash entry
-//! is not counted in `view.blob`: its bytes are under `stash/`, not at a content address.
+//! reclamation and the file repositories (0039 §6–11, §14). A stash entry is not counted
+//! in `view.blob`: its bytes are under `stash/`, not at a content address.
+//!
+//! [`destroy`] is what deletes bytes (12 §5.3): the job that drains `ops.blob_delete`,
+//! which an erasure fills, and the sweeps that clear lapsed stash entries and objects
+//! nothing references.
 
 #![forbid(unsafe_code)]
 
+pub mod destroy;
 pub mod serve;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -72,6 +77,10 @@ pub enum UploadError {
     /// The database failed.
     #[error("{0}")]
     Db(String),
+    /// The bytes an upload was about to name were destroyed meanwhile, their last
+    /// reference having been erased (12 §5.3): the upload is sent again.
+    #[error("the file's bytes were destroyed while it was being published; upload it again")]
+    Gone,
 }
 
 impl UploadError {
@@ -83,6 +92,7 @@ impl UploadError {
             UploadError::Empty => "empty-file",
             UploadError::NoSuchEntry(_) => "stashfailed",
             UploadError::Blob(_) | UploadError::Db(_) => "ts-upload-storage",
+            UploadError::Gone => "ts-upload-raced",
         }
     }
 }

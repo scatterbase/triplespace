@@ -996,7 +996,7 @@ The talk listing reads `view.thread_attachment` and `view.foreign_thread` and me
 
 ### 4.9 Files
 
-*Sources: [0039](../decisions/0039-files-and-media.md) §20, A19, A21; [0065](../decisions/0065-mediainfo-captions-and-commons.md) §4.*
+*Sources: [0039](../decisions/0039-files-and-media.md) §20, A19, A21, A25; [0065](../decisions/0065-mediainfo-captions-and-commons.md) §4.*
 
 | Schema | Table | Holds |
 |---|---|---|
@@ -1009,7 +1009,7 @@ The talk listing reads `view.thread_attachment` and `view.foreign_thread` and me
 | `ops` | `upload_stash` | `(key, tenant, actor_key, sha256, sha1, size, mime, warnings, created, expires)` ([0039](../decisions/0039-files-and-media.md) §5) |
 | `ops` | `blob_delete` | Objects queued for deletion by erasure, expunge and the orphan sweep, with attempts, so that a store outage delays deletion and never forgets it |
 
-**How the count is kept** ([0039](../decisions/0039-files-and-media.md) A19). Hashes in these tables are lowercase hexadecimal text, as the upload record and the blob store's keys hold them. A hash's row of `view.blob` is recomputed from the version rows that name it each time one of them changes, never stepped up or down, so that applying a record twice leaves what applying it once does. A count that reaches zero keeps its row, with `refs = 0`, which is what the `ops` job reads. `unreadable_since` is the time of the record that took the hash's last readable reference, not the time it was projected, so a rebuild computes the same instant. An upload record is its page's revision ([12](12-files-and-media.md) §1.3), so the file projection also moves `view.page`'s latest revision on. A backup carries `ops.blob_delete`, so that an erasure whose bytes were still to go is finished after a restore, and leaves `ops.upload_stash`, whose entries expire in hours.
+**How the count is kept** ([0039](../decisions/0039-files-and-media.md) A19). Hashes in these tables are lowercase hexadecimal text, as the upload record and the blob store's keys hold them. A hash's row of `view.blob` is recomputed from the version rows that name it each time one of them changes, never stepped up or down, so that applying a record twice leaves what applying it once does. A hash that no version names has no row ([0039](../decisions/0039-files-and-media.md) A25): the row is dropped when its count reaches zero, which is what a rebuild derives once an erasure has taken the last version's content, and the `ops` job reads a missing row as zero. The `state` column is not used. `unreadable_since` is the time of the record that took the hash's last readable reference, not the time it was projected, so a rebuild computes the same instant. An upload record is its page's revision ([12](12-files-and-media.md) §1.3), so the file projection also moves `view.page`'s latest revision on. A backup carries `ops.blob_delete`, so that an erasure whose bytes were still to go is finished after a restore, and leaves `ops.upload_stash`, whose entries expire in hours.
 
 **Projection order.** The file projection runs in step 2 of §6.1 with pages, after the ACL projection, since `visibility` and `readable_refs` read ACLs; for an interactive write it is applied for the written file page in the after-commit slot of §6.2, so an upload, deletion or takedown is effective on the next request. Metadata extraction ([0039](../decisions/0039-files-and-media.md) §6) runs behind, as the search indexer does, and a version is served before its metadata is ready.
 

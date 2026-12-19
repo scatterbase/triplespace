@@ -289,6 +289,8 @@ async fn write_the_fixture() {
         tenant: None,
         out: out.clone(),
         without_private: false,
+        blobs: None,
+        blob_dir: None,
     })
     .await
     .unwrap();
@@ -310,6 +312,7 @@ fn args(database: &str) -> restore::Restore {
         bundle: fixture(),
         shares: vec![fixture().join("holder.share")],
         without_private: false,
+        blob_dir: None,
     }
 }
 

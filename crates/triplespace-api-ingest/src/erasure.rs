@@ -44,6 +44,53 @@ use triplespace_projections::threads;
 
 use crate::PgIngest;
 
+/// The reason classes that may take a file version's bytes (12 §5.2; 0016 §6; 0039 A25):
+/// the instance's own, `operational`, is reclamation's.
+const BYTES_REASONS: [&str; 2] = ["legal", "privacy"];
+
+/// The records at `offsets`, each of which must be a revision: in `pages` a page, thread
+/// or upload record, elsewhere a change set.
+async fn revisions(
+    cx: &PgCx,
+    partition: u64,
+    pages: bool,
+    offsets: &[u64],
+) -> Result<Vec<(u64, Record)>, EraseError> {
+    let mut records = Vec::with_capacity(offsets.len());
+    for &offset in offsets {
+        let slot = match scatter_log_postgres::log::read(cx, partition, offset).await {
+            Ok(s) => s,
+            Err(StoreError::NoOffset { .. } | StoreError::Compacted { .. }) => {
+                return Err(EraseError::NoRecord(offset));
+            }
+            Err(e) => return Err(store_error(e)),
+        };
+        let Some(record) = slot.record() else {
+            return Err(EraseError::NoRecord(offset));
+        };
+        let payload = record.header().payload_type.as_str();
+        let revision = if pages {
+            payload == scatter_pages::PAYLOAD_PAGE || payload == PAYLOAD_THREAD || payload == UPLOAD
+        } else {
+            payload == PAYLOAD_CHANGESET
+        };
+        if !revision {
+            return Err(EraseError::NotRevision(offset));
+        }
+        records.push((offset, record.clone()));
+    }
+    Ok(records)
+}
+
+/// A version's bytes go for a reason class that may take them (12 §5.2): an erasure of
+/// an upload record's content for any other is refused.
+fn bytes_reason(parts: &[usize], reason: &str) -> Result<(), EraseError> {
+    if parts.contains(&CONTENT) && !BYTES_REASONS.contains(&reason) {
+        return Err(EraseError::Reason(reason.to_owned()));
+    }
+    Ok(())
+}
+
 /// An upload record's payload type: a file version, a revision of its file page.
 const UPLOAD: &str = triplespace_projections::files::PAYLOAD;
 
@@ -210,29 +257,7 @@ pub async fn check(
     if offsets.is_empty() {
         return Err(EraseError::Empty);
     }
-    let mut records = Vec::with_capacity(offsets.len());
-    for &offset in &offsets {
-        let slot = match scatter_log_postgres::log::read(cx, partition, offset).await {
-            Ok(s) => s,
-            Err(StoreError::NoOffset { .. } | StoreError::Compacted { .. }) => {
-                return Err(EraseError::NoRecord(offset));
-            }
-            Err(e) => return Err(store_error(e)),
-        };
-        let Some(record) = slot.record() else {
-            return Err(EraseError::NoRecord(offset));
-        };
-        let payload = record.header().payload_type.as_str();
-        let revision = if pages {
-            payload == scatter_pages::PAYLOAD_PAGE || payload == PAYLOAD_THREAD || payload == UPLOAD
-        } else {
-            payload == PAYLOAD_CHANGESET
-        };
-        if !revision {
-            return Err(EraseError::NotRevision(offset));
-        }
-        records.push((offset, record.clone()));
-    }
+    let records = revisions(cx, partition, pages, &offsets).await?;
     let thread = |r: &Record| r.header().payload_type == PAYLOAD_THREAD;
     let upload = |r: &Record| r.header().payload_type == UPLOAD;
     let mut erase = erase.clone();
@@ -271,6 +296,7 @@ pub async fn check(
             return Err(EraseError::Part(name));
         }
         if upload(record) {
+            bytes_reason(&parts, &erase.reason)?;
             continue;
         }
         if pages && parts.contains(&CONTENT) {
@@ -487,6 +513,15 @@ pub async fn erase_subject(
     }
     let names = names?;
     let indices: Vec<usize> = names.iter().filter_map(|n| part_index(n)).collect();
+    if let Subject::Page(page) = subject
+        && indices.contains(&CONTENT)
+        && !BYTES_REASONS.contains(&asked.reason.as_str())
+        && triplespace_projections::files::holds_bytes(cx, tenant, *page)
+            .await
+            .map_err(EraseError::Store)?
+    {
+        return Err(EraseError::Reason(asked.reason.clone()));
+    }
     let (targets, how) = subject_targets(cx, tenant, partition, subject, &indices).await?;
     if targets.is_empty() {
         return Err(EraseError::NoSubject);

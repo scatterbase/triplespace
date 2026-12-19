@@ -208,6 +208,8 @@ async fn the_instance_key_rotates() {
         tenant: None,
         out: bundle.clone(),
         without_private: true,
+        blobs: None,
+        blob_dir: None,
     })
     .await
     .unwrap();
@@ -216,6 +218,8 @@ async fn the_instance_key_rotates() {
         level: log_bundle::VerifyLevel::Bodies,
         records: false,
         keys: None,
+        blobs: triplespace_cli::blobs::Depth::Presence,
+        blob_dir: None,
     })
     .await
     .unwrap();

@@ -7,6 +7,7 @@ pub mod accounts;
 pub mod adopt;
 pub mod adopt_pages;
 pub mod backup_key;
+pub mod blobs;
 pub mod bootstrap;
 pub mod carried;
 pub mod challenge;
