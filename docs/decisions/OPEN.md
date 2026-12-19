@@ -77,7 +77,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0019 A34](0019-discussions.md#a34-a-posts-links-rows-from-the-thread-labels-and-missing-pages-in-markdown) | 2026-12-06 | A post's links: rows from the thread, labels and missing pages in markdown |
 | [0019 A35](0019-discussions.md#a35-a-talk-pages-log-is-composite-as-its-history-is) | 2026-12-06 | A talk page's log is composite, as its history is |
 | [0019 A38](0019-discussions.md#a38-a-talk-page-in-one-read-its-latest-revision-and-the-thread-settings-in-siteinfo) | 2026-12-06 | A talk page in one read, its latest revision, and the thread settings in siteinfo |
-| [0019 A45](0019-discussions.md#a45-an-erasure-of-a-threads-records-makes-its-talk-pages-stale) | 2026-12-18 | An erasure of a thread's records makes its talk pages stale |
 | [0020 A20](0020-change-feeds.md#a20-there-is-no-actionunwatch) | 2026-11-09 | There is no `action=unwatch` |
 | [0020 A22](0020-change-feeds.md#a22-an-entitys-history-reads-its-cluster-when-it-is-read) | 2026-12-04 | An entity's history reads its cluster when it is read |
 | [0020 A23](0020-change-feeds.md#a23-the-activity-stream-as-built-and-the-live-updates-switch) | 2026-12-04 | The activity stream as built, and the Live updates switch |
@@ -108,8 +107,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0034 A20](0034-frontend-stack.md#a20-the-headers-search-box-suggests-on-codexs-lookup) | 2026-11-15 | The header's search box suggests, on Codex's Lookup |
 | [0039 A16](0039-files-and-media.md#a16-a-fifth-kind-of-key-what-a-job-wrote) | 2026-11-13 | A fifth kind of key: what a job wrote |
 | [0039 A17](0039-files-and-media.md#a17-the-blob-store-over-a-backend-trait-of-its-own) | 2026-11-17 | The blob store over a backend trait of its own |
-| [0039 A23](0039-files-and-media.md#a23-the-erase-route-takes-upload-records-and-an-erasure-reaches-the-file-tables) | 2026-12-18 | The erase route takes upload records, and an erasure reaches the file tables |
-| [0039 A24](0039-files-and-media.md#a24-a-versions-media-response-is-tagged-by-its-record-its-page-and-its-tenant) | 2026-12-18 | A version's media response is tagged by its record, its page and its tenant |
 | [0040 A11](0040-instance-prerogatives.md#a11-one-instanceact-event-and-acts-opened-on-the-unit-of-work) | 2026-12-13 | One `instance/act` event, and acts opened on the unit of work |
 | [0040 A13](0040-instance-prerogatives.md#a13-a-tenants-surrogates-are-its-actors-and-strict-names-needs-the-instance-key) | 2026-12-14 | A tenant's surrogates are its actors, and strict names needs the instance key |
 | [0042 A22](0042-template-expansion-and-parsoid.md#a22-which-template-drew-a-block) | 2026-11-04 | Which template drew a block |
@@ -189,7 +186,6 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0119 A9](0119-the-shared-cache-in-valkey.md#a9-the-d-th-tp-and-sug-keys-and-what-a-vis-segment-is-computed-for) | 2026-12-14 | The `d:`, `th:`, `tp:` and `sug:` keys, and what a `{vis}` segment is computed for |
 | [0122 A3](0122-credential-registries.md#a3-a-random-name-is-drawn-when-the-account-is-made) | 2026-12-17 | A random name is drawn when the account is made |
 | [0122 A12](0122-credential-registries.md#a12-what-the-server-checks-before-it-serves-a-stored-credential) | 2026-12-18 | What the server checks before it serves a stored credential |
-| [0122 A19](0122-credential-registries.md#a19-a-stored-document-is-served-only-by-its-own-route-and-a-status-list-never-older-than-one-stored) | 2026-12-18 | A stored document is served only by its own route, and a status list never older than one stored |
 
 ## Open questions
 

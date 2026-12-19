@@ -314,7 +314,7 @@ Replaced text: 25 §4.3.
 ### A19. A stored document is served only by its own route, and a status list never older than one stored
 
 - **Date:** 2026-12-18
-- **Source:** Direct: Claude, while fixing the findings of the daily review of 2026-12-18, 2026-12-18; unconfirmed
+- **Source:** Direct: Claude, while fixing the findings of the daily review of 2026-12-18, 2026-12-18; confirmed by James, 2026-12-19
 - **Change:** extends §10, §15
 - **Summary:** Two calls added to the check before serving (A12). (1) A stored document's `id` must be the IRI of the route that serves it, `{tenant base}…/credential/{award ID}` for an award and `{tenant base}…/credential/status/{n}` for list `n`, as A13 builds them, under either REST base the route is served at, as (2) of A12 reads a proof's key; without it, an award's `credential` statement could name another holder's file, or one list's file hold another list, and either would be served. (2) A status list is refused, answered as a missing one with no older version in its place, where an older version of its file passes the same check and gives a later `validFrom`: otherwise anyone who may upload could store a list an issuer signed before a revocation and undo it. Only older versions that claim a later `validFrom` are verified, so a list re-signed in order costs no extra proof check; an older version whose bytes are erased or gone counts for nothing; and a list whose `validFrom` equals the newest stored one's is served, since two issuers that sign at once write the same bits. The alternative weighed for (2) was a stored high-water mark per list, which needs a table and a writer, where the file's own versions already hold the answer. 25 §6.
 

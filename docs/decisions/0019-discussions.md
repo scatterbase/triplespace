@@ -484,7 +484,7 @@ Replaced text: none.
 ### A45. An erasure of a thread's records makes its talk pages stale
 
 - **Date:** 2026-12-18
-- **Source:** Direct: Claude, while fixing the findings of the daily review of 2026-12-18, 2026-12-18; unconfirmed
+- **Source:** Direct: Claude, while fixing the findings of the daily review of 2026-12-18, 2026-12-18; confirmed by James, 2026-12-19
 - **Change:** extends §4
 - **Summary:** An erasure that takes any part of a thread's records, a post's text among them, bumps the generation of every talk page that lists the thread or ever did (`view.thread_attachment` and `view.talk_page_thread`, A44) and queues the talk page's `page:` tag, as it does the thread's own page: a talk page's answers draw the posts of the threads it lists, and until now only a thread erased whole set its talk pages back and tagged them, so an erased post's text stayed on the cached talk pages until they expired. Both tables are read, so that a talk page the thread has left, whose cached answer may still show it, is purged too. 14 §1.5; 03 §9.6.
 

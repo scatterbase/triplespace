@@ -332,7 +332,7 @@ Replaced text: 12 §5.3.
 ### A23. The erase route takes upload records, and an erasure reaches the file tables
 
 - **Date:** 2026-12-18
-- **Source:** Direct: Claude, while fixing the findings of the daily review of 2026-12-18, 2026-12-18; unconfirmed
+- **Source:** Direct: Claude, while fixing the findings of the daily review of 2026-12-18, 2026-12-18; confirmed by James, 2026-12-19
 - **Change:** extends §9
 - **Summary:** An upload record is a revision the erase route takes, as §9 and 12 §5.2 describe erasing a version. (1) By offset it may lose any of its `content`, `comment` and `attestation`, all three where none are named: its content is the version's hash, not an operation that sets a title, so it is not refused as structural, and no version is refused as the current one, since a file whose current bytes are erased answers as missing (A21). (2) Erasing a page by subject takes its upload records with its page records. (3) An erasure made while the views stand writes the version's row of `view.file_version` and the page's row of `view.file` again from the erased record, as a rebuild derives them: an erased content part names no hash, so the media route and `prop=imageinfo` stop finding the bytes; an erased attestation or comment leaves the row without its uploader or summary. (4) Where that brings a hash's count to zero, the erasure queues a row of `ops.blob_delete` with reason `erase`, keyed by scope and hash; a rebuild queues nothing. The job that drains `ops.blob_delete`, re-checks the count and destroys the bytes and thumbnails is still not built. 12 §5.2, §5.3; 01 §5.1.
 
@@ -341,7 +341,7 @@ Replaced text: none.
 ### A24. A version's media response is tagged by its record, its page and its tenant
 
 - **Date:** 2026-12-18
-- **Source:** Direct: Claude, while fixing the findings of the daily review of 2026-12-18, 2026-12-18; unconfirmed
+- **Source:** Direct: Claude, while fixing the findings of the daily review of 2026-12-18, 2026-12-18; confirmed by James, 2026-12-19
 - **Change:** amends §7
 - **Summary:** A public media response's `Cache-Tag` adds `record:{partition}:{offset}` of the version's upload record, `page:{page id}` of its file page and `tenant:{slug}` to `blob:{scope}:{h}` and `file:{tenant}:{page id}`, since those three are what hiding or erasing a version, deleting its page and making the wiki private already queue, and nothing queued the other two, so such a change left a public copy at the proxy for up to 30 days. A version's file page is the subject of its upload record for these purges, as an activity row would make it: hiding or erasing a version bumps the page's generation and queues its tag, which `prop=imageinfo` answers carry. A purge of the `blob:` and `file:` tags themselves is still not built. 12 §4.4.
 
