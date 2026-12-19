@@ -91,6 +91,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0024 A26](0024-subsidiary-accounts.md#a26-the-read-class-is-counted-by-a-layer-of-the-apis-router-in-process) | 2026-12-05 | The `read` class is counted by a layer of the API's router, in process |
 | [0024 A31](0024-subsidiary-accounts.md#a31-signing-keys-and-signed-entity-writes-as-built) | 2026-12-17 | Signing keys and signed entity writes as built |
 | [0024 A35](0024-subsidiary-accounts.md#a35-what-building-the-reservation-settled) | 2026-12-18 | What building the reservation settled |
+| [0024 A37](0024-subsidiary-accounts.md#a37-grants-for-uploading) | 2026-12-18 | Grants for uploading |
 | [0026 A8](0026-sitelinks.md#a8-a-stray-does-not-gain-an-escape-from-a-decoded-digit) | 2026-11-06 | A stray `%` does not gain an escape from a decoded digit |
 | [0029 A11](0029-resolver-namespaces.md#a11-a-doi-is-percent-decoded-only-when-written-as-a-uri) | 2026-11-06 | A DOI is percent-decoded only when written as a URI |
 | [0029 A12](0029-resolver-namespaces.md#a12-resolver-pages-and-get-resolve-as-built) | 2026-11-22 | Resolver pages and `GET /resolve`, as built |
@@ -186,6 +187,8 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0119 A9](0119-the-shared-cache-in-valkey.md#a9-the-d-th-tp-and-sug-keys-and-what-a-vis-segment-is-computed-for) | 2026-12-14 | The `d:`, `th:`, `tp:` and `sug:` keys, and what a `{vis}` segment is computed for |
 | [0122 A3](0122-credential-registries.md#a3-a-random-name-is-drawn-when-the-account-is-made) | 2026-12-17 | A random name is drawn when the account is made |
 | [0122 A12](0122-credential-registries.md#a12-what-the-server-checks-before-it-serves-a-stored-credential) | 2026-12-18 | What the server checks before it serves a stored credential |
+| [0122 A20](0122-credential-registries.md#a20-an-award-is-a-create-under-its-requests-id-and-the-documents-the-registry-builds) | 2026-12-18 | An award is a create under its request's ID, and the documents the registry builds |
+| [0122 A21](0122-credential-registries.md#a21-the-issuer-command) | 2026-12-18 | The issuer command |
 
 ## Open questions
 

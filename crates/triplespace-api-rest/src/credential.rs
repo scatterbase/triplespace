@@ -38,6 +38,18 @@ fn respond(
     status: Option<Status>,
     wrap: bool,
 ) -> Response {
+    respond_as(request, ctx_public, doc, status, wrap, VC)
+}
+
+/// As [`respond`], with the media type of the bytes.
+fn respond_as(
+    request: &HeaderMap,
+    ctx_public: bool,
+    doc: &Stored,
+    status: Option<Status>,
+    wrap: bool,
+    media: &'static str,
+) -> Response {
     let etag = match (status, wrap) {
         (Some(s), true) => format!("\"{}-{}-json\"", doc.sha256, s.as_str()),
         (Some(s), false) => format!("\"{}-{}\"", doc.sha256, s.as_str()),
@@ -88,7 +100,7 @@ fn respond(
         let body = json!({"status": s.as_str(), "credential": credential}).to_string();
         return (StatusCode::OK, out, body).into_response();
     }
-    out.insert(header::CONTENT_TYPE, HeaderValue::from_static(VC));
+    out.insert(header::CONTENT_TYPE, HeaderValue::from_static(media));
     (StatusCode::OK, out, doc.bytes.clone()).into_response()
 }
 
@@ -113,6 +125,62 @@ pub async fn award(
             Some(status),
             asked.status.as_deref() == Some("1"),
         ),
+        Err(e) => refused(&e),
+    }
+}
+
+/// The media type of a document the registry builds and does not sign.
+const LD: &str = "application/ld+json";
+
+/// `GET /credential/issuer` (25 §5.2).
+pub async fn issuer(
+    State(app): State<App>,
+    Extension(origin): Extension<Origin>,
+    headers: HeaderMap,
+) -> Response {
+    let mut ctx = match context(&app, origin, &headers).await {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    let public = ctx.caller.identity.actor_key.is_none();
+    match credential::issuer(&mut ctx).await {
+        Ok(doc) => respond_as(&headers, public, &doc, None, false, LD),
+        Err(e) => refused(&e),
+    }
+}
+
+/// `GET /credential/key/{key id}` (25 §5.2).
+pub async fn key(
+    State(app): State<App>,
+    Extension(origin): Extension<Origin>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    let mut ctx = match context(&app, origin, &headers).await {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    let public = ctx.caller.identity.actor_key.is_none();
+    match credential::key(&mut ctx, &id).await {
+        Ok(doc) => respond_as(&headers, public, &doc, None, false, LD),
+        Err(e) => refused(&e),
+    }
+}
+
+/// `GET /credential/achievement/{id}` (25 §5.2).
+pub async fn achievement(
+    State(app): State<App>,
+    Extension(origin): Extension<Origin>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    let mut ctx = match context(&app, origin, &headers).await {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    let public = ctx.caller.identity.actor_key.is_none();
+    match credential::achievement(&mut ctx, &id).await {
+        Ok(doc) => respond_as(&headers, public, &doc, None, false, LD),
         Err(e) => refused(&e),
     }
 }
