@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-18 (A65)
+- **Updated:** 2026-12-18 (A67)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -662,5 +662,23 @@ Replaced text: 01 §5.1; 14 §1.5.
 - **Source:** 0123 §1, §4, §6
 - **Change:** extends §3, §6, §9
 - **Summary:** A checkpoint or segment manifest may be anchored: its signed note's digest is given to services outside the instance whose evidence shows when it existed, stored and served beside the note and no part of it (01 §4.2, §4.4). The attestation map gains `beacon`, a value the server fills on the first record appended to a partition after a newer beacon is stored (01 §2.4, §4.5). A bundle carries each checkpoint's and manifest's anchor proofs, and `verify` replays them at level 1, confirming blocks and beacons against Bitcoin headers only where given a source (01 §8.1, §8.3). Q2 is settled by 0123 §1.
+
+Replaced text: none.
+
+### A66. An operator's takedown of a mirrored entity, and the hold on its key
+
+- **Date:** 2026-12-18
+- **Source:** Direct: James, design discussion of 2026-12-18
+- **Change:** extends §7
+- **Summary:** An operator may erase a mirrored entity in its provider's mirror partition, and the key is then held. Three things were decided. (1) The takedown is built first and by itself: upstream revision records (0015 §4) come next, and following upstream's hidings with reason `upstream` after them, since that redaction erases parts of records that do not exist yet. (2) A takedown holds the key: syncs and loads skip it until an operator releases it, so that what was erased does not return with upstream's next change. Erasing alone, and holding only for the `legal` and `privacy` classes, were the alternatives. (3) A mirror partition is the instance's and every tenant reads it, so only a holder of `ts-erase` on the primary tenant may erase in it or release a key, acting with the instance's authority as 13 §2.9 says of mirrored pages and 12 §5.4 of files; a holder on any other tenant may not. Chapter text: 01 §5.4.
+
+Replaced text: 01 §5.4.
+
+### A67. How the takedown of a mirrored entity and its hold are built
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while building the takedown of a mirrored entity, 2026-12-18; unconfirmed
+- **Change:** extends §7
+- **Summary:** The calls made while building A66. (1) The routes are `POST /entity/{id}/mirror/erase` and `POST /entity/{id}/mirror/release`, by subject only; the route that erases by offset still refuses a mirror partition. (2) A takedown takes every part of every record under the key and refuses `parts` (`ts-erase-subject-parts`); one `erase` record names the key. (3) The hold is a `hold` operation in the mirror partition (0002 A53), and `release` on the same operation lifts it, so the held keys are derived from the log (`view.mirror_hold`, 0013 A124) and no new payload type is added to a partition that exists. (4) A sync counts the items it skips for a held key as unchanged, not as rejected, since a hold is an operator's decision and no fault of the item; a batch or a single write that names a held key fails with an error. (5) An entity the mirror has no record of may be taken down: only the hold is written, and the answer's `erase` is `null`; a mirror so held before its first load is not empty, and that load runs as a sync, not in bootstrap mode. (11) A takedown, and each sync unit, batch block and single write into a mirror, takes the partition's lock before it reads the held keys or the key's records, so that neither misses the other. (6) A release fetches nothing: the entity returns when upstream next changes it or a sync next reads it. (7) A keyed entity is refused (`ts-erase-keyed`), as it is by subject in a tenant's partition; an entity of no registered provider's mirror answers `ts-erase-not-mirrored` (404), and a release of a key that is not held `ts-not-held` (409). (8) The takedown is not given a permission of its own, and `ts-erase` is not added to the instance rights: the route checks that the request is to the primary tenant and that the caller holds `ts-erase` there. (9) Each tenant that overlays the entity composes it again, its generation bumped and its `first_seen` set again from the sources left, as a rebuild sets it; the entity's tag and the suggestion tag are queued for every tenant. (10) The `hold` record's activity row names the entity. Chapter text: 01 §5.4.
 
 Replaced text: none.

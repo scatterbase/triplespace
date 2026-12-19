@@ -401,6 +401,17 @@ pub enum Operation {
         /// The policy.
         policy: Retention,
     },
+    /// Holds a mirrored entity's key, or releases it (mirror; 01 §5.4; 0006 A66): while a
+    /// key is held, no sync writes it, so that what an operator's takedown erased does not
+    /// come back with upstream's next change. The record carries no header key
+    /// ([`Operation::key`]): it is about the key, not a state of the entity.
+    Hold {
+        /// The entity whose key is held.
+        id: EntityId,
+        /// Releases the key instead: syncs write it again.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        release: bool,
+    },
     /// Mints a local entity and makes the foreign ID an alias of it (0002 §6).
     Convert {
         /// The foreign ID, the record's key.
@@ -452,6 +463,7 @@ impl Operation {
             Self::Remove { .. } => "remove",
             Self::Override { .. } => "override",
             Self::Retain { .. } => "retain",
+            Self::Hold { .. } => "hold",
             Self::Convert { .. } => "convert",
             Self::SameAs { .. } => "same-as",
             Self::DifferentFrom { .. } => "different-from",
@@ -480,7 +492,9 @@ impl Operation {
                 (None, Some(p)) => Some(p.to_string()),
                 _ => None,
             },
-            Self::CreateOrAdd { .. } => None,
+            // A hold is about the key and is no record under it: it moves no cursor, and
+            // compaction, which thins a key's records, never reaches it.
+            Self::CreateOrAdd { .. } | Self::Hold { .. } => None,
         }
     }
 
@@ -508,6 +522,7 @@ impl Operation {
                 id, temporary_ref, ..
             } => id.is_some() && temporary_ref.is_none(),
             Self::Retain { id, ids, .. } => id.is_some() && ids.is_empty(),
+            Self::Hold { .. } => true,
             other => other.key().is_some(),
         }
     }
@@ -515,14 +530,16 @@ impl Operation {
     /// Whether this is a mirror operation, written to `mirror/{provider}`.
     #[must_use]
     pub fn is_mirror(&self) -> bool {
-        matches!(self, Self::Put { .. } | Self::Tombstone { .. })
-            || matches!(
-                self,
-                Self::Redirect {
-                    upstream: Some(_),
-                    ..
-                }
-            )
+        matches!(
+            self,
+            Self::Put { .. } | Self::Tombstone { .. } | Self::Hold { .. }
+        ) || matches!(
+            self,
+            Self::Redirect {
+                upstream: Some(_),
+                ..
+            }
+        )
     }
 
     /// The entity state an operation carries whole, if any.

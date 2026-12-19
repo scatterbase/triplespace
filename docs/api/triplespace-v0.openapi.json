@@ -1874,6 +1874,277 @@
         }
       }
     },
+    "/entity/{id}/mirror/erase": {
+      "post": {
+        "operationId": "eraseMirroredEntity",
+        "summary": "Take down a mirrored entity",
+        "description": "An operator's takedown of a mirrored entity (architecture 01 §5.4; ADR 0006 A66): erases every part of every record under the entity's key in its provider's mirror partition, in one unit of work, with one `erase` record that names the key, and holds the key, so that no sync writes it again until it is released. A mirror is the instance's and every tenant reads it: the request is made to the primary tenant and needs `ts-erase` there; anywhere else it is refused. A request made with a session cookie carries its CSRF token as `token` in the body. An entity the mirror has no record of is held all the same, and `erase` in the answer is `null`. Refused: `ts-erase-subject-parts` (400) where `parts` is given, `ts-erase-not-mirrored` (404) for an entity of no registered provider's mirror, `ts-erase-keyed` (400) for a keyed entity.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The entity ID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason",
+                  "authority"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "legal",
+                      "privacy",
+                      "upstream",
+                      "operational"
+                    ],
+                    "description": "The reason class."
+                  },
+                  "authority": {
+                    "type": "string",
+                    "description": "A reference to what the erasure answers: a ticket, a notice."
+                  },
+                  "comment": {
+                    "type": "string",
+                    "description": "The public reason, held in the `erase` record's comment part."
+                  },
+                  "token": {
+                    "type": "string",
+                    "description": "The CSRF token, where the request carries a session cookie."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The `erase` record, the `hold` record and what was erased.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "erase",
+                    "hold",
+                    "erased"
+                  ],
+                  "properties": {
+                    "erase": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "The `erase` record; `null` where the mirror held no record of the entity.",
+                      "properties": {
+                        "partition": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "hold": {
+                      "type": "object",
+                      "description": "The `hold` record.",
+                      "properties": {
+                        "partition": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "erased": {
+                      "type": "object",
+                      "properties": {
+                        "entity": {
+                          "type": "string"
+                        },
+                        "parts": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`missingparam`, `ts-erase-part`, `ts-erase-reason`, `ts-erase-subject-parts` (parts other than only `comment` and `attestation`) or `ts-erase-keyed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks `ts-erase`, or the CSRF token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such subject the caller may read, or one with no revisions in the tenant's partition (`ts-erase-no-revisions`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/entity/{id}/mirror/release": {
+      "post": {
+        "operationId": "releaseMirroredEntity",
+        "summary": "Release a held mirrored entity",
+        "description": "Lifts the hold a takedown put on a mirrored entity's key (architecture 01 §5.4; ADR 0006 A66), so that syncs write the entity again, when upstream next changes it or a sync next reads it. Nothing erased comes back by the release itself. Made to the primary tenant, with `ts-erase` there. A key that is not held is refused with `ts-not-held` (409).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The entity ID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "comment": {
+                    "type": "string",
+                    "description": "The public reason, held in the `hold` record's comment part."
+                  },
+                  "token": {
+                    "type": "string",
+                    "description": "The CSRF token, where the request carries a session cookie."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The `hold` record that releases the key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "release",
+                    "released"
+                  ],
+                  "properties": {
+                    "release": {
+                      "type": "object",
+                      "properties": {
+                        "partition": {
+                          "type": "string"
+                        },
+                        "offset": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "released": {
+                      "type": "object",
+                      "properties": {
+                        "entity": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`missingparam`, `ts-erase-part`, `ts-erase-reason`, `ts-erase-subject-parts` (parts other than only `comment` and `attestation`) or `ts-erase-keyed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks `ts-erase`, or the CSRF token is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such subject the caller may read, or one with no revisions in the tenant's partition (`ts-erase-no-revisions`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/entities/reserve": {
       "post": {
         "operationId": "reserveEntityIds",

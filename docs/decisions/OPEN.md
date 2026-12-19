@@ -10,6 +10,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 |---|---|---|
 | [0002 A48](0002-source-graphs-and-mass-ingest.md#a48-an-edit-that-only-repeats-a-statement-writes-nothing) | 2026-11-09 | An edit that only repeats a statement writes nothing |
 | [0002 A51](0002-source-graphs-and-mass-ingest.md#a51-how-an-overwrites-base-is-checked) | 2026-12-13 | How an overwrite's base is checked |
+| [0002 A53](0002-source-graphs-and-mass-ingest.md#a53-the-hold-operation) | 2026-12-18 | The `hold` operation |
 | [0003 A21](0003-statement-ui.md#a21-a-tenants-role-record-written-from-the-command-line) | 2026-11-30 | A tenant's role record, written from the command line |
 | [0003 A22](0003-statement-ui.md#a22-the-role-map-is-reported-in-siteinfo) | 2026-12-04 | The role map is reported in `siteinfo` |
 | [0003 A23](0003-statement-ui.md#a23-the-full-view-is-property-on-the-entitys-address-and-the-rest-of-a-large-group-stays-folded-on-the-page) | 2026-12-04 | The full view is `?property=` on the entity's address, and the rest of a large group stays folded on the page |
@@ -25,6 +26,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0006 A41](0006-log-integrity-and-erasure.md#a41-how-a-stale-base-is-patched) | 2026-12-12 | How a stale base is patched |
 | [0006 A46](0006-log-integrity-and-erasure.md#a46-how-the-base-check-is-held-and-refused) | 2026-12-13 | How the base check is held and refused |
 | [0006 A49](0006-log-integrity-and-erasure.md#a49-how-the-guards-fail-mode-and-total-are-built) | 2026-12-13 | How the guard's fail mode and total are built |
+| [0006 A67](0006-log-integrity-and-erasure.md#a67-how-the-takedown-of-a-mirrored-entity-and-its-hold-are-built) | 2026-12-18 | How the takedown of a mirrored entity and its hold are built |
 | [0008 A55](0008-namespaces-and-document-pages.md#a55-the-site-is-told-the-wikis-names-for-registered-namespaces) | 2026-12-06 | The site is told the wiki's names for registered namespaces |
 | [0009 A17](0009-keyed-entity-types-and-domain.md#a17-only-same-as-with-a-keyword-or-notation-is-refused) | 2026-11-20 | Only `same-as` with a keyword or notation is refused |
 | [0010 A49](0010-site-ui.md#a49-the-compare-form-and-the-diff-views-the-calls-made-building-them) | 2026-11-04 | The compare form and the diff views: the calls made building them |
@@ -60,6 +62,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0013 A104](0013-postgres-storage.md#a104-the-large-tables-vacuum-after-a-hundredth-of-their-rows-change) | 2026-11-15 | The large tables vacuum after a hundredth of their rows change |
 | [0013 A109](0013-postgres-storage.md#a109-the-page-id-lookup-opens-only-the-tenants-record-tables) | 2026-11-23 | The page ID lookup opens only the tenant's record tables |
 | [0013 A111](0013-postgres-storage.md#a111-viewentity-is-indexed-by-cluster) | 2026-12-03 | `view.entity` is indexed by cluster |
+| [0013 A124](0013-postgres-storage.md#a124-viewmirrorhold) | 2026-12-18 | `view.mirror_hold` |
 | [0014 A36](0014-caches-and-search.md#a36-every-public-answer-carries-its-tenants-tag-and-the-pages-it-lists) | 2026-12-08 | Every public answer carries its tenant's tag, and the pages it lists |
 | [0014 A38](0014-caches-and-search.md#a38-how-l0-learns-of-a-change) | 2026-12-08 | How L0 learns of a change |
 | [0014 A39](0014-caches-and-search.md#a39-the-l0-epoch) | 2026-12-08 | The L0 epoch |

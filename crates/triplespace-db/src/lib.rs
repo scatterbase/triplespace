@@ -346,6 +346,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0076_entity_reservation",
         sql: include_str!("../migrations/0076_entity_reservation.sql"),
     },
+    Migration {
+        name: "0077_mirror_hold",
+        sql: include_str!("../migrations/0077_mirror_hold.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

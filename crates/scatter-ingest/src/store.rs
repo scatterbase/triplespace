@@ -6,7 +6,7 @@
 //! The Postgres implementation lives with the surfaces; [`crate::memory::MemoryIngest`]
 //! is the in-memory one the tests use.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use scatter_log::hash::Hash;
@@ -454,6 +454,18 @@ pub trait IngestStore: Backend {
             }
             Ok(out)
         }
+    }
+
+    /// Those of `keys` that are held in `partition` (01 §5.4; 0006 A66): keys of a mirror
+    /// that an operator's takedown erased, which no sync writes until they are released.
+    /// The default holds none.
+    fn held(
+        &self,
+        _cx: &mut Self::Cx,
+        _partition: u64,
+        _keys: &[String],
+    ) -> impl Future<Output = Result<BTreeSet<String>, IngestError>> + Send {
+        async move { Ok(BTreeSet::new()) }
     }
 
     /// [`Self::page_id_of`] for several keys at once; keys with no page ID yet are absent.

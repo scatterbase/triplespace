@@ -670,3 +670,28 @@ pub async fn held_with_prefix<C: PgClient>(
         .await?
         .get(0))
 }
+
+/// Those of `ids` that are held in the mirror partition `partition` (its database form):
+/// the rows of `view.mirror_hold` (01 §5.4; 0006 A66).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn held<C: PgClient>(
+    client: &C,
+    partition: i64,
+    ids: &[String],
+) -> Result<Vec<String>, Error> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(client
+        .query(
+            "SELECT entity_id FROM view.mirror_hold WHERE partition = $1 AND entity_id = ANY($2)",
+            &[&partition, &ids],
+        )
+        .await?
+        .iter()
+        .map(|r| r.get(0))
+        .collect())
+}

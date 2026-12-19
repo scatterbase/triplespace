@@ -134,6 +134,10 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for KeyedSurrogateProjection {
 /// `view.entity_source`: per entity and graph, the graph's current record for it. A `put`
 /// or any local operation sets the row; a `tombstone`, or an upstream `redirect`, removes
 /// the mirror's row, since the mirror no longer contributes.
+///
+/// It also keeps `view.mirror_hold`, the keys of a mirror partition that no sync writes
+/// (01 §5.4; 0006 A66): a `hold` operation sets its entity's row and one with `release`
+/// removes it. A hold is about the key and sets no cursor.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct EntitySourceProjection;
 
@@ -246,12 +250,44 @@ fn content_size(record: &Record, declared: Option<u64>) -> i32 {
 }
 
 impl EntitySourceProjection {
+    /// Applies a `hold` (01 §5.4; 0006 A66): the entity's row of `view.mirror_hold` in the
+    /// record's partition, set, or removed where the operation releases the key.
+    async fn hold(cx: &PgCx, record: &Record, id: &EntityId, release: bool) -> Result<u64, String> {
+        let p = scatter_log_postgres::ids::partition_to_db(record.header().partition);
+        if release {
+            return cx
+                .execute(
+                    "DELETE FROM view.mirror_hold WHERE partition = $1 AND entity_id = $2",
+                    &[&p, &id.as_str()],
+                )
+                .await
+                .map_err(|e| sql(&e));
+        }
+        cx.execute(
+            "INSERT INTO view.mirror_hold (partition, entity_id, \"offset\", held_at)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (partition, entity_id) DO UPDATE SET
+               \"offset\" = EXCLUDED.\"offset\", held_at = EXCLUDED.held_at",
+            &[
+                &p,
+                &id.as_str(),
+                &offset_db(record)?,
+                &time_of(record.header().appended_at),
+            ],
+        )
+        .await
+        .map_err(|e| sql(&e))
+    }
+
     /// Applies one record: its entity's cursor in the record's graph, set or removed.
     async fn apply_record(cx: &PgCx, record: &Record) -> Result<Applied, String> {
         let info = partition_info(cx, record.header().partition).await?;
         let Some(op) = operation(record)? else {
             return Ok(Applied::default());
         };
+        if let Operation::Hold { id, release } = &*op {
+            return Ok(rows(Self::hold(cx, record, id, *release).await?));
+        }
         let Some(id) = entity_subject(&op) else {
             return Ok(Applied::default());
         };
@@ -359,10 +395,16 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for EntitySourceProjection {
             // the block removes one (0013 A95). A block of `put`s that names each subject
             // once is the bootstrap case of 0013 §9.
             let mut last: BTreeMap<String, (&Record, EntityId, Cursor)> = BTreeMap::new();
+            let mut held = 0;
             for record in records {
                 let Some(op) = operation(record)? else {
                     continue;
                 };
+                // A hold sets no cursor, and reads none: applied where it stands.
+                if let Operation::Hold { id, release } = &*op {
+                    held += Self::hold(cx, record, id, *release).await?;
+                    continue;
+                }
                 let Some(id) = entity_subject(&op) else {
                     continue;
                 };
@@ -403,7 +445,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for EntitySourceProjection {
                 last.insert(id.as_str().to_string(), (record, id, cursor));
             }
             if last.is_empty() {
-                return Ok(Applied::default());
+                return Ok(rows(held));
             }
             let puts: Vec<(&Record, EntityId, Cursor)> = last.into_values().collect();
             let mut ids = Vec::with_capacity(puts.len());
@@ -460,13 +502,19 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for EntitySourceProjection {
                 )
                 .await
                 .map_err(|e| sql(&e))?;
-            Ok(rows(n))
+            Ok(rows(n + held))
         })
     }
 
     fn reset<'a>(&'a self, cx: &'a mut PgCx, partition: u64) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
             let info = partition_info(cx, partition).await?;
+            cx.execute(
+                "DELETE FROM view.mirror_hold WHERE partition = $1",
+                &[&scatter_log_postgres::ids::partition_to_db(partition)],
+            )
+            .await
+            .map_err(|e| sql(&e))?;
             cx.execute(
                 "DELETE FROM view.entity_source WHERE tenant = $1 AND graph = $2",
                 &[&info.tenant, &info.name],

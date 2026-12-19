@@ -314,7 +314,15 @@ fn changeset_columns(record: &Record, mirror: bool) -> Result<Columns, String> {
             id: Some(p.to_string()),
             member: None,
         },
-        None => Target::default(),
+        // A hold carries no key, and is about its entity all the same (01 §5.4).
+        None => match &*op {
+            Operation::Hold { id, .. } => Target {
+                kind: Some(target_kind::ENTITY),
+                id: Some(id.to_string()),
+                member: None,
+            },
+            _ => Target::default(),
+        },
     };
     let content_len = record
         .body()
