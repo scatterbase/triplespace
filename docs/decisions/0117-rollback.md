@@ -2,7 +2,7 @@
 
 - **Status:** Accepted with proposed amendment (A2, A3)
 - **Date:** 2026-12-05
-- **Updated:** 2026-12-06 (A5)
+- **Updated:** 2026-12-19 (A6)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0010](0010-site-ui.md), [0012](0012-api-requirements.md), [0030](0030-edit-filters.md), [0104](0104-batches-and-the-job-runner.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -112,3 +112,9 @@ Replaced text: 09 §6.7, the paragraph on threads; 18 §2.3, the row for `action
 - **Change:** extends §4
 - **Summary:** `action=rollback` of a page the caller may not read answers as for a page that does not exist in the way it was named: `missingtitle` by title, `nosuchpageid` by `pageid`. §3 and §4 did not say; 09 §5.3 requires the answer of a genuine miss, and the module answered `missingtitle` for both, which told a hidden page's ID from an unused one. `action=move` already answers `nosuchpageid` here. Chapter text: 18 §2.3 (`action-api.toml`).
 
+### A6. A rollback names no hidden user
+
+- **Date:** 2026-12-19
+- **Source:** Direct: Claude, while fixing rollback's hidden-name leak (Dec 19 review), 2026-12-19; unconfirmed
+- **Change:** extends §4
+- **Summary:** The default summary names the author reverted and the author restored to only where the name is hidden from no one, whoever rolls back, since the log keeps the summary for every reader: a hidden author reverted is "a hidden user", MediaWiki's `revertpage-nouser`, and a hidden author restored to is not named, as where there is nobody to name. An error names an actor, or gives "a hidden user", by what the caller may see. Before this the summary and the errors named the account, or its key, whatever its name's ACL said (09 §6.3). Chapter text: 09 §6.7.

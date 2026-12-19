@@ -505,27 +505,12 @@ impl Issuer {
         let info = Info::read(registry)?;
         let requests = body["requests"].as_array().cloned().unwrap_or_default();
         let number = |id: &str| id.strip_prefix('Q').and_then(|n| n.parse::<u64>().ok());
-        // The awards the registry has, and those of them that are revoked.
-        let mut awards = BTreeSet::new();
-        let mut revoked = BTreeSet::new();
-        for v in &requests {
-            let Some(n) = (v["act"] == "award")
-                .then(|| v["award"].as_str().and_then(number))
-                .flatten()
-            else {
-                continue;
-            };
-            match v["state"].as_str() {
-                Some("awarded") => {
-                    awards.insert(n);
-                }
-                Some("revoked") => {
-                    awards.insert(n);
-                    revoked.insert(n);
-                }
-                _ => {}
-            }
-        }
+        // The awards the registry has, and those of them that are revoked (25 §5.1). An
+        // award request stays `awarded` once its award is revoked; what says so is the
+        // revocation request's own state, which names the award in its `request`. Every
+        // list is rebuilt from all of them on each pass, so a list signed again keeps
+        // every earlier revocation (0122 A21).
+        let (mut awards, mut revoked) = standing_awards(&requests);
         let mut report = Report::default();
         let mut touched = BTreeSet::new();
         for v in requests.iter().rev().filter(|v| v["state"] == "pending") {
@@ -920,6 +905,36 @@ impl Issuer {
     }
 }
 
+/// The awards the requests show, by number, and those of them that are revoked: an
+/// award request in the state `awarded` names an award in `award`, a revocation request
+/// in the state `revoked` names its award in `request.award` (25 §4.1, §5.1).
+fn standing_awards(requests: &[Value]) -> (BTreeSet<u64>, BTreeSet<u64>) {
+    let number = |id: &Value| {
+        id.as_str()
+            .and_then(|id| id.strip_prefix('Q'))
+            .and_then(|n| n.parse::<u64>().ok())
+    };
+    let mut awards = BTreeSet::new();
+    let mut revoked = BTreeSet::new();
+    for v in requests {
+        match (v["act"].as_str(), v["state"].as_str()) {
+            (Some("award"), Some("awarded" | "revoked")) => {
+                if let Some(n) = number(&v["award"]) {
+                    awards.insert(n);
+                }
+            }
+            (Some("revoke"), Some("revoked")) => {
+                if let Some(n) = number(&v["request"]["award"]) {
+                    awards.insert(n);
+                    revoked.insert(n);
+                }
+            }
+            _ => {}
+        }
+    }
+    (awards, revoked)
+}
+
 enum Carried {
     Done,
     Refused(Reason),
@@ -1148,6 +1163,27 @@ fn plain_add(op: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 25 §5.1, 0122 A21: a revocation request carried out marks its award revoked, and
+    /// an award request keeps `awarded` after the revocation, so every pass sees every
+    /// earlier revocation.
+    #[test]
+    fn revocations_come_from_revocation_requests() {
+        let requests = vec![
+            json!({"act": "award", "award": "Q5", "state": "awarded"}),
+            json!({"act": "award", "award": "Q6", "state": "awarded"}),
+            json!({"act": "award", "award": "Q7", "state": "pending"}),
+            json!({"act": "revoke", "award": "Q0", "state": "revoked",
+                "request": {"award": "Q5", "reason": "Issued in error"}}),
+            json!({"act": "revoke", "award": "Q0", "state": "pending",
+                "request": {"award": "Q6", "reason": "Not yet"}}),
+            json!({"act": "revoke", "award": "Q0", "state": "refused",
+                "request": {"award": "Q9", "reason": "No award"}}),
+        ];
+        let (awards, revoked) = standing_awards(&requests);
+        assert_eq!(awards, BTreeSet::from([5, 6]));
+        assert_eq!(revoked, BTreeSet::from([5]));
+    }
 
     fn info() -> Info {
         let roles = [

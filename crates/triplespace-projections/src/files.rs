@@ -431,6 +431,49 @@ pub async fn caught_up<C: PgClient>(cx: &C, tenant: &str) -> Result<bool, String
     Ok(true)
 }
 
+/// Forgets the blob scope of a tenant being erased (08 §6.6; 0039 A26): its rows of
+/// `view.blob` and `ops.blob_delete`, which are keyed by scope and have no `tenant`
+/// column, so the deletion of every row the tenant has misses them. The bytes are the
+/// blob worker's to delete, with the whole scope, once nothing names it
+/// ([`scope_in_use`]).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn forget_scope<C: PgClient>(cx: &C, tenant: &str) -> Result<u64, String> {
+    let scope = scope_of(tenant);
+    let mut n = 0;
+    for statement in [
+        "DELETE FROM view.blob WHERE scope = $1",
+        "DELETE FROM ops.blob_delete WHERE scope = $1",
+    ] {
+        n += cx
+            .execute(statement, &[&scope])
+            .await
+            .map_err(|e| sql(&e))?;
+    }
+    Ok(n)
+}
+
+/// Whether anything still names `tenant`'s blob scope: a count in `view.blob`, a file
+/// version or a stash entry. An erased tenant's scope is deleted whole only where
+/// nothing does (0039 A26).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn scope_in_use<C: PgClient>(cx: &C, tenant: &str) -> Result<bool, String> {
+    cx.query_one(
+        "SELECT EXISTS (SELECT 1 FROM view.blob WHERE scope = $2)
+             OR EXISTS (SELECT 1 FROM view.file_version WHERE tenant = $1)
+             OR EXISTS (SELECT 1 FROM ops.upload_stash WHERE tenant = $1)",
+        &[&tenant, &scope_of(tenant)],
+    )
+    .await
+    .map(|r| r.get(0))
+    .map_err(|e| sql(&e))
+}
+
 /// Queues a hash for the job that destroys its bytes, where no version references it:
 /// `true` where it is queued, by this call or an earlier one. The job checks the count
 /// again before it deletes anything (12 §5.3).

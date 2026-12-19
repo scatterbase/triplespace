@@ -220,6 +220,7 @@ pub async fn export(args: &Export) -> Result<Vec<BundlePartition>> {
         // The transfer scope (0103 §3; 0006 §9.2) is not built yet.
         (Scope::Transfer, _) => bail!("the transfer scope (0103 §3) is not built yet"),
     };
+    let carry = carry_of(args, scope)?;
     let mut client = connect(&args.database).await?;
     let farm = farm_of(&client).await?;
     let farm_host = host_of(&farm.base);
@@ -250,7 +251,6 @@ pub async fn export(args: &Export) -> Result<Vec<BundlePartition>> {
             .await
             .map_err(anyhow::Error::msg)?;
     }
-    let carry = carry_of(args, scope)?;
     // The scope each `pages` partition's files are stored in.
     let file_scopes: Vec<(u64, String)> = rows
         .iter()
@@ -320,13 +320,21 @@ pub async fn export(args: &Export) -> Result<Vec<BundlePartition>> {
 }
 
 /// What a bundle of `scope` carries of its files: what was asked, else the list for a
-/// backup and nothing for an export.
+/// backup and nothing for an export. An export never carries bytes (12 §9).
 fn carry_of(args: &Export, scope: &str) -> Result<Carry> {
     let carry = args.blobs.unwrap_or(if scope == "backup" {
         Carry::List
     } else {
         Carry::Omit
     });
+    // A public dump carries no bytes (12 §9): what an export may carry of its files is
+    // their list, made from the records it shows.
+    if carry == Carry::Include && scope == "export" {
+        bail!(
+            "an export is public and carries no files' bytes (12 §9): use --blobs list or omit, \
+             or a backup to carry them"
+        );
+    }
     if carry == Carry::Include && args.blob_dir.is_none() {
         bail!(
             "--blobs include reads the files' bytes from the blob store: name it with --blob-dir"

@@ -225,6 +225,26 @@ mod bits {
     pub const USER: i16 = 4;
 }
 
+/// The parts that a record's visibility bits hide, with its attestation where its
+/// actor's name is hidden from the reader.
+fn withheld_parts(visibility: i16, actor_hidden: bool) -> Vec<usize> {
+    let mut parts = Vec::new();
+    if visibility & bits::CONTENT != 0 {
+        // The content is the core part and every part after the core three: a page
+        // record keeps its text in one of those (`scatter_pages::TEXT_PART`), so the core
+        // part alone would leave the text in the record.
+        parts.push(CONTENT);
+        parts.extend(CORE_PARTS..MAX_PARTS);
+    }
+    if visibility & bits::COMMENT != 0 {
+        parts.push(COMMENT);
+    }
+    if visibility & bits::USER != 0 || actor_hidden {
+        parts.push(ATTESTATION);
+    }
+    parts
+}
+
 impl Reader {
     /// The reader `effective` (an anonymous reader's, for an export) of `tenant`, refusing
     /// a tenant it may not read.
@@ -350,28 +370,74 @@ impl Reader {
             }
             // The parts a record ACL hides, and a hidden actor's attestation.
             let visibility: i16 = r.get(6);
-            let mut parts = Vec::new();
-            if visibility & bits::CONTENT != 0 {
-                // The content is the core part and every part after the core three: a
-                // page record keeps its text in one of those (`scatter_pages::TEXT_PART`),
-                // so the core part alone would leave the text in the record.
-                parts.push(CONTENT);
-                parts.extend(CORE_PARTS..MAX_PARTS);
-            }
-            if visibility & bits::COMMENT != 0 {
-                parts.push(COMMENT);
-            }
             let actor: Option<String> = r.get(7);
-            if visibility & bits::USER != 0 || actor.is_some_and(|a| hidden_actors.contains(&a)) {
-                parts.push(ATTESTATION);
-            }
+            let parts = withheld_parts(
+                visibility,
+                actor.is_some_and(|a| hidden_actors.contains(&a)),
+            );
             if !parts.is_empty() {
                 out.insert((partition, offset), Withhold::Parts(parts));
             }
         }
-        self.decide_unlisted(tx, tenant, ids, window, at, &mut readable, &mut out)
+        self.decide_unlisted(tx, tenant, ids, window.clone(), at, &mut readable, &mut out)
+            .await?;
+        self.decide_versions(tx, tenant, ids, window, at, &mut out)
             .await?;
         Ok(out)
+    }
+
+    /// What to withhold of the file versions' own parts, added to `out` (12 §9; 0039
+    /// A25): an `upload` record has no activity row, so its page alone decides it in
+    /// `decide_unlisted`, and a version hidden on its own (revision deletion or
+    /// suppression, `view.file_version.visibility` from its `record` ACL; 0023 §10) or by
+    /// a hidden uploader's name (09 §6.3) is decided here, by the same bits as an activity
+    /// row's. A record already withheld whole is left as it is.
+    async fn decide_versions<C: Partitions>(
+        &self,
+        tx: &C,
+        tenant: &str,
+        ids: &[i64],
+        (from, to, list): (Option<i64>, Option<i64>, Option<Vec<i64>>),
+        at: Timestamp,
+        out: &mut std::collections::BTreeMap<(u64, u64), Withhold>,
+    ) -> Result<(), String> {
+        let rows = tx
+            .query(
+                "SELECT v.partition, v.\"offset\", v.visibility, v.actor_key
+                 FROM view.file_version v
+                 WHERE v.tenant = $1 AND v.partition = ANY($2)
+                   AND ($3::bigint IS NULL OR v.\"offset\" >= $3)
+                   AND ($4::bigint IS NULL OR v.\"offset\" < $4)
+                   AND ($5::bigint[] IS NULL OR v.\"offset\" = ANY($5))",
+                &[&tenant, &ids, &from, &to, &list],
+            )
+            .await
+            .map_err(|e| format!("reading view.file_version: {e}"))?;
+        let actors: Vec<String> = rows
+            .iter()
+            .filter_map(|r| r.get::<_, Option<String>>(3))
+            .collect();
+        let hidden_actors =
+            acl_read::hidden_actors(tx, tenant, &actors, |g| self.viewer.reads_in(g), at).await?;
+        for r in &rows {
+            let at_record = (
+                scatter_log_postgres::ids::partition_from_db(r.get(0)),
+                u64::try_from(r.get::<_, i64>(1)).unwrap_or_default(),
+            );
+            if out.contains_key(&at_record) {
+                continue;
+            }
+            let visibility: i16 = r.get(2);
+            let actor: Option<String> = r.get(3);
+            let parts = withheld_parts(
+                visibility,
+                actor.is_some_and(|a| hidden_actors.contains(&a)),
+            );
+            if !parts.is_empty() {
+                out.insert(at_record, Withhold::Parts(parts));
+            }
+        }
+        Ok(())
     }
 
     /// What to withhold of the records that have no activity row, added to `out`: a
@@ -380,7 +446,8 @@ impl Reader {
     /// (03 §4.6), and they are every record a large mirror holds.
     ///
     /// The target is the one the header names: a change set's key is its entity, and a
-    /// page or thread record carries its page ID. A target a confidential restriction
+    /// page, thread or `upload` record carries its page ID, so a version of a deleted or
+    /// restricted file page is withheld with the page (12 §9). A target a confidential restriction
     /// hides gives the leaf alone, and one the reader may not read otherwise gives no
     /// part, as for a record with a row. Only the records that could be withheld are
     /// read, so that an export of a mirror does not ask about each record of its load: a
@@ -412,6 +479,7 @@ impl Reader {
             Box::new(vec![
                 triplespace_projections::pages::PAYLOAD.to_string(),
                 triplespace_projections::threads::PAYLOAD.to_string(),
+                triplespace_projections::files::PAYLOAD.to_string(),
             ]),
         ];
         let targets = feed::visible_targets(&self.viewer.hidden, &mut params)

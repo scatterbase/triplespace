@@ -167,6 +167,37 @@ pub struct Swept {
     pub strays: Vec<String>,
     /// The sweep did nothing, because the file views are behind their partition.
     pub behind: bool,
+    /// Objects deleted with the whole scope of an erased tenant ([`erase_scope`]).
+    pub erased: u64,
+}
+
+/// Deletes the whole blob scope of an erased tenant (08 §6.6; 12 §5.3; 0039 A26): every
+/// object under it, its thumbnails, stash objects and job outputs included, since no
+/// record of the tenant is left to name any of them. Nothing is deleted unless the
+/// tenant is still erased and nothing names its scope ([`views::scope_in_use`]), which a
+/// tenant given the slug again would.
+///
+/// # Errors
+///
+/// The store's or the database's failure.
+pub async fn erase_scope(
+    blobs: &BlobStore,
+    client: &tokio_postgres::Client,
+    tenant: &str,
+) -> Result<Swept, UploadError> {
+    let mut out = Swept::default();
+    if tenant.is_empty() {
+        return Ok(out);
+    }
+    let erased = triplespace_projections::tenants::tenant(client, tenant)
+        .await?
+        .is_some_and(|t| t.status == "erased");
+    if !erased || views::scope_in_use(client, tenant).await.map_err(db)? {
+        return Ok(out);
+    }
+    let scope = Scope::parse(views::scope_of(tenant)).map_err(db)?;
+    out.erased = blobs.delete_prefix(&Prefix::scope(&scope)).await?;
+    Ok(out)
 }
 
 /// The orphan sweep of `tenant`'s scope ("" for the instance's own): each object older

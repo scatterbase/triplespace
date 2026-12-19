@@ -54,14 +54,39 @@ mod hidden {
     pub const USER: i16 = 4;
 }
 
-/// The display names of the versions' uploaders, by actor key.
-pub async fn names(ctx: &Ctx, versions: &[Version]) -> Result<BTreeMap<String, String>, ApiError> {
+/// The display names of the versions' uploaders, by actor key. A version whose
+/// uploader's name the caller may not see (09 §6.3) is marked `userhidden` here, as its
+/// own bit would mark it, and its uploader is left out of the names, so that no answer
+/// built from them names the account or its key.
+pub async fn names(
+    ctx: &Ctx,
+    versions: &mut [Version],
+) -> Result<BTreeMap<String, String>, ApiError> {
     let mut keys: Vec<String> = versions
         .iter()
         .filter_map(|v| v.actor_key.clone())
         .collect();
     keys.sort();
     keys.dedup();
+    if keys.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let effective = &ctx.caller.effective;
+    let concealed = triplespace_projections::acl_read::hidden_actors(
+        ctx.db(),
+        &ctx.tenant.slug,
+        &keys,
+        |g| effective.reads_in(g),
+        scatter_actors::Timestamp(crate::edit::now_micros()),
+    )
+    .await
+    .map_err(ApiError::internal)?;
+    for v in versions.iter_mut() {
+        if v.actor_key.as_ref().is_some_and(|k| concealed.contains(k)) {
+            v.visibility |= hidden::USER;
+        }
+    }
+    keys.retain(|k| !concealed.contains(k));
     if keys.is_empty() {
         return Ok(BTreeMap::new());
     }
@@ -242,7 +267,7 @@ pub async fn run(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiErr
         if versions.is_empty() {
             m.insert("imagerepository".into(), json!(""));
         } else {
-            let names = names(ctx, &versions).await?;
+            let names = names(ctx, &mut versions).await?;
             let list: Vec<Value> = versions
                 .iter()
                 .enumerate()
@@ -306,9 +331,9 @@ pub async fn readable_current(
 /// `ts-no-file`, as a title no file has is.
 pub async fn file_view(ctx: &mut Ctx, title: &str) -> Result<Value, ApiError> {
     let missing = || ApiError::new("ts-no-file", "There is no file with this title.");
-    let (t, v) = readable_current(ctx, title).await?.ok_or_else(missing)?;
+    let (t, mut v) = readable_current(ctx, title).await?.ok_or_else(missing)?;
     let sha256 = v.sha256.clone().ok_or_else(missing)?;
-    let names = names(ctx, std::slice::from_ref(&v)).await?;
+    let names = names(ctx, std::slice::from_mut(&mut v)).await?;
     let user = match &v.actor_key {
         Some(key) if v.visibility & hidden::USER == 0 => json!({
             "id": crate::activity::user_id(Some(key.as_str())),

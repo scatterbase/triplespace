@@ -8709,3 +8709,101 @@ async fn a_deployment_sets_the_proxy_s_maxage() {
     let r = get_entity(&mut session, &q, None).await;
     assert_eq!(r.headers[header::CACHE_CONTROL], "private, no-cache");
 }
+
+/// 0117 A6 (09 §6.3): a rollback's default summary is kept in the log for every reader,
+/// so it names neither the author reverted nor the author restored to where that name is
+/// hidden, even when the one rolling back may read it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rollback_summary_names_no_hidden_user() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("rollbackhidden").await;
+    // Alice may see the hidden name, and still writes no summary that names it.
+    grant(&app, "Alice", "suppress").await;
+    let mut mallory = account(&alice.router, "Mallory", "mallory-secret-1234").await;
+    let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let t = enc(&alice.csrf().await);
+    let mt = enc(&mallory.csrf().await);
+    let ct = enc(&carol.csrf().await);
+    let rt = enc(
+        alice.api("action=query&meta=tokens&type=rollback").await["query"]["tokens"]
+            ["rollbacktoken"]
+            .as_str()
+            .unwrap(),
+    );
+    // Mallory edits after Alice on one page, and is followed by Carol on another.
+    alice
+        .api_post(&format!(
+            "action=edit&title=Project:Hid&text=One.&token={t}"
+        ))
+        .await;
+    mallory
+        .api_post(&format!(
+            "action=edit&title=Project:Hid&text=Two.&token={mt}"
+        ))
+        .await;
+    mallory
+        .api_post(&format!(
+            "action=edit&title=Project:Back&text=One.&token={mt}"
+        ))
+        .await;
+    carol
+        .api_post(&format!(
+            "action=edit&title=Project:Back&text=Two.&token={ct}"
+        ))
+        .await;
+    let r = alice
+        .api_post(&format!("action=block&user=Mallory&hidename=1&token={t}"))
+        .await;
+    assert_eq!(r["block"]["hidename"], true, "{r}");
+
+    let summary = |title: &'static str| {
+        let mut anon = Client {
+            router: anon.router.clone(),
+            cookie: None,
+        };
+        async move {
+            let v = anon
+                .api(&format!(
+                    "action=query&prop=revisions&titles={title}&rvprop=comment&rvlimit=1"
+                ))
+                .await;
+            v["query"]["pages"][0]["revisions"][0]["comment"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string()
+        }
+    };
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&title=Project:Hid&user=Mallory&token={rt}"
+        ))
+        .await;
+    assert!(r["error"].is_null(), "{r}");
+    let comment = summary("Project:Hid").await;
+    assert_eq!(
+        comment,
+        "Reverted edits by a hidden user to last revision by [[User:Alice|Alice]]"
+    );
+    let r = alice
+        .api_post(&format!(
+            "action=rollback&title=Project:Back&user=Carol&token={rt}"
+        ))
+        .await;
+    assert!(r["error"].is_null(), "{r}");
+    let comment = summary("Project:Back").await;
+    assert_eq!(
+        comment,
+        "Reverted edits by [[Special:Contributions/Carol|Carol]] ([[User talk:Carol|talk]]) to the last revision by another user"
+    );
+    let v = anon
+        .api("action=query&prop=revisions&titles=Project:Hid%7CProject:Back&rvprop=comment")
+        .await;
+    assert!(!v.to_string().contains("Mallory"), "{v}");
+}

@@ -75,6 +75,22 @@ pub async fn tenants<C: GenericClient>(
         .collect())
 }
 
+/// The slugs of the erased tenants (08 §6.6; 0111 A3), whose blob scopes the blob
+/// worker deletes (0039 A26). A slug taken again by a new tenant is no longer erased.
+pub async fn erased<C: GenericClient>(client: &C) -> Result<Vec<String>, tokio_postgres::Error> {
+    Ok(client
+        .query(
+            "SELECT code FROM view.registry
+             WHERE tenant = '' AND kind = 'tenant' AND config->>'status' = 'erased'
+             ORDER BY code",
+            &[],
+        )
+        .await?
+        .iter()
+        .map(|r| r.get(0))
+        .collect())
+}
+
 /// One tenant by slug.
 pub async fn tenant<C: GenericClient>(
     client: &C,
