@@ -137,6 +137,11 @@ The directory must not exist or must be empty. Without a registered key set this
 `--without-private` writes a backup without its sealed part instead, and the bundle records that
 it is one.
 
+If your wikis hold uploaded files, add `--blobs include --blob-dir data/blobs` (the directory
+the server is given as `TRIPLESPACE_BLOB_DIR`): the bundle then carries the files' bytes under
+`blobs/`. Without it the backup only lists the files its records name, in `blobs.txt`, and you
+copy the blob directory yourself.
+
 Then check the bundle on its own, without a database:
 
 ```sh
@@ -161,8 +166,8 @@ To the new installation, by a channel you trust:
   wrote (`TRIPLESPACE_DUMPS_DIR`), queued exports' files (`TRIPLESPACE_BLOB_DIR`), and mail
   written by the `log` transport. The log does not depend on any of them;
 - any **rejects files** you kept from `triplespace sync --rejects …`, if you want them;
-- **uploaded file bytes**, if your instance has any: the export notes that it does not include
-  them yet.
+- **uploaded file bytes**, if your instance has any and the backup was written without
+  `--blobs include`: the `sha256/` directory of each wiki under `TRIPLESPACE_BLOB_DIR`.
 
 ## 7. Unseal the shares
 
@@ -192,6 +197,12 @@ createdb -h new-db triplespace
 triplespace restore --database "$NEW" --bundle /backups/instance-20261113 \
     --share alice.share
 ```
+
+For a backup that carries file bytes, add `--blob-dir data/blobs`, the directory the new server
+will be given: the restore copies them in and checks each against its hash. If you leave it
+out, the restore says so, and `triplespace restore-blobs --bundle … --blob-dir …` does that
+step later. Once the new server's store is in place, `triplespace verify-blobs --database "$NEW"
+--blob-dir data/blobs` checks that every file the log names is there.
 
 Pass `--share` once per share the set's threshold needs. The restore reads every file of the
 bundle through before it touches the database, so a bundle cut short or shares that do not open

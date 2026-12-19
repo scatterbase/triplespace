@@ -15,7 +15,9 @@
 //! comment part holds; and with a session, `token`, its CSRF token. The answer names the
 //! `erase` record and the parts erased. A page record's `content`, which sets its title
 //! and model, is refused (`ts-erase-structural`), and so is the text of a page's latest
-//! revision (`ts-erase-current`): the page is drawn from it, and is edited first.
+//! revision (`ts-erase-current`): the page is drawn from it, and is edited first. A file
+//! version, an `upload` record, may lose its `content`, which names its bytes (12 §5.2):
+//! for a `legal` or `privacy` reason.
 
 use axum::body::Bytes;
 use axum::extract::{Extension, Path, State};

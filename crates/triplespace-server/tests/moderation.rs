@@ -1100,6 +1100,8 @@ async fn protect_delete_undelete_and_hide() {
         tenant: Some(TENANT.into()),
         out: bundle.clone(),
         without_private: false,
+        blobs: None,
+        blob_dir: None,
     })
     .await
     .unwrap();

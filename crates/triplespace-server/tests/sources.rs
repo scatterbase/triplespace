@@ -1224,6 +1224,8 @@ async fn a_loaded_record_follows_its_entity(c: &Client, database: &str) {
         tenant: Some(TENANT.into()),
         out: bundle.clone(),
         without_private: false,
+        blobs: None,
+        blob_dir: None,
     })
     .await
     .unwrap();

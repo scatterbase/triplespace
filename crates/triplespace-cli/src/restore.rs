@@ -70,11 +70,81 @@ pub struct Restore {
     /// can then not log in, and the inboxes and preferences are empty.
     #[arg(long)]
     pub without_private: bool,
+    /// The blob store's directory, as the server will be given it: the files' bytes a
+    /// backup carries (`export --blobs include`) are copied into it.
+    #[arg(long, env = "TRIPLESPACE_BLOB_DIR")]
+    pub blob_dir: Option<PathBuf>,
+}
+
+/// What a restore did with the files a backup's records name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Files {
+    /// The backup lists none.
+    #[default]
+    None,
+    /// The backup lists this many references and carries no bytes.
+    Listed(usize),
+    /// The backup carries the bytes of this many references, and no store was named.
+    Carried(usize),
+    /// This many objects were copied into the store.
+    Copied(u64),
+}
+
+/// Copies the files' bytes a backup carries into a blob store, each hashed as it is
+/// written; what there was to do, and what was done.
+///
+/// # Errors
+///
+/// A list that cannot be read, bytes that do not hash to their key, a listed object the
+/// bundle lacks, or the store's failure.
+pub async fn restore_files(bundle: &Path, blob_dir: Option<&Path>) -> Result<Files> {
+    let Some(named) = crate::blobs::read_list(bundle)? else {
+        return Ok(Files::None);
+    };
+    let own = bundle.join(crate::blobs::DIR);
+    if !own.is_dir() {
+        return Ok(Files::Listed(named.len()));
+    }
+    let Some(dir) = blob_dir else {
+        return Ok(Files::Carried(named.len()));
+    };
+    let from = scatter_blob::BlobStore::filesystem(&own).context("the bundle's blobs")?;
+    let to = scatter_blob::BlobStore::filesystem(dir)
+        .with_context(|| format!("the blob store at {}", dir.display()))?;
+    Ok(Files::Copied(crate::blobs::copy(&from, &to, &named).await?))
+}
+
+/// `triplespace restore-blobs`' arguments.
+#[derive(Debug, clap::Args)]
+pub struct RestoreBlobs {
+    /// The backup bundle's directory.
+    #[arg(long)]
+    pub bundle: PathBuf,
+    /// The blob store's directory, as the server is given it.
+    #[arg(long, env = "TRIPLESPACE_BLOB_DIR")]
+    pub blob_dir: PathBuf,
+}
+
+/// Runs `triplespace restore-blobs`: the file step of a restore, alone.
+///
+/// # Errors
+///
+/// As [`restore_files`].
+pub async fn run_blobs(args: RestoreBlobs) -> Result<()> {
+    match restore_files(&args.bundle, Some(&args.blob_dir)).await? {
+        Files::Copied(n) => println!("files: {n} objects copied into {}", args.blob_dir.display()),
+        Files::None | Files::Listed(_) | Files::Carried(_) => {
+            println!("files: the bundle carries no bytes");
+        }
+    }
+    Ok(())
 }
 
 /// What a restore did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Restored {
+    /// What became of the files the backup's records name.
+    pub files: Files,
     /// Partitions registered.
     pub partitions: usize,
     /// Slots appended.
@@ -808,6 +878,11 @@ pub async fn restore_with(args: &Restore, migrator: &Migrator) -> Result<Restore
 
     // The grants of every partition the restore made.
     migrator.apply(&mut client).await.context("grants")?;
+    // The files' bytes, last: the database is whole without them, and the step can be
+    // run again alone.
+    restored.files = restore_files(&args.bundle, args.blob_dir.as_deref())
+        .await
+        .context("the files' bytes")?;
     Ok(restored)
 }
 
@@ -822,6 +897,18 @@ pub async fn run(args: Restore) -> Result<()> {
         "restored {} partitions ({} records), {} tables; projections rebuilt",
         r.partitions, r.slots, r.tables
     );
+    match (&r.files, &args.blob_dir) {
+        (Files::None, _) | (Files::Copied(_), None) => {}
+        (Files::Copied(n), Some(dir)) => {
+            println!("files: {n} objects copied into {}", dir.display());
+        }
+        (Files::Listed(n), _) => println!(
+            "note: the backup lists {n} file references and carries no bytes: the blob store              must hold them already (`triplespace verify-blobs` checks it)"
+        ),
+        (Files::Carried(n), _) => println!(
+            "note: the backup carries the bytes of {n} file references, which were NOT              restored: no --blob-dir was given. Run the restore's file step with              `triplespace restore-blobs --bundle … --blob-dir …`"
+        ),
+    }
     if args.without_private {
         println!(
             "note: restored without `private`: accounts cannot log in until their \

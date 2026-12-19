@@ -1761,6 +1761,8 @@ async fn a_bot_logs_in_reads_and_edits() {
         level: triplespace_cli::log_bundle::VerifyLevel::Bodies,
         records: false,
         keys: None,
+        blobs: triplespace_cli::blobs::Depth::Presence,
+        blob_dir: None,
     })
     .await
     .unwrap();
@@ -1794,6 +1796,8 @@ async fn a_bot_logs_in_reads_and_edits() {
         out: bundle.clone(),
         // No backup key set here: the log alone (0103 A7).
         without_private: true,
+        blobs: None,
+        blob_dir: None,
     })
     .await
     .unwrap();
@@ -1812,6 +1816,8 @@ async fn a_bot_logs_in_reads_and_edits() {
         level: VerifyLevel::Bodies,
         records: false,
         keys: None,
+        blobs: triplespace_cli::blobs::Depth::Presence,
+        blob_dir: None,
     };
     let reports = log_bundle::verify(&check).await.unwrap();
     for (p, r) in &reports {
@@ -1852,6 +1858,8 @@ async fn a_bot_logs_in_reads_and_edits() {
             tenant,
             out: bundle.join("refused"),
             without_private: false,
+            blobs: None,
+            blob_dir: None,
         })
         .await;
         assert!(refused.is_err(), "{scope:?}");

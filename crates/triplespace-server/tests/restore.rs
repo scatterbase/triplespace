@@ -283,6 +283,8 @@ async fn a_backup_restores_into_an_empty_database() {
         tenant: None,
         out: bundle.clone(),
         without_private: false,
+        blobs: None,
+        blob_dir: None,
     })
     .await
     .unwrap();
@@ -304,6 +306,7 @@ async fn a_backup_restores_into_an_empty_database() {
         bundle: bundle.clone(),
         shares,
         without_private: false,
+        blob_dir: None,
     };
     let refused = restore::restore(&args(&restored, vec![]))
         .await
@@ -371,6 +374,8 @@ async fn a_backup_restores_into_an_empty_database() {
         tenant: None,
         out: again.clone(),
         without_private: false,
+        blobs: None,
+        blob_dir: None,
     })
     .await
     .unwrap();
@@ -379,6 +384,8 @@ async fn a_backup_restores_into_an_empty_database() {
         level: log_bundle::VerifyLevel::Bodies,
         records: false,
         keys: None,
+        blobs: triplespace_cli::blobs::Depth::Presence,
+        blob_dir: None,
     })
     .await
     .unwrap();
@@ -406,6 +413,7 @@ async fn a_backup_restores_into_an_empty_database() {
         bundle: bundle.clone(),
         shares: vec![],
         without_private: true,
+        blob_dir: None,
     })
     .await
     .unwrap();
@@ -442,6 +450,7 @@ async fn a_backup_restores_into_an_empty_database() {
                 bundle,
                 shares: vec![share],
                 without_private: false,
+                blob_dir: None,
             })
             .await
             .unwrap_err();
@@ -536,6 +545,8 @@ async fn a_backup_restores_into_an_empty_database() {
         tenant: None,
         out: ahead.clone(),
         without_private: true,
+        blobs: None,
+        blob_dir: None,
     })
     .await
     .unwrap();

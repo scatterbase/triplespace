@@ -70,6 +70,14 @@ async fn setup(name: &str) -> Option<(String, PathBuf, PathBuf)> {
 }
 
 async fn site(database: &str, key_file: &std::path::Path, blobs: &std::path::Path) -> Router {
+    site_app(database, key_file, blobs).await.1
+}
+
+async fn site_app(
+    database: &str,
+    key_file: &std::path::Path,
+    blobs: &std::path::Path,
+) -> (App, Router) {
     let farm = triplespace_cli::common::farm_at(database).await.unwrap();
     let signing = triplespace_cli::common::signing_key(key_file).unwrap();
     let app = App::new(
@@ -87,7 +95,10 @@ async fn site(database: &str, key_file: &std::path::Path, blobs: &std::path::Pat
     )
     .unwrap();
     app.set_blobs(scatter_blob::BlobStore::filesystem(blobs).unwrap());
-    router_with(app, triplespace_api_rest::routes())
+    (
+        app.clone(),
+        router_with(app, triplespace_api_rest::routes()),
+    )
 }
 
 fn enc(s: &str) -> String {
@@ -830,15 +841,15 @@ async fn an_erased_version_is_served_to_no_one() {
         queued, 1,
         "the bytes no version names are queued for deletion"
     );
-    let refs: i32 = db
-        .query_one(
+    // A hash no version names has no row, as a rebuild derives (0039 A25).
+    let counted = db
+        .query_opt(
             "SELECT refs FROM view.blob WHERE scope = $1 AND sha256 = $2",
             &[&TENANT, &sha(&first)],
         )
         .await
-        .unwrap()
-        .get(0);
-    assert_eq!(refs, 0);
+        .unwrap();
+    assert!(counted.is_none());
 }
 
 /// A hidden field of a page's first form that has it.
@@ -1421,4 +1432,540 @@ async fn a_registry_serves_its_stored_credentials() {
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{missing}");
     }
+}
+
+/// 12 §5.2, §5.3 (0039 §9, §14, A25; 0083 §6): erasing a version's content takes its
+/// hash from the count; while another version names the hash the bytes stay, and once
+/// none does the hash is queued and the job deletes the object, after which nothing
+/// serves it. A version's bytes go only for a legal or a privacy reason. The job keeps the bytes of a queued hash that is referenced, the
+/// orphan sweep takes an object no record names once it is older than the grace, and the
+/// same bytes may be uploaded again.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn an_erased_version_loses_its_bytes() {
+    use axum::http::StatusCode;
+    use serde_json::json;
+    use triplespace_api_action::blob_worker;
+    const REST: &str = "/w/rest.php/triplespace/v0";
+
+    let Some((database, key_file, blobs)) = setup("tsblobdestroy_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let (app, router) = site_app(&database, &key_file, &blobs).await;
+    let mut owner = Browser {
+        router,
+        cookie: None,
+    };
+    owner.login("Owner", "owner-secret-1234").await;
+    let token = owner.csrf().await;
+    let (first, second) = (png(11), png(12));
+    let sha = |b: &[u8]| scatter_blob::Sha256::of(b).hex();
+    let at = |hash: &str| {
+        blobs
+            .join(TENANT)
+            .join("sha256")
+            .join(&hash[0..2])
+            .join(&hash[2..4])
+            .join(hash)
+    };
+    let (uploader, cookie) = (owner.router.clone(), owner.cookie.clone());
+    let upload = |name: &'static str, bytes: Vec<u8>| {
+        let (mut owner, token) = (
+            Browser {
+                router: uploader.clone(),
+                cookie: cookie.clone(),
+            },
+            token.clone(),
+        );
+        async move {
+            let r = owner
+                .multipart(
+                    "upload",
+                    &[
+                        ("filename", name),
+                        ("ignorewarnings", "1"),
+                        ("token", &token),
+                    ],
+                    Some(&bytes),
+                )
+                .await;
+            assert_eq!(r["upload"]["result"], "Success", "{name}: {r}");
+        }
+    };
+    // `Old.png` holds the first bytes and then the second; `Copy.png` the first.
+    upload("Old.png", first.clone()).await;
+    upload("Old.png", second.clone()).await;
+    upload("Copy.png", first.clone()).await;
+
+    let client = triplespace_cli::common::connect(&database).await.unwrap();
+    let versions = |title: &'static str| {
+        let client = &client;
+        async move {
+            client
+                .query(
+                    "SELECT v.partition, v.\"offset\", v.page_id
+                       FROM view.page p JOIN view.file_version v
+                         ON v.tenant = p.tenant AND v.page_id = p.page_id
+                      WHERE p.title = $1 ORDER BY v.\"offset\"",
+                    &[&title],
+                )
+                .await
+                .unwrap()
+                .iter()
+                .map(|r| {
+                    // A partition ID is stored as the same 64 bits, signed.
+                    let partition = u64::from_ne_bytes(r.get::<_, i64>(0).to_ne_bytes());
+                    (partition, r.get::<_, i64>(1), r.get::<_, i64>(2))
+                })
+                .collect::<Vec<_>>()
+        }
+    };
+    let refs = |hash: String| {
+        let client = &client;
+        async move {
+            client
+                .query_opt(
+                    "SELECT refs::bigint, state FROM view.blob WHERE sha256 = $1",
+                    &[&hash],
+                )
+                .await
+                .unwrap()
+                .map(|r| (r.get::<_, i64>(0), r.get::<_, String>(1)))
+        }
+    };
+    let queued = || {
+        let client = &client;
+        async move {
+            client
+                .query_one("SELECT count(*) FROM ops.blob_delete", &[])
+                .await
+                .unwrap()
+                .get::<_, i64>(0)
+        }
+    };
+    let body = json!({"reason": "privacy", "authority": "ticket:7", "token": token});
+    let old = versions("Old.png").await;
+    let copy = versions("Copy.png").await;
+    assert_eq!((old.len(), copy.len()), (2, 1));
+    assert_eq!(refs(sha(&first)).await, Some((2, "present".into())));
+
+    // A version's bytes go for a legal or a privacy reason, and for no other.
+    let mut other = body.clone();
+    other["reason"] = json!("operational");
+    for path in [
+        format!("{REST}/record/{}/{}/erase", old[0].0, old[0].1),
+        format!("{REST}/page/{}/erase", copy[0].2),
+    ] {
+        let (status, _, answer) = owner.raw("POST", &path, &[], Some(other.clone())).await;
+        let answer: Value = serde_json::from_slice(&answer).unwrap();
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {answer}");
+        assert_eq!(answer["code"], "ts-erase-reason", "{path}: {answer}");
+    }
+
+    // An old version is erased: its hash is counted once less, and the bytes stay, since
+    // `Copy.png` still names them.
+    let (status, _, answer) = owner
+        .raw(
+            "POST",
+            &format!("{REST}/record/{}/{}/erase", old[0].0, old[0].1),
+            &[],
+            Some(body.clone()),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&answer)
+    );
+    assert_eq!(refs(sha(&first)).await, Some((1, "present".into())));
+    assert_eq!(queued().await, 0);
+    assert_eq!(blob_worker::drain(&app).await.unwrap().destroyed, 0);
+    assert!(at(&sha(&first)).exists());
+
+    // The page erased whole takes its one version, and no version names the hash now: it
+    // is queued, and the job deletes the object.
+    let (status, _, answer) = owner
+        .raw(
+            "POST",
+            &format!("{REST}/page/{}/erase", copy[0].2),
+            &[],
+            Some(body.clone()),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&answer)
+    );
+    assert_eq!(refs(sha(&first)).await, None);
+    assert_eq!(queued().await, 1);
+    assert!(at(&sha(&first)).exists(), "destroying is the job's");
+    let pass = blob_worker::drain(&app).await.unwrap();
+    assert_eq!((pass.destroyed, pass.kept, pass.failed), (1, 0, 0));
+    assert!(!at(&sha(&first)).exists());
+    assert_eq!(refs(sha(&first)).await, None);
+    assert_eq!(queued().await, 0);
+    let (status, _, _) = owner
+        .raw(
+            "GET",
+            &format!("/media/file/{}/Old.png", sha(&first)),
+            &[],
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // A queued hash that a version names keeps its bytes: the job checks the count.
+    client
+        .execute(
+            "INSERT INTO ops.blob_delete (scope, sha256, reason) VALUES ($1, $2, 'erase')",
+            &[&TENANT, &sha(&second)],
+        )
+        .await
+        .unwrap();
+    let pass = blob_worker::drain(&app).await.unwrap();
+    assert_eq!((pass.destroyed, pass.kept, pass.failed), (0, 1, 0));
+    assert!(at(&sha(&second)).exists());
+    assert_eq!(queued().await, 0);
+
+    // An object no record names is left within the grace and swept after it; what a
+    // version names is not touched, and a path outside the layout is reported.
+    let stray = scatter_blob::BlobStore::filesystem(&blobs).unwrap();
+    let scope = scatter_blob::Scope::parse(TENANT).unwrap();
+    let orphan = stray
+        .put(&scope, scatter_blob::Bytes::from_static(b"left behind"))
+        .await
+        .unwrap();
+    let orphan = at(&orphan.digest.sha256.hex());
+    std::fs::write(blobs.join(TENANT).join("note.txt"), b"not ours").unwrap();
+    let now = std::time::SystemTime::now();
+    let done = blob_worker::sweep(&app, now).await.unwrap();
+    let ours = |done: &[(String, blob_worker::Swept)]| {
+        done.iter().find(|(t, _)| t == TENANT).unwrap().1.clone()
+    };
+    assert_eq!(ours(&done).orphans, 0);
+    assert!(orphan.exists());
+    let later = now + std::time::Duration::from_hours(25);
+    let done = ours(&blob_worker::sweep(&app, later).await.unwrap());
+    assert_eq!((done.orphans, done.behind), (1, false));
+    assert_eq!(done.strays.len(), 1, "{:?}", done.strays);
+    assert!(!orphan.exists());
+    assert!(at(&sha(&second)).exists());
+    assert!(blobs.join(TENANT).join("note.txt").exists());
+
+    // The same bytes are uploaded again: they are stored and counted as before.
+    upload("Again.png", first.clone()).await;
+    assert!(at(&sha(&first)).exists());
+    assert_eq!(refs(sha(&first)).await, Some((1, "present".into())));
+
+    // A rebuild derives the same rows, queues nothing and destroys nothing (0083 §6).
+    let views = || {
+        let client = &client;
+        async move {
+            let mut out = Vec::new();
+            for table in ["view.file", "view.file_version", "view.blob"] {
+                let rows: String = client
+                    .query_one(
+                        &format!(
+                            "SELECT coalesce(json_agg(t ORDER BY t::text)::text, '') FROM {table} t"
+                        ),
+                        &[],
+                    )
+                    .await
+                    .unwrap()
+                    .get(0);
+                out.push(rows);
+            }
+            out
+        }
+    };
+    let before = views().await;
+    let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
+    triplespace_cli::status::rebuild_database(&database, &farm)
+        .await
+        .expect("the rebuild");
+    assert_eq!(views().await, before);
+    assert_eq!(queued().await, 0);
+    let pass = blob_worker::drain(&app).await.unwrap();
+    assert_eq!((pass.destroyed, pass.kept, pass.failed), (0, 0, 0));
+    assert!(at(&sha(&first)).exists() && at(&sha(&second)).exists());
+}
+
+/// 12 §9; 01 §8.2, §8.3 (0039 §14, A25): a bundle written with `--blobs include` lists
+/// what its records name and carries the bytes; `verify` holds the list to the records
+/// and the bytes to their hashes, and fails on an object that is missing or changed; a
+/// backup lists its files by default and an export carries nothing; the file step of a
+/// restore copies the bytes into another store. `verify-blobs` checks the running
+/// instance's store against its log, where an erased version's bytes are not missed, an
+/// object nothing names is an orphan, and a named object that is gone is a failure.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_bundle_carries_the_files_its_records_name() {
+    use triplespace_cli::blobs::{self, Carry, Checked, Depth, VerifyBlobs};
+    use triplespace_cli::log_bundle::{self, Export, Scope};
+
+    let Some((database, key_file, store)) = setup("tsblobbundle_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let (app, router) = site_app(&database, &key_file, &store).await;
+    let mut owner = Browser {
+        router,
+        cookie: None,
+    };
+    owner.login("Owner", "owner-secret-1234").await;
+    let token = owner.csrf().await;
+    let (first, second) = (png(21), png(22));
+    let sha = |b: &[u8]| scatter_blob::Sha256::of(b).hex();
+    let object = |root: &std::path::Path, hash: &str| {
+        root.join(TENANT)
+            .join("sha256")
+            .join(&hash[0..2])
+            .join(&hash[2..4])
+            .join(hash)
+    };
+    for bytes in [&first, &second] {
+        let r = owner
+            .multipart(
+                "upload",
+                &[
+                    ("filename", "Kept.png"),
+                    ("ignorewarnings", "1"),
+                    ("token", &token),
+                ],
+                Some(bytes),
+            )
+            .await;
+        assert_eq!(r["upload"]["result"], "Success", "{r}");
+    }
+    let dir = store.parent().unwrap().to_path_buf();
+    let export = |scope: Scope, carry: Option<Carry>, name: &'static str| {
+        let (database, store, out) = (database.clone(), store.clone(), dir.join(name));
+        async move {
+            log_bundle::export(&Export {
+                database,
+                scope,
+                tenant: Some(TENANT.into()),
+                out: out.clone(),
+                without_private: true,
+                blobs: carry,
+                blob_dir: Some(store),
+            })
+            .await
+            .unwrap();
+            out
+        }
+    };
+    let live = |depth: Depth| {
+        let (database, blob_dir) = (database.clone(), store.clone());
+        async move {
+            blobs::verify_blobs(&VerifyBlobs {
+                database,
+                blob_dir,
+                tenant: None,
+                depth,
+            })
+            .await
+            .unwrap()
+        }
+    };
+
+    // The running instance: both versions' bytes are there and intact.
+    let report = live(Depth::Full).await;
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!((report.named, report.orphans.len()), (2, 0));
+
+    // A backup with the bytes: listed, carried, and verified at both depths.
+    let bundle = export(Scope::Backup, Some(Carry::Include), "with-bytes").await;
+    let listed = blobs::read_list(&bundle).unwrap().unwrap();
+    assert_eq!(
+        listed
+            .iter()
+            .map(|(_, s, h)| (s.as_str(), h.clone()))
+            .collect::<Vec<_>>(),
+        {
+            let mut both = vec![(TENANT, sha(&first)), (TENANT, sha(&second))];
+            both.sort();
+            both
+        }
+    );
+    let carried = bundle.join(blobs::DIR);
+    assert_eq!(
+        std::fs::read(object(&carried, &sha(&first))).unwrap(),
+        first
+    );
+    for depth in [Depth::Presence, Depth::Full] {
+        let Checked::Report(report) = blobs::verify_bundle(&bundle, None, depth).await.unwrap()
+        else {
+            panic!("the bundle carries its files");
+        };
+        assert!(report.is_clean(), "{report:?}");
+        assert_eq!((report.named, report.orphans.len()), (2, 0));
+    }
+
+    // The file step of a restore copies them into another store, and again is a no-op.
+    let elsewhere = dir.join("restored-blobs");
+    let done = triplespace_cli::restore::restore_files(&bundle, Some(&elsewhere))
+        .await
+        .unwrap();
+    assert_eq!(done, triplespace_cli::restore::Files::Copied(2));
+    assert_eq!(
+        std::fs::read(object(&elsewhere, &sha(&second))).unwrap(),
+        second
+    );
+    let done = triplespace_cli::restore::restore_files(&bundle, Some(&elsewhere))
+        .await
+        .unwrap();
+    assert_eq!(done, triplespace_cli::restore::Files::Copied(0));
+    let done = triplespace_cli::restore::restore_files(&bundle, None)
+        .await
+        .unwrap();
+    assert_eq!(done, triplespace_cli::restore::Files::Carried(2));
+
+    // Bytes changed in the bundle pass `presence` and fail `full`; bytes gone fail both;
+    // a list that names what no record does fails; an object nothing names is an orphan.
+    std::fs::write(object(&carried, &sha(&first)), b"not the file").unwrap();
+    let check = |depth: Depth| {
+        let bundle = bundle.clone();
+        async move {
+            match blobs::verify_bundle(&bundle, None, depth).await.unwrap() {
+                Checked::Report(report) => report,
+                other => panic!("{other:?}"),
+            }
+        }
+    };
+    assert!(check(Depth::Presence).await.is_clean());
+    let report = check(Depth::Full).await;
+    assert_eq!(report.corrupt, vec![format!("{TENANT}/{}", sha(&first))]);
+    // A restore refuses the changed bytes, and leaves nothing at the address they claim.
+    let refused = dir.join("refused-blobs");
+    let e = triplespace_cli::restore::restore_files(&bundle, Some(&refused))
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{e:#}").contains("does not hash to its key"),
+        "{e:#}"
+    );
+    assert!(!object(&refused, &sha(&first)).exists());
+    std::fs::remove_file(object(&carried, &sha(&first))).unwrap();
+    let report = check(Depth::Presence).await;
+    assert_eq!(report.missing, vec![format!("{TENANT}/{}", sha(&first))]);
+    std::fs::write(object(&carried, &sha(&first)), &first).unwrap();
+    let extra = scatter_blob::BlobStore::filesystem(&carried).unwrap();
+    extra
+        .put(
+            &scatter_blob::Scope::parse(TENANT).unwrap(),
+            scatter_blob::Bytes::from_static(b"nobody's"),
+        )
+        .await
+        .unwrap();
+    let report = check(Depth::Full).await;
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!(report.orphans.len(), 1);
+    let list = std::fs::read_to_string(bundle.join(blobs::LIST)).unwrap();
+    let partition = list.split(' ').next().unwrap().to_owned();
+    std::fs::write(
+        bundle.join(blobs::LIST),
+        format!("{list}{partition} {TENANT} {}\n", sha(b"never uploaded")),
+    )
+    .unwrap();
+    let report = check(Depth::Presence).await;
+    assert_eq!(report.unlisted.len(), 1, "{report:?}");
+    assert!(!report.is_clean());
+
+    // A backup lists its files unless told otherwise, and is checked against a store that
+    // is named; an export carries nothing of them.
+    let bundle = export(Scope::Backup, None, "listed").await;
+    assert!(!bundle.join(blobs::DIR).exists());
+    assert_eq!(
+        blobs::verify_bundle(&bundle, None, Depth::Presence)
+            .await
+            .unwrap(),
+        Checked::ListOnly(2)
+    );
+    let Checked::Report(report) = blobs::verify_bundle(&bundle, Some(&store), Depth::Full)
+        .await
+        .unwrap()
+    else {
+        panic!("a store was named");
+    };
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!(
+        triplespace_cli::restore::restore_files(&bundle, Some(&elsewhere))
+            .await
+            .unwrap(),
+        triplespace_cli::restore::Files::Listed(2)
+    );
+    let bundle = export(Scope::Export, None, "public").await;
+    assert!(!bundle.join(blobs::LIST).exists());
+    assert_eq!(
+        blobs::verify_bundle(&bundle, None, Depth::Presence)
+            .await
+            .unwrap(),
+        Checked::NotListed
+    );
+
+    // The old version erased and its bytes destroyed: the log no longer names them, so
+    // neither the running instance nor a new bundle misses them.
+    let client = triplespace_cli::common::connect(&database).await.unwrap();
+    let old = client
+        .query_one(
+            "SELECT partition, \"offset\" FROM view.file_version WHERE sha256 = $1",
+            &[&sha(&first)],
+        )
+        .await
+        .unwrap();
+    let partition = u64::from_ne_bytes(old.get::<_, i64>(0).to_ne_bytes());
+    let (status, _, answer) = owner
+        .raw(
+            "POST",
+            &format!(
+                "/w/rest.php/triplespace/v0/record/{partition}/{}/erase",
+                old.get::<_, i64>(1)
+            ),
+            &[],
+            Some(serde_json::json!({"reason": "legal", "authority": "court:1", "token": token})),
+        )
+        .await;
+    assert_eq!(
+        status,
+        axum::http::StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&answer)
+    );
+    // Queued and not yet destroyed, the object is one nothing names.
+    let report = live(Depth::Presence).await;
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!((report.named, report.orphans.len()), (1, 1));
+    let pass = triplespace_api_action::blob_worker::drain(&app)
+        .await
+        .unwrap();
+    assert_eq!(pass.destroyed, 1);
+    let report = live(Depth::Full).await;
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!((report.named, report.orphans.len()), (1, 0));
+    let bundle = export(Scope::Backup, Some(Carry::Include), "after-erasure").await;
+    assert_eq!(blobs::read_list(&bundle).unwrap().unwrap().len(), 1);
+    assert!(!object(&bundle.join(blobs::DIR), &sha(&first)).exists());
+
+    // A named object that is gone with no erasure to account for it is a failure, and a
+    // bundle cannot be written with its bytes.
+    std::fs::remove_file(object(&store, &sha(&second))).unwrap();
+    let report = live(Depth::Presence).await;
+    assert_eq!(report.missing, vec![format!("{TENANT}/{}", sha(&second))]);
+    let e = log_bundle::export(&Export {
+        database: database.clone(),
+        scope: Scope::Backup,
+        tenant: Some(TENANT.into()),
+        out: dir.join("cannot"),
+        without_private: true,
+        blobs: Some(Carry::Include),
+        blob_dir: Some(store.clone()),
+    })
+    .await
+    .unwrap_err();
+    assert!(format!("{e:#}").contains("holds no object"), "{e:#}");
 }

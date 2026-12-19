@@ -23,6 +23,7 @@ triplespace-cache.workspace = true
 mimalloc = { workspace = true, optional = true }
 scatter-challenge.workspace = true
 scatter-log.workspace = true
+scatter-blob.workspace = true
 scatter-integrity.workspace = true
 scatter-log-postgres.workspace = true
 scatter-projection.workspace = true

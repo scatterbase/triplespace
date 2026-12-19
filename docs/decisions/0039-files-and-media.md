@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-18 (A24)
+- **Updated:** 2026-12-18 (A25)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0007](0007-actor-identity.md), [0019](0019-discussions.md), [0040](0040-instance-prerogatives.md), [0041](0041-content-models.md)
 
@@ -346,3 +346,11 @@ Replaced text: none.
 - **Summary:** A public media response's `Cache-Tag` adds `record:{partition}:{offset}` of the version's upload record, `page:{page id}` of its file page and `tenant:{slug}` to `blob:{scope}:{h}` and `file:{tenant}:{page id}`, since those three are what hiding or erasing a version, deleting its page and making the wiki private already queue, and nothing queued the other two, so such a change left a public copy at the proxy for up to 30 days. A version's file page is the subject of its upload record for these purges, as an activity row would make it: hiding or erasing a version bumps the page's generation and queues its tag, which `prop=imageinfo` answers carry. A purge of the `blob:` and `file:` tags themselves is still not built. 12 §4.4.
 
 Replaced text: 12 §4.4.
+
+### A25. How bytes are destroyed, swept, carried and verified
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while building destruction for blobs, 2026-12-18; confirmed by James, 2026-12-18
+- **Change:** extends §9, §14; amends §20
+- **Summary:** Nine calls made in the job that destroys bytes, the sweeps, and blobs in bundles and `verify`, on top of A23, which made the erase route take upload records and queue the hash. (1) The rule that a version's bytes go only for `legal` or `privacy` is enforced on both erase routes (`ts-erase-reason`). (2) The erasure also queues the purge of the hash's L2 tag, `blob:{scope}:{h}`, in its own transaction. (3) A hash no version names has no row in `view.blob`, where A19 kept one at `refs = 0`: a rebuild cannot derive a row for a hash the log no longer holds, and the two must agree; the erasure queues the hash where no row counts it, and `state` is unused. (4) The job's lock is a transaction-scoped advisory lock on the scope and hash, which an upload also takes before appending its record and holds until it commits; an upload that finds its bytes just destroyed fails with `ts-upload-raced`. The job leaves a hash queued while the file projection is behind its partition. (5) One worker in the server drains the queue as it fills and runs, hourly, the stash's expiry and the orphan sweep; the sweep deletes unreferenced content-addressed objects and stash objects with no entry once older than `files.orphan_grace`, does nothing while the file projection is behind, leaves jobs' output, and reports stray paths without deleting them. (6) A bundle's `blobs/` is a blob store, `blobs/{scope}/sha256/…`, not `blobs/sha256/…`: scopes are an isolation boundary and stay apart, and one code path copies and verifies either store. Its list is `blobs.txt`, made from the bundle's own records, so an export carries nothing of a withheld version. A backup defaults to `list`, an export to `omit`. (7) `restore --blob-dir` copies the carried bytes, hashing each; `restore-blobs` is that step alone; a restore with no store named warns and does not fail. (8) `verify` checks a bundle's files at level 2, at `--blobs presence|full`; a running instance is checked by a command of its own, `verify-blobs`, which reads the log and not the views, and treats orphans and strays as findings, not failures. (9) A call made here and withdrawn: refusing by record the content of the version a reader is being served. A23 (1) refuses no version as the current one, was merged first, and stands. Not built: expunge, takedown, reclamation, thumbnails, and the removal forms in the UI. Chapter sections changed: 12 §5.2, §5.3, §9; 03 §4.9; 01 §8.2, §8.3.
+- **Replaced text:** 03 §4.9; 12 §5.3; 01 §8.2, §8.3.
