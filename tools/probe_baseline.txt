@@ -423,7 +423,6 @@ setting federation.replay_window
 setting federation.talk_pages
 setting feeds.related_limit
 setting files.commons_repo
-setting files.orphan_grace
 setting files.reclaim_after
 setting files.repos
 setting files.share
