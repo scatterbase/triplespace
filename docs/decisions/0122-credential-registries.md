@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-18 (A19)
+- **Updated:** 2026-12-18 (A21)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -319,3 +319,21 @@ Replaced text: 25 §4.3.
 - **Summary:** Two calls added to the check before serving (A12). (1) A stored document's `id` must be the IRI of the route that serves it, `{tenant base}…/credential/{award ID}` for an award and `{tenant base}…/credential/status/{n}` for list `n`, as A13 builds them, under either REST base the route is served at, as (2) of A12 reads a proof's key; without it, an award's `credential` statement could name another holder's file, or one list's file hold another list, and either would be served. (2) A status list is refused, answered as a missing one with no older version in its place, where an older version of its file passes the same check and gives a later `validFrom`: otherwise anyone who may upload could store a list an issuer signed before a revocation and undo it. Only older versions that claim a later `validFrom` are verified, so a list re-signed in order costs no extra proof check; an older version whose bytes are erased or gone counts for nothing; and a list whose `validFrom` equals the newest stored one's is served, since two issuers that sign at once write the same bits. The alternative weighed for (2) was a stored high-water mark per list, which needs a table and a writer, where the file's own versions already hold the answer. 25 §6.
 
 Replaced text: none.
+
+### A20. An award is a create under its request's ID, and the documents the registry builds
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while building the issuer's award write and the issuer documents, 2026-12-18; unconfirmed
+- **Change:** amends §9; extends §10, §12
+- **Summary:** Four calls. (1) An award is written with an ordinary signed create under the ID its request names, not with `create-or-add` matched on its `request` statement: since A17 the ID is what ties the write to the request, and a signed write covers one record whose bytes the client states, which the job path's match does not give. (2) An issuer whose create finds the award already written is answered `ts-credential-awarded` with the ID, or `editconflict` where two creates crossed, and nothing is appended; this stands in for a matched write that answers with the award as it stands. (3) The issuer profile lists a `Multikey` for each key in force of each member of `credential-issuer`; a key's own document is served, revoked or not, while its account is a member, and not after it leaves, as A12 has it for a credential the key signed. (4) An achievement is built in `site.language`; an item with no label in it, or with a `recipient` statement, is answered as missing. The three documents are `application/ld+json`. Whether a third-party verifier resolves `verificationMethod` on the profile under the Open Badges contexts alone has not been tested. The chapter text is 25 §4.3, §5.2.
+
+Replaced text: 25 §4.3.
+
+### A21. The issuer command
+
+- **Date:** 2026-12-18
+- **Source:** Direct: James, design discussion of 2026-12-18, for calls 1 to 4; Direct: Claude, while building the issuer command, 2026-12-18, for calls 5 to 11; unconfirmed
+- **Change:** amends §9, §13; extends §8, §10, §15
+- **Summary:** Eleven calls. James chose: (1) the issuer stays a command of `triplespace-cli`, which takes `triplespace-client` and `triplespace-credentials`; the crate map already lets the binaries depend on any crate. (2) It signs in with the secret of one of its subsidiary's API keys, as a bot password, over `https`. (3) `GET /credential/requests` answers an issuer with the registry under `registry`: base, name, content language, the role map and the status lists' validity, so the issuer reads no setting. (4) The issuer signs the bytes the server would append, which `ts-bad-signature` returns, once it has checked that they say what it meant and no more, rather than repeat the server's normalising. Made while building: (5) `credential-issuer` holds `upload`, `reupload` and `reupload-own`, where §13 gave it nothing: a new subsidiary holds none of them, and an issuer that cannot upload cannot issue. (6) The issuer polls the request list, every 30 seconds by default, rather than read the activity stream. (7) The list's facts say, for a pending revocation, whether the award stands, is revoked or is no award, and give each link's login issuer by name. (8) An award's statement IDs are drawn from the request and the role, and its label is the achievement's label and the name shown. (9) An issuer signs a status list for any list that has an award and is not served yet, and reads the revoked awards from the requests' states, so an award revoked by other means than a request is not in the list. (10) The base of a registry's documents is `{tenant base}/w/rest.php/triplespace/v0`, where the credential routes are served, for the three documents the registry builds (A20) and for what the issuer builds, so every IRI resolves and a credential's `id` is its own route; the profile's `url` stays the registry's address, and the list gives both, as `base` and `site`. An issuer gives a status list no `validFrom` earlier than the standing list's. (11) The signing key file is 64 hexadecimal digits, written by `credential key --generate` and never overwritten. An upload carries no `ts-signature`, under `signing.require_for_bot` too: the proof in the file is what vouches for it. The chapter text is 25 §4.2, §4.3, §5.1, §6.
+
+Replaced text: 25 §4.2, §6.

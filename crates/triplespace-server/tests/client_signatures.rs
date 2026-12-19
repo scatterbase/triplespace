@@ -285,6 +285,11 @@ async fn a_subsidiary_signs_its_writes() {
         },
     )
     .unwrap();
+    // The credentials an issuer uploads (25 §4.3).
+    let blobs = std::env::temp_dir().join(format!("ts-client-signatures-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&blobs);
+    std::fs::create_dir_all(&blobs).unwrap();
+    app.set_blobs(scatter_blob::BlobStore::filesystem(&blobs).unwrap());
     let api = router_with(app.clone(), triplespace_api_rest::routes());
     let db = triplespace_db::scratch::pools(&database, 2);
     let sdk = SiteClient::new(ServiceTransport::new(api.clone()));
@@ -1119,4 +1124,402 @@ async fn a_subsidiary_signs_its_writes() {
         .api_post(&create(&lapsed, "Late", None, &token_one))
         .await;
     assert_eq!(refused["error"]["code"], "ts-id-not-reserved", "{refused}");
+
+    // 0024 A36; 0122 A17; 25 §4.3: a pending request to award holds its award's ID for
+    // the registry's issuers. An issuer creates under it with no reservation of its own;
+    // no one else does, and a refused request holds nothing.
+    let ask = json!({"act": "award", "achievement": "Q12", "holder": "Nobody",
+        "name": "No One", "name_source": "self"});
+    let r = alice
+        .write("POST", "/credential/requests", ask.clone())
+        .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
+    let award = r.body["request"]["award"].as_str().unwrap().to_owned();
+    let refused = two
+        .api_post(&create(&award, "Award", None, &token_two))
+        .await;
+    assert_eq!(
+        refused["error"]["code"], "ts-id-not-reserved",
+        "a subsidiary that is no issuer: {refused}"
+    );
+    let refused = alice
+        .api_post(&create(&award, "Award", None, &token_alice))
+        .await;
+    assert_eq!(
+        refused["error"]["code"], "ts-id-not-reserved",
+        "staff file requests and write no awards: {refused}"
+    );
+    let entity = |id: &str| {
+        json!({"op": "create", "id": id, "entity": {"id": id, "type": "item",
+            "labels": {"en": {"language": "en", "value": "Award"}},
+            "descriptions": {}, "aliases": {}, "claims": {}, "sitelinks": {}}})
+    };
+    let proof = next.sign(&entity(&award), None).unwrap();
+    let made = one
+        .api_post(&create(&award, "Award", Some(&proof), &token_one))
+        .await;
+    assert_eq!(made["success"], 1, "{made}");
+    assert_eq!(made["entity"]["id"], award.as_str(), "{made}");
+    // Once: the ID has a record now, and an issuer that comes second is told the
+    // request is awarded (0122 A20).
+    let again = one
+        .api_post(&create(&award, "Award", Some(&proof), &token_one))
+        .await;
+    assert_eq!(again["error"]["code"], "ts-credential-awarded", "{again}");
+    assert_eq!(again["error"]["id"], award.as_str(), "{again}");
+    assert_eq!(revisions(&db, &award).await, 1);
+    // 0122 §10, §12; 25 §5.2: the registry's issuer profile lists the key in force,
+    // each key resolves as a Multikey, the revoked one included, and an achievement is
+    // served from its item. Anyone reads them.
+    let mut reader = Client {
+        router: api.clone(),
+        cookie: None,
+        bearer: None,
+    };
+    let profile = reader.rest("GET", "/credential/issuer", None).await;
+    assert_eq!(profile.status, StatusCode::OK, "{}", profile.text);
+    // Every IRI a document carries is where its route is served.
+    let base = format!("https://{HOST}{REST}");
+    assert_eq!(
+        profile.body["id"],
+        format!("{base}/credential/issuer").as_str()
+    );
+    assert_eq!(profile.body["type"], json!(["Profile"]));
+    let methods = profile.body["verificationMethod"].as_array().unwrap();
+    assert_eq!(
+        methods.len(),
+        1,
+        "the key in force, not the revoked one: {}",
+        profile.body
+    );
+    let key_iri = format!("{base}/credential/key/{}", next.key_id());
+    assert_eq!(methods[0]["id"], key_iri.as_str(), "{}", profile.body);
+    assert_eq!(methods[0]["type"], "Multikey");
+    assert_eq!(methods[0]["controller"], profile.body["id"]);
+    let public = triplespace_credentials::multibase::public_key(
+        methods[0]["publicKeyMultibase"].as_str().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(public.to_bytes(), next.public_key());
+    let r = reader
+        .rest("GET", &format!("/credential/key/{}", next.key_id()), None)
+        .await;
+    assert_eq!(r.body, methods[0], "{}", r.text);
+    let r = reader
+        .rest("GET", &format!("/credential/key/{}", signer.key_id()), None)
+        .await;
+    assert_eq!(
+        r.status,
+        StatusCode::OK,
+        "a revoked key stays resolvable: {}",
+        r.text
+    );
+    assert!(r.body["revoked"].is_string(), "{}", r.body);
+    let r = reader.rest("GET", "/credential/key/nosuchkey", None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.text);
+    let r = reader
+        .rest("GET", &format!("/credential/achievement/{award}"), None)
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(
+        r.body["id"],
+        format!("{base}/credential/achievement/{award}").as_str()
+    );
+    assert_eq!(r.body["type"], json!(["Achievement"]));
+    assert_eq!(r.body["name"], "Award");
+    let r = reader
+        .rest("GET", "/credential/achievement/Q999999", None)
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.text);
+
+    // A refused request's ID is nobody's.
+    let r = alice.write("POST", "/credential/requests", ask).await;
+    let filed = r.body["request"].clone();
+    let lost = filed["award"].as_str().unwrap().to_owned();
+    let now = u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_micros(),
+    )
+    .unwrap();
+    let event = json!({"type": "credential", "action": "refuse", "time": now,
+        "target": {"kind": "record", "partition": filed["partition"], "offset": filed["offset"]},
+        "params": {"reason": "ts-credential-recipient"}});
+    let r = one
+        .write(
+            "POST",
+            &format!(
+                "/credential/requests/{}/refusal",
+                filed["id"].as_str().unwrap()
+            ),
+            json!({"reason": "ts-credential-recipient", "time": now,
+                "ts-signature": next.sign(&event, None).unwrap().to_json()}),
+        )
+        .await;
+    assert_eq!(r.body["refused"], true, "{}", r.body);
+    let proof = next.sign(&entity(&lost), None).unwrap();
+    let refused = one
+        .api_post(&create(&lost, "Award", Some(&proof), &token_one))
+        .await;
+    assert_eq!(refused["error"]["code"], "ts-id-not-reserved", "{refused}");
+
+    // 0122 §9, A21; 25 §4.2, §4.3: the issuer command, a client of the API with the
+    // subsidiary's password and its signing key, carries out what is pending: it
+    // refuses what fails a check, awards what passes, with the signed credential
+    // uploaded under the award's ID and one signed create, and revokes.
+    let mut roles = serde_json::Map::new();
+    for (role, datatype) in [
+        ("achievement", "wikibase-item"),
+        ("recipient", "url"),
+        ("recipient-name", "string"),
+        ("awarded", "time"),
+        ("expires", "time"),
+        ("revoked", "time"),
+        ("request", "external-id"),
+        ("credential", "localMedia"),
+        ("criteria", "url"),
+        ("name-source", "string"),
+        ("revocation-reason", "string"),
+    ] {
+        let data =
+            json!({"labels": {"en": {"language": "en", "value": role}}, "datatype": datatype});
+        let made = alice
+            .api_post(&format!(
+                "action=wbeditentity&new=property&data={}&token={}",
+                enc(&data.to_string()),
+                enc(&token_alice)
+            ))
+            .await;
+        let id = made["entity"]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{role}: {made}"));
+        roles.insert(format!("credentials.property.{role}"), json!(id));
+    }
+    roles.insert("credentials.require_link".into(), json!("none"));
+    roles.insert("site.name".into(), json!("Test Registry"));
+    let base_now = alice.rest("GET", "/settings", None).await.body["base"].clone();
+    let r = alice
+        .write(
+            "PATCH",
+            "/settings",
+            json!({"set": roles, "base": base_now}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let data = json!({"labels": {"en": {"language": "en", "value": "API Readiness"}},
+        "descriptions": {"en": {"language": "en", "value": "Can use the API"}}});
+    let made = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={}&token={}",
+            enc(&data.to_string()),
+            enc(&token_alice)
+        ))
+        .await;
+    let achievement = made["entity"]["id"]
+        .as_str()
+        .expect("an achievement")
+        .to_owned();
+    let r = alice
+        .write(
+            "PATCH",
+            "/account/preferences",
+            json!({"set": {"credentials.name": "Alice A. Lovelace"}}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let alice_key: String = db
+        .server
+        .get()
+        .await
+        .unwrap()
+        .query_one("SELECT actor_key FROM view.actor WHERE name = 'Alice'", &[])
+        .await
+        .unwrap()
+        .get(0);
+    let ask = |name: &str, achievement: &str| {
+        json!({"act": "award", "achievement": achievement, "holder": alice_key,
+            "name": name, "name_source": "self", "expires": "2030-01-01T00:00:00Z"})
+    };
+    let r = alice
+        .write(
+            "POST",
+            "/credential/requests",
+            ask("Alice A. Lovelace", &achievement),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
+    let good = r.body["request"].clone();
+    let granted = good["award"].as_str().unwrap().to_owned();
+    let r = alice
+        .write(
+            "POST",
+            "/credential/requests",
+            ask("Someone Else", &achievement),
+        )
+        .await;
+    let misnamed = r.body["request"]["id"].as_str().unwrap().to_owned();
+    let r = alice
+        .write(
+            "POST",
+            "/credential/requests",
+            ask("Alice A. Lovelace", "Q999999"),
+        )
+        .await;
+    let no_achievement = r.body["request"]["id"].as_str().unwrap().to_owned();
+
+    let session = triplespace_cli::credential::Session::new(
+        SiteClient::new(ServiceTransport::new(api.clone())),
+        Some(HOST),
+        &format!("https://{HOST}"),
+        Some(SocketAddr::from(([203, 0, 113, 9], 50000))),
+    );
+    // An issuer's key carries the grants its writes need: entities, pages for the file
+    // pages, and uploads, another issuer's status list among them (0024 A37).
+    let r = alice
+        .write(
+            "POST",
+            "/account/subsidiaries/IssuerOne/keys",
+            json!({"label": "awards", "expires_days": 1,
+                "grants": ["editentity", "createeditmovepage", "uploadeditmovefile"]}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let password = r.body["issued"]["secret"].as_str().unwrap().to_owned();
+    let mut issuer = triplespace_cli::credential::Issuer::new(session, &[8; 32]);
+    issuer
+        .session
+        .login("IssuerOne@awards", &password)
+        .await
+        .unwrap();
+    let clock = || {
+        u64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_micros(),
+        )
+        .unwrap()
+    };
+    // A proof's `created` is to the second, and a key signs from when it was registered
+    // (25 §6): this test registered its key within the second.
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let report = issuer.pass(clock()).await.unwrap();
+    assert_eq!(report.skipped, vec![], "{report:?}");
+    assert_eq!(report.awarded, vec![granted.clone()], "{report:?}");
+    assert!(
+        report
+            .refused
+            .contains(&(misnamed.clone(), "ts-credential-name"))
+            && report
+                .refused
+                .contains(&(no_achievement.clone(), "ts-credential-achievement")),
+        "{report:?}"
+    );
+    let place = triplespace_credentials::status::Position::of_award(&granted).unwrap();
+    assert_eq!(report.lists, vec![place.list], "{report:?}");
+
+    // The award is the item the request named, with every statement, and the registry
+    // serves its credential: it does so only for one an issuer's key signed (25 §6).
+    let listed = alice.rest("GET", "/credential/requests", None).await;
+    let state_of = |id: &Value| {
+        listed.body["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| &r["id"] == id)
+            .map(|r| r["state"].clone())
+    };
+    assert_eq!(
+        state_of(&good["id"]),
+        Some(json!("awarded")),
+        "{}",
+        listed.body
+    );
+    assert_eq!(state_of(&json!(misnamed)), Some(json!("refused")));
+    let served = reader
+        .rest("GET", &format!("/credential/{granted}"), None)
+        .await;
+    assert_eq!(served.status, StatusCode::OK, "{}", served.text);
+    assert_eq!(
+        served.body["credentialSubject"]["identifier"][0]["identityHash"],
+        "Alice A. Lovelace"
+    );
+    assert_eq!(
+        served.body["credentialSubject"]["achievement"]["name"],
+        "API Readiness"
+    );
+    assert_eq!(served.body["issuer"]["name"], "Test Registry");
+    assert_eq!(
+        served.body["issuer"]["url"],
+        format!("https://{HOST}/").as_str()
+    );
+    // 0122 A19 (the check before serving): the credential names its own route.
+    assert_eq!(
+        served.body["id"],
+        format!("https://{HOST}{REST}/credential/{granted}").as_str()
+    );
+    assert_eq!(served.body["validUntil"], "2030-01-01T00:00:00Z");
+    assert_eq!(
+        served.body["description"],
+        "The name was provided by the holder."
+    );
+    assert_eq!(
+        served.body["proof"]["verificationMethod"],
+        format!("https://{HOST}{REST}/credential/key/{}", next.key_id()).as_str()
+    );
+    assert_eq!(revisions(&db, &granted).await, 1);
+    let status = reader
+        .rest("GET", &format!("/credential/status/{}", place.list), None)
+        .await;
+    assert_eq!(status.status, StatusCode::OK, "{}", status.text);
+    let bits = triplespace_credentials::status::StatusList::of_credential(&status.body).unwrap();
+    assert_eq!(bits.get(place.index), Some(false));
+
+    // Carrying out is idempotent: a second pass finds nothing to do and signs nothing.
+    let again = issuer.pass(clock()).await.unwrap();
+    assert_eq!(
+        again,
+        triplespace_cli::credential::Report::default(),
+        "{again:?}"
+    );
+
+    // A revocation: the statement on the award, and the list signed again with its bit.
+    let r = alice
+        .write(
+            "POST",
+            "/credential/requests",
+            json!({"act": "revoke", "award": granted, "revocation_reason": "Issued in error"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
+    let r = alice
+        .write(
+            "POST",
+            "/credential/requests",
+            json!({"act": "revoke", "award": achievement, "revocation_reason": "No award"}),
+        )
+        .await;
+    let not_an_award = r.body["request"]["id"].as_str().unwrap().to_owned();
+    let report = issuer.pass(clock()).await.unwrap();
+    assert_eq!(report.skipped, vec![], "{report:?}");
+    assert_eq!(report.revoked, vec![granted.clone()], "{report:?}");
+    assert_eq!(report.refused, vec![(not_an_award, "ts-credential-award")]);
+    assert_eq!(report.lists, vec![place.list], "{report:?}");
+    let served = reader
+        .rest("GET", &format!("/credential/{granted}?status=1"), None)
+        .await;
+    assert_eq!(served.body["status"], "revoked", "{}", served.text);
+    let status = reader
+        .rest("GET", &format!("/credential/status/{}", place.list), None)
+        .await;
+    let bits = triplespace_credentials::status::StatusList::of_credential(&status.body).unwrap();
+    assert_eq!(bits.get(place.index), Some(true));
+    assert_eq!(revisions(&db, &granted).await, 2);
+    let again = issuer.pass(clock()).await.unwrap();
+    assert_eq!(
+        again,
+        triplespace_cli::credential::Report::default(),
+        "{again:?}"
+    );
 }

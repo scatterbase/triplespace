@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-18 (A36)
+- **Updated:** 2026-12-18 (A37)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0018](0018-tenants.md), [0023](0023-moderation.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -394,5 +394,14 @@ Replaced text: 07 §5.4.
 - **Source:** Direct: James, design discussion of 2026-12-18 (0122 A17)
 - **Change:** extends §4
 - **Summary:** In a credential registry, a pending request to award holds the award's ID, minted when the request was filed, and a signed create under that ID is accepted from any member of `credential-issuer` and from no other account, without a reservation of the caller's own. The request is the reservation, held for the group, and is used up when the award is written or the request refused. Not built. The chapter text is 07 §5.4.
+
+Replaced text: none.
+
+### A37. Grants for uploading
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while building the issuer command (0122 A21), 2026-12-18; unconfirmed
+- **Change:** extends §4
+- **Summary:** Two grants are added, with MediaWiki's names: `uploadfile`, covering `upload` and `reupload-own`, and `uploadeditmovefile`, covering those and `reupload`, `reupload-shared`, `upload_by_url` and `movefile`. No grant covered `upload` before, so no API key and no OAuth token could store a file, and a credential registry's issuer, which is a subsidiary, could not upload a credential. MediaWiki's `uploadeditmovefile` also covers `suppressredirect`, which stays with `createeditmovepage` here. The chapter text is 07 §5.3.
 
 Replaced text: none.

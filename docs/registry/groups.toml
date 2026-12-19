@@ -215,5 +215,5 @@ name = "credential-staff"           # 0122 §13: instructors of a credential reg
 permissions = ["ts-requestcredential"]
 
 [[group]]
-name = "credential-issuer"          # 0122 §13: a registry's issuer subsidiaries; holds nothing of its own,
-permissions = []                    # and is the group the registry's ACL on `edit` names
+name = "credential-issuer"          # 0122 §13: a registry's issuer subsidiaries; the group the registry's ACL on `edit` names.
+permissions = ["upload", "reupload", "reupload-own"]   # 0122 A21: what storing a credential and signing a status list again ask, which a new subsidiary does not hold

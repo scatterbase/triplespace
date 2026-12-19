@@ -423,6 +423,31 @@ pub async fn memberships<C: PgClient>(
         .collect())
 }
 
+/// The members of a group of the tenant at `now` (µs), by actor key.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn members<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    group: &str,
+    now: i64,
+) -> Result<Vec<String>, Error> {
+    Ok(client
+        .query(
+            "SELECT actor_key FROM view.membership
+             WHERE tenant = $1 AND \"group\" = $2 AND layer = 'tenant'
+               AND (expires IS NULL OR expires > $3)
+             ORDER BY actor_key",
+            &[&tenant, &group, &now],
+        )
+        .await?
+        .iter()
+        .map(|r| r.get(0))
+        .collect())
+}
+
 /// How many members a group of the tenant has at `now` (µs).
 ///
 /// # Errors

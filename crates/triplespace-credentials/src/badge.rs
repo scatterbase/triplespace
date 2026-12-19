@@ -69,6 +69,28 @@ impl Registry<'_> {
     }
 }
 
+/// `profile`, an issuer [`Registry::profile`] built, with `site` as its `url`: the
+/// registry's own address, where its base is that of its API (25 §5.1).
+#[must_use]
+pub fn at_site(mut profile: Value, site: &str) -> Value {
+    profile["url"] = format!("{}/", site.trim_end_matches('/')).into();
+    profile
+}
+
+/// What `GET /credential/issuer` serves (25 §5.2): the registry's profile with each
+/// issuer's current verification method, a `Multikey` document
+/// ([`crate::multibase::multikey`]).
+#[must_use]
+pub fn issuer_profile(registry: &Registry<'_>, methods: Vec<Value>) -> Value {
+    let mut out = serde_json::Map::new();
+    out.insert("@context".into(), contexts());
+    if let Value::Object(mut fields) = registry.profile() {
+        out.append(&mut fields);
+    }
+    out.insert("verificationMethod".into(), Value::Array(methods));
+    Value::Object(out)
+}
+
 /// An achievement item (25 §3), in the language the registry issues in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Achievement {
