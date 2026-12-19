@@ -69,6 +69,14 @@ impl Registry<'_> {
     }
 }
 
+/// `profile`, an issuer [`Registry::profile`] built, with `site` as its `url`: the
+/// registry's own address, where its base is that of its API (25 §5.1).
+#[must_use]
+pub fn at_site(mut profile: Value, site: &str) -> Value {
+    profile["url"] = format!("{}/", site.trim_end_matches('/')).into();
+    profile
+}
+
 /// What `GET /credential/issuer` serves (25 §5.2): the registry's profile with each
 /// issuer's current verification method, a `Multikey` document
 /// ([`crate::multibase::multikey`]).

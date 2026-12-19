@@ -1045,8 +1045,11 @@ async fn account_links() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|l| l
-                == &json!({"issuer": WIKIMEDIA, "username": "Dana W", "name": "Dana Developer"})),
+            .any(|l| l["issuer"] == WIKIMEDIA
+                && l["username"] == "Dana W"
+                && l["name"] == "Dana Developer"
+                // 0122 A21: the login issuer by name, for the words a credential shows.
+                && l["issuer_name"].as_str().is_some_and(|n| !n.is_empty() && n != WIKIMEDIA)),
         "{facts}"
     );
     assert_eq!(

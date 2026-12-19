@@ -269,6 +269,43 @@ impl Client {
         signatures: &[WriteSignature],
         token: &str,
     ) -> Result<Result<Value, Refused>, ClientError> {
+        self.write_entity_signed(incoming, None, id, data, summary, signatures, token)
+            .await
+    }
+
+    /// `action=wbeditentity&new={kind}&id={id}`: a signed create under an ID the caller
+    /// holds (07 §5.4), such as an award under its request's ID (25 §4.3). The answer is
+    /// the module's, or its refusal.
+    ///
+    /// # Errors
+    ///
+    /// The API away or unreadable.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create_entity_signed(
+        &self,
+        incoming: &Incoming,
+        kind: &str,
+        id: &str,
+        data: &Value,
+        summary: Option<&str>,
+        signatures: &[WriteSignature],
+        token: &str,
+    ) -> Result<Result<Value, Refused>, ClientError> {
+        self.write_entity_signed(incoming, Some(kind), id, data, summary, signatures, token)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn write_entity_signed(
+        &self,
+        incoming: &Incoming,
+        new: Option<&str>,
+        id: &str,
+        data: &Value,
+        summary: Option<&str>,
+        signatures: &[WriteSignature],
+        token: &str,
+    ) -> Result<Result<Value, Refused>, ClientError> {
         let data = data.to_string();
         let signature = WriteSignature::param(signatures);
         let mut form = vec![
@@ -282,6 +319,9 @@ impl Client {
         ];
         if let Some(s) = summary {
             form.push(("summary", s));
+        }
+        if let Some(kind) = new {
+            form.push(("new", kind));
         }
         let r = self.post_form(incoming, "/w/api.php", &form).await?;
         let body: Value = serde_json::from_slice(&r.body)

@@ -528,7 +528,11 @@ Both forms authenticate the same subsidiary with the same grants:
 | `patrol` | `patrol` |
 | `delete`, `protect`, `blockusers` | The administrative permissions of those names |
 | `viewdeleted` | `deletedhistory`, `deletedtext` |
+| `uploadfile` | `upload` and `reupload-own`: new files, and new versions of files the subsidiary uploaded |
+| `uploadeditmovefile` | `uploadfile` plus `reupload`, `reupload-shared`, `upload_by_url` and `movefile` |
 | `ts-jobs` *(Triplespace)* | `ts-runjob`, `ts-revertjob`, `ts-viewrejects`, `ts-retain`, `ts-convert` |
+
+**A key uploads only with one of the two upload grants** ([0024](../decisions/0024-subsidiary-accounts.md) A37), which are MediaWiki's, with what MediaWiki's cover less `suppressredirect`, which `createeditmovepage` has. Before them no grant covered `upload`, so no key and no token could store a file. A credential registry's issuer takes `uploadeditmovefile`, since a status list is a file another issuer may have uploaded ([25](25-credential-registries.md) §4.2).
 
 **A key that creates entities takes `createeditmovepage` as well as `editentity`** ([0024](../decisions/0024-subsidiary-accounts.md) A29). Creating an item or a property asks `createpage` with `edit` ([0016](../decisions/0016-permissions-and-access-control.md) A54), and `createpage` is one permission for entities and document pages, which `createeditmovepage` covers and `editentity` does not. A key with `editentity` alone edits entities that exist and creates none, and a key made to create entities can create document pages too, as its counterpart on a stock Wikibase can.
 

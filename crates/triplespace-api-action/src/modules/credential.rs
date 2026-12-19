@@ -16,7 +16,8 @@
 //! revocation would otherwise undo it. A document that fails is not served, since its
 //! bytes are not what a registry vouches for.
 //!
-//! Not built yet: the achievement, issuer and key documents.
+//! The achievement, issuer and key documents are built here from the registry's items,
+//! settings and signing keys, and are not signed (25 §5.2; 0122 A20).
 
 use axum::body::Bytes;
 use scatter_blob::{Key, Scope, Sha256};
@@ -400,6 +401,17 @@ fn name_of(ctx: &Ctx, settings: &triplespace_accounts::settings::Snapshot) -> St
         .map_or_else(|| ctx.tenant.slug.clone(), str::to_owned)
 }
 
+/// The base of the registry's documents (25 §5.1): the address its credential routes
+/// are served at, so that every IRI a document carries, its own `id`, its issuer, its
+/// key, its achievement and its status list, is one a verifier can fetch.
+pub(super) fn base_of(ctx: &Ctx) -> String {
+    format!(
+        "{}{}",
+        ctx.tenant.public_base.trim_end_matches('/'),
+        REST_BASES[0]
+    )
+}
+
 /// A signing key as a `Multikey` document (25 §5.2), `None` where it is no Ed25519 key.
 fn method(
     registry: &triplespace_credentials::badge::Registry<'_>,
@@ -427,8 +439,9 @@ pub async fn issuer(ctx: &mut Ctx) -> Result<Stored, ApiError> {
     ctx.caller.require("read").map_err(|_| missing())?;
     let settings = settings(ctx).await?;
     let name = name_of(ctx, &settings);
+    let base = base_of(ctx);
     let registry = triplespace_credentials::badge::Registry {
-        base: &ctx.tenant.public_base,
+        base: &base,
         name: &name,
     };
     let now = crate::edit::now_micros();
@@ -451,8 +464,10 @@ pub async fn issuer(ctx: &mut Ctx) -> Result<Stored, ApiError> {
             }
         }
     }
-    Ok(built(&triplespace_credentials::badge::issuer_profile(
-        &registry, methods,
+    let profile = triplespace_credentials::badge::issuer_profile(&registry, methods);
+    Ok(built(&triplespace_credentials::badge::at_site(
+        profile,
+        &ctx.tenant.public_base,
     )))
 }
 
@@ -483,8 +498,9 @@ pub async fn key(ctx: &mut Ctx, key_id: &str) -> Result<Stored, ApiError> {
         return Err(missing());
     }
     let name = name_of(ctx, &settings);
+    let base = base_of(ctx);
     let registry = triplespace_credentials::badge::Registry {
-        base: &ctx.tenant.public_base,
+        base: &base,
         name: &name,
     };
     method(&registry, &key)
@@ -555,8 +571,9 @@ pub async fn achievement(ctx: &mut Ctx, id: &str) -> Result<Stored, ApiError> {
     )
     .ok_or_else(missing)?;
     let name = name_of(ctx, &settings);
+    let base = base_of(ctx);
     let registry = triplespace_credentials::badge::Registry {
-        base: &ctx.tenant.public_base,
+        base: &base,
         name: &name,
     };
     Ok(built(&triplespace_credentials::badge::achievement(

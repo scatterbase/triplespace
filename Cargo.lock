@@ -4465,6 +4465,8 @@ name = "triplespace-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum",
+ "base64",
  "bytes",
  "clap",
  "dialoguer",
@@ -4500,6 +4502,8 @@ dependencies = [
  "triplespace-accounts",
  "triplespace-api-ingest",
  "triplespace-cache",
+ "triplespace-client",
+ "triplespace-credentials",
  "triplespace-db",
  "triplespace-notify",
  "triplespace-projections",

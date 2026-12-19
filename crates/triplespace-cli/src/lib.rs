@@ -12,6 +12,7 @@ pub mod carried;
 pub mod challenge;
 pub mod common;
 pub mod compact;
+pub mod credential;
 pub mod dump;
 pub mod env_file;
 pub mod fetch;

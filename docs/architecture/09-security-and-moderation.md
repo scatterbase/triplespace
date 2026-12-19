@@ -147,9 +147,9 @@ Every permission the ADRs name, with the group that holds it by default and what
 | `abusefilter-bypass` | none | Exemption from every filter | [0030](../decisions/0030-edit-filters.md) §12 |
 | `managechangetags` | `sysop` | The tag registry: registering user-defined tags (§7.6) | [0030](../decisions/0030-edit-filters.md) §5 |
 | `changetags` | `user` | Applying a tag by hand with `action=tag`, subject to the tag's own group | [0030](../decisions/0030-edit-filters.md) §5 |
-| `upload` | `autoconfirmed` | Uploading a new file; stashing; copying a fork's files, with the same default | [0039](../decisions/0039-files-and-media.md) §21; [0054](../decisions/0054-forking-a-mirrored-page.md) §8 |
-| `reupload` | `autoconfirmed` | Overwriting an existing file; `filerevert` | [0039](../decisions/0039-files-and-media.md) §21 |
-| `reupload-own` | `autoconfirmed` | Overwriting a file one uploaded oneself | [0039](../decisions/0039-files-and-media.md) §21 |
+| `upload` | `autoconfirmed`, `credential-issuer` | Uploading a new file; stashing; copying a fork's files, with the same default | [0039](../decisions/0039-files-and-media.md) §21; [0054](../decisions/0054-forking-a-mirrored-page.md) §8 |
+| `reupload` | `autoconfirmed`, `credential-issuer` | Overwriting an existing file; `filerevert` | [0039](../decisions/0039-files-and-media.md) §21 |
+| `reupload-own` | `autoconfirmed`, `credential-issuer` | Overwriting a file one uploaded oneself | [0039](../decisions/0039-files-and-media.md) §21 |
 | `reupload-shared` | `sysop` | Shadowing a foreign repository's file with a local one; copying a fork's files that shadow one | [0039](../decisions/0039-files-and-media.md) §21; [0054](../decisions/0054-forking-a-mirrored-page.md) §8 |
 | `upload_by_url` | none | Uploading from a URL, where enabled | [0039](../decisions/0039-files-and-media.md) §21 |
 | `movefile` | `autoconfirmed` | Moving a file page | [0039](../decisions/0039-files-and-media.md) §21 |
