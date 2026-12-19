@@ -1842,3 +1842,326 @@ async fn an_erasure_queues_its_tables_and_the_worker_vacuums_them() {
         .expect("a pass");
     assert_eq!(n, 0, "and not again");
 }
+
+/// A dump of the `internetdomains` provider: two items with no domain, which stay under
+/// their foreign IDs (`XDQ21`, `XDQ22`), at the revisions given.
+fn mirror_dump(first_label: &str, first_revid: u64) -> String {
+    let item = |id: &str, label: &str, revid: u64| {
+        json!({"type": "item", "id": id, "labels": {"en": {"language": "en", "value": label}},
+            "descriptions": {}, "aliases": {}, "claims": {}, "sitelinks": {},
+            "lastrevid": revid, "modified": "2026-10-01T00:00:00Z"})
+        .to_string()
+    };
+    format!(
+        "[\n{},\n{}\n]\n",
+        item("Q21", first_label, first_revid),
+        item("Q22", "Kept upstream", 72)
+    )
+}
+
+/// A dump load of the provider's mirror.
+async fn mirror_sync(database: &str, version: &str, dump: String, first: bool) {
+    let dir = std::env::temp_dir().join(format!("tsmoderation-{}-mirror", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("internetdomains-{version}.json"));
+    std::fs::write(&file, dump).unwrap();
+    triplespace_cli::sync::run(triplespace_cli::sync::Sync {
+        job_id: None,
+        database: database.into(),
+        provider: Some("internetdomains".into()),
+        tenant: None,
+        source: None,
+        dump: Some(file),
+        version: Some(version.into()),
+        snapshot: false,
+        threshold: 1000,
+        batch: 200,
+        rejects: None,
+        no_bootstrap: !first,
+        writers: triplespace_cli::sync::WRITERS,
+        no_gap_check: true,
+        keep_stream: false,
+        subsidiary: None,
+    })
+    .await
+    .expect("sync");
+}
+
+/// Every row of every `view` table, one string per row, so that a rebuild can be compared
+/// with what a takedown in a mirror wrote: the shared rows and each tenant's.
+async fn mirror_views(database: &str) -> Vec<Vec<String>> {
+    let db = direct(database).await;
+    let tables: Vec<String> = db
+        .query(
+            "SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'view' AND c.relkind = 'r' ORDER BY 1",
+            &[],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    let mut out = Vec::new();
+    for table in tables {
+        // What a rebuild numbers anew is left out: a composition's version, a
+        // generation, which only ever counts up, and the IDs a row is given as written.
+        let q = format!(
+            "SELECT '{table}|' || (row_to_json(t)::jsonb - 'resolved_version' - 'generation'
+                    - 'logid' - 'resolved_at' - 'updated_at')::text
+             FROM view.\"{table}\" t ORDER BY 1"
+        );
+        out.push(
+            db.query(&q, &[])
+                .await
+                .unwrap_or_else(|e| panic!("{q}: {e}"))
+                .iter()
+                .map(|r| r.get::<_, String>(0))
+                .collect(),
+        );
+    }
+    out
+}
+
+/// [`rebuilds_alike`], over the rows a takedown in a mirror reaches.
+async fn mirror_rebuilds_alike(database: &str) {
+    let before = mirror_views(database).await;
+    let farm = triplespace_cli::common::farm_at(database).await.unwrap();
+    triplespace_cli::status::rebuild_database(database, &farm)
+        .await
+        .expect("the rebuild");
+    drain(database).await;
+    let after = mirror_views(database).await;
+    for (i, (b, a)) in before.iter().zip(&after).enumerate() {
+        assert_eq!(a, b, "view {i}: a rebuild derives what the takedown wrote");
+    }
+}
+
+/// The English and French labels of an entity, as `wbgetentities` gives them.
+async fn labels_of(c: &mut Client, id: &str) -> (Option<String>, Option<String>) {
+    let r = c
+        .api(&format!("action=wbgetentities&ids={id}&props=labels"))
+        .await;
+    let l = |lang: &str| {
+        r["entities"][id]["labels"][lang]["value"]
+            .as_str()
+            .map(str::to_string)
+    };
+    (l("en"), l("fr"))
+}
+
+/// The records under `key` in the mirror: each one's offset, with whether every part of
+/// it is erased.
+async fn mirror_records(database: &str, key: &str) -> Vec<(i64, bool)> {
+    direct(database)
+        .await
+        .query(
+            "SELECT r.\"offset\", r.erased = 7 FROM log.record r JOIN log.partition p USING (partition)
+             WHERE p.name = 'mirror/internetdomains' AND r.key = $1 ORDER BY 1",
+            &[&key],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| (r.get(0), r.get(1)))
+        .collect()
+}
+
+// 01 §5.4 (0006 A66): an operator's takedown of a mirrored entity erases every record
+// under its key in the mirror partition and holds the key. The shared rows go, a tenant's
+// overlay keeps only what the tenant itself said, no sync writes the key while it is
+// held, a rebuild derives the same rows, and a release lets the next sync write it again.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_mirrored_entity_is_taken_down_and_held() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) =
+        instance_mirroring("erasemirror", None, vec!["internetdomains".into()]).await;
+    mirror_sync(
+        &database,
+        "20261001",
+        mirror_dump("Defamatory label", 71),
+        true,
+    )
+    .await;
+    app.work_until_idle(100_000).await.unwrap();
+    let t = alice.csrf().await;
+    // The tenant says something of its own about the entity: an overlay.
+    let out = alice
+        .api_post(&format!(
+            "action=wbeditentity&id=XDQ21&data={}&token={}",
+            enc(r#"{"labels":{"fr":{"language":"fr","value":"Le nôtre"}}}"#),
+            enc(&t)
+        ))
+        .await;
+    assert_eq!(out["success"], 1, "{out}");
+    drain(&database).await;
+    assert_eq!(
+        labels_of(&mut alice, "XDQ21").await,
+        (Some("Defamatory label".into()), Some("Le nôtre".into()))
+    );
+    let before = mirror_records(&database, "XDQ21").await;
+    assert!(!before.is_empty() && before.iter().all(|(_, erased)| !erased));
+
+    let body = |token: &str| json!({"reason": "legal", "authority": "notice:7", "comment": "taken down", "token": token});
+    // Without `ts-erase`, refused.
+    let mut bob = account(&alice.router, "Bob", "bob-password-1234").await;
+    let bt = bob.csrf().await;
+    let r = bob
+        .rest("POST", "/entity/XDQ21/mirror/erase", Some(body(&bt)))
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    // Parts are not a takedown's to choose; a local entity is no mirror's; a release of
+    // a key that is not held is refused.
+    let mut some = body(&t);
+    some["parts"] = json!(["comment"]);
+    let r = alice
+        .rest("POST", "/entity/XDQ21/mirror/erase", Some(some))
+        .await;
+    assert_eq!(r.body["code"], "ts-erase-subject-parts", "{}", r.body);
+    let r = alice
+        .rest("POST", "/entity/Q1/mirror/erase", Some(body(&t)))
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    assert_eq!(r.body["code"], "ts-erase-not-mirrored", "{}", r.body);
+    let r = alice
+        .rest(
+            "POST",
+            "/entity/XDQ21/mirror/release",
+            Some(json!({"token": t})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(r.body["code"], "ts-not-held", "{}", r.body);
+
+    // The takedown.
+    let r = alice
+        .rest("POST", "/entity/XDQ21/mirror/erase", Some(body(&t)))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["erased"]["entity"], "XDQ21", "{}", r.body);
+    assert!(r.body["erase"]["offset"].is_u64(), "{}", r.body);
+    assert!(r.body["hold"]["offset"].is_u64(), "{}", r.body);
+    drain(&database).await;
+    let after = mirror_records(&database, "XDQ21").await;
+    assert_eq!(
+        after.len(),
+        before.len(),
+        "no record is under the key but those erased"
+    );
+    assert!(after.iter().all(|(_, erased)| *erased), "{after:?}");
+    // What upstream said is gone; what the tenant said stays; the other entity stands.
+    assert_eq!(
+        labels_of(&mut alice, "XDQ21").await,
+        (None, Some("Le nôtre".into()))
+    );
+    assert_eq!(
+        labels_of(&mut alice, "XDQ22").await.0.as_deref(),
+        Some("Kept upstream")
+    );
+    let db = direct(&database).await;
+    let shared: i64 = db
+        .query_one(
+            "SELECT count(*) FROM view.entity WHERE tenant = '' AND id = 'XDQ21'",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(shared, 0, "no shared row is left");
+    let held: i64 = db
+        .query_one(
+            "SELECT count(*) FROM view.mirror_hold WHERE entity_id = 'XDQ21'",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(held, 1);
+    mirror_rebuilds_alike(&database).await;
+
+    // A takedown again changes nothing a reader sees, and one of an entity the mirror
+    // has never held holds its key before the first sync brings it.
+    let r = alice
+        .rest("POST", "/entity/XDQ21/mirror/erase", Some(body(&t)))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = alice
+        .rest("POST", "/entity/XDQ23/mirror/erase", Some(body(&t)))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.body["erase"].is_null(), "{}", r.body);
+    assert!(r.body["hold"]["offset"].is_u64(), "{}", r.body);
+    drain(&database).await;
+    assert_eq!(mirror_records(&database, "XDQ21").await, after);
+    mirror_rebuilds_alike(&database).await;
+
+    // Upstream changes the entity and adds the other held one: the sync skips both keys.
+    let mut dump = mirror_dump("Defamatory again", 81);
+    dump = dump.replacen(
+        "[\n",
+        &format!(
+            "[\n{},\n",
+            json!({"type": "item", "id": "Q23", "labels": {"en": {"language": "en", "value": "Held early"}},
+                "descriptions": {}, "aliases": {}, "claims": {}, "sitelinks": {},
+                "lastrevid": 82, "modified": "2026-10-01T00:00:00Z"})
+        ),
+        1,
+    );
+    mirror_sync(&database, "20261002", dump, false).await;
+    drain(&database).await;
+    assert_eq!(mirror_records(&database, "XDQ21").await, after);
+    assert!(mirror_records(&database, "XDQ23").await.is_empty());
+    assert_eq!(
+        labels_of(&mut alice, "XDQ21").await,
+        (None, Some("Le nôtre".into()))
+    );
+    mirror_rebuilds_alike(&database).await;
+
+    // Compaction leaves a held key as it is erased: nothing of the entity comes back,
+    // and the hold, which is under no key, stays.
+    triplespace_cli::compact::run(triplespace_cli::compact::Compact {
+        database: database.clone(),
+        provider: "internetdomains".into(),
+        from: 0,
+        to: None,
+        window: 10_000,
+    })
+    .await
+    .expect("compact");
+    let compacted = mirror_records(&database, "XDQ21").await;
+    assert!(compacted.iter().all(|(_, erased)| *erased), "{compacted:?}");
+    let after = compacted;
+    mirror_rebuilds_alike(&database).await;
+
+    // Released, the next sync writes it again; nothing erased comes back by itself.
+    let r = alice
+        .rest(
+            "POST",
+            "/entity/XDQ21/mirror/release",
+            Some(json!({"comment": "the notice was withdrawn", "token": t})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["released"]["entity"], "XDQ21", "{}", r.body);
+    assert_eq!(mirror_records(&database, "XDQ21").await, after);
+    mirror_sync(
+        &database,
+        "20261003",
+        mirror_dump("Corrected label", 91),
+        false,
+    )
+    .await;
+    drain(&database).await;
+    assert_eq!(
+        labels_of(&mut alice, "XDQ21").await,
+        (Some("Corrected label".into()), Some("Le nôtre".into()))
+    );
+    let now = mirror_records(&database, "XDQ21").await;
+    assert_eq!(now.len(), after.len() + 1, "{now:?}");
+    assert!(!now.last().unwrap().1, "the new state is not erased");
+    mirror_rebuilds_alike(&database).await;
+}

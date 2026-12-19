@@ -261,6 +261,8 @@ rest_operations! {
     get "/record/proofs" => record::proofs;
     post "/record/{partition}/{offset}/erase" => erase::post;
     post "/entity/{id}/erase" => erase::entity;
+    post "/entity/{id}/mirror/erase" => erase::mirror;
+    post "/entity/{id}/mirror/release" => erase::release;
     post "/entities/reserve" => reserve::handle;
     post "/page/{id}/erase" => erase::page;
     post "/export" => export::post;

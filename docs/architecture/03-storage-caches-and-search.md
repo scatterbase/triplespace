@@ -409,7 +409,7 @@ The rule for the serving model is: **the blob serves the page; tables serve quer
 
 ### 4.2 Entities
 
-*Sources: [0013](../decisions/0013-postgres-storage.md) §5.1; [0022](../decisions/0022-federation.md) §10; [0065](../decisions/0065-mediainfo-captions-and-commons.md) §4; [0066](../decisions/0066-lexemes.md) §5; [0082](../decisions/0082-source-form-and-the-shared-view.md) §1, §5, §5.1; [0083](../decisions/0083-write-path-in-three-tiers.md) §2, §4; [0084](../decisions/0084-wikibase-writes-against-the-resolved-view.md) §5.*
+*Sources: [0013](../decisions/0013-postgres-storage.md) §5.1, A124; [0022](../decisions/0022-federation.md) §10; [0065](../decisions/0065-mediainfo-captions-and-commons.md) §4; [0066](../decisions/0066-lexemes.md) §5; [0082](../decisions/0082-source-form-and-the-shared-view.md) §1, §5, §5.1; [0083](../decisions/0083-write-path-in-three-tiers.md) §2, §4; [0084](../decisions/0084-wikibase-writes-against-the-resolved-view.md) §5.*
 
 ```sql
 CREATE TABLE view.entity (
@@ -455,6 +455,14 @@ CREATE TABLE view.entity_source (               -- the version cursor of 0002 §
   PRIMARY KEY (tenant, entity_id, graph)
 );
 
+CREATE TABLE view.mirror_hold (                 -- the keys of a mirror that no sync writes (0013 A124)
+  partition         bigint NOT NULL,           -- the mirror partition
+  entity_id         text NOT NULL,
+  "offset"          bigint NOT NULL,           -- the `hold` record
+  held_at           timestamptz NOT NULL,
+  PRIMARY KEY (partition, entity_id)
+);
+
 CREATE TABLE view.graph_state (                 -- the current state of every graph whose records are deltas
   tenant            text NOT NULL DEFAULT '',
   entity_id         text NOT NULL,
@@ -485,6 +493,8 @@ CREATE TABLE view.entity_history (              -- the one backing of a mirrored
   PRIMARY KEY (tenant, canonical_id, time, partition, "offset")
 );
 ```
+
+**`view.mirror_hold` is the held keys of each mirror** ([0013](../decisions/0013-postgres-storage.md) A124; [01](01-log-and-records.md) §5.4). A `hold` operation in a mirror partition sets its entity's row and one with `release` removes it; the projection that keeps `view.entity_source` writes both, and a rebuild of the partition derives the rows again. A mirror is the instance's, so the table has no `tenant` column and is keyed by the partition. A sync reads it once for each unit of items it takes, by the unit's keys, and a batch or a single write into a mirror reads it for the keys it names.
 
 **`view.entity` is a cache of composition over the graph states, which are the truth.** An entity's fused body, the resolved view of [0002](../decisions/0002-source-graphs-and-mass-ingest.md) §3, is a deterministic function of the current state of each contributing graph (`view.graph_state` for the graphs whose records are deltas, `view.entity_source` for mirror graphs, whose state is the latest `put`), of the policy record it is computed under (§7) and of the cluster map; `composed_from` records exactly those inputs, so staleness is a comparison and the same function, run anywhere, produces the same bytes. Composition is tier 2 of §6, and it runs after commit, never inside the appending transaction. A composed row is replaced only when its inputs are newer than `composed_from`, so two composers meeting on one key cannot overwrite a newer result with an older one, and `resolved_version` is drawn from one instance-wide sequence, so a rolled-back version is never reused.
 
@@ -1276,6 +1286,7 @@ Each table is specified where it is listed; this table is the index, so that the
 | `view` | `upstream_revision`, with `tenant`; admits page subjects | Backfilled and observed upstream revisions; the stored half of the upstream-edits fold; seeded revisions of forked pages. Not built: no migration creates it ([01](01-log-and-records.md) §2.6) | [0015](../decisions/0015-record-format-and-partition-registry.md) §4; [0054](../decisions/0054-forking-a-mirrored-page.md) §10 | Yes |
 | `view` | `group`, `membership`, `acl`, `block`; `groups text[]` on `actor` | Permissions, ACLs by target and enclosure, blocks | [0016](../decisions/0016-permissions-and-access-control.md) §9; the SQL is in §4.5 | Yes |
 | `view` | `thread`, `post`, `talk_page`; rows in `page` for threads and talk pages | Threads, posts and composite talk pages | [0019](../decisions/0019-discussions.md) §11 | Yes |
+| `view` | `mirror_hold` | The keys of each mirror partition that an operator's takedown holds, with the `hold` record | [0013](../decisions/0013-postgres-storage.md) A124 | Yes |
 | `view` | `talk_page_thread` | Each thread that has been on a talk page, with its newest record while there | [0019](../decisions/0019-discussions.md) A44 | Yes |
 | `view` | `thread_attachment` | Every attachment of a thread, home or listing; `pinned` when it is pinned there | [0019](../decisions/0019-discussions.md) §11, [0049](../decisions/0049-boards.md) §12, [0069](../decisions/0069-synchronized-talk-pages.md) §10 | **No** |
 | `private` | `watch`, `watch_token` | The watch set, its expiry and `seen`, the Atom token; the four auto-watch preferences | [0020](../decisions/0020-change-feeds.md) §3 | Yes |

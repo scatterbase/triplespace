@@ -468,6 +468,20 @@ pub async fn write_to<S: IngestStore>(
     let subject = op
         .subject()
         .ok_or_else(|| IngestError::Adapter(format!("`{}` has no subject", op.name())))?;
+    // A held key of a mirror is not written (01 §5.4; 0006 A66). The partition is locked
+    // first, so that a takedown is seen here or waits for this write and erases it.
+    if let (Graph::Mirror(_), Subject::Entity(id)) = (graph, &subject)
+        && {
+            store.lock_partition(cx, partition).await?;
+            true
+        }
+        && !store
+            .held(cx, partition, &[id.as_str().to_string()])
+            .await?
+            .is_empty()
+    {
+        return Err(IngestError::Held(id.as_str().to_string()));
+    }
     let key = match &subject {
         Subject::Entity(id) => {
             key_for(
