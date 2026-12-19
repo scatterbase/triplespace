@@ -2016,24 +2016,18 @@ async fn a_public_export_carries_no_hidden_or_deleted_version() {
     tokio::spawn(async move {
         let _ = connection.await;
     });
-    let revid: i64 = db
-        .query_one(
-            "SELECT revid FROM view.file_version WHERE tenant = $1 AND sha256 = $2",
+    // The bits a `record` ACL on the version's upload record sets (0023 §10): content and
+    // comment hidden. No route writes one on an upload record yet (`revisiondelete` finds
+    // the description page's revision), so the view's row is set as the moderation
+    // projection would set it.
+    let n = db
+        .execute(
+            "UPDATE view.file_version SET visibility = 3 WHERE tenant = $1 AND sha256 = $2",
             &[&TENANT, &sha(&hidden)],
         )
         .await
-        .unwrap()
-        .get(0);
-    let r = owner
-        .post_api(
-            "action=revisiondelete",
-            &format!(
-                "type=revision&ids={revid}&hide=content%7Ccomment&reason=test&token={}",
-                enc(&token)
-            ),
-        )
-        .await;
-    assert!(r["error"].is_null(), "{r}");
+        .unwrap();
+    assert_eq!(n, 1);
     let r = owner
         .post_api(
             "action=delete",
@@ -2162,13 +2156,15 @@ async fn a_hidden_uploader_is_named_to_no_one() {
         .as_str()
         .unwrap()
         .to_string();
-    let r = owner
-        .post_api(
-            "action=userrights",
-            &format!("user=Uploader&add=sysop&token={}", enc(&rights)),
-        )
-        .await;
-    assert!(r["error"].is_null(), "{r}");
+    for (user, group) in [("Uploader", "sysop"), ("Owner", "suppress")] {
+        let r = owner
+            .post_api(
+                "action=userrights",
+                &format!("user={user}&add={group}&token={}", enc(&rights)),
+            )
+            .await;
+        assert!(r["error"].is_null(), "{r}");
+    }
     let up_token = uploader.csrf().await;
     let r = uploader
         .multipart(
@@ -2212,7 +2208,7 @@ async fn a_hidden_uploader_is_named_to_no_one() {
     assert_eq!(r["latest"]["user"]["name"], Value::Null, "{r}");
     assert_eq!(r["latest"]["user"]["id"], Value::Null, "{r}");
     assert!(!r.to_string().contains("Uploader"), "{r}");
-    // The group the name is hidden from reads it.
+    // The suppression group, which the name is hidden for, reads it.
     let i = owner.api(info).await;
     assert_eq!(
         i["query"]["pages"][0]["imageinfo"][0]["user"], "Uploader",

@@ -8719,7 +8719,9 @@ async fn a_rollback_summary_names_no_hidden_user() {
         eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
         return;
     }
-    let (_database, _app, mut alice) = instance("rollbackhidden").await;
+    let (_database, app, mut alice) = instance("rollbackhidden").await;
+    // Alice may see the hidden name, and still writes no summary that names it.
+    grant(&app, "Alice", "suppress").await;
     let mut mallory = account(&alice.router, "Mallory", "mallory-secret-1234").await;
     let mut carol = account(&alice.router, "Carol", "carol-secret-1234").await;
     let mut anon = Client {

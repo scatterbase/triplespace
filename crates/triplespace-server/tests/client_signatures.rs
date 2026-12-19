@@ -1524,11 +1524,19 @@ async fn a_subsidiary_signs_its_writes() {
     );
 
     // 25 §5.1, 0122 A21: once a quarter of its validity has passed the list is signed
-    // again, and the revocation an earlier pass carried out stays in it.
-    let later = issuer
-        .pass(clock() + 100 * 86_400 * 1_000_000)
-        .await
-        .unwrap();
+    // again, and the revocation an earlier pass carried out stays in it. A short validity
+    // makes the quarter pass within the test.
+    let base_now = alice.rest("GET", "/settings", None).await.body["base"].clone();
+    let r = alice
+        .write(
+            "PATCH",
+            "/settings",
+            json!({"set": {"credentials.status_validity": "PT8S"}, "base": base_now}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
+    let later = issuer.pass(clock()).await.unwrap();
     assert_eq!(later.skipped, vec![], "{later:?}");
     assert_eq!(later.lists, vec![place.list], "{later:?}");
     let status = reader
