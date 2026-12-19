@@ -71,6 +71,10 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   clear it. A full disk shows up as linker "Bus error". A full `cargo test --workspace` with debug
   info leaves ~28 GB of test binaries; `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`
   keeps it near 15 GB.
+- Ubuntu 24.04's Postgres is 16, and `apt.postgresql.org` may be out of reach: every database test
+  then fails at `instance create` with `unrecognized privilege type "maintain"`, since migration
+  0074 grants `MAINTAIN` (Postgres 17). The database tests then run only in CI, whose service
+  container is Postgres 18; say so when reporting (2026-12-19).
 - Its Postgres stops when the container is recycled; a "Connection refused" in a test means rerun
   `eval "$(tools/dev_env.sh)"`.
 - It cannot install the pinned Rust toolchain and falls back to stable (`dev_env.sh` says so);

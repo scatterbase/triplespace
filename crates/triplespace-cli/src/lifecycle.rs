@@ -357,6 +357,11 @@ impl Provisioner {
             );
             log::append(client, instance_log, d, &*crate::common::rules()).await?;
             delete_rows(client, &["view", "ops"], slug, &partitions).await?;
+            // The rows keyed by blob scope, which have no tenant column; the blob worker
+            // deletes the scope's bytes once nothing names it (0039 A26).
+            triplespace_projections::files::forget_scope(client, slug)
+                .await
+                .map_err(anyhow::Error::msg)?;
             client
                 .execute(
                     &format!("SELECT {}($1)", triplespace_db::grants::DROP_TENANT_STORAGE),

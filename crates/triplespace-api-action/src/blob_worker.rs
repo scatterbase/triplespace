@@ -3,7 +3,7 @@
 //! It drains `ops.blob_delete`, which an erasure fills when it leaves a hash with no
 //! reference (`triplespace_files::destroy`), and hourly removes the stash entries that
 //! have lapsed and, tenant by tenant, the objects nothing references that are older than
-//! the tenant's `files.orphan_grace`.
+//! the tenant's `files.orphan_grace`, and the whole scope of each erased tenant.
 
 use std::time::{Duration, Instant, SystemTime};
 
@@ -78,6 +78,19 @@ pub async fn sweep(app: &App, now: SystemTime) -> Result<Vec<(String, Swept)>, S
             .await
             .map_err(|e| e.to_string())?;
         out.push((tenant, done));
+    }
+    // An erased tenant has no partitions left to list it by: its scope goes whole
+    // (08 §6.6; 0039 A26).
+    let erased = triplespace_projections::tenants::erased(&**client)
+        .await
+        .map_err(|e| e.to_string())?;
+    for tenant in erased {
+        let done = triplespace_files::destroy::erase_scope(blobs, &client, &tenant)
+            .await
+            .map_err(|e| e.to_string())?;
+        if done.erased > 0 {
+            out.push((tenant, done));
+        }
     }
     Ok(out)
 }

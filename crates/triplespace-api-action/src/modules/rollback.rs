@@ -17,6 +17,10 @@
 //! `markbot`, for a holder of `bot`, makes the rollback a bot edit, and the activity view
 //! then makes the edits it undid bot edits too, as MediaWiki does.
 //!
+//! A name hidden from the caller (09 §6.3) is not named in an error, and one hidden from
+//! anyone is not written into the default summary, which the log keeps for every reader
+//! (0117 A6).
+//!
 //! implements 0117 §3
 //! implements 0117 §4 (A1)
 
@@ -31,24 +35,58 @@ use crate::modules::moderation;
 use crate::pages::{self, Site};
 use crate::response::{ApiError, ApiResponse};
 
-/// A name to show for an actor key: the account's, or the key where it has none.
-async fn name_of(ctx: &Ctx, key: &str) -> Result<String, ApiError> {
-    Ok(
+/// Who may see a name (09 §6.3): the caller, for what only the caller is answered, or
+/// everyone, for the summary the log keeps, which any reader is shown.
+#[derive(Clone, Copy)]
+enum Shown {
+    ToCaller,
+    ToEveryone,
+}
+
+/// What an answer says in place of a name its reader may not see.
+const HIDDEN_USER: &str = "a hidden user";
+
+/// A name to show for an actor key: the account's, or the key where it has none; `None`
+/// where the name is hidden from whoever it is `shown` to (09 §6.3; 0117 A6), so that
+/// neither the name nor the key that leads to the account is written. Failing to decide
+/// hides it.
+async fn name_of(ctx: &Ctx, key: &str, shown: Shown) -> Result<Option<String>, ApiError> {
+    let hidden = match shown {
+        Shown::ToCaller => crate::activity::name_hidden(ctx, key).await,
+        Shown::ToEveryone => {
+            let key = key.to_string();
+            triplespace_projections::acl_read::hidden_actors(
+                ctx.db(),
+                &ctx.tenant.slug,
+                std::slice::from_ref(&key),
+                |_| false,
+                scatter_actors::Timestamp(now_micros()),
+            )
+            .await
+            .map_or(true, |h| h.contains(&key))
+        }
+    };
+    if hidden {
+        return Ok(None);
+    }
+    Ok(Some(
         queries::actors::name_here_or_shared(ctx.db(), &ctx.tenant.slug, key)
             .await?
             .unwrap_or_else(|| key.to_string()),
-    )
+    ))
 }
 
-/// MediaWiki's default summary (`revertpage`), in the content language's English.
-fn default_summary(from: &str, to: Option<&str>) -> String {
+/// MediaWiki's default summary (`revertpage`, and `revertpage-nouser` where the name of
+/// the author reverted is hidden), in the content language's English. An author restored
+/// to whose name is hidden is not named (0117 A6).
+fn default_summary(from: Option<&str>, to: Option<&str>) -> String {
+    let by = from.map_or_else(
+        || HIDDEN_USER.to_string(),
+        |from| format!("[[Special:Contributions/{from}|{from}]] ([[User talk:{from}|talk]])"),
+    );
     match to {
-        Some(to) => format!(
-            "Reverted edits by [[Special:Contributions/{from}|{from}]] ([[User talk:{from}|talk]]) to last revision by [[User:{to}|{to}]]"
-        ),
-        None => format!(
-            "Reverted edits by [[Special:Contributions/{from}|{from}]] ([[User talk:{from}|talk]]) to the last revision by another user"
-        ),
+        Some(to) => format!("Reverted edits by {by} to last revision by [[User:{to}|{to}]]"),
+        None => format!("Reverted edits by {by} to the last revision by another user"),
     }
 }
 
@@ -178,7 +216,9 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         (Subject::Page(page.page_id), Some(page.page_id))
     };
 
-    let from_name = name_of(ctx, &from).await?;
+    let from_name = name_of(ctx, &from, Shown::ToCaller)
+        .await?
+        .unwrap_or_else(|| HIDDEN_USER.to_string());
     let mut tags = crate::edit::tags(ctx)?;
     if ctx.params.flag("markbot") && ctx.caller.effective.holds("bot") {
         tags.push("bot".into());
@@ -194,10 +234,11 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         s.clone()
     } else {
         let to = match previous_author(ctx, &subject, &from).await? {
-            Some(k) => Some(name_of(ctx, &k).await?),
+            Some(k) => name_of(ctx, &k, Shown::ToEveryone).await?,
             None => None,
         };
-        default_summary(&from_name, to.as_deref())
+        let from_public = name_of(ctx, &from, Shown::ToEveryone).await?;
+        default_summary(from_public.as_deref(), to.as_deref())
     };
     let registry = ctx.registry().await?;
     let done = rollback(
@@ -222,7 +263,9 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         Err(RollbackError::Missing) => return Err(missing()),
         Err(RollbackError::AlreadyRolled { current, revid }) => {
             let by = match current {
-                Some(k) => name_of(ctx, &k).await?,
+                Some(k) => name_of(ctx, &k, Shown::ToCaller)
+                    .await?
+                    .unwrap_or_else(|| HIDDEN_USER.to_string()),
                 None => "someone else".to_string(),
             };
             return Err(ApiError::new(

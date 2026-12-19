@@ -549,6 +549,36 @@ async fn tenant_lifecycle() {
     ))
     .await
     .expect("settings set");
+    // Its blob scope (08 §6.6; 0039 A26): an object, its count and a queued deletion,
+    // which are keyed by scope and not by tenant; and one of alpha's, which stays.
+    let blobs = scatter_blob::BlobStore::filesystem(dir.join("blobs")).unwrap();
+    let scope = |s: &str| scatter_blob::Scope::parse(s).unwrap();
+    let put = |s: &'static str, bytes: &'static [u8]| {
+        let (blobs, at) = (blobs.clone(), scope(s));
+        async move {
+            let stored = blobs
+                .put(&at, bytes::Bytes::from_static(bytes))
+                .await
+                .unwrap();
+            let hash = stored.digest.sha256;
+            (scatter_blob::Key::sha256(at, hash), hash.hex())
+        }
+    };
+    let (beta_object, beta_hash) = put("beta", b"beta's file").await;
+    let (alpha_object, _) = put("alpha", b"alpha's file").await;
+    db.execute(
+        "INSERT INTO view.blob (scope, sha256, size, refs, readable_refs)
+         VALUES ('beta', $1, 11, 1, 1)",
+        &[&beta_hash],
+    )
+    .await
+    .unwrap();
+    db.execute(
+        "INSERT INTO ops.blob_delete (scope, sha256, reason) VALUES ('beta', $1, 'erase')",
+        &[&beta_hash],
+    )
+    .await
+    .unwrap();
     file_act(&database, &alpha_owner, act::DELETE, "beta", None).await;
     let done = provisioner.pass().await.unwrap();
     assert!(
@@ -556,6 +586,42 @@ async fn tenant_lifecycle() {
             .any(|(s, o)| s == "beta" && matches!(o, Outcome::Erased)),
         "{done:?}"
     );
+    for table in ["view.blob", "ops.blob_delete"] {
+        let rows: i64 = db
+            .query_one(
+                &format!("SELECT count(*) FROM {table} WHERE scope = 'beta'"),
+                &[],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(rows, 0, "{table}");
+    }
+    // The blob worker's sweep deletes the erased tenant's scope whole, and no other.
+    let app = triplespace_api_action::App::new(
+        triplespace_db::scratch::pools(&database, 2),
+        triplespace_accounts::Secret::derive(&common::signing_key(&key_file).unwrap().to_bytes()),
+        triplespace_api_action::Config {
+            mode: triplespace_api_action::Mode::Production,
+            trusted_proxies: vec![],
+            dev_tenant: None,
+            farm: common::farm_at(&database).await.unwrap(),
+            auth_base: None,
+            generator: "Triplespace test".into(),
+            version: None,
+        },
+    )
+    .unwrap();
+    app.set_blobs(blobs.clone());
+    let swept = triplespace_api_action::blob_worker::sweep(&app, std::time::SystemTime::now())
+        .await
+        .unwrap();
+    assert!(
+        swept.iter().any(|(t, s)| t == "beta" && s.erased == 1),
+        "{swept:?}"
+    );
+    assert!(!blobs.exists(&beta_object).await.unwrap());
+    assert!(blobs.exists(&alpha_object).await.unwrap());
     let left: i64 = db
         .query_one(
             "SELECT count(*) FROM log.partition WHERE tenant = 'beta'",

@@ -1522,4 +1522,19 @@ async fn a_subsidiary_signs_its_writes() {
         triplespace_cli::credential::Report::default(),
         "{again:?}"
     );
+
+    // 25 §5.1, 0122 A21: once a quarter of its validity has passed the list is signed
+    // again, and the revocation an earlier pass carried out stays in it.
+    let later = issuer
+        .pass(clock() + 100 * 86_400 * 1_000_000)
+        .await
+        .unwrap();
+    assert_eq!(later.skipped, vec![], "{later:?}");
+    assert_eq!(later.lists, vec![place.list], "{later:?}");
+    let status = reader
+        .rest("GET", &format!("/credential/status/{}", place.list), None)
+        .await;
+    assert_eq!(status.status, StatusCode::OK, "{}", status.text);
+    let bits = triplespace_credentials::status::StatusList::of_credential(&status.body).unwrap();
+    assert_eq!(bits.get(place.index), Some(true), "{}", status.text);
 }

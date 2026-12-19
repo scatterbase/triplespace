@@ -646,7 +646,7 @@ That a record was erased is public: the gap row in a history and the `erased` fl
 
 ### 6.7 Rollback
 
-*Sources: [0117](../decisions/0117-rollback.md) §1, §2, §3, A1, A2, A3.*
+*Sources: [0117](../decisions/0117-rollback.md) §1, §2, §3, A1, A2, A3, A6.*
 
 **A rollback undoes the latest actor's run** ([0117](../decisions/0117-rollback.md) §1). On a document page or a local entity, it takes the target back to the state its latest record by another actor left, undoing every consecutive record the latest actor wrote since. It names that actor, and is refused when the latest record is someone else's: a rollback asked for one person's edits never undoes another's.
 
@@ -661,6 +661,7 @@ That a record was erased is public: the gap row in a history and the `erased` fl
 - **Refusals.** The latest record is not the named actor's (`alreadyrolled`); the named actor wrote every record, so there is nobody to go back to (`onlyauthor`); the earlier state is not stored, or the run changed the page's content model, which is changed back first (`ts-rollback-nostate`). A record whose actor is hidden or erased is nobody's run and ends one.
 - **Nothing to write.** Where the state is already the earlier one, nothing is written and the rollback succeeds.
 - **It is an edit like any other:** attributed to whoever rolled back, patrolled, filtered (§7) and fed as one, and it can be rolled back in turn.
+- **A hidden name is not written** ([0117](../decisions/0117-rollback.md) A6). The default summary, MediaWiki's `revertpage`, is kept in the log and shown to every reader, so it names the author reverted and the author restored to only where neither name is hidden from anyone (§6.3), whoever rolls back: a hidden author reverted is "a hidden user", MediaWiki's `revertpage-nouser`, and a hidden author restored to is not named, as where there is nobody to name. An error names an actor only to a caller who may see the name.
 
 **Threads have no rollback** ([0117](../decisions/0117-rollback.md) §2). A post has no inverse: it stands apart from the posts after it, and the only way to take one back is to hide it, which is its own action with its own right (§6.3). `action=rollback` refuses a thread with `ts-rollback-thread`.
 

@@ -369,9 +369,9 @@ async fn written(
     out.insert("result".into(), json!("Success"));
     out.insert("filename".into(), json!(t.name.as_str().replace(' ', "_")));
     let signed = i64::try_from(page_id).unwrap_or(0);
-    if let Some(v) = queries::files::current(ctx.db(), &ctx.tenant.slug, signed).await? {
+    if let Some(mut v) = queries::files::current(ctx.db(), &ctx.tenant.slug, signed).await? {
         let all = super::imageinfo::ALL_PROPS.map(str::to_owned);
-        let names = super::imageinfo::names(ctx, std::slice::from_ref(&v)).await?;
+        let names = super::imageinfo::names(ctx, std::slice::from_mut(&mut v)).await?;
         out.insert(
             "imageinfo".into(),
             Value::Object(super::imageinfo::info(

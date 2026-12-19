@@ -1969,3 +1969,253 @@ async fn a_bundle_carries_the_files_its_records_name() {
     .unwrap_err();
     assert!(format!("{e:#}").contains("holds no object"), "{e:#}");
 }
+
+/// 12 §9 (0039 A25): a public export carries nothing of a file version the anonymous
+/// reader may not see: a version whose content is hidden has its content withheld and
+/// its hash left out of the list, a deleted file's versions are withheld whole, and an
+/// export refuses to carry bytes at all.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_public_export_carries_no_hidden_or_deleted_version() {
+    use triplespace_cli::blobs::{self, Carry};
+    use triplespace_cli::log_bundle::{self, Export, Scope};
+
+    let Some((database, key_file, store)) = setup("tsblobexport_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let (_app, router) = site_app(&database, &key_file, &store).await;
+    let mut owner = Browser {
+        router,
+        cookie: None,
+    };
+    owner.login("Owner", "owner-secret-1234").await;
+    let token = owner.csrf().await;
+    let (hidden, shown, gone) = (png(31), png(32), png(33));
+    let sha = |b: &[u8]| scatter_blob::Sha256::of(b).hex();
+    for (name, bytes) in [
+        ("Kept.png", &hidden),
+        ("Kept.png", &shown),
+        ("Gone.png", &gone),
+    ] {
+        let r = owner
+            .multipart(
+                "upload",
+                &[
+                    ("filename", name),
+                    ("comment", "A version"),
+                    ("ignorewarnings", "1"),
+                    ("token", &token),
+                ],
+                Some(bytes),
+            )
+            .await;
+        assert_eq!(r["upload"]["result"], "Success", "{r}");
+    }
+    let (db, connection) = tokio_postgres::connect(&database, NoTls).await.unwrap();
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    let revid: i64 = db
+        .query_one(
+            "SELECT revid FROM view.file_version WHERE tenant = $1 AND sha256 = $2",
+            &[&TENANT, &sha(&hidden)],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let r = owner
+        .post_api(
+            "action=revisiondelete",
+            &format!(
+                "type=revision&ids={revid}&hide=content%7Ccomment&reason=test&token={}",
+                enc(&token)
+            ),
+        )
+        .await;
+    assert!(r["error"].is_null(), "{r}");
+    let r = owner
+        .post_api(
+            "action=delete",
+            &format!("title=File:Gone.png&reason=test&token={}", enc(&token)),
+        )
+        .await;
+    assert!(r["error"].is_null(), "{r}");
+
+    let dir = store.parent().unwrap().to_path_buf();
+    let export = |carry: Option<Carry>, name: &'static str| {
+        let args = Export {
+            database: database.clone(),
+            scope: Scope::Export,
+            tenant: Some(TENANT.into()),
+            out: dir.join(name),
+            without_private: true,
+            blobs: carry,
+            blob_dir: Some(store.clone()),
+        };
+        async move { log_bundle::export(&args).await }
+    };
+
+    // The list names the one version anyone may read.
+    export(Some(Carry::List), "public-list").await.unwrap();
+    let listed: Vec<String> = blobs::read_list(&dir.join("public-list"))
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .map(|(_, _, h)| h)
+        .collect();
+    assert_eq!(listed, vec![sha(&shown)]);
+
+    // No bytes leave in a public export, whatever is asked.
+    let e = export(Some(Carry::Include), "public-bytes")
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{e:#}").contains("carries no files' bytes"),
+        "{e:#}"
+    );
+    assert!(!dir.join("public-bytes").exists());
+}
+
+/// A browser with a new account, made through the API with the cheapest challenge.
+async fn new_account(router: &Router, name: &str, password: &str) -> Browser {
+    let mut a = Browser {
+        router: router.clone(),
+        cookie: None,
+    };
+    let v = a
+        .api("action=query&meta=authmanagerinfo&amirequestsfor=create&amimergerequestfields=1")
+        .await;
+    let challenge = v["query"]["authmanagerinfo"]["fields"]["tschallengeid"]["value"]
+        .as_str()
+        .map(|id| {
+            let bits = scatter_challenge::Challenge::parse(id).unwrap().bits;
+            format!(
+                "&tschallengeid={}&tschallengesolution={}",
+                enc(id),
+                scatter_challenge::solve(id, bits)
+            )
+        })
+        .unwrap_or_default();
+    let token = a.api("action=query&meta=tokens&type=createaccount").await["query"]["tokens"]
+        ["createaccounttoken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = a
+        .post_api(
+            "action=createaccount",
+            &format!(
+                "username={}&password={}&retype={}&createtoken={}&createreturnurl=https://{HOST}/{challenge}",
+                enc(name),
+                enc(password),
+                enc(password),
+                enc(&token)
+            ),
+        )
+        .await;
+    assert_eq!(r["createaccount"]["status"], "PASS", "{r}");
+    a.login(name, password).await;
+    a
+}
+
+/// 09 §6.3 (0122 A7): an uploader whose name is hidden is named by none of the answers
+/// that describe a file version, `prop=imageinfo` and `GET /file/{title}`, to anyone
+/// outside the group the name is hidden from; that group still reads it.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_hidden_uploader_is_named_to_no_one() {
+    use triplespace_cli::settings;
+
+    let Some((database, key_file, store)) = setup("tsuploadhidden_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    for (key, value) in [("challenge.bits", "8"), ("challenge.max_bits", "10")] {
+        settings::run(settings::Settings::Set(settings::Set {
+            at: settings::Where {
+                key_file: key_file.clone(),
+                database: database.clone(),
+                tenant: Some(TENANT.into()),
+                instance: false,
+            },
+            key: key.into(),
+            value: value.into(),
+            default: false,
+            lock: false,
+            tenancy: false,
+            summary: None,
+        }))
+        .await
+        .expect("settings set");
+    }
+    let router = site(&database, &key_file, &store).await;
+    let mut owner = Browser {
+        router: router.clone(),
+        cookie: None,
+    };
+    owner.login("Owner", "owner-secret-1234").await;
+    let token = owner.csrf().await;
+    let mut uploader = new_account(&router, "Uploader", "uploader-secret-1234").await;
+    let rights = owner.api("action=query&meta=tokens&type=userrights").await["query"]["tokens"]
+        ["userrightstoken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = owner
+        .post_api(
+            "action=userrights",
+            &format!("user=Uploader&add=sysop&token={}", enc(&rights)),
+        )
+        .await;
+    assert!(r["error"].is_null(), "{r}");
+    let up_token = uploader.csrf().await;
+    let r = uploader
+        .multipart(
+            "upload",
+            &[
+                ("filename", "Hidden.png"),
+                ("ignorewarnings", "1"),
+                ("token", &up_token),
+            ],
+            Some(&png(41)),
+        )
+        .await;
+    assert_eq!(r["upload"]["result"], "Success", "{r}");
+    let mut anon = Browser {
+        router: router.clone(),
+        cookie: None,
+    };
+    let info = "action=query&prop=imageinfo&iiprop=user%7Cuserid&titles=File:Hidden.png";
+    let i = anon.api(info).await;
+    assert_eq!(
+        i["query"]["pages"][0]["imageinfo"][0]["user"], "Uploader",
+        "{i}"
+    );
+
+    let r = owner
+        .post_api(
+            "action=block",
+            &format!("user=Uploader&hidename=1&token={}", enc(&token)),
+        )
+        .await;
+    assert_eq!(r["block"]["hidename"], true, "{r}");
+    let i = anon.api(info).await;
+    let version = &i["query"]["pages"][0]["imageinfo"][0];
+    assert_eq!(version["userhidden"], true, "{i}");
+    assert!(version.get("user").is_none(), "{i}");
+    assert!(version.get("userid").is_none(), "{i}");
+    let r = anon
+        .send("GET", "/w/rest.php/triplespace/v0/file/Hidden.png", None)
+        .await;
+    assert_eq!(r["title"], "Hidden.png", "{r}");
+    assert_eq!(r["latest"]["user"]["name"], Value::Null, "{r}");
+    assert_eq!(r["latest"]["user"]["id"], Value::Null, "{r}");
+    assert!(!r.to_string().contains("Uploader"), "{r}");
+    // The group the name is hidden from reads it.
+    let i = owner.api(info).await;
+    assert_eq!(
+        i["query"]["pages"][0]["imageinfo"][0]["user"], "Uploader",
+        "{i}"
+    );
+}

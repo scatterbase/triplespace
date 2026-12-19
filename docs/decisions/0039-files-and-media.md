@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-18 (A25)
+- **Updated:** 2026-12-19 (A27)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0007](0007-actor-identity.md), [0019](0019-discussions.md), [0040](0040-instance-prerogatives.md), [0041](0041-content-models.md)
 
@@ -354,3 +354,17 @@ Replaced text: 12 §4.4.
 - **Change:** extends §9, §14; amends §20
 - **Summary:** Nine calls made in the job that destroys bytes, the sweeps, and blobs in bundles and `verify`, on top of A23, which made the erase route take upload records and queue the hash. (1) The rule that a version's bytes go only for `legal` or `privacy` is enforced on both erase routes (`ts-erase-reason`). (2) The erasure also queues the purge of the hash's L2 tag, `blob:{scope}:{h}`, in its own transaction. (3) A hash no version names has no row in `view.blob`, where A19 kept one at `refs = 0`: a rebuild cannot derive a row for a hash the log no longer holds, and the two must agree; the erasure queues the hash where no row counts it, and `state` is unused. (4) The job's lock is a transaction-scoped advisory lock on the scope and hash, which an upload also takes before appending its record and holds until it commits; an upload that finds its bytes just destroyed fails with `ts-upload-raced`. The job leaves a hash queued while the file projection is behind its partition. (5) One worker in the server drains the queue as it fills and runs, hourly, the stash's expiry and the orphan sweep; the sweep deletes unreferenced content-addressed objects and stash objects with no entry once older than `files.orphan_grace`, does nothing while the file projection is behind, leaves jobs' output, and reports stray paths without deleting them. (6) A bundle's `blobs/` is a blob store, `blobs/{scope}/sha256/…`, not `blobs/sha256/…`: scopes are an isolation boundary and stay apart, and one code path copies and verifies either store. Its list is `blobs.txt`, made from the bundle's own records, so an export carries nothing of a withheld version. A backup defaults to `list`, an export to `omit`. (7) `restore --blob-dir` copies the carried bytes, hashing each; `restore-blobs` is that step alone; a restore with no store named warns and does not fail. (8) `verify` checks a bundle's files at level 2, at `--blobs presence|full`; a running instance is checked by a command of its own, `verify-blobs`, which reads the log and not the views, and treats orphans and strays as findings, not failures. (9) A call made here and withdrawn: refusing by record the content of the version a reader is being served. A23 (1) refuses no version as the current one, was merged first, and stands. Not built: expunge, takedown, reclamation, thumbnails, and the removal forms in the UI. Chapter sections changed: 12 §5.2, §5.3, §9; 03 §4.9; 01 §8.2, §8.3.
 - **Replaced text:** 03 §4.9; 12 §5.3; 01 §8.2, §8.3.
+
+### A26. An erased tenant's blob scope goes whole
+
+- **Date:** 2026-12-19
+- **Source:** Direct: Claude, while fixing tenant erasure's leftover blob scope (Dec 19 review), 2026-12-19; unconfirmed
+- **Change:** extends §9, §14
+- **Summary:** Erasing a tenant deletes its blob scope's rows of `view.blob` and `ops.blob_delete`, which have no `tenant` column and so escaped the deletion of every row the tenant has, and the blob worker's hourly sweep deletes the scope whole for each tenant whose `tenant:` record says `erased`, once no count, version or stash entry names the scope. The provisioner has no blob store, so the bytes are the worker's; the sweep found tenants only by their `pages` partitions, which erasure drops, and a queued hash found a stale count and was kept. The scope goes at once, with no `files.orphan_grace`, and with it the job output and thumbnails the orphan sweep leaves, since nothing of the tenant is left to name them; a tenant given the slug again names the scope, and stops it. Chapter text: 12 §5.3, 08 §6.6.
+
+### A27. A public export carries no bytes and withholds file versions as the public sees them
+
+- **Date:** 2026-12-19
+- **Source:** Direct: Claude, while fixing the public export's file versions (Dec 19 review), 2026-12-19; unconfirmed
+- **Change:** extends §14
+- **Summary:** `triplespace export --scope export` refuses `--blobs include`, since public dumps omit bytes (§14), where A25 (6) let an export carry them when asked. An export decides an `upload` record by its page, as it decides a page record with no activity row, so a version of a deleted or restricted file page is withheld whole, and by its version's own visibility bits and its uploader's hidden name, which withhold the content, comment or attestation, as an activity row's do; upload records have no activity row, so before this no version was withheld and the list named the bytes of hidden and deleted versions. Chapter text: 12 §9.
