@@ -7683,6 +7683,21 @@ async fn a_write_meets_the_restriction_on_what_it_writes_to() {
     let unseen = anon.api(blocks).await;
     assert!(!unseen.to_string().contains("Bob"), "{unseen}");
     assert_eq!(unseen["query"]["blocks"][0]["byhidden"], true, "{unseen}");
+
+    // 0122 A7: the profile of an account whose name is hidden answers as a name with no
+    // account does, echoing what was asked and never the key it resolved to.
+    for asked in ["Bob", bob_key.as_str(), "Nobody"] {
+        let r = anon
+            .rest("GET", &format!("/actor/{}", enc(asked)), None)
+            .await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{asked}: {}", r.body);
+        assert_eq!(r.body["code"], "actor-not-found", "{}", r.body);
+        let shown = r.body.to_string();
+        assert!(shown.contains(&format!("`{asked}`")), "{shown}");
+        if asked != bob_key {
+            assert!(!shown.contains(&bob_key), "the key is not shown: {shown}");
+        }
+    }
 }
 
 /// Two decisions the reading of 2026-12-08 waited on (W6, W11; 09 §2.2, §3.2, §4.2).

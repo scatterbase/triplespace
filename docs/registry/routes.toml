@@ -576,8 +576,8 @@ sources = "[0054](../decisions/0054-forking-a-mirrored-page.md) §11"
 
 [[route]]
 routes = ["POST /page/{id}/erase"]
-purpose = "Erases every revision of the page, its first included, with `ts-erase`: with no `parts`, all of each, so that the page is gone and its title free ([01](01-log-and-records.md) §5.3); with `parts` naming only `comment` and `attestation`, those. A thread keeps its shell: its records lose their `text`, `comment` and `attestation`, or those of them that `parts` names, and keep their `content`. A page the caller may not read is absent"
-sources = "[0006](../decisions/0006-log-integrity-and-erasure.md) A39"
+purpose = "Erases every revision of the page, its first included and a file page's versions with them ([0039](../decisions/0039-files-and-media.md) A23), with `ts-erase`: with no `parts`, all of each, so that the page is gone and its title free ([01](01-log-and-records.md) §5.3); with `parts` naming only `comment` and `attestation`, those. A thread keeps its shell: its records lose their `text`, `comment` and `attestation`, or those of them that `parts` names, and keep their `content`. A page the caller may not read is absent"
+sources = "[0006](../decisions/0006-log-integrity-and-erasure.md) A39; [0039](../decisions/0039-files-and-media.md) A23"
 
 [[route]]
 routes = ["GET /page/{id}/history"]
@@ -721,8 +721,8 @@ sources = "[0012](../decisions/0012-api-requirements.md) §5"
 
 [[route]]
 routes = ["POST /record/{partition}/{offset}/erase"]
-purpose = "Erases parts of a revision of the tenant's `local` or `pages` partition, with `ts-erase`: `reason` (a reason class), `authority`, `parts` (every part where absent) and `comment`, the public reason. Appends the `erase` record ([01](01-log-and-records.md) §5); a page record's `content` is refused (`ts-erase-structural`), and so is the text of a page's latest revision (`ts-erase-current`). A thread record loses its `text`, `comment` or `attestation`; its `content` is refused, and so is an attestation that holds the thread's title or talk page"
-sources = "[0006](../decisions/0006-log-integrity-and-erasure.md) A38"
+purpose = "Erases parts of a revision of the tenant's `local` or `pages` partition, with `ts-erase`: `reason` (a reason class), `authority`, `parts` (every part where absent) and `comment`, the public reason. Appends the `erase` record ([01](01-log-and-records.md) §5); a page record's `content` is refused (`ts-erase-structural`), and so is the text of a page's latest revision (`ts-erase-current`). A thread record loses its `text`, `comment` or `attestation`; its `content` is refused, and so is an attestation that holds the thread's title or talk page. An upload record, a file version, loses any of its `content` (the version's hash), `comment` and `attestation` ([0039](../decisions/0039-files-and-media.md) A23)"
+sources = "[0006](../decisions/0006-log-integrity-and-erasure.md) A38; [0039](../decisions/0039-files-and-media.md) A23"
 
 [[route]]
 routes = ["GET /record/{partition}/{offset}/checkpoint"]

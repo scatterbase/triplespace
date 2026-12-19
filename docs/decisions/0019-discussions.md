@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-18 (A44)
+- **Updated:** 2026-12-18 (A45)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0018](0018-tenants.md), [0022](0022-federation.md)
 
@@ -478,5 +478,14 @@ Replaced text: none.
 - **Source:** Direct: Claude, while building the erasure of a thread whole, 2026-12-18; confirmed by James, 2026-12-18
 - **Change:** extends §11
 - **Summary:** A new view table, `view.talk_page_thread`, holds for each talk page every thread that has been attached to it, with the offset, revision ID and time of the thread's newest record while it was there; each thread record writes it for the talk pages the thread is then attached to. It exists so that a thread erased whole (0006 A64) can be taken out of its talk pages exactly: a talk page stands while any thread's record names it and its latest revision is the newest such record, and a thread that moved away or was detached counts for both while `view.thread_attachment` no longer shows it. Without the table the writer would have to read every thread of the tenant from the log to learn what a rebuild derives. The alternative weighed was to leave a talk page standing whenever in doubt, which a rebuild would not match where the erased thread was the only one to name it. Migration 0075 fills the table from the attachments that stand, so a thread that left a talk page before the migration is missing there until the thread projection is rebuilt; until then an erasure may remove a talk page that such a thread's record still names. 03 §4.8.
+
+Replaced text: none.
+
+### A45. An erasure of a thread's records makes its talk pages stale
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while fixing the findings of the daily review of 2026-12-18, 2026-12-18; confirmed by James, 2026-12-19
+- **Change:** extends §4
+- **Summary:** An erasure that takes any part of a thread's records, a post's text among them, bumps the generation of every talk page that lists the thread or ever did (`view.thread_attachment` and `view.talk_page_thread`, A44) and queues the talk page's `page:` tag, as it does the thread's own page: a talk page's answers draw the posts of the threads it lists, and until now only a thread erased whole set its talk pages back and tagged them, so an erased post's text stayed on the cached talk pages until they expired. Both tables are read, so that a talk page the thread has left, whose cached answer may still show it, is purged too. 14 §1.5; 03 §9.6.
 
 Replaced text: none.

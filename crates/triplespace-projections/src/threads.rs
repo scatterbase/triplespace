@@ -423,6 +423,26 @@ pub(crate) async fn clear(cx: &PgCx, tenant: &str, thread: u64) -> Result<Vec<i6
     Ok(talks)
 }
 
+/// The talk pages that list a thread, or ever did (`view.thread_attachment`,
+/// `view.talk_page_thread`): those whose answers may draw its posts, which an erasure of
+/// a post's text makes stale (0019 A43, A45).
+pub(crate) async fn talks(cx: &PgCx, tenant: &str, thread: u64) -> Result<Vec<i64>, String> {
+    let id = i64_of(thread)?;
+    Ok(cx
+        .query(
+            "SELECT talk_page_id FROM view.thread_attachment WHERE tenant = $1 AND thread_id = $2
+             UNION
+             SELECT talk_page_id FROM view.talk_page_thread WHERE tenant = $1 AND thread_id = $2
+             ORDER BY 1",
+            &[&tenant, &id],
+        )
+        .await
+        .map_err(|e| sql(&e))?
+        .iter()
+        .map(|r| r.get(0))
+        .collect())
+}
+
 /// Writes a thread's links again from the text its posts still hold, after the erasure at
 /// `offset` took some of it, as a rebuild derives them (01 §5.3; 0019 A43).
 pub(crate) async fn relink(

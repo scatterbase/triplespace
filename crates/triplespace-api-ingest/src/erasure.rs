@@ -10,8 +10,12 @@
 //! that sets its title and model ([`triplespace_projections::erasure`]). A thread record,
 //! which is in `pages` too, loses its `text` or `comment`, and its `attestation` unless
 //! that holds what the server minted for the thread (14 §1.5; 0019 A43): a post's text
-//! goes and the post keeps its place. [`erase_subject`] takes every revision of an entity
-//! or a page, or every record of a thread, whose shell stays unless `content` is named
+//! goes and the post keeps its place. An upload record, a file version, which is in
+//! `pages` too, loses any of its three parts, all of them where none are named: its
+//! `content` is the version's hash, not an operation, and erasing it takes the version's
+//! bytes out of the views (12 §5.2; 0039 A23). [`erase_subject`] takes every revision of
+//! an entity or a page, a file page's versions with it, or every record of a thread,
+//! whose shell stays unless `content` is named
 //! with the rest, which takes the thread whole (0006 A64). [`append_erase`] is the mechanism
 //! alone, for a caller that erases its own kind of record and keeps its own views, as
 //! unlinking an account does with its binding (`crate::accounts`).
@@ -35,6 +39,9 @@ use triplespace_projections::erasure::{
 use triplespace_projections::threads;
 
 use crate::PgIngest;
+
+/// An upload record's payload type: a file version, a revision of its file page.
+const UPLOAD: &str = triplespace_projections::files::PAYLOAD;
 
 /// Why an erasure was refused, or failed.
 #[derive(Debug, thiserror::Error)]
@@ -159,9 +166,10 @@ const PAGE_PARTS: [&str; 3] = ["text", "comment", "attestation"];
 
 /// Checks an erasure the route asks for (0006 A38), and returns the one to write: the
 /// partition is the tenant's `local` or `pages`, the reason class is a known one, every
-/// offset holds a revision there with the parts named, a page record's content is not
-/// among them, and a page's latest revision keeps its text. A page record's parts are
-/// written out where none were named, since an `erase` that names none erases all.
+/// offset holds a revision there with the parts named (a file version's upload record
+/// is one), a page record's content is not among them, and a page's latest revision
+/// keeps its text. A page record's parts are written out where none were named, since an
+/// `erase` that names none erases all; an erasure of upload records alone names none.
 ///
 /// # Errors
 ///
@@ -203,7 +211,7 @@ pub async fn check(
         };
         let payload = record.header().payload_type.as_str();
         let revision = if pages {
-            payload == scatter_pages::PAYLOAD_PAGE || payload == PAYLOAD_THREAD
+            payload == scatter_pages::PAYLOAD_PAGE || payload == PAYLOAD_THREAD || payload == UPLOAD
         } else {
             payload == PAYLOAD_CHANGESET
         };
@@ -213,8 +221,9 @@ pub async fn check(
         records.push((offset, record.clone()));
     }
     let thread = |r: &Record| r.header().payload_type == PAYLOAD_THREAD;
+    let upload = |r: &Record| r.header().payload_type == UPLOAD;
     let mut erase = erase.clone();
-    if pages && erase.parts.is_none() {
+    if pages && erase.parts.is_none() && !records.iter().all(|(_, r)| upload(r)) {
         // A thread record loses what it holds of these, and keeps an attestation that
         // holds what the server minted.
         let held = records
@@ -247,6 +256,9 @@ pub async fn check(
                 .find(|n| part_index(n) == Some(p))
                 .unwrap_or_default();
             return Err(EraseError::Part(name));
+        }
+        if upload(record) {
+            continue;
         }
         if pages && parts.contains(&CONTENT) {
             return Err(EraseError::Structural(offset));
@@ -732,8 +744,10 @@ async fn subject_targets(
                 let slot = scatter_log_postgres::log::read(cx, partition, offset)
                     .await
                     .map_err(store_error)?;
+                // A file page's versions are its revisions too (12 §5.2; 0039 A23).
                 if let Some(record) = slot.record()
-                    && record.header().payload_type == scatter_pages::PAYLOAD_PAGE
+                    && (record.header().payload_type == scatter_pages::PAYLOAD_PAGE
+                        || record.header().payload_type == UPLOAD)
                     && record.header().page_id == Some(*page)
                 {
                     records.push((offset, record.clone()));

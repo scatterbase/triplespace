@@ -600,6 +600,19 @@ async fn files_and_site_assets_are_served() {
     );
     assert_eq!(head(&h, "etag"), format!("\"{sha256}\""));
     assert!(head(&h, "cache-tag").starts_with(&format!("blob:{TENANT}:{sha256},file:{TENANT}:")));
+    // 12 §4.4 (0039 A24): the page's and the tenant's tags too, which hiding or deleting
+    // the file and making the wiki private purge.
+    let tags = head(&h, "cache-tag");
+    let page_tag = tags
+        .split(',')
+        .find_map(|t| t.strip_prefix(&format!("file:{TENANT}:")))
+        .map(|id| format!("page:{id}"))
+        .unwrap();
+    assert!(tags.split(',').any(|t| t == page_tag), "{tags}");
+    assert!(
+        tags.split(',').any(|t| t == format!("tenant:{TENANT}")),
+        "{tags}"
+    );
     assert_eq!(head(&h, "content-length"), bytes.len().to_string());
     // What a session opened stays in its own cache.
     let (_, h, _) = owner.raw("GET", &path, &[], None).await;
@@ -697,6 +710,135 @@ async fn files_and_site_assets_are_served() {
     }
     let info = anon.api("action=query&meta=siteinfo&siprop=general").await;
     assert!(info["query"]["general"].get("logo").is_none(), "{info}");
+}
+
+// 12 §5.2, §5.3 (0039 A23): erasing a version's upload record takes its bytes out of the
+// file tables: the media route and `prop=imageinfo` no longer find them, the version keeps
+// its place in the history, and a hash no version names any more is queued for deletion.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn an_erased_version_is_served_to_no_one() {
+    use axum::http::StatusCode;
+    let Some((database, key_file, blobs)) = setup("tsuploaderase_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let router = site(&database, &key_file, &blobs).await;
+    let mut owner = Browser {
+        router: router.clone(),
+        cookie: None,
+    };
+    owner.login("Owner", "owner-secret-1234").await;
+    let token = owner.csrf().await;
+    let mut anon = Browser {
+        router: router.clone(),
+        cookie: None,
+    };
+    let (first, second) = (png(21), png(22));
+    let sha = |b: &[u8]| scatter_blob::Sha256::of(b).hex();
+    for (bytes, comment) in [(&first, "A libellous logo"), (&second, "A new logo")] {
+        let r = owner
+            .multipart(
+                "upload",
+                &[
+                    ("filename", "Logo.png"),
+                    ("comment", comment),
+                    ("ignorewarnings", "1"),
+                    ("token", &token),
+                ],
+                Some(bytes),
+            )
+            .await;
+        assert_eq!(r["upload"]["result"], "Success", "{r}");
+    }
+    let old = format!("/media/file/{}/Logo.png", sha(&first));
+    let (status, _, _) = anon.raw("GET", &old, &[], None).await;
+    assert_eq!(status, StatusCode::OK, "the old version is served before");
+
+    let (db, connection) = tokio_postgres::connect(&database, NoTls).await.unwrap();
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    let row = db
+        .query_one(
+            "SELECT partition, \"offset\" FROM view.file_version
+              WHERE tenant = $1 AND sha256 = $2",
+            &[&TENANT, &sha(&first)],
+        )
+        .await
+        .unwrap();
+    let partition = scatter_log_postgres::ids::partition_from_db(row.get::<_, i64>(0));
+    let offset: i64 = row.get(1);
+    let (status, _, body) = owner
+        .raw(
+            "POST",
+            &format!("/w/rest.php/triplespace/v0/record/{partition}/{offset}/erase"),
+            &[],
+            Some(serde_json::json!({
+                "reason": "legal", "authority": "court:7", "token": token,
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let erased: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        erased["erased"]["parts"],
+        serde_json::json!(["content", "comment", "attestation"]),
+        "{erased}"
+    );
+
+    // The bytes are served to no one, and the history keeps the version without them.
+    for who in [&mut anon, &mut owner] {
+        let (status, _, _) = who.raw("GET", &old, &[], None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+    let r = owner
+        .api(
+            "action=query&prop=imageinfo&titles=File:Logo.png&iiprop=sha256|url|comment|user\
+             &iilimit=10",
+        )
+        .await;
+    let shown = r.to_string();
+    assert!(!shown.contains(&sha(&first)), "{shown}");
+    assert!(!shown.contains("A libellous logo"), "{shown}");
+    assert!(
+        shown.contains(&sha(&second)) || shown.contains("A new logo"),
+        "{shown}"
+    );
+    let (status, _, _) = anon
+        .raw(
+            "GET",
+            &format!("/media/file/{}/Logo.png", sha(&second)),
+            &[],
+            None,
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the current version is still served"
+    );
+    let queued: i64 = db
+        .query_one(
+            "SELECT count(*) FROM ops.blob_delete WHERE scope = $1 AND sha256 = $2",
+            &[&TENANT, &sha(&first)],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        queued, 1,
+        "the bytes no version names are queued for deletion"
+    );
+    let refs: i32 = db
+        .query_one(
+            "SELECT refs FROM view.blob WHERE scope = $1 AND sha256 = $2",
+            &[&TENANT, &sha(&first)],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(refs, 0);
 }
 
 /// A hidden field of a page's first form that has it.
@@ -1144,6 +1286,37 @@ async fn a_registry_serves_its_stored_credentials() {
         assert_eq!(status, StatusCode::NOT_FOUND, "{missing}");
     }
 
+    // 0122 A19: another award whose statement names this award's file is not served it,
+    // since the credential's `id` is this award's route.
+    let other = owner
+        .post_api(
+            "action=wbeditentity",
+            &format!(
+                "new=item&data={}&token={}",
+                enc(r#"{"labels":{"en":{"language":"en","value":"Another award"}}}"#),
+                enc(&token)
+            ),
+        )
+        .await["entity"]["id"]
+        .as_str()
+        .expect("another award")
+        .to_string();
+    let r = owner
+        .post_api(
+            "action=wbcreateclaim",
+            &format!(
+                "entity={other}&property={p_credential}&snaktype=value&value={}&token={}",
+                enc(&Value::String(name.clone()).to_string()),
+                enc(&token)
+            ),
+        )
+        .await;
+    assert_eq!(r["success"], 1, "{r}");
+    let (status, _, _) = anon
+        .raw("GET", &format!("{REST}/credential/{other}"), &[], None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
     // A status list: the newest version an issuer uploaded.
     let list = format!("{REST}/credential/status/0");
     let (status, _, _) = anon.raw("GET", &list, &[], None).await;
@@ -1202,6 +1375,40 @@ async fn a_registry_serves_its_stored_credentials() {
         assert_eq!(r["upload"]["result"], "Success", "{r}");
         let (status, _, _) = anon.raw("GET", &list, &[], None).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{bad}");
+    }
+    // 0122 A19: a list an issuer signed before one already stored is not served, so an
+    // older list cannot undo a revocation; nor is list 1 served as list 0. A list signed
+    // at the same time as the newest stored one is.
+    let mut earlier = list_of("uH4sIEEEE");
+    earlier["validFrom"] = serde_json::json!("2020-01-01T00:00:00Z");
+    let mut list_1 = list_of("uH4sIFFFF");
+    list_1["id"] = serde_json::json!(format!("https://{HOST}{REST}/credential/status/1"));
+    list_1["credentialSubject"]["id"] =
+        serde_json::json!(format!("https://{HOST}{REST}/credential/status/1#list"));
+    for (version, served) in [
+        (sign(&earlier), false),
+        (sign(&list_1), false),
+        (lists[1].clone(), true),
+    ] {
+        let r = owner
+            .multipart(
+                "upload",
+                &[
+                    ("filename", "Credential status 0.json"),
+                    ("ignorewarnings", "1"),
+                    ("token", &token),
+                ],
+                Some(version.as_bytes()),
+            )
+            .await;
+        assert_eq!(r["upload"]["result"], "Success", "{r}");
+        let (status, _, body) = anon.raw("GET", &list, &[], None).await;
+        if served {
+            assert_eq!(status, StatusCode::OK, "{version}");
+            assert_eq!(body, version.as_bytes());
+        } else {
+            assert_eq!(status, StatusCode::NOT_FOUND, "{version}");
+        }
     }
     for missing in ["1", "00", "-0", "x"] {
         let (status, _, _) = anon

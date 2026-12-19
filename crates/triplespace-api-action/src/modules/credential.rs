@@ -7,19 +7,23 @@
 //! the file; anything else, and every request on a tenant that is no registry, is
 //! `ts-no-credential`.
 //!
-//! A stored document is checked before it is served (25 §6; 0122 A12): it is the kind of
-//! credential the route serves, and one of its proofs verifies (`triplespace-credentials`)
-//! with a signing key of this tenant that was in force when the proof says it was made
-//! and whose account is in `credential-issuer`. A document that fails is not served,
-//! since its bytes are not what a registry vouches for.
+//! A stored document is checked before it is served (25 §6; 0122 A12, A19): it is the kind
+//! of credential the route serves, its `id` is the route's own IRI, and one of its proofs
+//! verifies (`triplespace-credentials`) with a signing key of this tenant that was in
+//! force when the proof says it was made and whose account is in `credential-issuer`. A
+//! status list is not served either where an older version of its file that passes the
+//! same check says it was signed later (`validFrom`): uploading a list signed before a
+//! revocation would otherwise undo it. A document that fails is not served, since its
+//! bytes are not what a registry vouches for.
 //!
 //! Not built yet: the achievement, issuer and key documents.
 
 use axum::body::Bytes;
 use scatter_blob::{Key, Scope, Sha256};
 use serde_json::Value;
-use triplespace_credentials::Contexts;
+use triplespace_credentials::{Contexts, Registry};
 use triplespace_projections::queries;
+use triplespace_projections::queries::files::Version;
 
 use crate::api::Ctx;
 use crate::response::ApiError;
@@ -123,19 +127,63 @@ pub fn status_of(entity: &Value, revoked: Option<&str>, expires: Option<&str>, n
 /// The group a registry's issuers are in (25 §4.2).
 pub(super) const ISSUERS: &str = "credential-issuer";
 
-/// Checks a stored document (25 §6): a credential of `kind` with a proof an issuer of
-/// this tenant made with a key in force at the time the proof gives. `Err` says why not.
-async fn check(ctx: &Ctx, bytes: &[u8], kind: &str) -> Result<Result<(), String>, ApiError> {
-    let Ok(Value::Object(doc)) = serde_json::from_slice::<Value>(bytes) else {
-        return Ok(Err("it is not a JSON object".into()));
-    };
+/// The award's credential, as its route serves it.
+const AWARD: &str = "OpenBadgeCredential";
+/// A status list, likewise.
+const STATUS_LIST: &str = "BitstringStatusListCredential";
+
+/// The REST bases the credential routes are served under (`triplespace_api_rest::BASES`;
+/// 18 §1), which a document's IRIs name after the tenant's base, as a proof's key does.
+const REST_BASES: [&str; 2] = ["/w/rest.php/triplespace/v0", "/rest.php/triplespace/v0"];
+
+/// The IRIs a route answers to (25 §5.1): `route` of the tenant's registry, under each
+/// REST base.
+fn route_iris(ctx: &Ctx, route: impl Fn(&Registry<'_>) -> String) -> Vec<String> {
+    let tenant = ctx.tenant.public_base.trim_end_matches('/');
+    REST_BASES
+        .iter()
+        .map(|rest| {
+            let base = format!("{tenant}{rest}");
+            route(&Registry {
+                base: &base,
+                name: "",
+            })
+        })
+        .collect()
+}
+
+/// Whether `doc` is a credential of `kind` whose `id` is one of `ids`, the IRIs of the
+/// route that serves it (25 §6; 0122 A19). `Err` says why not.
+fn is_document(doc: &Value, kind: &str, ids: &[String]) -> Result<(), String> {
     let is_kind = match doc.get("type") {
         Some(Value::String(one)) => one == kind,
         Some(Value::Array(list)) => list.iter().any(|t| t.as_str() == Some(kind)),
         _ => false,
     };
     if !is_kind {
-        return Ok(Err(format!("it is not a {kind}")));
+        return Err(format!("it is not a {kind}"));
+    }
+    let id = doc.get("id").and_then(Value::as_str);
+    if !ids.iter().any(|route| Some(route.as_str()) == id) {
+        return Err(format!("its id is not {}", ids.join(" or ")));
+    }
+    Ok(())
+}
+
+/// Checks a stored document (25 §6): a credential of `kind` whose `id` is one of the
+/// route's IRIs, `ids`, with a proof an issuer of this tenant made with a key in force at
+/// the time the proof gives. `Err` says why not.
+async fn check(
+    ctx: &Ctx,
+    bytes: &[u8],
+    kind: &str,
+    ids: &[String],
+) -> Result<Result<(), String>, ApiError> {
+    let Ok(Value::Object(doc)) = serde_json::from_slice::<Value>(bytes) else {
+        return Ok(Err("it is not a JSON object".into()));
+    };
+    if let Err(why) = is_document(&Value::Object(doc.clone()), kind, ids) {
+        return Ok(Err(why));
     }
     let proofs = match doc.get("proof") {
         Some(Value::Array(list)) => list.clone(),
@@ -211,9 +259,15 @@ async fn issuer_key(
     Ok(public.ok_or_else(|| format!("key {key_id} is not an Ed25519 key")))
 }
 
-/// The current bytes of the file `title` names, where the caller may read it, it is a
-/// JSON document and it passes [`check`] as a credential of `kind`.
-async fn stored(ctx: &mut Ctx, title: &str, kind: &str) -> Result<Stored, ApiError> {
+/// The current bytes of the file `title` names, and that version, where the caller may
+/// read it, it is a JSON document and it passes [`check`] as a credential of `kind`
+/// whose `id` is one of `ids`.
+async fn stored(
+    ctx: &mut Ctx,
+    title: &str,
+    kind: &str,
+    ids: &[String],
+) -> Result<(Stored, Version), ApiError> {
     let (_, version) = super::imageinfo::readable_current(ctx, title)
         .await
         .map_err(|e| if e.code == "internal" { e } else { missing() })?
@@ -221,7 +275,7 @@ async fn stored(ctx: &mut Ctx, title: &str, kind: &str) -> Result<Stored, ApiErr
     if version.mime.as_deref() != Some("application/json") {
         return Err(missing());
     }
-    let sha256 = version.sha256.ok_or_else(missing)?;
+    let sha256 = version.sha256.clone().ok_or_else(missing)?;
     let hash = Sha256::parse_hex(&sha256).map_err(ApiError::internal)?;
     let blobs = ctx.app.blobs().ok_or_else(missing)?;
     let scope = Scope::tenant(&ctx.tenant.slug).map_err(ApiError::internal)?;
@@ -229,14 +283,67 @@ async fn stored(ctx: &mut Ctx, title: &str, kind: &str) -> Result<Stored, ApiErr
         .get(&Key::sha256(scope, hash))
         .await
         .map_err(ApiError::internal)?;
-    if let Err(why) = check(ctx, &bytes, kind).await? {
+    if let Err(why) = check(ctx, &bytes, kind, ids).await? {
         eprintln!(
             "credential: {}: {title} is not served: {why}",
             ctx.tenant.slug
         );
         return Err(missing());
     }
-    Ok(Stored { bytes, sha256 })
+    Ok((Stored { bytes, sha256 }, version))
+}
+
+/// A status list's `validFrom`, in µs since the epoch.
+fn valid_from(bytes: &[u8]) -> Option<u64> {
+    let doc = serde_json::from_slice::<Value>(bytes).ok()?;
+    triplespace_projections::feed::parse_timestamp(doc.get("validFrom")?.as_str()?)
+}
+
+/// Why the current version of a status list's file is older than one already stored
+/// (25 §6; 0122 A19): an older version of the file that passes [`check`] and was signed
+/// later, by its `validFrom`. `None` where there is none. Only versions that claim a
+/// later `validFrom` are verified, so a list re-signed in order costs no proof check.
+async fn rolled_back(
+    ctx: &Ctx,
+    current: &Version,
+    bytes: &[u8],
+    ids: &[String],
+) -> Result<Option<String>, ApiError> {
+    let Some(newest) = valid_from(bytes) else {
+        return Ok(Some("its validFrom is not a time".into()));
+    };
+    let versions = queries::files::versions(ctx.db(), &ctx.tenant.slug, current.page_id).await?;
+    let blobs = ctx.app.blobs().ok_or_else(missing)?;
+    let scope = Scope::tenant(&ctx.tenant.slug).map_err(ApiError::internal)?;
+    let mut seen = std::collections::HashSet::new();
+    seen.extend(current.sha256.clone());
+    for older in &versions {
+        if (older.partition, older.offset) == (current.partition, current.offset) {
+            continue;
+        }
+        // An erased version names no bytes, and one whose bytes are gone shows nothing.
+        let Some(sha256) = &older.sha256 else {
+            continue;
+        };
+        if !seen.insert(sha256.clone()) {
+            continue;
+        }
+        let Ok(hash) = Sha256::parse_hex(sha256) else {
+            continue;
+        };
+        let Ok(old) = blobs.get(&Key::sha256(scope.clone(), hash)).await else {
+            continue;
+        };
+        if valid_from(&old).is_none_or(|t| t <= newest) {
+            continue;
+        }
+        if check(ctx, &old, STATUS_LIST, ids).await?.is_ok() {
+            return Ok(Some(format!(
+                "an older version of it, {sha256}, was signed later"
+            )));
+        }
+    }
+    Ok(None)
 }
 
 /// `GET /credential/{id}`: the award's stored credential and its status.
@@ -270,7 +377,9 @@ pub async fn award(ctx: &mut Ctx, id: &str) -> Result<(Stored, Status), ApiError
         role(&settings, "expires").as_deref(),
         crate::edit::now_micros(),
     );
-    Ok((stored(ctx, &file, "OpenBadgeCredential").await?, status))
+    let routes = route_iris(ctx, |r| r.credential(id));
+    let (credential, _) = stored(ctx, &file, AWARD, &routes).await?;
+    Ok((credential, status))
 }
 
 /// `GET /credential/status/{n}`: status list `n`, the newest version an issuer signed.
@@ -283,16 +392,20 @@ pub async fn status_list(ctx: &mut Ctx, n: &str) -> Result<Stored, ApiError> {
     ctx.caller.require("read").map_err(|_| missing())?;
     settings(ctx).await?;
     // A number as an issuer writes it: decimal, with no sign and no leading zero.
-    let canonical = n.parse::<u32>().is_ok_and(|v| v.to_string() == n);
-    if !canonical {
+    let Some(number) = n.parse::<u32>().ok().filter(|v| v.to_string() == n) else {
+        return Err(missing());
+    };
+    let routes = route_iris(ctx, |r| r.status_list(u64::from(number)));
+    let title = format!("Credential status {n}.json");
+    let (list, version) = stored(ctx, &title, STATUS_LIST, &routes).await?;
+    if let Some(why) = rolled_back(ctx, &version, &list.bytes, &routes).await? {
+        eprintln!(
+            "credential: {}: {title} is not served: {why}",
+            ctx.tenant.slug
+        );
         return Err(missing());
     }
-    stored(
-        ctx,
-        &format!("Credential status {n}.json"),
-        "BitstringStatusListCredential",
-    )
-    .await
+    Ok(list)
 }
 
 #[cfg(test)]
@@ -304,6 +417,37 @@ mod tests {
     fn time(t: &str) -> Value {
         json!({"rank": "normal", "mainsnak": {"snaktype": "value",
             "datavalue": {"type": "time", "value": {"time": t}}}})
+    }
+
+    // 0122 A19; 25 §6: a document is served only as the kind its route serves, and only
+    // by the route its own `id` names, so one award's file is no other award's.
+    #[test]
+    fn a_document_is_served_only_by_its_own_route() {
+        let base = "https://registry.example/w/rest.php/triplespace/v0/";
+        let registry = Registry { base, name: "" };
+        let route = registry.credential("Q7");
+        assert_eq!(
+            route,
+            "https://registry.example/w/rest.php/triplespace/v0/credential/Q7"
+        );
+        let routes = [
+            route.clone(),
+            "https://registry.example/rest.php/triplespace/v0/credential/Q7".to_owned(),
+        ];
+        let doc = |id: &str, kind: &str| json!({"id": id, "type": ["VerifiableCredential", kind]});
+        assert_eq!(is_document(&doc(&route, AWARD), AWARD, &routes), Ok(()));
+        assert_eq!(is_document(&doc(&routes[1], AWARD), AWARD, &routes), Ok(()));
+        let other = registry.credential("Q8");
+        assert!(is_document(&doc(&other, AWARD), AWARD, &routes).is_err());
+        assert!(is_document(&json!({"type": AWARD}), AWARD, &routes).is_err());
+        assert!(is_document(&doc(&route, STATUS_LIST), AWARD, &routes).is_err());
+        let list = [registry.status_list(0)];
+        assert_eq!(
+            is_document(&doc(&list[0], STATUS_LIST), STATUS_LIST, &list),
+            Ok(())
+        );
+        let list_1 = registry.status_list(1);
+        assert!(is_document(&doc(&list_1, STATUS_LIST), STATUS_LIST, &list).is_err());
     }
 
     // 0122 §10; 25 §5.2: an award's status is read from its statements.

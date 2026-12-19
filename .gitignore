@@ -16,6 +16,10 @@
 /fuzz/corpus/
 /fuzz/coverage/
 
+# Valkey or Redis snapshots: a server started in the tree writes its cache here on
+# shutdown, test entries included.
+*.rdb
+
 # Coverage and profiling
 *.profraw
 *.profdata

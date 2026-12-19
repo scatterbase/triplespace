@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Updated:** 2026-12-18 (A18)
+- **Updated:** 2026-12-18 (A19)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0039](0039-files-and-media.md), [0085](0085-settings-and-preferences.md), [0102](0102-strict-names-from-the-provider.md), [0111](0111-creating-a-tenant-by-request.md)
 
@@ -310,3 +310,12 @@ Replaced text: 25 §4.3.
 - **Summary:** Three routes carry requests: `POST /credential/requests` files one, `GET /credential/requests` lists them, and `POST /credential/requests/{id}/refusal` is an issuer's refusal. Six calls were made building them. (1) Filing checks the right and the request's shape only; a request whose holder, link or name fails is filed and refused by an issuer, as 0111 has it for tenants. (2) The list is read by holders of `ts-requestcredential` as well as by issuers, without the facts, so that the site can show what became of a request. (3) The `entitled` fact is what filing established: the server files only for a holder of the right, so the route answers true for every request whose actor is still attested, and does not re-evaluate rights at a past offset, which no projection keeps. (4) Where `credentials.require_link` is `none`, `holder` is the account's actor key, a registry's account names being placeholders. (5) A request to award reads as `awarded` once the item its ID names exists and its `request` statement names the request, as `{partition}/{offset}` with the partition written as the record route names it, so that a stray item at that number closes nothing; that only an issuer can create that item (0024 A36) is not built. (6) A refusal is the issuer's own signed record, as §9 has every write of an issuer: the issuer composes the refusal's event, with its own time, and signs it with the comment; the server appends those bytes, filling nothing in, after verifying the signature against them, refuses a time more than five minutes from its clock, and under `signing.require_for_bot` refuses an unsigned refusal from a subsidiary. The signature check of 0015 §1, until now made only on entity writes, is opened to any record a client composes. A request stays attested and unsigned, since staff file from a browser session with no key; the issuer's signature on the award is what vouches for the outcome. A refusal is appended only while the request is the newest record under its key, and a second one answers `refused: false`, in place of an edit conflict on a base offset. In the body, a revocation's reason is `revocation_reason`, `reason` being the public comment. The chapter text is 25 §4.1, §4.3.
 
 Replaced text: 25 §4.3.
+
+### A19. A stored document is served only by its own route, and a status list never older than one stored
+
+- **Date:** 2026-12-18
+- **Source:** Direct: Claude, while fixing the findings of the daily review of 2026-12-18, 2026-12-18; confirmed by James, 2026-12-19
+- **Change:** extends §10, §15
+- **Summary:** Two calls added to the check before serving (A12). (1) A stored document's `id` must be the IRI of the route that serves it, `{tenant base}…/credential/{award ID}` for an award and `{tenant base}…/credential/status/{n}` for list `n`, as A13 builds them, under either REST base the route is served at, as (2) of A12 reads a proof's key; without it, an award's `credential` statement could name another holder's file, or one list's file hold another list, and either would be served. (2) A status list is refused, answered as a missing one with no older version in its place, where an older version of its file passes the same check and gives a later `validFrom`: otherwise anyone who may upload could store a list an issuer signed before a revocation and undo it. Only older versions that claim a later `validFrom` are verified, so a list re-signed in order costs no extra proof check; an older version whose bytes are erased or gone counts for nothing; and a list whose `validFrom` equals the newest stored one's is served, since two issuers that sign at once write the same bits. The alternative weighed for (2) was a stored high-water mark per list, which needs a table and a writer, where the file's own versions already hold the answer. 25 §6.
+
+Replaced text: none.

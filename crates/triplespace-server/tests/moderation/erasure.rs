@@ -982,7 +982,7 @@ async fn a_posts_text_is_erased_and_the_post_keeps_its_place() {
     grant(&app, "Alice", "suppress").await;
     grant(&app, "Alice", "board").await;
     let at = alice.csrf().await;
-    let (thread, [first, libel, reply], _) = a_thread(&mut alice, &at).await;
+    let (thread, [first, libel, reply], talk) = a_thread(&mut alice, &at).await;
     let body = |parts: Option<Value>| {
         let mut b = json!({"reason": "legal", "authority": "court:3", "token": at});
         if let Some(p) = parts {
@@ -1005,9 +1005,28 @@ async fn a_posts_text_is_erased_and_the_post_keeps_its_place() {
     assert_eq!(r.body["code"], "ts-erase-structural", "{}", r.body);
 
     // The text alone.
+    let talk_purges = || {
+        let database = database.clone();
+        async move {
+            direct(&database)
+                .await
+                .query_one(
+                    "SELECT count(*) FROM ops.purge
+                      WHERE tenant = $1 AND reason = 'erase' AND tag = $2",
+                    &[&TENANT, &format!("page:{talk}")],
+                )
+                .await
+                .unwrap()
+                .get::<_, i64>(0)
+        }
+    };
+    assert_eq!(talk_purges().await, 0);
     let r = erase(&mut alice, target, body(Some(json!(["text"])))).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.body["erased"]["parts"], json!(["text"]), "{}", r.body);
+    // 0019 A45: the talk page that lists the thread draws its posts, so its cached
+    // answers go too.
+    assert_eq!(talk_purges().await, 1, "the talk page's tag is queued");
     let read = alice.rest("GET", &format!("/thread/{thread}"), None).await;
     assert_eq!(read.status, StatusCode::OK, "{}", read.body);
     let shown = read.body.to_string();
