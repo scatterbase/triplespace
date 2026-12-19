@@ -336,9 +336,6 @@ pub async fn rederive(
             continue;
         };
         crate::activity::apply_record(cx, record).await?;
-        if record.header().payload_type == scatter_files::PAYLOAD_UPLOAD {
-            crate::files::erased(cx, record).await?;
-        }
         if record.header().payload_type == crate::threads::PAYLOAD {
             crate::threads::unauthor(cx, tenant, record).await?;
             if let Some(thread) = record.header().page_id
@@ -348,6 +345,17 @@ pub async fn rederive(
             }
         }
         let o = i64::try_from(offset).map_err(|e| e.to_string())?;
+        let upload = record.header().payload_type == crate::files::PAYLOAD;
+        // A file version's row again from what its record still holds, and the bytes of
+        // a hash nothing references now queued for destruction, with the hash's tag, so
+        // that no cache serves them meanwhile (12 §5.3; 0039 A25).
+        if upload && let Some((scope, sha256)) = crate::files::erased(cx, record).await? {
+            let tag = format!("blob:{scope}:{sha256}");
+            if !out.tags.contains(&tag) {
+                queue_purge(cx, tenant, &tag, p, erase_offset).await?;
+                out.tags.push(tag);
+            }
+        }
         let content_gone = text_erased(record);
         if content_gone && record.header().payload_type == PAYLOAD_CHANGESET {
             if let Some(id) = entity_of(record)

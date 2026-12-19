@@ -27,6 +27,7 @@ pub mod api;
 pub mod app;
 pub mod auth;
 pub mod batch;
+pub mod blob_worker;
 pub mod edit;
 pub mod entity_cache;
 pub mod entity_json;

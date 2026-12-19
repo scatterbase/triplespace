@@ -670,6 +670,12 @@ async fn run() -> Result<()> {
     tokio::spawn(triplespace_projections::vacuum::run_forever(
         app.pool().clone(),
     ));
+    // The job that destroys bytes (12 §5.3): a hash an erasure left with no reference is
+    // deleted as soon as the erasure commits, and the sweeps of lapsed stash entries and
+    // unreferenced objects run hourly.
+    tokio::spawn(triplespace_api_action::blob_worker::run_forever(
+        app.clone(),
+    ));
     // L0 serves what can go stale only while it hears the projections' changes (03 §9.2;
     // 0014 A38).
     tokio::spawn(triplespace_api_action::l0::listen(

@@ -12,10 +12,10 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use triplespace_cli::{
-    accounts, adopt, backup_key, challenge, compact, dump, env_file, fetch, follow, forwarder,
-    import_pages, instance, job, key, log_bundle, logins, oauth_client, provider, provision,
-    reconcile, registry, restore, rights, role, settings, setup, source, sparql_sync, status, sync,
-    tenant, worker,
+    accounts, adopt, backup_key, blobs, challenge, compact, dump, env_file, fetch, follow,
+    forwarder, import_pages, instance, job, key, log_bundle, logins, oauth_client, provider,
+    provision, reconcile, registry, restore, rights, role, settings, setup, source, sparql_sync,
+    status, sync, tenant, worker,
 };
 
 /// Triplespace: a Wikibase as an append-only log.
@@ -157,6 +157,12 @@ enum Command {
     Export(log_bundle::Export),
     /// Verify a bundle (0006 §9.3).
     Verify(log_bundle::Verify),
+    /// Check the blob store against the log: every file a record names is there, and
+    /// with `--depth full` intact (0039 §14).
+    VerifyBlobs(blobs::VerifyBlobs),
+    /// Copy the files' bytes a backup carries into the blob store: the file step of a
+    /// restore, alone.
+    RestoreBlobs(restore::RestoreBlobs),
     /// Partitions, heads and projection lags, and any migration not yet applied.
     Status(status::Target),
     /// Apply the migrations this binary carries that the database has not applied.
@@ -262,6 +268,8 @@ async fn run() -> Result<()> {
         Command::Checkpoint(args) => log_bundle::run_checkpoint(args).await,
         Command::Export(args) => log_bundle::run_export(args).await,
         Command::Verify(args) => log_bundle::run_verify(args).await,
+        Command::VerifyBlobs(args) => blobs::run_verify_blobs(args).await,
+        Command::RestoreBlobs(args) => restore::run_blobs(args).await,
         Command::Status(args) => status::status(args).await,
         Command::Migrate(args) => status::migrate(args).await,
         Command::Logins { command } => logins::run(command).await,

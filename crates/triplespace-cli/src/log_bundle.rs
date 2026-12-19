@@ -31,6 +31,7 @@
 //! partition created before the row recorded it is signed under its first checkpoint's
 //! origin, or, before any, under the current host.
 
+use crate::blobs::{Carry, Depth};
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
@@ -173,8 +174,6 @@ pub enum Scope {
 
 /// `triplespace export`'s arguments.
 ///
-/// `--blobs include|list|omit` (01 §8.2; 0039 §14) is not built yet: it waits for upload
-/// records to name the blobs a bundle would carry.
 #[derive(Debug, clap::Args)]
 pub struct Export {
     /// The Postgres URL.
@@ -194,6 +193,14 @@ pub struct Export {
     /// backup of one tenant (`--tenant`) needs it, since `private` is the instance's.
     #[arg(long)]
     pub without_private: bool,
+    /// What the bundle carries of the files its records name (01 §8.2; 0039 §14): their
+    /// bytes and a list of their hashes, the list only, or nothing. A backup lists them
+    /// unless told otherwise, and an export carries nothing.
+    #[arg(long, value_enum)]
+    pub blobs: Option<Carry>,
+    /// The blob store's directory, as the server is given it: needed for `--blobs include`.
+    #[arg(long, env = "TRIPLESPACE_BLOB_DIR")]
+    pub blob_dir: Option<PathBuf>,
 }
 
 /// Writes a bundle.
@@ -243,6 +250,18 @@ pub async fn export(args: &Export) -> Result<Vec<BundlePartition>> {
             .await
             .map_err(anyhow::Error::msg)?;
     }
+    let carry = carry_of(args, scope)?;
+    // The scope each `pages` partition's files are stored in.
+    let file_scopes: Vec<(u64, String)> = rows
+        .iter()
+        .filter(|r| r.name == "pages")
+        .map(|r| {
+            (
+                r.partition,
+                triplespace_projections::files::scope_of(&r.tenant).to_owned(),
+            )
+        })
+        .collect();
     let mut partitions = Vec::new();
     for row in rows {
         // A backup carries each partition's registry row, so that a restore registers it
@@ -279,6 +298,7 @@ pub async fn export(args: &Export) -> Result<Vec<BundlePartition>> {
     )
     .await
     .with_context(|| format!("writing {}", args.out.display()))?;
+    write_files(args, carry, &file_scopes).await?;
     if scope == "backup" {
         // The carried sections of a whole instance's backup: the carried `ops` tables and
         // the `log` sequences, from the same snapshot as the log (0103 A4, A9).
@@ -297,6 +317,46 @@ pub async fn export(args: &Export) -> Result<Vec<BundlePartition>> {
     }
     tx.commit().await?;
     Ok(partitions)
+}
+
+/// What a bundle of `scope` carries of its files: what was asked, else the list for a
+/// backup and nothing for an export.
+fn carry_of(args: &Export, scope: &str) -> Result<Carry> {
+    let carry = args.blobs.unwrap_or(if scope == "backup" {
+        Carry::List
+    } else {
+        Carry::Omit
+    });
+    if carry == Carry::Include && args.blob_dir.is_none() {
+        bail!(
+            "--blobs include reads the files' bytes from the blob store: name it with --blob-dir"
+        );
+    }
+    Ok(carry)
+}
+
+/// The files a written bundle's records name (12 §9): their list, and with `include`
+/// their bytes, read from the store as it is now.
+async fn write_files(args: &Export, carry: Carry, file_scopes: &[(u64, String)]) -> Result<()> {
+    if carry == Carry::Omit {
+        return Ok(());
+    }
+    // What the bundle's own records name, so that nothing of a withheld version is
+    // carried; then the bytes, from the store as it is now.
+    let named = crate::blobs::of_bundle(&args.out, file_scopes)
+        .await
+        .context("the files the bundle's records name")?;
+    crate::blobs::write_list(&args.out, &named)?;
+    if let (Carry::Include, Some(dir)) = (carry, &args.blob_dir) {
+        let from = scatter_blob::BlobStore::filesystem(dir)
+            .with_context(|| format!("the blob store at {}", dir.display()))?;
+        let to = scatter_blob::BlobStore::filesystem(args.out.join(crate::blobs::DIR))
+            .context("the bundle's blobs")?;
+        crate::blobs::copy(&from, &to, &named)
+            .await
+            .context("copying the files' bytes")?;
+    }
+    Ok(())
 }
 
 /// The anonymous reader of `tenant`, for the export scope.
@@ -322,11 +382,21 @@ async fn anonymous_reader(tx: &tokio_postgres::Transaction<'_>, tenant: &str) ->
 pub async fn run_export(args: Export) -> Result<()> {
     let partitions = export(&args).await?;
     println!(
-        "wrote a {:?} bundle of {} partitions to {}; file bytes are not included (no record names a blob until upload records are built)",
+        "wrote a {:?} bundle of {} partitions to {}",
         args.scope,
         partitions.len(),
         args.out.display()
     );
+    match crate::blobs::read_list(&args.out)? {
+        None => println!("files: not carried (--blobs omit)"),
+        Some(named) if args.out.join(crate::blobs::DIR).is_dir() => {
+            println!("files: the bytes of {} references carried", named.len());
+        }
+        Some(named) => println!(
+            "files: {} references listed, their bytes not carried (--blobs include carries them)",
+            named.len()
+        ),
+    }
     Ok(())
 }
 
@@ -356,6 +426,14 @@ pub struct Verify {
     /// or a bundle's `keys.seg` holds it.
     #[arg(long, requires = "records")]
     pub keys: Option<PathBuf>,
+    /// How deep the check of the files a bundle's records name goes (0039 §14), where the
+    /// bundle lists them: `full` reads every byte.
+    #[arg(long, value_enum, default_value = "presence")]
+    pub blobs: Depth,
+    /// Check the files against this blob store rather than the bundle's own `blobs/`: a
+    /// bundle that only lists its files is checked this way.
+    #[arg(long, env = "TRIPLESPACE_BLOB_DIR")]
+    pub blob_dir: Option<PathBuf>,
 }
 
 /// Verifies a `records` export (21 §4.4; 0047 §8.2; 0006 §9.4): its checkpoints against
@@ -502,6 +580,21 @@ pub async fn run_verify(args: Verify) -> Result<()> {
             );
         }
         problems += r.problems.len();
+    }
+    // The files the records name (01 §8.3 level 2; 0039 §14).
+    if args.level == VerifyLevel::Bodies {
+        match crate::blobs::verify_bundle(&args.bundle, args.blob_dir.as_deref(), args.blobs)
+            .await?
+        {
+            crate::blobs::Checked::NotListed => println!("blobs: not carried"),
+            crate::blobs::Checked::ListOnly(n) => println!(
+                "blobs: {n} references listed and not checked: the bundle carries no bytes (--blob-dir checks a store)"
+            ),
+            crate::blobs::Checked::Report(report) => {
+                report.print(args.blobs);
+                problems += report.missing.len() + report.corrupt.len() + report.unlisted.len();
+            }
+        }
     }
     if problems > 0 {
         bail!("{problems} problems in {} partitions", results.len());
