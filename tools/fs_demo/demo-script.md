@@ -34,6 +34,26 @@ fresh checkout or worktree has none.
 
    The owner is **Demo**; the generated password is in `~/fsdemo/owner-test.pw`.
 
+   **On a tenant that exists** (a hosted one, such as a wiki of a farm), give its address
+   instead; nothing is created or started on this machine:
+
+   ```sh
+   FS_DEMO_PASSWORD=… tools/fs_demo/setup.py --dir ~/fsdemo --slice data/fsdemo/slice.xml \
+       --api https://wiki.example --user Name@label
+   ```
+
+   `Name@label` is a bot password of an account that may create properties, edit templates
+   and import. The tenant must list Wikidata as a provider. The script asks for the 82
+   entities, which queues them, and waits (30 minutes, `--wait`) while someone runs
+   `triplespace follow --provider wikidata --once` on the server. What exists already is
+   kept, so a second run completes a first. A tenant that is not empty gives the local
+   properties and items other IDs than P1-P9 and Q1-Q6: the script then writes
+   `~/fsdemo/vocabulary.toml` with the tenant's IDs and prints them. Pass that file to
+   `extract.py` and `smw.py`, and in step 3 below use the ID it prints for the line in place
+   of `P2`. The server needs the build with 0106 A14 for a typed *stated in* to resolve.
+   Tested on 2026-12-20 against a second local tenant, addressed by `--api`, that held a
+   property and two items already; not yet run against a hosted one.
+
 3. Extract (under a second):
 
    ```sh
