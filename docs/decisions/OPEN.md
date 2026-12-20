@@ -195,6 +195,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0122 A12](0122-credential-registries.md#a12-what-the-server-checks-before-it-serves-a-stored-credential) | 2026-12-18 | What the server checks before it serves a stored credential |
 | [0122 A20](0122-credential-registries.md#a20-an-award-is-a-create-under-its-requests-id-and-the-documents-the-registry-builds) | 2026-12-18 | An award is a create under its request's ID, and the documents the registry builds |
 | [0122 A21](0122-credential-registries.md#a21-the-issuer-command) | 2026-12-18 | The issuer command |
+| [0128 A1](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a1-a-record-names-no-actor-hidden-from-anyone) | 2026-12-20 | A record names no actor hidden from anyone |
 
 ## Open questions
 
