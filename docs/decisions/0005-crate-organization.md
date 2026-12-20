@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-18 (A141)
+- **Updated:** 2026-12-19 (A143)
 - **Author:** James Hare / Claude Opus; revision by James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -1216,3 +1216,17 @@ Replaced text: none.
 - **Summary:** A new substrate crate, `scatter-anchor`, pure, reads and replays anchor proofs and computes a record's time bounds; `scatter-integrity` gains an edge to it for `verify`, `scatter-log-postgres` holds the two tables, and `triplespace-cli` makes the calls (22 §2.1).
 
 Replaced text: none.
+
+### A142. `scatter-integrity` seals to hybrid keys
+
+- **Date:** 2026-12-19
+- **Source:** 0124 §5
+- **Change:** extends §2
+- **Summary:** `scatter-integrity` holds the two kinds of sealing key and sealing to each, with `ml-kem` for the hybrid kind; the crate stays pure. Chapter text: 22 §2.1.
+
+### A143. `scatter-integrity` holds the signature algorithms
+
+- **Date:** 2026-12-19
+- **Source:** 0125 §8
+- **Change:** extends §2
+- **Summary:** `scatter-integrity` holds the two signature algorithms, hybrid keys and their notes, hybrid recovery keys, ML-DSA cosignatures and what `verify` reports about them, with `ml-dsa`; the crate stays pure. Chapter text: 22 §2.1.

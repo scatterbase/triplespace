@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-13 (A40)
+- **Updated:** 2026-12-19 (A42)
 - **Author:** James Hare / Claude
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0011](0011-logs.md), [0012](0012-api-requirements.md), [0013](0013-postgres-storage.md), [0014](0014-caches-and-search.md), [0015](0015-record-format-and-partition-registry.md), [0019](0019-discussions.md), [0021](0021-notifications.md), [0022](0022-federation.md), [0025](0025-oauth-server.md), [0027](0027-preferences-and-portability.md), [0030](0030-edit-filters.md), [0032](0032-sparql-update-stream.md), [0034](0034-frontend-stack.md)
 
@@ -448,3 +448,21 @@ Replaced text: 22 §4.6, 11 §1.2.
 - **Source:** 0119 §1
 - **Change:** extends §12
 - **Summary:** The server reaches L1 through the deployment settings `cache.valkey_url`, `cache.valkey_password_file`, `cache.valkey_ca_file` and `cache.valkey_timeout`, checked as the web tier's are; configuration that cannot be right stops the start, and a Valkey that does not answer does not. One endpoint, not a cluster. Chapter text: 03 §9.2; 23 §3.6.
+
+### A41. Sealing to a public key is hybrid, and `age` is not used
+
+- **Date:** 2026-12-19
+- **Source:** 0124 §4
+- **Change:** amends §6
+- **Summary:** The stack seals to a public key with `x25519-dalek` and `ml-kem` into one HKDF-SHA256, then XChaCha20-Poly1305, for backups, transfers and the private extract; the row that proposed `age` with X25519 recipients for the extract is withdrawn. The TLS row now says that the `aws-lc-rs` provider's default key exchange offers X25519MLKEM768 first and that a test holds it to that. Chapter text: 22 §4.4.
+
+Replaced text: 22 §4.4.
+
+### A42. `ml-dsa` for hybrid signatures
+
+- **Date:** 2026-12-19
+- **Source:** 0125 §8
+- **Change:** amends §6
+- **Summary:** Instance and recovery keys sign with `ed25519-dalek` and RustCrypto's `ml-dsa` together, and a witness's ML-DSA-44 cosignature is checked with the same crate; an actor's key uses `ed25519-dalek` alone. Chapter text: 22 §4.4.
+
+Replaced text: 22 §4.4.

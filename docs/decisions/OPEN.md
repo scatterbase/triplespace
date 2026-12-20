@@ -286,7 +286,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0026 Q3](0026-sitelinks.md) | Trailing slashes and case | Whether hosts that treat `/Foo` and `/Foo/` alike should be foldable per host, and whether a site alias should declare case-insensitivity. |
 | [0026 Q5](0026-sitelinks.md) | Language for non-aliased hosts | , so that `schema:inLanguage` can be emitted more often. |
 | [0026 Q6](0026-sitelinks.md) | Whether a sitelink should make its host's Domain present | (§5), for tenants that treat their linked sites as data. |
-| [0027 Q1](0027-preferences-and-portability.md) | The encryption scheme for the private extract | : age-style sealing to an X25519 key supplied for the move is the obvious choice, and the receiving instance's Ed25519 signing key must not be reused for it. |
 | [0027 Q2](0027-preferences-and-portability.md) | Inbox in the self-service bundle by default | , or only on request, given its size and its references to records the new instance may not hold. |
 | [0027 Q3](0027-preferences-and-portability.md) | Per-device preferences | (a phone and a desktop), which MediaWiki also lacks. |
 | [0027 Q5](0027-preferences-and-portability.md) | Retention of an unreclaimed account's extract | : the grace period of 0018 §10 is not yet a number. |
@@ -601,6 +600,16 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0123 Q4](0123-anchors-and-beacons.md) | The worker | `triplespace anchor` is run by cron, as `triplespace checkpoint` is until the signing worker exists (01 §4.2). |
 | [0123 Q6](0123-anchors-and-beacons.md) | A second kind of beacon | A randomness beacon such as drand gives a new unpredictable value every few seconds where Bitcoin gives one about every ten minutes, and its values verify by a signature rather than a chain of headers. |
 | [0123 Q7](0123-anchors-and-beacons.md) | The header source | §3 names an Esplora-compatible API for block headers. |
+| [0124 Q1](0124-hybrid-sealing.md) | When a classical set stops being accepted | §2 refuses a new set that does not resist unless the owner waives it, and leaves a registered one in force. |
+| [0124 Q2](0124-hybrid-sealing.md) | An audit of `ml-kem` | Whether to wait for an audited release before the hybrid kind is the default, or to prefer `aws-lc-rs`'s ML-KEM outside the crates that must build for wasm. |
+| [0124 Q3](0124-hybrid-sealing.md) | Re-sealing in the restore drill | Whether `triplespace backup-key reseal` should be offered a whole directory of backups at once, so that moving to a hybrid set is one act. |
+| [0125 Q1](0125-hybrid-signatures.md) | ML-DSA-44 or ML-DSA-65 | §1 chooses 44, the set C2SP uses for cosignatures, for a signature of 2,420 bytes. |
+| [0125 Q2](0125-hybrid-signatures.md) | A hash-based half for recovery keys | Whether a second hybrid, Ed25519 with SLH-DSA, should be defined for recovery keys, which sign a few times in their lives and whose forgery would move a tenant. |
+| [0125 Q3](0125-hybrid-signatures.md) | Hybrid keys for actors | Whether an operator may register a hybrid key for a subsidiary whose signatures must stand without the host's word, and what the wasm client then carries. |
+| [0125 Q4](0125-hybrid-signatures.md) | A numbered signed-note type | §3 uses signed-note's `0xff` with an identifier of this project's. |
+| [0125 Q5](0125-hybrid-signatures.md) | The default for `--classical-until` | §6 leaves it unset. |
+| [0125 Q6](0125-hybrid-signatures.md) | Federation | ActivityPub's HTTP Signatures are RSA and outside this project's control; §6 says what a kept one is worth. |
+| [0125 Q7](0125-hybrid-signatures.md) | The instance's own recovery | 0081 Q4 asks whether the instance `config` chain should have recovery keys. |
 
 ## Pending registry allocations
 

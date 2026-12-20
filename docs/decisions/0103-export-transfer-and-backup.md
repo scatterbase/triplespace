@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-07
-- **Updated:** 2026-12-17 (A17)
+- **Updated:** 2026-12-19 (A18)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0039](0039-files-and-media.md), [0081](0081-recovery-keys-and-continuations.md)
 
@@ -217,3 +217,12 @@ Replaced text: none.
 - **Summary:** 01 §8.2 said a backup carries the instance's `key:` records; one taken with `--tenant` carries that tenant's own chain, read from its `config`, and the chapter now says so. It also now names a step a restore already took: it starts a new epoch for every tenant's change streams, since the rebuild leaves no deltas (03 §4.11). A second architecture review found both. Chapter text: 01 §8.2.
 
 Replaced text: 01 §8.2 ("the instance's `key:` records").
+
+### A18. Sealing to a key is hybrid
+
+- **Date:** 2026-12-19
+- **Source:** 0124 §1, §2, §3
+- **Change:** amends §4; extends §3
+- **Summary:** A backup key is a sealing key of the hybrid kind, X25519 with ML-KEM-768, and a share is sealed to it under both; a set resists a quantum computer when fewer than `k` of its keys are classical, and a new set that does not is refused unless the owner waives it. A transfer is sealed to a hybrid key in the same way as a backup's sealed sections. The reason is that a sealed copy taken today opens once X25519 falls. Keys and sets that exist stay valid, and A5's construction stays as the classical kind. Chapter text: 01 §8.2, §8.6; 07 §8.5; 08 §6.2.
+
+Replaced text: 01 §8.2.
