@@ -139,6 +139,19 @@ A revoked or rotated issuer key stays resolvable, marked with when it was revoke
 
 `{base}/user/{id}` with `Accept: application/ld+json` serves the profile of §2.2 as JSON-LD: the account and its holder node with the linked accounts, as [07](07-actors-and-accounts.md) §3.1 projects them, and each current award by its credential route. The `rel="me"` links [17](17-federation-and-publication.md) §2.1 emits from public account links are emitted on the rendered page as well, so that a profile on another site that links back verifies.
 
+### 5.4 A document is served only once bound to its route
+
+*Sources: [0128](../decisions/0128-actors-and-credentials-reach-a-response-through-checked-types.md) §2.*
+
+**The routes of §5.2 serve a credential or a status list only as a checked value.** `triplespace-credentials` holds `ServedCredential` and `ServedStatusList`, whose fields are private, and one function makes each, from the route it is asked for, the stored document and the registry:
+
+1. what §6 already checks: the document's kind, a valid proof, and an issuer key registered to a `credential-issuer` member and in force when it signed;
+2. that the document's `id` is the route's own IRI, as `Registry::credential(award)` or `Registry::status_list(n)` builds it, and not a path that merely ends like one;
+3. for a credential, that its `credentialStatus` names the list and the position the award's ID gives (§5.1);
+4. for a status list, that no other stored version of list `n` that passes 1 and 2 has a later `validFrom`, so that a list signed before a revocation, uploaded again, is refused.
+
+The stored bytes are reachable only through these values, and a document that fails is answered as one that cannot be served (§5.2, `ts-no-credential`).
+
 ## 6. Settings, permissions, routes and events
 
 *Sources: [0122](../decisions/0122-credential-registries.md) §11, §12, §13, §14, §15, A11, A12, A19, A21.*

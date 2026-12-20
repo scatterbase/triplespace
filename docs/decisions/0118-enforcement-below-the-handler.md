@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Updated:** 2026-12-11 (A20)
+- **Updated:** 2026-12-20 (A23)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0023](0023-moderation.md), [0104](0104-batches-and-the-job-runner.md)
 
@@ -332,3 +332,30 @@ Replaced text: 09 §9.2, §9.7; 03 §12.2.
 - **Source:** Direct: Claude, while building the closed query layer (SCA-690), 2026-12-11; confirmed by James, 2026-12-11
 - **Change:** extends §4; extends §11
 - **Summary:** The two API crates hold no statement on `view` or `log`: every one they held is a function of `triplespace_projections::queries`, and `cargo xtask sql` holds the rule in CI. §4 is not built in full, and the code does not claim it. Twelve calls. (1) The marks: `scatter-log-postgres` owns `log`; `triplespace-db` owns `view`, `log` and `private`, whose migrations it holds; `triplespace-projections` and `triplespace-rdf` own `view`; `triplespace-accounts` and `triplespace-notify` own `private`. A statement of one of these on a schema it does not own (the projections' reads of `log.partition`, the accounts' and notify's reads of `view`) is on the list like any other. (2) The list is `xtask/sql-remaining.toml`, a count for each file and schema, 164 table names in 55 files on this date: `triplespace-api-ingest`, `triplespace-cli`, `triplespace-accounts`, `triplespace-notify`, and the reads of `log` in `triplespace-projections` and `triplespace-rdf`. A count its file no longer reaches fails until `--shrink` lowers it, so that the list cannot keep room for a new statement. (3) The check reads string literals and takes one for a statement when it holds an SQL keyword; without that rule an encryption context (`private.inbox`) and a file name counted. A statement assembled from parts with no keyword is not seen. (4) `ops` is not checked, as rule 13 names three schemas: the handlers keep their statements on the job queue and the purge queue. (5) The functions take the connection they run on and, where they answer a principal, the viewer's index (`Hidden`), not the `Viewer`. The sentence of 09 §9.3 that the API crates receive no database client is therefore **not built**: a handler still holds the pooled connection and passes it, and removing it needs the unit of work of §5 for the writes. (6) A function without the index says which of three kinds it is: a write's read of its target, a row read for a caller that decides the chain next (a deleted page and its deletion group, a thread and its home), or a read with no principal. (7) One statement resolves a revision ID, and where two rows carry the ID it answers with the newest; the copies it replaced refused with an internal error. (8) The lookup by identifier (`resolvers::lookup`, behind `GET /resolve`) now tests the graphs that hold each entity, because it uses the one entity predicate; it tested the ID and the type only. (9) `page_visible!` is the one page predicate, and the reports' and the statistics' builds use it; their reduced copy of the index (`Public`) stays, which is §8's. (10) `acl_read::tenant_readable` is what a dump, a bundle and the update stream ask; `tenant_hidden` stays beside it, because the two differ for a principal without `read`. (11) A thread's body and its rendering take the request's index, read through L0, where each fetched its own; a bundle's viewer is still built without the memo, which lives in `triplespace-api-action`. (12) The addressing projection's own test of a hidden name (`triplespace-notify`) is not moved: it is a projection's read, with no principal, and it still ignores a restriction's expiry. The serving graph of an entity needed nothing: `Held` (A19) is its one derivation. Folded into 09 §9.3 and 22 §1.2 rule 13; the `sql` mark is in `crates.toml` and the pending allocation is removed.
+
+### A21. Erasure and hiding in the declarations, and the erasure battery
+
+- **Date:** 2026-12-20
+- **Source:** 0126 §1, §3
+- **Change:** extends §12
+- **Summary:** The entries of `view-tables.toml` and `outputs.toml` that rule 1 and rule 3 ask for, whose fields are still the draft's, also say what erasure and hiding do to the table or output (`holds`, `erase`, `hide`), and the tables of `private` are declared beside them; the marker battery of rule 4 gains a counterpart that erases and hides the same fixtures and then searches every table and cache for their tokens. Chapter text: 09 §9.8; 03 §9.9, §9.11.
+
+Replaced text: none.
+
+### A22. An actor reaches a row as the viewer may see it
+
+- **Date:** 2026-12-20
+- **Source:** 0128 §1
+- **Change:** extends §3, §4
+- **Summary:** Redaction of a hidden name is held by a type: the viewer turns an actor's key into a `ShownActor`, which holds no key or name when the name is hidden, and the functions that return actors for a request take the viewer. Chapter text: 09 §9.3, §9.9.
+
+Replaced text: none.
+
+### A23. Each table has one owning module
+
+- **Date:** 2026-12-20
+- **Source:** 0129 §1
+- **Change:** extends §4
+- **Summary:** Rule 13 names an owning module for each table of `view` and `private`, inside the crate that owns its schema, and `cargo xtask sql` checks writes against it; an owner's exported fragments carry their checks as types. Chapter text: 22 §1.2 rule 13.
+
+Replaced text: none.

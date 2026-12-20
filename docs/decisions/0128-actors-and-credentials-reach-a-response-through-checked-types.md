@@ -1,0 +1,58 @@
+# 0128. Actors and credentials reach a response through checked types
+
+- **Status:** Proposed
+- **Date:** 2026-12-18
+- **Author:** James Hare / Claude Opus
+- **Uses:** [0007](0007-actor-identity.md), [0023](0023-moderation.md), [0122](0122-credential-registries.md)
+
+## Context
+
+09 §6.3 hides an account's name everywhere a reader outside the group would see it, and [0118](0118-enforcement-below-the-handler.md) §4 made redaction "one function over a row, used by every list". For actors the code does not hold that:
+
+- **The hide check is a free function each caller applies.** `acl_read::hidden_actors` returns a set of keys, and fifteen call sites in five crates each test it and then null what they think they should. `Viewer::hidden_names`, which does the same from the viewer, has no caller.
+- **No function that returns an actor takes the viewer.** `queries::actors` returns raw names and keys (`name`, `names`, `display_names`, `name_here_or_shared`, `key_of`), and its header says that whether a name may be shown is the caller's to decide.
+- **A redacted row still carries the key.** The feed clears a hidden actor's name and keeps `actor.key` beside a `hidden` flag, so every serializer must remember the flag; the jobs list nulls the name alone.
+- **About 54 places in the two API crates write an actor's fields by hand** (`user`, `userid`, `by`, `owner`, `operator`, `subsidiaries`).
+
+The review of 2026-12-18 found `GET /actor/{name}` answering a hidden account's name with its key, where 0122 A7 says a hidden account and a missing one answer alike (fixed by hand in PR 530). Reading the code for this ADR found two more of the kind, untested: `prop=imageinfo` takes uploaders' names from `display_names` with no hidden-name check (it tests the revision's own hidden bit only), and `action=rollback` takes the reverted actor's name from `name_here_or_shared` unchecked and writes it into the new record's summary.
+
+For credentials, 25 §5.1 says a credential's `id` is its own route and its status position comes from the award's ID, and 25 §6 lists what is checked before a document is served: its kind, its proof, the issuer's key. The check (`credential.rs`, `check` and `issuer_key`) does those three and never compares the document with the route, so an issuer-signed status list from before a revocation, uploaded again, un-revoked its awards, and one award's statement could name another holder's file (review of 2026-12-18; fixed by hand in PR 530). `Stored`, the type the routes serve, has public fields and no mark of having been checked; `triplespace-credentials` already has the builders of the two route IRIs (`Registry::credential`, `Registry::status_list`), and the check does not use them.
+
+Both are the shape [0118](0118-enforcement-below-the-handler.md) §1 named: a function hands out data without asking who is asking, or what it is for, so a route is right only if its author remembered.
+
+### Direction
+
+James's question, after the daily review of 2026-12-18: **"Are there architectural changes you would make that would prevent these kinds of leaks and gaps?"** To the four changes proposed in reply, of which this is the third: **"Draft the ADRs"**.
+
+## Decision
+
+### 1. An actor reaches a response only as the viewer may see it (extends 0118 §3, §4)
+
+*Current text: [09](../architecture/09-security-and-moderation.md) §9.3, §9.9.*
+
+### 2. A credential is served only once bound to its route (uses 0122 §10, §12)
+
+*Current text: [25](../architecture/25-credential-registries.md) §5.4.*
+
+## Alternatives considered
+
+- **Extend the marker battery (0118 §12 rule 4) to hidden accounts.** It already plants an account whose name is hidden, and it looks for IDs as tokens (0118 A17). It would have caught the `/actor` answer only if the fixtures probed that route by the hidden name, and it cannot catch a name copied into a new record. Worth doing as well; it proves the rule, and the type makes the rule hard to break.
+- **Bind the credential at write time only.** An award's issuer signs the document with its `id` set, so a check at upload would refuse a wrong one. It would not refuse a stale status list that is itself well-formed, which needs a comparison with the file's other versions at read time, so the check stays where the document is served.
+
+## Consequences
+
+- **A hidden actor's key cannot reach a serializer,** since the value that reaches it holds none, and a lookup by a hidden name cannot answer differently from a lookup by no name.
+- **The fifteen hide checks become one,** in the viewer, and `Viewer::hidden_names` gets its callers.
+- **A credential document cannot be served unless it is the document of the route that serves it.**
+- **Cost.** The actor type touches the most code of the four ADRs: the 54 hand-written fields and about 20 name lookups in request paths, and the feed's row type. The credential type is small: one module, two routes, the check PR 530 writes, moved into a constructor.
+- **Migration.** `ShownActor` and the viewer's two functions land first, beside the old ones; the serializers move a surface at a time; the raw name functions become system readers last, when nothing on a request's path calls them.
+- **PR 530, now merged, fits without change.** Its check that a document's `id` is its route and that no other stored version of a status list is newer is what the constructor of 25 §5.4 does; under this ADR it moves there. Its `/actor` fix becomes what `Viewer::actor_named` returns.
+
+## Open questions
+
+- **Q1. Whether a record's own attestation shows the key of a hidden account.** A revision's actor is an attestation (01 §5.3), and a hidden account's revisions show `userhidden` today. The draft treats every actor field alike, so the record's own actor is a `ShownActor` too; the alternative leaves a record's attestation to the record's own hidden bit, as `prop=imageinfo` does now.
+
+## References
+
+- The daily review of 2026-12-18, and PR 530.
+- `docs/audits/access-control-2026-12-08.md`.

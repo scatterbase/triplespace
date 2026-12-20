@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-19 (A143)
+- **Updated:** 2026-12-20 (A144)
 - **Author:** James Hare / Claude Opus; revision by James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -1230,3 +1230,12 @@ Replaced text: none.
 - **Source:** 0125 §8
 - **Change:** extends §2
 - **Summary:** `scatter-integrity` holds the two signature algorithms, hybrid keys and their notes, hybrid recovery keys, ML-DSA cosignatures and what `verify` reports about them, with `ml-dsa`; the crate stays pure. Chapter text: 22 §2.1.
+
+### A144. Each normal form has one type
+
+- **Date:** 2026-12-20
+- **Source:** 0129 §2
+- **Change:** extends §3
+- **Summary:** A new crate rule, 14: an identifier compared after it is normalized has a type whose only constructor is its one normalizer, in the crate that owns the identifier, so raw and normalized values cannot be compared. Chapter text: 22 §1.2 rule 14.
+
+Replaced text: none.

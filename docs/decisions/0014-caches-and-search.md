@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-16 (A48)
+- **Updated:** 2026-12-20 (A49)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0003](0003-statement-ui.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0011](0011-logs.md), [0013](0013-postgres-storage.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -484,3 +484,12 @@ Replaced text: 03 §9.6, step 2.
 - **Source:** Direct: Claude, while fixing the review's cache finding D5, 2026-12-16; confirmed by James, 2026-12-16, who asked that the standalone web tier be configurable too
 - **Change:** extends §5, §6
 - **Summary:** The embedded site's pages (`server.ui = embedded`) are given the deployment's `cache.s_maxage` by the site's own layer, by the same rule as the API's answers. A43 had kept the site's pages at 60 seconds, so a deployment whose CDN cannot purge by tag, which lowers `s-maxage` so that a restriction reaches the CDN sooner, still had the site's HTML, most of what such a CDN holds, linger for up to six minutes. The standalone web tier, which is configured apart from the server, takes its own setting, `web.cache.s_maxage` (`--cache-s-maxage`, `TRIPLESPACE_WEB_CACHE_S_MAXAGE`), default 60, applied by the same rule to every public page it serves, so the API, the embedded site and the standalone web tier each take one. The two settings are separate, since a web tier may sit behind another CDN than the server's. Chapter text: 03 §9.6, §10.1; 20 §1.2; 23 §3.6.
+
+### A49. One cache policy type and one tag vocabulary
+
+- **Date:** 2026-12-20
+- **Source:** 0127 §1, §2
+- **Change:** extends §5, §6
+- **Summary:** A response's caching is a value of `CachePolicy`, built from typed subjects, private when unset, and the only writer of `Cache-Control` and `Cache-Tag`; a tag is a value of `Tag`, and a subject's response tags and its purge tags come from one function. Chapter text: 03 §10.1, §10.4, §10.5, §12.4.
+
+Replaced text: none.
