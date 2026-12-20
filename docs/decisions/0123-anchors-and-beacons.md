@@ -2,6 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
+- **Updated:** 2026-12-19 (A1)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0005](0005-crate-organization.md), [0006](0006-log-integrity-and-erasure.md), [0013](0013-postgres-storage.md), [0022](0022-federation.md), [0081](0081-recovery-keys-and-continuations.md), [0085](0085-settings-and-preferences.md), [0122](0122-credential-registries.md)
 
@@ -101,3 +102,12 @@ And his choices the same day, among the options put to him and the draft's open 
 - [C2SP tlog-checkpoint](https://c2sp.org/tlog-checkpoint), [signed-note](https://c2sp.org/signed-note), [tlog-witness](https://c2sp.org/tlog-witness).
 - [RFC 3161](https://www.rfc-editor.org/rfc/rfc3161), Time-Stamp Protocol.
 - [Esplora HTTP API](https://github.com/Blockstream/esplora/blob/master/API.md).
+
+## Amendment log
+
+### A1. Under a hybrid key the anchored note carries both signature lines
+
+- **Date:** 2026-12-19
+- **Source:** 0125 §3
+- **Change:** extends §2
+- **Summary:** What is anchored stays the note as stored, with the instance's signature and no cosignature; under a hybrid instance key that is both of the instance's lines, so the evidence covers the ML-DSA signature too. Chapter text: 01 §4.4.

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-11-07 (A12)
+- **Updated:** 2026-12-19 (A13)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0024](0024-subsidiary-accounts.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -63,7 +63,7 @@ This ADR does three things: it names every kind of private state and puts prefer
 
 ## Open questions
 
-- **Q1. The encryption scheme for the private extract**: age-style sealing to an X25519 key supplied for the move is the obvious choice, and the receiving instance's Ed25519 signing key must not be reused for it.
+- **Q1. The encryption scheme for the private extract.** *Settled by [0124](0124-hybrid-sealing.md) §3.*
 - **Q2. Inbox in the self-service bundle by default**, or only on request, given its size and its references to records the new instance may not hold.
 - **Q3. Per-device preferences** (a phone and a desktop), which MediaWiki also lacks.
 - **Q4. Anonymous preferences.** *Settled by [0085](0085-settings-and-preferences.md) §6.*
@@ -175,3 +175,9 @@ Replaced text: 07 §8.5.
 
 Replaced text: 07 §8.5.
 
+### A13. The move's encryption key is a hybrid sealing key
+
+- **Date:** 2026-12-19
+- **Source:** 0124 §3
+- **Change:** extends §4
+- **Summary:** The key the receiving instance supplies for a move is a hybrid sealing key made for that move, never its signing key, and a classical one is refused; the extract is sealed with the rest of the transfer by the sealing backups use. This settles Q1 without `age`. Chapter text: 07 §8.5.

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-09
-- **Updated:** 2026-12-17 (A2)
+- **Updated:** 2026-12-19 (A3)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0021](0021-notifications.md), [0027](0027-preferences-and-portability.md), [0040](0040-instance-prerogatives.md), [0080](0080-tenants-as-entity-sources.md)
 
@@ -118,3 +118,12 @@ James's direction, from the design discussion of 2026-10-09:
 - **Summary:** 01 §4.3 now ends with what is built: the key chain, its founding record and rotation. Recovery keys, continuations and moves are not, nor witnessing in either direction, and nothing reads `integrity.witnesses`, `integrity.witness_partitions` or `witness.enabled`. Only 01 §3.3 and §4.2 had said so; §4.3 itself read as built. A second architecture review found it. Chapter text: 01 §4.3.
 
 Replaced text: 01 §4.3.
+
+### A3. Recovery keys are hybrid, and a cosignature may be ML-DSA
+
+- **Date:** 2026-12-19
+- **Source:** 0125 §2, §4, §5
+- **Change:** amends §1; extends §2, §3, §6
+- **Summary:** A recovery key is an `ed25519+ml-dsa-44` key and a set that lists another is refused, since none exists yet and these are the keys held longest; a recovery signature names its key's algorithm. A tenant whose chain is hybrid continues only to an instance whose key is. A witness's cosignature is either kind C2SP defines, and an instance that is a witness cosigns with an ML-DSA-44 key. Chapter text: 08 §6.8; 01 §4.3.
+
+Replaced text: 08 §6.8.

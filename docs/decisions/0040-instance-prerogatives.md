@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-14 (A13)
+- **Updated:** 2026-12-19 (A14)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0023](0023-moderation.md), [0025](0025-oauth-server.md), [0026](0026-sitelinks.md), [0046](0046-primary-tenant.md)
 
@@ -199,3 +199,12 @@ Replaced text: 08 §8.2, §8.4.
 - **Source:** Direct: Claude, while building the attestor check at append, 2026-12-14; unconfirmed
 - **Change:** extends §1, §4
 - **Summary:** A tenant's actors, for §1's rule, are its issuer's accounts, its `local:` accounts and its surrogates, `actor:{n}`, which it mints per tenant for the anonymous and imported authors of its own records. The renames strict names makes are refused when the server holds no instance key, where A11 had them written as the operator alone, which §1 does not allow. Chapter text: 08 §8.1.
+
+### A14. The instance attestation's signature is of its key's algorithm
+
+- **Date:** 2026-12-19
+- **Source:** 0125 §1
+- **Change:** amends §3
+- **Summary:** The `signature` of an instance attestation names the instance key's algorithm and is as long as that algorithm says: 64 bytes under an `ed25519` key, 2,484 under the hybrid one. The preimage, tag `0x06`, is unchanged. Chapter text: 08 §8.3; 01 §2.4.
+
+Replaced text: 08 §8.3.

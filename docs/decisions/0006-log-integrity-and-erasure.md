@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-18 (A67)
+- **Updated:** 2026-12-19 (A68)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -682,3 +682,12 @@ Replaced text: 01 §5.4.
 - **Summary:** The calls made while building A66. (1) The routes are `POST /entity/{id}/mirror/erase` and `POST /entity/{id}/mirror/release`, by subject only; the route that erases by offset still refuses a mirror partition. (2) A takedown takes every part of every record under the key and refuses `parts` (`ts-erase-subject-parts`); one `erase` record names the key. (3) The hold is a `hold` operation in the mirror partition (0002 A53), and `release` on the same operation lifts it, so the held keys are derived from the log (`view.mirror_hold`, 0013 A124) and no new payload type is added to a partition that exists. (4) A sync counts the items it skips for a held key as unchanged, not as rejected, since a hold is an operator's decision and no fault of the item; a batch or a single write that names a held key fails with an error. (5) An entity the mirror has no record of may be taken down: only the hold is written, and the answer's `erase` is `null`; a mirror so held before its first load is not empty, and that load runs as a sync, not in bootstrap mode. (11) A takedown, and each sync unit, batch block and single write into a mirror, takes the partition's lock before it reads the held keys or the key's records, so that neither misses the other. (6) A release fetches nothing: the entity returns when upstream next changes it or a sync next reads it. (7) A keyed entity is refused (`ts-erase-keyed`), as it is by subject in a tenant's partition; an entity of no registered provider's mirror answers `ts-erase-not-mirrored` (404), and a release of a key that is not held `ts-not-held` (409). (8) The takedown is not given a permission of its own, and `ts-erase` is not added to the instance rights: the route checks that the request is to the primary tenant and that the caller holds `ts-erase` there. (9) Each tenant that overlays the entity composes it again, its generation bumped and its `first_seen` set again from the sources left, as a rebuild sets it; the entity's tag and the suggestion tag are queued for every tenant. (10) The `hold` record's activity row names the entity. Chapter text: 01 §5.4.
 
 Replaced text: none.
+
+### A68. Hybrid signatures
+
+- **Date:** 2026-12-19
+- **Source:** 0125 §1, §2, §3, §6
+- **Change:** extends §2, §9; amends §6
+- **Summary:** A signature's algorithm is one of two, `ed25519` or the hybrid `ed25519+ml-dsa-44`, of which both halves must verify; the instance key is hybrid, a chain founded classical rotates to one and never returns, and a checkpoint under a hybrid key carries a signature line for each half. `verify` reports where each chain stands against a quantum computer and, with `--classical-until`, refuses a classical signature that no anchor or ML-DSA cosignature dates. The reason is that a quantum computer forges Ed25519, and that a rotation made after it could is worth nothing. Chapter text: 01 §2.4, §3.4, §4.2, §4.3, §4.4, §4.7, §8.3.
+
+Replaced text: 01 §4.2.

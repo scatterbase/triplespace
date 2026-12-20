@@ -303,13 +303,17 @@ entry; `null` retires it. Two kinds belong to the log itself:
 
 ```json
 {"kind": "key", "key_id": "…z-base-32…", "alg": "ed25519", "public_key": <32 bytes>}
+{"kind": "key", "key_id": "…z-base-32…", "alg": "ed25519+ml-dsa-44", "public_key": <1344 bytes>}
 {"kind": "graph", "name": "mirror/wikidata", "kind_of": "source", "scope": "tenant",
  "history": "latest", "integrity": "hashed", "export": "public",
  "partition": 12345678901234567890, "segment_exponent": 16, "hash": "sha-256",
  "payload_types": ["scatter:v0/changeset", "scatter:v0/erase"]}
 ```
 
-- `key:` — offset 0 of partition 0 is the instance's first key (0006 §6). A rotation is a
+- `key:` — offset 0 of partition 0 is the instance's first key (0006 §6). `alg` is `ed25519`,
+  or the hybrid `ed25519+ml-dsa-44`, whose public key is the Ed25519 key followed by the
+  ML-DSA-44 key and whose signature is the two signatures in that order, both of which
+  must verify (0125 §1, §2; not built: this version writes and accepts `ed25519` alone). A rotation is a
   later `key:` record whose **attestation** carries a `signature` by the *previous* key
   over the new record's preimage; a tenant move is such a rotation naming the new
   instance's key, with `final_checkpoint` (the tenant's last checkpoint, as text) in the
@@ -541,6 +545,9 @@ librarybase.org/log/local
 
 — librarybase.org/log/local <base64(key hash[0..4] ‖ Ed25519 signature)>
 ```
+
+Under a hybrid instance key a second line follows, by the key's ML-DSA-44 half, under the
+same name and signed-note's unnumbered type `0xff` (0125 §3; chapter 01 §4.2; not built).
 
 The origin is `{tenant host}/log/{name}` for a tenant partition and
 `{farm host}/instance/log/{name}` for an instance partition. A segment manifest in a
