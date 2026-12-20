@@ -325,6 +325,25 @@ pub fn backoff(interval: u64, failures: u32) -> u64 {
     doubled.min(MAX_BACKOFF.max(interval))
 }
 
+/// What the followed wiki said of its own lag, and what the follower did (0092 A17).
+fn lag_line(slug: &str, said: &triplespace_upstream::Lagged) -> String {
+    let behind = said
+        .seconds
+        .map(|s| format!(", {}.{} h behind", s / 3600, s % 3600 / 360))
+        .unwrap_or_default();
+    let host = said
+        .host
+        .as_ref()
+        .map(|h| format!(", {h}"))
+        .unwrap_or_default();
+    let did = if said.reading {
+        format!("read on without `maxlag`, one request each {}s", said.wait)
+    } else {
+        "waited for it".to_string()
+    };
+    format!("{slug} reports lag (`{}`{host}{behind}): {did}", said.kind)
+}
+
 /// Runs the follower.
 pub async fn run(args: Follow) -> Result<()> {
     let client = connect(&args.database).await?;
@@ -413,6 +432,9 @@ pub async fn run(args: Follow) -> Result<()> {
     ))
     .await
     .context("follow")?;
+    // What the wiki said of its own lag, if it refused for it (0092 A17).
+    wiki.lagged()
+        .inspect(|said| eprintln!("{}", lag_line(&provider.slug, said)));
     let pos = position(&client, &who.tenant, &who.kind, &provider.slug).await?;
     println!(
         "{} rows in {} batch(es): {} created, {} updated, {} unchanged, {} rejected, {} tombstoned, {} redirected; {} late, {} stale; at {}",

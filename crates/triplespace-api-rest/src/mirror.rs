@@ -122,7 +122,8 @@ pub async fn handle(
     let api = provider.api.is_some();
     let row = match client
         .query_opt(
-            "SELECT rc_time, lag_seconds, late, stale, job, gap, loaded_to, handed_over, updated
+            "SELECT rc_time, lag_seconds, late, stale, job, gap, loaded_to, handed_over, updated,
+                    upstream_lag
              FROM ops.repo_cursor WHERE tenant = $1 AND kind = $2 AND name = $3",
             &[&cursor_tenant, &kind, &slug],
         )
@@ -187,6 +188,8 @@ fn status(
             "late": r.get::<_, Option<i64>>("late").unwrap_or(0),
             "stale": r.get::<_, Option<i64>>("stale").unwrap_or(0),
             "updated": time("updated"),
+            // What the wiki said when it last refused for lag (0092 A17).
+            "upstream_lag": r.get::<_, Option<Value>>("upstream_lag"),
             "job": job.as_ref().and_then(|j| j.get("open")).map(|o| json!({
                 "id": o.get("id"),
                 "batches": o.get("batches"),

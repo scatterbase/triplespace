@@ -238,6 +238,85 @@ async fn the_position_commits_with_the_unit_of_work() {
     let p = at(&client).await;
     assert_eq!(p.state, state(3));
     assert_eq!(p.rc_time, Some(LATER));
+
+    // 0092 A17: what the wiki said when it refused for lag is saved with the position,
+    // and gone with the next one once the wiki has answered a request that asked.
+    let said = || async {
+        client
+            .query_one(
+                "SELECT upstream_lag FROM ops.repo_cursor WHERE kind = 'provider' AND name = 'wikidata'",
+                &[],
+            )
+            .await
+            .unwrap()
+            .get::<_, Option<serde_json::Value>>(0)
+    };
+    assert_eq!(said().await, None);
+    let (wiki, lagging) = lagging_wiki().await;
+    wiki.get(&[("action", "wbgetentities".to_string())])
+        .await
+        .unwrap();
+    let watching = saver.clone().watching(&wiki);
+    let mut cx = store.begin().await.unwrap();
+    watching
+        .save(&mut cx, Some(&Saved::at(LATER)), &state(3))
+        .await
+        .unwrap();
+    store.commit(cx).await.unwrap();
+    let lag = said().await.expect("what the wiki said");
+    assert_eq!(lag["type"], "wikibase-queryservice", "{lag}");
+    assert_eq!(
+        (&lag["seconds"], &lag["reading"]),
+        (&40848.into(), &true.into()),
+        "{lag}"
+    );
+    lagging.store(false, Ordering::SeqCst);
+    // Within the minute the client reads without asking; a write always asks.
+    wiki.post(&[("action", "query".to_string())]).await.unwrap();
+    let mut cx = store.begin().await.unwrap();
+    watching
+        .save(&mut cx, Some(&Saved::at(LATER)), &state(3))
+        .await
+        .unwrap();
+    store.commit(cx).await.unwrap();
+    assert_eq!(said().await, None);
+}
+
+/// A wiki that refuses what asks for `maxlag` for its query service's lag while the flag
+/// is set, and answers everything else.
+async fn lagging_wiki() -> (
+    triplespace_upstream::Wiki,
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let lagging = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let flag = lagging.clone();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut buf = vec![0u8; 8192];
+            let n = stream.read(&mut buf).await.unwrap_or(0);
+            let request = String::from_utf8_lossy(&buf[..n]).to_string();
+            let (body, extra) = if flag.load(Ordering::SeqCst) && request.contains("maxlag=") {
+                (
+                    r#"{"error":{"code":"maxlag","info":"Waiting for wdqs1021: 680.8 seconds lagged.","host":"wdqs1021","lag":680.8,"type":"wikibase-queryservice","queryserviceLag":40848}}"#,
+                    "retry-after: 1\r\n",
+                )
+            } else {
+                ("{}", "")
+            };
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n{extra}content-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(reply.as_bytes()).await;
+        }
+    });
+    let wiki =
+        triplespace_upstream::Wiki::new(&format!("http://127.0.0.1:{port}/w/api.php"), "test")
+            .unwrap();
+    (wiki, lagging)
 }
 
 /// 0092 A11: a lost position is rebuilt from the newest revision the follower's graph

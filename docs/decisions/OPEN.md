@@ -154,6 +154,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0092 A11](0092-following-recent-changes.md#a11-a-lost-position-is-rebuilt-from-the-newest-revision-the-graph-holds) | 2026-11-20 | A lost position is rebuilt from the newest revision the graph holds |
 | [0092 A14](0092-following-recent-changes.md#a14-sync-asks-the-wiki-whether-a-follower-can-take-over) | 2026-11-20 | `sync` asks the wiki whether a follower can take over |
 | [0092 A15](0092-following-recent-changes.md#a15-get-providercodemirror-reports-the-follower-and-a-gap-is-recorded) | 2026-11-20 | `GET /provider/{code}/mirror` reports the follower, and a gap is recorded |
+| [0092 A17](0092-following-recent-changes.md#a17-a-read-goes-on-slowly-past-the-lag-of-a-service-beside-the-database) | 2026-12-20 | A read goes on, slowly, past the lag of a service beside the database |
 | [0097 A3](0097-versioning-and-skins.md#a3-fragments-are-compared-as-normalized-dom) | 2026-10-30 | Fragments are compared as normalized DOM |
 | [0097 A4](0097-versioning-and-skins.md#a4-drawings-are-svg-the-binary-makes) | 2026-10-30 | Drawings are SVG the binary makes |
 | [0097 A6](0097-versioning-and-skins.md#a6-a-part-of-a-later-group-is-carried-as-html-until-that-group-switches) | 2026-10-30 | A part of a later group is carried as HTML until that group switches |
@@ -560,6 +561,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0090 Q5](0090-converting-talk-pages-comment-by-comment.md) | Archive titles | Whether `Talk:X/Archive 5` should resolve on a converted talk page to the threads imported from it, so that `Talk:X/Archive 5#c-…` links keep working, not only the talk page's own. |
 | [0090 Q7](0090-converting-talk-pages-comment-by-comment.md) | Converting again | How a talk page converted by an older splitter is re-converted when the splitter improves, without duplicating threads. |
 | [0091 Q1](0091-one-wikibase-adapter.md) | Subclasses in a class rule | A rule matches an item's direct class only. |
+| [0092 Q4](0092-following-recent-changes.md) | A short queue by `Special:EntityData` | 05 §5.5 allows `Special:EntityData/{id}.json` for a single entity. |
 | [0093 Q1](0093-fallback-typefaces.md) | Nastaliq line height | Noto Nastaliq Urdu is tall, and may be clipped in Codex's line heights for controls and tables. |
 | [0093 Q2](0093-fallback-typefaces.md) | Other languages written in Nastaliq | , such as Punjabi in Shahmukhi (`pnb`), Saraiki (`skr`) and Kashmiri (`ks`), whose readers may prefer it to Naskh. |
 | [0093 Q3](0093-fallback-typefaces.md) | SignWriting | , for American Sign Language (`ase`) and Brazilian Sign Language (`bzs`), which needs a renderer of its own. |
