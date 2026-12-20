@@ -1,0 +1,64 @@
+# 0127. One cache policy for every response
+
+- **Status:** Proposed
+- **Date:** 2026-12-18
+- **Author:** James Hare / Claude Opus
+- **Uses:** [0039](0039-files-and-media.md), [0056](0056-security-model.md), [0057](0057-web-tier.md), [0118](0118-enforcement-below-the-handler.md)
+
+## Context
+
+03 §10 and §12.4 state the rules a cached response follows: only a response with empty visibility is public; every anonymous response carries a tag for each entity and page it is about and its tenant's; a page's tags are the union of its inputs'; every L1 key whose value turns on what the reader may read carries a `{vis}` segment. Nothing in the code holds those rules. Each route decides its own caching:
+
+- **Six places decide public or private, and build `Cache-Control`:** the `Class` of `triplespace-api-action`'s `http_cache.rs`, about 25 REST handlers that call `Class::Public.permitted` themselves, the site's `caching()` in `triplespace-ui-kit`'s `pages.rs`, and literal strings in `media.rs`, `dumps.rs`, `credential.rs` and the site's static files. About 60 literal `Cache-Control` values are in `src`.
+- **The Action API's context starts public** (`cache_class: Class::Public` in `api.rs`), and a module that should be private has to say so.
+- **A public response may carry no tag at all.** `respond_tagged` accepts `Class::Public` with an empty list, about ten REST reads do so, and a site page with no inputs is public with no tag. `tenant:` is added afterwards by a layer that inspects the header's text; `page:` is added by no layer.
+- **Tags are strings.** Three helpers exist (`page_tag`, `tenant_tag`, `listed_page_tags`); the rest are about twenty `format!` calls across the response side and the purge side, which do not agree. Media responses carry `blob:{scope}:{h}` and `file:{tenant}:{page}`; no purge producer queues either, and the moderation path queues `blob:{takedown id}`, another format. The L1 consumer maps a `blob:` tag to nothing, where 03 §9.6 maps it to `fi:`.
+- **L1 keys are strings,** composed by hand in seven builders; the generation and the `{vis}` segment are fetched by each caller and passed in.
+
+The daily reviews found the result several times:
+
+- The `d:` key did not name its entity, so a diff was served under another entity's address (D1, PR 491; 0119 A10).
+- `meta=userinfo` was cached public, because the context started public (D3, PR 491).
+- The embedded site's pages ignored `cache.s_maxage`, because the site built its own string (D5, PR 494; 0014 A48), and the rule that applies it was then copied into the site (review of 2026-12-16, PR 498).
+- A promised escaping of key segments was not done, and two hashes were used for them (D7, D8, PR 494; 0119 A11).
+- Media responses were cached for 30 days with tags no purge names, so a hidden, deleted or restricted file stays at the proxy (review of 2026-12-18; fixed by hand in PR 530; 0039 A24).
+
+### Direction
+
+James's question, after the daily review of 2026-12-18: **"Are there architectural changes you would make that would prevent these kinds of leaks and gaps?"** To the four changes proposed in reply, of which this is the second: **"Draft the ADRs"**.
+
+## Decision
+
+### 1. A response's caching is a value built from its subjects (extends 0014 §6)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §10.1, §10.4.*
+
+### 2. One tag vocabulary for responses and purges (extends 0014 §5)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §10.5, §12.4.*
+
+### 3. L1 keys are built by type (extends 0119 §6)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §9.4, §9.12.*
+
+## Alternatives considered
+
+- **A test that every public response carries `page:` or `entity:` and `tenant:`.** Catches the media case at run time, for the routes a test requests, and not D1, D3, D7 or D8, which are about keys and defaults. The type makes each of those unwritable rather than untested.
+- **Private by default, with no type.** Changing the Action API's starting class would have prevented D3 alone; the tags and keys would still be strings.
+
+## Consequences
+
+- **A public response without a purgeable subject cannot be written,** except through the one constructor that says why, held to the default `s-maxage`.
+- **A response's tags and its subject's purge are the same function,** so a format drift such as `blob:{scope}:{h}` against `blob:{takedown id}` does not compile, and a tag no purge produces is a test failure.
+- **A key that turns on the reader cannot be built without the reader's `{vis}`,** and an entity's key without its ID.
+- **Each finding listed above becomes a compile error or a failing test.** A purge that an erasure never queues for a subject it did not know it touched (D9, the talk pages of 2026-12-18) is not a misbuilt tag, and is [0126](0126-every-store-says-how-erasure-and-hiding-reach-it.md)'s to find.
+- **Cost.** Mechanical but wide: about 25 REST handlers, the six places that build a header, about twenty `format!` tags and seven key builders move onto the types. No route changes what it serves. The check's list of remaining literal sites, like `sql-remaining.toml`, lets the move land in pieces.
+- **PR 530, now merged, fits without change.** Its tags for media (`record:`, `page:`, `tenant:`) become what `CachePolicy::immutable` derives from a file version's subject, and its `bump_record_subject` fallback becomes that subject's purge.
+
+## Open questions
+
+- **Q1. Whether an answer about no one target stays public.** Lists, the settings, the version and the registries carry the tenant's tag alone today (03 §12.4). The draft keeps them public through `tenant_wide`, held to the default `s-maxage` whatever `cache.s_maxage` says, since no purge of one target reaches them. The alternative makes them private, which costs every anonymous list a trip to the API.
+
+## References
+
+- The daily reviews of 2026-12-16 to 2026-12-18; findings D1 to D9 of the first pass; PRs 491, 494, 498, 530.

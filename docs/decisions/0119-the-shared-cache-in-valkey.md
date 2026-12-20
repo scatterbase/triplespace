@@ -1,8 +1,8 @@
 # 0119. The shared cache in Valkey
 
-- **Status:** Accepted
+- **Status:** Accepted with proposed amendment (A12)
 - **Date:** 2026-12-13
-- **Updated:** 2026-12-16 (A11)
+- **Updated:** 2026-12-20 (A12)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0014](0014-caches-and-search.md), [0033](0033-backend-stack.md), [0056](0056-security-model.md), [0057](0057-web-tier.md)
 
@@ -182,3 +182,12 @@ Replaced text: §2 of this ADR, as 03 §4.13, §4.16 and 20 §5.3 stood.
 - **Source:** Direct: Claude, while fixing the review's smaller cache findings (D7, D8, D9), 2026-12-16; confirmed by James, 2026-12-16, who chose the second purge after the recomposition
 - **Change:** extends §4, §6
 - **Summary:** An erasure that reaches an entity queues `suggest:{tenant}` beside the entity's tag, and L1's purge consumer maps it to the tenant's `sug:` keys, so that an erased label or alias is not suggested from L1 for the rest of the list's 60 seconds. A suggestion list's key names the reader's index and no entity, generation or epoch that an erasure moves, so nothing made it unreachable (03 §9.1 principle 4 says an erasure purges). The tag goes once per erasure however many entities it reached, and only for an entity, since a page's erasure changes no title a list holds; a list read between the erasure and the entity's recomposition still finds the erased label and can keep it again, so the erasure queues the entity's composition under a key that names the erasure (`!erased:{partition}:{offset}:{id}` in the entity projection's queue), and the composition, once it has rewritten the entity's terms, queues `suggest:{tenant}` once more, as the same erasure's. The alternatives were bumping the tenant's L0 epoch into the `sug:` key, which would cold every list of the tenant on every ACL as well; an index of the entities each list names, a write on every suggestion read; and leaving lists kept in that window for up to 60 seconds. Two rules of the key layout are also made explicit: a segment of free text is written with `%` and `:` percent-encoded, so that it stays one segment wherever it stands, and a hashed segment is SHA-256's, as `{vis}`'s already was, so that `prov:`'s last segment no longer depends on `DefaultHasher`, whose algorithm Rust may change between releases. Chapter text: 03 §9.6, §12.1.
+
+### A12. L1 keys are built by type
+
+- **Date:** 2026-12-20
+- **Source:** 0127 §3
+- **Change:** extends §6
+- **Summary:** Each key family has a builder that takes typed parts: the subject's own ID type, a percent-encoded `Segment`, a SHA-256 `Hashed`, and the reader's `Vis` and the subject's `Generation`, which only the viewer and the read of versions make; the L1 purge's tag mapping is derived from the same builders. Chapter text: 03 §9.4, §9.12.
+
+Replaced text: none.

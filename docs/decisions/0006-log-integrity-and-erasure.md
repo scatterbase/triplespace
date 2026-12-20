@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-19 (A68)
+- **Updated:** 2026-12-20 (A69)
 - **Author:** James Hare / Claude Opus
 
 ## Context
@@ -691,3 +691,12 @@ Replaced text: none.
 - **Summary:** A signature's algorithm is one of two, `ed25519` or the hybrid `ed25519+ml-dsa-44`, of which both halves must verify; the instance key is hybrid, a chain founded classical rotates to one and never returns, and a checkpoint under a hybrid key carries a signature line for each half. `verify` reports where each chain stands against a quantum computer and, with `--classical-until`, refuses a classical signature that no anchor or ML-DSA cosignature dates. The reason is that a quantum computer forges Ed25519, and that a rotation made after it could is worth nothing. Chapter text: 01 §2.4, §3.4, §4.2, §4.3, §4.4, §4.7, §8.3.
 
 Replaced text: 01 §4.2.
+
+### A69. One entry point applies an erasure
+
+- **Date:** 2026-12-20
+- **Source:** 0126 §2
+- **Change:** extends §7
+- **Summary:** Which views an erasure re-derives is read from the declarations of 03 §9.9, through one entry point that every `erase` record is appended by, an account's binding and a link included, which appended theirs directly and so reached neither the purge queue nor VACUUM. VACUUM covers `private` too. Chapter text: 01 §5.3; 03 §9.10.
+
+Replaced text: none.

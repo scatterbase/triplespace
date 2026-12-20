@@ -1,0 +1,67 @@
+# 0126. Every store says how erasure and hiding reach it
+
+- **Status:** Proposed
+- **Date:** 2026-12-18
+- **Author:** James Hare / Claude Opus
+- **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
+
+## Context
+
+03 §9.6 says that erasure, hiding and a visibility change reach every layer, and 01 §5.3 that the writer brings the views to what a rebuild derives, in the unit of work that appends the `erase` record. Neither says how a table or a cache added later joins that path. As built, each is joined by hand: `rederive` in `triplespace-projections`' `erasure.rs` calls a fixed sequence of functions, one written for each table someone remembered, and the moderation projection does the same for hiding. The only part that finds tables by itself is the VACUUM queue, which reads `pg_stat_xact_user_tables` for `log` and `view` and passes over `private`.
+
+The daily reviews of 2026-12-16 to 2026-12-18 found the same gap five times, each in a table or cache the sequence did not name:
+
+- An erasure did not purge a record's kept diff, the `d:` keys of L1 (fixed in PR 491; 0119 A10).
+- Erasing an upload left `view.file`, `view.file_version` and `view.blob`, so the bytes stayed served; `files.rs` said so in its own header. Fixed by hand in PR 530 (0039 A23).
+- Erasing a post's text left it on the cached talk pages that list the thread; only a whole-thread erasure reached them (fixed by hand in PR 530; 0019 A45).
+- An erasure reached no `sug:` key, the suggestion lists (0119 A11).
+- The erasure of an account's binding and of a link call `append_erase` directly, and so reach neither `rederive`, the purge queue nor VACUUM (`accounts.rs`, `links.rs` of `triplespace-api-ingest`).
+
+Reading the code for this ADR found more of the same kind, untested: `ops.blob_delete` had no writer, so no byte was ever freed, until PR 530 and PR 533 (0039 A25) added one by hand; nothing queues the `file:` and `blob:{scope}:{h}` tags media responses carry, though 03 §9.6 says each erasure, hiding and takedown of a file purges them; `view.post.hidden` is written by no code; and erasure reaches none of `view.job`'s parameters, `view.report_entry`'s detail, or the `private` tables that keep a name or a reason (`private.account_request`, `private.ip_block`, `private.api_key`). Some of these may hold nothing a record's erased part held; nothing in the code says which.
+
+0014's Consequences promise "a test runs an erasure end to end and checks every layer". The test that exists (`tests/moderation/erasure.rs`, `views()`) compares 17 hand-listed queries against a rebuild, so a table added later is not in it, and it reads no cache.
+
+[0118](0118-enforcement-below-the-handler.md) §12 met the same shape of problem for reading, and answered it with declarations that a check compares with the database (`view-tables.toml`, `outputs.toml`) and a battery that plants markers. Neither file is written yet (registry README, *Pending allocations*), and their fields are the draft's until they are. This ADR adds the erasure and hiding columns to those declarations before they are written, and the erasure counterpart of the marker battery.
+
+### Direction
+
+James's question, after the daily review of 2026-12-18: **"Are there architectural changes you would make that would prevent these kinds of leaks and gaps?"** To the four changes proposed in reply, of which this is the first: **"Draft the ADRs"**.
+
+## Decision
+
+### 1. Every content table and output declares its erasure and hiding (extends 0118 §12)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §9.9; [09](../architecture/09-security-and-moderation.md) §9.8.*
+
+### 2. One entry point applies an erasure (extends 0006 §7)
+
+*Current text: [01](../architecture/01-log-and-records.md) §5.3; [03](../architecture/03-storage-caches-and-search.md) §9.10.*
+
+### 3. The erasure battery (extends 0118 §12)
+
+*Current text: [03](../architecture/03-storage-caches-and-search.md) §9.11; [09](../architecture/09-security-and-moderation.md) §9.8.*
+
+## Alternatives considered
+
+- **A test per finding.** What the fixes so far have done. Each test proves the table it names; none finds the next table, which is where every finding above was.
+- **Only the battery, with no declaration.** The battery finds a marker in a table nobody listed, which is its point; but it finds it after the fact, in CI, with no record of what each table is meant to do, so a reviewer cannot tell an intended `expires` from a forgotten purge. The declaration makes the intent reviewable and the battery proves it.
+- **A trait implemented by every table's module.** Enforces the handler at compile time, but a table has no Rust type to hang it on until it has an owner (0129 §1), and the database, not the code, is where a new table appears first. The dispatch list checked against the migrated database catches a table whose author wrote no Rust at all.
+
+## Consequences
+
+- **A table or output added without saying what erasure and hiding do to it fails the build,** as one added without a read policy will under 0118 §12 rule 1. Review reads the declaration.
+- **The five findings above would each have failed the battery** on the change that introduced the table or the cache, and two of them (the file tables, the binding and link erasures) would also have failed the declaration check.
+- **The erasure path becomes data-driven.** `rederive` stops being a sequence to keep in order by hand; what it bumps, tags and vacuums comes from what the handlers report.
+- **Cost.** The two registry files gain three fields (73 table entries across `view` and `private`, about a dozen outputs). The dispatch is a refactor of `rederive` and of the moderation projection's `apply`, with no change to what either does where it already works. The battery is the largest piece: it reuses the fixtures and the request generator of 0118 §12 rule 4 and adds a stub purge hook and a scan of every text column.
+- **Migration.** In three steps, each landing alone: the declarations and their check, with a list of tables not yet declared that only shrinks; the battery, with its list of known leaks, which starts with what the reading above found and only shrinks; the dispatch, which empties the binding and link exceptions.
+- **PR 530, now merged, fits without change.** Its handlers for the file tables and the talk pages become those tables' entries in the dispatch; the battery would have found both.
+
+## Open questions
+
+- **Q1. Where `private`'s tables are declared.** 0118 A4 confirmed `view-tables.toml` for `view`. The draft adds `private-tables.toml` beside it, with no `read` field, since the reader role reads no `private` table. The alternative is one file for both schemas under a new name.
+- **Q2. Whether `ops` is declared.** Its tables hold queue rows and positions. The draft leaves it out and lets the battery's scan cover it, so a queue that copies a part of a record is found without a declaration.
+
+## References
+
+- `docs/audits/access-control-2026-12-08.md`, the reading 0118 rests on.
+- The daily reviews of 2026-12-16, 2026-12-17 and 2026-12-18, and the pull requests that fixed their findings: 491, 494, 498, 508, 530.

@@ -1527,9 +1527,9 @@ Every cacheable thing has one version number, and the key carries it.
 
 ### 9.4 Key structure: generation, version, tenant and visibility
 
-*Sources: [0014](../decisions/0014-caches-and-search.md) §4, §10; [0018](../decisions/0018-tenants.md) §6; [0056](../decisions/0056-security-model.md) §7; [0083](../decisions/0083-write-path-in-three-tiers.md) §6; [0119](../decisions/0119-the-shared-cache-in-valkey.md) §3, §6; [0119](../decisions/0119-the-shared-cache-in-valkey.md) A5; [0119](../decisions/0119-the-shared-cache-in-valkey.md) A6; [0119](../decisions/0119-the-shared-cache-in-valkey.md) A8; [0119](../decisions/0119-the-shared-cache-in-valkey.md) A9.*
+*Sources: [0014](../decisions/0014-caches-and-search.md) §4, §10; [0018](../decisions/0018-tenants.md) §6; [0056](../decisions/0056-security-model.md) §7; [0083](../decisions/0083-write-path-in-three-tiers.md) §6; [0119](../decisions/0119-the-shared-cache-in-valkey.md) §3, §6; [0119](../decisions/0119-the-shared-cache-in-valkey.md) A5; [0119](../decisions/0119-the-shared-cache-in-valkey.md) A6; [0119](../decisions/0119-the-shared-cache-in-valkey.md) A8; [0119](../decisions/0119-the-shared-cache-in-valkey.md) A9; [0127](../decisions/0127-one-cache-policy-for-every-response.md) §3.*
 
-The keys themselves are catalogued in §12.1. `{gen}` is the entity's or page's `generation` (§4.2, §4.5), which changes only on erasure or hiding (§9.6). `{ver}` is the version of §9.3.
+The keys themselves are catalogued in §12.1, and every one is built by its family's builder from typed parts (§9.12). `{gen}` is the entity's or page's `generation` (§4.2, §4.5), which changes only on erasure or hiding (§9.6). `{ver}` is the version of §9.3.
 
 **The cache epoch.** Every L1 key begins with the instance-wide **cache epoch**, `c{epoch}:`, a counter in `ops` that every projection rebuild bumps (§6.1), so a key written before a rebuild never matches a body after it, whatever its version says; §12.1 writes the keys without it. It starts from the clock, in microseconds since 1970 when the database is made, so a database made afresh beside a Valkey that kept running, whose versions start again from 1, never meets the keys of the one before it ([0119](../decisions/0119-the-shared-cache-in-valkey.md) A5). It is distinct from a tenant's visibility epoch below and from the stream epochs of §4.11.
 
@@ -1603,13 +1603,62 @@ Valkey is never required ([22](22-crates-and-stack.md) §4.1 rule 1), and a conf
 - **Starting.** A Valkey that does not answer at the start does not stop it; configuration that cannot be right does (§9.2).
 - **Nothing in Valkey is the only copy.** Sessions and every other durable thing are in Postgres, so a flushed or replaced Valkey costs what an outage costs, and Valkey needs no persistence. One that persists is held to [20](20-web-tier.md) §5.3 line 3.
 
+### 9.9 Every store says how erasure and hiding reach it
+
+*Sources: [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) §1.*
+
+**A table or an output that can hold a part of a record says what erasure and hiding do to it,** in the same entry that says who may read it ([09](09-security-and-moderation.md) §9.8 rules 1 and 3). Every table of `view` has its entry in `view-tables.toml`, every table of `private` in `private-tables.toml`, and every output in `outputs.toml`. Beside what those rules ask, each entry says:
+
+- **`holds`**: which parts of a record it can keep a copy of, or something derived from one: `content`, `comment` and `attestation`, the three parts an erasure takes ([01](01-log-and-records.md) §5.3), and `name`, an actor's name, which hiding takes (09 §6.3). An entry that holds none of them says `holds = []` and why, such as a queue position or a counter.
+- **`erase`**: how an erasure reaches it. `rederive` names the handler that rewrites its rows from the log in the erasure's unit of work (§9.10); `purge` is an output dropped by tag or key through the purge queue (§9.6); `expires` is an output that keeps what it held until a ceiling no longer than the TTL ceilings of §12.1, and says the ceiling.
+- **`hide`**: how a deletion, a hiding or a `read` restriction reaches it. `read-time` is a table filtered by the viewer at every read ([09](09-security-and-moderation.md) §9.3); `flag` names the handler that sets a stored flag; `purge` and `expires` are as for `erase`.
+
+An entry whose `holds` is not empty and that lacks `erase` or `hide` is a check failure.
+
+**The check reads the database and the code.** The check of 09 §9.8 rule 1, run against a migrated database, also fails for a table of `private` with no entry, and for a handler that an entry names and the dispatch of §9.10 does not list, or the reverse. A table added with no decision about erasure therefore fails the build, as one added with no decision about reading does.
+
+### 9.10 One entry point applies an erasure
+
+*Sources: [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) §2.*
+
+**Every `erase` record is appended through one function** of `triplespace-api-ingest`, the one that already serves a record, a subject and a thread ([01](01-log-and-records.md) §5.3). The append on its own (`append_erase`) is private to it, so an account's binding or a link is erased through the same path as an edit, and is re-derived, purged and vacuumed like one.
+
+**The handlers are a list, and the list is the registry's.** In the erasure's unit of work, the entry point calls the dispatch of `triplespace-projections`' `erasure` module: one handler for each table whose entry says `erase = "rederive"`, called when its `holds` meets an erased part. Each handler reports what it changed, as subjects (a page, an entity, a record, a thread, a file version), and the dispatch, not the caller, turns them into the generation bumps, the purge tags and the queues of §9.6 and the VACUUM of [01](01-log-and-records.md) §5.2. The VACUUM queue covers `private` as it covers `log` and `view`. A match on a record's part kind names every kind ([09](09-security-and-moderation.md) §9.8 rule 2).
+
+**Hiding takes the same shape.** The moderation projection calls one handler for each entry whose `hide` is `flag`, and turns what they report into bumps and tags the same way.
+
+### 9.11 The erasure battery
+
+*Sources: [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) §3.*
+
+**A test erases what it planted, and then looks everywhere.** It reuses the fixtures and the request generator of [09](09-security-and-moderation.md) §9.8 rule 4, written with a marker in every part of every record and through every writer a record of that kind comes through: an edit, an upload, a thread's post, a link, an account's binding, a job.
+
+1. **Fill the caches.** Every read the generator makes is sent once by a reader with no account, with L1 on and a stub purge hook (§9.6 step 3) recording the `Cache-Tag` of every response.
+2. **Erase,** one test for each part kind, then **hide**, one test for each kind of target.
+3. **Search the stores.** After an erasure, no column of a text, JSON or byte type, in any table of `view` and `private` and in `log` outside the erased parts, holds a marker. The columns are read from `information_schema`, so a table added later is searched without anyone listing it. No L1 value holds a marker. A hiding leaves the log and the views as they are, so this step is for erasure alone.
+4. **Search the outputs.** Every response recorded in step 1 whose body held a marker carried a tag that the purge queue now holds; and once the queue is drained, every read of step 1, sent again, answers with no marker.
+
+A marker found in an output whose entry says `expires` is allowed while its ceiling has not passed. Known leaks are listed in the test with where each is recorded, checked both ways as rule 4's are, and the list only shrinks. The battery replaces the hand-written list of tables in the erasure test as the proof of §9.6; the comparison with a rebuild stays.
+
+### 9.12 Keys are built by type
+
+*Sources: [0127](../decisions/0127-one-cache-policy-for-every-response.md) §3.*
+
+**An L1 key is a value of `Key`, built by its family's builder in `triplespace-cache`,** one for each family of §12.1, and never composed from strings by its caller. Each builder takes typed parts:
+
+- what the key is about, by its own type: an `EntityId` for a key about an entity (`e:`, `t:`, `prov:`, and `d:`, which names its entity, [0119](../decisions/0119-the-shared-cache-in-valkey.md) A10), a page ID, a record's partition and offset;
+- free text as a `Segment`, percent-encoded once by its constructor, and a hash as a `Hashed`, SHA-256 and nothing else ([0119](../decisions/0119-the-shared-cache-in-valkey.md) A11);
+- for a family whose value turns on what the reader may read, the reader's `Vis`, which only the viewer makes ([09](09-security-and-moderation.md) §9.2), and the subject's `Generation`, which only the read of its versions makes (§9.4). A caller cannot leave either out, or pass a number it computed itself.
+
+The tag-to-prefix mapping of the L1 purge (§9.6 step 2) is derived from the same builders, by a match on the tag's variant that names every variant (§10.5), so a family whose keys no tag deletes, or a tag that deletes no family, does not compile.
+
 ## 10. HTTP and response caching
 
 *Sources: [0014](../decisions/0014-caches-and-search.md) §6; [0057](../decisions/0057-web-tier.md) §5, §6.*
 
 ### 10.1 HTTP caching of API responses
 
-*Sources: [0014](../decisions/0014-caches-and-search.md) §6, A41, A43, A48; [0056](../decisions/0056-security-model.md) §7.*
+*Sources: [0014](../decisions/0014-caches-and-search.md) §6, A41, A43, A48; [0056](../decisions/0056-security-model.md) §7; [0127](../decisions/0127-one-cache-policy-for-every-response.md) §1.*
 
 For anonymous requests:
 
@@ -1623,7 +1672,7 @@ For authenticated requests: `Cache-Control: private, no-cache`, with `ETag` stil
 
 Media bytes are the exception to the short `s-maxage`: a public file version is served with a long one, because any change that makes it unreadable purges its tags ([0039](../decisions/0039-files-and-media.md) §7; §9.6).
 
-**Every route says how it is cached.** A response that says nothing of its caching, such as an extractor's refusal of a malformed path, is made `private, no-cache` by a layer under every route, so that nothing a handler did not build is kept by a proxy. The update stream and its range reads are `private, no-store` (§9.7), and so is a health check. A read that answers every caller with no credential alike, and did not fail, is public; the few that stay private to such a caller (the caller's own `meta=userinfo`, a sign-in challenge, streams, and the administrative reads of [0014](../decisions/0014-caches-and-search.md) Q9) are listed, each with its reason, by the marker test, which holds these rules over every operation the server serves (09 §9.8).
+**Every route says how it is cached.** It says so with a `CachePolicy` (§10.4), which is unset, and private, until it does. A response that says nothing of its caching, such as an extractor's refusal of a malformed path, is made `private, no-cache` by a layer under every route, so that nothing a handler did not build is kept by a proxy. The update stream and its range reads are `private, no-store` (§9.7), and so is a health check. A read that answers every caller with no credential alike, and did not fail, is public; the few that stay private to such a caller (the caller's own `meta=userinfo`, a sign-in challenge, streams, and the administrative reads of [0014](../decisions/0014-caches-and-search.md) Q9) are listed, each with its reason, by the marker test, which holds these rules over every operation the server serves (09 §9.8).
 
 ### 10.2 The web tier's response cache
 
@@ -1655,6 +1704,33 @@ A page or fragment is composed from several API responses, and its HTTP caching 
 - **A token never appears in public HTML.** Anonymous pages fetch `meta=tokens` from their components when they need one; a logged-in page is `private` and may carry its tokens in its data blocks.
 
 A region fetched with `action=render` is cached the same way, with its page's tags. The About panel of an entity page has a response of its own, with its own short `max-age`, since its counters (§4.2) change without the entity's version changing; a page's budget of API calls to first byte and the bulk-labels route that meets it are in [18](18-api.md) and [20](20-web-tier.md).
+
+### 10.4 One policy type for every response
+
+*Sources: [0127](../decisions/0127-one-cache-policy-for-every-response.md) §1.*
+
+**A response's caching is a value of `CachePolicy`, in `triplespace-cache-control`, and nothing else writes the headers.** Its constructors are the only ways to make one:
+
+- `private()` and `no_store()`;
+- `public(tenant, subjects)`, where `subjects` is a non-empty set of `Subject` values, each typed: a page ID, an entity ID, a record, a file version. The tags are derived from them (§10.5), with the tenant's always among them;
+- `tenant_wide(tenant, why)`, for an answer about no one target (a list, the settings, the version, a registry), tagged with the tenant alone and held to the default `s-maxage` of §10.1 whatever `cache.s_maxage` says, since no purge of one target reaches it. `why` is one of a closed set of reasons, so each such route shows in review;
+- `immutable(subject)`, for media bytes and dump files, whose long `s-maxage` rests on the purge of their subject ([0039](../decisions/0039-files-and-media.md) §7): a file version's subject derives its `file:`, `blob:` and `page:` tags, and its tenant's.
+
+**Public needs proof that the request may be cached.** `public`, `tenant_wide` and `immutable` take a `Cacheable`, which only the test of §10.1 makes (a credential-free `GET`, no cookie, no error, an empty visibility), so a handler cannot make an authenticated or failed answer public.
+
+**Unset is private.** The Action API's context, the REST handler's response and the site's page start with no policy, and the layer of §10.1 answers a response with none `private, no-cache`. A module that says nothing of its caching is private, never public.
+
+**One function writes it.** `Cache-Control`, `Cache-Tag` and `Vary` are written from the value by one function of the crate, which applies `cache.s_maxage` and `web.cache.s_maxage` once (§10.1). A page's policy is the meet of its inputs' (§10.3): public only if every input's is, with the union of their subjects.
+
+**CI holds the rule.** A check of `cargo xtask` fails on a string literal naming `Cache-Control`, `Cache-Tag` or `s-maxage`, or beginning `public,`, outside `triplespace-cache-control`, against a list of the sites that remain that may only shrink, as `xtask/sql-remaining.toml` does for SQL ([22](22-crates-and-stack.md) §1.2 rule 13).
+
+### 10.5 One tag vocabulary
+
+*Sources: [0127](../decisions/0127-one-cache-policy-for-every-response.md) §2.*
+
+**A cache tag is a value of `Tag`,** in `triplespace-cache-control`, with a variant for each prefix of §12.4 and of the purge queue (`page`, `entity`, `tenant`, `record`, `file`, `blob`, `actor`, `ns`, `graph`, `set`, `suggest`), one way to write it and one way to read it.
+
+**A subject's tags are its purge's tags.** `Subject::tags` is the one function that gives both the tags a response about the subject carries and the tags a purge of it queues. Every producer of the purge queue (the moderation and ACL projections, erasure, `action=purge`) queues `Tag` values from subjects; the purge hook sends them as written, and the L1 consumer maps them by the match of §9.12. A test generates a subject of every kind and checks that the moderation path and the erasure path for it queue every tag a response about it carries.
 
 ## 11. Search
 
@@ -1827,9 +1903,9 @@ Partition rows are fixed at creation and need neither. The write path's unit of 
 
 ### 12.4 Cache tags
 
-*Sources: [0014](../decisions/0014-caches-and-search.md) §5, §10, A36; [0039](../decisions/0039-files-and-media.md) §20; [0057](../decisions/0057-web-tier.md) §6.*
+*Sources: [0014](../decisions/0014-caches-and-search.md) §5, §10, A36; [0039](../decisions/0039-files-and-media.md) §20; [0057](../decisions/0057-web-tier.md) §6; [0127](../decisions/0127-one-cache-policy-for-every-response.md) §2.*
 
-Every anonymous API response carries `Cache-Tag: entity:{id}, page:{page id}` for each entity and page it is about (§9.6), and `tenant:{slug}` for the tenant that served it ([0014](../decisions/0014-caches-and-search.md) A36). An Action API answer is about the pages it lists in `query.pages`, an entity's page also by its ID; a thread's answer about the thread and, for a talk page's listing, the talk page and every thread listed, each a page; a record's answer about `record:{partition}:{offset}`, the tag a `read` ACL on the record queues. Lists (`list=allpages`, recent changes, backlinks) are about no page they list and carry the tenant's tag alone, so a page restricted on its own leaves them when their `s-maxage` runs out; every rendered page carries a tag for each page and entity in its manifest ([0042](../decisions/0042-template-expansion-and-parsoid.md) §10); every media response carries `blob:{scope}:{h}` and `file:{tenant}:{page id}` ([0039](../decisions/0039-files-and-media.md) §20); a page the web tier composes carries exact tags for its subjects, its render-manifest pages and its tenant only, never for the entities it drew labels from (§10.3).
+Every anonymous API response carries `Cache-Tag: entity:{id}, page:{page id}` for each entity and page it is about (§9.6), and `tenant:{slug}` for the tenant that served it ([0014](../decisions/0014-caches-and-search.md) A36). An Action API answer is about the pages it lists in `query.pages`, an entity's page also by its ID; a thread's answer about the thread and, for a talk page's listing, the talk page and every thread listed, each a page; a record's answer about `record:{partition}:{offset}`, the tag a `read` ACL on the record queues. Lists (`list=allpages`, recent changes, backlinks) are about no page they list and carry the tenant's tag alone, so a page restricted on its own leaves them when their `s-maxage` runs out; every rendered page carries a tag for each page and entity in its manifest ([0042](../decisions/0042-template-expansion-and-parsoid.md) §10); every media response carries `blob:{scope}:{h}` and `file:{tenant}:{page id}` ([0039](../decisions/0039-files-and-media.md) §20); a page the web tier composes carries exact tags for its subjects, its render-manifest pages and its tenant only, never for the entities it drew labels from (§10.3). Each tag is a value of one type, derived from the response's subjects by the function a purge of them uses (§10.5).
 
 ### 12.5 Search indexes
 
