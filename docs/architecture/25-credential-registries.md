@@ -152,6 +152,8 @@ A revoked or rotated issuer key stays resolvable, marked with when it was revoke
 
 The stored bytes are reachable only through these values, and a document that fails is answered as one that cannot be served (§5.2, `ts-no-credential`).
 
+Not built: there is no `ServedCredential` or `ServedStatusList`. Checks 1, 2 and 4 are made before a document is served, by functions of `triplespace-api-action`'s `credential` module ([0122](../decisions/0122-credential-registries.md) A19); check 3 is not made.
+
 ## 6. Settings, permissions, routes and events
 
 *Sources: [0122](../decisions/0122-credential-registries.md) §11, §12, §13, §14, §15, A11, A12, A19, A21.*

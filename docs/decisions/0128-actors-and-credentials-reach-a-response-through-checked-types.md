@@ -2,8 +2,9 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
+- **Updated:** 2026-12-20 (A1)
 - **Author:** James Hare / Claude Opus
-- **Uses:** [0007](0007-actor-identity.md), [0023](0023-moderation.md), [0122](0122-credential-registries.md)
+- **Uses:** [0007](0007-actor-identity.md), [0023](0023-moderation.md), [0117](0117-rollback.md), [0122](0122-credential-registries.md)
 
 ## Context
 
@@ -56,3 +57,14 @@ James's question, after the daily review of 2026-12-18: **"Are there architectur
 
 - The daily review of 2026-12-18, and PR 530.
 - `docs/audits/access-control-2026-12-08.md`.
+
+## Amendment log
+
+### A1. A record names no actor hidden from anyone
+
+- **Date:** 2026-12-20
+- **Source:** Direct: Claude, while building the fixes for the daily review of 2026-12-20, 2026-12-20; unconfirmed
+- **Change:** corrects §1
+- **Summary:** A record that names another actor in its text, such as a rollback's summary, takes the name as a reader who may see no hidden name sees it, not as its writer does, because the log shows the record to every reader: a name hidden from anyone stays out, even when the writer may see it. §1's text, written on 2026-12-18, said the writer's view; 0117 A6, written the next day, and `action=rollback` say a name hidden from anyone is not written, and the two disagreed when a member of the suppression group rolls back an edit. The rest of §1 is unchanged. This follows 0117 A6 as it stands, which James has not confirmed. Chapter text: 09 §9.9.
+
+Replaced text: 09 §9.9.
