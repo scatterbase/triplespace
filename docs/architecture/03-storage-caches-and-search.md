@@ -1166,6 +1166,7 @@ CREATE TABLE ops.repo_cursor (                   -- a follower's position: an ev
   late bigint NOT NULL DEFAULT 0, stale bigint NOT NULL DEFAULT 0,    -- the poll's counters (0092 §7)
   job jsonb,                                      -- the follower's open job, the day's: ID, day, counts so far (0092 A6)
   gap jsonb,                                      -- a gap the follower would not cross: position, oldest change, when found (0092 A15)
+  upstream_lag jsonb,                             -- what the wiki last said when it refused for lag, until it answers (0092 A17)
   lag_seconds integer, updated timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant, kind, name)
 );

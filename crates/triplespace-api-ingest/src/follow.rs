@@ -929,6 +929,7 @@ impl ChangeSource<PgIngest> for ProviderFollower<'_> {
             kind: self.kind,
             name: self.provider.slug.clone(),
             now: self.now,
+            wiki: Some(self.wiki.clone()),
         }
     }
 }
@@ -941,6 +942,8 @@ pub struct Saver {
     kind: &'static str,
     name: String,
     now: fn() -> u64,
+    /// The followed wiki's client, for what it was last told of the wiki's lag (0092 A17).
+    wiki: Option<Wiki>,
 }
 
 impl Saver {
@@ -953,8 +956,32 @@ impl Saver {
             kind,
             name: name.to_string(),
             now,
+            wiki: None,
         }
     }
+
+    /// The saver, recording with each position what `wiki` was last told of its lag
+    /// (0092 A17).
+    #[must_use]
+    pub fn watching(mut self, wiki: &Wiki) -> Self {
+        self.wiki = Some(wiki.clone());
+        self
+    }
+}
+
+/// What a wiki said when it refused for lag, as `ops.repo_cursor.upstream_lag` keeps it
+/// and `GET /provider/{code}/mirror` reports it (0092 A17).
+#[must_use]
+pub fn upstream_lag(said: &triplespace_upstream::Lagged) -> serde_json::Value {
+    serde_json::json!({
+        "type": said.kind,
+        "host": said.host,
+        "lag": said.lag,
+        "seconds": said.seconds,
+        "retry_after": said.wait,
+        "at": said.at,
+        "reading": said.reading,
+    })
 }
 
 impl Saved {
@@ -1010,19 +1037,25 @@ impl SavePosition<PgIngest> for Saver {
         let lag = i32::try_from(now.saturating_sub(at.time)).unwrap_or(i32::MAX);
         let late = i64::try_from(at.late).unwrap_or(i64::MAX);
         let stale = i64::try_from(at.stale).unwrap_or(i64::MAX);
+        // What the wiki last said of its own lag, or NULL once it answers (0092 A17).
+        let said = self
+            .wiki
+            .as_ref()
+            .and_then(Wiki::lagged)
+            .map(|s| upstream_lag(&s));
         cx.conn()
             .execute(
                 "INSERT INTO ops.repo_cursor (tenant, kind, name, rc_time, rc_continue, rc_seen,
                                               rc_retry, handed_over, late, stale, lag_seconds,
-                                              job)
+                                              job, upstream_lag)
                  VALUES ($10, $1, $2, to_timestamp($3::bigint), $4, $5, $6, true, $7, $8, $9,
-                         $11)
+                         $11, $12)
                  ON CONFLICT (tenant, kind, name) DO UPDATE
                  SET rc_time = EXCLUDED.rc_time, rc_continue = EXCLUDED.rc_continue,
                      rc_seen = EXCLUDED.rc_seen, rc_retry = EXCLUDED.rc_retry, handed_over = true,
                      late = EXCLUDED.late, stale = EXCLUDED.stale,
                      lag_seconds = EXCLUDED.lag_seconds, job = EXCLUDED.job, gap = NULL,
-                     updated = now()",
+                     upstream_lag = EXCLUDED.upstream_lag, updated = now()",
                 &[
                     &self.kind,
                     &self.name,
@@ -1035,6 +1068,7 @@ impl SavePosition<PgIngest> for Saver {
                     &lag,
                     &self.tenant,
                     &job_value,
+                    &said,
                 ],
             )
             .await

@@ -350,6 +350,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0077_mirror_hold",
         sql: include_str!("../migrations/0077_mirror_hold.sql"),
     },
+    Migration {
+        name: "0078_follow_upstream_lag",
+        sql: include_str!("../migrations/0078_follow_upstream_lag.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

@@ -15886,6 +15886,47 @@
               "stale": {
                 "type": "integer"
               },
+              "upstream_lag": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "What the wiki said when it last refused a request for its own lag, until a request that asked for `maxlag` is answered; null otherwise.",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "description": "The kind of lag: `db`, `wikibase-queryservice`, or empty when the wiki named none."
+                  },
+                  "host": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lag": {
+                    "type": "number",
+                    "description": "The lag as `maxlag` counts it."
+                  },
+                  "seconds": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "The service's own lag, where the wiki gives it."
+                  },
+                  "retry_after": {
+                    "type": "integer"
+                  },
+                  "at": {
+                    "type": "integer",
+                    "description": "When it was said, in epoch seconds."
+                  },
+                  "reading": {
+                    "type": "boolean",
+                    "description": "Whether the follower reads on past it, slowly, without `maxlag`."
+                  }
+                }
+              },
               "updated": {
                 "type": [
                   "string",

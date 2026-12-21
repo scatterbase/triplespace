@@ -718,6 +718,24 @@ async fn a_source_is_declared_loaded_and_read_on_its_tenant() {
         body["status"], "not-followed",
         "a new load clears the gap: {body}"
     );
+    // 0092 A17: what the wiki said when it last refused for lag is reported with the
+    // position, as the follower saved it.
+    pg.execute(
+        "UPDATE ops.repo_cursor SET rc_time = now(), upstream_lag = $1
+         WHERE tenant = $2 AND kind = 'source' AND name = 'lb'",
+        &[
+            &serde_json::json!({"type": "wikibase-queryservice", "seconds": 40848, "reading": true}),
+            &TENANT,
+        ],
+    )
+    .await
+    .unwrap();
+    let (_, body) = c.raw(mirror).await;
+    assert_eq!(body["status"], "following", "{body}");
+    assert_eq!(
+        body["follow"]["upstream_lag"]["type"], "wikibase-queryservice",
+        "{body}"
+    );
     // A registry provider by its code, followed by the instance; anything else is not
     // found.
     let (status, body) = c.raw("/w/rest.php/triplespace/v0/provider/WD/mirror").await;
