@@ -3,8 +3,10 @@
 //! time, identifies itself, asks for `maxlag`, honours `Retry-After`, and optionally logs
 //! in with a bot password for the higher limits. A read the wiki refuses for the lag of a
 //! service beside its database (Wikidata's query service) is sent again without `maxlag`,
-//! one request each wait the wiki asks for, and the client says what it was told (0092 A17). The cache, the rate limits and the error
-//! mapping of 0012 §6, and the other requests the crate map lists, come with their features.
+//! one request each wait the wiki asks for, once the wiki has said that its database is not
+//! behind too, and the client says what it was told (0092 A17, A18). The cache, the rate
+//! limits and the error mapping of 0012 §6, and the other requests the crate map lists, come
+//! with their features.
 //!
 //! The client is an HTTP client and nothing more: which requests to send, and what their
 //! answers mean, are the adapters' (`scatter-adapter-mediawiki`, `scatter-adapter-wikibase`).
@@ -29,7 +31,8 @@ const LONGEST_WAIT: u64 = 120;
 /// The kinds of lag a `maxlag` refusal names (its `type`) that are of a service beside the
 /// wiki's database, which a read neither waits on nor adds to (0092 A17): Wikidata's query
 /// service, whose lag is there to slow editors. Any other kind, the database's (`db`)
-/// first, stops a read as it stops a write.
+/// first, stops a read as it stops a write. A refusal names only the larger lag, so the
+/// client asks after the database's before it reads on (0092 A18).
 pub const BESIDE_THE_DATABASE: &[&str] = &["wikibase-queryservice"];
 /// How long reads go without `maxlag` after such a refusal before one asks again whether
 /// the lag has passed.
@@ -39,7 +42,8 @@ const ASK_AGAIN: Duration = Duration::from_mins(1);
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lagged {
     /// The kind of lag, the refusal's `type`: `db`, `wikibase-queryservice`, …; empty when
-    /// the wiki named none.
+    /// the wiki named none. Also `db` when the refusal named a service and the wiki then
+    /// said that its database is behind too (0092 A18).
     pub kind: String,
     /// The host the wiki was waiting for, when it named one.
     pub host: Option<String>,
@@ -62,6 +66,13 @@ struct Lag {
     last: Option<Lagged>,
     /// Until when reads go without `maxlag`.
     without_until: Option<Instant>,
+}
+
+/// What the wiki answered one request.
+struct Answer {
+    status: u16,
+    retry_after: Option<u64>,
+    body: String,
 }
 
 /// A client for one wiki's `api.php`.
@@ -170,9 +181,11 @@ impl Wiki {
     /// A `GET` with `params`, `format=json`, `formatversion=2` and `maxlag`, answered as the
     /// body text. A lagged replica (`maxlag`), a `429` or a `503` is retried after the wait
     /// the wiki asks for. A refusal for the lag of a service beside the database
-    /// ([`BESIDE_THE_DATABASE`]) is not waited out: the request is sent again without
-    /// `maxlag` after the wait, and so is each `GET` of the next minute, one each wait,
-    /// before one asks with `maxlag` again (0092 A17).
+    /// ([`BESIDE_THE_DATABASE`]) is not waited out: the client asks the wiki for its
+    /// database's own lag, which such a refusal hides, and where that is within
+    /// [`MAXLAG`] the request is sent again without `maxlag`, and so is each `GET` of the
+    /// next minute, one request each wait, before one asks with `maxlag` again (0092 A17,
+    /// A18). A database that is behind too is waited out like any replica.
     ///
     /// # Errors
     ///
@@ -228,7 +241,7 @@ impl Wiki {
             });
             if let Some(wait) = slowly {
                 asks = false;
-                tokio::time::sleep(Duration::from_secs(wait.clamp(1, LONGEST_WAIT))).await;
+                pause(wait).await;
             }
         }
         if asks {
@@ -237,30 +250,40 @@ impl Wiki {
         let mut tries = 0;
         loop {
             tries += 1;
-            let req = if post {
-                self.http.post(&self.api).form(&params)
-            } else {
-                self.http.get(&self.api).query(&params)
-            };
-            let resp = req
-                .send()
-                .await
-                .map_err(|e| UpstreamError::Transport(e.to_string()))?;
-            let status = resp.status().as_u16();
-            let retry_after = resp
-                .headers()
-                .get("retry-after")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.trim().parse::<u64>().ok());
-            let body = resp
-                .text()
-                .await
-                .map_err(|e| UpstreamError::Transport(e.to_string()))?;
+            let Answer {
+                status,
+                retry_after,
+                body,
+            } = self.ask(&params, post).await?;
             let wait = match status {
                 200 => match api_error(&body) {
-                    Some((code, info)) if code == "maxlag" => {
+                    Some((code, mut info)) if code == "maxlag" => {
                         let wait = retry_after.unwrap_or(u64::from(MAXLAG));
-                        let said = lagged(&body, wait, !post);
+                        let mut said = lagged(&body, wait, !post);
+                        if said.reading {
+                            // The refusal names only the larger lag, so the database may be
+                            // behind too: ask, in a request of its own (0092 A18).
+                            pause(wait).await;
+                            match self.database_lag().await? {
+                                Some((_, lag)) if lag <= f64::from(MAXLAG) => {}
+                                Some((host, lag)) => {
+                                    info =
+                                        format!("Waiting for the database: {lag} seconds lagged.");
+                                    said = Lagged {
+                                        kind: "db".to_string(),
+                                        host,
+                                        lag,
+                                        seconds: None,
+                                        wait,
+                                        at: epoch(),
+                                        reading: false,
+                                    };
+                                }
+                                // The wiki did not say, which stops a read as a lag it does
+                                // not name does.
+                                None => said.reading = false,
+                            }
+                        }
                         let reading = said.reading;
                         if let Ok(mut l) = self.lag.lock() {
                             l.without_until = reading.then(|| Instant::now() + ASK_AGAIN);
@@ -287,7 +310,58 @@ impl Wiki {
                 429 | 503 if tries <= RETRIES => retry_after.unwrap_or(u64::from(MAXLAG)),
                 other => return Err(UpstreamError::Status(other)),
             };
-            tokio::time::sleep(Duration::from_secs(wait.clamp(1, LONGEST_WAIT))).await;
+            pause(wait).await;
+        }
+    }
+
+    /// One request, answered with whatever the wiki said.
+    async fn ask(&self, params: &[(&str, String)], post: bool) -> Result<Answer, UpstreamError> {
+        let req = if post {
+            self.http.post(&self.api).form(params)
+        } else {
+            self.http.get(&self.api).query(params)
+        };
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| UpstreamError::Transport(e.to_string()))?;
+        Ok(Answer {
+            status: resp.status().as_u16(),
+            retry_after: resp
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.trim().parse::<u64>().ok()),
+            body: resp
+                .text()
+                .await
+                .map_err(|e| UpstreamError::Transport(e.to_string()))?,
+        })
+    }
+
+    /// The lag of the wiki's most lagged replica and its host, where it names one, from
+    /// `siprop=dbrepllag`: the figure `maxlag` compares before a wiki counts anything else
+    /// in (0092 A18). Asked without `maxlag`, which would refuse it. `None` when the answer
+    /// does not say.
+    async fn database_lag(&self) -> Result<Option<(Option<String>, f64)>, UpstreamError> {
+        let params = [
+            ("action", "query".to_string()),
+            ("meta", "siteinfo".to_string()),
+            ("siprop", "dbrepllag".to_string()),
+            ("format", "json".to_string()),
+            ("formatversion", "2".to_string()),
+        ];
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            let answer = self.ask(&params, false).await?;
+            match answer.status {
+                200 => return Ok(replica_lag(&answer.body)),
+                429 | 503 if tries <= RETRIES => {
+                    pause(answer.retry_after.unwrap_or(u64::from(MAXLAG))).await;
+                }
+                other => return Err(UpstreamError::Status(other)),
+            }
         }
     }
 
@@ -371,10 +445,33 @@ fn lagged(body: &str, wait: u64, read: bool) -> Lagged {
         lag: e["lag"].as_f64().unwrap_or(0.0),
         seconds: e["queryserviceLag"].as_u64(),
         wait,
-        at: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs()),
+        at: epoch(),
     }
+}
+
+/// The largest lag a `siprop=dbrepllag` answer gives, with its host unless the wiki keeps
+/// its hosts' names to itself (an empty `host`); `None` when it gives none (0092 A18).
+fn replica_lag(body: &str) -> Option<(Option<String>, f64)> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    v["query"]["dbrepllag"]
+        .as_array()?
+        .iter()
+        .filter_map(|r| {
+            let host = r["host"].as_str().filter(|h| !h.is_empty());
+            Some((host.map(str::to_string), r["lag"].as_f64()?))
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+/// Waits `seconds`, at least one and at most [`LONGEST_WAIT`].
+async fn pause(seconds: u64) {
+    tokio::time::sleep(Duration::from_secs(seconds.clamp(1, LONGEST_WAIT))).await;
+}
+
+fn epoch() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 fn field(body: &str, path: &[&str]) -> Option<String> {
@@ -419,6 +516,18 @@ mod tests {
             !lagged(unnamed, 5, true).reading,
             "nor past a lag the wiki did not name"
         );
+    }
+
+    // 0092 A18: the shapes MediaWiki gives `siprop=dbrepllag`.
+    #[test]
+    fn the_databases_lag_is_its_most_lagged_replicas() {
+        let one = r#"{"batchcomplete":true,"query":{"dbrepllag":[{"host":"","lag":0.4}]}}"#;
+        assert_eq!(replica_lag(one), Some((None, 0.4)));
+        let all = r#"{"query":{"dbrepllag":[{"host":"db1","lag":1},{"host":"db2","lag":9},{"host":"db3","lag":0}]}}"#;
+        assert_eq!(replica_lag(all), Some((Some("db2".into()), 9.0)));
+        for silent in ["{}", r#"{"query":{"dbrepllag":[]}}"#, "not json"] {
+            assert_eq!(replica_lag(silent), None, "{silent}");
+        }
     }
 
     #[test]

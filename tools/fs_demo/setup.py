@@ -25,10 +25,12 @@ asking for the entities queues them, and the script waits up to `--wait` minutes
 saying what to run there (`triplespace follow --provider wikidata --once`).
 
 In both, a property, item or template that exists already (by its English label, or its
-title) is kept and not created again, so a second run completes a first. Where the tenant
-gives the local entities other IDs than the vocabulary's, DIR/vocabulary.toml is written
-with those, to pass to extract.py and smw.py, and the IDs are printed. Prints how long each
-step took.
+title) is kept and not created again, so a second run completes a first. A property is kept
+only when its data type is the vocabulary's too: where every property of that label has
+another type, the script names them and stops before it creates or queues anything. Where the
+tenant gives the local entities other IDs than the vocabulary's, DIR/vocabulary.toml is
+written with those, to pass to extract.py and smw.py, and the IDs are printed. Prints how
+long each step took.
 """
 
 from __future__ import annotations
@@ -154,13 +156,32 @@ def missing(api: Api, ids: list) -> list:
     return out
 
 
-def local_id(api: Api, kind: str, label: str):
-    """The tenant's own property or item whose English label is `label`, if it has one."""
+def local_ids(api: Api, kind: str, label: str) -> list:
+    """The tenant's own properties or items whose English label is `label`."""
     r = api.call(action="wbsearchentities", search=label, language="en", type=kind, limit=50)
-    for hit in r.get("search", []):
-        if re.fullmatch(r"[PQ]\d+", hit.get("id", "")) and hit.get("label", "").lower() == label.lower():
-            return hit["id"]
-    return None
+    return [hit["id"] for hit in r.get("search", [])
+            if re.fullmatch(r"[PQ]\d+", hit.get("id", "")) and hit.get("label", "").lower() == label.lower()]
+
+
+def kept_properties(api: Api) -> dict:
+    """The tenant's own property for each label of PROPERTIES it has one for, of the data type
+    the vocabulary needs. Stops, naming them all, where a label's only properties have another."""
+    kept, wrong = {}, []
+    for label, datatype, *_ in PROPERTIES:
+        ids = local_ids(api, "property", label)
+        if not ids:
+            continue
+        entities = api.call(action="wbgetentities", ids="|".join(ids), props="datatype").get("entities", {})
+        types = {pid: entities.get(pid, {}).get("datatype") for pid in ids}
+        fits = [pid for pid in ids if types[pid] == datatype]
+        if fits:
+            kept[label] = fits[0]
+        else:
+            wrong.append(f'  "{label}" has to be {datatype}: ' + ", ".join(f"{pid} is {t}" for pid, t in types.items()))
+    if wrong:
+        sys.exit("this tenant has properties with the vocabulary's labels but other data types:\n" + "\n".join(wrong)
+                 + "\nGive them other English labels and run this again; nothing was created")
+    return kept
 
 
 def renumbered(text: str, ids: dict) -> str:
@@ -259,6 +280,8 @@ def main() -> int:
         api = Api(base)
         api.login("Demo", pw.read_text().strip())
 
+    properties = kept_properties(api)  # first, so that a clash stops the run before it changes anything
+
     ids = wanted_mirrors()
     step(f"mirror {len(ids)} Wikidata entities", started)
     left = missing(api, ids)  # asking for them queues them (0070 §2.1)
@@ -300,7 +323,7 @@ def main() -> int:
 
     local, kept = {}, []  # the vocabulary's ID -> the tenant's
     for n, (label, datatype, desc, formatter, pattern) in enumerate(PROPERTIES, 1):
-        got = local_id(api, "property", label)
+        got = properties.get(label)
         if got:
             kept.append(got)
         else:
@@ -312,7 +335,7 @@ def main() -> int:
                 "descriptions": {"en": {"language": "en", "value": desc}}, "datatype": datatype, "claims": claims})
         local[f"P{n}"] = got
     for n, (label, desc) in enumerate(ITEMS, 1):
-        got = local_id(api, "item", label)
+        got = next(iter(local_ids(api, "item", label)), None)
         if got:
             kept.append(got)
         else:

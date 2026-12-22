@@ -46,7 +46,9 @@ fresh checkout or worktree has none.
    and import. The tenant must list Wikidata as a provider. The script asks for the 82
    entities, which queues them, and waits (30 minutes, `--wait`) while someone runs
    `triplespace follow --provider wikidata --once` on the server. What exists already is
-   kept, so a second run completes a first. A tenant that is not empty gives the local
+   kept, so a second run completes a first; a property counts only when its data type is the
+   vocabulary's too, and the script stops before changing anything where a label is taken by a
+   property of another type. A tenant that is not empty gives the local
    properties and items other IDs than P1-P9 and Q1-Q6: the script then writes
    `~/fsdemo/vocabulary.toml` with the tenant's IDs and prints them. Pass that file to
    `extract.py` and `smw.py`, and in step 3 below use the ID it prints for the line in place
