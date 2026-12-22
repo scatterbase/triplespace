@@ -4559,11 +4559,13 @@ dependencies = [
  "rustls-platform-verifier",
  "scatter-log",
  "scatter-log-postgres",
+ "serde",
  "sha2",
  "thiserror",
  "tokio",
  "tokio-postgres",
  "tokio-postgres-rustls",
+ "toml",
 ]
 
 [[package]]

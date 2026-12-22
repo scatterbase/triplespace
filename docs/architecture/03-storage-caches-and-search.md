@@ -1606,7 +1606,7 @@ Valkey is never required ([22](22-crates-and-stack.md) §4.1 rule 1), and a conf
 
 ### 9.9 Every store says how erasure and hiding reach it
 
-*Sources: [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) §1.*
+*Sources: [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) §1, A1.*
 
 **A table or an output that can hold a part of a record says what erasure and hiding do to it,** in the same entry that says who may read it ([09](09-security-and-moderation.md) §9.8 rules 1 and 3). Every table of `view` has its entry in `view-tables.toml`, every table of `private` in `private-tables.toml`, and every output in `outputs.toml`. Beside what those rules ask, each entry says:
 
@@ -1618,7 +1618,7 @@ An entry whose `holds` is not empty and that lacks `erase` or `hide` is a check 
 
 **The check reads the database and the code.** The check of 09 §9.8 rule 1, run against a migrated database, also fails for a table of `private` with no entry, and for a handler that an entry names and the dispatch of §9.10 does not list, or the reverse. A table added with no decision about erasure therefore fails the build, as one added with no decision about reading does.
 
-Not built: `view-tables.toml`, `private-tables.toml` and `outputs.toml` are not written yet, so neither these fields nor their check exists.
+**As built** ([0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) A1). `view-tables.toml` and `private-tables.toml` are written and `triplespace-db` embeds them (`stores`). An entry's `erase` is `{ rederive = "handler" }` and its `hide` is `"read-time"` or `{ flag = "handler" }`; one that holds nothing says `why` and neither. Each file opens with `undeclared`, the tables that have no entry yet: the check fails for a table of a migrated database that is neither declared nor listed there, for a name with no table, and for one named twice, so a new table needs an entry and the list only shrinks. Two tables of `view` and four of `private` are declared; the rest are listed. Not built: `outputs.toml`, the `purge` and `expires` values that only an output takes, and the comparison of the handlers' names with the dispatch of §9.10, which does not exist yet.
 
 ### 9.10 One entry point applies an erasure
 

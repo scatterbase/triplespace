@@ -2,6 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
+- **Updated:** 2026-12-22 (A1)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -65,3 +66,14 @@ James's question, after the daily review of 2026-12-18: **"Are there architectur
 
 - `docs/audits/access-control-2026-12-08.md`, the reading 0118 rests on.
 - The daily reviews of 2026-12-16, 2026-12-17 and 2026-12-18, and the pull requests that fixed their findings: 491, 494, 498, 508, 530.
+
+## Amendment log
+
+### A1. The table declarations and their check, with a list of what is not declared yet
+
+- **Date:** 2026-12-22
+- **Source:** Direct: Claude, while building 0126 §1, 2026-12-22; unconfirmed
+- **Change:** extends §1
+- **Summary:** `view-tables.toml` and `private-tables.toml` are written with `holds`, `erase` and `hide`, and `triplespace-db` checks them against a migrated database. Four calls were made. Each file opens with `undeclared`, the tables with no entry yet, checked both ways so that it only shrinks: the migration's first step asked for the declarations of every table at once, and what a table holds and how it is reached is a statement about privacy that is better made table by table and reviewed than written for seventy tables in one change. Two tables of `view` and four of `private` are declared. A handler is named inside the value, `erase = { rederive = "activity" }` and `hide = { flag = "moderation" }`, where the text had the word and the name apart. An entry that holds nothing must say `why` and may say neither `erase` nor `hide`. And the files follow the draft answers to Q1 and Q2: `private` has its own file, and `ops` is not declared. `view-tables.toml` has no `read` field yet (0118 §12), since the parser rejects a field it does not know and neither the reader role nor its check is built. Chapter text: 03 §9.9, 09 §9.8.
+
+Replaced text: 03 §9.9.

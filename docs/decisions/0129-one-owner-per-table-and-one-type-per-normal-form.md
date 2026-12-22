@@ -2,6 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
+- **Updated:** 2026-12-22 (A1)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0024](0024-subsidiary-accounts.md), [0100](0100-email-addresses-and-verification-codes.md), [0106](0106-create-entities-grid-and-drafts.md), [0121](0121-one-encoding-of-z-base-32-and-key-ids.md)
 
@@ -59,3 +60,14 @@ James's question, after the daily review of 2026-12-18: **"Are there architectur
 ## References
 
 - 0006 A62, 0024 A32, 0106 A15, and PRs 508 and 530.
+
+## Amendment log
+
+### A1. `EmailKey` is built
+
+- **Date:** 2026-12-22
+- **Source:** Direct: Claude, while building 0129 §2, 2026-12-22; unconfirmed
+- **Change:** corrects §2
+- **Summary:** `EmailKey` is built in `triplespace-accounts`' `email` module: a private field, `parse` as its one maker, and `private.email.address_key` read into it by that module alone, so the functions that take a key no longer take a `&str`. 22 §1.2 rule 14 listed it as not built. One call was made: the type passes its text to a statement through `as_str` rather than implementing the driver's `ToSql`, so that it cannot be bound where a column holds an address as written. `UserName`, `Title` and `KeyId` remain. Chapter text: 22 §1.2.
+
+Replaced text: 22 §1.2.

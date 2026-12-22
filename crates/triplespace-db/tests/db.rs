@@ -203,6 +203,42 @@ async fn an_unclassified_private_table_is_caught() {
     ));
 }
 
+/// 0126 §1; 03 §9.9: every table of `view` and `private` in a migrated database says what
+/// erasure and hiding do to it, or is listed as not yet declared; a table added with no
+/// decision is caught, and so is a registry name with no table.
+#[tokio::test]
+async fn a_table_with_no_erasure_declaration_is_caught() {
+    use triplespace_db::stores::{self, StoreError};
+    if skipped() {
+        return;
+    }
+    let mut client = fresh().await;
+    migrator().apply(&mut client).await.unwrap();
+    stores::check(&client).await.unwrap();
+    for schema in ["view", "private"] {
+        client
+            .batch_execute(&format!("CREATE TABLE {schema}.stray (a text)"))
+            .await
+            .unwrap();
+        assert_eq!(
+            stores::check(&client).await,
+            Err(StoreError::Undeclared(format!("{schema}.stray")))
+        );
+        client
+            .batch_execute(&format!("DROP TABLE {schema}.stray"))
+            .await
+            .unwrap();
+    }
+    client
+        .batch_execute("DROP TABLE view.site_stats")
+        .await
+        .unwrap();
+    assert_eq!(
+        stores::check(&client).await,
+        Err(StoreError::Missing("view.site_stats".into()))
+    );
+}
+
 /// 0103 A4: an `ops` table without a backup class, or whose comment disagrees with
 /// `OPS_TABLES`, is caught, as a `private` table without a portability class is.
 #[tokio::test]

@@ -141,7 +141,7 @@ A revoked or rotated issuer key stays resolvable, marked with when it was revoke
 
 ### 5.4 A document is served only once bound to its route
 
-*Sources: [0128](../decisions/0128-actors-and-credentials-reach-a-response-through-checked-types.md) §2.*
+*Sources: [0128](../decisions/0128-actors-and-credentials-reach-a-response-through-checked-types.md) §2, A2.*
 
 **The routes of §5.2 serve a credential or a status list only as a checked value.** `triplespace-credentials` holds `ServedCredential` and `ServedStatusList`, whose fields are private, and one function makes each, from the route it is asked for, the stored document and the registry:
 
@@ -152,7 +152,7 @@ A revoked or rotated issuer key stays resolvable, marked with when it was revoke
 
 The stored bytes are reachable only through these values, and a document that fails is answered as one that cannot be served (§5.2, `ts-no-credential`).
 
-Not built: there is no `ServedCredential` or `ServedStatusList`. Checks 1, 2 and 4 are made before a document is served, by functions of `triplespace-api-action`'s `credential` module ([0122](../decisions/0122-credential-registries.md) A19); check 3 is not made.
+**As built** ([0128](../decisions/0128-actors-and-credentials-reach-a-response-through-checked-types.md) A2). The crate is pure, so the routes' module, `triplespace-api-action`'s `credential`, reads what the check needs from the store and passes it in: the bytes of the file's current version and, for a status list, of its other versions; for each key a proof names, the key's record and whether its account is an issuer now; and the instance's reader of a time. A proof's key is read from its `verificationMethod` as `Registry::key` builds it under one of the registry's bases, as the document's `id` is. A credential's `credentialStatus` may be one entry or a list of them, and must hold the award's own: its list, its position and the purpose `revocation`. The module's own type for a served document has private fields too, and is made only from one of the two checked values or from a document the registry builds (§5.2).
 
 ## 6. Settings, permissions, routes and events
 

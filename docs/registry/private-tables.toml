@@ -1,0 +1,63 @@
+# The tables of `private` (03 §9.9; 0126 §1).
+#
+# Every table of `private` says here what erasure and hiding do to it. `triplespace-db`
+# embeds this file and rejects a field it does not know; its check
+# (`triplespace_db::stores::check`) fails for a table of a migrated database that is
+# neither declared nor listed in `undeclared`, and for a name here with no table.
+#
+# An entry:
+#   name   the table, without its schema.
+#   holds  the parts of a record it can keep a copy of, or something derived from one:
+#          "content", "comment", "attestation" (what an erasure takes, 01 §5.3) and
+#          "name", an actor's name (what hiding takes, 09 §6.3). `[]` with `why` for a
+#          table that holds none: a queue position, a counter, a secret of the instance.
+#   erase  where `holds` is not empty: { rederive = "<handler>" }, the handler that
+#          rewrites its rows from the log in the erasure's unit of work (03 §9.10).
+#   hide   where `holds` is not empty: "read-time", filtered by the viewer at every read
+#          (09 §9.3), or { flag = "<handler>" }, the handler that sets a stored flag.
+#   why    required with `holds = []`, optional otherwise.
+#
+# There is no reading field: the reader role reads no table of `private` (0126 Q1).
+#
+# `undeclared` lists the tables that have no entry yet (0126 A1). It only shrinks: a new
+# table is declared, never added to it, and the check fails for a name that is both here
+# and declared, or that names no table.
+
+undeclared = [
+  "account_request",
+  "api_key",
+  "autoblock",
+  "binding",
+  "email",
+  "inbox",
+  "ip_block",
+  "login",
+  "name_tombstone",
+  "oauth_flow",
+  "preference",
+  "rate_event",
+  "session",
+  "tenant_invitation",
+  "upstream_login",
+  "watch",
+]
+
+[[table]]
+name = "password"
+holds = []
+why = "A password's hash under an actor key, written by the accounts service and in no record."
+
+[[table]]
+name = "challenge_spent"
+holds = []
+why = "The MAC of a challenge already answered, until it expires; it names no record and no actor."
+
+[[table]]
+name = "oauth_client"
+holds = []
+why = "The instance's client ID, secret and callback at an identity provider; configuration, in no record."
+
+[[table]]
+name = "inbox_state"
+holds = []
+why = "An actor key with the time its inbox was last seen: a position."

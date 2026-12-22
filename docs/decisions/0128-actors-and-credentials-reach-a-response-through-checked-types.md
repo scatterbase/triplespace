@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-20 (A1)
+- **Updated:** 2026-12-22 (A2)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0007](0007-actor-identity.md), [0023](0023-moderation.md), [0117](0117-rollback.md), [0122](0122-credential-registries.md)
 
@@ -68,3 +68,12 @@ James's question, after the daily review of 2026-12-18: **"Are there architectur
 - **Summary:** A record that names another actor in its text, such as a rollback's summary, takes the name as a reader who may see no hidden name sees it, not as its writer does, because the log shows the record to every reader: a name hidden from anyone stays out, even when the writer may see it. §1's text, written on 2026-12-18, said the writer's view; 0117 A6, written the next day, and `action=rollback` say a name hidden from anyone is not written, and the two disagreed when a member of the suppression group rolls back an edit. The rest of §1 is unchanged. This follows 0117 A6 as it stands, which James has not confirmed. Chapter text: 09 §9.9.
 
 Replaced text: 09 §9.9.
+
+### A2. The checked credential types as built
+
+- **Date:** 2026-12-22
+- **Source:** Direct: Claude, while building 0128 §2, 2026-12-22; unconfirmed
+- **Change:** extends §2
+- **Summary:** `ServedCredential` and `ServedStatusList` are built in `triplespace-credentials`, and the two routes serve nothing else. Three calls were made. The crate is pure, so its one check takes the store's facts as inputs: the standing of each key a proof names, which the routes' module reads for the key IDs the crate lists, and the instance's reader of a time, so that the crate holds no second one. A proof's `verificationMethod` is held to the IRI `Registry::key` builds, where the module's own check accepted any path under the tenant's base that ended like a key's route. And a credential's `credentialStatus` may be a list that holds the award's entry among others, since the data model allows several and the rule is that the award's own is there; a credential with none, or with another award's, is refused. Check 3 is new: a credential stored without the status entry its award's ID gives is no longer served, which the issuer has always written. Chapter text: 25 §5.4.
+
+Replaced text: 25 §5.4.

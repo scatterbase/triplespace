@@ -162,13 +162,40 @@ impl Undeliverable {
     }
 }
 
+/// An address as it compares (07 §2.9): lower-cased, with the domain in A-labels. Its
+/// field is private and [`parse`] is its only maker, so an address as written cannot be
+/// compared with one, and there is no second way to key an address (0129 §2; 22 §1.2
+/// rule 14). A stored key, which `parse` made when it was written, is read back into the
+/// type by this module alone.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct EmailKey(String);
+
+impl EmailKey {
+    /// The key's text, for a statement's parameter or a MAC's input.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// A key read from `private.email.address_key`, which holds only what [`parse`] made.
+    fn stored(column: String) -> Self {
+        Self(column)
+    }
+}
+
+impl std::fmt::Display for EmailKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 /// One address of a login.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Address {
     /// As written.
     pub address: String,
-    /// Lower-cased: how it compares.
-    pub address_key: String,
+    /// How it compares.
+    pub address_key: EmailKey,
     /// When it was verified, if it was.
     pub verified: Option<SystemTime>,
     /// Whether it is the login's primary.
@@ -198,7 +225,7 @@ fn address_of(r: &tokio_postgres::Row) -> Address {
     let reason: Option<String> = r.get(8);
     Address {
         address: r.get(0),
-        address_key: r.get(1),
+        address_key: EmailKey::stored(r.get(1)),
         verified: r.get(2),
         primary: r.get(3),
         added: r.get(4),
@@ -216,7 +243,7 @@ fn address_of(r: &tokio_postgres::Row) -> Address {
 /// # Errors
 ///
 /// [`EmailError::Invalid`].
-pub fn parse(text: &str) -> Result<(String, String), EmailError> {
+pub fn parse(text: &str) -> Result<(String, EmailKey), EmailError> {
     let text = text.trim();
     let (local, domain) = text.rsplit_once('@').ok_or(EmailError::Invalid)?;
     if local.is_empty()
@@ -251,7 +278,7 @@ pub fn parse(text: &str) -> Result<(String, String), EmailError> {
     if address.len() > MAX_LENGTH {
         return Err(EmailError::Invalid);
     }
-    let key = address.to_lowercase();
+    let key = EmailKey(address.to_lowercase());
     Ok((address, key))
 }
 
@@ -292,12 +319,12 @@ pub fn display_code(code: &str) -> String {
 }
 
 /// The MAC of a code for a login and address, hex.
-fn code_mac(secret: &Secret, login: &str, address_key: &str, code: &str) -> String {
+fn code_mac(secret: &Secret, login: &str, address_key: &EmailKey, code: &str) -> String {
     let key = secret.subkey("triplespace-accounts:email-code:v1:");
     let mut mac = Hmac::<Sha256>::new_from_slice(&key).expect("any key length");
     mac.update(login.as_bytes());
     mac.update(b"\0");
-    mac.update(address_key.as_bytes());
+    mac.update(address_key.as_str().as_bytes());
     mac.update(b"\0");
     mac.update(code.as_bytes());
     hex(&mac.finalize().into_bytes())
@@ -321,10 +348,10 @@ fn constant_eq(a: &str, b: &str) -> bool {
 
 /// The key an address is counted under, across the instance: a hash, so the rate table
 /// holds no address.
-fn address_rate_key(secret: &Secret, address_key: &str) -> String {
+fn address_rate_key(secret: &Secret, address_key: &EmailKey) -> String {
     let key = secret.subkey("triplespace-accounts:email-rate:v1:");
     let mut mac = Hmac::<Sha256>::new_from_slice(&key).expect("any key length");
-    mac.update(address_key.as_bytes());
+    mac.update(address_key.as_str().as_bytes());
     hex(&mac.finalize().into_bytes()[..16])
 }
 
@@ -360,7 +387,7 @@ pub async fn get<C: GenericClient>(
     let row = client
         .query_opt(
             &format!("SELECT {COLUMNS} FROM private.email WHERE login = $1 AND address_key = $2"),
-            &[&login, &key],
+            &[&login, &key.as_str()],
         )
         .await?;
     row.map(|r| address_of(&r)).ok_or(EmailError::Unknown)
@@ -430,7 +457,7 @@ async fn check_limits<C: GenericClient>(
     client: &C,
     secret: &Secret,
     login: &str,
-    address_key: &str,
+    address_key: &EmailKey,
     last_sent: Option<SystemTime>,
 ) -> Result<(), EmailError> {
     if let Some(sent) = last_sent {
@@ -475,7 +502,7 @@ async fn count_send<C: GenericClient>(
     client: &C,
     secret: &Secret,
     login: &str,
-    address_key: &str,
+    address_key: &EmailKey,
 ) -> Result<(), EmailError> {
     challenge::record(client, "", RATE_LOGIN, login).await?;
     challenge::record(
@@ -513,7 +540,7 @@ pub async fn add<C: GenericClient>(
             &format!(
                 "SELECT {COLUMNS}, code_sent FROM private.email WHERE login = $1 AND address_key = $2"
             ),
-            &[&login, &key],
+            &[&login, &key.as_str()],
         )
         .await?;
     let last_sent: Option<SystemTime> = existing.as_ref().and_then(|r| r.get(9));
@@ -538,7 +565,7 @@ pub async fn add<C: GenericClient>(
     let elsewhere = client
         .query_opt(
             "SELECT 1 FROM private.email WHERE address_key = $1 AND login <> $2 AND verified IS NOT NULL",
-            &[&key, &login],
+            &[&key.as_str(), &login],
         )
         .await?
         .is_some();
@@ -567,14 +594,14 @@ pub async fn add<C: GenericClient>(
              ON CONFLICT (login, address_key) DO UPDATE
                SET code_mac = EXCLUDED.code_mac, code_expires = EXCLUDED.code_expires,
                    code_wrong = 0, code_sent = now()",
-            &[&login, &address, &key, &mac, &expires],
+            &[&login, &address, &key.as_str(), &mac, &expires],
         )
         .await?;
     count_send(client, secret, login, &key).await?;
     let row = client
         .query_one(
             &format!("SELECT {COLUMNS} FROM private.email WHERE login = $1 AND address_key = $2"),
-            &[&login, &key],
+            &[&login, &key.as_str()],
         )
         .await?;
     Ok((address_of(&row), added))
@@ -600,7 +627,7 @@ pub async fn verify<C: GenericClient>(
         .query_opt(
             "SELECT code_mac, code_expires, code_wrong, verified, undeliverable FROM private.email
              WHERE login = $1 AND address_key = $2 FOR UPDATE",
-            &[&login, &key],
+            &[&login, &key.as_str()],
         )
         .await?
         .ok_or(EmailError::Unknown)?;
@@ -615,7 +642,7 @@ pub async fn verify<C: GenericClient>(
         client
             .execute(
                 "UPDATE private.email SET code_mac = NULL, code_expires = NULL WHERE login = $1 AND address_key = $2",
-                &[&login, &key],
+                &[&login, &key.as_str()],
             )
             .await?;
         return Err(EmailError::Code { left: 0 });
@@ -629,14 +656,14 @@ pub async fn verify<C: GenericClient>(
             client
                 .execute(
                     "UPDATE private.email SET code_mac = NULL, code_expires = NULL, code_wrong = $3 WHERE login = $1 AND address_key = $2",
-                    &[&login, &key, &wrong],
+                    &[&login, &key.as_str(), &wrong],
                 )
                 .await?;
         } else {
             client
                 .execute(
                     "UPDATE private.email SET code_wrong = $3 WHERE login = $1 AND address_key = $2",
-                    &[&login, &key, &wrong],
+                    &[&login, &key.as_str(), &wrong],
                 )
                 .await?;
         }
@@ -645,7 +672,7 @@ pub async fn verify<C: GenericClient>(
     let taken = client
         .query_opt(
             "SELECT 1 FROM private.email WHERE address_key = $1 AND login <> $2 AND verified IS NOT NULL",
-            &[&key, &login],
+            &[&key.as_str(), &login],
         )
         .await?
         .is_some();
@@ -666,13 +693,13 @@ pub async fn verify<C: GenericClient>(
                SET verified = COALESCE(verified, now()), code_mac = NULL, code_expires = NULL, code_wrong = 0,
                    is_primary = is_primary OR $3, undeliverable = NULL, undeliverable_reason = NULL
              WHERE login = $1 AND address_key = $2",
-            &[&login, &key, &becomes_primary],
+            &[&login, &key.as_str(), &becomes_primary],
         )
         .await?;
     let row = client
         .query_one(
             &format!("SELECT {COLUMNS} FROM private.email WHERE login = $1 AND address_key = $2"),
-            &[&login, &key],
+            &[&login, &key.as_str()],
         )
         .await?;
     // Confirming a bounced primary again is not a new verification.
@@ -703,7 +730,7 @@ pub async fn make_primary<C: GenericClient>(
         client
             .execute(
                 "UPDATE private.email SET is_primary = true WHERE login = $1 AND address_key = $2",
-                &[&login, &a.address_key],
+                &[&login, &a.address_key.as_str()],
             )
             .await?;
     }
@@ -759,7 +786,7 @@ pub async fn remove<C: GenericClient>(
     client
         .execute(
             "DELETE FROM private.email WHERE login = $1 AND address_key = $2",
-            &[&login, &a.address_key],
+            &[&login, &a.address_key.as_str()],
         )
         .await?;
     Ok(a)
@@ -782,7 +809,7 @@ pub async fn mark_undeliverable<C: GenericClient>(
         .query(
             "UPDATE private.email SET undeliverable = now(), undeliverable_reason = $2
              WHERE address_key = $1 AND verified IS NOT NULL RETURNING login",
-            &[&key, &reason.as_str()],
+            &[&key.as_str(), &reason.as_str()],
         )
         .await?;
     Ok(rows.iter().map(|r| r.get(0)).collect())
@@ -815,13 +842,19 @@ mod tests {
             parse("Alice.Smith+wiki@Example.ORG").unwrap(),
             (
                 "Alice.Smith+wiki@example.org".to_string(),
-                "alice.smith+wiki@example.org".to_string()
+                EmailKey("alice.smith+wiki@example.org".to_string())
             )
         );
         assert_eq!(
             parse("  bob@bücher.example ").unwrap().0,
             "bob@xn--bcher-kva.example"
         );
+        // 0129 §2: two spellings of one address have one key, which only `parse` makes,
+        // and the key is not the address as written.
+        let (written, key) = parse("Bob@BÜCHER.example").unwrap();
+        assert_eq!(key, parse("bob@bücher.EXAMPLE").unwrap().1);
+        assert_eq!(key.as_str(), "bob@xn--bcher-kva.example");
+        assert_ne!(written, key.as_str());
         for bad in [
             "",
             "alice",
@@ -867,11 +900,23 @@ mod tests {
     #[test]
     fn macs_bind_login_and_address() {
         let s = Secret::from_bytes([7; 32]);
-        let a = code_mac(&s, "lb:1", "alice@example.org", "123456");
-        assert_eq!(a, code_mac(&s, "lb:1", "alice@example.org", "123456"));
-        assert_ne!(a, code_mac(&s, "lb:2", "alice@example.org", "123456"));
-        assert_ne!(a, code_mac(&s, "lb:1", "bob@example.org", "123456"));
-        assert_ne!(a, code_mac(&s, "lb:1", "alice@example.org", "123457"));
+        let a = code_mac(&s, "lb:1", &parse("alice@example.org").unwrap().1, "123456");
+        assert_eq!(
+            a,
+            code_mac(&s, "lb:1", &parse("alice@example.org").unwrap().1, "123456")
+        );
+        assert_ne!(
+            a,
+            code_mac(&s, "lb:2", &parse("alice@example.org").unwrap().1, "123456")
+        );
+        assert_ne!(
+            a,
+            code_mac(&s, "lb:1", &parse("bob@example.org").unwrap().1, "123456")
+        );
+        assert_ne!(
+            a,
+            code_mac(&s, "lb:1", &parse("alice@example.org").unwrap().1, "123457")
+        );
         assert_eq!(a.len(), 64);
         assert!(constant_eq(&a, &a.clone()));
         assert!(!constant_eq(&a, "x"));
@@ -880,7 +925,7 @@ mod tests {
     fn addr(verified: bool, primary: bool) -> Address {
         Address {
             address: "a@example.org".into(),
-            address_key: "a@example.org".into(),
+            address_key: EmailKey("a@example.org".into()),
             verified: verified.then_some(UNIX_EPOCH),
             primary,
             added: UNIX_EPOCH,

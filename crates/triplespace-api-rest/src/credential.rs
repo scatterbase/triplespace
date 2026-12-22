@@ -51,9 +51,9 @@ fn respond_as(
     media: &'static str,
 ) -> Response {
     let etag = match (status, wrap) {
-        (Some(s), true) => format!("\"{}-{}-json\"", doc.sha256, s.as_str()),
-        (Some(s), false) => format!("\"{}-{}\"", doc.sha256, s.as_str()),
-        (None, _) => format!("\"{}\"", doc.sha256),
+        (Some(s), true) => format!("\"{}-{}-json\"", doc.sha256(), s.as_str()),
+        (Some(s), false) => format!("\"{}-{}\"", doc.sha256(), s.as_str()),
+        (None, _) => format!("\"{}\"", doc.sha256()),
     };
     let mut out = HeaderMap::new();
     if let Ok(v) = HeaderValue::from_str(&etag) {
@@ -92,7 +92,7 @@ fn respond_as(
     }
     if let (Some(s), true) = (status, wrap) {
         // Stored only after a strict parse as JSON (12 §3.1), so this parses.
-        let credential: Value = serde_json::from_slice(&doc.bytes).unwrap_or(Value::Null);
+        let credential: Value = serde_json::from_slice(doc.bytes()).unwrap_or(Value::Null);
         out.insert(
             header::CONTENT_TYPE,
             HeaderValue::from_static("application/json; charset=utf-8"),
@@ -101,7 +101,7 @@ fn respond_as(
         return (StatusCode::OK, out, body).into_response();
     }
     out.insert(header::CONTENT_TYPE, HeaderValue::from_static(media));
-    (StatusCode::OK, out, doc.bytes.clone()).into_response()
+    (StatusCode::OK, out, doc.bytes().clone()).into_response()
 }
 
 /// `GET /credential/{id}`.
