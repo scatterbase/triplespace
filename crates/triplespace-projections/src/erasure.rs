@@ -32,6 +32,7 @@ use scatter_log_postgres::PgClient;
 use scatter_wikibase_ids::{IdForm, TriplespaceId};
 use scatter_wikibase_model::id::EntityId;
 use serde_json::{Value as Json, json};
+use triplespace_cache_control::Tag;
 
 use crate::backend::PgCx;
 use crate::common::{PAYLOAD_CHANGESET, content, to_jsonb};
@@ -229,7 +230,7 @@ pub async fn clear_thread(
     let p = scatter_log_postgres::ids::partition_to_db(partition);
     let mut tags = Vec::with_capacity(talks.len());
     for talk in talks {
-        let tag = format!("page:{talk}");
+        let tag = crate::moderation::page_tag(talk)?;
         queue_purge(cx, tenant, &tag, p, erase_offset).await?;
         tags.push(tag);
     }
@@ -350,7 +351,7 @@ pub async fn rederive(
         // a hash nothing references now queued for destruction, with the hash's tag, so
         // that no cache serves them meanwhile (12 §5.3; 0039 A25).
         if upload && let Some((scope, sha256)) = crate::files::erased(cx, record).await? {
-            let tag = format!("blob:{scope}:{sha256}");
+            let tag = Tag::Blob { scope, sha256 }.to_string();
             if !out.tags.contains(&tag) {
                 queue_purge(cx, tenant, &tag, p, erase_offset).await?;
                 out.tags.push(tag);
@@ -375,13 +376,14 @@ pub async fn rederive(
             crate::moderation::bump_record_subject(cx, tenant, partition, offset).await?
             && !out.tags.contains(&tag)
         {
-            if let Some(id) = tag.strip_prefix("entity:") {
+            if let Some(Tag::Entity(id)) = Tag::parse(&tag) {
+                let id = id.as_str();
                 crate::rdf_work::queue(cx, tenant, &[id]).await?;
                 // The tenant's suggestion lists may hold the erased labels and aliases, and
                 // their keys name no entity, generation or epoch that the erasure moves: the
                 // tenant's `sug:` keys go, once however many entities were erased (03 §9.6
                 // step 2; 03 §9.1 principle 4).
-                let suggest = format!("suggest:{tenant}");
+                let suggest = Tag::Suggest(tenant.to_owned()).to_string();
                 if !out.tags.contains(&suggest) {
                     queue_purge(cx, tenant, &suggest, p, erase_offset).await?;
                     out.tags.push(suggest);
@@ -394,7 +396,7 @@ pub async fn rederive(
         // it: L1 deletes the record's `d:` keys by it, so the erased bytes leave memory
         // rather than wait out the TTL, and L2 the answers about the record (03 §9.6 steps
         // 2 and 3; 0014 §5).
-        let tag = format!("record:{partition}:{offset}");
+        let tag = Tag::Record { partition, offset }.to_string();
         if !out.tags.contains(&tag) {
             queue_purge(cx, tenant, &tag, p, erase_offset).await?;
             out.tags.push(tag);
@@ -408,7 +410,7 @@ pub async fn rederive(
         let talks = crate::threads::talks(cx, tenant, thread).await?;
         crate::generation::bump(cx, tenant, &[], &talks).await?;
         for talk in talks {
-            let tag = format!("page:{talk}");
+            let tag = crate::moderation::page_tag(talk)?;
             if !out.tags.contains(&tag) {
                 queue_purge(cx, tenant, &tag, p, erase_offset).await?;
                 out.tags.push(tag);
@@ -463,7 +465,7 @@ pub async fn rederive_mirror(
         crate::inverse::queue(cx, &tenant, &[recompose_key(p, erase_offset, &key)]).await?;
         crate::rdf_work::queue(cx, &tenant, &[key.as_str()]).await?;
     }
-    let tag = format!("entity:{key}");
+    let tag = Tag::Entity(key.clone()).to_string();
     let tenants = crate::tenants::tenants(cx.conn())
         .await
         .map_err(|e| crate::common::describe(&e))?;
@@ -472,7 +474,7 @@ pub async fn rederive_mirror(
         queue_purge(
             cx,
             &tenant.slug,
-            &format!("suggest:{}", tenant.slug),
+            &Tag::Suggest(tenant.slug.clone()).to_string(),
             p,
             erase_offset,
         )
@@ -515,7 +517,14 @@ pub(crate) async fn recomposed(
     partition: i64,
     offset: u64,
 ) -> Result<(), String> {
-    queue_purge(cx, tenant, &format!("suggest:{tenant}"), partition, offset).await?;
+    queue_purge(
+        cx,
+        tenant,
+        &Tag::Suggest(tenant.to_owned()).to_string(),
+        partition,
+        offset,
+    )
+    .await?;
     // The composition rewrote the entity's rows in this later unit of work, and their old
     // versions hold the erased terms.
     crate::vacuum::queue(cx, None).await

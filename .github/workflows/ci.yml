@@ -148,6 +148,8 @@ jobs:
         run: cargo xtask deps
       - name: SQL lives with the crate that owns the schema (22 §1.2 rule 13)
         run: cargo xtask sql
+      - name: Caching headers are written by one crate (03 §10.4)
+        run: cargo xtask cache
       - name: Rustdoc
         run: cargo doc --workspace --no-deps
         env:

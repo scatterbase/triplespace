@@ -97,7 +97,7 @@ impl Class {
 /// it; `p:` is the prefix of the page's L1 keys, not a tag.
 #[must_use]
 pub fn page_tag(page_id: u64) -> String {
-    format!("page:{page_id}")
+    triplespace_cache_control::Tag::Page(page_id).to_string()
 }
 
 /// The `Cache-Tag` of a tenant (03 §9.6; 0014 A36): `tenant:{slug}`, on every public
@@ -106,7 +106,7 @@ pub fn page_tag(page_id: u64) -> String {
 /// does the same for the proxy and the CDN: every public answer of the tenant lapses.
 #[must_use]
 pub fn tenant_tag(slug: &str) -> String {
-    format!("tenant:{slug}")
+    triplespace_cache_control::Tag::Tenant(slug.to_owned()).to_string()
 }
 
 /// The namespaces whose pages are entities (`namespaces.toml`), as

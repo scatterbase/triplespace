@@ -17,6 +17,7 @@ use std::process::Command;
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
 
+mod cache;
 mod manifest;
 mod parity;
 mod sql;
@@ -85,10 +86,11 @@ fn run() -> Result<()> {
         Some("manifest") => manifest::run(&root, args),
         Some("skin-parity") => parity::run(&root, args),
         Some("sql") => sql::run(&root, args),
+        Some("cache") => cache::run(&root, args),
         Some(other) => {
-            bail!("unknown task `{other}`; tasks: deps, wasm, manifest, skin-parity, sql")
+            bail!("unknown task `{other}`; tasks: deps, wasm, manifest, skin-parity, sql, cache")
         }
-        None => bail!("usage: cargo xtask <deps|wasm|manifest|skin-parity|sql>"),
+        None => bail!("usage: cargo xtask <deps|wasm|manifest|skin-parity|sql|cache>"),
     }
 }
 

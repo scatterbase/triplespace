@@ -29,6 +29,7 @@ use scatter_log::header::Header;
 use scatter_log::record::Record;
 use scatter_log_postgres::PgClient;
 use scatter_projection::{Applied, Backend, BoxFuture, Projection, Step};
+use triplespace_cache_control::Tag;
 
 use scatter_log::cbor::Value;
 
@@ -252,38 +253,46 @@ async fn purge(
             let page = i64::try_from(*p).map_err(|e| e.to_string())?;
             let pages: Vec<i64> = std::iter::once(page).chain(talk).collect();
             crate::generation::bump(cx, tenant, &[], &pages).await?;
-            tags.extend(pages.iter().map(|p| format!("page:{p}")));
+            for p in &pages {
+                tags.push(page_tag(*p)?);
+            }
         }
         Target::Entity(e) => {
             crate::generation::bump(cx, tenant, std::slice::from_ref(e), &[]).await?;
-            tags.push(format!("entity:{e}"));
+            tags.push(Tag::Entity(e.clone()).to_string());
         }
-        Target::Actor(a) => tags.push(format!("actor:{a}")),
+        Target::Actor(a) => tags.push(Tag::Actor(a.to_string()).to_string()),
         Target::Record { partition, offset } => {
-            tags.push(format!("record:{partition}:{offset}"));
+            tags.push(
+                Tag::Record {
+                    partition: *partition,
+                    offset: *offset,
+                }
+                .to_string(),
+            );
             if let Some(tag) = bump_record_subject(cx, tenant, *partition, *offset).await? {
                 tags.push(tag);
             }
         }
         Target::Namespace(n) => {
-            tags.push(format!("ns:{n}"));
-            tags.push(format!("tenant:{tenant}"));
+            tags.push(Tag::Ns(*n).to_string());
+            tags.push(Tag::Tenant(tenant.to_owned()).to_string());
             bump_epoch(cx, tenant).await?;
         }
         Target::Tenant(t) => {
-            tags.push(format!("tenant:{t}"));
+            tags.push(Tag::Tenant(t.clone()).to_string());
             if t.as_str() != tenant {
-                tags.push(format!("tenant:{tenant}"));
+                tags.push(Tag::Tenant(tenant.to_owned()).to_string());
             }
             bump_epoch(cx, tenant).await?;
         }
         Target::Graph(g) => {
-            tags.push(format!("graph:{g}"));
-            tags.push(format!("tenant:{tenant}"));
+            tags.push(Tag::Graph(g.clone()).to_string());
+            tags.push(Tag::Tenant(tenant.to_owned()).to_string());
             bump_epoch(cx, tenant).await?;
         }
         Target::Set(id) => {
-            tags.push(format!("set:{id}"));
+            tags.push(Tag::Set(id.to_string()).to_string());
             // A set whose restriction is as it was changed its members only: those added
             // or removed are bumped and tagged where the members are written
             // (crate::actors), and no other member's answer changed, so none is tagged
@@ -316,13 +325,13 @@ async fn purge(
             tags.push(target.key().trim_start_matches("acl:").to_string());
             if let Some(entity) = crate::generation::statement_entity(guid) {
                 crate::generation::bump(cx, tenant, std::slice::from_ref(&entity), &[]).await?;
-                tags.push(format!("entity:{entity}"));
+                tags.push(Tag::Entity(entity.clone()).to_string());
             }
         }
         Target::Property(property) => {
             tags.push(target.key().trim_start_matches("acl:").to_string());
             crate::generation::bump_users_of(cx, tenant, property).await?;
-            tags.push(format!("tenant:{tenant}"));
+            tags.push(Tag::Tenant(tenant.to_owned()).to_string());
         }
         Target::Blob(_) => {
             tags.push(target.key().trim_start_matches("acl:").to_string());
@@ -356,6 +365,11 @@ pub(crate) async fn queue_acl_purges(
     Ok(())
 }
 
+/// A page's tag (03 §10.5), from its ID as the views hold it.
+pub(crate) fn page_tag(page: i64) -> Result<String, String> {
+    Ok(Tag::Page(u64::try_from(page).map_err(|e| e.to_string())?).to_string())
+}
+
 /// Bumps the page or entity a record was written to, and returns its tag.
 pub(crate) async fn bump_record_subject(
     cx: &PgCx,
@@ -379,12 +393,12 @@ pub(crate) async fn bump_record_subject(
     Ok(match subject {
         Some((Some(crate::common::target_kind::ENTITY), Some(id))) => {
             crate::generation::bump(cx, tenant, std::slice::from_ref(&id), &[]).await?;
-            Some(format!("entity:{id}"))
+            Some(Tag::Entity(id).to_string())
         }
         Some((Some(crate::common::target_kind::PAGE), Some(id))) => match id.parse::<i64>() {
             Ok(page) => {
                 crate::generation::bump(cx, tenant, &[], &[page]).await?;
-                Some(format!("page:{page}"))
+                Some(page_tag(page)?)
             }
             Err(_) => None,
         },
@@ -405,7 +419,7 @@ pub(crate) async fn bump_record_subject(
             match page {
                 Some(page) => {
                     crate::generation::bump(cx, tenant, &[], &[page]).await?;
-                    Some(format!("page:{page}"))
+                    Some(page_tag(page)?)
                 }
                 None => None,
             }

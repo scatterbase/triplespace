@@ -18,7 +18,7 @@ QuickStatements). James Hare (Scatter LLC) owns it; he decides, and agents draft
 | `docs/samples/` | Captures of other software's output, reusable outside Triplespace: Wikibase 1.43 and Wikidata entities, Librarybase dumps and `action=parse` goldens, English Wikipedia talk pages with DiscussionTools' reading. `docs/samples/README.md`. | Each set keeps its own licence (its README); `docs/LICENSE` does not cover them. Tests read them in place; expectations about Triplespace stay in the crates. |
 | `crates/` | One workspace: `scatter-*` (shared with Scatterbase, knows nothing of Triplespace) and `triplespace-*` (the product). | See the crate rules below. |
 | `tools/` | Scripts outside the build: dump slicing, client-compatibility checks, talk-page prototypes. `tools/README.md`. | |
-| `xtask/` | `cargo xtask deps` (dependency graph vs. `docs/registry/crates.toml`), `sql` (SQL on `view`, `log` or `private` only in the crates the map marks, with `xtask/sql-remaining.toml` for what is still to move), `wasm`, `manifest`, `skin-parity` (the skin migration's harness: `crates/triplespace-ui/tests/parity.rs` over `tests/corpus/`, with its report). | |
+| `xtask/` | `cargo xtask deps` (dependency graph vs. `docs/registry/crates.toml`), `sql` (SQL on `view`, `log` or `private` only in the crates the map marks, with `xtask/sql-remaining.toml` for what is still to move), `cache` (caching headers written only by `triplespace-cache-control`, with `xtask/cache-remaining.toml` likewise), `wasm`, `manifest`, `skin-parity` (the skin migration's harness: `crates/triplespace-ui/tests/parity.rs` over `tests/corpus/`, with its report). | |
 | `ui/`, `i18n/` | The site front end (Codex, Vite) and interface messages. | |
 
 **The site.** `docs/` is published at https://triplespace.readthedocs.io/ (MkDocs with Material,
@@ -109,6 +109,7 @@ Run what the change touches; CI (`.github/workflows/ci.yml`) runs all of it.
 cargo fmt --all --check
 cargo xtask deps
 cargo xtask sql
+cargo xtask cache
 cargo build --workspace --all-targets
 cargo nextest run --workspace          # DB tests need TRIPLESPACE_TEST_DATABASE_URL, else vacuous
 cargo test --workspace --doc

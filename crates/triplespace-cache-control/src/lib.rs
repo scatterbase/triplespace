@@ -5,8 +5,19 @@
 //! standalone web tier with `web.cache.s_maxage` (0014 A48). It is a crate of its own,
 //! pure and building for WebAssembly, because the site's crates may depend on no API crate
 //! (0005 §3 rule 10), so that the API and the site follow one rule (0005 A140).
+//!
+//! It also holds the one type a response's caching is a value of, [`CachePolicy`], with
+//! the one function that writes the headers (0127 §1; 03 §10.4), and the one vocabulary of
+//! cache tags, [`Tag`], which a [`Subject`] gives to a response about it and to a purge of
+//! it alike (0127 §2; 03 §10.5).
 
 #![forbid(unsafe_code)]
+
+pub mod policy;
+pub mod tag;
+
+pub use policy::{CachePolicy, Cacheable, Headers, Request, TenantWide};
+pub use tag::{Subject, Tag};
 
 /// How long a shared cache keeps a public answer or page by default (0014 §6), and the
 /// value a deployment's `cache.s_maxage` or `web.cache.s_maxage` replaces

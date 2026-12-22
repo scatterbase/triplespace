@@ -11,6 +11,7 @@ publish = false
 
 [dependencies]
 triplespace-db.workspace = true
+triplespace-cache-control.workspace = true
 scatter-projection.workspace = true
 scatter-log.workspace = true
 scatter-log-postgres.workspace = true

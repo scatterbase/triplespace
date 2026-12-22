@@ -54,8 +54,16 @@ pub struct Found {
 /// or `.`, and followed by a lower-case letter, `_` or a quoted identifier.
 #[must_use]
 pub fn names_in(source: &str) -> Vec<Found> {
-    let b = source.as_bytes();
     let mut out = Vec::new();
+    literals(source, &mut |text, line| scan(text, line, &mut out));
+    out
+}
+
+/// Calls `each` with the text of every string literal of a Rust source text and the line
+/// it begins on. Comments, character literals and lifetimes are skipped; ordinary, byte
+/// and raw strings are read.
+pub fn literals(source: &str, each: &mut dyn FnMut(&[u8], usize)) {
+    let b = source.as_bytes();
     let mut line = 1;
     let mut i = 0;
     while i < b.len() {
@@ -108,7 +116,7 @@ pub fn names_in(source: &str) -> Vec<Found> {
                 while end < b.len() && !(b[end] == b'"' && closes_raw(&b[end + 1..], hashes)) {
                     end += 1;
                 }
-                scan(&b[start..end.min(b.len())], line, &mut out);
+                each(&b[start..end.min(b.len())], line);
                 line += newlines(&b[start..end.min(b.len())]);
                 i = end + 1 + hashes;
             }
@@ -118,14 +126,13 @@ pub fn names_in(source: &str) -> Vec<Found> {
                 while end < b.len() && b[end] != b'"' {
                     end += if b[end] == b'\\' { 2 } else { 1 };
                 }
-                scan(&b[start..end.min(b.len())], line, &mut out);
+                each(&b[start..end.min(b.len())], line);
                 line += newlines(&b[start..end.min(b.len())]);
                 i = end + 1;
             }
             _ => i += 1,
         }
     }
-    out
 }
 
 /// The byte length of the character a literal holds, when `rest` begins one: one character
@@ -226,7 +233,7 @@ fn scan(text: &[u8], line: usize, out: &mut Vec<Found>) {
 }
 
 /// Every `.rs` file under `dir`, sorted.
-fn sources(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+pub fn sources(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
     if !dir.is_dir() {
         return Ok(());
     }

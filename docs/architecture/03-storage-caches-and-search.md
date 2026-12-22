@@ -1716,7 +1716,7 @@ A region fetched with `action=render` is cached the same way, with its page's ta
 
 ### 10.4 One policy type for every response
 
-*Sources: [0127](../decisions/0127-one-cache-policy-for-every-response.md) §1.*
+*Sources: [0127](../decisions/0127-one-cache-policy-for-every-response.md) §1, A1.*
 
 **A response's caching is a value of `CachePolicy`, in `triplespace-cache-control`, and nothing else writes the headers.** Its constructors are the only ways to make one:
 
@@ -1733,17 +1733,17 @@ A region fetched with `action=render` is cached the same way, with its page's ta
 
 **CI holds the rule.** A check of `cargo xtask` fails on a string literal naming `Cache-Control`, `Cache-Tag` or `s-maxage`, or beginning `public,`, outside `triplespace-cache-control`, against a list of the sites that remain that may only shrink, as `xtask/sql-remaining.toml` does for SQL ([22](22-crates-and-stack.md) §1.2 rule 13).
 
-Not built: there is no `CachePolicy` or `Cacheable`, and no such check. `triplespace-cache-control` holds the default `s-maxage` and `with_s_maxage`, and each route writes its own `Cache-Control` and `Cache-Tag`.
+**As built** ([0127](../decisions/0127-one-cache-policy-for-every-response.md) A1). `CachePolicy`, `Cacheable` and the one writer, `CachePolicy::headers`, are in `triplespace-cache-control`, with `meet` for a page's inputs. The check is `cargo xtask cache`, with its list in `xtask/cache-remaining.toml`: it also counts a literal that begins `private, no-cache` or `private, no-store`, since a header named by a constant is seen only by its value, and it leaves out a file's unit tests, which assert headers and write none. Not built: no route uses the type yet. Each still writes its own `Cache-Control` and `Cache-Tag`, and the list holds them all: 47 literals in 23 files. Three forms a route writes today have no constructor, and are for the change that moves those routes to decide: the Action API's stable answer, kept by clients for a minute; a credential document's `public, no-cache`; and a dump's listing, kept for five minutes with no tag.
 
 ### 10.5 One tag vocabulary
 
-*Sources: [0127](../decisions/0127-one-cache-policy-for-every-response.md) §2.*
+*Sources: [0127](../decisions/0127-one-cache-policy-for-every-response.md) §2, A1.*
 
 **A cache tag is a value of `Tag`,** in `triplespace-cache-control`, with a variant for each prefix of §12.4 and of the purge queue (`page`, `entity`, `tenant`, `record`, `file`, `blob`, `actor`, `ns`, `graph`, `set`, `suggest`), one way to write it and one way to read it.
 
 **A subject's tags are its purge's tags.** `Subject::tags` is the one function that gives both the tags a response about the subject carries and the tags a purge of it queues. Every producer of the purge queue (the moderation and ACL projections, erasure, `action=purge`) queues `Tag` values from subjects; the purge hook sends them as written, and the L1 consumer maps them by the match of §9.12. A test generates a subject of every kind and checks that the moderation path and the erasure path for it queue every tag a response about it carries.
 
-Not built: there is no `Tag` or `Subject` type, and no such test. A tag is a string, written by each route and each producer of the purge queue.
+**As built** ([0127](../decisions/0127-one-cache-policy-for-every-response.md) A1). `Tag` and `Subject` are in `triplespace-cache-control`, and the erasure and moderation projections write the tags of the eleven prefixes through `Tag`, as the Action API writes a page's and a tenant's. A subject's tags do not include its tenant's: the policy adds that to a response, and a purge of one subject does not take the tenant's answers with it. Not built: the purge queue still holds strings, among them three kinds no variant names (`statement:`, `property:` and a blob takedown's `blob:{id}`, which an ACL on such a target queues); the routes and `action=purge` still write theirs with `format!`; and there is no test over a subject of every kind.
 
 ## 11. Search
 
