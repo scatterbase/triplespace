@@ -303,6 +303,9 @@ async fn lagging_wiki() -> (
                     r#"{"error":{"code":"maxlag","info":"Waiting for wdqs1021: 680.8 seconds lagged.","host":"wdqs1021","lag":680.8,"type":"wikibase-queryservice","queryserviceLag":40848}}"#,
                     "retry-after: 1\r\n",
                 )
+            } else if request.contains("siprop=dbrepllag") {
+                // The database itself is current (0092 A18).
+                (r#"{"query":{"dbrepllag":[{"host":"","lag":0}]}}"#, "")
             } else {
                 ("{}", "")
             };

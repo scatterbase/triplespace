@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-19 (A42)
+- **Updated:** 2026-12-21 (A43)
 - **Author:** James Hare / Claude
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0011](0011-logs.md), [0012](0012-api-requirements.md), [0013](0013-postgres-storage.md), [0014](0014-caches-and-search.md), [0015](0015-record-format-and-partition-registry.md), [0019](0019-discussions.md), [0021](0021-notifications.md), [0022](0022-federation.md), [0025](0025-oauth-server.md), [0027](0027-preferences-and-portability.md), [0030](0030-edit-filters.md), [0032](0032-sparql-update-stream.md), [0034](0034-frontend-stack.md)
 
@@ -466,3 +466,12 @@ Replaced text: 22 §4.4.
 - **Summary:** Instance and recovery keys sign with `ed25519-dalek` and RustCrypto's `ml-dsa` together, and a witness's ML-DSA-44 cosignature is checked with the same crate; an actor's key uses `ed25519-dalek` alone. Chapter text: 22 §4.4.
 
 Replaced text: 22 §4.4.
+
+### A43. Not every upstream request asks for `maxlag`
+
+- **Date:** 2026-12-21
+- **Source:** 0092 A17, A18; 0070 A13
+- **Change:** amends §7
+- **Summary:** An upstream request asks for `maxlag` unless a reader is waiting for it (the label and title caches) or it is a read within a minute of a refusal for the lag of a service beside the wiki's database, the database itself not being behind. The section said that every request carries it, which those entries changed without changing it here. Chapter text: 22 §4.5.
+
+Replaced text: 22 §4.5.

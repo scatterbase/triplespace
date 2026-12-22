@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-08 (A100)
+- **Updated:** 2026-12-21 (A101)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -869,3 +869,12 @@ Replaced text: 18 §3.2.
 - **Source:** Direct: Claude, while building "Links here" for an entity (SCA-467), 2026-12-08; unconfirmed
 - **Change:** extends §5
 - **Summary:** `GET /entity/{id}/referrers` is served in the one form a row of `view.entity_ref` answers: without `property`, the entities that refer to the entity or another member of its cluster, paged in ID order with `limit` (50, at most 100, so that each listed referrer's `Cache-Tag` fits a proxy's header) and `continue`, each with its ID, title, type and roles (`mainsnak`, `qualifier`, `reference`). It reads the tenant's rows and the shared rows, less a shared row whose source the tenant overlays, and leaves out a referrer that is deleted or that the caller may not read; an entity the caller may not read answers `404`, as on every entity route. Its public answer is tagged with the entity and each referrer it lists. The per-property forms (`property=`, and counts per property without it) are left unserved until it is decided whether a row gains the property, which this form does not depend on. "Links here" on an entity page lists what it answers. Chapter text: 17 §5.3; 19 §1.3. Replaced text: 17 §5.3.
+
+### A101. The live fetch asks for `maxlag` as any upstream request does
+
+- **Date:** 2026-12-21
+- **Source:** 0033 A43
+- **Change:** amends §6
+- **Summary:** The live fetch of upstream edits asks for `maxlag` where the upstream client's rule has a request ask for it, and that rule is stated once, with its exceptions, in 22 §4.5. The section had the fetch always carry it. Chapter text: 05 §2.7.
+
+Replaced text: 05 §2.7.
