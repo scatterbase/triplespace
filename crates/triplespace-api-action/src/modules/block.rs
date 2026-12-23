@@ -423,11 +423,20 @@ async fn addresses(ctx: &Ctx, farm: bool, holding: Option<&Range>) -> Result<Vec
     };
     let listed = triplespace_accounts::ip_block::list(ctx.db(), scope, holding).await?;
     let tells = ctx.caller.effective.holds("block");
+    // Who set each block, as the caller may see them (09 §9.9).
+    let mut setters: Vec<String> = listed.iter().map(|a| a.by.clone()).collect();
+    setters.sort();
+    setters.dedup();
+    let setters = ctx
+        .viewer()
+        .await?
+        .actors(ctx.db(), &setters)
+        .await
+        .map_err(ApiError::internal)?;
     let mut out = Vec::new();
     for a in listed {
         let mut b = json!({
             "id": a.id,
-            "byid": crate::activity::user_id(Some(&a.by)),
             "timestamp": crate::entity_json::iso8601(a.created),
             "expiry": match a.expires {
                 Some(t) => json!(crate::entity_json::iso8601(t)),
@@ -445,8 +454,13 @@ async fn addresses(ctx: &Ctx, farm: bool, holding: Option<&Range>) -> Result<Vec
                 Some(p) => json!(p),
             };
         }
-        let name = queries::actors::name(ctx.db(), &ctx.tenant.slug, &a.by).await?;
-        b["by"] = json!(name.unwrap_or(a.by));
+        match setters.get(&a.by).and_then(|by| Some((by.key()?, by))) {
+            Some((key, by)) => {
+                b["by"] = json!(by.name().unwrap_or(key));
+                b["byid"] = json!(crate::activity::user_id(Some(key)));
+            }
+            None => b["byhidden"] = json!(true),
+        }
         if !farm
             && a.removes
                 .as_ref()
@@ -677,13 +691,21 @@ pub async fn own(ctx: &Ctx) -> Result<Option<serde_json::Map<String, Value>>, Ap
     if let Some(id) = r.logid {
         u.insert("blockid".into(), json!(id));
     }
+    // Who set it, where the blocked account may see who that is (09 §9.9).
     if let Some(by) = r.by {
-        let name = queries::actors::name(ctx.db(), &ctx.tenant.slug, &by).await?;
-        u.insert("blockedby".into(), json!(name.unwrap_or(by.clone())));
-        u.insert(
-            "blockedbyid".into(),
-            json!(crate::activity::user_id(Some(&by))),
-        );
+        let by = ctx
+            .viewer()
+            .await?
+            .actor(ctx.db(), &by)
+            .await
+            .map_err(ApiError::internal)?;
+        if let Some(key) = by.key() {
+            u.insert("blockedby".into(), json!(by.name().unwrap_or(key)));
+            u.insert(
+                "blockedbyid".into(),
+                json!(crate::activity::user_id(Some(key))),
+            );
+        }
     }
     u.insert("blockreason".into(), json!(r.comment.unwrap_or_default()));
     if let Some(t) = r.time {

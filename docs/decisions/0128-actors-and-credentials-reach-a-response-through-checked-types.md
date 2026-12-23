@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-23 (A6)
+- **Updated:** 2026-12-23 (A7)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0007](0007-actor-identity.md), [0023](0023-moderation.md), [0117](0117-rollback.md), [0122](0122-credential-registries.md)
 
@@ -113,3 +113,10 @@ Replaced text: 09 §9.9.
 - **Summary:** A record's own actor is shown as every other actor is: a hidden account's key is never written, in an attestation or anywhere else, and the alternative, leaving a record's attestation to the record's own hidden bit, is not taken. The key was public beside the name until the account was hidden, so whoever kept an old answer or a dump maps it back to the name; and a stable key ties the account's records together for a reader who kept nothing. Three things follow, decided with it. An event about a hidden account names no target, where 0023 A26 had it titled by the key. A feed asked for by a hidden account, as a target set or a filter, answers as one asked for by no account, since its rows would say what each of them withholds. And a reader outside the ACL's group can no longer tell that two hidden rows are one account's, which is the intent. Built with it: the feed's row holds an `Option<ShownActor>`, `None` for an erased attestation, hidden for an account hidden for everyone, for one an ACL hides from the viewer and for a record whose own actor is hidden; both APIs' serializers read it and so have no key to write. `ShownActor` carries the kind and the IRI a row gives. One call was Claude's, while building, and is unconfirmed: `ShownActor::in_fixture` makes a named actor with no viewer asked, for a test's row, since a test outside the owning crate could otherwise build no row with an actor. Chapter text: 09 §9.9.
 
 Replaced text: 09 §9.9.
+
+### A7. The Action API writes `user`, `userid` and `userhidden` in one function, and a raw name is an account's own
+
+- **Date:** 2026-12-23
+- **Source:** Direct: Claude, while building 0128 §1, 2026-12-23; unconfirmed
+- **Change:** extends §1
+- **Summary:** The Action API's `write_user` is the one function from a `ShownActor` to `user`, `userid` and `userhidden`, with `anon` and `temp`, and the feed lists, `prop=revisions`, `action=compare` and `prop=imageinfo` write them through it; an actor withheld on its record and a hidden one give the same answer. Four calls were made on the way. A block on an address named its setter by a raw name and number: it now takes the setter from the viewer and answers `byhidden` for a hidden one, as a block on an account does. A blocked account's own `blockinfo` leaves `blockedby` and `blockedbyid` out where the account may not see who set the block. An uploader in `prop=imageinfo` is named as a feed names an actor, so the raw value shows for an anonymous or imported surrogate alone, where it showed for any actor with no name. And the raw-name reader of `queries::actors` is `own_name`, for the account a session is being opened for, by a sign-in or by an invitation's code, which is told its own name as the session's identity is; nothing else calls it. The fields that name the account a write was asked about (`action=block`, `userrights`, `renameuser`) and `by` are still written where they are made. Chapter text: 09 §9.9.

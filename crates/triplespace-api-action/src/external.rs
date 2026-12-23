@@ -711,7 +711,7 @@ async fn log_in(
 ) -> Result<Conclusion, ApiError> {
     match open_for(scope.db, &scope.tenant.slug, actor_key, previous).await {
         Ok(session) => {
-            let name = queries::actors::name(scope.db, &scope.tenant.slug, actor_key)
+            let name = queries::actors::own_name(scope.db, &scope.tenant.slug, actor_key)
                 .await
                 .map_err(ApiError::internal)?;
             Ok(Conclusion::LoggedIn {

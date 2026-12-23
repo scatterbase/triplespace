@@ -18,6 +18,8 @@
 use serde_json::{Map, Value, json};
 use triplespace_projections::feed::{self, Row, Viewer, iso8601, mw_timestamp, target_kind};
 
+use triplespace_projections::shown::ShownActor;
+
 use crate::api::Ctx;
 use crate::response::ApiError;
 use crate::tenant::Tenant;
@@ -135,17 +137,70 @@ pub fn title_of(row: &Row, namespaces: &scatter_titles::Namespaces) -> Option<(i
     }
 }
 
-/// The user name a row shows: the name; for an `anonymous` or `imported` surrogate the
+/// The user name an actor shows: the name; for an `anonymous` or `imported` surrogate the
 /// raw value, as the source showed it (07 §1.4: the IP, or `imported>Name`); else the
 /// key; nothing for a hidden actor.
-pub(crate) fn user_name(row: &Row) -> Option<String> {
-    let actor = row.actor.as_ref()?;
+pub(crate) fn user_name(actor: &ShownActor) -> Option<&str> {
     let shown_raw = matches!(actor.kind(), Some("anonymous" | "imported"));
     actor
         .name()
         .or_else(|| actor.raw().filter(|_| shown_raw))
         .or_else(|| actor.key())
-        .map(str::to_string)
+}
+
+/// Which of the Action API's actor fields an answer asks for, and how it writes them.
+// Each flag is one thing an answer asks for or one way it writes.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct UserFields<'a> {
+    /// The prefix of each field's name: `from` in `action=compare`, else none.
+    pub prefix: &'a str,
+    /// Whether `user` is asked for.
+    pub user: bool,
+    /// Whether `userid` is asked for.
+    pub userid: bool,
+    /// Whether `anon` and `temp` mark an anonymous and a temporary account.
+    pub kinds: bool,
+    /// What `user` holds where the record names no actor; `None` writes no field.
+    pub erased: Option<&'a str>,
+    /// Whether flags are `true` (`formatversion=2`) or `""`.
+    pub v2: bool,
+}
+
+/// Writes the Action API's `user`, `userid` and `userhidden` from an actor: the one
+/// function that does (09 §9.9). An actor withheld on its record (0023 §5) and a hidden
+/// one are `userhidden` alone; a hidden actor has no key or name to write.
+pub(crate) fn write_user(
+    m: &mut Map<String, Value>,
+    actor: Option<&ShownActor>,
+    withheld: bool,
+    f: UserFields<'_>,
+) {
+    let key = |name: &str| format!("{}{name}", f.prefix);
+    let yes = || if f.v2 { json!(true) } else { json!("") };
+    if withheld || actor.is_some_and(ShownActor::is_hidden) {
+        m.insert(key("userhidden"), yes());
+        return;
+    }
+    let name = actor.and_then(user_name).or(f.erased);
+    if f.user
+        && let Some(name) = name
+    {
+        m.insert(key("user"), json!(name));
+    }
+    if f.userid && (actor.is_some() || f.erased.is_some()) {
+        m.insert(
+            key("userid"),
+            json!(user_id(actor.and_then(ShownActor::key))),
+        );
+    }
+    if f.kinds {
+        match actor.and_then(ShownActor::kind) {
+            Some("anonymous") => drop(m.insert(key("anon"), yes())),
+            Some("temporary") => drop(m.insert(key("temp"), yes())),
+            _ => {}
+        }
+    }
 }
 
 /// The automatic summary (0001 §6) in MediaWiki's comment field: the operation and its
@@ -269,26 +324,20 @@ pub fn mw_row(
         }
     }
     if wants(props, "user") || wants(props, "userid") || module == "usercontribs" {
-        if row.actor_hidden() {
-            flag(&mut m, "userhidden", true);
-        } else {
-            if wants(props, "user") || module == "usercontribs" {
-                m.insert(
-                    "user".into(),
-                    json!(user_name(row).unwrap_or_else(|| "(erased)".into())),
-                );
-            }
-            if wants(props, "userid") || module == "usercontribs" {
-                m.insert("userid".into(), json!(user_id(row.actor_key())));
-            }
-            let kind = row.actor.as_ref().and_then(|a| a.kind());
-            if kind == Some("anonymous") {
-                flag(&mut m, "anon", true);
-            }
-            if kind == Some("temporary") {
-                flag(&mut m, "temp", true);
-            }
-        }
+        let all = module == "usercontribs";
+        write_user(
+            &mut m,
+            row.actor.as_ref(),
+            row.actor_hidden(),
+            UserFields {
+                prefix: "",
+                user: all || wants(props, "user"),
+                userid: all || wants(props, "userid"),
+                kinds: true,
+                erased: Some("(erased)"),
+                v2,
+            },
+        );
     }
     if wants(props, "timestamp") {
         m.insert("timestamp".into(), json!(iso8601(row.time)));
@@ -597,7 +646,6 @@ pub fn mw_time(row: &Row) -> String {
 mod tests {
     use super::*;
     use triplespace_projections::feed::Target;
-    use triplespace_projections::shown::ShownActor;
 
     fn row() -> Row {
         Row {
@@ -726,6 +774,60 @@ mod tests {
         assert_eq!(v["visibility"], json!(["comment", "user"]));
     }
 
+    // 0128 §1; 09 §9.9: the one writer of `user`, `userid` and `userhidden`.
+    #[test]
+    fn the_writer_gives_a_hidden_actor_no_name_or_number() {
+        let all = UserFields {
+            user: true,
+            userid: true,
+            kinds: true,
+            erased: Some("(erased)"),
+            v2: true,
+            ..UserFields::default()
+        };
+        let write = |actor: Option<&ShownActor>, withheld, f| {
+            let mut m = Map::new();
+            write_user(&mut m, actor, withheld, f);
+            Value::Object(m)
+        };
+        let alice =
+            ShownActor::in_fixture("librarybase:7", Some("Alice"), None, Some("registered"));
+        assert_eq!(
+            write(Some(&alice), false, all),
+            json!({"user": "Alice", "userid": 7})
+        );
+        // Withheld on its record, and hidden as an account: the same answer.
+        assert_eq!(write(Some(&alice), true, all), json!({"userhidden": true}));
+        assert_eq!(
+            write(Some(&ShownActor::hidden()), false, all),
+            json!({"userhidden": true})
+        );
+        let ip = ShownActor::in_fixture("actor:3", None, Some("192.0.2.7"), Some("anonymous"));
+        assert_eq!(
+            write(Some(&ip), false, all),
+            json!({"user": "192.0.2.7", "userid": 0, "anon": true})
+        );
+        // An erased attestation, with and without a word for it.
+        assert_eq!(
+            write(None, false, all),
+            json!({"user": "(erased)", "userid": 0})
+        );
+        let bare = UserFields {
+            erased: None,
+            ..all
+        };
+        assert_eq!(write(None, false, bare), json!({}));
+        let from = UserFields {
+            prefix: "from",
+            v2: false,
+            ..all
+        };
+        assert_eq!(
+            write(Some(&ShownActor::hidden()), false, from),
+            json!({"fromuserhidden": ""})
+        );
+    }
+
     #[test]
     fn user_ids_are_the_number_in_the_key() {
         assert_eq!(user_id(Some("librarybase:7")), 7);
@@ -746,10 +848,10 @@ mod tests {
             ))
         };
         r.actor = surrogate("imported");
-        assert_eq!(user_name(&r).as_deref(), Some("imported>Harej"));
+        assert_eq!(r.actor.as_ref().and_then(user_name), Some("imported>Harej"));
         r.actor = surrogate("federated");
-        assert_eq!(user_name(&r).as_deref(), Some("actor:1"));
+        assert_eq!(r.actor.as_ref().and_then(user_name), Some("actor:1"));
         r.actor = Some(ShownActor::hidden());
-        assert_eq!(user_name(&r), None);
+        assert_eq!(r.actor.as_ref().and_then(user_name), None);
     }
 }

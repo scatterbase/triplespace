@@ -14,7 +14,7 @@
 //! Not built yet: `metadata`, `commonmetadata`, `extmetadata`, `parsedcomment`, `badfile`,
 //! `iiurlwidth` and `iiurlheight` (thumbnails), `iistart`, `iiend` and continuation.
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 use serde_json::{Map, Value, json};
 use triplespace_projections::queries;
@@ -55,14 +55,11 @@ mod hidden {
     pub const USER: i16 = 4;
 }
 
-/// The display names of the versions' uploaders, by actor key. A version whose
-/// uploader's name the caller may not see (09 §6.3) is marked `userhidden` here, as its
-/// own bit would mark it, and its uploader is left out of the names, so that no answer
-/// built from them names the account or its key.
+/// The versions' uploaders as the caller may see them (09 §9.9), by actor key.
 pub async fn names(
     ctx: &Ctx,
-    versions: &mut [Version],
-) -> Result<BTreeMap<String, String>, ApiError> {
+    versions: &[Version],
+) -> Result<HashMap<String, ShownActor>, ApiError> {
     let mut keys: Vec<String> = versions
         .iter()
         .filter_map(|v| v.actor_key.clone())
@@ -70,26 +67,20 @@ pub async fn names(
     keys.sort();
     keys.dedup();
     if keys.is_empty() {
-        return Ok(BTreeMap::new());
+        return Ok(HashMap::new());
     }
-    let shown = ctx
-        .viewer()
+    ctx.viewer()
         .await?
         .actors(ctx.db(), &keys)
         .await
-        .map_err(ApiError::internal)?;
-    for v in versions.iter_mut() {
-        if v.actor_key
-            .as_ref()
-            .is_some_and(|k| shown.get(k).is_none_or(ShownActor::is_hidden))
-        {
-            v.visibility |= hidden::USER;
-        }
-    }
-    Ok(shown
-        .into_iter()
-        .filter_map(|(key, a)| Some((key, a.display()?.to_string())))
-        .collect())
+        .map_err(ApiError::internal)
+}
+
+/// A version's uploader as the caller may see it: hidden where the viewer gave no
+/// answer for it, so that failing to decide names nobody.
+fn uploader(v: &Version, names: &HashMap<String, ShownActor>) -> Option<ShownActor> {
+    let key = v.actor_key.as_ref()?;
+    Some(names.get(key).cloned().unwrap_or_else(ShownActor::hidden))
 }
 
 /// Where a version's bytes are served from: `{media base}/file/{h}/{name}` (12 §4.2),
@@ -115,12 +106,13 @@ pub async fn media_base(ctx: &Ctx) -> Result<String, ApiError> {
 /// One version's `imageinfo` entry. `title` is the file's title without its prefix;
 /// `old` says the version is not the current one, which gives it an `archivename`.
 #[must_use]
+#[allow(clippy::implicit_hasher)]
 pub fn info(
     ctx: &Ctx,
     title: &str,
     v: &Version,
     props: &[String],
-    names: &BTreeMap<String, String>,
+    names: &HashMap<String, ShownActor>,
     old: bool,
 ) -> Map<String, Value> {
     entry(ctx, title, v, props, names, old, None)
@@ -131,7 +123,7 @@ fn entry(
     title: &str,
     v: &Version,
     props: &[String],
-    names: &BTreeMap<String, String>,
+    names: &HashMap<String, ShownActor>,
     old: bool,
     media_base: Option<&str>,
 ) -> Map<String, Value> {
@@ -148,19 +140,17 @@ fn entry(
         );
     }
     if want("user") || want("userid") {
-        if v.visibility & hidden::USER != 0 {
-            m.insert("userhidden".into(), yes());
-        } else if let Some(key) = &v.actor_key {
-            if want("user") {
-                m.insert("user".into(), json!(names.get(key).unwrap_or(key)));
-            }
-            if want("userid") {
-                m.insert(
-                    "userid".into(),
-                    json!(crate::activity::user_id(Some(key.as_str()))),
-                );
-            }
-        }
+        crate::activity::write_user(
+            &mut m,
+            uploader(v, names).as_ref(),
+            v.visibility & hidden::USER != 0,
+            crate::activity::UserFields {
+                user: want("user"),
+                userid: want("userid"),
+                v2,
+                ..Default::default()
+            },
+        );
     }
     if want("comment") {
         if v.visibility & hidden::COMMENT != 0 {
@@ -261,7 +251,7 @@ pub async fn run(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiErr
         if versions.is_empty() {
             m.insert("imagerepository".into(), json!(""));
         } else {
-            let names = names(ctx, &mut versions).await?;
+            let names = names(ctx, &versions).await?;
             let list: Vec<Value> = versions
                 .iter()
                 .enumerate()
@@ -325,15 +315,16 @@ pub async fn readable_current(
 /// `ts-no-file`, as a title no file has is.
 pub async fn file_view(ctx: &mut Ctx, title: &str) -> Result<Value, ApiError> {
     let missing = || ApiError::new("ts-no-file", "There is no file with this title.");
-    let (t, mut v) = readable_current(ctx, title).await?.ok_or_else(missing)?;
+    let (t, v) = readable_current(ctx, title).await?.ok_or_else(missing)?;
     let sha256 = v.sha256.clone().ok_or_else(missing)?;
-    let names = names(ctx, std::slice::from_mut(&mut v)).await?;
-    let user = match &v.actor_key {
-        Some(key) if v.visibility & hidden::USER == 0 => json!({
-            "id": crate::activity::user_id(Some(key.as_str())),
-            "name": names.get(key).unwrap_or(key),
+    let names = names(ctx, std::slice::from_ref(&v)).await?;
+    let shown = uploader(&v, &names).filter(|_| v.visibility & hidden::USER == 0);
+    let user = match shown.as_ref().and_then(|a| Some((a.key()?, a))) {
+        Some((key, a)) => json!({
+            "id": crate::activity::user_id(Some(key)),
+            "name": crate::activity::user_name(a),
         }),
-        _ => json!({"id": null, "name": null}),
+        None => json!({"id": null, "name": null}),
     };
     let base = ctx.tenant.public_base.trim_end_matches('/');
     let original = json!({

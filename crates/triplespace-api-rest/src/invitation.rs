@@ -45,12 +45,14 @@ fn invalid() -> Response {
     )
 }
 
+/// The name of the account the invitation opens, which the code's holder is told as the
+/// account itself would be (09 §9.9).
 async fn owner_name<C: scatter_log_postgres::PgClient>(
     client: &C,
     tenant: &str,
     actor_key: &str,
 ) -> Result<Option<String>, tokio_postgres::Error> {
-    triplespace_projections::queries::actors::name(client, tenant, actor_key).await
+    triplespace_projections::queries::actors::own_name(client, tenant, actor_key).await
 }
 
 async fn site_name<C: tokio_postgres::GenericClient>(client: &C, tenant: &Tenant) -> String {

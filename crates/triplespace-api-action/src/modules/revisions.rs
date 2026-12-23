@@ -427,22 +427,18 @@ fn revision_row(
         flag(&mut m, "minor", row.minor);
     }
     if want("user") || want("userid") {
-        if row.actor_hidden() {
-            flag(&mut m, "userhidden", true);
-        } else {
-            if want("user") {
-                m.insert(
-                    "user".into(),
-                    json!(crate::activity::user_name(row).unwrap_or_else(|| "(erased)".into())),
-                );
-            }
-            if want("userid") {
-                m.insert(
-                    "userid".into(),
-                    json!(crate::activity::user_id(row.actor_key())),
-                );
-            }
-        }
+        crate::activity::write_user(
+            &mut m,
+            row.actor.as_ref(),
+            row.actor_hidden(),
+            crate::activity::UserFields {
+                user: want("user"),
+                userid: want("userid"),
+                erased: Some("(erased)"),
+                v2,
+                ..Default::default()
+            },
+        );
     }
     if want("timestamp") {
         m.insert("timestamp".into(), json!(iso8601(row.time)));

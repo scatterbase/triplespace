@@ -289,8 +289,9 @@ async fn subsidiary_props(
     if operator
         && kind == "bot"
         && let Some(op) = row.operator
-        && !crate::activity::name_hidden(ctx, &op).await
-        && let Some(name) = queries::actors::name(ctx.db(), &ctx.tenant.slug, &op).await?
+        && let Ok(viewer) = ctx.viewer().await
+        && let Ok(op) = viewer.actor(ctx.db(), &op).await
+        && let Some(name) = op.name()
     {
         u.insert("operator".into(), json!(name));
         u.insert("subsidiarystatus".into(), json!(status));

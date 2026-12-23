@@ -7671,6 +7671,10 @@ async fn a_write_meets_the_restriction_on_what_it_writes_to() {
         ))
         .await;
     assert!(r.get("error").is_none(), "{r}");
+    let r = bob
+        .api_post(&format!("action=block&user=203.0.113.0/24&token={bt}"))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
     let blocks = "action=query&list=blocks";
     let seen = anon.api(blocks).await;
     assert_eq!(seen["query"]["blocks"][0]["by"], "Bob", "{seen}");
@@ -7694,6 +7698,14 @@ async fn a_write_meets_the_restriction_on_what_it_writes_to() {
     let unseen = anon.api(blocks).await;
     assert!(!unseen.to_string().contains("Bob"), "{unseen}");
     assert_eq!(unseen["query"]["blocks"][0]["byhidden"], true, "{unseen}");
+    // 0128 §1; 09 §9.9: so with a block on an address, which gave the blocker's number.
+    let listed = unseen["query"]["blocks"].as_array().unwrap();
+    assert_eq!(listed.len(), 2, "{unseen}");
+    for b in listed {
+        assert_eq!(b["byhidden"], true, "{unseen}");
+        assert!(b.get("by").is_none() && b.get("byid").is_none(), "{unseen}");
+    }
+    assert!(!unseen.to_string().contains(&bob_key), "{unseen}");
 
     // 0122 A7: the profile of an account whose name is hidden answers as a name with no
     // account does, echoing what was asked and never the key it resolved to.

@@ -31,7 +31,7 @@ use scatter_wikibase_model::id::EntityId;
 use serde_json::{Map, Value, json};
 use triplespace_projections::feed::{self, Direction, Feed, TargetSet, target_kind};
 
-use crate::activity::{comment_text, user_id, viewer, visibility};
+use crate::activity::{comment_text, viewer, visibility};
 use crate::api::Ctx;
 use crate::entity_json::iso8601;
 use crate::modules::pageset::{self, PageAsk};
@@ -320,13 +320,19 @@ fn side_fields(out: &mut Map<String, Value>, prefix: &str, rev: &Rev, props: &[S
         out.insert(key("job"), json!(j));
     }
     if want("user") {
-        if row.actor_hidden() {
-            flag(out, key("userhidden"));
-        } else {
-            let name = crate::activity::user_name(row).unwrap_or_default();
-            out.insert(key("user"), json!(name));
-            out.insert(key("userid"), json!(user_id(row.actor_key())));
-        }
+        crate::activity::write_user(
+            out,
+            row.actor.as_ref(),
+            row.actor_hidden(),
+            crate::activity::UserFields {
+                prefix,
+                user: true,
+                userid: true,
+                erased: Some(""),
+                v2,
+                ..Default::default()
+            },
+        );
     }
     if want("comment") || want("parsedcomment") {
         if row.visibility & visibility::COMMENT != 0 {

@@ -50,13 +50,15 @@ pub async fn account<C: PgClient>(
     }))
 }
 
-/// The name on the tenant's own row for an actor key; `None` when there is no row or the
-/// row has no name.
+/// An account's name as the account itself has it: the name on the tenant's own row for its
+/// key; `None` when there is no row or the row has no name. For the account a session is
+/// being opened for, by a sign-in or an invitation's code, which no viewer decides: a
+/// request that shows another actor asks [`crate::acl_read::Viewer::actor`] (09 §9.9).
 ///
 /// # Errors
 ///
 /// The database's.
-pub async fn name<C: PgClient>(
+pub async fn own_name<C: PgClient>(
     client: &C,
     tenant: &str,
     key: &str,
