@@ -37,7 +37,6 @@ undeclared = [
   "entity_ref",
   "entity_ref_count",
   "entity_ref_delta",
-  "entity_revision",
   "entity_source",
   "file",
   "file_version",
@@ -52,29 +51,19 @@ undeclared = [
   "match_key",
   "membership",
   "mirror_hold",
-  "page",
-  "page_category",
-  "page_link",
-  "page_text",
-  "post",
   "projected_statement",
   "projection_rule",
   "rdf_delta",
   "rdf_node",
   "rdf_overlay",
   "rdf_shown",
-  "redirect",
   "registry",
   "report_entry",
   "report_state",
   "retired",
   "set_member",
   "signing_key",
-  "talk_page",
-  "talk_page_thread",
   "term",
-  "thread",
-  "thread_attachment",
 ]
 
 [[table]]
@@ -88,3 +77,80 @@ why = "A row per record: its summary, comment, actor and what it changed. An era
 name = "site_stats"
 holds = []
 why = "Counts of a tenant's pages, edits, files, users and entities, from a scan of the views; no text of any record."
+
+[[table]]
+name = "entity_revision"
+holds = ["content"]
+erase = { rederive = "revision_state" }
+hide = "read-time"
+why = "The local graph's state after each local revision of an entity. An erasure deletes the erased revision's row and folds the entity's later states again without it (`revision_state::refold`); a read takes the viewer, who is refused a hidden revision's content."
+
+[[table]]
+name = "page"
+holds = ["content"]
+erase = { rederive = "pages" }
+hide = { flag = "moderation" }
+why = "A page's namespace, title and content model, from its records' operations, and where its latest revision is. An erasure of every record of the page takes the row (`pages::clear`); one revision's text cannot be erased while it is the latest. A `read` ACL on the page sets `deleted`, and every list filters by the viewer's index besides."
+
+[[table]]
+name = "page_text"
+holds = ["content"]
+erase = { rederive = "pages" }
+hide = "read-time"
+why = "The search vector of a page's latest text. It goes with the page (`pages::clear`); a search joins the page and filters by the viewer."
+
+[[table]]
+name = "page_link"
+holds = ["content"]
+erase = { rederive = "pages" }
+hide = "read-time"
+why = "The links a page's latest text makes. They go with the page (`pages::clear`); a list of links filters the page they are from by the viewer."
+
+[[table]]
+name = "page_category"
+holds = ["content"]
+erase = { rederive = "pages" }
+hide = "read-time"
+why = "The categories a page's latest text puts it in, with their sort keys. They go with the page (`pages::clear`); a category's members are filtered by the viewer."
+
+[[table]]
+name = "redirect"
+holds = ["content"]
+erase = { rederive = "pages" }
+hide = "read-time"
+why = "Where a redirect's latest text points. The row goes with the page, and a redirect to an erased page no longer resolves (`pages::clear`); following one answers a hidden target as it answers none."
+
+[[table]]
+name = "thread"
+holds = ["content"]
+erase = { rederive = "threads" }
+hide = "read-time"
+why = "A thread's subject, status and counts, from its records. An erasure of every record's content takes the row (`threads::clear`); a read takes the viewer and the chain of the thread's home."
+
+[[table]]
+name = "post"
+holds = ["content", "attestation", "name"]
+erase = { rederive = "threads" }
+hide = { flag = "moderation" }
+why = "A post's author, times and where its current text is, and an imported post's DiscussionTools name, which is made of its author's. An erasure clears the author of a post whose attestation went and writes its links again (`threads::unauthor`, `threads::relink`), and the row goes with the thread (`threads::clear`); a `read` ACL on a post's record sets `hidden`."
+
+[[table]]
+name = "thread_attachment"
+holds = ["content"]
+erase = { rederive = "threads" }
+hide = "read-time"
+why = "The talk pages a thread is on, from its `attach` operations. The rows go with the thread (`threads::clear`); a listing filters by the viewer."
+
+[[table]]
+name = "talk_page"
+holds = ["content"]
+erase = { rederive = "threads" }
+hide = "read-time"
+why = "The target each talk page is for, minted by the first thread there. A talk page only an erased thread named goes with it (`threads::clear`); a read decides the target's chain."
+
+[[table]]
+name = "talk_page_thread"
+holds = ["content"]
+erase = { rederive = "threads" }
+hide = "read-time"
+why = "The newest record of each thread on each talk page it has been on. The rows go with the thread, and the talk page is set back to the threads left (`threads::clear`); a listing filters by the viewer."

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-22 (A1)
+- **Updated:** 2026-12-22 (A2)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -75,5 +75,14 @@ James's question, after the daily review of 2026-12-18: **"Are there architectur
 - **Source:** Direct: Claude, while building 0126 §1, 2026-12-22; unconfirmed
 - **Change:** extends §1
 - **Summary:** `view-tables.toml` and `private-tables.toml` are written with `holds`, `erase` and `hide`, and `triplespace-db` checks them against a migrated database. Four calls were made. Each file opens with `undeclared`, the tables with no entry yet, checked both ways so that it only shrinks: the migration's first step asked for the declarations of every table at once, and what a table holds and how it is reached is a statement about privacy that is better made table by table and reviewed than written for seventy tables in one change. Two tables of `view` and four of `private` are declared. A handler is named inside the value, `erase = { rederive = "activity" }` and `hide = { flag = "moderation" }`, where the text had the word and the name apart. An entry that holds nothing must say `why` and may say neither `erase` nor `hide`. And the files follow the draft answers to Q1 and Q2: `private` has its own file, and `ops` is not declared. `view-tables.toml` has no `read` field yet (0118 §12), since the parser rejects a field it does not know and neither the reader role nor its check is built. Chapter text: 03 §9.9, 09 §9.8.
+
+Replaced text: 03 §9.9.
+
+### A2. The tables of a page, of a thread and of an entity's revisions are declared
+
+- **Date:** 2026-12-22
+- **Source:** Direct: Claude, while building 0126 §1, 2026-12-22; unconfirmed
+- **Change:** extends §1
+- **Summary:** Eleven more tables of `view` have entries: `entity_revision`, `page`, `page_text`, `page_link`, `page_category`, `redirect`, `thread`, `post`, `thread_attachment`, `talk_page` and `talk_page_thread`, each with the function that already brings it to what a rebuild would leave. Three calls were made. A handler is named for the module of `triplespace-projections` that does the work today, since §2's dispatch has no names yet; they will be renamed to its names when it is built. A table that holds only IDs, offsets and times drawn from a record's operation, such as `talk_page_thread`, is declared as holding `content` rather than nothing, because the row exists only while the record's content does and an erasure by subject must take it. And `page` and `post` are declared as hidden by a flag, as `activity` is, though every list also filters them by the viewer; an entry has one `hide`, and the stored flag is the one an erasure battery has to find set. Chapter text: 03 §9.9.
 
 Replaced text: 03 §9.9.
