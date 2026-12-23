@@ -11,21 +11,23 @@
 //! The windows come from the instance settings `follow.settle` and `follow.tail` (0092
 //! §6), read from the primary tenant's settings as the server would.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Subcommand};
 use mwrecent::Windows;
 use mwrecent::parse_iso;
-use scatter_ingest::follow::run_follow;
+use scatter_ingest::follow::{FollowOutcome, run_follow};
 use scatter_ingest::write::Attestation;
-use scatter_providers::Registry;
+use scatter_projection::Pipeline;
+use scatter_providers::{Provider, Registry};
 use tokio_postgres::Client;
 use triplespace_accounts::Secret;
 use triplespace_accounts::settings::load;
 use triplespace_accounts::settings::value::duration_seconds;
 use triplespace_accounts::upstream_login::{self, Follower};
+use triplespace_api_ingest::PgIngest;
 use triplespace_api_ingest::follow::{ProviderFollower, position, record_lag};
 use triplespace_upstream::Wiki;
 
@@ -344,26 +346,58 @@ fn lag_line(slug: &str, said: &triplespace_upstream::Lagged) -> String {
     format!("{slug} reports lag (`{}`{host}{behind}): {did}", said.kind)
 }
 
-/// Logs `wiki` in with the bot password stored for `who`, if there is one (0092 §10); a
-/// login that fails leaves the follower anonymous.
-async fn log_in(client: &Client, wiki: &mut Wiki, key_file: &Path, who: &Follower) -> Result<()> {
-    let secret = Secret::derive(&signing_key(key_file)?.to_bytes());
-    match upstream_login::get(client, &secret, who).await {
-        Ok(Some(login)) => match wiki.login(&login.username, &login.password).await {
-            Ok(l) => eprintln!(
-                "logged in as {}{}",
-                l.user,
-                if l.high_limits { " (high limits)" } else { "" }
-            ),
-            Err(e) => eprintln!(
-                "login as `{}` failed, following anonymously: {e}",
-                login.username
-            ),
-        },
-        Ok(None) => {}
-        Err(e) => eprintln!("stored login could not be opened, following anonymously: {e}"),
+/// One run of the follower over `wiki`, from its start until it is caught up or, without
+/// `--once`, until it fails.
+#[allow(clippy::too_many_arguments)]
+async fn pass(
+    args: &Follow,
+    client: &Client,
+    wiki: &Wiki,
+    provider: &Provider,
+    registry: &'static Registry,
+    tenant: &str,
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    actor: &str,
+) -> Result<FollowOutcome> {
+    let (windows, setting_interval, retention) = windows_of(client).await?;
+    let interval = args.interval.unwrap_or(setting_interval).max(1);
+    let from = args
+        .from
+        .as_deref()
+        .map(|t| parse_iso(t).with_context(|| format!("`{t}` is not an ISO time")))
+        .transpose()?;
+    let mut source = ProviderFollower::start(
+        client, wiki, provider, registry, tenant, windows, retention, from, seconds,
+    )
+    .await?
+    .reporting(|line| eprintln!("{line}"));
+    eprintln!(
+        "following {} from {}",
+        provider.slug,
+        mwrecent::iso(source.poller().time)
+    );
+
+    if !args.once {
+        // Until stopped: one run that waits between polls itself, so that a closed day's
+        // compaction runs beside the waits as well as the batches (0092 A9).
+        source = source.waiting(Duration::from_secs(interval), |line| eprintln!("{line}"));
     }
-    Ok(())
+    // Boxed: the follower's future is too large to keep in this one's.
+    Box::pin(run_follow(
+        store,
+        pipeline,
+        tenant,
+        &provider.slug,
+        Attestation::by(actor),
+        &mut source,
+        registry,
+        now,
+        args.batch.max(1),
+        args.once,
+    ))
+    .await
+    .context("follow")
 }
 
 /// Runs the follower.
@@ -389,8 +423,6 @@ pub async fn run(args: Follow) -> Result<()> {
     let farm = farm_of(&client).await?;
     let actor = load_actor(&client, &farm, &tenant, args.subsidiary.as_deref()).await?;
     let (store, pipeline) = store(&args.database, &farm)?;
-    let (windows, setting_interval, retention) = windows_of(&client).await?;
-    let interval = args.interval.unwrap_or(setting_interval).max(1);
 
     let agent = format!(
         "Triplespace/{} ({}; follow {})",
@@ -400,47 +432,28 @@ pub async fn run(args: Follow) -> Result<()> {
     );
     let mut wiki = Wiki::new(api, &agent).context("upstream client")?;
     if !args.anonymous {
-        log_in(&client, &mut wiki, &args.key_file, &who).await?;
+        let secret = Secret::derive(&signing_key(&args.key_file)?.to_bytes());
+        match upstream_login::get(&client, &secret, &who).await {
+            Ok(Some(login)) => match wiki.login(&login.username, &login.password).await {
+                Ok(l) => eprintln!(
+                    "logged in as {}{}",
+                    l.user,
+                    if l.high_limits { " (high limits)" } else { "" }
+                ),
+                Err(e) => eprintln!(
+                    "login as `{}` failed, following anonymously: {e}",
+                    login.username
+                ),
+            },
+            Ok(None) => {}
+            Err(e) => eprintln!("stored login could not be opened, following anonymously: {e}"),
+        }
     }
 
-    let from = args
-        .from
-        .as_deref()
-        .map(|t| parse_iso(t).with_context(|| format!("`{t}` is not an ISO time")))
-        .transpose()?;
-    // Boxed, as its follower's is in it: too large a future to keep in another's.
-    let followed = Box::pin(async {
-        let mut source = ProviderFollower::start(
-            &client, &wiki, provider, registry, &tenant, windows, retention, from, seconds,
-        )
-        .await?
-        .reporting(|line| eprintln!("{line}"));
-        eprintln!(
-            "following {} from {}",
-            provider.slug,
-            mwrecent::iso(source.poller().time)
-        );
-
-        if !args.once {
-            // Until stopped: one run that waits between polls itself, so that a closed day's
-            // compaction runs beside the waits as well as the batches (0092 A9).
-            source = source.waiting(Duration::from_secs(interval), |line| eprintln!("{line}"));
-        }
-        Box::pin(run_follow(
-            &store,
-            &pipeline,
-            &tenant,
-            &provider.slug,
-            Attestation::by(&actor),
-            &mut source,
-            registry,
-            now,
-            args.batch.max(1),
-            args.once,
-        ))
-        .await
-        .context("follow")
-    })
+    // Boxed: the follower's future is too large to keep in this one's.
+    let followed = Box::pin(pass(
+        &args, &client, &wiki, provider, registry, &tenant, &store, &pipeline, &actor,
+    ))
     .await;
     // What the wiki said of its own lag, if it refused for it (0092 A17). A pass that
     // stopped may have saved no position to keep it with, so it is recorded here (A19).
