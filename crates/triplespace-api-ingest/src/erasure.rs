@@ -16,7 +16,7 @@
 //! bytes out of the views (12 §5.2; 0039 A23). [`erase_subject`] takes every revision of
 //! an entity or a page, a file page's versions with it, or every record of a thread,
 //! whose shell stays unless `content` is named
-//! with the rest, which takes the thread whole (0006 A64). [`append_erase`] is the mechanism
+//! with the rest, which takes the thread whole (0006 A64). `append_erase` is the mechanism
 //! alone, for a caller that erases its own kind of record and keeps its own views, as
 //! unlinking an account does with its binding (`crate::accounts`).
 //!
@@ -353,12 +353,14 @@ pub struct Append<'a> {
 /// Appends an `erase` record and erases its targets' parts, recording the `erase` record
 /// as what erased them (01 §5.2). The record carries no key, even when it names one: a
 /// key's newest record is what an edit's base offset is checked against (0006 §8), which
-/// an erasure must not move (0006 A39). The views are the caller's.
+/// an erasure must not move (0006 A39). The views are the caller's, and the caller is one
+/// of this module's entry points: nothing outside it appends an `erase` record (03 §9.10).
 ///
 /// # Errors
 ///
 /// The store's.
-pub async fn append_erase(
+// 0126 §2 (A6): private to this module.
+async fn append_erase(
     store: &PgIngest,
     pipeline: &Pipeline<PgIngest>,
     cx: &mut PgCx,
@@ -390,8 +392,66 @@ pub async fn append_erase(
     Ok(at)
 }
 
+/// Erases one record whole, for the service that wrote it: an account's binding or a link,
+/// which their holder removes (03 §9.10; 0126 §2). No route's checks apply, since the
+/// record is the caller's own to take; the `erase` record is appended, the record's three
+/// core parts are erased, and the views are brought to what a rebuild would derive
+/// ([`rederive`]), with the purges and the VACUUM an edit's erasure queues, in the
+/// caller's unit of work. The row the service keeps for the record is the caller's to
+/// delete.
+///
+/// # Errors
+///
+/// The store's or a projection's; the caller rolls back.
+pub async fn erase_own_record(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    cx: &mut PgCx,
+    record: (u64, u64),
+    authority: &str,
+    actor: &str,
+    now: u64,
+) -> Result<Erased, EraseError> {
+    let (partition, target) = record;
+    let erase = Erase {
+        targets: Targets::Offsets(vec![target]),
+        parts: None,
+        reason: "privacy".into(),
+        authority: authority.into(),
+    };
+    let offset = append_erase(
+        store,
+        pipeline,
+        cx,
+        Append {
+            partition,
+            erase: &erase,
+            targets: &[(target, vec![CONTENT, COMMENT, ATTESTATION])],
+            page_id: None,
+            comment: None,
+            actor,
+            now,
+        },
+    )
+    .await?;
+    let tenant = partition_info(&*cx, partition)
+        .await
+        .map_err(EraseError::Store)?
+        .tenant;
+    // Boxed: the re-derivation's future is large, and this one is held by every future
+    // that can remove a link or a binding, which is most of the write path's.
+    let rederived = Box::pin(rederive(cx, &tenant, partition, &[target], offset))
+        .await
+        .map_err(EraseError::Store)?;
+    Ok(Erased {
+        offset,
+        parts: erase.part_names(),
+        rederived,
+    })
+}
+
 /// Erases what `erase` names in `partition` of `tenant`, as the erase route asks
-/// ([`check`], then [`append_erase`]), and brings the views to what a rebuild would derive
+/// ([`check`], then `append_erase`), and brings the views to what a rebuild would derive
 /// ([`rederive`]), all in the caller's unit of work.
 ///
 /// # Errors

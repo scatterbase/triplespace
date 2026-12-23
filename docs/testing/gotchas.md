@@ -214,6 +214,14 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   function) fails it, and Clippy, the feature powerset, the wasm build and the fuzz targets
   are then skipped. Name a private item in plain code, and run the command before pushing a
   change that adds `//!` or `///` text (2026-12-10).
+- **A large future awaited in the write path overflows a test thread's stack.** A debug
+  build keeps an awaited future inline in every future that can reach it, and a test thread
+  has 2 MiB. Calling the erasure's re-derivation from the code that removes a link or a
+  binding aborted three unrelated server tests (`create_entities`, `inverse`, `pages`) with
+  "has overflowed its stack" and SIGABRT, and no test named as failed: cargo prints only
+  "test failed, to rerun pass `--test …`", so a filter for `FAILED` shows nothing. Box the
+  large future at its call (`Box::pin(rederive(…)).await`), and after a full run look for
+  cargo's "targets failed" line as well as for failed tests (2026-12-23).
 - **A dump is named by the second its snapshot shows** (`YYYYMMDDTHHMMSSZ`), so a test that
   writes two dumps, or orders a dump against an edit, sleeps past the second between them
   (`a_suppression_withdraws_the_dumps_taken_before_it`). Postgres's `to_timestamp` reads such a

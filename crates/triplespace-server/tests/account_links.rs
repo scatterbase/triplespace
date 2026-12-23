@@ -655,6 +655,31 @@ async fn account_links() {
     let r = bob2.unlink("github:583231", Some(&token)).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.body, json!({"unlinked": "github:583231"}));
+    // 0126 §2; 03 §9.10: a link is erased through the path an edit's erasure takes, so
+    // the erased record's tag is queued for the caches and its table for the VACUUM.
+    let views = pool.server.get().await.unwrap();
+    let purged: i64 = views
+        .query_one(
+            "SELECT count(*) FROM ops.purge
+             WHERE tenant = $1 AND reason = 'erase' AND tag LIKE 'record:%'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert!(purged > 0, "the erased link's record is purged");
+    let vacuums: i64 = views
+        .query_one(
+            "SELECT count(*) FROM ops.erase_vacuum WHERE relation LIKE 'log.%'",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert!(
+        vacuums > 0,
+        "the erased link's table is queued for the VACUUM"
+    );
     let a = bob2.account().await;
     assert_eq!(link_named(&a, "github"), None, "{a}");
     assert_eq!(codes_of(&a, "can_link"), ["github"]);

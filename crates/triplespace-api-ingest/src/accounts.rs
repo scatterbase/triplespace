@@ -984,7 +984,8 @@ pub async fn unbind(
     Ok(())
 }
 
-/// Appends an `erase` of a binding record, reason class `privacy`, and erases its parts.
+/// Erases a binding record, reason class `privacy`, through the one entry point
+/// ([`crate::erasure::erase_own_record`]; 03 §9.10).
 ///
 /// # Errors
 ///
@@ -998,32 +999,14 @@ pub async fn erase_binding(
     authority: &str,
     now: u64,
 ) -> Result<(), CreateError> {
-    let erase = triplespace_projections::erasure::Erase {
-        targets: triplespace_projections::erasure::Targets::Offsets(vec![b.offset]),
-        parts: None,
-        reason: "privacy".into(),
-        authority: authority.into(),
-    };
-    crate::erasure::append_erase(
+    crate::erasure::erase_own_record(
         store,
         pipeline,
         cx,
-        crate::erasure::Append {
-            partition: b.partition,
-            erase: &erase,
-            targets: &[(
-                b.offset,
-                vec![
-                    scatter_log::body::CONTENT,
-                    scatter_log::body::COMMENT,
-                    scatter_log::body::ATTESTATION,
-                ],
-            )],
-            page_id: None,
-            comment: None,
-            actor,
-            now,
-        },
+        (b.partition, b.offset),
+        authority,
+        actor,
+        now,
     )
     .await
     .map_err(store_error)?;

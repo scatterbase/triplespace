@@ -199,6 +199,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0126 A2](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a2-the-tables-of-a-page-of-a-thread-and-of-an-entitys-revisions-are-declared) | 2026-12-22 | The tables of a page, of a thread and of an entity's revisions are declared |
 | [0126 A3](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a3-the-tables-of-an-entity-and-of-a-file-are-declared) | 2026-12-23 | The tables of an entity and of a file are declared |
 | [0126 A5](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a5-twelve-tables-of-private-that-hold-no-part-of-a-record-are-declared) | 2026-12-23 | Twelve tables of `private` that hold no part of a record are declared |
+| [0126 A6](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a6-a-binding-and-a-link-are-erased-through-the-entry-points-and-the-append-is-private) | 2026-12-23 | A binding and a link are erased through the entry points, and the append is private |
 | [0127 A1](0127-one-cache-policy-for-every-response.md#a1-the-policy-and-tag-types-and-the-check-before-any-route-uses-them) | 2026-12-22 | The policy and tag types and the check, before any route uses them |
 | [0127 A2](0127-one-cache-policy-for-every-response.md#a2-the-l1-purge-reads-a-tag-by-its-type) | 2026-12-22 | The L1 purge reads a tag by its type |
 | [0127 A3](0127-one-cache-policy-for-every-response.md#a3-the-one-writer-with-the-private-and-unstorable-answers-on-it) | 2026-12-22 | The one writer, with the private and unstorable answers on it |

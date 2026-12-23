@@ -1622,7 +1622,7 @@ An entry whose `holds` is not empty and that lacks `erase` or `hide` is a check 
 
 ### 9.10 One entry point applies an erasure
 
-*Sources: [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) §2, A4.*
+*Sources: [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) §2, A4, A6.*
 
 **Every `erase` record is appended through one function** of `triplespace-api-ingest`, the one that already serves a record, a subject and a thread ([01](01-log-and-records.md) §5.3). The append on its own (`append_erase`) is private to it, so an account's binding or a link is erased through the same path as an edit, and is re-derived, purged and vacuumed like one.
 
@@ -1632,7 +1632,7 @@ An entry whose `holds` is not empty and that lacks `erase` or `hide` is a check 
 
 **Hiding takes the same shape.** The moderation projection calls one handler for each entry whose `hide` is `flag`, and turns what they report into bumps and tags the same way.
 
-**As built** (0126 A4). `erasure::rederive` and `rederive_mirror` compose each entity they folded again, with the order of the tenant's graphs taken from the registry and the tenant's sources. The count of entities that refer to a target is still folded by the worker from the deltas the composition appends. Not built: `append_erase` is public, and an account's binding and a link call it directly; the `erasure` module has no dispatch, and its handlers are called by name.
+**As built** (0126 A4, A6). `erasure::rederive` and `rederive_mirror` compose each entity they folded again, with the order of the tenant's graphs taken from the registry and the tenant's sources. The count of entities that refer to a target is still folded by the worker from the deltas the composition appends. `append_erase` is private to `triplespace-api-ingest`'s `erasure` module, whose functions are the entry points: one for each thing erased (a record, a subject, a thread, a mirror's entity, and a service's own record), since their checks differ. An account's binding and a link go through `erase_own_record`, which re-derives, purges and queues the VACUUM as an edit's erasure does, and applies no route's check. Not built: the `erasure` module of `triplespace-projections` has no dispatch, and its handlers are called by name; the row a service keeps for an erased record (`private.binding`, `view.account_link`) is deleted by the caller, not by a handler the registry names; and the VACUUM queue does not cover `private`.
 
 ### 9.11 The erasure battery
 

@@ -103,32 +103,14 @@ async fn erase(
 ) -> Result<(), LinkFailure> {
     let partition = actors_partition(store, cx, tenant).await?;
     let offset = u64::try_from(row.offset).map_err(failed)?;
-    let erase = triplespace_projections::erasure::Erase {
-        targets: triplespace_projections::erasure::Targets::Offsets(vec![offset]),
-        parts: None,
-        reason: "privacy".into(),
-        authority: "account/links".into(),
-    };
-    crate::erasure::append_erase(
+    crate::erasure::erase_own_record(
         store,
         pipeline,
         cx,
-        crate::erasure::Append {
-            partition,
-            erase: &erase,
-            targets: &[(
-                offset,
-                vec![
-                    scatter_log::body::CONTENT,
-                    scatter_log::body::COMMENT,
-                    scatter_log::body::ATTESTATION,
-                ],
-            )],
-            page_id: None,
-            comment: None,
-            actor,
-            now,
-        },
+        (partition, offset),
+        "account/links",
+        actor,
+        now,
     )
     .await
     .map_err(failed)?;

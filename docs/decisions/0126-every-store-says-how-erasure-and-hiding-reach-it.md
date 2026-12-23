@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-23 (A5)
+- **Updated:** 2026-12-23 (A6)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -109,3 +109,10 @@ Replaced text: 03 §9.9.
 - **Source:** Direct: Claude, while building 0126 §1, 2026-12-23; unconfirmed
 - **Change:** extends §1
 - **Summary:** `account_request`, `api_key`, `autoblock`, `email`, `ip_block`, `oauth_flow`, `preference`, `rate_event`, `session`, `tenant_invitation`, `upstream_login` and `watch` have entries with `holds = []` and why: each is written by the accounts service from a request and is in no record, so an erasure of a record has nothing of its own to take from them. One call was made, and it is the reading of `holds` that these entries rest on: `holds` names the parts of a record, so a table that keeps a person's data that was never in a record (an address, a watchlist, an account request's name and statement, the reason of a block on an address) holds none of them, though erasing that person's data is a question such a table still raises, which §1 does not ask. Four tables of `private` are left undeclared because each does keep something a record holds and nothing is known to bring it to what an erasure leaves: `login` (a login record's name), `binding` (a binding record's issuer and subject), `inbox` (the records a notification is about) and `name_tombstone` (the HMAC of a released name). Chapter text: 03 §9.9.
+
+### A6. A binding and a link are erased through the entry points, and the append is private
+
+- **Date:** 2026-12-23
+- **Source:** Direct: Claude, while building 0126 §2, 2026-12-23; unconfirmed
+- **Change:** extends §2
+- **Summary:** `append_erase` is private to `triplespace-api-ingest`'s `erasure` module, and an account's binding and a link are erased through `erase_own_record` there, which appends the `erase` record, erases the record's three core parts and then brings the views to what a rebuild derives, with the purges and the VACUUM an edit's erasure queues; before, the two appended and erased and did nothing else, so the erased record's cached answers and its dead row versions stayed. Two calls were made. The entry point is the module, not one function: it has one function for each thing erased (a record, a subject, a thread, a mirror's entity, a service's own record), since their checks differ, and nothing outside the module can append. And `erase_own_record` applies no route's check, since the record is its holder's own to take: the partitions the erase route reaches, and the rule that a page's latest text is not erased, do not bind it. The row the service keeps for the record (`private.binding`, `view.account_link`) is still deleted by the caller, not by a handler the registry names. Chapter text: 03 §9.10.
