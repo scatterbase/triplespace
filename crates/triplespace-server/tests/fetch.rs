@@ -75,20 +75,25 @@ fn item(id: &str, label: &str, revid: u64) -> Value {
 /// What the stub wiki was asked: each request's line.
 type Asked = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 
+/// Whether the stub wiki refuses each request that asks for `maxlag` for its database's lag.
+type Lagging = std::sync::Arc<std::sync::atomic::AtomicBool>;
+
 /// A wiki with no recent changes whose `wbgetentities` knows `Q1` and `Q2`, fails any
 /// request that names `Q666`, and reports any other ID missing.
-async fn wiki() -> (String, Asked) {
+async fn wiki() -> (String, Asked, Lagging) {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let asked = Asked::default();
     let noted = asked.clone();
+    let lagging = Lagging::default();
+    let lags = lagging.clone();
     tokio::spawn(async move {
         loop {
             let Ok((mut socket, _)) = listener.accept().await else {
                 return;
             };
-            let noted = noted.clone();
+            let (noted, lags) = (noted.clone(), lags.clone());
             tokio::spawn(async move {
                 let mut request = Vec::new();
                 let mut chunk = [0u8; 4096];
@@ -104,7 +109,12 @@ async fn wiki() -> (String, Asked) {
                 let text = String::from_utf8_lossy(&request).into_owned();
                 let line = text.lines().next().unwrap_or_default().to_string();
                 noted.lock().unwrap().push(line.clone());
-                let answer = if line.contains("wbgetentities") && line.contains("Q666") {
+                let refuses =
+                    line.contains("maxlag=") && lags.load(std::sync::atomic::Ordering::SeqCst);
+                let answer = if refuses {
+                    json!({"error": {"code": "maxlag", "info": "Waiting for db7: 30 seconds lagged.",
+                        "host": "db7", "lag": 30, "type": "db"}})
+                } else if line.contains("wbgetentities") && line.contains("Q666") {
                     json!({"error": {"code": "internal_api_error", "info": "boom"}})
                 } else if line.contains("wbgetentities") {
                     let ids = line
@@ -139,7 +149,7 @@ async fn wiki() -> (String, Asked) {
                 let _ = socket
                     .write_all(
                         format!(
-                            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
+                            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nretry-after: 1\r\n\
                              content-length: {}\r\nconnection: close\r\n\r\n{answer}",
                             answer.len()
                         )
@@ -149,7 +159,7 @@ async fn wiki() -> (String, Asked) {
             });
         }
     });
-    (format!("http://{address}/w/api.php"), asked)
+    (format!("http://{address}/w/api.php"), asked, lagging)
 }
 
 // 0070 §3, A5, A9.
@@ -183,7 +193,7 @@ async fn queued_entities_are_fetched_by_the_followers_poll() {
     })
     .await
     .expect("instance create");
-    let (api, asked) = wiki().await;
+    let (api, asked, lagging) = wiki().await;
     source::run(source::SourceCommand::Add(source::Add {
         which: source::Which {
             at: source::At {
@@ -313,5 +323,40 @@ async fn queued_entities_are_fetched_by_the_followers_poll() {
         ["true"],
         "followed from now"
     );
+
+    // 0092 A19: a pass the wiki stops at its first read, for its database's lag, saves no
+    // position; what the wiki said still replaces what an earlier pass saved.
+    let client = triplespace_cli::common::connect(&database).await.unwrap();
+    client
+        .execute(
+            "UPDATE ops.repo_cursor SET upstream_lag = $1
+             WHERE tenant = 'reader' AND kind = 'source' AND name = 'lb'",
+            &[&json!({"type": "wikibase-queryservice", "seconds": 40848, "reading": true})],
+        )
+        .await
+        .unwrap();
+    let position = "SELECT concat_ws(' ', rc_time, updated, job) FROM ops.repo_cursor
+                    WHERE tenant = 'reader' AND kind = 'source' AND name = 'lb'";
+    let before = strings(&database, position).await;
+    asked.lock().unwrap().clear();
+    lagging.store(true, std::sync::atomic::Ordering::SeqCst);
+    let stopped = format!("{:#}", follow::run(follow_args()).await.unwrap_err());
+    assert!(stopped.contains("maxlag"), "{stopped}");
+    assert!(
+        asked.lock().unwrap().iter().all(|l| l.contains("siteinfo")),
+        "stopped at the first read"
+    );
+    assert_eq!(
+        strings(
+            &database,
+            "SELECT concat_ws(' ', upstream_lag->>'type', upstream_lag->>'host',
+                              upstream_lag->>'lag', upstream_lag->>'reading')
+             FROM ops.repo_cursor
+             WHERE tenant = 'reader' AND kind = 'source' AND name = 'lb'"
+        )
+        .await,
+        ["db db7 30.0 false"]
+    );
+    assert_eq!(strings(&database, position).await, before);
     let _ = std::fs::remove_dir_all(&dir);
 }

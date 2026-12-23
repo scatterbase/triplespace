@@ -15891,7 +15891,7 @@
                   "object",
                   "null"
                 ],
-                "description": "What the wiki said when it last refused a request for its own lag, until a request that asked for `maxlag` is answered; null otherwise.",
+                "description": "What the wiki said when it last refused a request for its own lag, until a position is saved after a request that asked for `maxlag` is answered; null otherwise.",
                 "properties": {
                   "type": {
                     "type": "string",
@@ -15904,8 +15904,11 @@
                     ]
                   },
                   "lag": {
-                    "type": "number",
-                    "description": "The lag as `maxlag` counts it."
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "description": "The lag as `maxlag` counts it, where the wiki gives it."
                   },
                   "seconds": {
                     "type": [

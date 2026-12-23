@@ -391,11 +391,11 @@ The appending transaction, tier 1 of the write path ([0083](../decisions/0083-wr
 
 ### 4.5 HTTP client and upstream access
 
-*Sources: [0033](../decisions/0033-backend-stack.md) §7, A43.*
+*Sources: [0033](../decisions/0033-backend-stack.md) §7, A43, A44.*
 
 - `reqwest` with rustls for the Wikidata Action API, WebFinger, ActivityPub delivery and cross-instance reads ([0022](../decisions/0022-federation.md)).
 - `eventsource-stream` over `reqwest` for Wikimedia EventStreams (`recentchange`, `revision-visibility-change`; [0011](../decisions/0011-logs.md) §4).
-- Every upstream request carries a policy-compliant `User-Agent`, and asks for `maxlag`, with two exceptions: the label and title caches' requests, which a reader is waiting for ([05](05-providers-and-ingest.md) §5.6), and a read, never a write, for a minute after the wiki refused one for the lag of a service beside its database and said that the database itself is not behind ([05](05-providers-and-ingest.md) §5.7). The upstream fetch budget ([0010](../decisions/0010-site-ui.md), [0012](../decisions/0012-api-requirements.md) §9) is enforced with `governor` token buckets per provider.
+- Every upstream request carries a policy-compliant `User-Agent`, and asks for `maxlag`, with three exceptions: the label and title caches' requests, which a reader is waiting for ([05](05-providers-and-ingest.md) §5.6); the question a follower puts to a wiki that refused a read for the lag of a service beside its database, how far behind the database itself is, which `maxlag` would have refused too; and, once the wiki has answered that the database is not behind, a read, never a write, for a minute ([05](05-providers-and-ingest.md) §5.7). The upstream fetch budget ([0010](../decisions/0010-site-ui.md), [0012](../decisions/0012-api-requirements.md) §9) is enforced with `governor` token buckets per provider.
 
 ### 4.6 Text and markup
 

@@ -198,6 +198,32 @@ pub async fn record_gap<C: GenericClient>(
     Ok(())
 }
 
+/// Records what the wiki said of its own lag as a follower's pass stopped (0092 A19): a
+/// pass that stops before it saves a position would otherwise leave what an earlier one
+/// saved, such as that it reads on. The position stays as it was, with the time it was
+/// saved (`updated`), and a follower with no row yet gets none.
+///
+/// # Errors
+///
+/// If the store fails.
+pub async fn record_lag<C: GenericClient>(
+    client: &C,
+    tenant: &str,
+    kind: &str,
+    name: &str,
+    said: &triplespace_upstream::Lagged,
+) -> Result<(), IngestError> {
+    client
+        .execute(
+            "UPDATE ops.repo_cursor SET upstream_lag = $4
+             WHERE tenant = $1 AND kind = $2 AND name = $3",
+            &[&tenant, &kind, &name, &upstream_lag(said)],
+        )
+        .await
+        .map_err(|e| IngestError::Store(e.to_string()))?;
+    Ok(())
+}
+
 /// How long a follower waits before polling again once caught up, and where it says so.
 type Wait = (std::time::Duration, fn(&str));
 

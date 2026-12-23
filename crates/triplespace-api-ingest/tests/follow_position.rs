@@ -282,6 +282,57 @@ async fn the_position_commits_with_the_unit_of_work() {
     assert_eq!(said().await, None);
 }
 
+/// 0092 A19: what the wiki said as a pass stopped replaces what an earlier one saved, and
+/// moves nothing else; a follower with no row gets none.
+#[tokio::test]
+async fn what_the_wiki_said_as_a_pass_stopped_is_recorded_alone() {
+    use triplespace_api_ingest::follow::{record_lag, upstream_lag};
+
+    let Some(admin) = admin_config() else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let client = fresh(admin).await;
+    client
+        .execute(
+            "INSERT INTO ops.repo_cursor (tenant, kind, name, rc_time, updated, upstream_lag)
+             VALUES ('', 'provider', 'wikidata', to_timestamp($1::bigint),
+                     to_timestamp($1::bigint), $2)",
+            &[
+                &i64::try_from(LOAD).unwrap(),
+                &serde_json::json!({"type": "wikibase-queryservice", "reading": true}),
+            ],
+        )
+        .await
+        .unwrap();
+    let said = triplespace_upstream::Lagged {
+        kind: "db".into(),
+        host: None,
+        lag: None,
+        seconds: None,
+        wait: 5,
+        at: LATER,
+        reading: false,
+    };
+    for name in ["wikidata", "openalex"] {
+        record_lag(&client, "", KIND_PROVIDER, name, &said)
+            .await
+            .unwrap();
+    }
+    let rows = client
+        .query(
+            "SELECT name, upstream_lag, EXTRACT(EPOCH FROM updated)::bigint FROM ops.repo_cursor",
+            &[],
+        )
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].get::<_, String>(0), "wikidata");
+    assert_eq!(rows[0].get::<_, serde_json::Value>(1), upstream_lag(&said));
+    assert_eq!(rows[0].get::<_, i64>(2), i64::try_from(LOAD).unwrap());
+    assert_eq!(at(&client).await.rc_time, Some(LOAD));
+}
+
 /// A wiki that refuses what asks for `maxlag` for its query service's lag while the flag
 /// is set, and answers everything else.
 async fn lagging_wiki() -> (

@@ -18,15 +18,17 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, Subcommand};
 use mwrecent::Windows;
 use mwrecent::parse_iso;
-use scatter_ingest::follow::run_follow;
+use scatter_ingest::follow::{FollowOutcome, run_follow};
 use scatter_ingest::write::Attestation;
-use scatter_providers::Registry;
+use scatter_projection::Pipeline;
+use scatter_providers::{Provider, Registry};
 use tokio_postgres::Client;
 use triplespace_accounts::Secret;
 use triplespace_accounts::settings::load;
 use triplespace_accounts::settings::value::duration_seconds;
 use triplespace_accounts::upstream_login::{self, Follower};
-use triplespace_api_ingest::follow::{ProviderFollower, position};
+use triplespace_api_ingest::PgIngest;
+use triplespace_api_ingest::follow::{ProviderFollower, position, record_lag};
 use triplespace_upstream::Wiki;
 
 use crate::accounts::secret_from;
@@ -344,6 +346,60 @@ fn lag_line(slug: &str, said: &triplespace_upstream::Lagged) -> String {
     format!("{slug} reports lag (`{}`{host}{behind}): {did}", said.kind)
 }
 
+/// One run of the follower over `wiki`, from its start until it is caught up or, without
+/// `--once`, until it fails.
+#[allow(clippy::too_many_arguments)]
+async fn pass(
+    args: &Follow,
+    client: &Client,
+    wiki: &Wiki,
+    provider: &Provider,
+    registry: &'static Registry,
+    tenant: &str,
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    actor: &str,
+) -> Result<FollowOutcome> {
+    let (windows, setting_interval, retention) = windows_of(client).await?;
+    let interval = args.interval.unwrap_or(setting_interval).max(1);
+    let from = args
+        .from
+        .as_deref()
+        .map(|t| parse_iso(t).with_context(|| format!("`{t}` is not an ISO time")))
+        .transpose()?;
+    let mut source = ProviderFollower::start(
+        client, wiki, provider, registry, tenant, windows, retention, from, seconds,
+    )
+    .await?
+    .reporting(|line| eprintln!("{line}"));
+    eprintln!(
+        "following {} from {}",
+        provider.slug,
+        mwrecent::iso(source.poller().time)
+    );
+
+    if !args.once {
+        // Until stopped: one run that waits between polls itself, so that a closed day's
+        // compaction runs beside the waits as well as the batches (0092 A9).
+        source = source.waiting(Duration::from_secs(interval), |line| eprintln!("{line}"));
+    }
+    // Boxed: the follower's future is too large to keep in this one's.
+    Box::pin(run_follow(
+        store,
+        pipeline,
+        tenant,
+        &provider.slug,
+        Attestation::by(actor),
+        &mut source,
+        registry,
+        now,
+        args.batch.max(1),
+        args.once,
+    ))
+    .await
+    .context("follow")
+}
+
 /// Runs the follower.
 pub async fn run(args: Follow) -> Result<()> {
     let client = connect(&args.database).await?;
@@ -367,8 +423,6 @@ pub async fn run(args: Follow) -> Result<()> {
     let farm = farm_of(&client).await?;
     let actor = load_actor(&client, &farm, &tenant, args.subsidiary.as_deref()).await?;
     let (store, pipeline) = store(&args.database, &farm)?;
-    let (windows, setting_interval, retention) = windows_of(&client).await?;
-    let interval = args.interval.unwrap_or(setting_interval).max(1);
 
     let agent = format!(
         "Triplespace/{} ({}; follow {})",
@@ -396,45 +450,22 @@ pub async fn run(args: Follow) -> Result<()> {
         }
     }
 
-    let from = args
-        .from
-        .as_deref()
-        .map(|t| parse_iso(t).with_context(|| format!("`{t}` is not an ISO time")))
-        .transpose()?;
-    let mut source = ProviderFollower::start(
-        &client, &wiki, provider, registry, &tenant, windows, retention, from, seconds,
-    )
-    .await?
-    .reporting(|line| eprintln!("{line}"));
-    eprintln!(
-        "following {} from {}",
-        provider.slug,
-        mwrecent::iso(source.poller().time)
-    );
-
-    if !args.once {
-        // Until stopped: one run that waits between polls itself, so that a closed day's
-        // compaction runs beside the waits as well as the batches (0092 A9).
-        source = source.waiting(Duration::from_secs(interval), |line| eprintln!("{line}"));
-    }
     // Boxed: the follower's future is too large to keep in this one's.
-    let outcome = Box::pin(run_follow(
-        &store,
-        &pipeline,
-        &tenant,
-        &provider.slug,
-        Attestation::by(&actor),
-        &mut source,
-        registry,
-        now,
-        args.batch.max(1),
-        args.once,
+    let followed = Box::pin(pass(
+        &args, &client, &wiki, provider, registry, &tenant, &store, &pipeline, &actor,
     ))
-    .await
-    .context("follow")?;
-    // What the wiki said of its own lag, if it refused for it (0092 A17).
-    wiki.lagged()
-        .inspect(|said| eprintln!("{}", lag_line(&provider.slug, said)));
+    .await;
+    // What the wiki said of its own lag, if it refused for it (0092 A17). A pass that
+    // stopped may have saved no position to keep it with, so it is recorded here (A19).
+    if let Some(said) = wiki.lagged() {
+        eprintln!("{}", lag_line(&provider.slug, &said));
+        if followed.is_err()
+            && let Err(e) = record_lag(&client, &who.tenant, &who.kind, &provider.slug, &said).await
+        {
+            eprintln!("the lag could not be recorded: {e}");
+        }
+    }
+    let outcome = followed?;
     let pos = position(&client, &who.tenant, &who.kind, &provider.slug).await?;
     println!(
         "{} rows in {} batch(es): {} created, {} updated, {} unchanged, {} rejected, {} tombstoned, {} redirected; {} late, {} stale; at {}",

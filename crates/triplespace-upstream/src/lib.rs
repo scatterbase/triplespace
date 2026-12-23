@@ -43,13 +43,13 @@ const ASK_AGAIN: Duration = Duration::from_mins(1);
 pub struct Lagged {
     /// The kind of lag, the refusal's `type`: `db`, `wikibase-queryservice`, …; empty when
     /// the wiki named none. Also `db` when the refusal named a service and the wiki then
-    /// said that its database is behind too (0092 A18).
+    /// said that its database is behind too, or did not say how far behind it is (0092 A18).
     pub kind: String,
     /// The host the wiki was waiting for, when it named one.
     pub host: Option<String>,
     /// The lag as `maxlag` counts it. A wiki may scale a service's lag for this figure, as
-    /// Wikidata divides its query service's by sixty.
-    pub lag: f64,
+    /// Wikidata divides its query service's by sixty. `None` when the wiki gave no figure.
+    pub lag: Option<f64>,
     /// The service's own lag in seconds, when the refusal gives it (`queryserviceLag`).
     pub seconds: Option<u64>,
     /// The seconds the wiki asked the client to wait (`Retry-After`).
@@ -264,31 +264,37 @@ impl Wiki {
                             // The refusal names only the larger lag, so the database may be
                             // behind too: ask, in a request of its own (0092 A18).
                             pause(wait).await;
-                            match self.database_lag().await? {
-                                Some((_, lag)) if lag <= f64::from(MAXLAG) => {}
-                                Some((host, lag)) => {
-                                    info =
-                                        format!("Waiting for the database: {lag} seconds lagged.");
-                                    said = Lagged {
-                                        kind: "db".to_string(),
-                                        host,
-                                        lag,
-                                        seconds: None,
-                                        wait,
-                                        at: epoch(),
-                                        reading: false,
-                                    };
-                                }
-                                // The wiki did not say, which stops a read as a lag it does
-                                // not name does.
-                                None => said.reading = false,
+                            let database = self.database_lag().await;
+                            // A wiki that does not say stops the read as its database's
+                            // lag does, with no figure to keep.
+                            let (host, lag) = match &database {
+                                Ok(Some((host, lag))) => (host.clone(), Some(*lag)),
+                                Ok(None) | Err(_) => (None, None),
+                            };
+                            if lag.is_none_or(|lag| lag > f64::from(MAXLAG)) {
+                                info = lag.map_or_else(
+                                    || "The wiki does not give its database's lag.".to_string(),
+                                    |lag| {
+                                        format!("Waiting for the database: {lag} seconds lagged.")
+                                    },
+                                );
+                                said = Lagged {
+                                    kind: "db".to_string(),
+                                    host,
+                                    lag,
+                                    seconds: None,
+                                    wait,
+                                    at: epoch(),
+                                    reading: false,
+                                };
+                            }
+                            if let Err(e) = database {
+                                self.refused(said);
+                                return Err(e);
                             }
                         }
                         let reading = said.reading;
-                        if let Ok(mut l) = self.lag.lock() {
-                            l.without_until = reading.then(|| Instant::now() + ASK_AGAIN);
-                            l.last = Some(said);
-                        }
+                        self.refused(said);
                         if reading {
                             params.retain(|(k, _)| *k != "maxlag");
                             asks = false;
@@ -311,6 +317,15 @@ impl Wiki {
                 other => return Err(UpstreamError::Status(other)),
             };
             pause(wait).await;
+        }
+    }
+
+    /// Keeps what a refusal for lag said, and whether the reads after it go without
+    /// `maxlag` (0092 A17).
+    fn refused(&self, said: Lagged) {
+        if let Ok(mut l) = self.lag.lock() {
+            l.without_until = said.reading.then(|| Instant::now() + ASK_AGAIN);
+            l.last = Some(said);
         }
     }
 
@@ -442,7 +457,7 @@ fn lagged(body: &str, wait: u64, read: bool) -> Lagged {
         reading: read && BESIDE_THE_DATABASE.contains(&kind.as_str()),
         kind,
         host: e["host"].as_str().map(str::to_string),
-        lag: e["lag"].as_f64().unwrap_or(0.0),
+        lag: e["lag"].as_f64(),
         seconds: e["queryserviceLag"].as_u64(),
         wait,
         at: epoch(),
@@ -503,7 +518,10 @@ mod tests {
         let said = lagged(service, 5, true);
         assert_eq!(said.kind, "wikibase-queryservice");
         assert_eq!(said.host.as_deref(), Some("wdqs1021"));
-        assert_eq!((said.seconds, said.wait), (Some(40848), 5));
+        assert_eq!(
+            (said.lag, said.seconds, said.wait),
+            (Some(680.8), Some(40848), 5)
+        );
         assert!(said.reading, "a read goes on past a query service's lag");
         assert!(!lagged(service, 5, false).reading, "a write does not");
         let replica = r#"{"error":{"code":"maxlag","info":"Waiting for db1: 7 seconds lagged.","host":"db1","lag":7,"type":"db"}}"#;
@@ -512,10 +530,9 @@ mod tests {
             "nor a read past the database's"
         );
         let unnamed = r#"{"error":{"code":"maxlag","info":"Waiting"}}"#;
-        assert!(
-            !lagged(unnamed, 5, true).reading,
-            "nor past a lag the wiki did not name"
-        );
+        let said = lagged(unnamed, 5, true);
+        assert!(!said.reading, "nor past a lag the wiki did not name");
+        assert_eq!(said.lag, None, "of which it gave no figure");
     }
 
     // 0092 A18: the shapes MediaWiki gives `siprop=dbrepllag`.
