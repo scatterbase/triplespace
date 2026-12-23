@@ -108,6 +108,34 @@ pub async fn names<C: PgClient>(
         .collect())
 }
 
+/// The names of some actor keys, on the tenant before the instance: each key that has a row,
+/// with the name of the first row where it has one. A reader with no principal: a request
+/// reaches these names through [`crate::acl_read::Viewer::actors`] (09 §9.9).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn names_here_or_shared<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    keys: &[String],
+) -> Result<Vec<(String, Option<String>)>, Error> {
+    if keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(client
+        .query(
+            "SELECT DISTINCT ON (actor_key) actor_key, name
+             FROM view.actor WHERE actor_key = ANY($1) AND tenant IN ($2, '')
+             ORDER BY actor_key, (tenant = $2) DESC",
+            &[&keys, &tenant],
+        )
+        .await?
+        .iter()
+        .map(|r| (r.get(0), r.get(1)))
+        .collect())
+}
+
 /// What to show for each of some actor keys, on the tenant before the instance: the name,
 /// else what the source called the actor, else the key. A key no row names is left out.
 ///

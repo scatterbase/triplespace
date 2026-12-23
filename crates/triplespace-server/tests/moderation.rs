@@ -7709,6 +7709,12 @@ async fn a_write_meets_the_restriction_on_what_it_writes_to() {
             assert!(!shown.contains(&bob_key), "the key is not shown: {shown}");
         }
     }
+    // 0128 §1: the route reads the account through the viewer (`Viewer::actor_named`), which
+    // answers a hidden one as none and a visible one with its key and name.
+    let r = anon.rest("GET", "/actor/Carol", None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["name"], "Carol", "{}", r.body);
+    assert!(r.body["key"].is_string(), "{}", r.body);
 }
 
 /// Two decisions the reading of 2026-12-08 waited on (W6, W11; 09 §2.2, §3.2, §4.2).

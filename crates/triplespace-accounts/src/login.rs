@@ -3,7 +3,7 @@
 //! username-and-password form for primary accounts, checked against the password of the
 //! login the account is bound to. Neither is offered to the other kind of account.
 
-use scatter_actors::actor::{ActorKind, ActorStatus, normalize_name};
+use scatter_actors::actor::{ActorKind, ActorStatus, UserName};
 use tokio_postgres::GenericClient;
 
 use crate::keys::{KeyAuth, authenticate_label};
@@ -38,11 +38,11 @@ async fn by_name<C: GenericClient>(
     tenant: &str,
     name: &str,
 ) -> Result<Option<(String, ActorKind, ActorStatus)>, AccountsError> {
-    let name = normalize_name(name);
+    let name = UserName::normalize(name);
     let row = client
         .query_opt(
             "SELECT actor_key, kind, status FROM view.actor WHERE tenant = $1 AND name = $2",
-            &[&tenant, &name],
+            &[&tenant, &name.as_str()],
         )
         .await?;
     Ok(row.map(|r| {

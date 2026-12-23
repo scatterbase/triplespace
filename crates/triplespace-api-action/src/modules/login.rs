@@ -154,7 +154,7 @@ pub async fn clientlogin(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             ctx.set_cookie = Some(set_cookie(&ctx.app, &s.id, session::LIFETIME.as_secs()));
             Ok(ApiResponse::ok(json!({"clientlogin": {
                 "status": "PASS",
-                "username": scatter_actors::actor::normalize_name(&username),
+                "username": scatter_actors::actor::UserName::normalize(&username).as_str(),
             }})))
         }
         Err(LoginError::SubsidiaryPassword(n)) => Ok(ApiResponse::ok(json!({"clientlogin": {

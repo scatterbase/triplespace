@@ -58,9 +58,7 @@ pub use acl::{
     TargetError, Visibility, check_lock_out_change, check_on, current_acl, may_include,
     read_decision, visibility,
 };
-pub use actor::{
-    ActorKind, ActorRecord, ActorRecordError, ActorStatus, check_name, normalize_name,
-};
+pub use actor::{ActorKind, ActorRecord, ActorRecordError, ActorStatus, UserName, check_name};
 pub use autoconfirm::AutoconfirmThreshold;
 pub use enclosure::{Enclosure, chain};
 pub use evaluate::{

@@ -307,7 +307,7 @@ pub fn has_random_prefix(name: &str) -> bool {
 /// as every name is (0102 §1).
 #[must_use]
 pub fn derived_name(label: &str, username: &str) -> String {
-    scatter_actors::actor::normalize_name(&format!("{label}-{username}"))
+    scatter_actors::actor::UserName::normalize(&format!("{label}-{username}")).into_string()
 }
 
 /// The strict name for an issuer's username, where the issuer serves login through
@@ -544,7 +544,7 @@ mod tests {
         let drawn = random_name().unwrap();
         assert!(is_random_name(&drawn), "{drawn}");
         assert_eq!(
-            scatter_actors::actor::normalize_name(&drawn),
+            scatter_actors::actor::UserName::normalize(&drawn).as_str(),
             drawn,
             "a drawn name is a normal name"
         );

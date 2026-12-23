@@ -154,22 +154,14 @@ pub async fn title_of(
                 .map(|p| (p.ns, site.prefixed(p.ns, &p.title)))
         }
         watch::kind::ACTOR => {
-            let hidden = triplespace_projections::acl_read::hidden_actors(
-                db,
-                tenant,
-                std::slice::from_ref(&w.id),
-                |g| ctx.caller.effective.reads_in(g),
-                scatter_actors::Timestamp(crate::edit::now_micros()),
-            )
-            .await
-            .map_err(|e| internal(&e))?;
-            if hidden.contains(&w.id) {
-                None
-            } else {
-                queries::actors::name(db, tenant, &w.id)
-                    .await?
-                    .map(|name| (2, site.prefixed(2, &name)))
-            }
+            // 09 §9.9: the name as the holder may see it now, or none.
+            ctx.viewer()
+                .await?
+                .actor(db, &w.id)
+                .await
+                .map_err(|e| internal(&e))?
+                .name()
+                .map(|name| (2, site.prefixed(2, name)))
         }
         watch::kind::TITLE => w.id.split_once(':').and_then(|(ns, t)| {
             let ns: i32 = ns.parse().ok()?;

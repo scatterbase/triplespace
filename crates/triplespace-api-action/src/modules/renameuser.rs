@@ -12,7 +12,7 @@
 //! instance for strict names (0102 §5, A2). MediaWiki's `movepages` and
 //! `suppressredirect` are accepted and ignored: a user page is not moved.
 
-use scatter_actors::actor::normalize_name;
+use scatter_actors::actor::UserName;
 use scatter_actors::issuer::IssuerRegistry;
 use scatter_projection::Backend as _;
 use serde_json::json;
@@ -97,7 +97,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let mut cx = store.begin().await.map_err(ApiError::internal)?;
     let tenant = ctx.tenant.slug.clone();
     let done = async {
-        let to = if derived.as_deref() == Some(normalize_name(&new_name).as_str()) {
+        let to = if derived.as_deref() == Some(UserName::normalize(&new_name).as_str()) {
             check_derived(&mut cx, ctx.app.secret(), &tenant, &new_name).await?
         } else {
             check_available(&mut cx, ctx.app.secret(), &tenant, &new_name).await?

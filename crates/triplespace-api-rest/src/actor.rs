@@ -18,6 +18,7 @@ use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::http_cache::{self, Class};
 use triplespace_api_ingest::links;
 use triplespace_projections::queries::{self, actors::Link};
+use triplespace_projections::shown::ShownActor;
 
 use crate::entity_route::{error, internal};
 use crate::settings::prelude_inside;
@@ -37,6 +38,15 @@ pub(crate) fn link_json(registry: &IssuerRegistry, target: &LinkTarget, row: &Li
             issuer.and_then(|i| i.oauth.as_ref()).and_then(|o| o.page_for(u))
         }),
     })
+}
+
+/// An actor as the REST API writes one (09 §9.9; 0128 §1): its key and name, or `null`
+/// for an actor hidden from the reader.
+pub(crate) fn actor_json(actor: &ShownActor) -> Value {
+    match actor.key() {
+        Some(key) => json!({"key": key, "name": actor.name()}),
+        None => Value::Null,
+    }
 }
 
 fn none(key: &str) -> Response {
@@ -76,8 +86,18 @@ pub async fn get(
     // such account echoes what was asked, never the key it resolved to, so that a hidden
     // account answers as a name with no account does (0122 A7).
     let asked_for = key.trim().to_owned();
-    let key = match queries::actors::key_of(db, &tenant.slug, &asked_for).await {
-        Ok(Some((k, _))) => k,
+    let viewer =
+        match triplespace_api_action::pages::viewer_of(&app, db, &tenant.slug, &caller.effective)
+            .await
+        {
+            Ok(v) => v,
+            Err(e) => return internal(&e),
+        };
+    let key = match viewer.actor_named(db, &asked_for).await {
+        Ok(Some(a)) => match a.key() {
+            Some(k) => k.to_owned(),
+            None => return none(&asked_for),
+        },
         Ok(None) => return none(&asked_for),
         Err(e) => return internal(&e),
     };
@@ -94,22 +114,11 @@ pub async fn get(
     let mut asked = vec![key.clone()];
     asked.extend(account.operator.clone());
     asked.extend(bots.iter().map(|(k, _, _)| k.clone()));
-    let effective = &caller.effective;
-    let hidden = match triplespace_projections::acl_read::hidden_actors(
-        db,
-        &tenant.slug,
-        &asked,
-        |g| effective.reads_in(g),
-        scatter_actors::Timestamp(triplespace_api_action::edit::now_micros()),
-    )
-    .await
-    {
-        Ok(h) => h,
+    let shown = match viewer.actors(db, &asked).await {
+        Ok(s) => s,
         Err(e) => return internal(&e),
     };
-    if hidden.contains(&key) {
-        return none(&asked_for);
-    }
+    let visible = |k: &str| shown.get(k).filter(|a| !a.is_hidden());
     let held = match links::of(db, &tenant.slug, &key).await {
         Ok(l) => l,
         Err(e) => return internal(&e),
@@ -144,17 +153,16 @@ pub async fn get(
             "required_link": (required != "none").then_some(required),
         });
     }
-    if let Some(operator) = account.operator.filter(|o| !hidden.contains(o)) {
-        let name = match queries::actors::name(db, &tenant.slug, &operator).await {
-            Ok(n) => n,
-            Err(e) => return internal(&e),
-        };
-        body["operator"] = json!({"key": operator, "name": name});
+    if let Some(operator) = account.operator.as_deref().and_then(visible) {
+        body["operator"] = actor_json(operator);
     } else if account.kind != "bot" {
         body["subsidiaries"] = bots
             .iter()
-            .filter(|(k, _, _)| !hidden.contains(k))
-            .map(|(k, name, status)| json!({"key": k, "name": name, "status": status}))
+            .filter_map(|(k, _, status)| {
+                let mut v = actor_json(visible(k)?);
+                v["status"] = json!(status);
+                Some(v)
+            })
             .collect();
     }
     http_cache::respond(

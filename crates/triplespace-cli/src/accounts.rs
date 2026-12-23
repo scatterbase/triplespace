@@ -57,7 +57,7 @@ pub(crate) async fn actor_key<C: GenericClient>(
             Ok((key, row.get(0)))
         }
         (Some(name), None) => {
-            let name = scatter_actors::actor::normalize_name(name);
+            let name = scatter_actors::actor::UserName::normalize(name).into_string();
             let row = client
                 .query_opt(
                     "SELECT actor_key FROM view.actor WHERE tenant = $1 AND name = $2",
@@ -296,7 +296,10 @@ pub async fn create_subsidiary(
         .conn()
         .query_opt(
             "SELECT 1 FROM view.actor WHERE tenant = $1 AND name = $2",
-            &[&tenant, &scatter_actors::actor::normalize_name(name)],
+            &[
+                &tenant,
+                &scatter_actors::actor::UserName::normalize(name).as_str(),
+            ],
         )
         .await?;
     if taken.is_some() {

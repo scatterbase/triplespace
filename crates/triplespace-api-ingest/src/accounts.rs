@@ -15,7 +15,7 @@
 //! itself when a person registers, which `list=logevents` shows as `newusers/create`,
 //! and by its creator or reviewer otherwise, `newusers/create2` (16 §2.3).
 
-use scatter_actors::actor::{ActorRecord, ActorStatus, check_name, normalize_name};
+use scatter_actors::actor::{ActorRecord, ActorStatus, UserName};
 use scatter_actors::issuer::IssuerRegistry;
 use scatter_actors::key::ActorKey;
 use scatter_ingest::store::{IngestStore as _, Sequence};
@@ -174,8 +174,9 @@ pub(crate) async fn available(
     name: &str,
     derived: bool,
 ) -> Result<String, CreateError> {
-    let name = normalize_name(name);
-    check_name(&name).map_err(CreateError::InvalidName)?;
+    let name = UserName::normalize(name);
+    name.check().map_err(CreateError::InvalidName)?;
+    let name = name.into_string();
     // Every OAuth issuer's `{label}-` is reserved for the names its usernames derive
     // (0102 §2): a subsidiary, a name the CLI makes or a chosen name never has one.
     if !derived && let Some(i) = registry().reserving(&name) {
@@ -270,11 +271,11 @@ pub async fn create(
     now: u64,
 ) -> Result<String, CreateError> {
     if logins::random_names(cx.conn()).await.map_err(store_error)? {
-        let chosen = normalize_name(name);
+        let chosen = UserName::normalize(name);
         let name = if chosen.is_empty() {
             draw_name(cx, secret, tenant).await?
-        } else if logins::is_random_name(&chosen) {
-            available(cx, secret, tenant, &chosen, true).await?
+        } else if logins::is_random_name(chosen.as_str()) {
+            available(cx, secret, tenant, chosen.as_str(), true).await?
         } else {
             return Err(CreateError::RandomName);
         };
@@ -294,8 +295,8 @@ pub async fn create(
     };
     let name = match &derived {
         Some(d) => {
-            let chosen = normalize_name(name);
-            if !chosen.is_empty() && chosen != *d {
+            let chosen = UserName::normalize(name);
+            if !chosen.is_empty() && chosen.as_str() != d {
                 return Err(CreateError::StrictName(d.clone()));
             }
             available(cx, secret, tenant, d, true).await?

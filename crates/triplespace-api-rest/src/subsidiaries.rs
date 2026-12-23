@@ -281,7 +281,7 @@ pub async fn create(
     match made {
         Ok(key) => match scatter_projection::Backend::commit(store, cx).await {
             Ok(()) => {
-                let name = scatter_actors::actor::normalize_name(name);
+                let name = scatter_actors::actor::UserName::normalize(name).into_string();
                 private_json(
                     &headers,
                     StatusCode::CREATED,

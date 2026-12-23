@@ -987,14 +987,14 @@ The agreement is tested (§5.8 case 9).
 
 ### 9.3 The query layer is closed
 
-*Sources: [0118](../decisions/0118-enforcement-below-the-handler.md) §4, A20; [0128](../decisions/0128-actors-and-credentials-reach-a-response-through-checked-types.md) §1.*
+*Sources: [0118](../decisions/0118-enforcement-below-the-handler.md) §4, A20; [0128](../decisions/0128-actors-and-credentials-reach-a-response-through-checked-types.md) §1, A3.*
 
 **No handler holds SQL on `view` or `log`.** Every read of those schemas on a principal's behalf is a function of the crate that owns the tables ([22](22-crates-and-stack.md) §1.2 rule 13), and it takes the `Viewer` and applies it inside:
 
 - **A lookup** by title, ID or revision returns what the viewer may read, or nothing.
 - **A list** is filtered in its SQL, through shared predicate builders: one for pages, one for entities, and the feed's for activity rows. Limits, counts and continuation are therefore computed over visible rows, and no row is fetched and then dropped.
 - **A content reader** (an entity's current state, a revision's text or state, a thread's body, the labels a rendered link shows) takes the viewer as a lookup does.
-- **Redaction** of a hidden name and of a record's hidden parts is one function over a row, used by every list. An actor reaches a row only as the viewer may see it (§9.9). The type that holds a list to this is not built yet (§9.9).
+- **Redaction** of a hidden name and of a record's hidden parts is one function over a row, used by every list. An actor reaches a row only as the viewer may see it (§9.9). The type is built and the lists do not hold it yet (§9.9).
 
 The API crates receive no database client. A request's context exposes the viewer-taking functions and the unit of work of §9.4, and nothing that runs a statement.
 
@@ -1122,7 +1122,7 @@ The last three rows are what the layers do not give by themselves. Three rules c
 
 ### 9.9 An actor reaches a response as the viewer may see it
 
-*Sources: [0128](../decisions/0128-actors-and-credentials-reach-a-response-through-checked-types.md) §1, A1; [0117](../decisions/0117-rollback.md) A6.*
+*Sources: [0128](../decisions/0128-actors-and-credentials-reach-a-response-through-checked-types.md) §1, A1, A3; [0117](../decisions/0117-rollback.md) A6.*
 
 **`ShownActor` is the only form of an actor a response can hold.** The viewer (§9.2) turns an actor's key into one: `Named`, with the key and the name, where §6.3 lets this viewer see the name, or `Hidden`, which holds neither. Its fields are private, and the viewer is its only maker: `Viewer::actor(key)` and `Viewer::actors(keys)`, which read the hidden names of the viewer's index (§9.2), so that whether a name is hidden is decided in one place.
 
@@ -1132,4 +1132,4 @@ The last three rows are what the layers do not give by themselves. Three rules c
 - **A hidden account is no account.** `Viewer::actor_named(name)` answers `None` for a name with no account and for a hidden one alike, so a route that looks an actor up by name cannot tell the two apart ([0122](../decisions/0122-credential-registries.md) A7).
 - **A write copies only what every reader may see.** A record that names another actor in its text, such as a rollback's summary, is kept in the log and shown to every reader, so it takes the name from a `ShownActor` built for a reader who may see no hidden name, never for the writer: a name hidden from anyone is not copied into a new record, even when the writer may see it (§6.7; [0117](../decisions/0117-rollback.md) A6).
 
-Not built: there is no `ShownActor`, and each caller still tests `acl_read::hidden_actors` and redacts what it holds. Two of the rules above hold by hand: `GET /actor/{name}` answers a hidden account as a missing one ([0122](../decisions/0122-credential-registries.md) A7), and `action=rollback` names no actor hidden from anyone in its summary (§6.7).
+**As built** (0128 A3). `ShownActor` is `triplespace_projections::shown`'s, with `Viewer::actor`, `Viewer::actors` and `Viewer::actor_named` as its only makers; a named actor holds its key and the name of the tenant's row, else the instance's, where a row names it. Four callers reach an actor through them: `GET /actor/{name}` for the account, its operator and its bots, a thread's target given by name, the Action API's test of whether a name is hidden (which `action=rollback` and `action=userrights` ask), and a watched account's title. The REST API's function from a `ShownActor` to its fields is `actor_json`, which that route uses. Not built: a feed's, a list's and a job's rows still carry a key and a flag, the Action API has no one function that writes its actor fields, the readers of `queries::actors` that return a raw name are still reachable from a request, and the other callers (blocks, `prop=imageinfo`, a diff's authors, jobs, threads' authors, notifications, the feed, a bundle) still test `acl_read::hidden_actors` and redact what they hold. `action=rollback` names no actor hidden from anyone in its summary by hand (§6.7).

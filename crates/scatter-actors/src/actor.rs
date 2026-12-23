@@ -257,29 +257,70 @@ pub fn check_name(name: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Normalizes a name as MediaWiki does before checking it: underscores to spaces, runs of
-/// spaces collapsed, trimmed, first letter capitalized.
-#[must_use]
-pub fn normalize_name(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut last_space = true;
-    for c in input.chars() {
-        let c = if c == '_' { ' ' } else { c };
-        if c == ' ' {
-            if !last_space {
-                out.push(' ');
+/// A user name in its normal form, as MediaWiki normalizes one before checking it: underscores
+/// to spaces, runs of spaces collapsed, trimmed, first letter capitalized. [`UserName::normalize`]
+/// is the only way to make one (0129 §2; 22 §1.2 rule 14), so a name as written and a normalized
+/// name are different types and do not compare. It dereferences to nothing and equals no `str`: take [`UserName::as_str`]
+/// where the text goes out.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct UserName(String);
+
+impl UserName {
+    /// The normal form of a name as written.
+    #[must_use]
+    pub fn normalize(input: &str) -> Self {
+        let mut out = String::with_capacity(input.len());
+        let mut last_space = true;
+        for c in input.chars() {
+            let c = if c == '_' { ' ' } else { c };
+            if c == ' ' {
+                if !last_space {
+                    out.push(' ');
+                }
+                last_space = true;
+            } else {
+                out.push(c);
+                last_space = false;
             }
-            last_space = true;
-        } else {
-            out.push(c);
-            last_space = false;
         }
+        let trimmed = out.trim_end();
+        let mut chars = trimmed.chars();
+        Self(match chars.next() {
+            Some(first) => first.to_uppercase().chain(chars).collect(),
+            None => String::new(),
+        })
     }
-    let trimmed = out.trim_end();
-    let mut chars = trimmed.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
+
+    /// The normalized text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// The normalized text, owned.
+    #[must_use]
+    pub fn into_string(self) -> String {
+        self.0
+    }
+
+    /// Whether nothing was written.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Whether the name may be an account's ([`check_name`]).
+    ///
+    /// # Errors
+    /// The reason it may not.
+    pub fn check(&self) -> Result<(), &'static str> {
+        check_name(&self.0)
+    }
+}
+
+impl std::fmt::Display for UserName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
     }
 }
 
@@ -362,8 +403,18 @@ mod tests {
 
     #[test]
     fn names() {
-        assert_eq!(normalize_name("  example_user  name "), "Example user name");
-        assert_eq!(normalize_name("élan"), "Élan");
+        // 0129 §2: one normalizer, and its result is a type of its own.
+        assert_eq!(
+            UserName::normalize("  example_user  name ").as_str(),
+            "Example user name"
+        );
+        assert_eq!(UserName::normalize("élan").to_string(), "Élan");
+        assert_eq!(
+            UserName::normalize("example_user"),
+            UserName::normalize(" Example  user ")
+        );
+        assert!(UserName::normalize("  ").is_empty());
+        assert!(UserName::normalize("bad@name").check().is_err());
         assert!(check_name("Example").is_ok());
         assert!(check_name("Example-bot").is_ok());
         assert!(check_name("Ünïcode Name").is_ok());

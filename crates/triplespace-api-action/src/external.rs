@@ -1143,8 +1143,8 @@ pub async fn create_bound(
     };
     let name = match &derived {
         Some(d) => {
-            let chosen = scatter_actors::actor::normalize_name(name);
-            if !chosen.is_empty() && chosen != *d {
+            let chosen = scatter_actors::actor::UserName::normalize(name);
+            if !chosen.is_empty() && chosen.as_str() != d {
                 return Ok(Conclusion::Refused(Refusal {
                     code: "ts-strict-name",
                     message: format!(

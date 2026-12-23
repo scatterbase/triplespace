@@ -10,7 +10,7 @@
 //! every key and every session opened with one (07 §4.4); reactivating only clears the
 //! status, and the operator then issues a key.
 
-use scatter_actors::actor::{ActorRecord, ActorStatus, normalize_name};
+use scatter_actors::actor::{ActorRecord, ActorStatus};
 use scatter_actors::key::ActorKey;
 use scatter_ingest::store::{IngestStore as _, Sequence};
 use scatter_ingest::write::append_projected;
@@ -101,7 +101,7 @@ pub async fn find<C: tokio_postgres::GenericClient>(
     operator: &str,
     name: &str,
 ) -> Result<Subsidiary, SubsidiaryError> {
-    let key = requests::name_key(&normalize_name(name));
+    let key = requests::name_key(name);
     list(client, tenant, operator)
         .await?
         .into_iter()

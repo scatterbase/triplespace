@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-22 (A1)
+- **Updated:** 2026-12-22 (A2)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0024](0024-subsidiary-accounts.md), [0100](0100-email-addresses-and-verification-codes.md), [0106](0106-create-entities-grid-and-drafts.md), [0121](0121-one-encoding-of-z-base-32-and-key-ids.md)
 
@@ -69,5 +69,14 @@ James's question, after the daily review of 2026-12-18: **"Are there architectur
 - **Source:** Direct: Claude, while building 0129 §2, 2026-12-22; unconfirmed
 - **Change:** corrects §2
 - **Summary:** `EmailKey` is built in `triplespace-accounts`' `email` module: a private field, `parse` as its one maker, and `private.email.address_key` read into it by that module alone, so the functions that take a key no longer take a `&str`. 22 §1.2 rule 14 listed it as not built. One call was made: the type passes its text to a statement through `as_str` rather than implementing the driver's `ToSql`, so that it cannot be bound where a column holds an address as written. `UserName`, `Title` and `KeyId` remain. Chapter text: 22 §1.2.
+
+Replaced text: 22 §1.2.
+
+### A2. `UserName` is built, and the talk parser's normalizer is left
+
+- **Date:** 2026-12-22
+- **Source:** Direct: Claude, while building 0129 §2, 2026-12-22; unconfirmed
+- **Change:** extends §2
+- **Summary:** `UserName` is built in `scatter-actors`: a private field and `UserName::normalize` as its one maker, which is `normalize_name` as it was, and that function is removed, so every caller in the accounts, ingest, API and CLI crates makes a `UserName`. Two calls were made. The type goes no further than the normalizer's callers: it is taken apart with `as_str` or `into_string` where a name enters a statement, a record or a response, and the functions around it still pass a `String`, so a normalized name and a raw one are told apart only where one is made. And `scatter_talk::normalize_user` is left as it is, because making it `UserName` needs a dependency of `scatter-talk` on `scatter-actors`, which brings `oxrdf` and `ed25519-dalek` to a parser, and because Q2 asks which of the two is right; the alternative is to move `UserName` to a crate both can take. `Title` and `KeyId` remain. Chapter text: 22 §1.2.
 
 Replaced text: 22 §1.2.

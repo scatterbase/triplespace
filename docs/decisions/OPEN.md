@@ -199,7 +199,9 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0127 A1](0127-one-cache-policy-for-every-response.md#a1-the-policy-and-tag-types-and-the-check-before-any-route-uses-them) | 2026-12-22 | The policy and tag types and the check, before any route uses them |
 | [0128 A1](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a1-a-record-names-no-actor-hidden-from-anyone) | 2026-12-20 | A record names no actor hidden from anyone |
 | [0128 A2](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a2-the-checked-credential-types-as-built) | 2026-12-22 | The checked credential types as built |
+| [0128 A3](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a3-shownactor-and-the-viewers-makers-before-the-lists-use-them) | 2026-12-22 | `ShownActor` and the viewer's makers, before the lists use them |
 | [0129 A1](0129-one-owner-per-table-and-one-type-per-normal-form.md#a1-emailkey-is-built) | 2026-12-22 | `EmailKey` is built |
+| [0129 A2](0129-one-owner-per-table-and-one-type-per-normal-form.md#a2-username-is-built-and-the-talk-parsers-normalizer-is-left) | 2026-12-22 | `UserName` is built, and the talk parser's normalizer is left |
 
 ## Open questions
 
