@@ -545,6 +545,24 @@ impl EntityProjection {
         Ok(n)
     }
 
+    /// Composes `id` on `tenant` as it stands: the tenant's row of the entity with its
+    /// terms, identifiers and references, and those of the other members of its cluster
+    /// there, each of which holds the fused body. What the worker's fan-out does for a
+    /// queued key, and what an erasure does in its own unit of work (03 §9.10).
+    ///
+    /// # Errors
+    ///
+    /// The database's, or a record that does not decode.
+    pub(crate) async fn compose(
+        &self,
+        cx: &PgCx,
+        tenant: &str,
+        id: &EntityId,
+    ) -> Result<u64, String> {
+        Ok(self.resolve_subject(cx, tenant, id, None).await?
+            + self.resolve_members(cx, tenant, id, None).await?)
+    }
+
     /// Recomputes one `(tenant, id)` row and its terms and identifiers.
     pub(crate) async fn resolve_subject(
         &self,
@@ -1802,16 +1820,11 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for EntityProjection {
                 let n = crate::inverse::reconcile(self, cx, tenant).await?;
                 return Ok(usize::try_from(n).unwrap_or(0));
             }
-            let erased = crate::erasure::recompose_of(key);
-            let id =
-                EntityId::parse(erased.map_or(key, |(.., id)| id)).map_err(|e| e.to_string())?;
-            // The tenant's row of the entity, and of the other members of its cluster
-            // there, each of which holds the fused body.
-            let n = self.resolve_subject(cx, tenant, &id, None).await?
-                + self.resolve_members(cx, tenant, &id, None).await?;
-            if let Some((partition, offset, _)) = erased {
-                crate::erasure::recomposed(cx, tenant, partition, offset).await?;
-            }
+            // A key an erasure queued before it composed in its own unit of work (0126
+            // A4) names its entity after a prefix.
+            let id = EntityId::parse(crate::erasure::queued_entity(key).unwrap_or(key))
+                .map_err(|e| e.to_string())?;
+            let n = self.compose(cx, tenant, &id).await?;
             Ok(usize::try_from(n).unwrap_or(0))
         })
     }

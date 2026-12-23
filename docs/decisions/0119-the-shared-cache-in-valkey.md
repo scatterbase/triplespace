@@ -1,8 +1,8 @@
 # 0119. The shared cache in Valkey
 
-- **Status:** Accepted with proposed amendment (A12)
+- **Status:** Accepted with proposed amendment (A12, A13)
 - **Date:** 2026-12-13
-- **Updated:** 2026-12-20 (A12)
+- **Updated:** 2026-12-23 (A13)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0014](0014-caches-and-search.md), [0033](0033-backend-stack.md), [0056](0056-security-model.md), [0057](0057-web-tier.md)
 
@@ -191,3 +191,12 @@ Replaced text: §2 of this ADR, as 03 §4.13, §4.16 and 20 §5.3 stood.
 - **Summary:** Each key family has a builder that takes typed parts: the subject's own ID type, a percent-encoded `Segment`, a SHA-256 `Hashed`, and the reader's `Vis` and the subject's `Generation`, which only the viewer and the read of versions make; the L1 purge's tag mapping is derived from the same builders. Chapter text: 03 §9.4, §9.12.
 
 Replaced text: none.
+
+### A13. One purge of the suggestion lists is enough
+
+- **Date:** 2026-12-23
+- **Source:** Direct: James, design discussion of 2026-12-23 (0126 A4)
+- **Change:** amends §6
+- **Summary:** An erasure that reaches an entity queues `suggest:{tenant}` once, and the second purge of A11, queued by the entity's composition, is gone. It existed because the composition ran later, in the worker, and a list read in between could keep the erased label again; 0126 A4 has the erasure compose the entity in its own unit of work, so the terms are rewritten before any consumer reads the purge. Nothing queues a composition under `!erased:{partition}:{offset}:{id}` now; the worker still composes the entity of such a key it finds queued. Chapter text: 03 §9.6.
+
+Replaced text: 03 §9.6.

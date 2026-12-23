@@ -163,14 +163,14 @@ name = "entity"
 holds = ["content"]
 erase = { rederive = "entities" }
 hide = { flag = "moderation" }
-why = "An entity's resolved row: its type, page, cluster and canonical ID, from its composition. An erasure queues the entity's composition, which writes the row again from the states left and takes it when none is (`entities`); a `read` ACL on the entity sets `deleted`, and every list filters by the viewer's index besides."
+why = "An entity's resolved row: its type, page, cluster and canonical ID, from its composition. An erasure composes the entity in its unit of work, which writes the row again from the states left and takes it when none is (`entities`; 0126 A4); a `read` ACL on the entity sets `deleted`, and every list filters by the viewer's index besides."
 
 [[table]]
 name = "term"
 holds = ["content"]
 erase = { rederive = "entities" }
 hide = "read-time"
-why = "An entity's labels, descriptions and aliases, from its composition, which replaces them whenever the entity is composed, as an erasure queues (`entities`); a search or a label lookup joins the entity and filters by the viewer."
+why = "An entity's labels, descriptions and aliases, from its composition, which replaces them whenever the entity is composed, as an erasure does in its unit of work (`entities`); a search or a label lookup joins the entity and filters by the viewer."
 
 [[table]]
 name = "identifier"

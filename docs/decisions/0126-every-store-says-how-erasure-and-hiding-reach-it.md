@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-23 (A3)
+- **Updated:** 2026-12-23 (A4)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -93,3 +93,12 @@ Replaced text: 03 §9.9.
 - **Source:** Direct: Claude, while building 0126 §1, 2026-12-23; unconfirmed
 - **Change:** extends §1
 - **Summary:** Eleven more tables of `view` have entries: `graph_state`, `entity_source`, `entity`, `term`, `identifier`, `entity_ref`, `entity_ref_delta`, `entity_ref_count`, `file`, `file_version` and `blob`, each with the function that already brings it to what a rebuild would leave. Two calls were made. The tables an entity's composition writes (`entity`, `term`, `identifier` and the three of `entity_ref`) name `entities` or `refs` as their handler, though an erasure only queues the composition and the worker writes the rows after the erasure's unit of work has committed; so does `entity_ref_count`, which the worker folds later still. §1 has `rederive` mean the erasure's own unit of work, so these seven are declared for what reaches them and are not yet what the rule asks: §2's entry point is where the composition would have to run, or the value would need a second form. And a count of referring entities is declared as holding `content`, as A2 declared a table of IDs, since the target it counts for is named by a statement. What each entry says of hiding is the mechanism the design gives the table; that every read of it filters by the viewer was not audited table by table, which is §3's battery. Chapter text: 03 §9.9.
+
+### A4. An erasure composes the entity in its own unit of work
+
+- **Date:** 2026-12-23
+- **Source:** Direct: James, design discussion of 2026-12-23
+- **Change:** extends §2; amends §1
+- **Summary:** An erasure that folds an entity again composes it in the erasure's unit of work, and does not queue the composition for the worker. A3 found that the tables a composition writes were reached only when the worker ran, so that a search, a label lookup or a suggestion read between the erasure and the worker still found an erased label; the alternative, a second value in the registry for a table reached by a queue, was not taken, since §1 already promises the erasure's unit of work. `erasure::rederive` composes each entity after its states are folded and its cursor set back, and `rederive_mirror` each tenant's overlay of a mirror's entity. One call was Claude's, while building, and is unconfirmed: the composition takes the order of the tenant's graphs from the registry with the tenant's sources, as a dump's does, and not from the server's configured projection, which the erasure's functions are not handed. `entity_ref_count` is still folded by the worker from the deltas the composition appends. 0119 A13 drops the second purge of a tenant's suggestion lists, which waited for the queued composition. Chapter text: 03 §9.9, §9.10; 01 §5.3.
+
+Replaced text: 03 §9.9.
