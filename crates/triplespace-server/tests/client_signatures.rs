@@ -370,7 +370,7 @@ async fn a_subsidiary_signs_its_writes() {
         .expect("registered");
     assert_eq!(registered["registered"]["key_id"], signer.key_id());
     assert_eq!(registered["registered"]["alg"], "ed25519");
-    let bot_actor = registered["registered"]["actor"]
+    let bot_actor = registered["registered"]["actor"]["key"]
         .as_str()
         .unwrap()
         .to_string();

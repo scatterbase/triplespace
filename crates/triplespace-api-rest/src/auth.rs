@@ -506,7 +506,7 @@ pub async fn account(
         Ok(json!({
             "links": links,
             "can_link": can_link,
-            "actor": me,
+            "actor": crate::actor::own_actor_json(&me, caller.identity.name.as_deref()),
             "name": caller.identity.name,
             "password": has_password,
             "bindings": rows,

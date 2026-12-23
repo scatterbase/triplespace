@@ -461,7 +461,7 @@ async fn account_links() {
         [WIKIMEDIA, "github", "linkedin"],
         "every offered issuer can be linked: {a}"
     );
-    let me = a["actor"].as_str().unwrap().to_string();
+    let me = a["actor"]["key"].as_str().unwrap().to_string();
 
     // 0122 §4: only the holder's own request starts a link, in their session, with its
     // CSRF token.
@@ -1019,7 +1019,7 @@ async fn account_links() {
     assert_eq!(listed[1]["reason"], "Completed the course");
     assert_eq!(
         listed[1]["actor"].as_str(),
-        carol.account().await["actor"].as_str()
+        carol.account().await["actor"]["key"].as_str()
     );
 
     // An issuer reads each pending request with what its checks need (A16): the holder

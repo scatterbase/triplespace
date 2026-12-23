@@ -28,9 +28,9 @@ pub struct RevisionFacts {
     /// ISO 8601.
     #[serde(default)]
     pub time: String,
-    /// The actor key.
+    /// The author, as the reader may see it; `None` where it is hidden or erased.
     #[serde(default)]
-    pub actor: Option<String>,
+    pub actor: Option<crate::ActorRef>,
     /// The comment.
     #[serde(default)]
     pub comment: Option<String>,

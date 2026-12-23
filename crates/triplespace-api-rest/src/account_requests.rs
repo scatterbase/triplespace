@@ -215,7 +215,11 @@ pub async fn approve(
         Ok(Some((name, key))) => match scatter_projection::Backend::commit(store, cx).await {
             Ok(()) => no_store(
                 &headers,
-                &json!({"approved": {"id": id, "name": name, "actor": key}}),
+                &json!({"approved": {
+                    "id": id,
+                    "name": name,
+                    "actor": crate::actor::own_actor_json(&key, Some(&name)),
+                }}),
             ),
             Err(e) => internal(&e),
         },

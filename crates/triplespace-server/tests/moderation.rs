@@ -8505,9 +8505,16 @@ async fn a_hidden_account_is_not_named_by_a_diff_or_found_by_its_name() {
     // Before the hide, both diffs say who.
     let c = anon.rest("GET", &change, None).await;
     assert_eq!(c.status, StatusCode::OK, "{}", c.body);
-    assert_eq!(c.body["revision"]["actor"], key.as_str(), "{}", c.body);
+    assert_eq!(
+        c.body["revision"]["actor"]["key"],
+        key.as_str(),
+        "{}",
+        c.body
+    );
     let c = anon.rest("GET", &compare, None).await;
-    assert_eq!(c.body["from"]["actor"], key.as_str(), "{}", c.body);
+    // 0128 §1, A8: an author is written as every actor is, with its name.
+    assert_eq!(c.body["from"]["actor"]["key"], key.as_str(), "{}", c.body);
+    assert!(c.body["from"]["actor"]["name"].is_string(), "{}", c.body);
     // And her name finds her account, for a thread on her talk page.
     let hello = |name: &str, token: &str| json!({"subject": "Hello", "target": {"kind": "actor", "name": name}, "text": "Hi", "token": token});
     let r = bob
@@ -8540,7 +8547,12 @@ async fn a_hidden_account_is_not_named_by_a_diff_or_found_by_its_name() {
     // Alice is in the suppression group and reads the account's name: the diff names it
     // to her.
     let c = alice.rest("GET", &change, None).await;
-    assert_eq!(c.body["revision"]["actor"], key.as_str(), "{}", c.body);
+    assert_eq!(
+        c.body["revision"]["actor"]["key"],
+        key.as_str(),
+        "{}",
+        c.body
+    );
 
     // The hidden name is no account's, as a name nobody holds is none: the same status
     // and code, and a message that differs only by the name asked.

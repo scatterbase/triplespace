@@ -2367,7 +2367,7 @@ async fn a_bot_logs_in_reads_and_edits() {
     assert_eq!(h["cache-tag"], "entity:Q6, tenant:librarybase");
     assert_eq!(change["source"], "local");
     assert_eq!(change["revision"]["revid"], alias_rev["revid"]);
-    assert_eq!(change["revision"]["actor"], format!("{lb}:10"));
+    assert_eq!(change["revision"]["actor"]["key"], format!("{lb}:10"));
     assert_eq!(change["operation"]["op"], "add");
     assert_eq!(change["diff"]["aliases"][0]["language"], "en");
     assert_eq!(change["diff"]["aliases"][0]["added"], json!(["VI"]));

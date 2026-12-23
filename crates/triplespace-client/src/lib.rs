@@ -71,7 +71,7 @@ pub use export::{ExportAnswer, ExportAsk, ExportJob, Exported};
 pub use forward::Incoming;
 pub use import::ImportAsk;
 pub use issuers::{AccountInfo, AccountLink, ActorProfile, LoginIssuer, Pending, RegistryProfile};
-pub use jobs::{JobActor, JobInfo, JobReject, RejectAsk};
+pub use jobs::{ActorRef, JobActor, JobInfo, JobReject, RejectAsk};
 pub use notifications::{Counts, Item as Notification, Listing as NotificationPage};
 pub use pages::{
     About, Backlinks, DiffAsk, DiffEnd, DiffSide, EditForm, Lookup, PageCategory, PageDiff,

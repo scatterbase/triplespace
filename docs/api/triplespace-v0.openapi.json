@@ -13311,7 +13311,18 @@
             "format": "date-time"
           },
           "actor": {
-            "type": "string"
+            "type": "object",
+            "nullable": true,
+            "description": "The author as the reader may see it (architecture 09 §9.9): its key and its name, or `null` where it is hidden or erased.",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "nullable": true
+              }
+            }
           },
           "comment": {
             "type": "string"
@@ -15790,8 +15801,17 @@
             "type": "string"
           },
           "actor": {
-            "type": "string",
-            "description": "The subsidiary's actor key."
+            "type": "object",
+            "description": "The subsidiary's account: its key and its name.",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "nullable": true
+              }
+            }
           },
           "status": {
             "type": "string",

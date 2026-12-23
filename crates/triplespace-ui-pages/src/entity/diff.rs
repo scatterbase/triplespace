@@ -346,8 +346,8 @@ fn revision_line_model(m: &Messages, facts: &RevisionFacts, title: &str) -> Revi
             .to_string(),
         actor: facts.actor.as_ref().map(|a| {
             choice(
-                format!("/wiki/Special:Contributions/{}", title_url(a)),
-                a.clone(),
+                format!("/wiki/Special:Contributions/{}", title_url(a.shown())),
+                a.shown().to_string(),
             )
         }),
         comment: facts

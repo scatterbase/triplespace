@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-23 (A7)
+- **Updated:** 2026-12-23 (A8)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0007](0007-actor-identity.md), [0023](0023-moderation.md), [0117](0117-rollback.md), [0122](0122-credential-registries.md)
 
@@ -120,3 +120,10 @@ Replaced text: 09 §9.9.
 - **Source:** Direct: Claude, while building 0128 §1, 2026-12-23; unconfirmed
 - **Change:** extends §1
 - **Summary:** The Action API's `write_user` is the one function from a `ShownActor` to `user`, `userid` and `userhidden`, with `anon` and `temp`, and the feed lists, `prop=revisions`, `action=compare` and `prop=imageinfo` write them through it; an actor withheld on its record and a hidden one give the same answer. Four calls were made on the way. A block on an address named its setter by a raw name and number: it now takes the setter from the viewer and answers `byhidden` for a hidden one, as a block on an account does. A blocked account's own `blockinfo` leaves `blockedby` and `blockedbyid` out where the account may not see who set the block. An uploader in `prop=imageinfo` is named as a feed names an actor, so the raw value shows for an anonymous or imported surrogate alone, where it showed for any actor with no name. And the raw-name reader of `queries::actors` is `own_name`, for the account a session is being opened for, by a sign-in or by an invitation's code, which is told its own name as the session's identity is; nothing else calls it. The fields that name the account a write was asked about (`action=block`, `userrights`, `renameuser`) and `by` are still written where they are made. Chapter text: 09 §9.9.
+
+### A8. The REST API writes an actor in one shape
+
+- **Date:** 2026-12-23
+- **Source:** Direct: James, design discussion of 2026-12-23
+- **Change:** extends §1
+- **Summary:** Every `actor` the REST API writes is an object of the key and the name, or `null` for an actor hidden from the reader, and no route writes a bare key; the alternative, a key-only form kept for the routes that had one, was not taken. Built with it: a revision's author in `GET /entity/{id}/changes/…` and `/compare` is written by `actor_json` from the reader's `ShownActor`, so a diff names its author where it gave a key; a subsidiary in `GET` and `POST /account/subsidiaries` and in a registered signing key's answer, the account an approved request made, and the caller in `GET /account` are objects too. Three calls were Claude's, while building, and are unconfirmed. The caller's own accounts (itself, a subsidiary it operates, an account its own request has just made) are written by `own_actor_json`, in the same shape with no viewer asked, as A7 has an account told its own name: an operator must be able to manage a bot whose name an ACL hides from it. The client's `ActorRef` reads a bare string as a key with no name, so that the site's recorded answers, which hold a revision's author that way, still read. And the instance's routes whose actor may be another tenant's account (a tenancy request's and a primary offer's, a backup key's, a credential request's) still write a key, since the viewer shows an actor by one tenant's rows. Chapter text: 09 §9.9.

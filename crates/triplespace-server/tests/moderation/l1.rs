@@ -244,7 +244,7 @@ async fn a_diff_is_kept_per_record_and_its_author_hidden_after() {
     let path = format!("/entity/{q}/changes/{partition}/{offset}");
     let first = anon.rest("GET", &path, None).await;
     assert_eq!(first.status, StatusCode::OK, "{}", first.body);
-    assert_eq!(first.body["revision"]["actor"], actor.as_str());
+    assert_eq!(first.body["revision"]["actor"]["key"], actor.as_str());
     let e = l1.epoch();
     let key = only_key(&l1, &format!("c{e}:{TENANT}:d:{partition}:{offset}:*")).await;
     tamper(&l1, &key, |v| v["kept"] = json!(true)).await;

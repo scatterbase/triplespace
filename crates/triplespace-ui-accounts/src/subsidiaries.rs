@@ -507,7 +507,10 @@ mod tests {
             subsidiaries: vec![
                 SubsidiaryListing {
                     name: "Alice Bot".into(),
-                    actor: "lb:8".into(),
+                    actor: triplespace_client::ActorRef {
+                        key: "lb:8".into(),
+                        name: None,
+                    },
                     status: "active".into(),
                     groups: vec!["bot".into()],
                     keys: vec![
@@ -533,7 +536,10 @@ mod tests {
                 },
                 SubsidiaryListing {
                     name: "OldBot".into(),
-                    actor: "lb:9".into(),
+                    actor: triplespace_client::ActorRef {
+                        key: "lb:9".into(),
+                        name: None,
+                    },
                     status: "retired".into(),
                     groups: vec![],
                     keys: vec![],

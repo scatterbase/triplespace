@@ -320,7 +320,12 @@ async fn subsidiaries_and_their_keys() {
         .await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
     assert_eq!(r.body["created"]["name"], "AliceBot");
-    let bot = r.body["created"]["actor"].as_str().unwrap().to_string();
+    // 0128 §1, A8: the account in the one shape, with its name.
+    assert_eq!(r.body["created"]["actor"]["name"], "AliceBot");
+    let bot = r.body["created"]["actor"]["key"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let r = c
         .write("POST", "/account/subsidiaries", json!({"name": "Alice"}))
         .await;
@@ -330,7 +335,10 @@ async fn subsidiaries_and_their_keys() {
     let r = c.rest("GET", "/account/subsidiaries", None).await;
     let subs = r.body["subsidiaries"].as_array().unwrap();
     assert_eq!(subs.len(), before + 1);
-    let mine = subs.iter().find(|s| s["actor"] == bot.as_str()).unwrap();
+    let mine = subs
+        .iter()
+        .find(|s| s["actor"]["key"] == bot.as_str())
+        .unwrap();
     assert_eq!(mine["name"], "AliceBot");
     assert_eq!(mine["status"], "active");
     assert_eq!(mine["groups"], json!([]));

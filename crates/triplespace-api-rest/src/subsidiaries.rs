@@ -132,7 +132,7 @@ fn key_json(k: &keys::KeyInfo) -> Value {
 fn subsidiary_json(s: &Subsidiary, keys: Option<&[keys::KeyInfo]>) -> Value {
     let mut v = json!({
         "name": s.name,
-        "actor": s.actor_key,
+        "actor": crate::actor::own_actor_json(&s.actor_key, Some(&s.name)),
         "status": s.status,
         "groups": s.groups,
     });
@@ -285,7 +285,10 @@ pub async fn create(
                 private_json(
                     &headers,
                     StatusCode::CREATED,
-                    &json!({"created": {"name": name, "actor": key}}),
+                    &json!({"created": {
+                        "name": name,
+                        "actor": crate::actor::own_actor_json(&key, Some(&name)),
+                    }}),
                 )
             }
             Err(e) => internal(&e),
@@ -705,7 +708,7 @@ pub async fn signing_keys_register(
                 &json!({"registered": {
                     "key_id": record.key_id,
                     "alg": record.alg,
-                    "actor": sub.actor_key,
+                    "actor": crate::actor::own_actor_json(&sub.actor_key, Some(&sub.name)),
                     "valid_from": record.valid_from.0 / 1_000_000,
                     "valid_until": record.valid_until.map(|t| t.0 / 1_000_000),
                 }}),

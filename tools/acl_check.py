@@ -1839,7 +1839,7 @@ def account(x):
     must("Bob sets a preference",
          b.rest("PATCH", prefs, {"set": {"timezone": secret}, "token": b.token()}), secret)
     same("and reads it back", zone(b), secret)
-    actor = b.rest("GET", "/account")[1]["actor"]
+    actor = b.rest("GET", "/account")[1]["actor"]["key"]
     for who in (m, c, anon):
         probes = [
             ("their own preferences", lambda w: w.rest("GET", prefs)),

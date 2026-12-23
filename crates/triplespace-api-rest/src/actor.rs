@@ -40,6 +40,14 @@ pub(crate) fn link_json(registry: &IssuerRegistry, target: &LinkTarget, row: &Li
     })
 }
 
+/// One of the caller's own accounts in the shape of [`actor_json`] (0128 A8): the caller
+/// itself, a subsidiary it operates, or an account its own request has just made. These
+/// are told to their holder as the session's identity is, which no viewer decides
+/// (09 §9.9).
+pub(crate) fn own_actor_json(key: &str, name: Option<&str>) -> Value {
+    json!({"key": key, "name": name})
+}
+
 /// An actor as the REST API writes one (09 §9.9; 0128 §1): its key and name, or `null`
 /// for an actor hidden from the reader.
 pub(crate) fn actor_json(actor: &ShownActor) -> Value {

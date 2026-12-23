@@ -40,8 +40,8 @@ pub struct KeyListing {
 pub struct SubsidiaryListing {
     /// Its name.
     pub name: String,
-    /// Its actor key.
-    pub actor: String,
+    /// The account: its key and name.
+    pub actor: crate::ActorRef,
     /// `active`, `retired` or `pending`.
     pub status: String,
     /// Its explicit groups; `bot` is the bot flag.
