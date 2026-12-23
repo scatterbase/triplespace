@@ -24,22 +24,10 @@
 # and declared, or that names no table.
 
 undeclared = [
-  "account_request",
-  "api_key",
-  "autoblock",
   "binding",
-  "email",
   "inbox",
-  "ip_block",
   "login",
   "name_tombstone",
-  "oauth_flow",
-  "preference",
-  "rate_event",
-  "session",
-  "tenant_invitation",
-  "upstream_login",
-  "watch",
 ]
 
 [[table]]
@@ -61,3 +49,63 @@ why = "The instance's client ID, secret and callback at an identity provider; co
 name = "inbox_state"
 holds = []
 why = "An actor key with the time its inbox was last seen: a position."
+
+[[table]]
+name = "account_request"
+holds = []
+why = "A request for an account, before there is one: the chosen name, the credential it will be bound to and the statement, in no record until a reviewer approves it and the account's records are written (07 §2.4)."
+
+[[table]]
+name = "api_key"
+holds = []
+why = "A subsidiary's keys: a label its operator chose, the secret's hash, the grants and the ranges, written by the accounts service and in no record."
+
+[[table]]
+name = "autoblock"
+holds = []
+why = "An address a blocked account wrote from, with the account's key and an expiry, noted from requests and in no record."
+
+[[table]]
+name = "email"
+holds = []
+why = "A login's addresses and the state of their verification, written by the accounts service and in no record."
+
+[[table]]
+name = "ip_block"
+holds = []
+why = "A block on an address or a range: what it removes, who set it and why. Nothing is logged for it, so the row is the only account of who set it (09 §3.5)."
+
+[[table]]
+name = "oauth_flow"
+holds = []
+why = "A sign-in at an identity provider while it is under way: the state's hash, the PKCE verifier and where to return, until it expires."
+
+[[table]]
+name = "preference"
+holds = []
+why = "An account's preferences by key, written by the accounts service and in no record."
+
+[[table]]
+name = "rate_event"
+holds = []
+why = "One counted attempt, by class and by an address key or a lower-cased name, until its window passes."
+
+[[table]]
+name = "session"
+holds = []
+why = "A browser's or a bot's session: the cookie value, the account's key and times. It names no record."
+
+[[table]]
+name = "tenant_invitation"
+holds = []
+why = "The hash of a code that binds a new tenant's owner account to the login its holder creates, with who issued it and when it lapses."
+
+[[table]]
+name = "upstream_login"
+holds = []
+why = "The instance's own bot password at an upstream wiki, sealed: a secret of the instance, in no record."
+
+[[table]]
+name = "watch"
+holds = []
+why = "An account's watchlist: a target's kind and ID with the times it was added and last seen, written by the accounts service and in no record."

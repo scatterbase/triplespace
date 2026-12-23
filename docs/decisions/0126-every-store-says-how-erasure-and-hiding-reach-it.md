@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-23 (A4)
+- **Updated:** 2026-12-23 (A5)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -102,3 +102,10 @@ Replaced text: 03 §9.9.
 - **Summary:** An erasure that folds an entity again composes it in the erasure's unit of work, and does not queue the composition for the worker. A3 found that the tables a composition writes were reached only when the worker ran, so that a search, a label lookup or a suggestion read between the erasure and the worker still found an erased label; the alternative, a second value in the registry for a table reached by a queue, was not taken, since §1 already promises the erasure's unit of work. `erasure::rederive` composes each entity after its states are folded and its cursor set back, and `rederive_mirror` each tenant's overlay of a mirror's entity. One call was Claude's, while building, and is unconfirmed: the composition takes the order of the tenant's graphs from the registry with the tenant's sources, as a dump's does, and not from the server's configured projection, which the erasure's functions are not handed. `entity_ref_count` is still folded by the worker from the deltas the composition appends. 0119 A13 drops the second purge of a tenant's suggestion lists, which waited for the queued composition. Chapter text: 03 §9.9, §9.10; 01 §5.3.
 
 Replaced text: 03 §9.9.
+
+### A5. Twelve tables of `private` that hold no part of a record are declared
+
+- **Date:** 2026-12-23
+- **Source:** Direct: Claude, while building 0126 §1, 2026-12-23; unconfirmed
+- **Change:** extends §1
+- **Summary:** `account_request`, `api_key`, `autoblock`, `email`, `ip_block`, `oauth_flow`, `preference`, `rate_event`, `session`, `tenant_invitation`, `upstream_login` and `watch` have entries with `holds = []` and why: each is written by the accounts service from a request and is in no record, so an erasure of a record has nothing of its own to take from them. One call was made, and it is the reading of `holds` that these entries rest on: `holds` names the parts of a record, so a table that keeps a person's data that was never in a record (an address, a watchlist, an account request's name and statement, the reason of a block on an address) holds none of them, though erasing that person's data is a question such a table still raises, which §1 does not ask. Four tables of `private` are left undeclared because each does keep something a record holds and nothing is known to bring it to what an erasure leaves: `login` (a login record's name), `binding` (a binding record's issuer and subject), `inbox` (the records a notification is about) and `name_tombstone` (the HMAC of a released name). Chapter text: 03 §9.9.
