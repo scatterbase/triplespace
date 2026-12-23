@@ -2,6 +2,8 @@
 
 use std::collections::BTreeSet;
 
+use http::header::{CACHE_CONTROL, HeaderMap, HeaderName, HeaderValue, VARY as VARY_HEADER};
+
 use crate::tag::{Subject, Tag};
 use crate::{S_MAXAGE, STALE_WHILE_REVALIDATE};
 
@@ -9,8 +11,12 @@ use crate::{S_MAXAGE, STALE_WHILE_REVALIDATE};
 /// cache does, resting on the purge of their subject (0039 §7).
 const IMMUTABLE: &str = "public, max-age=86400, s-maxage=2592000";
 
-/// What a response varies by where it may be kept (03 §10.1).
+/// What a response varies by where a shared cache may keep it (03 §10.1).
 const VARY: &str = "Accept, Accept-Language";
+
+/// The name of the `Cache-Tag` header, for what reads or forwards one: only
+/// [`CachePolicy::write`] writes it.
+pub const CACHE_TAG: HeaderName = HeaderName::from_static("cache-tag");
 
 /// Proof that a request's answer may be kept by a shared cache (03 §10.1). Its field is
 /// private and [`Cacheable::test`] is its only maker, so a handler cannot make an
@@ -90,7 +96,7 @@ pub struct Headers {
     pub cache_control: String,
     /// `Cache-Tag`, on a public answer.
     pub cache_tag: Option<String>,
-    /// `Vary`, where the answer may be kept.
+    /// `Vary`, where a shared cache may keep the answer for a short time.
     pub vary: Option<&'static str>,
 }
 
@@ -227,7 +233,33 @@ impl CachePolicy {
         Headers {
             cache_control,
             cache_tag: (!tags.is_empty()).then(|| tags.join(", ")),
-            vary: (!matches!(self.kind, Kind::NoStore | Kind::Immutable(_))).then_some(VARY),
+            vary: matches!(self.kind, Kind::Public(_) | Kind::TenantWide(_)).then_some(VARY),
+        }
+    }
+
+    /// Writes the policy on a response's headers: the one function that does (03 §10.4).
+    /// `Cache-Control` replaces what was there; `Cache-Tag` is the policy's, and is taken
+    /// off an answer whose policy has none, so that a response made private or unstorable
+    /// after it was built keeps no tag; `Vary` is written where the response has none,
+    /// since a surface that varies by more (the site's pages, by the cookie) says so
+    /// first. A value that is not a header's is left out: a tag is made of IDs and slugs.
+    pub fn write(&self, s_maxage: u32, headers: &mut HeaderMap) {
+        let written = self.headers(s_maxage);
+        if let Ok(v) = HeaderValue::from_str(&written.cache_control) {
+            headers.insert(CACHE_CONTROL, v);
+        }
+        match written.cache_tag.map(|t| HeaderValue::from_str(&t)) {
+            Some(Ok(v)) => {
+                headers.insert(CACHE_TAG, v);
+            }
+            Some(Err(_)) | None => {
+                headers.remove(CACHE_TAG);
+            }
+        }
+        if let Some(vary) = written.vary
+            && !headers.contains_key(VARY_HEADER)
+        {
+            headers.insert(VARY_HEADER, HeaderValue::from_static(vary));
         }
     }
 }
@@ -282,7 +314,7 @@ mod tests {
     fn a_policy_writes_its_headers() {
         let private = CachePolicy::default().headers(10);
         assert_eq!(private.cache_control, "private, no-cache");
-        assert_eq!(private.cache_tag, None);
+        assert_eq!((private.cache_tag, private.vary), (None, None));
         let none = CachePolicy::no_store().headers(10);
         assert_eq!(none.cache_control, "private, no-store");
         assert_eq!((none.cache_tag, none.vary), (None, None));
@@ -370,5 +402,39 @@ mod tests {
         );
         let other = CachePolicy::public(proof(), "other", [Subject::Page(1)]).unwrap();
         assert_eq!(page().meet(other), CachePolicy::private());
+    }
+
+    // 0127 §1; 03 §10.4: one function writes the headers. It replaces `Cache-Control`,
+    // takes the tag off an answer made private after it was built, and leaves a `Vary`
+    // the surface wrote first.
+    #[test]
+    fn the_writer_writes_the_three_headers() {
+        let mut h = HeaderMap::new();
+        CachePolicy::public(proof(), "lb", [Subject::Page(17)])
+            .unwrap()
+            .write(10, &mut h);
+        assert_eq!(
+            h[CACHE_CONTROL],
+            "public, max-age=0, s-maxage=10, stale-while-revalidate=50"
+        );
+        assert_eq!(h[CACHE_TAG], "page:17, tenant:lb");
+        assert_eq!(h[VARY_HEADER], "Accept, Accept-Language");
+
+        CachePolicy::no_store().write(10, &mut h);
+        assert_eq!(h[CACHE_CONTROL], "private, no-store");
+        assert!(!h.contains_key(CACHE_TAG));
+
+        let mut site = HeaderMap::new();
+        site.insert(
+            VARY_HEADER,
+            HeaderValue::from_static("Cookie, Accept-Language"),
+        );
+        CachePolicy::tenant_wide(proof(), "lb", TenantWide::List).write(10, &mut site);
+        assert_eq!(site[VARY_HEADER], "Cookie, Accept-Language");
+
+        let mut private = HeaderMap::new();
+        CachePolicy::private().write(10, &mut private);
+        assert_eq!(private[CACHE_CONTROL], "private, no-cache");
+        assert!(!private.contains_key(VARY_HEADER));
     }
 }

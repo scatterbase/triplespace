@@ -32,7 +32,7 @@
 use axum::body::{Body, Bytes};
 use axum::extract::{Extension, State};
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use scatter_actors::Effective;
 use serde_json::Value;
 use triplespace_api_action::App;
@@ -396,16 +396,14 @@ pub async fn post(
                 "attachment; filename=\"{}-records-{now}.cbor\"",
                 tenant.slug
             );
-            let mut r = (
+            let mut r = triplespace_api_action::http_cache::no_store((
                 StatusCode::OK,
                 [
                     (header::CONTENT_TYPE, MEDIA_TYPE.to_string()),
-                    (header::CACHE_CONTROL, "private, no-store".to_string()),
                     (header::CONTENT_DISPOSITION, disposition),
                 ],
                 bytes,
-            )
-                .into_response();
+            ));
             r.headers_mut().insert(
                 "x-export-missing",
                 header::HeaderValue::from(export.missing.len()),
@@ -420,15 +418,11 @@ pub async fn post(
         xml::write_chunks(&*client, &planned, xml::CHUNK, |chunk| chunks.send(chunk)).await
     });
     let disposition = format!("attachment; filename=\"{}-{now}.xml\"", tenant.slug);
-    let mut r = Response::new(body);
+    let mut r = triplespace_api_action::http_cache::no_store(Response::new(body));
     let h = r.headers_mut();
     h.insert(
         header::CONTENT_TYPE,
         header::HeaderValue::from_static("application/xml; charset=utf-8"),
-    );
-    h.insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static("private, no-store"),
     );
     if let Ok(v) = header::HeaderValue::from_str(&disposition) {
         h.insert(header::CONTENT_DISPOSITION, v);

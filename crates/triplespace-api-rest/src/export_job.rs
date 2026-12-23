@@ -39,7 +39,7 @@ use std::time::{Duration, SystemTime};
 use axum::body::{Body, Bytes};
 use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use futures_util::StreamExt as _;
 use scatter_actors::Effective;
 use scatter_blob::{BlobError, BlobStore, Key, Prefix, Scope};
@@ -94,15 +94,11 @@ fn url_of(tenant: &Tenant, job: u64) -> String {
 }
 
 fn json_answer(status: StatusCode, body: &Value) -> Response {
-    (
+    triplespace_api_action::http_cache::no_store((
         status,
-        [
-            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
-            (header::CACHE_CONTROL, "private, no-store"),
-        ],
+        [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
         body.to_string(),
-    )
-        .into_response()
+    ))
 }
 
 /// How many export jobs one account may have queued or running on a tenant at once.
@@ -586,15 +582,13 @@ async fn file_answer(
         (XML_TYPE, "xml")
     };
     let disposition = format!("attachment; filename=\"{tenant}-{job}.{extension}\"");
-    let mut r = Response::new(Body::from_stream(reader.stream));
+    let mut r = triplespace_api_action::http_cache::no_store(Response::new(Body::from_stream(
+        reader.stream,
+    )));
     let h = r.headers_mut();
     if let Ok(v) = header::HeaderValue::from_str(content_type) {
         h.insert(header::CONTENT_TYPE, v);
     }
-    h.insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static("private, no-store"),
-    );
     h.insert(
         header::CONTENT_LENGTH,
         header::HeaderValue::from(reader.size),

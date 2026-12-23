@@ -40,7 +40,7 @@ pub type Peer = Option<Extension<ConnectInfo<SocketAddr>>>;
 /// puts a deployment's `s-maxage` in place of the default: the API's rule for
 /// `cache.s_maxage` (0014 A43), which the standalone web tier applies to its pages with
 /// `web.cache.s_maxage` (03 §10.1; 0014 A48), from the crate both share (0005 A140).
-pub use triplespace_cache_control::{S_MAXAGE, STALE_WHILE_REVALIDATE, with_s_maxage};
+pub use triplespace_cache_control::{CachePolicy, S_MAXAGE, STALE_WHILE_REVALIDATE, with_s_maxage};
 
 /// How long a client waits before trying again after a `503`.
 const RETRY_AFTER: &str = "30";
@@ -709,15 +709,15 @@ pub fn caching(h: &mut HeaderMap, etag: Option<&str>, inputs: &[CacheInfo]) {
     let tags = cache_tags(inputs);
     // Over the cap, the page is the viewer's alone: no proxy keeps what no purge reaches.
     let public = inputs.iter().all(|i| i.public) && tags.is_ok();
-    let cc = if public {
-        format!(
+    if public {
+        let cc = format!(
             "public, max-age=0, s-maxage={S_MAXAGE}, stale-while-revalidate={STALE_WHILE_REVALIDATE}"
-        )
+        );
+        if let Ok(v) = HeaderValue::from_str(&cc) {
+            h.insert(header::CACHE_CONTROL, v);
+        }
     } else {
-        "private, no-cache".to_string()
-    };
-    if let Ok(v) = HeaderValue::from_str(&cc) {
-        h.insert(header::CACHE_CONTROL, v);
+        CachePolicy::private().write(S_MAXAGE, h);
     }
     if let Some(v) = etag.and_then(|e| HeaderValue::from_str(e).ok()) {
         h.insert(header::ETAG, v);
@@ -1140,6 +1140,30 @@ pub struct ModerationTabs {
     pub rollback: bool,
 }
 
+/// `response` with `policy` written on it by the one writer (03 §10.4; 0127 §1). A public
+/// page is written at the default `s-maxage`; the site's layer puts the deployment's in
+/// its place afterwards, until the public pages are written here too.
+#[must_use]
+pub fn with_policy(response: impl IntoResponse, policy: &CachePolicy) -> Response {
+    let mut r = response.into_response();
+    policy.write(S_MAXAGE, r.headers_mut());
+    r
+}
+
+/// `response` for the reader who asked alone, who revalidates it
+/// ([`CachePolicy::private`]).
+#[must_use]
+pub fn private(response: impl IntoResponse) -> Response {
+    with_policy(response, &CachePolicy::private())
+}
+
+/// `response` kept by no one ([`CachePolicy::no_store`]): a download, an answer that sets
+/// a cookie.
+#[must_use]
+pub fn no_store(response: impl IntoResponse) -> Response {
+    with_policy(response, &CachePolicy::no_store())
+}
+
 /// Relays the API's `Set-Cookie` headers on a response, which is then the viewer's alone
 /// and kept by no one (0057 §4, §6).
 #[must_use]
@@ -1147,16 +1171,12 @@ pub fn with_cookies(mut r: Response, cookies: &[HeaderValue]) -> Response {
     if cookies.is_empty() {
         return r;
     }
-    let h = r.headers_mut();
     for c in cookies {
-        h.append(header::SET_COOKIE, c.clone());
+        r.headers_mut().append(header::SET_COOKIE, c.clone());
     }
-    h.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("private, no-store"),
-    );
-    h.remove("cache-tag");
-    h.remove(header::ETAG);
+    // The policy's writer takes the tag off too.
+    let mut r = no_store(r);
+    r.headers_mut().remove(header::ETAG);
     r
 }
 
@@ -1168,11 +1188,7 @@ pub fn see_other(href: &str, cookies: &[HeaderValue]) -> Response {
     if let Ok(v) = HeaderValue::from_str(href) {
         r.headers_mut().insert(header::LOCATION, v);
     }
-    r.headers_mut().insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("private, no-store"),
-    );
-    with_cookies(r, cookies)
+    with_cookies(no_store(r), cookies)
 }
 
 #[cfg(test)]

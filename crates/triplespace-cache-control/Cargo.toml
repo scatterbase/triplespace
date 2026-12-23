@@ -10,6 +10,7 @@ description = "The Cache-Control of a public answer: the default s-maxage and th
 publish = false
 
 [dependencies]
+http.workspace = true
 
 [lints]
 workspace = true

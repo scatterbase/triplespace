@@ -23,7 +23,7 @@ use std::collections::BTreeMap;
 
 use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use scatter_log_postgres::{checkpoints, log, merkle};
@@ -37,15 +37,11 @@ use crate::http_cache::{self, Class};
 use crate::tenant;
 
 fn plain(status: StatusCode, text: &str) -> Response {
-    (
+    http_cache::private((
         status,
-        [
-            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
-            (header::CACHE_CONTROL, "private, no-cache"),
-        ],
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
         format!("{text}\n"),
-    )
-        .into_response()
+    ))
 }
 
 fn not_found(what: &str) -> Response {

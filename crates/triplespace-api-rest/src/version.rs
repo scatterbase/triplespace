@@ -18,7 +18,7 @@ use std::sync::OnceLock;
 
 use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use serde_json::{Map, Value, json};
 use triplespace_api_action::App;
 use triplespace_api_action::auth::{Caller, bearer};
@@ -522,15 +522,11 @@ pub fn body(app: &App, req: &Request<'_>) -> Value {
 /// A REST error: `{"code": …, "message": …}` with a status.
 fn error(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
     let body = json!({"code": code, "message": message.into()}).to_string();
-    (
+    http_cache::private((
         status,
-        [
-            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
-            (header::CACHE_CONTROL, "private, no-cache"),
-        ],
+        [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
         body,
-    )
-        .into_response()
+    ))
 }
 
 /// Resolves the tenant and the caller, as every route does.

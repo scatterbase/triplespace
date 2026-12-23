@@ -46,8 +46,8 @@ use std::time::Duration;
 
 use axum::extract::{Extension, Query, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::response::Response;
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
-use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use triplespace_api_action::App;
 use triplespace_api_action::activity::{actor_key_of, ts_row, viewer};
@@ -62,15 +62,11 @@ use triplespace_projections::feed::{
 /// A REST error: `{"code": …, "message": …}` with a status.
 fn error(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
     let body = json!({"code": code, "message": message.into()}).to_string();
-    (
+    http_cache::private((
         status,
-        [
-            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
-            (header::CACHE_CONTROL, "private, no-cache"),
-        ],
+        [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
         body,
-    )
-        .into_response()
+    ))
 }
 
 /// The default and the most rows per page.
@@ -673,15 +669,8 @@ pub async fn stream(
         .data("{}");
     let changes = futures_util::stream::unfold(sub, next_change);
     let events = futures_util::StreamExt::chain(futures_util::stream::iter([Ok(ready)]), changes);
-    let mut response = Sse::new(events)
-        .keep_alive(KeepAlive::default())
-        .into_response();
     // Not to be stored or buffered on the way (18 §3.1).
-    response.headers_mut().insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static("private, no-store"),
-    );
-    response
+    http_cache::no_store(Sse::new(events).keep_alive(KeepAlive::default()))
 }
 
 /// The response body.

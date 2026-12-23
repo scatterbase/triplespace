@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-22 (A2)
+- **Updated:** 2026-12-22 (A3)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0039](0039-files-and-media.md), [0056](0056-security-model.md), [0057](0057-web-tier.md), [0118](0118-enforcement-below-the-handler.md)
 
@@ -83,3 +83,12 @@ Replaced text: 03 §10.4, §10.5.
 - **Summary:** The mapping from a purge tag to the L1 keys it deletes is a match on every variant of `Tag`, with no catch-all arm, in `triplespace-cache`; the key builders it is to be derived from are not built, so the match still writes the prefixes. Two calls were made. `triplespace-cache` now depends on `triplespace-cache-control`, an edge the ADR's rule needs and does not list. And a row of the purge queue that does not read as a `Tag` deletes nothing, which is what the match on its text did for a prefix it did not know, but is now also true of a known prefix with a malformed rest, such as a page's tag whose ID is not a number. Chapter text: 03 §9.12; 22 §2.1.
 
 Replaced text: 03 §9.12.
+
+### A3. The one writer, with the private and unstorable answers on it
+
+- **Date:** 2026-12-22
+- **Source:** Direct: Claude, while building 0127 §1, 2026-12-22; unconfirmed
+- **Change:** extends §1
+- **Summary:** `CachePolicy::write` writes a policy on a response's headers, and every answer that was written `private, no-cache` or `private, no-store` by hand is written by it; no public answer is yet, and the check's list falls from 47 literals in 23 files to 22 in 9. Four calls were made. The writer takes a header map, so `triplespace-cache-control`, which had no dependency, takes the `http` crate for its header types; the alternative, a list of names and values that each stack inserts, leaves a writing function in the API crates and another in the site's. `Vary` is the policy's only for an answer a shared cache keeps for a short time, and only where the response has none: A1 gave it to a private answer too, but the answers moved here wrote none, or one on a `404` alone, and a site's page varies by `Cookie, Accept-Language` where the policy holds the API's `Accept, Accept-Language`, so the writer leaves a `Vary` that is there. Which `Vary` a surface's public answer carries is therefore still said by the surface, and is for the change that moves the public answers to settle. The writer is given the default `s-maxage` and the layers that put a deployment's in its place are left, since only a public answer has one. And a bare `no-store` is not moved: twelve places write it with the header's constant, where the check does not see it, and `no_store` would make each `private, no-store`, which 03 §10.1 already gives the health check that writes the bare form. Left open: which of the two forms an unstorable answer takes, and the site's own files, which have two forms and no constructor. Chapter text: 03 §10.1, §10.4; 22 §2.1.
+
+Replaced text: 03 §10.1, §10.4.

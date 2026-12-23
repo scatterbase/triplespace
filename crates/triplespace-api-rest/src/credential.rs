@@ -59,14 +59,15 @@ fn respond_as(
     if let Ok(v) = HeaderValue::from_str(&etag) {
         out.insert(header::ETAG, v);
     }
-    out.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static(if ctx_public {
-            "public, no-cache"
-        } else {
-            "private, no-cache"
-        }),
-    );
+    if ctx_public {
+        out.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("public, no-cache"),
+        );
+    } else {
+        triplespace_api_action::http_cache::CachePolicy::private()
+            .write(triplespace_api_action::http_cache::S_MAXAGE, &mut out);
+    }
     out.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
@@ -204,15 +205,11 @@ pub async fn status_list(
 }
 
 fn private_json(status: StatusCode, body: &Value) -> Response {
-    (
+    triplespace_api_action::http_cache::no_store((
         status,
-        [
-            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
-            (header::CACHE_CONTROL, "private, no-store"),
-        ],
+        [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
         body.to_string(),
-    )
-        .into_response()
+    ))
 }
 
 /// A request route's refusal: `401` for a caller with no account, else as [`refused`].

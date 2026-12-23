@@ -24,8 +24,9 @@ use std::fmt::Write as _;
 
 use axum::body::Body;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use sha2::{Digest as _, Sha256};
+pub use triplespace_cache_control::CachePolicy;
 
 /// The default `s-maxage` and `stale-while-revalidate` of a public response, and the rule
 /// that puts a deployment's `cache.s_maxage` in place of the default (0014 §6, A43), shared
@@ -54,7 +55,7 @@ impl Class {
     #[must_use]
     pub fn cache_control(self) -> String {
         match self {
-            Self::Private => "private, no-cache".to_string(),
+            Self::Private => CachePolicy::private().headers(S_MAXAGE).cache_control,
             Self::Public => {
                 format!(
                     "public, max-age=0, s-maxage={S_MAXAGE}, stale-while-revalidate={STALE_WHILE_REVALIDATE}"
@@ -183,17 +184,39 @@ pub fn names(if_none_match: &str, etag: &str) -> bool {
         .any(|t| t == "*" || t.trim_start_matches("W/") == want)
 }
 
-/// The layer under every route: a response that says nothing of its caching is
-/// `private, no-cache`, so that what no handler built, an extractor's refusal or a route
-/// that forgot, is never kept by a proxy (03 §10.1).
-pub async fn private_unless_said(mut r: Response) -> Response {
-    if !r.headers().contains_key(header::CACHE_CONTROL) {
-        r.headers_mut().insert(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static("private, no-cache"),
-        );
-    }
+/// `response` with `policy` written on it by the one writer (03 §10.4; 0127 §1). A public
+/// answer is written at the default `s-maxage`; the API's layer puts the deployment's in
+/// its place afterwards (`crate::rate`), until the public answers are written here too.
+#[must_use]
+pub fn with_policy(response: impl IntoResponse, policy: &CachePolicy) -> Response {
+    let mut r = response.into_response();
+    policy.write(S_MAXAGE, r.headers_mut());
     r
+}
+
+/// `response` for the client that asked alone, which revalidates it
+/// ([`CachePolicy::private`]).
+#[must_use]
+pub fn private(response: impl IntoResponse) -> Response {
+    with_policy(response, &CachePolicy::private())
+}
+
+/// `response` kept by no one ([`CachePolicy::no_store`]): a stream, a download, an answer
+/// that holds a secret or sets a cookie.
+#[must_use]
+pub fn no_store(response: impl IntoResponse) -> Response {
+    with_policy(response, &CachePolicy::no_store())
+}
+
+/// The layer under every route: a response that says nothing of its caching has the
+/// unset policy, which is private (03 §10.4), so that what no handler built, an
+/// extractor's refusal or a route that forgot, is never kept by a proxy (03 §10.1).
+pub async fn private_unless_said(r: Response) -> Response {
+    if r.headers().contains_key(header::CACHE_CONTROL) {
+        r
+    } else {
+        with_policy(r, &CachePolicy::default())
+    }
 }
 
 /// Builds the response: status, content type, body, the caching headers, and `304`
@@ -241,7 +264,9 @@ pub fn respond_tagged(
     if let Ok(v) = HeaderValue::from_str(&tag) {
         h.insert(header::ETAG, v);
     }
-    if let Ok(v) = HeaderValue::from_str(&class.cache_control()) {
+    if class == Class::Private {
+        CachePolicy::private().write(S_MAXAGE, h);
+    } else if let Ok(v) = HeaderValue::from_str(&class.cache_control()) {
         h.insert(header::CACHE_CONTROL, v);
     }
     h.insert(

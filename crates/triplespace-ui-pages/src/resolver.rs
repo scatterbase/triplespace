@@ -23,7 +23,7 @@
 //! filled in (05 §6.6).
 
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use serde::Serialize;
 use triplespace_client::resolve::Resolution;
 use triplespace_ui_kit::Site;
@@ -104,14 +104,10 @@ pub struct ResolverPage {
 /// A `303` to a title's page (06 §3.3): the lookup's answer, which a later edit may
 /// change, so the redirect is not permanent.
 fn see_other(title: &str) -> Response {
-    (
+    pages::private((
         StatusCode::SEE_OTHER,
-        [
-            (header::LOCATION, format!("/wiki/{}", title_url(title))),
-            (header::CACHE_CONTROL, "private, no-cache".to_string()),
-        ],
-    )
-        .into_response()
+        [(header::LOCATION, format!("/wiki/{}", title_url(title)))],
+    ))
 }
 
 /// The page's model for a resolver's answer that is not a redirect; the status beside it.

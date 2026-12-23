@@ -237,14 +237,12 @@ impl IntoResponse for ApiResponse {
                 self.to_value().to_string(),
             ),
         };
-        let mut r = Response::new(body.into());
+        let mut r: Response = Response::new(body.into());
         *r.status_mut() = StatusCode::OK;
         r.headers_mut()
             .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
-        r.headers_mut().insert(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static("private, no-cache"),
-        );
+        // An answer built here is private (03 §10.4); the dispatcher builds the public ones.
+        let mut r = crate::http_cache::private(r);
         if let Some(e) = &self.error
             && let Ok(v) = HeaderValue::from_str(&e.code)
         {

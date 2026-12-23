@@ -6,26 +6,12 @@
 # `CachePolicy`, then run `cargo xtask cache --shrink`, which lowers the entries and never
 # raises or adds one.
 
-"crates/triplespace-api-action/src/http_cache.rs" = 5
+"crates/triplespace-api-action/src/http_cache.rs" = 3
 "crates/triplespace-api-action/src/modules/dumps.rs" = 2
 "crates/triplespace-api-action/src/modules/media.rs" = 2
-"crates/triplespace-api-action/src/modules/tlog.rs" = 1
 "crates/triplespace-api-action/src/rate.rs" = 2
-"crates/triplespace-api-action/src/response.rs" = 1
-"crates/triplespace-api-rest/src/activity.rs" = 2
-"crates/triplespace-api-rest/src/auth.rs" = 1
-"crates/triplespace-api-rest/src/credential.rs" = 3
-"crates/triplespace-api-rest/src/entity_route.rs" = 1
-"crates/triplespace-api-rest/src/export.rs" = 2
-"crates/triplespace-api-rest/src/export_job.rs" = 2
-"crates/triplespace-api-rest/src/invitation.rs" = 1
-"crates/triplespace-api-rest/src/provenance.rs" = 1
-"crates/triplespace-api-rest/src/tenancy_requests.rs" = 1
-"crates/triplespace-api-rest/src/updates.rs" = 1
-"crates/triplespace-api-rest/src/version.rs" = 1
+"crates/triplespace-api-rest/src/credential.rs" = 1
 "crates/triplespace-client/src/api.rs" = 1
-"crates/triplespace-ui-admin/src/export.rs" = 1
 "crates/triplespace-ui-kit/src/assets.rs" = 1
-"crates/triplespace-ui-kit/src/pages.rs" = 8
-"crates/triplespace-ui-pages/src/resolver.rs" = 1
+"crates/triplespace-ui-kit/src/pages.rs" = 4
 "crates/triplespace-ui/src/files.rs" = 6

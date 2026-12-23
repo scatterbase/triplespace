@@ -376,16 +376,12 @@ pub async fn serve(
 
 /// The export as the reader's download or page: the API's body passed on as it arrives.
 fn file_response(file: Exported, download: bool) -> Response {
-    let mut r = Response::new(file.body);
+    let mut r = pages::no_store(Response::new(file.body));
     *r.status_mut() = StatusCode::OK;
     let h = r.headers_mut();
     if let Ok(v) = HeaderValue::from_str(&file.content_type) {
         h.insert(header::CONTENT_TYPE, v);
     }
-    h.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("private, no-store"),
-    );
     if download
         && let Some(name) = &file.filename
         && let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\""))

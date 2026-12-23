@@ -728,11 +728,11 @@ Index mappings and analysis settings, the indexer projection, query builders, an
 names = ["triplespace-cache-control"]
 layer = "triplespace"
 summary = "The one policy a response's caching is a value of, the one vocabulary of cache tags, and the default `s-maxage` with the rule that puts a deployment's in its place"
-depends = []
+depends = ["http"]
 pure = true
 wasm = true
 contents = """
-The default `s-maxage` and `stale-while-revalidate` of a public answer, and the rule that puts a deployment's `s-maxage` in their place ([0014](../decisions/0014-caches-and-search.md) A43, A48): the API crates send their public answers by it, and the site its public pages, which rule 10 keeps from the API's crates ([0005](../decisions/0005-crate-organization.md) A140); `CachePolicy`, the one value a response's caching is, with `Cacheable` and the one function that writes `Cache-Control`, `Cache-Tag` and `Vary` from it ([0127](../decisions/0127-one-cache-policy-for-every-response.md) §1, A1); `Tag` and `Subject`, the one vocabulary of cache tags, which a subject gives to a response about it and to a purge of it ([0127](../decisions/0127-one-cache-policy-for-every-response.md) §2, A1)
+The default `s-maxage` and `stale-while-revalidate` of a public answer, and the rule that puts a deployment's `s-maxage` in their place ([0014](../decisions/0014-caches-and-search.md) A43, A48): the API crates send their public answers by it, and the site its public pages, which rule 10 keeps from the API's crates ([0005](../decisions/0005-crate-organization.md) A140); `CachePolicy`, the one value a response's caching is, with `Cacheable` and the one function that writes `Cache-Control`, `Cache-Tag` and `Vary` from it ([0127](../decisions/0127-one-cache-policy-for-every-response.md) §1, A1); `Tag` and `Subject`, the one vocabulary of cache tags, which a subject gives to a response about it and to a purge of it ([0127](../decisions/0127-one-cache-policy-for-every-response.md) §2, A1); the one function that writes a policy on a response's headers, `CachePolicy::write`, for which the crate takes the `http` crate's header types and nothing else ([0127](../decisions/0127-one-cache-policy-for-every-response.md) A3)
 """
 
 [[crate]]

@@ -18,7 +18,7 @@
 use axum::body::Bytes;
 use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use scatter_actors::evaluate::instance_rights;
 use scatter_ingest::store::IngestStore as _;
 use scatter_projection::Backend as _;
@@ -33,15 +33,11 @@ use crate::entity_route::{error, internal};
 use crate::settings::{check_token, prelude};
 
 fn json_response(status: StatusCode, body: &Value) -> Response {
-    (
+    triplespace_api_action::http_cache::no_store((
         status,
-        [
-            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
-            (header::CACHE_CONTROL, "private, no-store"),
-        ],
+        [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
         body.to_string(),
-    )
-        .into_response()
+    ))
 }
 
 /// The farm base and the right, or the refusal.

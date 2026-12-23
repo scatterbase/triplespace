@@ -14,7 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use scatter_providers::Registry;
 use scatter_wikibase_ids::IdForm;
 use scatter_wikibase_model::id::{EntityId, StatementId};
@@ -35,15 +35,11 @@ use triplespace_projections::read::{self, Current, Standing};
 /// A REST error: `{"code": …, "message": …}` with a status.
 fn error(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
     let body = json!({"code": code, "message": message.into()}).to_string();
-    let mut r = (
+    let mut r = http_cache::private((
         status,
-        [
-            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
-            (header::CACHE_CONTROL, "private, no-cache"),
-        ],
+        [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
         body,
-    )
-        .into_response();
+    ));
     if status == StatusCode::NOT_FOUND {
         // A missing entity and a confidential one answer alike (0056 §5).
         r.headers_mut().insert(
