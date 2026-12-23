@@ -11,7 +11,7 @@
 //! The windows come from the instance settings `follow.settle` and `follow.tail` (0092
 //! §6), read from the primary tenant's settings as the server would.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -26,7 +26,7 @@ use triplespace_accounts::Secret;
 use triplespace_accounts::settings::load;
 use triplespace_accounts::settings::value::duration_seconds;
 use triplespace_accounts::upstream_login::{self, Follower};
-use triplespace_api_ingest::follow::{ProviderFollower, position};
+use triplespace_api_ingest::follow::{ProviderFollower, position, record_lag};
 use triplespace_upstream::Wiki;
 
 use crate::accounts::secret_from;
@@ -344,6 +344,28 @@ fn lag_line(slug: &str, said: &triplespace_upstream::Lagged) -> String {
     format!("{slug} reports lag (`{}`{host}{behind}): {did}", said.kind)
 }
 
+/// Logs `wiki` in with the bot password stored for `who`, if there is one (0092 §10); a
+/// login that fails leaves the follower anonymous.
+async fn log_in(client: &Client, wiki: &mut Wiki, key_file: &Path, who: &Follower) -> Result<()> {
+    let secret = Secret::derive(&signing_key(key_file)?.to_bytes());
+    match upstream_login::get(client, &secret, who).await {
+        Ok(Some(login)) => match wiki.login(&login.username, &login.password).await {
+            Ok(l) => eprintln!(
+                "logged in as {}{}",
+                l.user,
+                if l.high_limits { " (high limits)" } else { "" }
+            ),
+            Err(e) => eprintln!(
+                "login as `{}` failed, following anonymously: {e}",
+                login.username
+            ),
+        },
+        Ok(None) => {}
+        Err(e) => eprintln!("stored login could not be opened, following anonymously: {e}"),
+    }
+    Ok(())
+}
+
 /// Runs the follower.
 pub async fn run(args: Follow) -> Result<()> {
     let client = connect(&args.database).await?;
@@ -378,22 +400,7 @@ pub async fn run(args: Follow) -> Result<()> {
     );
     let mut wiki = Wiki::new(api, &agent).context("upstream client")?;
     if !args.anonymous {
-        let secret = Secret::derive(&signing_key(&args.key_file)?.to_bytes());
-        match upstream_login::get(&client, &secret, &who).await {
-            Ok(Some(login)) => match wiki.login(&login.username, &login.password).await {
-                Ok(l) => eprintln!(
-                    "logged in as {}{}",
-                    l.user,
-                    if l.high_limits { " (high limits)" } else { "" }
-                ),
-                Err(e) => eprintln!(
-                    "login as `{}` failed, following anonymously: {e}",
-                    login.username
-                ),
-            },
-            Ok(None) => {}
-            Err(e) => eprintln!("stored login could not be opened, following anonymously: {e}"),
-        }
+        log_in(&client, &mut wiki, &args.key_file, &who).await?;
     }
 
     let from = args
@@ -401,40 +408,51 @@ pub async fn run(args: Follow) -> Result<()> {
         .as_deref()
         .map(|t| parse_iso(t).with_context(|| format!("`{t}` is not an ISO time")))
         .transpose()?;
-    let mut source = ProviderFollower::start(
-        &client, &wiki, provider, registry, &tenant, windows, retention, from, seconds,
-    )
-    .await?
-    .reporting(|line| eprintln!("{line}"));
-    eprintln!(
-        "following {} from {}",
-        provider.slug,
-        mwrecent::iso(source.poller().time)
-    );
+    // Boxed, as its follower's is in it: too large a future to keep in another's.
+    let followed = Box::pin(async {
+        let mut source = ProviderFollower::start(
+            &client, &wiki, provider, registry, &tenant, windows, retention, from, seconds,
+        )
+        .await?
+        .reporting(|line| eprintln!("{line}"));
+        eprintln!(
+            "following {} from {}",
+            provider.slug,
+            mwrecent::iso(source.poller().time)
+        );
 
-    if !args.once {
-        // Until stopped: one run that waits between polls itself, so that a closed day's
-        // compaction runs beside the waits as well as the batches (0092 A9).
-        source = source.waiting(Duration::from_secs(interval), |line| eprintln!("{line}"));
+        if !args.once {
+            // Until stopped: one run that waits between polls itself, so that a closed day's
+            // compaction runs beside the waits as well as the batches (0092 A9).
+            source = source.waiting(Duration::from_secs(interval), |line| eprintln!("{line}"));
+        }
+        Box::pin(run_follow(
+            &store,
+            &pipeline,
+            &tenant,
+            &provider.slug,
+            Attestation::by(&actor),
+            &mut source,
+            registry,
+            now,
+            args.batch.max(1),
+            args.once,
+        ))
+        .await
+        .context("follow")
+    })
+    .await;
+    // What the wiki said of its own lag, if it refused for it (0092 A17). A pass that
+    // stopped may have saved no position to keep it with, so it is recorded here (A19).
+    if let Some(said) = wiki.lagged() {
+        eprintln!("{}", lag_line(&provider.slug, &said));
+        if followed.is_err()
+            && let Err(e) = record_lag(&client, &who.tenant, &who.kind, &provider.slug, &said).await
+        {
+            eprintln!("the lag could not be recorded: {e}");
+        }
     }
-    // Boxed: the follower's future is too large to keep in this one's.
-    let outcome = Box::pin(run_follow(
-        &store,
-        &pipeline,
-        &tenant,
-        &provider.slug,
-        Attestation::by(&actor),
-        &mut source,
-        registry,
-        now,
-        args.batch.max(1),
-        args.once,
-    ))
-    .await
-    .context("follow")?;
-    // What the wiki said of its own lag, if it refused for it (0092 A17).
-    wiki.lagged()
-        .inspect(|said| eprintln!("{}", lag_line(&provider.slug, said)));
+    let outcome = followed?;
     let pos = position(&client, &who.tenant, &who.kind, &provider.slug).await?;
     println!(
         "{} rows in {} batch(es): {} created, {} updated, {} unchanged, {} rejected, {} tombstoned, {} redirected; {} late, {} stale; at {}",

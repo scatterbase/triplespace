@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-21 (A43)
+- **Updated:** 2026-12-22 (A44)
 - **Author:** James Hare / Claude
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0011](0011-logs.md), [0012](0012-api-requirements.md), [0013](0013-postgres-storage.md), [0014](0014-caches-and-search.md), [0015](0015-record-format-and-partition-registry.md), [0019](0019-discussions.md), [0021](0021-notifications.md), [0022](0022-federation.md), [0025](0025-oauth-server.md), [0027](0027-preferences-and-portability.md), [0030](0030-edit-filters.md), [0032](0032-sparql-update-stream.md), [0034](0034-frontend-stack.md)
 
@@ -473,5 +473,14 @@ Replaced text: 22 §4.4.
 - **Source:** 0092 A17, A18; 0070 A13
 - **Change:** amends §7
 - **Summary:** An upstream request asks for `maxlag` unless a reader is waiting for it (the label and title caches) or it is a read within a minute of a refusal for the lag of a service beside the wiki's database, the database itself not being behind. The section said that every request carries it, which those entries changed without changing it here. Chapter text: 22 §4.5.
+
+Replaced text: 22 §4.5.
+
+### A44. The question about the database's lag does not ask for `maxlag` either
+
+- **Date:** 2026-12-22
+- **Source:** 0092 A18
+- **Change:** corrects §7
+- **Summary:** An upstream request that asks a wiki how far behind its database is, after a refusal for the lag of a service beside it, goes without `maxlag`, which would refuse it. A43 named the requests that do not ask and left this one out. Chapter text: 22 §4.5.
 
 Replaced text: 22 §4.5.

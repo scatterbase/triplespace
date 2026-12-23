@@ -9,7 +9,8 @@ use triplespace_upstream::{UpstreamError, Wiki};
 
 /// A wiki that refuses each request that asks for `maxlag` with a lag of `kind`, asking for
 /// a wait of one second, and answers the others; with the request lines it was sent. Asked
-/// for its database's lag, it gives each of `database` in turn, and the last from then on.
+/// for its database's lag, it gives each of `database` in turn, and the last from then on;
+/// an empty one is a server error.
 async fn stub(
     kind: &'static str,
     database: &'static [&'static str],
@@ -42,8 +43,13 @@ async fn stub(
             } else {
                 (r#"{"entities":{}}"#.to_string(), "")
             };
+            let status = if body.is_empty() {
+                "500 Internal Server Error"
+            } else {
+                "200 OK"
+            };
             let reply = format!(
-                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n{extra}content-length: {}\r\nconnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n{extra}content-length: {}\r\nconnection: close\r\n\r\n{body}",
                 body.len()
             );
             let _ = stream.write_all(reply.as_bytes()).await;
@@ -134,7 +140,8 @@ async fn a_read_waits_for_the_database_a_query_services_lag_hides() {
     assert!(wiki.lagged().expect("what the wiki said").reading);
 }
 
-/// 0092 A18: nor does a read go on when the wiki does not say how its database is.
+/// 0092 A18: nor does a read go on when the wiki does not say how its database is. The stop
+/// is the database's, with no figure, not the query service's the refusal named.
 #[tokio::test]
 async fn a_read_stops_when_the_databases_lag_is_not_given() {
     let (wiki, asked) = stub("wikibase-queryservice", &["{}"]).await;
@@ -153,8 +160,25 @@ async fn a_read_stops_when_the_databases_lag_is_not_given() {
     );
     let said = wiki.lagged().expect("what the wiki said");
     assert_eq!(
-        (said.kind.as_str(), said.reading),
-        ("wikibase-queryservice", false)
+        (said.kind.as_str(), said.host, said.lag, said.seconds),
+        ("db", None, None, None)
+    );
+    assert!(!said.reading);
+}
+
+/// Nor when the question itself fails, which is the read's error; what stopped it is kept
+/// the same way.
+#[tokio::test]
+async fn a_read_stops_when_the_question_about_the_database_fails() {
+    let (wiki, asked) = stub("wikibase-queryservice", &[""]).await;
+    let err = wiki.get(&entities()).await.unwrap_err();
+    assert_eq!(err, UpstreamError::Status(500));
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 2, "the refusal and the question: {asked:?}");
+    let said = wiki.lagged().expect("what the wiki said");
+    assert_eq!(
+        (said.kind.as_str(), said.lag, said.reading),
+        ("db", None, false)
     );
 }
 

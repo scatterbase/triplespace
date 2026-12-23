@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-26
-- **Updated:** 2026-12-21 (A18)
+- **Updated:** 2026-12-22 (A19)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0011](0011-logs.md), [0022](0022-federation.md), [0024](0024-subsidiary-accounts.md), [0027](0027-preferences-and-portability.md), [0040](0040-instance-prerogatives.md), [0067](0067-proposals.md), [0085](0085-settings-and-preferences.md), [0088](0088-external-identity-providers.md), [0091](0091-one-wikibase-adapter.md)
 
@@ -260,5 +260,14 @@ Replaced text: 05 §5.7 ("Requests go through the upstream client in the `upstre
 - **Source:** Direct: Claude, while fixing the findings of the 2026-12-21 review on James's go-ahead ("Fix all three in a PR"), 2026-12-21; confirmed by James, 2026-12-21
 - **Change:** amends §1
 - **Summary:** Before a follower's read goes on past the lag of a service beside the database (A17), the client asks the wiki for its database's own lag, and a database that is behind too stops the read. A `maxlag` refusal names one lag, the largest: MediaWiki starts from its replicas' and replaces it with any larger one an extension or the job queue reports, so while Wikidata's query service lagged most, a database minutes behind did not show and A17's rule that the database's lag stops a read did not hold. `meta=siteinfo&siprop=dbrepllag` answers with the figure MediaWiki starts from. The calls made: (1) it is asked once for each such refusal, so about once a minute while the service lags, and not with every read, which would double the requests; a database that falls behind within the minute is seen at the next refusal. (2) It is a request of its own, without `maxlag`, which would refuse it, and after a wait of its own, so the pace stays one request each wait the wiki asked for; a refusal thus costs one more request and one more wait. (3) The threshold is the follower's `maxlag`, five seconds. (4) An answer that does not give the lag stops the read, as a refusal that names no kind does. (5) A read stopped this way asks with `maxlag` again after the wait, up to the usual five retries, and what is kept (`ops.repo_cursor.upstream_lag`) is `db` with the replica's lag, and its host where the wiki names it. Chapter text: 05 §5.7.
+
+Replaced text: 05 §5.7.
+
+### A19. What the wiki said of its lag is kept when a pass fails
+
+- **Date:** 2026-12-22
+- **Source:** Direct: Claude, while fixing the findings of the 2026-12-22 review on James's go-ahead ("Fix all three in a PR"), 2026-12-22; unconfirmed
+- **Change:** amends §1; extends §3, §7
+- **Summary:** A follower's pass that fails records what the wiki last said of its own lag, by itself, beside the position it leaves as it was. A17 has it written with each position, so a pass that the database's lag stopped at its first read wrote nothing, and `GET /provider/{code}/mirror` went on reporting what an earlier pass had been told, such as that the follower was reading on. The calls made: (1) it is recorded whichever read failed and whatever the failure, where the wiki had refused a request for lag and not since answered one that asked; a pass the wiki told nothing of lag leaves the column alone. (2) It is an update of the follower's row that leaves `updated`, which says when the position was saved (A15); `at` says when the wiki said it. A follower with no row yet gets none, and one with no position still has `follow` null, so there the command's error alone says it. (3) A database whose lag the wiki does not give (A18 (4)) is kept as `db` with `lag`, `host` and `seconds` null, not with the service's figures; `lag` may now be null in the response, as it is for any refusal that gives no figure, which was kept as 0. (4) A question about the database that fails, rather than going unanswered, is still the read's error at once, and is kept the same way. (5) The `follow` command prints what the wiki said when it fails too. Chapter text: 05 §5.7.
 
 Replaced text: 05 §5.7.
