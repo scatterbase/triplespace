@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-22 (A2)
+- **Updated:** 2026-12-23 (A3)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -86,3 +86,10 @@ Replaced text: 03 §9.9.
 - **Summary:** Eleven more tables of `view` have entries: `entity_revision`, `page`, `page_text`, `page_link`, `page_category`, `redirect`, `thread`, `post`, `thread_attachment`, `talk_page` and `talk_page_thread`, each with the function that already brings it to what a rebuild would leave. Three calls were made. A handler is named for the module of `triplespace-projections` that does the work today, since §2's dispatch has no names yet; they will be renamed to its names when it is built. A table that holds only IDs, offsets and times drawn from a record's operation, such as `talk_page_thread`, is declared as holding `content` rather than nothing, because the row exists only while the record's content does and an erasure by subject must take it. And `page` and `post` are declared as hidden by a flag, as `activity` is, though every list also filters them by the viewer; an entry has one `hide`, and the stored flag is the one an erasure battery has to find set. Chapter text: 03 §9.9.
 
 Replaced text: 03 §9.9.
+
+### A3. The tables of an entity and of a file are declared
+
+- **Date:** 2026-12-23
+- **Source:** Direct: Claude, while building 0126 §1, 2026-12-23; unconfirmed
+- **Change:** extends §1
+- **Summary:** Eleven more tables of `view` have entries: `graph_state`, `entity_source`, `entity`, `term`, `identifier`, `entity_ref`, `entity_ref_delta`, `entity_ref_count`, `file`, `file_version` and `blob`, each with the function that already brings it to what a rebuild would leave. Two calls were made. The tables an entity's composition writes (`entity`, `term`, `identifier` and the three of `entity_ref`) name `entities` or `refs` as their handler, though an erasure only queues the composition and the worker writes the rows after the erasure's unit of work has committed; so does `entity_ref_count`, which the worker folds later still. §1 has `rederive` mean the erasure's own unit of work, so these seven are declared for what reaches them and are not yet what the rule asks: §2's entry point is where the composition would have to run, or the value would need a second form. And a count of referring entities is declared as holding `content`, as A2 declared a table of IDs, since the target it counts for is named by a statement. What each entry says of hiding is the mechanism the design gives the table; that every read of it filters by the viewer was not audited table by table, which is §3's battery. Chapter text: 03 §9.9.

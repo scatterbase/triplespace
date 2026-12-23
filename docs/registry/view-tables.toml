@@ -28,21 +28,11 @@ undeclared = [
   "account_link",
   "acl",
   "actor",
-  "blob",
   "block",
   "cluster",
   "cluster_member",
   "different_from",
-  "entity",
-  "entity_ref",
-  "entity_ref_count",
-  "entity_ref_delta",
-  "entity_source",
-  "file",
-  "file_version",
-  "graph_state",
   "group",
-  "identifier",
   "job",
   "job_reject",
   "keyed_map",
@@ -63,7 +53,6 @@ undeclared = [
   "retired",
   "set_member",
   "signing_key",
-  "term",
 ]
 
 [[table]]
@@ -154,3 +143,80 @@ holds = ["content"]
 erase = { rederive = "threads" }
 hide = "read-time"
 why = "The newest record of each thread on each talk page it has been on. The rows go with the thread, and the talk page is set back to the threads left (`threads::clear`); a listing filters by the viewer."
+
+[[table]]
+name = "graph_state"
+holds = ["content"]
+erase = { rederive = "revision_state" }
+hide = "read-time"
+why = "An entity's local graph as its change sets fold. An erasure of a change set's content folds the entity again without it, and the row goes when no record remains (`revision_state::refold`); a read takes the viewer, who is refused a deleted entity."
+
+[[table]]
+name = "entity_source"
+holds = ["content"]
+erase = { rederive = "sources" }
+hide = "read-time"
+why = "Which graphs hold an entity, and each graph's version cursor: the offset, upstream version, content hash and size of its newest change set. An erasure sets the cursor back to the newest change set left (`sources::reset_cursor`); a read of an entity's sources takes the viewer."
+
+[[table]]
+name = "entity"
+holds = ["content"]
+erase = { rederive = "entities" }
+hide = { flag = "moderation" }
+why = "An entity's resolved row: its type, page, cluster and canonical ID, from its composition. An erasure queues the entity's composition, which writes the row again from the states left and takes it when none is (`entities`); a `read` ACL on the entity sets `deleted`, and every list filters by the viewer's index besides."
+
+[[table]]
+name = "term"
+holds = ["content"]
+erase = { rederive = "entities" }
+hide = "read-time"
+why = "An entity's labels, descriptions and aliases, from its composition, which replaces them whenever the entity is composed, as an erasure queues (`entities`); a search or a label lookup joins the entity and filters by the viewer."
+
+[[table]]
+name = "identifier"
+holds = ["content"]
+erase = { rederive = "entities" }
+hide = "read-time"
+why = "The external identifiers an entity's statements give, from its composition, which replaces them with the entity's terms (`entities`); a lookup by identifier answers a hidden entity as it answers none."
+
+[[table]]
+name = "entity_ref"
+holds = ["content"]
+erase = { rederive = "refs" }
+hide = "read-time"
+why = "Which entities an entity's resolved statements refer to. Composition replaces a source's rows in the statement its other writes go down with (`refs::write`); a list of what links to an entity filters the sources by the viewer."
+
+[[table]]
+name = "entity_ref_delta"
+holds = ["content"]
+erase = { rederive = "refs" }
+hide = "read-time"
+why = "Changes to the count of entities that refer to a target, not folded yet: a target's ID and a number. Composition appends what it removed with what it added (`refs::write`), so an erased reference is taken off as any other is; no read serves the rows."
+
+[[table]]
+name = "entity_ref_count"
+holds = ["content"]
+erase = { rederive = "refs" }
+hide = "read-time"
+why = "How many entities of a tenant refer to a target, folded from the deltas by the worker (`refs::RefCountConsumer`), so the count follows an erasure once the worker runs; it is read as a number beside an entity the viewer may see."
+
+[[table]]
+name = "file"
+holds = ["content"]
+erase = { rederive = "files" }
+hide = "read-time"
+why = "A file page's current version: where its upload record is. An erasure writes the version's row again and the page's pointer with it (`files::erased`); a read takes the viewer and the page's chain."
+
+[[table]]
+name = "file_version"
+holds = ["content", "comment", "attestation"]
+erase = { rederive = "files" }
+hide = { flag = "moderation" }
+why = "A version of a file: its hash, size, media type, uploader and comment, from its upload record. An erasure writes the row again from what the record still holds, naming no hash where the content went and no uploader or comment where those went (`files::erased`); a `read` ACL on the record sets its visibility bits (`files::set_visibility`)."
+
+[[table]]
+name = "blob"
+holds = ["content"]
+erase = { rederive = "files" }
+hide = "read-time"
+why = "A hash a tenant's versions name, with how many readable versions name it. An erasure counts the hash again and queues its bytes for destruction when nothing names it (`files::recount`, `files::erased`); the media route serves a hash only while a readable version names it."
