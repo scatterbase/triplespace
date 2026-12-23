@@ -10,6 +10,7 @@ description = "Key construction, the in-process and Valkey layers, single flight
 publish = false
 
 [dependencies]
+triplespace-cache-control.workspace = true
 tokio-postgres.workspace = true
 redis.workspace = true
 zstd.workspace = true

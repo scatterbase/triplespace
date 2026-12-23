@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-22 (A1)
+- **Updated:** 2026-12-22 (A2)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0039](0039-files-and-media.md), [0056](0056-security-model.md), [0057](0057-web-tier.md), [0118](0118-enforcement-below-the-handler.md)
 
@@ -74,3 +74,12 @@ James's question, after the daily review of 2026-12-18: **"Are there architectur
 - **Summary:** `CachePolicy`, `Cacheable`, `Tag` and `Subject` are built in `triplespace-cache-control`, `cargo xtask cache` holds hand-written caching headers to a list that only shrinks, and the erasure and moderation projections write their tags through `Tag`. Five calls were made. `triplespace-projections` now depends on `triplespace-cache-control`, which the section's rule that every producer of the purge queue queues `Tag` values needs and the ADR had no Crates section for. A subject's tags leave out its tenant's, which the policy adds to a response, so that a purge of one page does not lapse every answer of its tenant. The check also counts a literal beginning `private, no-cache` or `private, no-store`, and skips a file's unit tests. `Cacheable::test` takes the five facts of 03 §10.1 as a value, since the crate is pure and knows no request type. And `public` returns nothing for an empty set of subjects rather than taking a non-empty type. Left open for the change that moves the routes: three header forms with no constructor (the Action API's stable answer, a credential document's `public, no-cache`, a dump listing's five minutes), and three kinds of purge tag with no variant (`statement:`, `property:`, a takedown's `blob:{id}`). Chapter text: 03 §10.4, §10.5; 22 §2.1.
 
 Replaced text: 03 §10.4, §10.5.
+
+### A2. The L1 purge reads a tag by its type
+
+- **Date:** 2026-12-22
+- **Source:** Direct: Claude, while building 0127 §3, 2026-12-22; unconfirmed
+- **Change:** extends §3
+- **Summary:** The mapping from a purge tag to the L1 keys it deletes is a match on every variant of `Tag`, with no catch-all arm, in `triplespace-cache`; the key builders it is to be derived from are not built, so the match still writes the prefixes. Two calls were made. `triplespace-cache` now depends on `triplespace-cache-control`, an edge the ADR's rule needs and does not list. And a row of the purge queue that does not read as a `Tag` deletes nothing, which is what the match on its text did for a prefix it did not know, but is now also true of a known prefix with a malformed rest, such as a page's tag whose ID is not a number. Chapter text: 03 §9.12; 22 §2.1.
+
+Replaced text: 03 §9.12.

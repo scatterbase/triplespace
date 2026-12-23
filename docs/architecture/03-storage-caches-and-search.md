@@ -1649,7 +1649,7 @@ Not built: there is no such test yet.
 
 ### 9.12 Keys are built by type
 
-*Sources: [0127](../decisions/0127-one-cache-policy-for-every-response.md) §3.*
+*Sources: [0127](../decisions/0127-one-cache-policy-for-every-response.md) §3, A2.*
 
 **An L1 key is a value of `Key`, built by its family's builder in `triplespace-cache`,** one for each family of §12.1, and never composed from strings by its caller. Each builder takes typed parts:
 
@@ -1659,7 +1659,7 @@ Not built: there is no such test yet.
 
 The tag-to-prefix mapping of the L1 purge (§9.6 step 2) is derived from the same builders, by a match on the tag's variant that names every variant (§10.5), so a family whose keys no tag deletes, or a tag that deletes no family, does not compile.
 
-Not built: there is no `Key`, `Segment` or `Hashed` type. Callers compose keys as strings, a free-text segment is encoded by `triplespace-cache`'s `key::segment`, and the purge's tag-to-prefix mapping is `key::purge_patterns`, a match on the tag's text.
+**As built** (0127 A2). The purge's mapping is `key::purge_patterns_of` in `triplespace-cache`, a match on every variant of `Tag` with no catch-all arm, so a new kind of tag does not compile until it says which keys it deletes; a row of the purge queue is read into a `Tag` first, and one that is no tag deletes nothing. The match writes the prefixes itself. Not built: there is no `Key`, `Segment` or `Hashed` type, so the mapping is not derived from builders and a family no tag deletes still compiles. Callers compose keys as strings, and a free-text segment is encoded by `key::segment`.
 
 ## 10. HTTP and response caching
 

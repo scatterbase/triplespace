@@ -6,6 +6,8 @@
 //! finds an ID's keys across tenants. `{key}` is one of the keys of 03 §12.1. The keys of
 //! 03 §12.3, which are not caches, carry neither prefix.
 
+use triplespace_cache_control::Tag;
+
 /// A cache key: `c{epoch}:{tenant}:{key}`, `tenant` `None` for a shared value.
 #[must_use]
 pub fn cached(epoch: i64, tenant: Option<&str>, key: &str) -> String {
@@ -65,35 +67,53 @@ pub fn matches(pattern: &str, key: &str) -> bool {
 const PAGE_KEYS: [&str; 6] = ["p", "css", "th", "tp", "sc", "sp"];
 
 /// The patterns of the keys a purge-queue tag deletes, under `epoch` and every tenant
-/// segment (03 §9.6 step 2): `entity:{id}` the ID's `e:`, `t:` and `prov:` keys;
-/// `page:{id}` every key that begins with the page's ID; `record:{partition}:{offset}` the
-/// record's `d:` keys; `file:{tenant}:{page id}` the file's `fi:` keys;
-/// `suggest:{tenant}` the tenant's `sug:` keys, which name no entity and are queued by an
-/// erasure of an entity's terms, since no generation or epoch in them moves with it. Any
-/// other tag, a tenant's, a namespace's or a set's, deletes nothing, since its visibility
-/// epoch or the generations it bumped have already made every entry under it unreachable.
+/// segment (03 §9.6 step 2; 0127 §3). The match names every variant of [`Tag`], so a new
+/// kind of tag does not compile until it says which keys it deletes, or that it deletes
+/// none and why:
+///
+/// - an entity's tag deletes the ID's `e:`, `t:` and `prov:` keys;
+/// - a page's, every key that begins with the page's ID;
+/// - a record's, its `d:` keys;
+/// - a file's, its `fi:` keys;
+/// - `suggest:{tenant}`, the tenant's `sug:` keys, which name no entity and are queued by
+///   an erasure of an entity's terms, since no generation or epoch in them moves with it.
+///
+/// A tenant's, a namespace's, a graph's or a set's tag deletes nothing here, since its
+/// visibility epoch or the generations it bumped have already made every entry under it
+/// unreachable; a blob's and an actor's name no key of L1.
 #[must_use]
-pub fn purge_patterns(epoch: i64, tag: &str) -> Vec<String> {
+pub fn purge_patterns_of(epoch: i64, tag: &Tag) -> Vec<String> {
     let under = |rest: String| format!("c{epoch}:*:{rest}:*");
-    let Some((kind, rest)) = tag.split_once(':') else {
-        return Vec::new();
-    };
-    let id = escape(rest);
-    match kind {
-        "entity" => vec![
-            under(format!("e:{id}")),
-            under(format!("t:*:{id}")),
-            under(format!("prov:{id}")),
-        ],
-        "page" => PAGE_KEYS
+    match tag {
+        Tag::Entity(id) => {
+            let id = escape(id);
+            vec![
+                under(format!("e:{id}")),
+                under(format!("t:*:{id}")),
+                under(format!("prov:{id}")),
+            ]
+        }
+        Tag::Page(id) => PAGE_KEYS
             .iter()
             .map(|k| under(format!("{k}:{id}")))
             .collect(),
-        "record" => vec![under(format!("d:{id}"))],
-        "file" => vec![under(format!("fi:{id}"))],
-        "suggest" => vec![format!("c{epoch}:{id}:sug:*")],
-        _ => Vec::new(),
+        Tag::Record { partition, offset } => vec![under(format!("d:{partition}:{offset}"))],
+        Tag::File { tenant, page } => vec![under(format!("fi:{}:{page}", escape(tenant)))],
+        Tag::Suggest(tenant) => vec![format!("c{epoch}:{}:sug:*", escape(tenant))],
+        Tag::Tenant(_)
+        | Tag::Ns(_)
+        | Tag::Graph(_)
+        | Tag::Set(_)
+        | Tag::Blob { .. }
+        | Tag::Actor(_) => Vec::new(),
     }
+}
+
+/// [`purge_patterns_of`] for a tag as the purge queue holds it. A row that is no tag
+/// ([`Tag::parse`]) deletes nothing.
+#[must_use]
+pub fn purge_patterns(epoch: i64, tag: &str) -> Vec<String> {
+    Tag::parse(tag).map_or_else(Vec::new, |tag| purge_patterns_of(epoch, &tag))
 }
 
 #[cfg(test)]
@@ -169,6 +189,20 @@ mod tests {
         assert!(!deletes("suggest:lb", "c6:lb:sug:en:all.4:-3:Lib"));
         assert!(purge_patterns(7, "tenant:lb").is_empty());
         assert!(purge_patterns(7, "ns:4").is_empty());
+        // 0127 §3: the mapping is a match on the tag's variant, and a row that is no tag
+        // deletes nothing.
+        assert!(purge_patterns(7, "statement:Q42$1").is_empty());
+        assert!(purge_patterns(7, "page:seventeen").is_empty());
+        assert_eq!(
+            purge_patterns(7, "record:12:345"),
+            super::purge_patterns_of(
+                7,
+                &triplespace_cache_control::Tag::Record {
+                    partition: 12,
+                    offset: 345
+                }
+            )
+        );
         // An ID's glob metacharacters match only themselves.
         assert!(!deletes("entity:Q*", "c7:lb:e:Q42:0:-3:17"));
     }

@@ -198,6 +198,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0126 A1](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a1-the-table-declarations-and-their-check-with-a-list-of-what-is-not-declared-yet) | 2026-12-22 | The table declarations and their check, with a list of what is not declared yet |
 | [0126 A2](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a2-the-tables-of-a-page-of-a-thread-and-of-an-entitys-revisions-are-declared) | 2026-12-22 | The tables of a page, of a thread and of an entity's revisions are declared |
 | [0127 A1](0127-one-cache-policy-for-every-response.md#a1-the-policy-and-tag-types-and-the-check-before-any-route-uses-them) | 2026-12-22 | The policy and tag types and the check, before any route uses them |
+| [0127 A2](0127-one-cache-policy-for-every-response.md#a2-the-l1-purge-reads-a-tag-by-its-type) | 2026-12-22 | The L1 purge reads a tag by its type |
 | [0128 A1](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a1-a-record-names-no-actor-hidden-from-anyone) | 2026-12-20 | A record names no actor hidden from anyone |
 | [0128 A2](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a2-the-checked-credential-types-as-built) | 2026-12-22 | The checked credential types as built |
 | [0128 A3](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a3-shownactor-and-the-viewers-makers-before-the-lists-use-them) | 2026-12-22 | `ShownActor` and the viewer's makers, before the lists use them |
