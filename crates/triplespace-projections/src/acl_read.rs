@@ -33,8 +33,8 @@
 //!   a restriction on it or on what encloses it refuses the principal (0056 §5; 09 §5.3),
 //!   with which of that is removed and not absent ([`Hidden::removed`]), for the reads
 //!   that list, count, link and look up pages by title, ID or revision.
-//! - [`hidden_actors`]: which of some actors' names a principal may not see, because a
-//!   username-hiding `actor` ACL it does not satisfy is in force (09 §6.3).
+//! - [`Viewer::hidden_names`]: which of some actors' names the viewer may not see, because
+//!   a username-hiding `actor` ACL it does not satisfy is in force (09 §6.3).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -1214,7 +1214,10 @@ impl Viewer {
         Ok(self.decide(&entity_chain(client, &self.tenant, id, held).await?))
     }
 
-    /// Which of these actors' names the viewer may not see ([`hidden_actors`]).
+    /// Which of these actors' names the viewer may not see (09 §6.3), of its tenant at its
+    /// instant: the one place a caller outside this crate learns it (09 §9.9). It is for
+    /// what is withheld by its author, a record's parts or a field that names them; a
+    /// response that writes an actor takes a [`crate::shown::ShownActor`] instead.
     ///
     /// # Errors
     ///
@@ -1224,14 +1227,7 @@ impl Viewer {
         client: &C,
         keys: &[String],
     ) -> Result<std::collections::HashSet<String>, String> {
-        hidden_actors(
-            client,
-            &self.tenant,
-            keys,
-            |g| self.who.reads_in(g),
-            self.at,
-        )
-        .await
+        hidden_actors(client, &self.tenant, keys, |g| self.reads_in(g), self.at).await
     }
 }
 
@@ -1387,8 +1383,10 @@ pub async fn tenant_readable<C: Partitions>(
 /// whose `read` restriction is in force at `at` and names a group `reads` does not pass
 /// (09 §6.3). The decision is made per request from the ACL, so the
 /// suppression group keeps seeing the name and an expired hide lapses by itself. Asked
-/// for the actors of the rows being served, never the tenant's whole list.
-pub async fn hidden_actors<C: PgClient>(
+/// for the actors of the rows being served, never the tenant's whole list. It is this
+/// crate's alone: a caller outside asks its viewer ([`Viewer::hidden_names`],
+/// [`Viewer::actors`]), so that the question has one answer (09 §9.9; 0128 §1).
+pub(crate) async fn hidden_actors<C: PgClient>(
     client: &C,
     tenant: &str,
     keys: &[String],

@@ -111,8 +111,10 @@ async fn visibility_of(
 
 /// `bits` with the actor hidden for each of `revisions` whose author's name an `actor` ACL
 /// hides from this reader (09 §6.3): every attribution to a hidden account reads as
-/// hidden, in a diff as in a change list, for all but the ACL's group.
+/// hidden, in a diff as in a change list, for all but the ACL's group. The viewer says
+/// which names those are (09 §9.9; 0128 §1).
 async fn hide_authors<const N: usize>(
+    app: &App,
     client: &tokio_postgres::Client,
     r: &entity_route::Resolved,
     revisions: [(Option<&str>, i16); N],
@@ -121,14 +123,12 @@ async fn hide_authors<const N: usize>(
         .iter()
         .filter_map(|(actor, _)| actor.map(str::to_string))
         .collect();
-    let hidden = triplespace_projections::acl_read::hidden_actors(
-        client,
-        &r.tenant.slug,
-        &authors,
-        |g| r.effective.reads_in(g),
-        scatter_actors::Timestamp(triplespace_api_action::edit::now_micros()),
-    )
-    .await?;
+    if authors.is_empty() {
+        return Ok(revisions.map(|(_, bits)| bits));
+    }
+    let viewer =
+        triplespace_api_action::pages::viewer_of(app, client, &r.tenant.slug, &r.effective).await?;
+    let hidden = viewer.hidden_names(client, &authors).await?;
     Ok(revisions.map(|(actor, bits)| {
         if actor.is_some_and(|a| hidden.contains(a)) {
             bits | USER_HIDDEN
@@ -463,7 +463,7 @@ pub async fn change(
             return content_hidden(r.id.as_str());
         }
         let actor = body["revision"]["actor"].as_str().map(str::to_string);
-        let [own] = match hide_authors(&client, &r, [(actor.as_deref(), own)]).await {
+        let [own] = match hide_authors(&app, &client, &r, [(actor.as_deref(), own)]).await {
             Ok(b) => b,
             Err(e) => return internal(&e),
         };
@@ -565,6 +565,7 @@ pub async fn compare(
     }
     let diff = Diff::between(before.entity.as_ref(), after.entity.as_ref());
     let [from_bits, to_bits] = match hide_authors(
+        &app,
         &client,
         &r,
         [

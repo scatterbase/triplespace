@@ -15443,6 +15443,8 @@
           },
           "actor": {
             "type": "object",
+            "nullable": true,
+            "description": "The account the job runs as, as the reader may see it (architecture 09 §9.9): its key and its name, or `null` for an account whose name is hidden from the reader, of whom the key is not given either.",
             "properties": {
               "key": {
                 "type": "string"

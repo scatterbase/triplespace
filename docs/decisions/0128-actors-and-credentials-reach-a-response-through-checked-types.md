@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-22 (A4)
+- **Updated:** 2026-12-22 (A5)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0007](0007-actor-identity.md), [0023](0023-moderation.md), [0117](0117-rollback.md), [0122](0122-credential-registries.md)
 
@@ -93,5 +93,14 @@ Replaced text: 09 §9.3, §9.9.
 - **Source:** Direct: Claude, while building 0128 §1, 2026-12-22; unconfirmed
 - **Change:** extends §1
 - **Summary:** `Viewer::actors_for_every_reader` is a fourth maker of `ShownActor`, and `ShownActor::display` gives the name, else what the actor's source called it, else the key; blocks, `action=rollback` and `prop=imageinfo` now read actors through the type. Two calls were made. §1's last rule asks for a `ShownActor` built for a reader who may see no hidden name, and no viewer stands for that reader, so the request's viewer makes it with a function of its own, at its own time and tenant, rather than a second viewer being built to ask. And a named actor also holds the raw value of 0007 §4, because `prop=imageinfo` and a thread show it for a surrogate; `name` still answers the account's name alone, which is what the REST API's `actor_json` writes. Chapter text: 09 §9.9.
+
+Replaced text: 09 §9.9.
+
+### A5. The remaining callers ask the viewer, and a job's account is a `ShownActor`
+
+- **Date:** 2026-12-22
+- **Source:** Direct: Claude, while building 0128 §1, 2026-12-22; unconfirmed
+- **Change:** extends §1
+- **Summary:** Every caller outside the owning crate that tested the hidden names itself now asks its viewer, and `acl_read::hidden_actors` is private to `triplespace-projections`. A job's account is written by `actor_json` from the reader's `ShownActor`, so `GET /jobs` and `GET /jobs/{id}` answer `actor: null` for a hidden account where they gave its key with no name; the client's `actor` is optional, the site shows the hidden marker with no link, and the OpenAPI file says so. Five calls were made. `Viewer::hidden_names` stays public, for a reader that withholds something for its author and writes no actor (a bundle's record parts, a diff's attribution, an imported post's fields): asking for a `ShownActor` there would read names nobody shows. `Viewer::for_actors` makes a viewer with no index, for the thread readers, which are handed the principal and the index apart; it goes when they take the viewer. A notification's and a job's names are the tenant's row's, else the instance's, as every `ShownActor`'s is, where they were the tenant's alone. A bundle and a thread test a hide at their viewer's instant and not at each read's, which hides for longer and never shows sooner, since a restriction only lapses. And the key on a job's row still decides whose the job is, so an account whose own name is hidden from it reads its job whole and sees no account on it. The feed is left: its rows carry a key and a flag that both APIs' serializers read, and Q1 asks what its record's own actor shows. A defect of A3 was found and corrected on the way: `Viewer::actors` gave a key asked for more than once no name, so an account with more than one autoblock in force lost its name in `list=blocks`, and a thread, which asks for each post's author, would have shown a repeated author by key. Chapter text: 09 §9.9.
 
 Replaced text: 09 §9.9.

@@ -65,6 +65,19 @@ impl ShownActor {
 }
 
 impl Viewer {
+    /// A viewer that answers for actors alone ([`Viewer::actors`],
+    /// [`Viewer::hidden_names`]): the principal on the tenant at an instant, with no index,
+    /// so it filters no list. It is for a reader that is handed the principal and the index
+    /// apart, as the thread readers are, until that reader takes the viewer.
+    #[must_use]
+    pub fn for_actors(
+        tenant: &str,
+        who: &scatter_actors::Effective,
+        at: scatter_actors::Timestamp,
+    ) -> Self {
+        Self::with(tenant, who, at, 0, crate::acl_read::Hidden::NONE)
+    }
+
     /// Each of these actors as the viewer may see it, by the key asked for. A name is the
     /// tenant's row's, else the instance's.
     ///
@@ -142,7 +155,7 @@ async fn shown<C: PgClient>(
     keys: &[String],
     hidden: &std::collections::HashSet<String>,
 ) -> Result<HashMap<String, ShownActor>, String> {
-    let mut names: HashMap<String, (Option<String>, Option<String>)> =
+    let names: HashMap<String, (Option<String>, Option<String>)> =
         queries::actors::names_here_or_shared(client, tenant, keys)
             .await
             .map_err(|e| crate::common::describe(&e))?
@@ -155,7 +168,8 @@ async fn shown<C: PgClient>(
             let shown = if hidden.contains(key) {
                 Shown::Hidden
             } else {
-                let (name, raw) = names.remove(key).unwrap_or_default();
+                // Read, not taken: a key asked for twice has its name both times.
+                let (name, raw) = names.get(key).cloned().unwrap_or_default();
                 Shown::Named {
                     key: key.clone(),
                     name,

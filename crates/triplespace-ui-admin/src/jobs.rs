@@ -81,17 +81,20 @@ fn when(m: &Messages, iso: &str) -> String {
     format!("{}, {}", clock(iso), date(m, iso))
 }
 
-/// The actor, linked to their contributions, or the key alone.
-fn actor_link(info: &JobInfo) -> Link {
-    match &info.actor.name {
-        Some(name) => Link {
-            href: format!("/wiki/Special:Contributions/{}", title_url(name)),
-            text: name.clone(),
-        },
-        None => Link {
-            href: format!("/wiki/Special:Contributions/{}", title_url(&info.actor.key)),
-            text: info.actor.key.clone(),
-        },
+/// The actor, linked to their contributions, by name or else by key; the hidden marker
+/// with no link for an account hidden from the reader, of whom the API says nothing (09
+/// §9.9).
+fn actor_link(m: &Messages, info: &JobInfo) -> Link {
+    let Some(actor) = &info.actor else {
+        return Link {
+            href: String::new(),
+            text: m.get("ts-changes-hidden-user"),
+        };
+    };
+    let shown = actor.name.as_ref().unwrap_or(&actor.key);
+    Link {
+        href: format!("/wiki/Special:Contributions/{}", title_url(shown)),
+        text: shown.clone(),
     }
 }
 
@@ -173,7 +176,7 @@ fn row_model(m: &Messages, info: &JobInfo) -> JobRow {
             .or_else(|| info.kind.clone())
             .unwrap_or_default(),
         source: source_text(info),
-        actor: actor_link(info),
+        actor: actor_link(m, info),
         started: info
             .started
             .as_deref()
@@ -351,7 +354,8 @@ pub fn actions_model(m: &Messages, info: &JobInfo, viewer: &Viewer) -> Option<Ac
     viewer.name.as_ref()?;
     let running = info.status == "running";
     let batch = info.mode.as_deref() == Some("batch");
-    let own = viewer.name.is_some() && viewer.name == info.actor.name;
+    let own = viewer.name.is_some()
+        && viewer.name.as_ref() == info.actor.as_ref().and_then(|a| a.name.as_ref());
     let reject = (viewer.reverts && running).then(|| RejectForm {
         legend: m.get("ts-job-reject"),
         reason_label: m.get("ts-job-reject-reason"),
@@ -394,11 +398,11 @@ fn fact(label: String, value: String) -> Fact {
 #[must_use]
 #[allow(clippy::too_many_lines)]
 pub fn job_model(m: &Messages, info: &JobInfo, viewer: &Viewer) -> JobPage {
-    let actor = actor_link(info);
+    let actor = actor_link(m, info);
     let mut header = vec![Fact {
         label: m.get("ts-job-actor"),
         value: actor.text,
-        href: Some(actor.href),
+        href: (!actor.href.is_empty()).then_some(actor.href),
         mono: false,
     }];
     if let Some(r) = &info.requested_by {
@@ -810,10 +814,10 @@ mod tests {
             source: Some("upload".into()),
             version: Some("pages.xml".into()),
             graph: Some("pages".into()),
-            actor: JobActor {
+            actor: Some(JobActor {
                 key: "local:1".into(),
                 name: Some("Owner".into()),
-            },
+            }),
             started: Some("2026-11-08T10:00:00Z".into()),
             finished: (status == "finished").then(|| "2026-11-08T10:01:00Z".to_string()),
             counts: (status == "finished").then(
@@ -898,6 +902,44 @@ mod tests {
             "{html}"
         );
         assert!(html.contains("aria-label=\""), "{html}");
+    }
+
+    // 0128 §1; 09 §9.9: the API says nothing of an account hidden from the reader, so the
+    // list and the job's page show the hidden marker, with no link to follow.
+    #[test]
+    fn a_hidden_account_is_shown_as_hidden() {
+        let m = Messages::for_language("en");
+        let plain = triplespace_ui_kit::skin::Skins::load(None);
+        let plain = plain.get("plain").expect("plain");
+        let mut hidden = job("finished");
+        hidden.actor = None;
+        let list = plain
+            .render("special/jobs.html", &m, list_model(&m, &[hidden.clone()]))
+            .unwrap();
+        assert!(list.contains("<td>(username hidden)</td>"), "{list}");
+        assert!(!list.contains("Special:Contributions"), "{list}");
+        let page = plain
+            .render(
+                "special/job.html",
+                &m,
+                job_model(&m, &hidden, &Viewer::default()),
+            )
+            .unwrap();
+        assert!(page.contains("<dd>(username hidden)</dd>"), "{page}");
+        assert!(!page.contains("Special:Contributions"), "{page}");
+        // Nobody is the submitter of a job whose account they may not see.
+        let someone = Viewer {
+            name: Some("Owner".into()),
+            reverts: false,
+            token: "t".into(),
+        };
+        let mut batch = hidden;
+        batch.status = "running".into();
+        batch.mode = Some("batch".into());
+        assert!(
+            actions_model(&m, &batch, &someone).is_none_or(|a| a.close.is_none()),
+            "a hidden account's batch is nobody's to close"
+        );
     }
 
     /// The actions depend on who looks (0104 §9): a holder of `ts-revertjob` rejects a

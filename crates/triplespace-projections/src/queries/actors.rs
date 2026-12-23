@@ -1,9 +1,10 @@
 //! Accounts, memberships, blocks and groups: `view.actor`, `view.membership`, `view.block`
 //! and `view."group"`.
 //!
-//! A name read here is the row's. Whether the viewer may see it is
-//! [`crate::acl_read::hidden_actors`]' to say (09 §6.3), and a function that takes names
-//! for display says in its own words when it leaves that to the caller.
+//! A name read here is the row's. Whether a viewer may see it is the viewer's to say (09
+//! §6.3): a response takes an actor from [`crate::acl_read::Viewer::actors`] (09 §9.9), and
+//! a function here that returns a name is for a reader with no principal, or says in its
+//! own words that it leaves the question to its caller.
 
 use scatter_log_postgres::PgClient;
 use tokio_postgres::Error;
@@ -63,51 +64,6 @@ pub async fn name<C: PgClient>(
     Ok(account(client, tenant, key).await?.and_then(|a| a.name))
 }
 
-/// The name of an actor key on the tenant, else on the instance.
-///
-/// # Errors
-///
-/// The database's.
-pub async fn name_here_or_shared<C: PgClient>(
-    client: &C,
-    tenant: &str,
-    key: &str,
-) -> Result<Option<String>, Error> {
-    let row = client
-        .query_opt(
-            "SELECT name FROM view.actor WHERE tenant IN ($1, '') AND actor_key = $2
-             ORDER BY (tenant = $1) DESC LIMIT 1",
-            &[&tenant, &key],
-        )
-        .await?;
-    Ok(row.and_then(|r| r.get(0)))
-}
-
-/// The names of the tenant's own rows for some actor keys: each key that has a row, with
-/// its name where the row has one.
-///
-/// # Errors
-///
-/// The database's.
-pub async fn names<C: PgClient>(
-    client: &C,
-    tenant: &str,
-    keys: &[String],
-) -> Result<Vec<(String, Option<String>)>, Error> {
-    if keys.is_empty() {
-        return Ok(Vec::new());
-    }
-    Ok(client
-        .query(
-            "SELECT actor_key, name FROM view.actor WHERE tenant = $1 AND actor_key = ANY($2)",
-            &[&tenant, &keys],
-        )
-        .await?
-        .iter()
-        .map(|r| (r.get(0), r.get(1)))
-        .collect())
-}
-
 /// The names of some actor keys, on the tenant before the instance: each key that has a row,
 /// with the name of the first row where it has one and what its source called it (0007 §4).
 /// A reader with no principal: a request
@@ -134,30 +90,6 @@ pub async fn names_here_or_shared<C: PgClient>(
         .await?
         .iter()
         .map(|r| (r.get(0), r.get(1), r.get(2)))
-        .collect())
-}
-
-/// What to show for each of some actor keys, on the tenant before the instance: the name,
-/// else what the source called the actor, else the key. A key no row names is left out.
-///
-/// # Errors
-///
-/// The database's.
-pub async fn display_names<C: PgClient>(
-    client: &C,
-    tenant: &str,
-    keys: &[String],
-) -> Result<Vec<(String, String)>, Error> {
-    Ok(client
-        .query(
-            "SELECT DISTINCT ON (actor_key) actor_key, coalesce(name, raw, actor_key)
-             FROM view.actor WHERE actor_key = ANY($1) AND tenant IN ($2, '')
-             ORDER BY actor_key, (tenant = $2) DESC",
-            &[&keys, &tenant],
-        )
-        .await?
-        .iter()
-        .map(|r| (r.get(0), r.get(1)))
         .collect())
 }
 

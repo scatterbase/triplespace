@@ -63,9 +63,10 @@ pub struct JobInfo {
     /// The parameters.
     #[serde(default)]
     pub params: Value,
-    /// The actor.
+    /// The account it runs as; `None` where its name is hidden from the reader, who is
+    /// then given no key either (09 §9.9).
     #[serde(default)]
-    pub actor: JobActor,
+    pub actor: Option<JobActor>,
     /// The account it ran for.
     #[serde(default)]
     pub requested_by: Option<String>,

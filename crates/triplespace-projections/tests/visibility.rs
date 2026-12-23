@@ -213,3 +213,43 @@ async fn the_rules_decide_rows_the_same_in_a_where_and_as_a_column() {
     assert!(through_feed(&db, &viewer).await.is_empty());
     assert!(as_columns(&db, &viewer).await.is_empty());
 }
+
+// 0128 §1; 09 §9.9: the viewer shows an actor by the tenant's row, else the instance's, and
+// by its name, else what its source called it, else its key; and it shows a key asked for
+// more than once the same each time, as a thread asks for each post's author.
+#[tokio::test]
+async fn an_actor_asked_for_twice_is_shown_the_same_each_time() {
+    if skipped() {
+        return;
+    }
+    let db = fresh().await;
+    db.batch_execute(
+        "INSERT INTO view.actor
+           (tenant, actor_key, issuer, subject, kind, name, status, raw, iri, \"offset\")
+         VALUES
+           ('librarybase', 'local:1', 'local', '1', 'registered', 'Alice', 'active', NULL, 'a', 0),
+           ('', 'local:2', 'local', '2', 'registered', 'Shared', 'active', NULL, 'b', 0),
+           ('librarybase', 'actor:3', 'actor', '3', 'anonymous', NULL, 'active', '192.0.2.7', 'c', 0)",
+    )
+    .await
+    .expect("actors");
+    let viewer = Viewer {
+        tenant: TENANT.into(),
+        ..Viewer::default()
+    };
+    let keys: Vec<String> = [
+        "local:1", "local:2", "local:1", "actor:3", "local:9", "local:1",
+    ]
+    .map(String::from)
+    .into();
+    let shown = viewer.actors(&db, &keys).await.expect("shown");
+    assert_eq!(shown.len(), 4);
+    assert_eq!(shown["local:1"].name(), Some("Alice"));
+    assert_eq!(shown["local:1"].display(), Some("Alice"));
+    assert_eq!(shown["local:2"].name(), Some("Shared"));
+    assert_eq!(shown["actor:3"].name(), None);
+    assert_eq!(shown["actor:3"].display(), Some("192.0.2.7"));
+    // An actor no row names is shown by its key.
+    assert_eq!(shown["local:9"].display(), Some("local:9"));
+    assert!(shown.values().all(|a| !a.is_hidden()));
+}

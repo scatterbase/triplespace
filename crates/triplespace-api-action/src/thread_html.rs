@@ -130,30 +130,26 @@ fn shown(
 }
 
 /// The names actors show to a viewer: the user name, a surrogate's raw value, or the key
-/// (0007 §4); `None` for an actor whose name an `actor` ACL hides from them (09 §6.3). An
-/// actor no row names is not in the map.
+/// (0007 §4); `None` for an actor whose name an `actor` ACL hides from them (09 §6.3).
+/// Each is what the viewer's [`triplespace_projections::shown::ShownActor`] shows (09
+/// §9.9; 0128 §1), so an actor no row names is in the map by its key.
 pub(crate) async fn names(
     db: &Client,
     tenant: &str,
     who: &Effective,
     keys: &[String],
 ) -> Result<HashMap<String, Option<String>>, ApiError> {
-    let rows = triplespace_projections::queries::actors::display_names(db, tenant, keys).await?;
-    let hidden = triplespace_projections::acl_read::hidden_actors(
-        db,
+    let viewer = triplespace_projections::acl_read::Viewer::for_actors(
         tenant,
-        keys,
-        |g| who.reads_in(g),
+        who,
         Timestamp(crate::edit::now_micros()),
-    )
-    .await
-    .map_err(ApiError::internal)?;
-    Ok(rows
+    );
+    Ok(viewer
+        .actors(db, keys)
+        .await
+        .map_err(ApiError::internal)?
         .into_iter()
-        .map(|(key, name)| {
-            let name = (!hidden.contains(&key)).then_some(name);
-            (key, name)
-        })
+        .map(|(key, actor)| (key, actor.display().map(str::to_string)))
         .collect())
 }
 

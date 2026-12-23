@@ -12,10 +12,9 @@ use tokio_postgres::Error;
 pub struct Job {
     /// Its ID.
     pub job_id: i64,
-    /// The account it runs as.
+    /// The account it runs as: its key, which a response writes only as the reader's
+    /// [`crate::shown::ShownActor`] gives it (09 §9.9).
     pub actor_key: String,
-    /// That account's name on the tenant.
-    pub actor_name: Option<String>,
     /// Who asked for it.
     pub requested_by: Option<String>,
     /// Its source: a provider, or a kind of job.
@@ -49,7 +48,7 @@ pub struct Job {
 /// The columns [`job_of`] reads, in its order.
 macro_rules! job_columns {
     () => {
-        "j.job_id, j.actor_key, a.name, j.requested_by, j.source, j.source_version,
+        "j.job_id, j.actor_key, j.requested_by, j.source, j.source_version,
          j.adapter_version, j.mode, j.graph, j.params, j.status, j.started, j.finished, j.counts,
          j.checkpoint_size, j.sweep_count, j.sweep_threshold"
     };
@@ -59,21 +58,20 @@ fn job_of(r: &tokio_postgres::Row) -> Job {
     Job {
         job_id: r.get(0),
         actor_key: r.get(1),
-        actor_name: r.get(2),
-        requested_by: r.get(3),
-        source: r.get(4),
-        source_version: r.get(5),
-        adapter_version: r.get(6),
-        mode: r.get(7),
-        graph: r.get(8),
-        params: r.get(9),
-        status: r.get(10),
-        started: r.get(11),
-        finished: r.get(12),
-        counts: r.get(13),
-        checkpoint_size: r.get(14),
-        sweep_count: r.get(15),
-        sweep_threshold: r.get(16),
+        requested_by: r.get(2),
+        source: r.get(3),
+        source_version: r.get(4),
+        adapter_version: r.get(5),
+        mode: r.get(6),
+        graph: r.get(7),
+        params: r.get(8),
+        status: r.get(9),
+        started: r.get(10),
+        finished: r.get(11),
+        counts: r.get(12),
+        checkpoint_size: r.get(13),
+        sweep_count: r.get(14),
+        sweep_threshold: r.get(15),
     }
 }
 
@@ -94,7 +92,6 @@ pub async fn list<C: PgClient>(
                 "SELECT ",
                 job_columns!(),
                 " FROM view.job j
-                 LEFT JOIN view.actor a ON a.tenant = j.tenant AND a.actor_key = j.actor_key
                  WHERE j.tenant = $1 AND ($2::text IS NULL OR j.status = $2)
                  ORDER BY j.job_id DESC LIMIT $3"
             ),
@@ -118,7 +115,6 @@ pub async fn get<C: PgClient>(client: &C, tenant: &str, job_id: i64) -> Result<O
                 "SELECT ",
                 job_columns!(),
                 " FROM view.job j
-                 LEFT JOIN view.actor a ON a.tenant = j.tenant AND a.actor_key = j.actor_key
                  WHERE j.tenant = $1 AND j.job_id = $2"
             ),
             &[&tenant, &job_id],

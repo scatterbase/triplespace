@@ -140,14 +140,9 @@ pub async fn body_refusing<C: PgClient + triplespace_projections::common::Partit
             .collect::<HashSet<_>>()
             .into_iter()
             .collect();
-        triplespace_projections::acl_read::hidden_actors(
-            client,
-            tenant,
-            &authors,
-            |g| who.reads_in(g),
-            at,
-        )
-        .await?
+        triplespace_projections::acl_read::Viewer::for_actors(tenant, who, at)
+            .hidden_names(client, &authors)
+            .await?
     };
     let refused = left_out
         || !nameless.is_empty()

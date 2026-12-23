@@ -7715,6 +7715,49 @@ async fn a_write_meets_the_restriction_on_what_it_writes_to() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.body["name"], "Carol", "{}", r.body);
     assert!(r.body["key"].is_string(), "{}", r.body);
+
+    // 0128 §1; 09 §9.9: a job's account is written from the reader's `ShownActor`, so the
+    // job a hidden account ran names nobody, by name or by key, in the list and alone, and
+    // a visible account's job gives its key and name.
+    let carol_key: String = db
+        .query_one(
+            "SELECT actor_key FROM view.actor WHERE tenant = $1 AND name = 'Carol'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    for (job, actor) in [(9001_i64, &bob_key), (9002, &carol_key)] {
+        db.execute(
+            "INSERT INTO view.job
+               (tenant, job_id, actor_key, source, graph, params, status, started, start_offset)
+             VALUES ($1, $2, $3, 'upload', 'pages', '{}', 'finished', now(), 0)",
+            &[&TENANT, &job, actor],
+        )
+        .await
+        .unwrap();
+    }
+    let list = anon.rest("GET", "/jobs", None).await;
+    assert_eq!(list.status, StatusCode::OK, "{}", list.body);
+    let job = |id: u64| {
+        list.body["jobs"]
+            .as_array()
+            .and_then(|jobs| jobs.iter().find(|j| j["id"] == id))
+            .cloned()
+            .unwrap_or_else(|| panic!("job {id} is listed: {}", list.body))
+    };
+    assert!(job(9001)["actor"].is_null(), "{}", list.body);
+    assert_eq!(job(9002)["actor"]["key"], carol_key, "{}", list.body);
+    assert_eq!(job(9002)["actor"]["name"], "Carol", "{}", list.body);
+    let one = anon.rest("GET", "/jobs/9001", None).await;
+    assert_eq!(one.status, StatusCode::OK, "{}", one.body);
+    assert!(one.body["actor"].is_null(), "{}", one.body);
+    for shown in [list.body.to_string(), one.body.to_string()] {
+        assert!(
+            !shown.contains(&bob_key) && !shown.contains("Bob"),
+            "the hidden account is not named: {shown}"
+        );
+    }
 }
 
 /// Two decisions the reading of 2026-12-08 waited on (W6, W11; 09 §2.2, §3.2, §4.2).

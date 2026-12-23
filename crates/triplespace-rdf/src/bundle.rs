@@ -331,8 +331,7 @@ impl Reader {
             .iter()
             .filter_map(|r| r.get::<_, Option<String>>(7))
             .collect();
-        let hidden_actors =
-            acl_read::hidden_actors(tx, tenant, &actors, |g| self.viewer.reads_in(g), at).await?;
+        let hidden_actors = self.viewer.hidden_names(tx, &actors).await?;
         let mut readable: std::collections::HashMap<(i16, String), bool> =
             std::collections::HashMap::new();
         let mut out = std::collections::BTreeMap::new();
@@ -381,7 +380,7 @@ impl Reader {
         }
         self.decide_unlisted(tx, tenant, ids, window.clone(), at, &mut readable, &mut out)
             .await?;
-        self.decide_versions(tx, tenant, ids, window, at, &mut out)
+        self.decide_versions(tx, tenant, ids, window, &mut out)
             .await?;
         Ok(out)
     }
@@ -398,7 +397,6 @@ impl Reader {
         tenant: &str,
         ids: &[i64],
         (from, to, list): (Option<i64>, Option<i64>, Option<Vec<i64>>),
-        at: Timestamp,
         out: &mut std::collections::BTreeMap<(u64, u64), Withhold>,
     ) -> Result<(), String> {
         let rows = tx
@@ -417,8 +415,7 @@ impl Reader {
             .iter()
             .filter_map(|r| r.get::<_, Option<String>>(3))
             .collect();
-        let hidden_actors =
-            acl_read::hidden_actors(tx, tenant, &actors, |g| self.viewer.reads_in(g), at).await?;
+        let hidden_actors = self.viewer.hidden_names(tx, &actors).await?;
         for r in &rows {
             let at_record = (
                 scatter_log_postgres::ids::partition_from_db(r.get(0)),
