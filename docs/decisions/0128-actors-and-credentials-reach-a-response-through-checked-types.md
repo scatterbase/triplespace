@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-22 (A3)
+- **Updated:** 2026-12-22 (A4)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0007](0007-actor-identity.md), [0023](0023-moderation.md), [0117](0117-rollback.md), [0122](0122-credential-registries.md)
 
@@ -86,3 +86,12 @@ Replaced text: 25 §5.4.
 - **Summary:** `ShownActor` is built in `triplespace-projections`, with `Viewer::actor`, `Viewer::actors` and `Viewer::actor_named` as its only makers, and four callers use them; the lists, the Action API's serializer and the other callers are not moved. Three calls were made. A named actor holds its key and an optional name, since an actor can have a row with no name, or no row; §1 said the key and the name. The name is the tenant's row's, else the instance's, which is what a look-up by name already resolves through; two of the callers moved read the tenant's row alone before. And `Viewer::actor_named` takes what `GET /actor/{name}` takes, a name or a key, so a key that names a hidden account answers as none too, as that route already did. The makers read the hidden names with a statement on each call, as `acl_read::hidden_actors` does; the viewer's index does not hold them. Chapter text: 09 §9.3, §9.9.
 
 Replaced text: 09 §9.3, §9.9.
+
+### A4. An actor for every reader, and what to show for one with no name
+
+- **Date:** 2026-12-22
+- **Source:** Direct: Claude, while building 0128 §1, 2026-12-22; unconfirmed
+- **Change:** extends §1
+- **Summary:** `Viewer::actors_for_every_reader` is a fourth maker of `ShownActor`, and `ShownActor::display` gives the name, else what the actor's source called it, else the key; blocks, `action=rollback` and `prop=imageinfo` now read actors through the type. Two calls were made. §1's last rule asks for a `ShownActor` built for a reader who may see no hidden name, and no viewer stands for that reader, so the request's viewer makes it with a function of its own, at its own time and tenant, rather than a second viewer being built to ask. And a named actor also holds the raw value of 0007 §4, because `prop=imageinfo` and a thread show it for a surrogate; `name` still answers the account's name alone, which is what the REST API's `actor_json` writes. Chapter text: 09 §9.9.
+
+Replaced text: 09 §9.9.

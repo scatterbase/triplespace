@@ -59,6 +59,7 @@ use serde_json::{Value, json};
 use triplespace_accounts::ip_block::{Range, RangeError};
 use triplespace_api_ingest::blocks::{BlockError, write};
 use triplespace_projections::queries;
+use triplespace_projections::shown::ShownActor;
 
 use crate::api::Ctx;
 use crate::edit::now_micros;
@@ -91,17 +92,14 @@ async fn target(ctx: &Ctx) -> Result<(String, String), ApiError> {
             })?;
         // A block ID reaches an account whose name may be hidden from the caller (09
         // §6.3): the account is acted on, and the name is not told.
-        let effective = &ctx.caller.effective;
-        let hidden = triplespace_projections::acl_read::hidden_actors(
-            ctx.db(),
-            tenant,
-            std::slice::from_ref(&key),
-            |g| effective.reads_in(g),
-            Timestamp(now_micros()),
-        )
-        .await
-        .map_err(ApiError::internal)?;
-        let name = if hidden.contains(&key) {
+        let hidden = ctx
+            .viewer()
+            .await?
+            .actor(ctx.db(), &key)
+            .await
+            .map_err(ApiError::internal)?
+            .is_hidden();
+        let name = if hidden {
             String::new()
         } else {
             shown.unwrap_or_default()
@@ -472,22 +470,18 @@ async fn automatic(ctx: &Ctx) -> Result<Vec<Value>, ApiError> {
     let listed = triplespace_accounts::autoblock::list(ctx.db(), &ctx.tenant.slug).await?;
     let tells = ctx.caller.effective.holds("block");
     let keys: Vec<String> = listed.iter().map(|a| a.actor_key.clone()).collect();
-    let effective = &ctx.caller.effective;
-    let hidden = triplespace_projections::acl_read::hidden_actors(
-        ctx.db(),
-        &ctx.tenant.slug,
-        &keys,
-        |g| effective.reads_in(g),
-        Timestamp(now_micros()),
-    )
-    .await
-    .map_err(ApiError::internal)?;
+    let shown = ctx
+        .viewer()
+        .await?
+        .actors(ctx.db(), &keys)
+        .await
+        .map_err(ApiError::internal)?;
     let mut out = Vec::new();
     for a in listed {
         // An autoblock that follows a hidden name would say the hidden account is blocked.
-        if hidden.contains(&a.actor_key) {
+        let Some(followed) = shown.get(&a.actor_key).filter(|s| !s.is_hidden()) else {
             continue;
-        }
+        };
         let mut b = json!({
             "id": a.id,
             "automatic": true,
@@ -495,8 +489,7 @@ async fn automatic(ctx: &Ctx) -> Result<Vec<Value>, ApiError> {
             "expiry": crate::entity_json::iso8601(a.expires),
         });
         if tells {
-            let name = queries::actors::name(ctx.db(), &ctx.tenant.slug, &a.actor_key).await?;
-            b["ts-parent"] = json!(name.unwrap_or(a.actor_key));
+            b["ts-parent"] = json!(followed.name().or(followed.key()));
         }
         out.push(b);
     }
@@ -570,33 +563,26 @@ pub async fn list(
             keys.push(by.clone());
         }
     }
-    let effective = &ctx.caller.effective;
-    let hidden = triplespace_projections::acl_read::hidden_actors(
-        ctx.db(),
-        &ctx.tenant.slug,
-        &keys,
-        |g| effective.reads_in(g),
-        Timestamp(now_micros()),
-    )
-    .await
-    .map_err(ApiError::internal)?;
+    let viewer = ctx.viewer().await?;
+    let shown = viewer
+        .actors(ctx.db(), &keys)
+        .await
+        .map_err(ApiError::internal)?;
     // Which names are hidden at all, for the suppression group's column (19 §6.3).
-    let hidden_at_all = triplespace_projections::acl_read::hidden_actors(
-        ctx.db(),
-        &ctx.tenant.slug,
-        &keys,
-        |_| false,
-        Timestamp(now_micros()),
-    )
-    .await
-    .map_err(ApiError::internal)?;
+    let to_every_reader = viewer
+        .actors_for_every_reader(ctx.db(), &keys)
+        .await
+        .map_err(ApiError::internal)?;
+    let is_hidden = |all: &std::collections::HashMap<String, ShownActor>, k: &str| {
+        all.get(k).is_none_or(ShownActor::is_hidden)
+    };
     let mut out = Vec::new();
     for r in rows {
         let key = r.actor_key;
         // A block on an account whose name is hidden from the caller is left out, as
         // MediaWiki leaves it out for those without `hideuser`: its reason, blocker and
         // time describe the person, and its `userid` leads to the account (09 §6.3).
-        if hidden.contains(&key) {
+        if is_hidden(&shown, &key) {
             continue;
         }
         let mut b = serde_json::Map::new();
@@ -605,16 +591,19 @@ pub async fn list(
         }
         b.insert("userid".into(), json!(crate::activity::user_id(Some(&key))));
         b.insert("user".into(), json!(r.name.unwrap_or(key.clone())));
-        if hidden_at_all.contains(&key) {
+        if is_hidden(&to_every_reader, &key) {
             b.insert("ts-hidden".into(), json!(true));
         }
         let by = r.by;
-        if by.as_ref().is_some_and(|by| hidden.contains(by)) {
-            b.insert("byhidden".into(), json!(true));
-        } else if let Some(by) = by {
-            let name = queries::actors::name(ctx.db(), &ctx.tenant.slug, &by).await?;
-            b.insert("by".into(), json!(name.unwrap_or(by.clone())));
-            b.insert("byid".into(), json!(crate::activity::user_id(Some(&by))));
+        match by.as_ref().and_then(|by| shown.get(by)) {
+            Some(by) if by.is_hidden() => {
+                b.insert("byhidden".into(), json!(true));
+            }
+            Some(by) => {
+                b.insert("by".into(), json!(by.name().or(by.key())));
+                b.insert("byid".into(), json!(crate::activity::user_id(by.key())));
+            }
+            None => {}
         }
         if let Some(t) = r.time {
             let micros = t

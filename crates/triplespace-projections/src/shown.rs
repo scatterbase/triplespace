@@ -18,7 +18,11 @@ pub struct ShownActor(Shown);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Shown {
-    Named { key: String, name: Option<String> },
+    Named {
+        key: String,
+        name: Option<String>,
+        raw: Option<String>,
+    },
     Hidden,
 }
 
@@ -37,6 +41,18 @@ impl ShownActor {
     pub fn name(&self) -> Option<&str> {
         match &self.0 {
             Shown::Named { name, .. } => name.as_deref(),
+            Shown::Hidden => None,
+        }
+    }
+
+    /// What to show for the actor: its name, else what its source called it (0007 §4), else
+    /// its key; `None` for a hidden actor.
+    #[must_use]
+    pub fn display(&self) -> Option<&str> {
+        match &self.0 {
+            Shown::Named { key, name, raw } => {
+                Some(name.as_deref().or(raw.as_deref()).unwrap_or(key))
+            }
             Shown::Hidden => None,
         }
     }
@@ -64,26 +80,26 @@ impl Viewer {
             return Ok(HashMap::new());
         }
         let hidden = self.hidden_names(client, keys).await?;
-        let mut names: HashMap<String, Option<String>> =
-            queries::actors::names_here_or_shared(client, &self.tenant, keys)
-                .await
-                .map_err(|e| crate::common::describe(&e))?
-                .into_iter()
-                .collect();
-        Ok(keys
-            .iter()
-            .map(|key| {
-                let shown = if hidden.contains(key) {
-                    Shown::Hidden
-                } else {
-                    Shown::Named {
-                        key: key.clone(),
-                        name: names.remove(key).flatten(),
-                    }
-                };
-                (key.clone(), ShownActor(shown))
-            })
-            .collect())
+        shown(client, &self.tenant, keys, &hidden).await
+    }
+
+    /// Each of these actors as a reader who may see no hidden name sees it: what a record
+    /// every reader is shown may copy (09 §6.7; 0117 A6), whoever writes it.
+    ///
+    /// # Errors
+    ///
+    /// The database's.
+    pub async fn actors_for_every_reader<C: PgClient>(
+        &self,
+        client: &C,
+        keys: &[String],
+    ) -> Result<HashMap<String, ShownActor>, String> {
+        if keys.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let hidden =
+            crate::acl_read::hidden_actors(client, &self.tenant, keys, |_| false, self.at).await?;
+        shown(client, &self.tenant, keys, &hidden).await
     }
 
     /// One actor as the viewer may see it ([`Viewer::actors`]).
@@ -117,4 +133,36 @@ impl Viewer {
         };
         Ok(Some(self.actor(client, &key).await?).filter(|a| !a.is_hidden()))
     }
+}
+
+/// The actors of `keys`, those in `hidden` as hidden and the rest with what their rows say.
+async fn shown<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    keys: &[String],
+    hidden: &std::collections::HashSet<String>,
+) -> Result<HashMap<String, ShownActor>, String> {
+    let mut names: HashMap<String, (Option<String>, Option<String>)> =
+        queries::actors::names_here_or_shared(client, tenant, keys)
+            .await
+            .map_err(|e| crate::common::describe(&e))?
+            .into_iter()
+            .map(|(key, name, raw)| (key, (name, raw)))
+            .collect();
+    Ok(keys
+        .iter()
+        .map(|key| {
+            let shown = if hidden.contains(key) {
+                Shown::Hidden
+            } else {
+                let (name, raw) = names.remove(key).unwrap_or_default();
+                Shown::Named {
+                    key: key.clone(),
+                    name,
+                    raw,
+                }
+            };
+            (key.clone(), ShownActor(shown))
+        })
+        .collect())
 }

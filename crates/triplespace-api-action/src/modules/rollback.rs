@@ -51,29 +51,18 @@ const HIDDEN_USER: &str = "a hidden user";
 /// neither the name nor the key that leads to the account is written. Failing to decide
 /// hides it.
 async fn name_of(ctx: &Ctx, key: &str, shown: Shown) -> Result<Option<String>, ApiError> {
-    let hidden = match shown {
-        Shown::ToCaller => crate::activity::name_hidden(ctx, key).await,
-        Shown::ToEveryone => {
-            let key = key.to_string();
-            triplespace_projections::acl_read::hidden_actors(
-                ctx.db(),
-                &ctx.tenant.slug,
-                std::slice::from_ref(&key),
-                |_| false,
-                scatter_actors::Timestamp(now_micros()),
-            )
-            .await
-            .map_or(true, |h| h.contains(&key))
-        }
-    };
-    if hidden {
+    let Ok(viewer) = ctx.viewer().await else {
         return Ok(None);
-    }
-    Ok(Some(
-        queries::actors::name_here_or_shared(ctx.db(), &ctx.tenant.slug, key)
-            .await?
-            .unwrap_or_else(|| key.to_string()),
-    ))
+    };
+    let keys = [key.to_string()];
+    let actors = match shown {
+        Shown::ToCaller => viewer.actors(ctx.db(), &keys).await,
+        Shown::ToEveryone => viewer.actors_for_every_reader(ctx.db(), &keys).await,
+    };
+    Ok(actors.ok().and_then(|a| {
+        let a = a.get(key)?;
+        Some(a.name().or(a.key())?.to_string())
+    }))
 }
 
 /// MediaWiki's default summary (`revertpage`, and `revertpage-nouser` where the name of

@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value, json};
 use triplespace_projections::queries;
 use triplespace_projections::queries::files::Version;
+use triplespace_projections::shown::ShownActor;
 
 use crate::api::Ctx;
 use crate::entity_json::iso8601;
@@ -71,31 +72,24 @@ pub async fn names(
     if keys.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let effective = &ctx.caller.effective;
-    let concealed = triplespace_projections::acl_read::hidden_actors(
-        ctx.db(),
-        &ctx.tenant.slug,
-        &keys,
-        |g| effective.reads_in(g),
-        scatter_actors::Timestamp(crate::edit::now_micros()),
-    )
-    .await
-    .map_err(ApiError::internal)?;
+    let shown = ctx
+        .viewer()
+        .await?
+        .actors(ctx.db(), &keys)
+        .await
+        .map_err(ApiError::internal)?;
     for v in versions.iter_mut() {
-        if v.actor_key.as_ref().is_some_and(|k| concealed.contains(k)) {
+        if v.actor_key
+            .as_ref()
+            .is_some_and(|k| shown.get(k).is_none_or(ShownActor::is_hidden))
+        {
             v.visibility |= hidden::USER;
         }
     }
-    keys.retain(|k| !concealed.contains(k));
-    if keys.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    Ok(
-        queries::actors::display_names(ctx.db(), &ctx.tenant.slug, &keys)
-            .await?
-            .into_iter()
-            .collect(),
-    )
+    Ok(shown
+        .into_iter()
+        .filter_map(|(key, a)| Some((key, a.display()?.to_string())))
+        .collect())
 }
 
 /// Where a version's bytes are served from: `{media base}/file/{h}/{name}` (12 §4.2),
