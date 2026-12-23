@@ -626,7 +626,6 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0126 Q1](0126-every-store-says-how-erasure-and-hiding-reach-it.md) | Where `private`'s tables are declared | 0118 A4 confirmed `view-tables.toml` for `view`. |
 | [0126 Q2](0126-every-store-says-how-erasure-and-hiding-reach-it.md) | Whether `ops` is declared | Its tables hold queue rows and positions. |
 | [0127 Q1](0127-one-cache-policy-for-every-response.md) | Whether an answer about no one target stays public | Lists, the settings, the version and the registries carry the tenant's tag alone today (03 §12.4). |
-| [0128 Q1](0128-actors-and-credentials-reach-a-response-through-checked-types.md) | Whether a record's own attestation shows the key of a hidden account | A revision's actor is an attestation (01 §5.3), and a hidden account's revisions show `userhidden` today. |
 | [0129 Q1](0129-one-owner-per-table-and-one-type-per-normal-form.md) | Where a table's owner is declared | The draft puts `owner` in the table's entry in `view-tables.toml` or `private-tables.toml` (0126 Q1), so one entry says who reads a table, who writes it and what erasure does to it. |
 | [0129 Q2](0129-one-owner-per-table-and-one-type-per-normal-form.md) | Which user-name normalizer is right | `normalize_name` collapses runs of spaces, as MediaWiki's `User::getCanonicalName` does through its title rules; `normalize_user` does not. |
 

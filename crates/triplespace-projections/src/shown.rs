@@ -22,11 +22,83 @@ enum Shown {
         key: String,
         name: Option<String>,
         raw: Option<String>,
+        kind: Option<String>,
+        iri: Option<String>,
     },
     Hidden,
 }
 
 impl ShownActor {
+    /// An actor a row names, with what the row's own read of `view.actor` gave: for the
+    /// feed, which reads the actor with the row and has asked the viewer.
+    pub(crate) fn of_row(
+        key: String,
+        name: Option<String>,
+        raw: Option<String>,
+        kind: Option<String>,
+        iri: Option<String>,
+    ) -> Self {
+        Self(Shown::Named {
+            key,
+            name,
+            raw,
+            kind,
+            iri,
+        })
+    }
+
+    /// The actor nobody is told of.
+    #[must_use]
+    pub fn hidden() -> Self {
+        Self(Shown::Hidden)
+    }
+
+    /// A named actor made with no viewer asked: for a test's or a fixture's row, and for
+    /// nothing that serves a request (09 §9.9).
+    #[must_use]
+    pub fn in_fixture(
+        key: &str,
+        name: Option<&str>,
+        raw: Option<&str>,
+        kind: Option<&str>,
+    ) -> Self {
+        Self(Shown::Named {
+            key: key.to_string(),
+            name: name.map(str::to_string),
+            raw: raw.map(str::to_string),
+            kind: kind.map(str::to_string),
+            iri: None,
+        })
+    }
+
+    /// What the actor's source called it (0007 §4): a surrogate's raw value.
+    #[must_use]
+    pub fn raw(&self) -> Option<&str> {
+        match &self.0 {
+            Shown::Named { raw, .. } => raw.as_deref(),
+            Shown::Hidden => None,
+        }
+    }
+
+    /// The actor's kind: `registered`, `temporary`, `bot`, `anonymous`, `imported`,
+    /// `provider`, `federated`; `None` for a hidden actor and for one no row names.
+    #[must_use]
+    pub fn kind(&self) -> Option<&str> {
+        match &self.0 {
+            Shown::Named { kind, .. } => kind.as_deref(),
+            Shown::Hidden => None,
+        }
+    }
+
+    /// The actor's IRI; `None` for a hidden actor and for one no row names.
+    #[must_use]
+    pub fn iri(&self) -> Option<&str> {
+        match &self.0 {
+            Shown::Named { iri, .. } => iri.as_deref(),
+            Shown::Hidden => None,
+        }
+    }
+
     /// The actor's key; `None` for a hidden actor.
     #[must_use]
     pub fn key(&self) -> Option<&str> {
@@ -50,7 +122,7 @@ impl ShownActor {
     #[must_use]
     pub fn display(&self) -> Option<&str> {
         match &self.0 {
-            Shown::Named { key, name, raw } => {
+            Shown::Named { key, name, raw, .. } => {
                 Some(name.as_deref().or(raw.as_deref()).unwrap_or(key))
             }
             Shown::Hidden => None,
@@ -155,13 +227,18 @@ async fn shown<C: PgClient>(
     keys: &[String],
     hidden: &std::collections::HashSet<String>,
 ) -> Result<HashMap<String, ShownActor>, String> {
-    let names: HashMap<String, (Option<String>, Option<String>)> =
-        queries::actors::names_here_or_shared(client, tenant, keys)
-            .await
-            .map_err(|e| crate::common::describe(&e))?
-            .into_iter()
-            .map(|(key, name, raw)| (key, (name, raw)))
-            .collect();
+    type Told = (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
+    let names: HashMap<String, Told> = queries::actors::names_here_or_shared(client, tenant, keys)
+        .await
+        .map_err(|e| crate::common::describe(&e))?
+        .into_iter()
+        .map(|(key, name, raw, kind, iri)| (key, (name, raw, kind, iri)))
+        .collect();
     Ok(keys
         .iter()
         .map(|key| {
@@ -169,11 +246,13 @@ async fn shown<C: PgClient>(
                 Shown::Hidden
             } else {
                 // Read, not taken: a key asked for twice has its name both times.
-                let (name, raw) = names.get(key).cloned().unwrap_or_default();
+                let (name, raw, kind, iri) = names.get(key).cloned().unwrap_or_default();
                 Shown::Named {
                     key: key.clone(),
                     name,
                     raw,
+                    kind,
+                    iri,
                 }
             };
             (key.clone(), ShownActor(shown))

@@ -35,6 +35,8 @@ use scatter_log_postgres::ids::{from_db, partition_to_db};
 use serde_json::Value;
 use tokio_postgres::types::ToSql;
 
+use crate::shown::ShownActor;
+
 pub use crate::acl_read::Hidden;
 pub use crate::common::target_kind;
 
@@ -327,25 +329,6 @@ impl Feed {
     }
 }
 
-/// The actor of a row, as `view.actor` has it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Actor {
-    /// The key; absent when the attestation was erased.
-    pub key: Option<String>,
-    /// The current name; absent for a surrogate without one, or a hidden actor.
-    pub name: Option<String>,
-    /// `registered`, `temporary`, `bot`, `anonymous`, `imported`, `provider`, `federated`.
-    pub kind: Option<String>,
-    /// For a surrogate, the raw value it stands for (07 §1.4): the IP of an `anonymous`
-    /// one, the `imported>Name` of an `imported` one, a remote IRI for a `federated` one;
-    /// absent when erased or hidden.
-    pub raw: Option<String>,
-    /// The actor IRI.
-    pub iri: Option<String>,
-    /// Whether the actor is hidden (0023 §5): the name is withheld.
-    pub hidden: bool,
-}
-
 /// The target of a row.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Target {
@@ -385,8 +368,9 @@ pub struct Row {
     pub logid: Option<u64>,
     /// The target.
     pub target: Target,
-    /// The actor.
-    pub actor: Actor,
+    /// The actor as the viewer may see it (09 §9.9): hidden where its account is, with no
+    /// key then; `None` when the attestation was erased.
+    pub actor: Option<ShownActor>,
     /// The operator, for a subsidiary's row.
     pub operator: Option<String>,
     /// Who asked for the job.
@@ -964,22 +948,15 @@ fn row_of(r: &tokio_postgres::Row) -> Result<Row, String> {
                 _ => None,
             },
         },
-        actor: Actor {
-            key: r.get(10),
-            name: if status.as_deref() == Some("hidden") {
-                None
+        // An account hidden for everyone is nobody; one an ACL hides from this viewer is
+        // decided in `run`, which asks the viewer.
+        actor: r.get::<_, Option<String>>(10).map(|key| {
+            if status.as_deref() == Some("hidden") {
+                ShownActor::hidden()
             } else {
-                r.get(29)
-            },
-            kind: r.get(30),
-            raw: if status.as_deref() == Some("hidden") {
-                None
-            } else {
-                r.get("actor_raw")
-            },
-            iri: r.get(31),
-            hidden: status.as_deref() == Some("hidden"),
-        },
+                ShownActor::of_row(key, r.get(29), r.get("actor_raw"), r.get(30), r.get(31))
+            }
+        }),
         operator: r.get(11),
         requested_by: r.get(12),
         job: u(r.get(13))?,
@@ -1060,12 +1037,11 @@ async fn run<C: PgClient>(
     for r in rows.iter().take(limit) {
         out.push(row_of(r)?);
     }
-    // Hidden usernames (09 §6.3): attributed to nobody for those outside the group, as
-    // performers and as the accounts a rights or block event is about.
+    // Hidden usernames (09 §6.3, §9.9): attributed to nobody for those outside the group,
+    // as performers and as the accounts a rights or block event is about.
     let mut keys: Vec<String> = out
         .iter()
-        .filter(|r| !r.actor.hidden)
-        .filter_map(|r| r.actor.key.clone())
+        .filter_map(|r| r.actor.as_ref()?.key().map(str::to_string))
         .collect();
     let about: Vec<String> = out
         .iter()
@@ -1073,6 +1049,7 @@ async fn run<C: PgClient>(
         .filter_map(|r| r.target.id.clone())
         .collect();
     keys.extend(about.iter().cloned());
+    keys.extend(asked_actors(feed));
     keys.sort();
     keys.dedup();
     let hidden = crate::acl_read::hidden_actors(
@@ -1083,6 +1060,11 @@ async fn run<C: PgClient>(
         scatter_actors::Timestamp(micros(SystemTime::now())),
     )
     .await?;
+    // A feed asked for by an account hidden from the viewer answers as one asked for by
+    // no account (0128 A6): its rows would say what each of them withholds.
+    if asked_actors(feed).iter().any(|k| hidden.contains(k)) {
+        return Ok((Vec::new(), false));
+    }
     // The names of the accounts the events are about, for `User:{name}` titles.
     let names: std::collections::HashMap<String, String> = if about.is_empty() {
         std::collections::HashMap::new()
@@ -1100,27 +1082,61 @@ async fn run<C: PgClient>(
             .collect()
     };
     for r in &mut out {
-        if r.actor.key.as_ref().is_some_and(|k| hidden.contains(k)) {
-            r.actor.hidden = true;
-            r.actor.name = None;
-            r.actor.raw = None;
+        // A record whose own actor is hidden (0023 §5) and an account an ACL hides from
+        // this viewer are the same to a serializer: an actor with no key (0128 A6).
+        let by_hidden = r
+            .actor
+            .as_ref()
+            .and_then(ShownActor::key)
+            .is_some_and(|k| hidden.contains(k));
+        if by_hidden || (r.actor.is_some() && r.visibility & crate::moderation::bits::USER != 0) {
+            r.actor = Some(ShownActor::hidden());
         }
         if r.target.kind == Some(target_kind::ACTOR)
-            && let Some(k) = &r.target.id
+            && let Some(k) = r.target.id.clone()
         {
-            // A hidden account's events are titled by its key, which names nobody, and
-            // carry no comment: a block's reason or a rights change's says of the person
-            // what the name would (09 §6.3; 0023 A26).
-            if hidden.contains(k) {
+            // A hidden account's events name no target and carry no comment: its key
+            // leads to the account as its name does, and a block's reason or a rights
+            // change's says of the person what the name would (09 §6.3; 0023 A26; 0128 A6).
+            if hidden.contains(&k) {
                 r.visibility |= crate::moderation::bits::COMMENT;
                 r.comment = None;
                 r.summary_args = None;
-            } else if let Some(n) = names.get(k) {
+                r.target.id = None;
+                r.target.label = None;
+            } else if let Some(n) = names.get(&k) {
                 r.target.label = Some((n.clone(), String::new()));
             }
         }
     }
     Ok((out, rows.len() > limit))
+}
+
+impl Row {
+    /// The key of the row's actor, where the viewer may see who it is; `None` for a hidden
+    /// actor and for an erased attestation.
+    #[must_use]
+    pub fn actor_key(&self) -> Option<&str> {
+        self.actor.as_ref().and_then(ShownActor::key)
+    }
+
+    /// Whether the row's actor is withheld from the viewer: its account is hidden from
+    /// them, or the record's own actor is (0023 §5).
+    #[must_use]
+    pub fn actor_hidden(&self) -> bool {
+        self.visibility & crate::moderation::bits::USER != 0
+            || self.actor.as_ref().is_some_and(ShownActor::is_hidden)
+    }
+}
+
+/// The accounts a feed is asked for by: its target set's and its filter's.
+fn asked_actors(feed: &Feed) -> Vec<String> {
+    let mut keys = Vec::new();
+    if let TargetSet::Actor(k) = &feed.set {
+        keys.push(k.clone());
+    }
+    keys.extend(feed.filters.actor.clone());
+    keys
 }
 
 /// Where a stream has read to (16 §4.4): for each partition, the highest offset it has

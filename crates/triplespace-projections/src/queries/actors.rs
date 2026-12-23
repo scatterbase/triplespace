@@ -65,7 +65,8 @@ pub async fn name<C: PgClient>(
 }
 
 /// The names of some actor keys, on the tenant before the instance: each key that has a row,
-/// with the name of the first row where it has one and what its source called it (0007 §4).
+/// with the name of the first row where it has one, what its source called it (0007 §4), its
+/// kind and its IRI.
 /// A reader with no principal: a request
 /// reaches these names through [`crate::acl_read::Viewer::actors`] (09 §9.9).
 ///
@@ -76,22 +77,31 @@ pub async fn names_here_or_shared<C: PgClient>(
     client: &C,
     tenant: &str,
     keys: &[String],
-) -> Result<Vec<(String, Option<String>, Option<String>)>, Error> {
+) -> Result<Vec<ToldActor>, Error> {
     if keys.is_empty() {
         return Ok(Vec::new());
     }
     Ok(client
         .query(
-            "SELECT DISTINCT ON (actor_key) actor_key, name, raw
+            "SELECT DISTINCT ON (actor_key) actor_key, name, raw, kind, iri
              FROM view.actor WHERE actor_key = ANY($1) AND tenant IN ($2, '')
              ORDER BY actor_key, (tenant = $2) DESC",
             &[&keys, &tenant],
         )
         .await?
         .iter()
-        .map(|r| (r.get(0), r.get(1), r.get(2)))
+        .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4)))
         .collect())
 }
+
+/// A key with what its row tells: the name, the raw value, the kind and the IRI.
+pub type ToldActor = (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
 
 /// The actor key a user name or a key names, on the tenant before the instance, and
 /// whether it was found as a key.

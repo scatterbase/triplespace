@@ -417,7 +417,7 @@ async fn run(
                         k,
                         id,
                         i64::try_from(r.time).unwrap_or(i64::MAX),
-                        r.actor.key.as_deref(),
+                        r.actor_key(),
                         holder,
                     ),
                     _ => false,

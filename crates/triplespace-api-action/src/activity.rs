@@ -139,15 +139,13 @@ pub fn title_of(row: &Row, namespaces: &scatter_titles::Namespaces) -> Option<(i
 /// raw value, as the source showed it (07 §1.4: the IP, or `imported>Name`); else the
 /// key; nothing for a hidden actor.
 pub(crate) fn user_name(row: &Row) -> Option<String> {
-    if row.actor.hidden {
-        return None;
-    }
-    let shown_raw = matches!(row.actor.kind.as_deref(), Some("anonymous" | "imported"));
-    row.actor
-        .name
-        .clone()
-        .or_else(|| row.actor.raw.clone().filter(|_| shown_raw))
-        .or_else(|| row.actor.key.clone())
+    let actor = row.actor.as_ref()?;
+    let shown_raw = matches!(actor.kind(), Some("anonymous" | "imported"));
+    actor
+        .name()
+        .or_else(|| actor.raw().filter(|_| shown_raw))
+        .or_else(|| actor.key())
+        .map(str::to_string)
 }
 
 /// The automatic summary (0001 §6) in MediaWiki's comment field: the operation and its
@@ -271,7 +269,7 @@ pub fn mw_row(
         }
     }
     if wants(props, "user") || wants(props, "userid") || module == "usercontribs" {
-        if row.visibility & visibility::USER != 0 || row.actor.hidden {
+        if row.actor_hidden() {
             flag(&mut m, "userhidden", true);
         } else {
             if wants(props, "user") || module == "usercontribs" {
@@ -281,12 +279,13 @@ pub fn mw_row(
                 );
             }
             if wants(props, "userid") || module == "usercontribs" {
-                m.insert("userid".into(), json!(user_id(row.actor.key.as_deref())));
+                m.insert("userid".into(), json!(user_id(row.actor_key())));
             }
-            if row.actor.kind.as_deref() == Some("anonymous") {
+            let kind = row.actor.as_ref().and_then(|a| a.kind());
+            if kind == Some("anonymous") {
                 flag(&mut m, "anon", true);
             }
-            if row.actor.kind.as_deref() == Some("temporary") {
+            if kind == Some("temporary") {
                 flag(&mut m, "temp", true);
             }
         }
@@ -399,7 +398,7 @@ fn page_url(tenant: &Tenant, title: &str) -> String {
 #[must_use]
 #[allow(clippy::too_many_lines)]
 pub fn ts_row(tenant: &Tenant, namespaces: &scatter_titles::Namespaces, row: &Row) -> Value {
-    let hidden_user = row.visibility & visibility::USER != 0 || row.actor.hidden;
+    let hidden_user = row.actor_hidden();
     let hidden_comment = row.visibility & visibility::COMMENT != 0;
     let mut m = Map::new();
     m.insert("kind".into(), json!(row.kind));
@@ -454,16 +453,18 @@ pub fn ts_row(tenant: &Tenant, namespaces: &scatter_titles::Namespaces, row: &Ro
     if hidden_user {
         a.insert("hidden".into(), json!(true));
     } else {
-        if let Some(k) = &row.actor.key {
+        // A hidden actor has none of these to give (09 §9.9).
+        let actor = row.actor.as_ref();
+        if let Some(k) = actor.and_then(|x| x.key()) {
             a.insert("key".into(), json!(k));
         }
-        if let Some(n) = &row.actor.name {
+        if let Some(n) = actor.and_then(|x| x.name()) {
             a.insert("name".into(), json!(n));
         }
-        if let Some(k) = &row.actor.kind {
+        if let Some(k) = actor.and_then(|x| x.kind()) {
             a.insert("kind".into(), json!(k));
         }
-        if let Some(i) = &row.actor.iri {
+        if let Some(i) = actor.and_then(|x| x.iri()) {
             a.insert("iri".into(), json!(i));
         }
     }
@@ -595,7 +596,8 @@ pub fn mw_time(row: &Row) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use triplespace_projections::feed::{Actor, Target};
+    use triplespace_projections::feed::Target;
+    use triplespace_projections::shown::ShownActor;
 
     fn row() -> Row {
         Row {
@@ -615,14 +617,12 @@ mod tests {
                 page: None,
                 label: Some(("Six".into(), "en".into())),
             },
-            actor: Actor {
-                key: Some("librarybase:7".into()),
-                name: Some("Alice".into()),
-                kind: Some("registered".into()),
-                raw: None,
-                iri: Some("https://librarybase.org/actor/librarybase:7".into()),
-                hidden: false,
-            },
+            actor: Some(ShownActor::in_fixture(
+                "librarybase:7",
+                Some("Alice"),
+                None,
+                Some("registered"),
+            )),
             operator: None,
             requested_by: None,
             job: None,
@@ -715,8 +715,9 @@ mod tests {
             v["links"]["diff"],
             "https://librarybase.org/w/index.php?title=Item%3AQ6&diff=901"
         );
+        // 0128 §1; 09 §9.9: a hidden actor has no key for the row to write.
         let mut r = row();
-        r.actor.hidden = true;
+        r.actor = Some(ShownActor::hidden());
         r.visibility = visibility::COMMENT;
         let v = ts_row(&tenant(), scatter_titles::Namespaces::embedded(), &r);
         assert_eq!(v["actor"], json!({"hidden": true}));
@@ -736,16 +737,19 @@ mod tests {
     #[test]
     fn a_surrogate_shows_as_the_source_showed_it() {
         let mut r = row();
-        r.actor = Actor {
-            key: Some("actor:1".into()),
-            kind: Some("imported".into()),
-            raw: Some("imported>Harej".into()),
-            ..Actor::default()
+        let surrogate = |kind| {
+            Some(ShownActor::in_fixture(
+                "actor:1",
+                None,
+                Some("imported>Harej"),
+                Some(kind),
+            ))
         };
+        r.actor = surrogate("imported");
         assert_eq!(user_name(&r).as_deref(), Some("imported>Harej"));
-        r.actor.kind = Some("federated".into());
+        r.actor = surrogate("federated");
         assert_eq!(user_name(&r).as_deref(), Some("actor:1"));
-        r.actor.hidden = true;
+        r.actor = Some(ShownActor::hidden());
         assert_eq!(user_name(&r), None);
     }
 }

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-22 (A5)
+- **Updated:** 2026-12-23 (A6)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0007](0007-actor-identity.md), [0023](0023-moderation.md), [0117](0117-rollback.md), [0122](0122-credential-registries.md)
 
@@ -51,7 +51,7 @@ James's question, after the daily review of 2026-12-18: **"Are there architectur
 
 ## Open questions
 
-- **Q1. Whether a record's own attestation shows the key of a hidden account.** A revision's actor is an attestation (01 §5.3), and a hidden account's revisions show `userhidden` today. The draft treats every actor field alike, so the record's own actor is a `ShownActor` too; the alternative leaves a record's attestation to the record's own hidden bit, as `prop=imageinfo` does now.
+- **Q1. Whether a record's own attestation shows the key of a hidden account.** *Settled by A6.*
 
 ## References
 
@@ -102,5 +102,14 @@ Replaced text: 09 §9.9.
 - **Source:** Direct: Claude, while building 0128 §1, 2026-12-22; unconfirmed
 - **Change:** extends §1
 - **Summary:** Every caller outside the owning crate that tested the hidden names itself now asks its viewer, and `acl_read::hidden_actors` is private to `triplespace-projections`. A job's account is written by `actor_json` from the reader's `ShownActor`, so `GET /jobs` and `GET /jobs/{id}` answer `actor: null` for a hidden account where they gave its key with no name; the client's `actor` is optional, the site shows the hidden marker with no link, and the OpenAPI file says so. Five calls were made. `Viewer::hidden_names` stays public, for a reader that withholds something for its author and writes no actor (a bundle's record parts, a diff's attribution, an imported post's fields): asking for a `ShownActor` there would read names nobody shows. `Viewer::for_actors` makes a viewer with no index, for the thread readers, which are handed the principal and the index apart; it goes when they take the viewer. A notification's and a job's names are the tenant's row's, else the instance's, as every `ShownActor`'s is, where they were the tenant's alone. A bundle and a thread test a hide at their viewer's instant and not at each read's, which hides for longer and never shows sooner, since a restriction only lapses. And the key on a job's row still decides whose the job is, so an account whose own name is hidden from it reads its job whole and sees no account on it. The feed is left: its rows carry a key and a flag that both APIs' serializers read, and Q1 asks what its record's own actor shows. A defect of A3 was found and corrected on the way: `Viewer::actors` gave a key asked for more than once no name, so an account with more than one autoblock in force lost its name in `list=blocks`, and a thread, which asks for each post's author, would have shown a repeated author by key. Chapter text: 09 §9.9.
+
+Replaced text: 09 §9.9.
+
+### A6. A record's own actor is a `ShownActor`, and the feed's rows hold one
+
+- **Date:** 2026-12-23
+- **Source:** Direct: James, design discussion of 2026-12-23
+- **Change:** extends §1
+- **Summary:** A record's own actor is shown as every other actor is: a hidden account's key is never written, in an attestation or anywhere else, and the alternative, leaving a record's attestation to the record's own hidden bit, is not taken. The key was public beside the name until the account was hidden, so whoever kept an old answer or a dump maps it back to the name; and a stable key ties the account's records together for a reader who kept nothing. Three things follow, decided with it. An event about a hidden account names no target, where 0023 A26 had it titled by the key. A feed asked for by a hidden account, as a target set or a filter, answers as one asked for by no account, since its rows would say what each of them withholds. And a reader outside the ACL's group can no longer tell that two hidden rows are one account's, which is the intent. Built with it: the feed's row holds an `Option<ShownActor>`, `None` for an erased attestation, hidden for an account hidden for everyone, for one an ACL hides from the viewer and for a record whose own actor is hidden; both APIs' serializers read it and so have no key to write. `ShownActor` carries the kind and the IRI a row gives. One call was Claude's, while building, and is unconfirmed: `ShownActor::in_fixture` makes a named actor with no viewer asked, for a test's row, since a test outside the owning crate could otherwise build no row with an actor. Chapter text: 09 §9.9.
 
 Replaced text: 09 §9.9.

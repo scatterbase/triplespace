@@ -400,7 +400,7 @@ fn mark_unseen(rows: &mut [Value], read: &[feed::Row], holding: &Holding) {
                 k,
                 id,
                 i64::try_from(r.time).unwrap_or(i64::MAX),
-                r.actor.key.as_deref(),
+                r.actor_key(),
                 holder,
             ),
             _ => false,

@@ -7716,6 +7716,45 @@ async fn a_write_meets_the_restriction_on_what_it_writes_to() {
     assert_eq!(r.body["name"], "Carol", "{}", r.body);
     assert!(r.body["key"].is_string(), "{}", r.body);
 
+    // 0128 §1, A6; 09 §9.9: a record's own actor is shown as any other, so the block Bob
+    // made is by nobody in either feed, with no key or user ID to tie it to him; and a feed
+    // asked for by his key answers as one asked for by no account.
+    let log = anon
+        .api("action=query&list=logevents&letype=block&leprop=user|userid|type")
+        .await;
+    let event = &log["query"]["logevents"][0];
+    assert_eq!(event["userhidden"], true, "{log}");
+    assert!(
+        event.get("user").is_none() && event.get("userid").is_none(),
+        "{log}"
+    );
+    let feed = anon.rest("GET", "/activity?log_type=block", None).await;
+    assert_eq!(feed.status, StatusCode::OK, "{}", feed.body);
+    assert_eq!(
+        feed.body["rows"][0]["actor"],
+        json!({"hidden": true}),
+        "{}",
+        feed.body
+    );
+    assert!(!feed.body.to_string().contains(&bob_key), "{}", feed.body);
+    let his = anon
+        .rest("GET", &format!("/activity?actor={}", enc(&bob_key)), None)
+        .await;
+    assert_eq!(his.status, StatusCode::OK, "{}", his.body);
+    assert_eq!(his.body["rows"], json!([]), "{}", his.body);
+    let his = anon
+        .api(&format!(
+            "action=query&list=usercontribs&ucuser={}",
+            enc(&bob_key)
+        ))
+        .await;
+    assert!(
+        his["query"]["usercontribs"]
+            .as_array()
+            .is_none_or(Vec::is_empty),
+        "{his}"
+    );
+
     // 0128 §1; 09 §9.9: a job's account is written from the reader's `ShownActor`, so the
     // job a hidden account ran names nobody, by name or by key, in the list and alone, and
     // a visible account's job gives its key and name.

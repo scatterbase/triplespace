@@ -956,7 +956,7 @@ async fn feeds(client: &Client) {
         adopt.target.label,
         Some(("Six".to_string(), "en".to_string()))
     );
-    assert_eq!(adopt.actor.key.as_deref(), Some("local:1"));
+    assert_eq!(adopt.actor_key(), Some("local:1"));
 
     // Paging: two at a time, then from the cursor, covers the set once in order.
     rc.limit = 2;
@@ -1038,11 +1038,7 @@ async fn feeds(client: &Client) {
         .await
         .unwrap();
     assert_eq!(page.rows.len(), 5);
-    assert!(
-        page.rows
-            .iter()
-            .all(|r| r.actor.key.as_deref() == Some("local:1"))
-    );
+    assert!(page.rows.iter().all(|r| r.actor_key() == Some("local:1")));
 
     // A history: the one-target set keeps syncs, and reaches the shared mirror partition.
     let history = Feed {

@@ -427,7 +427,7 @@ fn revision_row(
         flag(&mut m, "minor", row.minor);
     }
     if want("user") || want("userid") {
-        if row.visibility & visibility::USER != 0 || row.actor.hidden {
+        if row.actor_hidden() {
             flag(&mut m, "userhidden", true);
         } else {
             if want("user") {
@@ -439,7 +439,7 @@ fn revision_row(
             if want("userid") {
                 m.insert(
                     "userid".into(),
-                    json!(crate::activity::user_id(row.actor.key.as_deref())),
+                    json!(crate::activity::user_id(row.actor_key())),
                 );
             }
         }

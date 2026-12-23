@@ -320,12 +320,12 @@ fn side_fields(out: &mut Map<String, Value>, prefix: &str, rev: &Rev, props: &[S
         out.insert(key("job"), json!(j));
     }
     if want("user") {
-        if row.visibility & visibility::USER != 0 || row.actor.hidden {
+        if row.actor_hidden() {
             flag(out, key("userhidden"));
         } else {
             let name = crate::activity::user_name(row).unwrap_or_default();
             out.insert(key("user"), json!(name));
-            out.insert(key("userid"), json!(user_id(row.actor.key.as_deref())));
+            out.insert(key("userid"), json!(user_id(row.actor_key())));
         }
     }
     if want("comment") || want("parsedcomment") {
