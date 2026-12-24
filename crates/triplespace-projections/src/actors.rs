@@ -130,6 +130,23 @@ async fn tenant_entry(cx: &PgCx, slug: &str) -> Result<crate::tenants::TenantEnt
 
 // --- actors and account links --------------------------------------------------------
 
+/// Drops the row of the link whose record has just lost its content, as the projection
+/// does when it replays the erased record (0007 §7): the erasure's handler for
+/// `view.account_link` (03 §9.10; 0126 §2), so that no caller deletes the row itself.
+///
+/// # Errors
+///
+/// The database's, as text.
+pub(crate) async fn unlink(cx: &PgCx, tenant: &str, record: &Record) -> Result<(), String> {
+    cx.execute(
+        "DELETE FROM view.account_link WHERE tenant = $1 AND \"offset\" = $2",
+        &[&tenant, &offset_db(record)?],
+    )
+    .await
+    .map_err(|e| sql(&e))?;
+    Ok(())
+}
+
 /// `view.actor` and `view.account_link`.
 #[derive(Debug)]
 pub struct ActorProjection {

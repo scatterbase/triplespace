@@ -826,6 +826,17 @@ async fn external_identity_providers() {
         .unwrap()
         .get(0);
     assert_ne!(erased, 0, "the binding record is erased");
+    // 0126 §2; 03 §9.10: the erasure deletes the row that pointed at the record, so none
+    // is left for a caller to forget.
+    let pointing: i64 = db
+        .query_one(
+            "SELECT count(*) FROM private.binding WHERE \"partition\" = $1 AND \"offset\" = $2",
+            &[&partition, &offset],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(pointing, 0, "no row points at the erased binding record");
     let a = alice
         .send("GET", &format!("{REST}/account"), None, None)
         .await;

@@ -32,6 +32,7 @@ use scatter_log::store::{Draft, StoreError};
 use scatter_projection::{Budget, Pipeline};
 use scatter_threads::{PAYLOAD_THREAD, ThreadOp};
 use scatter_wikibase_model::id::EntityId;
+use triplespace_accounts::password::PAYLOAD_BINDING;
 use triplespace_projections::PgCx;
 use triplespace_projections::common::{
     PAYLOAD_CHANGESET, header_key_for, partition_info, partition_of,
@@ -397,8 +398,10 @@ async fn append_erase(
 /// record is the caller's own to take; the `erase` record is appended, the record's three
 /// core parts are erased, and the views are brought to what a rebuild would derive
 /// ([`rederive`]), with the purges and the VACUUM an edit's erasure queues, in the
-/// caller's unit of work. The row the service keeps for the record is the caller's to
-/// delete.
+/// caller's unit of work. The row the service keeps for the record goes with it, and the
+/// caller deletes nothing: a link's row of `view.account_link` in the re-derivation, and
+/// a binding's of `private.binding` here ([`triplespace_accounts::bindings::erased`]),
+/// which is why a binding is erased on a connection that may write `private`.
 ///
 /// # Errors
 ///
@@ -443,6 +446,20 @@ pub async fn erase_own_record(
     let rederived = Box::pin(rederive(cx, &tenant, partition, &[target], offset))
         .await
         .map_err(EraseError::Store)?;
+    // The handler of `private.binding` (0126 §2): the row that pointed at the record. It
+    // is asked for a binding record alone, since a link's erasure runs on a connection
+    // that may not touch `private`.
+    let slot = scatter_log_postgres::log::read(&*cx, partition, target)
+        .await
+        .map_err(store_error)?;
+    if slot
+        .record()
+        .is_some_and(|r| r.header().payload_type == PAYLOAD_BINDING)
+    {
+        triplespace_accounts::bindings::erased(cx.conn(), partition, target)
+            .await
+            .map_err(store_error)?;
+    }
     Ok(Erased {
         offset,
         parts: erase.part_names(),

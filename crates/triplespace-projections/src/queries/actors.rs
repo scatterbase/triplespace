@@ -337,22 +337,6 @@ pub async fn link_by_name<C: PgClient>(
         .map(link_of))
 }
 
-/// Drops the row of the link whose record is at `offset`, as its erasure does when the
-/// projection replays it (0007 §7): for the caller that has just erased the record.
-///
-/// # Errors
-///
-/// The database's.
-pub async fn forget_link<C: PgClient>(client: &C, tenant: &str, offset: i64) -> Result<(), Error> {
-    client
-        .query(
-            "DELETE FROM view.account_link WHERE tenant = $1 AND \"offset\" = $2",
-            &[&tenant, &offset],
-        )
-        .await?;
-    Ok(())
-}
-
 /// The bots an account operates on the tenant, in the order of their names: each one's key
 /// and status.
 ///

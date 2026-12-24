@@ -335,6 +335,13 @@ pub async fn rederive(
             continue;
         };
         crate::activity::apply_record(cx, record).await?;
+        // An erased link is an unlink (0007 §7): its row goes here, in the erasure's unit
+        // of work, whoever asked for the erasure (0126 §2).
+        if record.header().payload_type == crate::actors::payload::LINK
+            && record.body().content().is_erased()
+        {
+            crate::actors::unlink(cx, tenant, record).await?;
+        }
         if record.header().payload_type == crate::threads::PAYLOAD {
             crate::threads::unauthor(cx, tenant, record).await?;
             if let Some(thread) = record.header().page_id

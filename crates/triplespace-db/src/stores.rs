@@ -230,7 +230,16 @@ mod tests {
         assert!(activity.holds.contains(&Part::Comment));
         assert_eq!(activity.erase, Some(Erase::Rederive("activity".into())));
         assert_eq!(activity.hide, Some(Hide::Flag("moderation".into())));
-        assert!(private.tables.iter().all(|t| t.holds.is_empty()));
+        // 0126 §2 (A9): of `private`, the index of bindings alone holds a part of a
+        // record, and its handler is the accounts service's.
+        let holding: Vec<_> = private
+            .tables
+            .iter()
+            .filter(|t| !t.holds.is_empty())
+            .collect();
+        assert_eq!(holding.len(), 1, "{holding:?}");
+        assert_eq!(holding[0].name, "binding");
+        assert_eq!(holding[0].erase, Some(Erase::Rederive("bindings".into())));
     }
 
     // 0126 §1: an entry whose `holds` is not empty and that lacks `erase` or `hide` is a

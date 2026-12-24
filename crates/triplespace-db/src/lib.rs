@@ -355,6 +355,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0078_follow_upstream_lag",
         sql: include_str!("../migrations/0078_follow_upstream_lag.sql"),
     },
+    Migration {
+        name: "0079_binding_record",
+        sql: include_str!("../migrations/0079_binding_record.sql"),
+    },
 ];
 
 /// The crate name migrations are recorded under.

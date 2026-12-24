@@ -682,6 +682,17 @@ async fn account_links() {
         .unwrap()
         .get(0);
     assert!(purged > 0, "the erased link's record is purged");
+    // The erasure deletes the link's row itself, as replaying the erased record does.
+    let rows: i64 = views
+        .query_one(
+            "SELECT count(*) FROM view.account_link
+             WHERE tenant = $1 AND foreign_actor = 'github:583231'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(rows, 0, "the erased link has no row");
     let vacuums: i64 = views
         .query_one(
             "SELECT count(*) FROM ops.erase_vacuum WHERE relation LIKE 'log.%'",

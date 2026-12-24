@@ -268,23 +268,26 @@ pub async fn take<C: GenericClient>(
         .map(binding_of))
 }
 
-/// Deletes a binding's row.
+/// Deletes the row that points at the binding record at `offset` of `partition`, which
+/// has just been erased: the erasure's handler for `private.binding` (03 §9.10; 0126 §2),
+/// called by the entry point that erased the record, so that no caller deletes the row
+/// itself and none is left pointing at a record that holds nothing.
 ///
 /// # Errors
 ///
 /// If the store fails.
-pub async fn delete<C: GenericClient>(
+pub async fn erased<C: GenericClient>(
     client: &C,
-    holder: &str,
-    issuer: &str,
-) -> Result<(), AccountsError> {
-    client
+    partition: u64,
+    offset: u64,
+) -> Result<u64, AccountsError> {
+    let offset = i64::try_from(offset).map_err(|e| AccountsError::Invalid(e.to_string()))?;
+    Ok(client
         .execute(
-            "DELETE FROM private.binding WHERE holder = $1 AND issuer = $2",
-            &[&holder, &issuer],
+            "DELETE FROM private.binding WHERE \"partition\" = $1 AND \"offset\" = $2",
+            &[&partition_to_db(partition), &offset],
         )
-        .await?;
-    Ok(())
+        .await?)
 }
 
 /// How many ways a login has to log in: its external identities and its password.
@@ -346,24 +349,4 @@ pub async fn unmigrated<C: GenericClient>(
         .iter()
         .map(|r| (r.get::<_, String>("tenant"), binding_of(r)))
         .collect())
-}
-
-/// Deletes a row by its full key, for `logins migrate`.
-///
-/// # Errors
-///
-/// If the store fails.
-pub async fn delete_row<C: GenericClient>(
-    client: &C,
-    tenant: &str,
-    issuer: &str,
-    subject: &str,
-) -> Result<(), AccountsError> {
-    client
-        .execute(
-            "DELETE FROM private.binding WHERE tenant = $1 AND issuer = $2 AND subject = $3",
-            &[&tenant, &issuer, &subject],
-        )
-        .await?;
-    Ok(())
 }

@@ -926,8 +926,8 @@ pub enum UnbindError {
 }
 
 /// Removes an external identity from the login of a tenant account (0088 §7; 0089 §3):
-/// appends an `erase` of the binding record, reason class `privacy`, erases every part of
-/// it, and deletes its row, in the caller's unit of work. The last way to log in, a
+/// appends an `erase` of the binding record, reason class `privacy`, and erases every part
+/// of it, in the caller's unit of work; the erasure deletes its row (03 §9.10). The last way to log in, a
 /// password counted, is refused.
 ///
 /// # Errors
@@ -978,14 +978,12 @@ pub async fn unbind(
     erase_binding(store, pipeline, cx, &b, actor_key, "unlinkaccount", now)
         .await
         .map_err(|e| unbind_store(&e))?;
-    bindings::delete(cx.conn(), &holder, issuer)
-        .await
-        .map_err(|e| unbind_store(&e))?;
     Ok(())
 }
 
 /// Erases a binding record, reason class `privacy`, through the one entry point
-/// ([`crate::erasure::erase_own_record`]; 03 §9.10).
+/// ([`crate::erasure::erase_own_record`]; 03 §9.10), which deletes the row of
+/// `private.binding` that points at it: `cx` is a connection that may write `private`.
 ///
 /// # Errors
 ///

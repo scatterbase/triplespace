@@ -25,7 +25,6 @@
 # and declared, or that names no table.
 
 undeclared = [
-  "account_link",
   "acl",
   "actor",
   "block",
@@ -230,3 +229,10 @@ why = "A stored report's rows: a title or a category that pages' latest texts na
 name = "report_state"
 holds = []
 why = "A report's mode in a tenant, when it was last built and how many rows it has; its presence is what turns the tenant's reports on."
+
+[[table]]
+name = "account_link"
+holds = ["content"]
+erase = { rederive = "actors" }
+hide = "read-time"
+why = "An account's public links: the foreign account's key, or the issuer and username, that a link record's content holds, with the name the provider last gave. The erasure of a link's record deletes its row, as replaying the erased record does (`actors::unlink`). A link is read for its account, which an answer shows only to a viewer who may see the account's name."

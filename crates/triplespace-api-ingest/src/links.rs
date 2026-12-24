@@ -91,7 +91,8 @@ async fn actors_partition(
         .ok_or_else(|| failed(format!("`{tenant}` has no actors partition")))
 }
 
-/// Erases a link's record with reason class `privacy` and drops its row.
+/// Erases a link's record with reason class `privacy`; the erasure drops its row
+/// (`triplespace_projections::erasure::rederive`; 03 §9.10).
 async fn erase(
     store: &PgIngest,
     pipeline: &Pipeline<PgIngest>,
@@ -114,9 +115,7 @@ async fn erase(
     )
     .await
     .map_err(failed)?;
-    rows::forget_link(cx.conn(), tenant, row.offset)
-        .await
-        .map_err(failed)
+    Ok(())
 }
 
 async fn write(

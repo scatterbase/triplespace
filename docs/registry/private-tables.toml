@@ -24,11 +24,25 @@
 # and declared, or that names no table.
 
 undeclared = [
-  "binding",
-  "inbox",
   "login",
-  "name_tombstone",
 ]
+
+[[table]]
+name = "binding"
+holds = ["content"]
+erase = { rederive = "bindings" }
+hide = "read-time"
+why = "The index of binding records: the issuer and subject a record's content holds, with the provider's username and name for the person, which are in no record. The erasure of a binding record deletes the row that points at it, in the erasure's unit of work (`triplespace_accounts::bindings::erased`). Only the accounts service reads a row, and only for its holder, so hiding an account shows nobody its bindings."
+
+[[table]]
+name = "inbox"
+holds = []
+why = "A recipient's key with the position of the activity row a notification is about, its reason and its target's ID. What a notification says is read from `view.activity` when the inbox is read, and the notifier deletes the rows delivered for a record once it is erased or hidden (16 §5.2)."
+
+[[table]]
+name = "name_tombstone"
+holds = []
+why = "A keyed hash of a released name under the instance's secret, with no actor key and no plain text. It is kept when the account's records are erased, and that is its purpose: no name is ever used again (03 §4.16; 19 §2.3)."
 
 [[table]]
 name = "password"
