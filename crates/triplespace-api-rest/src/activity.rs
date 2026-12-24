@@ -329,7 +329,7 @@ async fn asked(
         set_cookie: None,
         warnings: Vec::new(),
         cache_class: Class::Public,
-        cache_tags: Vec::new(),
+        subjects: Vec::new(),
         accept_language: None,
         batch: std::sync::atomic::AtomicU64::new(0),
         unchanged: std::sync::Mutex::new(None),
@@ -450,22 +450,36 @@ pub(crate) async fn serve(
     }
     let body = body.to_string();
     // A feed changes with every write, so the public form caches only briefly at L2
-    // (18 §3.1); an actor's or target's feed tags that target. A watchlist is private.
+    // (18 §3.1). A history is about its entity or its page, whose hiding or erasure
+    // purges it; a feed of no one subject carries its tenant's tag alone, as a list does
+    // (03 §12.4). A watchlist is private.
     let class = if holding.is_some() {
         Class::Private
     } else {
         Class::Public.permitted(method, credentialed, false, false)
     };
-    let tags: Vec<String> = match &feed.set {
+    let subjects: Vec<http_cache::Subject> = match &feed.set {
         TargetSet::Target { id, kind } if *kind == target_kind::ENTITY => {
-            vec![format!("entity:{id}")]
+            vec![http_cache::Subject::Entity(id.clone())]
         }
+        TargetSet::Target { id, kind } if *kind == target_kind::PAGE => id
+            .parse()
+            .ok()
+            .map(http_cache::Subject::Page)
+            .into_iter()
+            .collect(),
         // A cluster's history changes with any member's.
         TargetSet::Cluster { id, members } => std::iter::once(id)
             .chain(members)
-            .map(|m| format!("entity:{m}"))
+            .map(|m| http_cache::Subject::Entity(m.clone()))
             .collect(),
-        _ => vec!["activity".into()],
+        TargetSet::Talk(page)
+        | TargetSet::Titled {
+            page: Some(page), ..
+        } => {
+            vec![http_cache::Subject::Page(*page)]
+        }
+        _ => Vec::new(),
     };
     http_cache::respond(
         headers,
@@ -473,7 +487,7 @@ pub(crate) async fn serve(
         "application/json; charset=utf-8",
         body,
         class,
-        &tags,
+        &subjects,
     )
 }
 

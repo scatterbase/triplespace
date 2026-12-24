@@ -32,7 +32,7 @@ use scatter_log_postgres::PgClient;
 use scatter_wikibase_ids::{IdForm, TriplespaceId};
 use scatter_wikibase_model::id::EntityId;
 use serde_json::{Value as Json, json};
-use triplespace_cache_control::Tag;
+use triplespace_cache_control::{Subject, Tag, tags_of};
 
 use crate::backend::PgCx;
 use crate::common::{PAYLOAD_CHANGESET, content, to_jsonb};
@@ -224,16 +224,14 @@ pub async fn clear_thread(
     partition: u64,
     thread: u64,
     erase_offset: u64,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<Tag>, String> {
     let talks = crate::threads::clear(cx, tenant, thread).await?;
     crate::generation::bump(cx, tenant, &[], &talks).await?;
-    let p = scatter_log_postgres::ids::partition_to_db(partition);
     let mut tags = Vec::with_capacity(talks.len());
     for talk in talks {
-        let tag = crate::moderation::page_tag(talk)?;
-        queue_purge(cx, tenant, &tag, p, erase_offset).await?;
-        tags.push(tag);
+        tags.push(crate::moderation::page_tag(talk)?);
     }
+    queue(cx, tenant, &tags, partition, erase_offset).await?;
     // The rows deleted here hold what the thread said of itself: its subject and its title.
     crate::vacuum::queue(cx, None).await?;
     Ok(tags)
@@ -292,7 +290,7 @@ pub async fn current_page_revision(
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Rederived {
     /// The `Cache-Tag`s queued for the proxy.
-    pub tags: Vec<String>,
+    pub tags: Vec<Tag>,
     /// The entities whose composition was queued.
     pub recomposed: Vec<String>,
 }
@@ -346,16 +344,15 @@ pub async fn rederive(
             }
         }
         let o = i64::try_from(offset).map_err(|e| e.to_string())?;
-        let upload = record.header().payload_type == crate::files::PAYLOAD;
+        // What the answers that showed the record are about, read while an upload's
+        // version row still names its bytes: the record, the page or entity it was
+        // written to and, for an upload's, the file version (03 §10.5).
+        let subjects = crate::purges::subjects_of_record(cx, tenant, partition, offset).await?;
         // A file version's row again from what its record still holds, and the bytes of
-        // a hash nothing references now queued for destruction, with the hash's tag, so
-        // that no cache serves them meanwhile (12 §5.3; 0039 A25).
-        if upload && let Some((scope, sha256)) = crate::files::erased(cx, record).await? {
-            let tag = Tag::Blob { scope, sha256 }.to_string();
-            if !out.tags.contains(&tag) {
-                queue_purge(cx, tenant, &tag, p, erase_offset).await?;
-                out.tags.push(tag);
-            }
+        // a hash nothing references now queued for destruction (12 §5.3; 0039 A25). The
+        // hash's tag is among the version's, so no cache serves the bytes meanwhile.
+        if record.header().payload_type == crate::files::PAYLOAD {
+            crate::files::erased(cx, record).await?;
         }
         let content_gone = text_erased(record);
         if content_gone && record.header().payload_type == PAYLOAD_CHANGESET {
@@ -372,35 +369,25 @@ pub async fn rederive(
             .await
             .map_err(|e| crate::common::describe(&e))?;
         }
-        if let Some(tag) =
-            crate::moderation::bump_record_subject(cx, tenant, partition, offset).await?
-            && !out.tags.contains(&tag)
-        {
-            if let Some(Tag::Entity(id)) = Tag::parse(&tag) {
-                let id = id.as_str();
-                crate::rdf_work::queue(cx, tenant, &[id]).await?;
-                // The tenant's suggestion lists may hold the erased labels and aliases, and
-                // their keys name no entity, generation or epoch that the erasure moves: the
-                // tenant's `sug:` keys go, once however many entities were erased (03 §9.6
-                // step 2; 03 §9.1 principle 4).
-                let suggest = Tag::Suggest(tenant.to_owned()).to_string();
-                if !out.tags.contains(&suggest) {
-                    queue_purge(cx, tenant, &suggest, p, erase_offset).await?;
-                    out.tags.push(suggest);
-                }
+        // Whatever part went, the page or entity is bumped and every subject's tags are
+        // queued, the record's own among them: L1 deletes the record's `d:` keys by it,
+        // so the erased bytes leave memory rather than wait out the TTL, and L2 the
+        // answers about the record (03 §9.6 steps 2 and 3; 0014 §5).
+        crate::purges::bump(cx, tenant, &subjects).await?;
+        let mut tags = tags_of(&subjects);
+        for s in &subjects {
+            let Subject::Entity(id) = s else { continue };
+            if out.tags.contains(&Tag::Entity(id.clone())) {
+                continue;
             }
-            queue_purge(cx, tenant, &tag, p, erase_offset).await?;
-            out.tags.push(tag);
+            crate::rdf_work::queue(cx, tenant, &[id.as_str()]).await?;
+            // The tenant's suggestion lists may hold the erased labels and aliases, and
+            // their keys name no entity, generation or epoch that the erasure moves: the
+            // tenant's `sug:` keys go, once however many entities were erased (03 §9.6
+            // step 2; 03 §9.1 principle 4).
+            tags.push(Tag::Suggest(tenant.to_owned()));
         }
-        // The record's own tag, beside its subject's, as a `read` ACL on the record queues
-        // it: L1 deletes the record's `d:` keys by it, so the erased bytes leave memory
-        // rather than wait out the TTL, and L2 the answers about the record (03 §9.6 steps
-        // 2 and 3; 0014 §5).
-        let tag = Tag::Record { partition, offset }.to_string();
-        if !out.tags.contains(&tag) {
-            queue_purge(cx, tenant, &tag, p, erase_offset).await?;
-            out.tags.push(tag);
-        }
+        queue_new(cx, tenant, &mut out, tags, partition, erase_offset).await?;
     }
     // Each thread whose records lost a part, once however many did: the links its posts
     // write, from the text that is left; and the talk pages that list it, whose answers
@@ -409,13 +396,11 @@ pub async fn rederive(
         crate::threads::relink(cx, tenant, partition, thread).await?;
         let talks = crate::threads::talks(cx, tenant, thread).await?;
         crate::generation::bump(cx, tenant, &[], &talks).await?;
+        let mut tags = Vec::with_capacity(talks.len());
         for talk in talks {
-            let tag = crate::moderation::page_tag(talk)?;
-            if !out.tags.contains(&tag) {
-                queue_purge(cx, tenant, &tag, p, erase_offset).await?;
-                out.tags.push(tag);
-            }
+            tags.push(crate::moderation::page_tag(talk)?);
         }
+        queue_new(cx, tenant, &mut out, tags, partition, erase_offset).await?;
     }
     // Each entity whose change sets lost their content, once however many did: its states
     // and graph state folded again, its cursor moved to the newest change set left, and
@@ -449,7 +434,6 @@ pub async fn rederive_mirror(
     erase_offset: u64,
 ) -> Result<Rederived, String> {
     let mut out = rederive(cx, "", partition, offsets, erase_offset).await?;
-    let p = scatter_log_postgres::ids::partition_to_db(partition);
     let key = id.as_str().to_string();
     for tenant in crate::entities::EntityProjection::overlay_tenants(cx, id).await? {
         crate::generation::bump(cx, &tenant, std::slice::from_ref(&key), &[]).await?;
@@ -465,20 +449,13 @@ pub async fn rederive_mirror(
         compose(cx, &tenant, id).await?;
         crate::rdf_work::queue(cx, &tenant, &[key.as_str()]).await?;
     }
-    let tag = Tag::Entity(key.clone()).to_string();
+    let tag = Tag::Entity(key.clone());
     let tenants = crate::tenants::tenants(cx.conn())
         .await
         .map_err(|e| crate::common::describe(&e))?;
     for tenant in tenants {
-        queue_purge(cx, &tenant.slug, &tag, p, erase_offset).await?;
-        queue_purge(
-            cx,
-            &tenant.slug,
-            &Tag::Suggest(tenant.slug.clone()).to_string(),
-            p,
-            erase_offset,
-        )
-        .await?;
+        let tags = [tag.clone(), Tag::Suggest(tenant.slug.clone())];
+        queue(cx, &tenant.slug, &tags, partition, erase_offset).await?;
     }
     if !out.tags.contains(&tag) {
         out.tags.push(tag);
@@ -515,27 +492,43 @@ async fn compose(cx: &PgCx, tenant: &str, id: &EntityId) -> Result<(), String> {
         .map(|_| ())
 }
 
-/// Queues `tag` for the purge consumers, as the erasure at `erase_offset` of `partition`'s
-/// (03 §9.6 steps 2 and 3).
-async fn queue_purge(
+/// Queues `tags` for the purge consumers, as the erasure at `erase_offset` of
+/// `partition`'s (03 §9.6 steps 2 and 3).
+async fn queue(
     cx: &PgCx,
     tenant: &str,
-    tag: &str,
-    partition: i64,
+    tags: &[Tag],
+    partition: u64,
     erase_offset: u64,
 ) -> Result<(), String> {
-    cx.execute(
-        "INSERT INTO ops.purge (tenant, tag, reason, partition, \"offset\")
-         VALUES ($1, $2, 'erase', $3, $4)",
-        &[
-            &tenant,
-            &tag,
-            &partition,
-            &i64::try_from(erase_offset).map_err(|e| e.to_string())?,
-        ],
+    crate::purges::queue(
+        cx,
+        tenant,
+        tags,
+        crate::purges::Reason::Erase,
+        Some((partition, erase_offset)),
     )
     .await
-    .map_err(|e| crate::common::describe(&e))?;
+}
+
+/// [`queue`] for the tags of `tags` that `out` does not hold yet, which it then holds: a
+/// tag is queued once for an erasure, however many of its targets name it.
+async fn queue_new(
+    cx: &PgCx,
+    tenant: &str,
+    out: &mut Rederived,
+    tags: Vec<Tag>,
+    partition: u64,
+    erase_offset: u64,
+) -> Result<(), String> {
+    let mut new: Vec<Tag> = Vec::new();
+    for tag in tags {
+        if !out.tags.contains(&tag) && !new.contains(&tag) {
+            new.push(tag);
+        }
+    }
+    queue(cx, tenant, &new, partition, erase_offset).await?;
+    out.tags.extend(new);
     Ok(())
 }
 

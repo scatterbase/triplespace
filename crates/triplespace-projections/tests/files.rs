@@ -365,6 +365,33 @@ async fn uploads_project_to_versions_and_counts() {
     assert_eq!(versions[2].visibility & 1, 1);
     assert_eq!(versions[0].visibility, 0);
     assert_eq!(blob(store.client(), "aa").await, (2, 1, false));
+    // 0127 §2; 03 §10.5: hiding a version queues every tag an answer about it carries,
+    // its bytes' and its file's with its record's and its page's. No route writes a
+    // record's ACL on an upload record yet, so this is where that path is checked.
+    let queued: Vec<String> = store
+        .client()
+        .query(
+            "SELECT tag FROM ops.purge WHERE tenant = $1 AND reason = 'acl'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    let version = triplespace_cache_control::Subject::FileVersion {
+        tenant: TENANT.into(),
+        page: PAGE,
+        scope: triplespace_projections::files::scope_of(TENANT).into(),
+        sha256: first.sha256.clone(),
+        partition: PAGES,
+        offset: u64::try_from(first_offset).unwrap(),
+    };
+    let carried: Vec<String> = version.tags().iter().map(ToString::to_string).collect();
+    assert_eq!(carried.len(), 4, "{carried:?}");
+    for tag in &carried {
+        assert!(queued.contains(tag), "{tag} is not queued: {queued:?}");
+    }
 
     // Deleting the page: every version counts and none is readable.
     append_acl(

@@ -1043,14 +1043,17 @@ fn respond(
 ) -> Response {
     let credentialed = caller.has_session() || bearer(headers).is_some();
     let class = Class::Public.permitted(method, credentialed, false, false);
-    let tags: Vec<String> = pages.iter().map(|p| http_cache::page_tag(*p)).collect();
+    let subjects: Vec<http_cache::Subject> = pages
+        .iter()
+        .map(|p| http_cache::Subject::Page(*p))
+        .collect();
     http_cache::respond(
         headers,
         StatusCode::OK,
         "application/json; charset=utf-8",
         body.to_string(),
         class,
-        &tags,
+        &subjects,
     )
 }
 

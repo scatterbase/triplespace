@@ -64,7 +64,8 @@ impl Transport for FakeApi {
                 )
             } else if q.contains("/activity") {
                 headers.insert(header::ETAG, "\"act\"".parse().unwrap());
-                headers.insert(CACHE_TAG, "activity".parse().unwrap());
+                // A feed of no one subject carries its tenant's tag alone (03 §12.4).
+                headers.insert(CACHE_TAG, "tenant:librarybase".parse().unwrap());
                 let page = fixture("activity.json");
                 let actor = param(&q, "actor");
                 let cursor = param(&q, "continue");
@@ -149,7 +150,7 @@ async fn recent_changes_read_without_javascript() {
             .starts_with("public"),
         "{h:?}"
     );
-    assert_eq!(h[CACHE_TAG], "activity");
+    assert_eq!(h[CACHE_TAG], "tenant:librarybase");
     let asked = fake.seen.lock().unwrap().clone();
     let feed = asked.iter().find(|q| q.contains("/activity")).unwrap();
     assert!(

@@ -147,7 +147,7 @@ pub async fn handle(
                 json!({"code": "entity-not-found", "message": format!("no entity {}", id.as_str())})
                     .to_string(),
                 Class::Public.permitted(&method, false, false, false),
-                &[format!("entity:{}", id.as_str())],
+                &[http_cache::Subject::Entity(id.as_str().to_owned())],
             );
         }
         Err(r) => return r,
@@ -161,7 +161,7 @@ pub async fn handle(
         .await
         .unwrap_or_else(|_| app.registry());
     // A keyed ID no graph holds is an empty entity, as `wbgetentities` serves it (0009 §4).
-    let mut tags = vec![format!("entity:{}", r.id.as_str())];
+    let mut tags = vec![http_cache::Subject::Entity(r.id.as_str().to_owned())];
     let entity = match served_entity(&client, &r, current.as_ref(), registry, q.get("prefer")).await
     {
         Ok((entity, value_tags)) => {
@@ -231,15 +231,15 @@ pub async fn handle(
 }
 
 /// The entity as the bundle serves it, with its values in the form `prefer` asks for (the
-/// ID asked for's by default; the site asks for local, 04 §4.12; 18 §1.6), and the cache
-/// tags of the entities its values name.
+/// ID asked for's by default; the site asks for local, 04 §4.12; 18 §1.6), and the
+/// entities its values name, which the answer is about too.
 async fn served_entity(
     client: &triplespace_api_action::lease::Conn,
     r: &entity_route::Resolved,
     current: Option<&read::Current>,
     registry: &scatter_providers::Registry,
     prefer: Option<&String>,
-) -> Result<(Value, Vec<String>), String> {
+) -> Result<(Value, Vec<http_cache::Subject>), String> {
     let Some(c) = current else {
         let projected =
             triplespace_projections::inverse::onto_absent_keyed(&**client, &r.tenant.slug, &r.id)

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-22 (A3)
+- **Updated:** 2026-12-23 (A4)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0039](0039-files-and-media.md), [0056](0056-security-model.md), [0057](0057-web-tier.md), [0118](0118-enforcement-below-the-handler.md)
 
@@ -92,3 +92,12 @@ Replaced text: 03 §9.12.
 - **Summary:** `CachePolicy::write` writes a policy on a response's headers, and every answer that was written `private, no-cache` or `private, no-store` by hand is written by it; no public answer is yet, and the check's list falls from 47 literals in 23 files to 22 in 9. Four calls were made. The writer takes a header map, so `triplespace-cache-control`, which had no dependency, takes the `http` crate for its header types; the alternative, a list of names and values that each stack inserts, leaves a writing function in the API crates and another in the site's. `Vary` is the policy's only for an answer a shared cache keeps for a short time, and only where the response has none: A1 gave it to a private answer too, but the answers moved here wrote none, or one on a `404` alone, and a site's page varies by `Cookie, Accept-Language` where the policy holds the API's `Accept, Accept-Language`, so the writer leaves a `Vary` that is there. Which `Vary` a surface's public answer carries is therefore still said by the surface, and is for the change that moves the public answers to settle. The writer is given the default `s-maxage` and the layers that put a deployment's in its place are left, since only a public answer has one. And a bare `no-store` is not moved: twelve places write it with the header's constant, where the check does not see it, and `no_store` would make each `private, no-store`, which 03 §10.1 already gives the health check that writes the bare form. Left open: which of the two forms an unstorable answer takes, and the site's own files, which have two forms and no constructor. Chapter text: 03 §10.1, §10.4; 22 §2.1.
 
 Replaced text: 03 §10.1, §10.4.
+
+### A4. Responses name subjects, and the purge queue has one writer
+
+- **Date:** 2026-12-23
+- **Source:** Direct: Claude, while building 0127 §2, 2026-12-23; unconfirmed
+- **Change:** extends §2
+- **Summary:** A response names typed subjects and carries their tags, the purge queue has one writer that takes `Tag` values, and a test over a page, an entity, a record and a file version checks that hiding and erasing each queue every tag its public answers carry. Five calls were made. The three kinds of tag the queue held and no variant named (`statement:{GUID}`, `property:{ID}` and a takedown's `blob:{takedown ID}`) get variants and stay, since 03 §9.6 has a restriction queue its target's own tag and a hook may match on it; no response carries them and L1 deletes nothing by them. A subject is a page, an entity, a record or a file version, and any other target of a restriction queues its own tag beside those of the subjects it changes. Hiding or erasing a file version queues all four of its tags, where the hash's was queued only by an erasure that took the last reference and the file's by nothing, so the file's other versions and other files of the same bytes are fetched again, and the hash reaches the purge queue whenever a version that names it is hidden or erased (0126 Q4). A feed's public answer loses the tag `activity`, which no variant named and nothing purged: a history, a talk page's feed and a title's log name their page or entity, a page's now too, and a feed of no one subject carries its tenant's tag alone, as 03 §12.4 had a list do. And the site's client reads a response's `Cache-Tag` by the type, for which `triplespace-client` depends on `triplespace-cache-control`, a new edge of the crate map to a pure crate that `triplespace-ui-kit` already used; an answer with a tag of no known kind counts as not public, so that a page drawn from it is kept by no proxy, since dropping the tag would leave a kept page that its purge never reaches. Chapter text: 03 §10.5, §12.4; 12 §4.4, §5.3.
+
+Replaced text: 03 §10.5, §12.4.

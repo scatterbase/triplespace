@@ -26,7 +26,7 @@ use axum::body::Body;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use sha2::{Digest as _, Sha256};
-pub use triplespace_cache_control::CachePolicy;
+pub use triplespace_cache_control::{CachePolicy, Subject, Tag, tags_of};
 
 /// The default `s-maxage` and `stale-while-revalidate` of a public response, and the rule
 /// that puts a deployment's `cache.s_maxage` in place of the default (0014 §6, A43), shared
@@ -93,56 +93,48 @@ impl Class {
     }
 }
 
-/// The `Cache-Tag` of a document page (03 §10.1): `page:{page ID}`. It is the tag the purge
-/// queue names for the page (03 §9.6), so that a purge by tag reaches every response about
-/// it; `p:` is the prefix of the page's L1 keys, not a tag.
-#[must_use]
-pub fn page_tag(page_id: u64) -> String {
-    triplespace_cache_control::Tag::Page(page_id).to_string()
-}
-
 /// The `Cache-Tag` of a tenant (03 §9.6; 0014 A36): `tenant:{slug}`, on every public
 /// answer the tenant serves. A `read` ACL on a namespace, a graph or the tenant bumps the
 /// tenant's visibility epoch, which every L1 key carries, and queues this tag, which
 /// does the same for the proxy and the CDN: every public answer of the tenant lapses.
 #[must_use]
 pub fn tenant_tag(slug: &str) -> String {
-    triplespace_cache_control::Tag::Tenant(slug.to_owned()).to_string()
+    Tag::Tenant(slug.to_owned()).to_string()
 }
 
 /// The namespaces whose pages are entities (`namespaces.toml`), as
 /// [`crate::entity_json::title_of`] names them.
 const ENTITY_NAMESPACES: [i64; 6] = [120, 122, 210, 212, 216, 314];
 
-/// The tags of the pages an Action API answer lists in `query.pages` (03 §9.6, §12.4;
-/// 0014 A36): `page:{page ID}` for each page found, and `entity:{id}` for an entity's
-/// page, since what restricts or erases an entity purges by its ID. A missing page has
-/// no page ID and no tag. Both `formatversion`s are read: an array of pages, or an
-/// object keyed by page ID.
+/// The subjects an Action API answer is about, from the pages it lists in `query.pages`
+/// (03 §9.6, §12.4; 0014 A36): each page found, and the entity of an entity's page, since
+/// what restricts or erases an entity purges by its ID. A missing page has no page ID
+/// and is no subject. Both `formatversion`s are read: an array of pages, or an object
+/// keyed by page ID.
 #[must_use]
-pub fn listed_page_tags(answer: &serde_json::Value) -> Vec<String> {
+pub fn listed_pages(answer: &serde_json::Value) -> Vec<Subject> {
     let pages = &answer["query"]["pages"];
     let list: Vec<&serde_json::Value> = match pages {
         serde_json::Value::Array(a) => a.iter().collect(),
         serde_json::Value::Object(o) => o.values().collect(),
         _ => return Vec::new(),
     };
-    let mut tags = Vec::new();
+    let mut subjects = Vec::new();
     for p in list {
         let Some(id) = p["pageid"].as_u64().filter(|id| *id > 0) else {
             continue;
         };
-        tags.push(page_tag(id));
+        subjects.push(Subject::Page(id));
         if p["ns"]
             .as_i64()
             .is_some_and(|ns| ENTITY_NAMESPACES.contains(&ns))
             && let Some(title) = p["title"].as_str()
             && let Ok(e) = crate::modules::entities::parse_id(title)
         {
-            tags.push(format!("entity:{}", e.as_str()));
+            subjects.push(Subject::Entity(e.as_str().to_owned()));
         }
     }
-    tags
+    subjects
 }
 
 /// A strong `ETag` for a body: the first 128 bits of its SHA-256, quoted.
@@ -220,7 +212,9 @@ pub async fn private_unless_said(r: Response) -> Response {
 }
 
 /// Builds the response: status, content type, body, the caching headers, and `304`
-/// instead when the client already holds this body.
+/// instead when the client already holds this body. `subjects` is what the answer is
+/// about: a public answer carries their tags, which are the tags a purge of each queues
+/// (03 §10.5; 0127 §2).
 #[must_use]
 pub fn respond(
     request: &HeaderMap,
@@ -228,9 +222,9 @@ pub fn respond(
     content_type: &'static str,
     body: impl Into<axum::body::Bytes>,
     class: Class,
-    tags: &[String],
+    subjects: &[Subject],
 ) -> Response {
-    respond_tagged(request, status, content_type, body, class, tags, None)
+    respond_tagged(request, status, content_type, body, class, subjects, None)
 }
 
 /// [`respond`], with `version` for the `ETag` in place of the body's hash where given:
@@ -243,7 +237,7 @@ pub fn respond_tagged(
     content_type: &'static str,
     body: impl Into<axum::body::Bytes>,
     class: Class,
-    tags: &[String],
+    subjects: &[Subject],
     version: Option<&str>,
 ) -> Response {
     let body = body.into();
@@ -273,11 +267,12 @@ pub fn respond_tagged(
         header::VARY,
         HeaderValue::from_static("Accept, Accept-Language"),
     );
-    if class != Class::Private && !tags.is_empty() {
-        let mut uniq: Vec<&str> = tags.iter().map(String::as_str).collect();
-        uniq.sort_unstable();
-        uniq.dedup();
-        if let Ok(v) = HeaderValue::from_str(&uniq.join(", ")) {
+    if class != Class::Private && !subjects.is_empty() {
+        // 0127 §2; 03 §10.5: a response's tags are its subjects', from the one function
+        // a purge of them takes its tags from.
+        let mut tags: Vec<String> = tags_of(subjects).iter().map(Tag::to_string).collect();
+        tags.sort_unstable();
+        if let Ok(v) = HeaderValue::from_str(&tags.join(", ")) {
             h.insert("cache-tag", v);
         }
     }
@@ -316,12 +311,6 @@ mod tests {
         assert_eq!(with_s_maxage("public, s-maxage=86400", 10), None);
     }
 
-    /// 03 §10.1; 03 §9.6: a page's tag is the one the purge queue names for it.
-    #[test]
-    fn a_page_s_tag_is_the_purge_queue_s() {
-        assert_eq!(page_tag(17), "page:17");
-    }
-
     /// 03 §9.6, §12.4 (0014 A36): an answer is tagged with the pages it lists, and an
     /// entity's page with the entity, in either `formatversion`.
     #[test]
@@ -331,13 +320,23 @@ mod tests {
             {"pageid": 40, "ns": 120, "title": "Item:Q6"},
             {"ns": 0, "title": "Nowhere", "missing": true},
         ]}});
-        assert_eq!(listed_page_tags(&v2), ["page:17", "page:40", "entity:Q6"]);
+        assert_eq!(
+            listed_pages(&v2),
+            [
+                Subject::Page(17),
+                Subject::Page(40),
+                Subject::Entity("Q6".into())
+            ]
+        );
         let v1 = serde_json::json!({"query": {"pages": {
             "41": {"pageid": 41, "ns": 122, "title": "Property:P31"},
             "-1": {"ns": 0, "title": "Nowhere", "missing": ""},
         }}});
-        assert_eq!(listed_page_tags(&v1), ["page:41", "entity:P31"]);
-        assert!(listed_page_tags(&serde_json::json!({"query": {}})).is_empty());
+        assert_eq!(
+            listed_pages(&v1),
+            [Subject::Page(41), Subject::Entity("P31".into())]
+        );
+        assert!(listed_pages(&serde_json::json!({"query": {}})).is_empty());
         assert_eq!(tenant_tag("lb"), "tenant:lb");
     }
 
@@ -398,7 +397,12 @@ mod tests {
     fn respond_sends_304_and_tags() {
         let body = "{\"a\":1}".to_string();
         let tag = etag(body.as_bytes());
-        let tags = vec!["entity:Q6".to_string(), "entity:Q6".to_string()];
+        // 0127 §2; 03 §10.5: the tags are the subjects', each once.
+        let tags = vec![
+            Subject::Entity("Q6".into()),
+            Subject::Page(40),
+            Subject::Entity("Q6".into()),
+        ];
         let r = respond(
             &HeaderMap::new(),
             StatusCode::OK,
@@ -409,7 +413,7 @@ mod tests {
         );
         assert_eq!(r.status(), StatusCode::OK);
         assert_eq!(r.headers()["etag"], tag.as_str());
-        assert_eq!(r.headers()["cache-tag"], "entity:Q6");
+        assert_eq!(r.headers()["cache-tag"], "entity:Q6, page:40");
         let mut h = HeaderMap::new();
         h.insert(header::IF_NONE_MATCH, tag.parse().unwrap());
         let r = respond(

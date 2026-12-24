@@ -80,7 +80,8 @@ const PAGE_KEYS: [&str; 6] = ["p", "css", "th", "tp", "sc", "sp"];
 ///
 /// A tenant's, a namespace's, a graph's or a set's tag deletes nothing here, since its
 /// visibility epoch or the generations it bumped have already made every entry under it
-/// unreachable; a blob's and an actor's name no key of L1.
+/// unreachable; a blob's and an actor's name no key of L1, and neither does a statement's,
+/// a property's or a takedown's, whose restriction bumped what holds it.
 #[must_use]
 pub fn purge_patterns_of(epoch: i64, tag: &Tag) -> Vec<String> {
     let under = |rest: String| format!("c{epoch}:*:{rest}:*");
@@ -105,7 +106,10 @@ pub fn purge_patterns_of(epoch: i64, tag: &Tag) -> Vec<String> {
         | Tag::Graph(_)
         | Tag::Set(_)
         | Tag::Blob { .. }
-        | Tag::Actor(_) => Vec::new(),
+        | Tag::Actor(_)
+        | Tag::Statement(_)
+        | Tag::Property(_)
+        | Tag::Takedown(_) => Vec::new(),
     }
 }
 

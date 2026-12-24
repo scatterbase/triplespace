@@ -179,9 +179,9 @@ pub async fn handle(
     }
     // The answer is about the entity and about each referrer listed: hiding or erasing
     // either purges it (03 §9.6).
-    let tags: Vec<String> = std::iter::once(r.id.as_str())
+    let subjects: Vec<http_cache::Subject> = std::iter::once(r.id.as_str())
         .chain(page.iter().map(|p| p.id.as_str()))
-        .map(|id| format!("entity:{id}"))
+        .map(|id| http_cache::Subject::Entity(id.to_owned()))
         .collect();
     let class = Class::Public.permitted(&method, r.credentialed, false, false);
     http_cache::respond(
@@ -190,7 +190,7 @@ pub async fn handle(
         "application/json; charset=utf-8",
         body.to_string(),
         class,
-        &tags,
+        &subjects,
     )
 }
 

@@ -180,17 +180,24 @@ impl<F: Fn(&str) -> bool> triplespace_accounts::settings::plan::Rights for Asset
 }
 
 /// A version's `Cache-Tag` (12 §4.4; 0039 A24): its bytes' and its file's, then its
-/// record's, its page's and its tenant's, which moderation and erasure purge.
+/// record's and its page's, which are the tags the version's subject gives and so the
+/// ones moderation and erasure purge (03 §10.5), and its tenant's.
 fn cache_tags(scope: &Scope, h: &str, tenant: &str, version: &Version) -> String {
-    let page_id = version.page_id;
-    let page = crate::http_cache::page_tag(u64::try_from(page_id).unwrap_or(0));
-    let partition = scatter_log_postgres::ids::partition_from_db(version.partition);
-    let tenant_tag = crate::http_cache::tenant_tag(tenant);
-    format!(
-        "blob:{}:{h},file:{tenant}:{page_id},record:{partition}:{},{page},{tenant_tag}",
-        scope.as_str(),
-        version.offset
-    )
+    let subject = crate::http_cache::Subject::FileVersion {
+        tenant: tenant.to_owned(),
+        page: u64::try_from(version.page_id).unwrap_or(0),
+        scope: scope.as_str().to_owned(),
+        sha256: h.to_owned(),
+        partition: scatter_log_postgres::ids::partition_from_db(version.partition),
+        offset: u64::try_from(version.offset).unwrap_or(0),
+    };
+    subject
+        .tags()
+        .iter()
+        .map(ToString::to_string)
+        .chain([crate::http_cache::tenant_tag(tenant)])
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn not_found() -> Response {

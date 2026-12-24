@@ -518,7 +518,8 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     }
     let _ = flag;
     if let Some(p) = &src.page {
-        ctx.cache_tags.push(crate::http_cache::page_tag(p.page_id));
+        ctx.subjects
+            .push(crate::http_cache::Subject::Page(p.page_id));
     }
     Ok(ApiResponse::ok(json!({"parse": Value::Object(out)})))
 }

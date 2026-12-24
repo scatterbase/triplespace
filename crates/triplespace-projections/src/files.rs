@@ -296,14 +296,14 @@ async fn apply_record(cx: &PgCx, record: &Record) -> Result<Applied, String> {
 /// names none either; with its attestation or comment gone the row loses its uploader or
 /// comment. Where the erasure took the last reference to a hash, the hash is queued in
 /// `ops.blob_delete`, keyed by the object so that a repeat is a no-op, for the job that
-/// re-checks the count and destroys the bytes, and returned with its scope, for the caller
-/// to purge its tag. A rebuild queues nothing, since destroying bytes is never a
-/// projection step (0083 §6).
+/// re-checks the count and destroys the bytes. The caller purges the version's tags, the
+/// hash's among them, from what the row named before this (`crate::purges`). A rebuild
+/// queues nothing, since destroying bytes is never a projection step (0083 §6).
 ///
 /// # Errors
 ///
 /// The database's, or a record that does not decode.
-pub async fn erased(cx: &PgCx, record: &Record) -> Result<Option<(String, String)>, String> {
+pub async fn erased(cx: &PgCx, record: &Record) -> Result<(), String> {
     let h = record.header();
     let partition = scatter_log_postgres::ids::partition_to_db(h.partition);
     let offset = i64::try_from(h.offset).map_err(|e| e.to_string())?;
@@ -317,16 +317,15 @@ pub async fn erased(cx: &PgCx, record: &Record) -> Result<Option<(String, String
         .and_then(|r| r.get(0));
     apply_record(cx, record).await?;
     let Some(sha256) = before else {
-        return Ok(None);
+        return Ok(());
     };
     if content(record)?.is_some() {
-        return Ok(None);
+        return Ok(());
     }
     let info = partition_info(cx, h.partition).await?;
     let scope = scope_of(info.tenant.as_str()).to_owned();
-    Ok(queue_destruction(cx, &scope, &sha256, "erase")
-        .await?
-        .then_some((scope, sha256)))
+    queue_destruction(cx, &scope, &sha256, "erase").await?;
+    Ok(())
 }
 
 /// The hash an upload record names, where its content part stands: the bytes it

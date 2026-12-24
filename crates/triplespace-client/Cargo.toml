@@ -11,6 +11,8 @@ publish = false
 
 [dependencies]
 axum.workspace = true
+# The one vocabulary of cache tags, by which a response's tags are read (0127 §2, A4).
+triplespace-cache-control.workspace = true
 tower.workspace = true
 http-body-util.workspace = true
 reqwest.workspace = true

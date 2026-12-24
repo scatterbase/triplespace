@@ -278,12 +278,12 @@ pub async fn preferred_map<C: triplespace_projections::common::Partitions>(
     id: &EntityId,
     entity: &Entity,
     prefer: &[String],
-) -> Result<(BTreeMap<String, String>, Vec<String>), String> {
+) -> Result<(BTreeMap<String, String>, Vec<crate::http_cache::Subject>), String> {
     let ids = value_ids(entity);
     let tags = ids
         .iter()
         .take(VALUE_TAG_LIMIT)
-        .map(|v| format!("entity:{v}"))
+        .map(|v| crate::http_cache::Subject::Entity(v.clone()))
         .collect();
     if ids.is_empty() {
         return Ok((BTreeMap::new(), tags));

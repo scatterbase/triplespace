@@ -88,24 +88,23 @@ async fn entity_target(
     Ok(Some((ns, prefixed, remote_keys(id, current.as_ref()))))
 }
 
-/// Queues each tag's purge and reads again the titles of the remote pages named.
+/// Queues the purge of each subject, by the tags its answers carry (03 §10.5; 0127 §2),
+/// and reads again the titles of the remote pages named.
 async fn finish(
     ctx: &Ctx,
     tenant: &str,
-    mut tags: Vec<String>,
+    subjects: &[crate::http_cache::Subject],
     mut remote: Vec<EntityId>,
 ) -> Result<(), ApiError> {
-    tags.sort();
-    tags.dedup();
-    for tag in &tags {
-        ctx.db()
-            .execute(
-                "INSERT INTO ops.purge (tenant, tag, reason) VALUES ($1, $2, 'purge')",
-                &[&tenant, tag],
-            )
-            .await
-            .map_err(ApiError::internal)?;
-    }
+    triplespace_projections::purges::queue(
+        ctx.db(),
+        tenant,
+        &crate::http_cache::tags_of(subjects),
+        triplespace_projections::purges::Reason::Purge,
+        None,
+    )
+    .await
+    .map_err(ApiError::internal)?;
     // The titles of the remote pages the purged entities show, read again (0110 A12).
     remote.sort_by(|a, b| a.as_str().cmp(b.as_str()));
     remote.dedup();
@@ -175,7 +174,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let hidden = pages::hidden(ctx).await?;
     let tenant = ctx.tenant.slug.clone();
     let mut out: Vec<Value> = Vec::new();
-    let mut tags: Vec<String> = Vec::new();
+    let mut subjects: Vec<crate::http_cache::Subject> = Vec::new();
     let mut remote: Vec<EntityId> = Vec::new();
     for title in &titles {
         // A title in an entity namespace is its entity (10 §3.3).
@@ -183,7 +182,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             match entity_target(ctx, &hidden, &id).await? {
                 Some((ns, prefixed, keys)) => {
                     remote.extend(keys);
-                    tags.push(format!("entity:{}", id.as_str()));
+                    subjects.push(crate::http_cache::Subject::Entity(id.as_str().to_owned()));
                     out.push(json!({"ns": ns, "title": prefixed, "purged": true}));
                 }
                 None => out.push(json!({"title": title, "missing": true})),
@@ -196,7 +195,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         };
         match pages::by_title(ctx.db(), &tenant, &hidden, t.namespace, &t.text).await? {
             Some(p) => {
-                tags.push(crate::http_cache::page_tag(p.page_id));
+                subjects.push(crate::http_cache::Subject::Page(p.page_id));
                 out.push(
                     json!({"ns": p.ns, "title": site.prefixed(p.ns, &p.title), "purged": true}),
                 );
@@ -212,7 +211,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         };
         match pages::by_id(ctx.db(), &tenant, &hidden, n).await? {
             Some(p) => {
-                tags.push(crate::http_cache::page_tag(p.page_id));
+                subjects.push(crate::http_cache::Subject::Page(p.page_id));
                 out.push(
                     json!({"ns": p.ns, "title": site.prefixed(p.ns, &p.title), "purged": true}),
                 );
@@ -220,7 +219,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             None => out.push(json!({"pageid": n, "missing": true})),
         }
     }
-    finish(ctx, &tenant, tags, remote).await?;
+    finish(ctx, &tenant, &subjects, remote).await?;
     Ok(ApiResponse::ok(
         json!({"batchcomplete": true, "purge": out}),
     ))

@@ -115,10 +115,11 @@ async fn open(
     })
 }
 
-/// The `Cache-Tag` of a record (03 §9.6): the tag a `read` ACL on the record queues, so
-/// that hiding it purges the answers that show it.
-fn record_tag(partition: u64, offset: u64) -> String {
-    format!("record:{partition}:{offset}")
+/// What a record's answer is about (03 §9.6, §10.5): the record, whose tag a `read` ACL
+/// on it and an erasure of it queue, so that hiding or erasing it purges the answers
+/// that show it.
+fn record_subject(partition: u64, offset: u64) -> http_cache::Subject {
+    http_cache::Subject::Record { partition, offset }
 }
 
 fn respond(
@@ -126,7 +127,7 @@ fn respond(
     headers: &HeaderMap,
     credentialed: bool,
     body: &Value,
-    tags: &[String],
+    tags: &[http_cache::Subject],
 ) -> Response {
     http_cache::respond(
         headers,
@@ -274,7 +275,7 @@ pub async fn get(
                 &headers,
                 o.credentialed,
                 &body,
-                &[record_tag(partition, offset)],
+                &[record_subject(partition, offset)],
             )
         }
         Shown::Record { record, withheld } => {
@@ -288,7 +289,7 @@ pub async fn get(
                     "application/cbor",
                     record.encode(),
                     class,
-                    &[record_tag(partition, offset)],
+                    &[record_subject(partition, offset)],
                 );
             }
             respond(
@@ -296,7 +297,7 @@ pub async fn get(
                 &headers,
                 o.credentialed,
                 &record_json(partition, &record, &withheld),
-                &[record_tag(partition, offset)],
+                &[record_subject(partition, offset)],
             )
         }
     }

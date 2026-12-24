@@ -4537,6 +4537,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tower",
+ "triplespace-cache-control",
  "url",
 ]
 

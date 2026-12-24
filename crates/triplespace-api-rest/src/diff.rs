@@ -250,7 +250,7 @@ fn respond(
         "application/json; charset=utf-8",
         body.to_string(),
         class,
-        &[format!("entity:{id}")],
+        &[http_cache::Subject::Entity(id.to_string())],
     )
 }
 

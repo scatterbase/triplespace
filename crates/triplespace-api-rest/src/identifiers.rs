@@ -112,13 +112,11 @@ pub async fn handle(
         Ok(f) => f,
         Err(e) => return internal(&e),
     };
-    let mut tags: Vec<String> = found
+    let subjects: Vec<http_cache::Subject> = found
         .values()
         .flatten()
-        .map(|id| format!("entity:{id}"))
+        .map(|id| http_cache::Subject::Entity(id.clone()))
         .collect();
-    tags.sort();
-    tags.dedup();
     let credentialed = caller.has_session() || bearer(&headers).is_some();
     let class = Class::Public.permitted(&method, credentialed, false, false);
     http_cache::respond(
@@ -132,7 +130,7 @@ pub async fn handle(
         })
         .to_string(),
         class,
-        &tags,
+        &subjects,
     )
 }
 

@@ -1917,6 +1917,277 @@ async fn an_erased_upload_is_in_no_store() {
     common::held_only(&database, &hashes, &[purge], "after the workers ran").await;
 }
 
+/// What a public answer at `path` carries in `Cache-Tag` beside its tenant's tag.
+async fn carried(anon: &mut Browser, path: &str) -> Vec<String> {
+    let (status, h, body) = anon.raw("GET", path, &[], None).await;
+    assert_eq!(
+        status,
+        axum::http::StatusCode::OK,
+        "{path}: {}",
+        String::from_utf8_lossy(&body)
+    );
+    let head = |name: &str| {
+        h.get(name)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert!(head("cache-control").starts_with("public"), "{path}");
+    let tenant = format!("tenant:{TENANT}");
+    let tags: Vec<String> = head("cache-tag")
+        .split(',')
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty() && *t != tenant)
+        .collect();
+    assert!(!tags.is_empty(), "{path} carries no tag of its subject");
+    tags
+}
+
+/// 0127 §2; 03 §10.5: a subject of every kind, a page, an entity, a record and a file
+/// version: hiding it and erasing it each queue every tag that a public answer about it
+/// carries, since both take them from the one function. No route writes a record's ACL
+/// on an upload record yet, so a file version's hiding is checked where its projection
+/// is (`triplespace-projections/tests/files.rs`), and its erasure here.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn hiding_or_erasing_a_subject_queues_every_tag_its_answers_carry() {
+    use axum::http::StatusCode;
+    use serde_json::json;
+    const REST: &str = "/w/rest.php/triplespace/v0";
+    const FILE: &str = "Tagfile9142.png";
+
+    let Some((database, key_file, blobs)) = setup("tsuploadtags_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let router = site(&database, &key_file, &blobs).await;
+    let mut owner = Browser {
+        router: router.clone(),
+        cookie: None,
+    };
+    owner.login("Owner", "owner-secret-1234").await;
+    let token = owner.csrf().await;
+    let mut anon = Browser {
+        router,
+        cookie: None,
+    };
+    let client = triplespace_cli::common::connect(&database).await.unwrap();
+
+    // A page; a second page, whose first revision is the record; an entity; a file with
+    // two versions, the older of which is the file version.
+    let mut pages = Vec::new();
+    let mut first_revid = 0;
+    for (title, text) in [
+        ("Project:Tagged9140", "First."),
+        ("Project:Record9141", "First."),
+        ("Project:Record9141", "Second."),
+    ] {
+        let r = owner
+            .post_api(
+                "action=edit",
+                &format!("title={title}&text={text}&token={}", enc(&token)),
+            )
+            .await;
+        let page = r["edit"]["pageid"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("{r}"));
+        if !pages.contains(&page) {
+            pages.push(page);
+            first_revid = r["edit"]["newrevid"]
+                .as_u64()
+                .unwrap_or_else(|| panic!("{r}"));
+        }
+    }
+    let page = pages[0];
+    let revision = client
+        .query_one(
+            "SELECT partition, \"offset\" FROM view.activity WHERE tenant = $1 AND revid = $2",
+            &[&TENANT, &i64::try_from(first_revid).unwrap()],
+        )
+        .await
+        .unwrap();
+    let record = (
+        scatter_log_postgres::ids::partition_from_db(revision.get::<_, i64>(0)),
+        revision.get::<_, i64>(1),
+    );
+    let created = owner
+        .post_api(
+            "action=wbeditentity",
+            &format!(
+                "new=item&data={}&token={}",
+                enc(r#"{"labels":{"en":{"language":"en","value":"Tagged 9143"}}}"#),
+                enc(&token)
+            ),
+        )
+        .await;
+    let entity = created["entity"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{created}"))
+        .to_string();
+    let (older, newer) = (png(41), png(42));
+    for bytes in [&older, &newer] {
+        let r = owner
+            .multipart(
+                "upload",
+                &[
+                    ("filename", FILE),
+                    ("comment", "a version"),
+                    ("ignorewarnings", "1"),
+                    ("token", &token),
+                ],
+                Some(bytes),
+            )
+            .await;
+        assert_eq!(r["upload"]["result"], "Success", "{r}");
+    }
+    let hash = scatter_blob::Sha256::of(&older).hex();
+    let uploaded = client
+        .query_one(
+            "SELECT partition, \"offset\" FROM view.file_version
+              WHERE tenant = $1 AND sha256 = $2",
+            &[&TENANT, &hash],
+        )
+        .await
+        .unwrap();
+    let version = (
+        scatter_log_postgres::ids::partition_from_db(uploaded.get::<_, i64>(0)),
+        uploaded.get::<_, i64>(1),
+    );
+
+    // What a public answer about each carries.
+    let of_page = carried(
+        &mut anon,
+        "/w/api.php?action=parse&page=Project:Tagged9140&prop=text&format=json&formatversion=2",
+    )
+    .await;
+    assert_eq!(of_page, [format!("page:{page}")]);
+    let of_entity = carried(
+        &mut anon,
+        &format!("/w/api.php?action=wbgetentities&ids={entity}&format=json"),
+    )
+    .await;
+    assert!(
+        of_entity.contains(&format!("entity:{entity}")),
+        "{of_entity:?}"
+    );
+    let of_record = carried(
+        &mut anon,
+        &format!("{REST}/record/{}/{}", record.0, record.1),
+    )
+    .await;
+    assert_eq!(of_record, [format!("record:{}:{}", record.0, record.1)]);
+    let of_version = carried(&mut anon, &format!("/media/file/{hash}/{FILE}")).await;
+    assert_eq!(of_version.len(), 4, "{of_version:?}");
+    for prefix in ["blob:", "file:", "record:", "page:"] {
+        assert!(
+            of_version.iter().any(|t| t.starts_with(prefix)),
+            "{prefix} in {of_version:?}"
+        );
+    }
+
+    // What a path queued since `after`.
+    let last = || async {
+        client
+            .query_one("SELECT coalesce(max(id), 0) FROM ops.purge", &[])
+            .await
+            .unwrap()
+            .get::<_, i64>(0)
+    };
+    let queued = |reason: &'static str, after: i64| {
+        let client = &client;
+        async move {
+            client
+                .query(
+                    "SELECT tag FROM ops.purge
+                      WHERE tenant = $1 AND reason = $2 AND id > $3 ORDER BY id",
+                    &[&TENANT, &reason, &after],
+                )
+                .await
+                .unwrap()
+                .iter()
+                .map(|r| r.get::<_, String>(0))
+                .collect::<Vec<String>>()
+        }
+    };
+    let holds = |queued: &[String], carried: &[String], what: &str| {
+        for tag in carried {
+            assert!(queued.contains(tag), "{what}: {tag} is not in {queued:?}");
+        }
+    };
+
+    // The moderation path: a `read` restriction on the page and on the entity, and the
+    // record's content hidden.
+    let restriction = json!({
+        "restrictions": {"read": {"group": "owner"}}, "reason": "test", "token": token,
+    });
+    for (path, carried, what) in [
+        (
+            format!("{REST}/acl/page/{page}"),
+            &of_page,
+            "hiding the page",
+        ),
+        (
+            format!("{REST}/acl/entity/{entity}"),
+            &of_entity,
+            "hiding the entity",
+        ),
+    ] {
+        let at = last().await;
+        let (status, _, body) = owner
+            .raw("PUT", &path, &[], Some(restriction.clone()))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        holds(&queued("acl", at).await, carried, what);
+    }
+    let at = last().await;
+    let r = owner
+        .post_api(
+            "action=revisiondelete",
+            &format!(
+                "type=revision&ids={first_revid}&hide=content&reason=test&token={}",
+                enc(&token)
+            ),
+        )
+        .await;
+    assert_eq!(r["revisiondelete"]["items"][0]["texthidden"], true, "{r}");
+    holds(&queued("acl", at).await, &of_record, "hiding the record");
+
+    // The erasure path, for each of the four.
+    let ask = json!({"reason": "privacy", "authority": "ticket:7", "token": token});
+    for (path, carried, what) in [
+        (
+            format!("{REST}/page/{page}/erase"),
+            &of_page,
+            "erasing the page",
+        ),
+        (
+            format!("{REST}/entity/{entity}/erase"),
+            &of_entity,
+            "erasing the entity",
+        ),
+        (
+            format!("{REST}/record/{}/{}/erase", record.0, record.1),
+            &of_record,
+            "erasing the record",
+        ),
+        (
+            format!("{REST}/record/{}/{}/erase", version.0, version.1),
+            &of_version,
+            "erasing the file version",
+        ),
+    ] {
+        let at = last().await;
+        let (status, _, body) = owner.raw("POST", &path, &[], Some(ask.clone())).await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "{what}: {}",
+            String::from_utf8_lossy(&body)
+        );
+        holds(&queued("erase", at).await, carried, what);
+    }
+}
+
 /// 12 §9; 01 §8.2, §8.3 (0039 §14, A25): a bundle written with `--blobs include` lists
 /// what its records name and carries the bytes; `verify` holds the list to the records
 /// and the bytes to their hashes, and fails on an object that is missing or changed; a

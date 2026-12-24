@@ -391,7 +391,7 @@ async fn written(
         let v2 = ctx.formatversion == 2;
         out.insert("watched".into(), if v2 { json!(true) } else { json!("") });
     }
-    ctx.cache_tags.push(crate::http_cache::page_tag(page_id));
+    ctx.subjects.push(crate::http_cache::Subject::Page(page_id));
     Ok(out)
 }
 

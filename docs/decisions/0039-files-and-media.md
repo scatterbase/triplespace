@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-19 (A27)
+- **Updated:** 2026-12-23 (A28)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0007](0007-actor-identity.md), [0019](0019-discussions.md), [0040](0040-instance-prerogatives.md), [0041](0041-content-models.md)
 
@@ -368,3 +368,12 @@ Replaced text: 12 §4.4.
 - **Source:** Direct: Claude, while fixing the public export's file versions (Dec 19 review), 2026-12-19; unconfirmed
 - **Change:** extends §14
 - **Summary:** `triplespace export --scope export` refuses `--blobs include`, since public dumps omit bytes (§14), where A25 (6) let an export carry them when asked. An export decides an `upload` record by its page, as it decides a page record with no activity row, so a version of a deleted or restricted file page is withheld whole, and by its version's own visibility bits and its uploader's hidden name, which withhold the content, comment or attestation, as an activity row's do; upload records have no activity row, so before this no version was withheld and the list named the bytes of hidden and deleted versions. Chapter text: 12 §9.
+
+### A28. Hiding or erasing a version queues all of its tags
+
+- **Date:** 2026-12-23
+- **Source:** Direct: Claude, while building 0127 §2, 2026-12-23; unconfirmed
+- **Change:** amends §7, §9
+- **Summary:** Hiding or erasing a file version queues the purge of all four tags its media answers carry: its bytes', its file's, its record's and its page's. A version is one subject of 0127 §2, and what hides or erases a subject queues the tags that an answer about it carries, from the one function both use (0127 A4). A24 left the `blob:` and `file:` tags queued by nothing, and A25 had an erasure queue the hash's tag only when it took the last reference to the bytes; an answer was reached all the same, by its record's and its page's tags, so what changes is that the two file tags are now queued, at the cost of fetching again the file's other versions and other files of the same bytes. Chapter text: 12 §4.4, §5.3.
+
+Replaced text: 12 §4.4, §5.3.

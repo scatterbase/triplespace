@@ -318,7 +318,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
                 },
             );
         }
-        ctx.cache_tags.push(crate::http_cache::page_tag(p));
+        ctx.subjects.push(crate::http_cache::Subject::Page(p));
     }
     Ok(ApiResponse::ok(json!({"rollback": Value::Object(out)})))
 }

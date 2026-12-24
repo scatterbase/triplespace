@@ -2163,7 +2163,8 @@ async fn a_bot_logs_in_reads_and_edits() {
     .await;
     assert_eq!(status, StatusCode::OK, "{feed}");
     assert!(h["cache-control"].to_str().unwrap().starts_with("public"));
-    assert_eq!(h["cache-tag"], "activity, tenant:librarybase");
+    // A feed of no one subject carries its tenant's tag alone (03 §12.4; 0127 §2).
+    assert_eq!(h["cache-tag"], "tenant:librarybase");
     let feed_rows = feed["rows"].as_array().unwrap();
     assert_eq!(feed_rows.len(), rows.len(), "{feed}");
     let r = feed_rows

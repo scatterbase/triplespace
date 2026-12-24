@@ -34,6 +34,7 @@ pub mod inverse;
 pub mod jobs;
 pub mod moderation;
 pub mod pages;
+pub mod purges;
 pub mod queries;
 pub mod rdf_work;
 pub mod read;

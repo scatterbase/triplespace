@@ -397,7 +397,7 @@ pub async fn handle(
         "application/json; charset=utf-8",
         body,
         class,
-        &[format!("entity:{}", id.as_str())],
+        &[http_cache::Subject::Entity(id.as_str().to_owned())],
     )
 }
 

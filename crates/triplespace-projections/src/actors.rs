@@ -97,17 +97,21 @@ async fn set_members(cx: &PgCx, tenant: &str, set: u64, record: &Record) -> Resu
     }
     // A member added or removed is shown or hidden by the set's ACL: its
     // generation goes up, and no other member's does (03 §9.4, §9.6).
-    let (mut entities, mut pages, mut tags) = (Vec::new(), Vec::new(), Vec::new());
-    for (kind, id) in before.symmetric_difference(&after) {
-        tags.push(format!("{kind}:{id}"));
-        match kind.as_str() {
-            "entity" => entities.push(id.clone()),
-            _ => pages.extend(id.parse::<i64>().ok()),
-        }
-    }
-    crate::generation::bump(cx, tenant, &entities, &pages).await?;
+    let touched: Vec<triplespace_cache_control::Subject> = before
+        .symmetric_difference(&after)
+        .filter_map(|(kind, id)| crate::moderation::member_subject(kind, id.clone()))
+        .collect();
+    let entities: Vec<String> = touched
+        .iter()
+        .filter_map(|s| match s {
+            triplespace_cache_control::Subject::Entity(id) => Some(id.clone()),
+            _ => None,
+        })
+        .collect();
+    crate::purges::bump(cx, tenant, &touched).await?;
     // Their answers, and theirs alone, are tagged for the proxy: a page joining a set of
     // 10,000 queues one tag, not 10,000 (03 §9.6: a set's purges are exact).
+    let tags = triplespace_cache_control::tags_of(&touched);
     crate::moderation::queue_acl_purges(cx, tenant, &tags, record).await?;
     // And the update stream removes or restores it, as it does for an entity's own
     // restriction (09 §9.7; 0118 §8): the stream holds the public form.

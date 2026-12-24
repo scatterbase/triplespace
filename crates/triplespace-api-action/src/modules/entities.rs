@@ -99,7 +99,7 @@ pub async fn entity_json_tagged(
     ctx: &Ctx,
     id: &EntityId,
     as_given: &str,
-) -> Result<(Value, Vec<String>), ApiError> {
+) -> Result<(Value, Vec<crate::http_cache::Subject>), ApiError> {
     let (v, tags, _) = entity_json_drawn(ctx, id, as_given).await?;
     Ok((v, tags))
 }
@@ -114,7 +114,7 @@ pub async fn entity_json_drawn(
 ) -> Result<
     (
         Value,
-        Vec<String>,
+        Vec<crate::http_cache::Subject>,
         Option<(String, crate::version_etag::Drawn)>,
     ),
     ApiError,
@@ -198,7 +198,13 @@ async fn preferred(
     ctx: &Ctx,
     id: &EntityId,
     entity: &scatter_wikibase_model::entity::Entity,
-) -> Result<(std::collections::BTreeMap<String, String>, Vec<String>), ApiError> {
+) -> Result<
+    (
+        std::collections::BTreeMap<String, String>,
+        Vec<crate::http_cache::Subject>,
+    ),
+    ApiError,
+> {
     let prefer = ctx.params.list("prefer");
     let (map, tags) =
         entity_json::preferred_map(&ctx.reader(), &ctx.tenant.slug, id, entity, &prefer)
@@ -292,8 +298,9 @@ pub async fn wbgetentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         if let Some((served, d)) = from {
             drawn.insert(served, d);
         }
-        ctx.cache_tags.push(format!("entity:{}", id.as_str()));
-        ctx.cache_tags.extend(tags);
+        ctx.subjects
+            .push(crate::http_cache::Subject::Entity(id.as_str().to_owned()));
+        ctx.subjects.extend(tags);
         if v.get("missing").is_none() {
             if let Some(walk) = walk.as_mut()
                 && let Some((key, found)) = class_badges(ctx, walk, &v, &id).await?

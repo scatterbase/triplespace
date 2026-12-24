@@ -284,7 +284,7 @@ pub async fn deleted(
         set_cookie: None,
         warnings: Vec::new(),
         cache_class: crate::http_cache::Class::Private,
-        cache_tags: Vec::new(),
+        subjects: Vec::new(),
         accept_language: ctx.accept_language.clone(),
         batch: std::sync::atomic::AtomicU64::new(0),
         unchanged: std::sync::Mutex::new(None),

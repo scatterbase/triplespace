@@ -69,7 +69,7 @@ async fn context(app: App, origin: Origin, headers: &HeaderMap) -> Result<Ctx, R
         set_cookie: None,
         warnings: Vec::new(),
         cache_class: crate::http_cache::Class::Public,
-        cache_tags: Vec::new(),
+        subjects: Vec::new(),
         accept_language: None,
         batch: std::sync::atomic::AtomicU64::new(0),
         unchanged: std::sync::Mutex::new(None),
@@ -352,7 +352,7 @@ pub async fn special_entity_data(
                 format.content_type(),
                 body,
                 class,
-                &[format!("entity:{}", id.as_str())],
+                &[http_cache::Subject::Entity(id.as_str().to_owned())],
             )
         }
         Err(ApiError { code, info, .. }) => plain(

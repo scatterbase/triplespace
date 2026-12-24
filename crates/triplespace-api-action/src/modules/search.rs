@@ -216,7 +216,8 @@ pub async fn wbsearchentities(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let mut results = Vec::new();
     for h in &hits {
         // The public form names every entity it shows, so erasing one purges it (0014 §5).
-        ctx.cache_tags.push(format!("entity:{}", h.id));
+        ctx.subjects
+            .push(crate::http_cache::Subject::Entity(h.id.clone()));
         let title = hit_title(h);
         let mut entry = json!({
             "id": h.id,

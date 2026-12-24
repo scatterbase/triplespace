@@ -245,7 +245,7 @@ pub async fn handle(
     };
     let credentialed = caller.has_session() || bearer(&headers).is_some();
     let class = Class::Public.permitted(&method, credentialed, false, false);
-    let answer = |body: Value, tags: &[String]| {
+    let answer = |body: Value, tags: &[http_cache::Subject]| {
         http_cache::respond(
             &headers,
             StatusCode::OK,
@@ -316,10 +316,10 @@ pub async fn handle(
                 Err(e) => return internal(&e),
             };
         }
-        let mut tags = vec![format!("entity:{id}")];
+        let mut tags = vec![http_cache::Subject::Entity(id.clone())];
         if let Some((target, entity_type)) = held {
             body["target"] = json!({"id": target, "title": title(&target, &entity_type)});
-            tags.push(format!("entity:{target}"));
+            tags.push(http_cache::Subject::Entity(target.clone()));
         } else if let Ok(eid) = EntityId::parse(&id) {
             let queued =
                 triplespace_api_ingest::shallow::queue_read(client, registry, &tenant.slug, &eid)
@@ -371,7 +371,7 @@ pub async fn handle(
             if let Some(p) = page {
                 body["also"] = p;
             }
-            return answer(body, &[format!("entity:{id}")]);
+            return answer(body, &[http_cache::Subject::Entity(id.clone())]);
         }
         Ok(None) => {}
         Err(e) => return internal(&e),
@@ -387,7 +387,10 @@ pub async fn handle(
                     Ok(f) => f,
                     Err(e) => return internal(&e),
                 };
-            let tags: Vec<String> = found.iter().map(|f| format!("entity:{}", f.id)).collect();
+            let tags: Vec<http_cache::Subject> = found
+                .iter()
+                .map(|f| http_cache::Subject::Entity(f.id.clone()))
+                .collect();
             return answer(resolver_body(&q, r, &properties, &key, &found), &tags);
         }
         Some(Keyed::Invalid(r, why)) => {

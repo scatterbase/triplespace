@@ -434,8 +434,8 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     {
         edit.insert("watched".into(), flag());
     }
-    ctx.cache_tags
-        .push(crate::http_cache::page_tag(h.page_id.unwrap_or(0)));
+    ctx.subjects
+        .push(crate::http_cache::Subject::Page(h.page_id.unwrap_or(0)));
     Ok(ApiResponse::ok(json!({"edit": Value::Object(edit)})))
 }
 

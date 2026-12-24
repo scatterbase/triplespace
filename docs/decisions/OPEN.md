@@ -113,6 +113,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0039 A17](0039-files-and-media.md#a17-the-blob-store-over-a-backend-trait-of-its-own) | 2026-11-17 | The blob store over a backend trait of its own |
 | [0039 A26](0039-files-and-media.md#a26-an-erased-tenants-blob-scope-goes-whole) | 2026-12-19 | An erased tenant's blob scope goes whole |
 | [0039 A27](0039-files-and-media.md#a27-a-public-export-carries-no-bytes-and-withholds-file-versions-as-the-public-sees-them) | 2026-12-19 | A public export carries no bytes and withholds file versions as the public sees them |
+| [0039 A28](0039-files-and-media.md#a28-hiding-or-erasing-a-version-queues-all-of-its-tags) | 2026-12-23 | Hiding or erasing a version queues all of its tags |
 | [0040 A11](0040-instance-prerogatives.md#a11-one-instanceact-event-and-acts-opened-on-the-unit-of-work) | 2026-12-13 | One `instance/act` event, and acts opened on the unit of work |
 | [0040 A13](0040-instance-prerogatives.md#a13-a-tenants-surrogates-are-its-actors-and-strict-names-needs-the-instance-key) | 2026-12-14 | A tenant's surrogates are its actors, and strict names needs the instance key |
 | [0042 A22](0042-template-expansion-and-parsoid.md#a22-which-template-drew-a-block) | 2026-11-04 | Which template drew a block |
@@ -206,6 +207,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0127 A1](0127-one-cache-policy-for-every-response.md#a1-the-policy-and-tag-types-and-the-check-before-any-route-uses-them) | 2026-12-22 | The policy and tag types and the check, before any route uses them |
 | [0127 A2](0127-one-cache-policy-for-every-response.md#a2-the-l1-purge-reads-a-tag-by-its-type) | 2026-12-22 | The L1 purge reads a tag by its type |
 | [0127 A3](0127-one-cache-policy-for-every-response.md#a3-the-one-writer-with-the-private-and-unstorable-answers-on-it) | 2026-12-22 | The one writer, with the private and unstorable answers on it |
+| [0127 A4](0127-one-cache-policy-for-every-response.md#a4-responses-name-subjects-and-the-purge-queue-has-one-writer) | 2026-12-23 | Responses name subjects, and the purge queue has one writer |
 | [0128 A1](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a1-a-record-names-no-actor-hidden-from-anyone) | 2026-12-20 | A record names no actor hidden from anyone |
 | [0128 A2](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a2-the-checked-credential-types-as-built) | 2026-12-22 | The checked credential types as built |
 | [0128 A3](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a3-shownactor-and-the-viewers-makers-before-the-lists-use-them) | 2026-12-22 | `ShownActor` and the viewer's makers, before the lists use them |

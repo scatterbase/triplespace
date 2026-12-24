@@ -44,8 +44,8 @@ pub struct Ctx {
     /// The cache class a module asks for; the request may only lower it
     /// ([`Class::permitted`]).
     pub cache_class: Class,
-    /// The `Cache-Tag`s of the entities the response drew on (0014 §5).
-    pub cache_tags: Vec<String>,
+    /// What the response is about (0014 §5; 03 §10.5): a public answer carries their tags.
+    pub subjects: Vec<http_cache::Subject>,
     /// The request's `Accept-Language`, for the preferences negotiated from it (0085 §2.2).
     pub accept_language: Option<String>,
     /// The batch the write joined (0104 §1), which the response reports; 0 for none.
@@ -344,7 +344,7 @@ pub async fn handle(
         set_cookie: None,
         warnings: Vec::new(),
         cache_class: Class::Public,
-        cache_tags: Vec::new(),
+        subjects: Vec::new(),
         accept_language: accept_language(&headers),
         batch: std::sync::atomic::AtomicU64::new(0),
         unchanged: std::sync::Mutex::new(None),
@@ -379,7 +379,7 @@ pub async fn handle(
             let value = response.to_value();
             // A public answer is about the pages it lists (03 §9.6, §12.4; 0014 A36).
             if class != Class::Private {
-                ctx.cache_tags.extend(http_cache::listed_page_tags(&value));
+                ctx.subjects.extend(http_cache::listed_pages(&value));
             }
             ("application/json; charset=utf-8", value.to_string())
         }
@@ -390,7 +390,7 @@ pub async fn handle(
         content_type,
         body,
         class,
-        &ctx.cache_tags,
+        &ctx.subjects,
         version_of(&ctx, &response),
     );
     with_error_and_cookie(&response, &mut r);

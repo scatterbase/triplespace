@@ -682,13 +682,14 @@ pub const MAX_CACHE_TAGS: usize = 128;
 pub const MAX_CACHE_TAG_BYTES: usize = 4096;
 
 /// The `Cache-Tag` value of a page drawn from `inputs`: every tag of every input, once,
-/// in order. `Err` when the list is over [`MAX_CACHE_TAGS`] or [`MAX_CACHE_TAG_BYTES`]:
-/// a list cut short would leave a kept page that a purge of the tag cut off never
-/// reaches, so such a page is not kept by a proxy at all ([`caching`]).
+/// in order, each written by the one type that read it (03 §10.5; 0127 §2). `Err` when
+/// the list is over [`MAX_CACHE_TAGS`] or [`MAX_CACHE_TAG_BYTES`]: a list cut short would
+/// leave a kept page that a purge of the tag cut off never reaches, so such a page is
+/// not kept by a proxy at all ([`caching`]).
 fn cache_tags(inputs: &[CacheInfo]) -> Result<Option<String>, ()> {
-    let mut tags: Vec<&str> = inputs
+    let mut tags: Vec<String> = inputs
         .iter()
-        .flat_map(|i| i.tags.iter().map(String::as_str))
+        .flat_map(|i| i.tags.iter().map(ToString::to_string))
         .collect();
     tags.sort_unstable();
     tags.dedup();
@@ -1234,11 +1235,13 @@ mod tests {
         assert_eq!(full_urls(html, "//librarybase.org"), html);
     }
 
+    use triplespace_cache_control::Tag;
+
     fn info(public: bool, etag: Option<&str>, tags: &[&str]) -> CacheInfo {
         CacheInfo {
             public,
             etag: etag.map(str::to_string),
-            tags: tags.iter().map(|t| (*t).to_string()).collect(),
+            tags: tags.iter().map(|t| Tag::parse(t).unwrap()).collect(),
         }
     }
 
@@ -1314,8 +1317,9 @@ mod tests {
     // not kept by a proxy, since a list cut short would hide the page from a purge.
     #[test]
     fn a_page_over_the_tag_cap_is_not_kept() {
-        let many = |n: usize| -> Vec<String> { (0..n).map(|i| format!("entity:Q{i}")).collect() };
-        let input = |tags: Vec<String>| CacheInfo {
+        let many =
+            |n: usize| -> Vec<Tag> { (0..n).map(|i| Tag::Entity(format!("Q{i}"))).collect() };
+        let input = |tags: Vec<Tag>| CacheInfo {
             public: true,
             etag: Some("\"a\"".into()),
             tags,
@@ -1342,14 +1346,30 @@ mod tests {
         assert_eq!(h[header::CACHE_CONTROL], "private, no-cache");
         assert!(h.get("cache-tag").is_none(), "never a list cut short");
         // Few tags, but long ones.
-        let long: Vec<String> = (0..40)
-            .map(|i| format!("entity:domain:{}.example.org", "x".repeat(100 + i)))
+        let long: Vec<Tag> = (0..40)
+            .map(|i| Tag::Entity(format!("domain:{}.example.org", "x".repeat(100 + i))))
             .collect();
         assert!(long.len() < MAX_CACHE_TAGS);
         let mut h = HeaderMap::new();
         caching(&mut h, Some("\"p\""), &[input(long)]);
         assert_eq!(h[header::CACHE_CONTROL], "private, no-cache");
         assert!(h.get("cache-tag").is_none());
+    }
+
+    // 0127 §2; 03 §10.5: a page relays the tags of what it drew on, each written by the
+    // one type that read it.
+    #[test]
+    fn a_page_relays_the_tags_of_its_inputs() {
+        let mut h = HeaderMap::new();
+        caching(
+            &mut h,
+            Some("\"p\""),
+            &[
+                info(true, Some("\"a\""), &["tenant:lb", "page:12", "record:7:9"]),
+                info(true, Some("\"b\""), &["file:lb:12", "page:12"]),
+            ],
+        );
+        assert_eq!(h["cache-tag"], "file:lb:12, page:12, record:7:9, tenant:lb");
     }
 
     #[test]
