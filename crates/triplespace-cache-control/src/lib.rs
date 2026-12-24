@@ -16,7 +16,7 @@
 pub mod policy;
 pub mod tag;
 
-pub use policy::{CACHE_TAG, CachePolicy, Cacheable, Headers, Request, TenantWide};
+pub use policy::{CACHE_TAG, CachePolicy, Cacheable, Headers, Request, STABLE_MAX_AGE, TenantWide};
 pub use tag::{Subject, Tag, tags_of};
 
 /// How long a shared cache keeps a public answer or page by default (0014 §6), and the

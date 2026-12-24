@@ -611,10 +611,11 @@ async fn files_and_site_assets_are_served() {
         "public, max-age=86400, s-maxage=2592000"
     );
     assert_eq!(head(&h, "etag"), format!("\"{sha256}\""));
-    assert!(head(&h, "cache-tag").starts_with(&format!("blob:{TENANT}:{sha256},file:{TENANT}:")));
+    // 0127 A5: the one writer's form, the tags in the order of their text.
+    assert!(head(&h, "cache-tag").starts_with(&format!("blob:{TENANT}:{sha256}, file:{TENANT}:")));
     // 12 §4.4 (0039 A24): the page's and the tenant's tags too, which hiding or deleting
     // the file and making the wiki private purge.
-    let tags = head(&h, "cache-tag");
+    let tags = head(&h, "cache-tag").replace(", ", ",");
     let page_tag = tags
         .split(',')
         .find_map(|t| t.strip_prefix(&format!("file:{TENANT}:")))

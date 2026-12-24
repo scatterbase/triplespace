@@ -59,14 +59,17 @@ fn respond_as(
     if let Ok(v) = HeaderValue::from_str(&etag) {
         out.insert(header::ETAG, v);
     }
-    if ctx_public {
-        out.insert(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static("public, no-cache"),
-        );
-    } else {
-        triplespace_api_action::http_cache::CachePolicy::private()
-            .write(triplespace_api_action::http_cache::S_MAXAGE, &mut out);
+    // Anyone may keep a public credential, and revalidates it each time, since its
+    // status may change at any moment.
+    {
+        use triplespace_api_action::http_cache::{CachePolicy, open_get, tenant, write};
+        let policy = ctx_public
+            .then(open_get)
+            .flatten()
+            .map_or_else(CachePolicy::private, |proof| {
+                CachePolicy::revalidated(proof, &tenant())
+            });
+        write(&policy, &mut out);
     }
     out.insert(
         header::X_CONTENT_TYPE_OPTIONS,

@@ -38,7 +38,7 @@ impl CacheInfo {
             .and_then(|v| v.to_str().ok())
             .map(str::to_string);
         let sent: Vec<&str> = h
-            .get("cache-tag")
+            .get(triplespace_cache_control::CACHE_TAG)
             .and_then(|v| v.to_str().ok())
             .map(|v| {
                 v.split(',')

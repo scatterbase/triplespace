@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-23 (A4)
+- **Updated:** 2026-12-24 (A5)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0039](0039-files-and-media.md), [0056](0056-security-model.md), [0057](0057-web-tier.md), [0118](0118-enforcement-below-the-handler.md)
 
@@ -101,3 +101,12 @@ Replaced text: 03 §10.1, §10.4.
 - **Summary:** A response names typed subjects and carries their tags, the purge queue has one writer that takes `Tag` values, and a test over a page, an entity, a record and a file version checks that hiding and erasing each queue every tag its public answers carry. Five calls were made. The three kinds of tag the queue held and no variant named (`statement:{GUID}`, `property:{ID}` and a takedown's `blob:{takedown ID}`) get variants and stay, since 03 §9.6 has a restriction queue its target's own tag and a hook may match on it; no response carries them and L1 deletes nothing by them. A subject is a page, an entity, a record or a file version, and any other target of a restriction queues its own tag beside those of the subjects it changes. Hiding or erasing a file version queues all four of its tags, where the hash's was queued only by an erasure that took the last reference and the file's by nothing, so the file's other versions and other files of the same bytes are fetched again, and the hash reaches the purge queue whenever a version that names it is hidden or erased (0126 Q4). A feed's public answer loses the tag `activity`, which no variant named and nothing purged: a history, a talk page's feed and a title's log name their page or entity, a page's now too, and a feed of no one subject carries its tenant's tag alone, as 03 §12.4 had a list do. And the site's client reads a response's `Cache-Tag` by the type, for which `triplespace-client` depends on `triplespace-cache-control`, a new edge of the crate map to a pure crate that `triplespace-ui-kit` already used; an answer with a tag of no known kind counts as not public, so that a page drawn from it is kept by no proxy, since dropping the tag would leave a kept page that its purge never reaches. Chapter text: 03 §10.5, §12.4; 12 §4.4, §5.3.
 
 Replaced text: 03 §10.5, §12.4.
+
+### A5. Every answer is written by the one writer
+
+- **Date:** 2026-12-24
+- **Source:** Direct: James, design discussion of 2026-12-24
+- **Change:** extends §1
+- **Summary:** Every caching header is written from a `CachePolicy`, the public answers included, and the list of headers written by hand is empty. Six constructors were added for answers with a keeping of their own, which A3 left for this change to decide: `stable`, a tenant-wide answer clients keep for a minute; `revalidated`, a credential document; `dump`, a dump's file; `asset`, one of the site's own files, which takes no proof; `kept`, bytes the caller's identity opened; and `drawn`, a page of the site, which holds the tags of the answers it is drawn from and no subjects. The API's writer takes the tenant and `cache.s_maxage` from the request, so the layer that added the tenant's tag and replaced the `s-maxage` afterwards is gone; the site's pages are still given the deployment's value by a layer. Four things change for a reader of the headers, each confirmed: an answer about no one target keeps the default `s-maxage` whatever `cache.s_maxage` says, as §1 had it, where the layer used to replace it; the tags are in the order of their text; an answer for no tenant has no tenant's tag; and an answer that said a bare `no-store` says `private, no-store`. Two things are looser than §1 and confirmed as they stand: a route that names no subject is given the reason `Unsaid` by the central writer until it names one, and the proof is attested by the handler's class having passed `Class::permitted`, not derived by the writer from the request. Claude built it and proposed each of these; James confirmed them on the day. Chapter text: 03 §10.1, §10.4.
+
+Replaced text: 03 §10.4, the paragraph As built; 03 §10.1, the sentences on a public answer's `s-maxage` and on how a route says it is cached.

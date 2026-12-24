@@ -1627,11 +1627,7 @@ fn answer(
         axum::http::header::CONTENT_TYPE,
         axum::http::HeaderValue::from_static("application/json; charset=utf-8"),
     );
-    r.headers_mut().insert(
-        axum::http::header::CACHE_CONTROL,
-        axum::http::HeaderValue::from_static("no-store"),
-    );
-    r
+    pages::no_store(r)
 }
 
 /// What the API said, in the page's words, and whether the run stops there.

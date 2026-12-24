@@ -579,15 +579,11 @@ fn plain(
             return (StatusCode::INTERNAL_SERVER_ERROR, "Internal error\n").into_response();
         }
     };
-    (
+    no_store((
         StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-            (header::CACHE_CONTROL, "no-store"),
-        ],
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
         html,
-    )
-        .into_response()
+    ))
 }
 
 /// A call a page needed failed after the frame's had succeeded: the API is away (`503`),
@@ -597,7 +593,7 @@ fn plain(
 pub fn api_failed(cx: &Context, headers: &HeaderMap, error: &ClientError) -> Response {
     if let ClientError::Limited { wait } = error {
         let wait = *wait;
-        let mut r = respond(cx, headers, StatusCode::TOO_MANY_REQUESTS, |m| Page {
+        let r = respond(cx, headers, StatusCode::TOO_MANY_REQUESTS, |m| Page {
             title: m.get("ts-ratelimited-title"),
             body: cx.message(
                 MessageKind::Warning,
@@ -605,10 +601,10 @@ pub fn api_failed(cx: &Context, headers: &HeaderMap, error: &ClientError) -> Res
             ),
             ..Page::default()
         });
+        // Kept by no one, and so with no tag: the writer takes it off.
+        let mut r = no_store(r);
         let h = r.headers_mut();
-        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         h.remove(header::ETAG);
-        h.remove("cache-tag");
         h.insert(header::RETRY_AFTER, HeaderValue::from(wait));
         return r;
     }
@@ -620,15 +616,14 @@ pub fn api_failed(cx: &Context, headers: &HeaderMap, error: &ClientError) -> Res
         }
         _ => (StatusCode::BAD_GATEWAY, "ts-api-unexpected"),
     };
-    let mut r = respond(cx, headers, status, |m| Page {
+    let r = respond(cx, headers, status, |m| Page {
         title: m.get("ts-api-unavailable-title"),
         body: cx.message(MessageKind::Error, &m.get(key)),
         ..Page::default()
     });
+    let mut r = no_store(r);
     let h = r.headers_mut();
-    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.remove(header::ETAG);
-    h.remove("cache-tag");
     if status == StatusCode::SERVICE_UNAVAILABLE {
         h.insert(header::RETRY_AFTER, HeaderValue::from_static(RETRY_AFTER));
     }
@@ -681,58 +676,48 @@ pub const MAX_CACHE_TAGS: usize = 128;
 /// the proxies that purge by tag, the smallest of which is 8 KiB for a whole header.
 pub const MAX_CACHE_TAG_BYTES: usize = 4096;
 
-/// The `Cache-Tag` value of a page drawn from `inputs`: every tag of every input, once,
-/// in order, each written by the one type that read it (03 §10.5; 0127 §2). `Err` when
-/// the list is over [`MAX_CACHE_TAGS`] or [`MAX_CACHE_TAG_BYTES`]: a list cut short would
-/// leave a kept page that a purge of the tag cut off never reaches, so such a page is
-/// not kept by a proxy at all ([`caching`]).
-fn cache_tags(inputs: &[CacheInfo]) -> Result<Option<String>, ()> {
+/// Whether the tags of a page drawn from `inputs`, every tag of every input once, are
+/// within [`MAX_CACHE_TAGS`] and [`MAX_CACHE_TAG_BYTES`]: a list cut short would leave a
+/// kept page that a purge of the tag cut off never reaches, so a page over either is not
+/// kept by a proxy at all ([`caching`]).
+fn tags_fit(inputs: &[CacheInfo]) -> bool {
     let mut tags: Vec<String> = inputs
         .iter()
         .flat_map(|i| i.tags.iter().map(ToString::to_string))
         .collect();
     tags.sort_unstable();
     tags.dedup();
-    if tags.is_empty() {
-        return Ok(None);
-    }
-    let value = tags.join(", ");
-    if tags.len() > MAX_CACHE_TAGS || value.len() > MAX_CACHE_TAG_BYTES {
-        return Err(());
-    }
-    Ok(Some(value))
+    tags.len() <= MAX_CACHE_TAGS && tags.join(", ").len() <= MAX_CACHE_TAG_BYTES
 }
 
 /// The caching headers of a page drawn from `inputs`. With the client's choice of a
 /// response's subjects (`CacheInfo::about`), this implements 0057 §6 (A24) for the
 /// pages built so far; a Table page's rows wait on Table pages.
 pub fn caching(h: &mut HeaderMap, etag: Option<&str>, inputs: &[CacheInfo]) {
-    let tags = cache_tags(inputs);
     // Over the cap, the page is the viewer's alone: no proxy keeps what no purge reaches.
-    let public = inputs.iter().all(|i| i.public) && tags.is_ok();
-    if public {
-        let cc = format!(
-            "public, max-age=0, s-maxage={S_MAXAGE}, stale-while-revalidate={STALE_WHILE_REVALIDATE}"
-        );
-        if let Ok(v) = HeaderValue::from_str(&cc) {
-            h.insert(header::CACHE_CONTROL, v);
-        }
-    } else {
-        CachePolicy::private().write(S_MAXAGE, h);
-    }
+    // An input is public only where the API answered a request with no credential, so
+    // the page is the same for every reader the proof asks about (03 §10.1, §10.3).
+    let proof = triplespace_cache_control::Cacheable::test(triplespace_cache_control::Request {
+        get: true,
+        credentialed: false,
+        sets_cookie: false,
+        failed: false,
+        open: inputs.iter().all(|i| i.public) && tags_fit(inputs),
+    });
+    let policy = proof.map_or_else(CachePolicy::private, |proof| {
+        // Each tag is written by the one type that read it (03 §10.5; 0127 §2).
+        CachePolicy::drawn(proof, inputs.iter().flat_map(|i| i.tags.iter().cloned()))
+    });
     if let Some(v) = etag.and_then(|e| HeaderValue::from_str(e).ok()) {
         h.insert(header::ETAG, v);
     }
+    // A page varies by the cookie, which the writer leaves as it finds it.
     h.insert(
         header::VARY,
         HeaderValue::from_static("Cookie, Accept-Language"),
     );
-    if public
-        && let Ok(Some(tags)) = tags
-        && let Ok(v) = HeaderValue::from_str(&tags)
-    {
-        h.insert("cache-tag", v);
-    }
+    // implements 0127 §1 (A5): the site's pages are written by the one writer too.
+    policy.write(S_MAXAGE, h);
 }
 
 /// A `304` for a client that holds the response already, when the status allows one.
@@ -936,7 +921,7 @@ fn full_urls(html: &str, server: &str) -> String {
 /// reloads the page instead of swapping in markup its styles do not match (0057 §8).
 #[must_use]
 pub fn build_skew() -> Response {
-    (StatusCode::CONFLICT, [(header::CACHE_CONTROL, "no-store")]).into_response()
+    no_store(StatusCode::CONFLICT)
 }
 
 /// `400` for a region no page has, MediaWiki-shaped.
@@ -947,15 +932,11 @@ pub fn unknown_region(region: &str) -> Response {
         "info": format!("Unrecognized value for parameter \"region\": {region}."),
     }})
     .to_string();
-    (
+    no_store((
         StatusCode::BAD_REQUEST,
-        [
-            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
-            (header::CACHE_CONTROL, "no-store"),
-        ],
+        [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
         body,
-    )
-        .into_response()
+    ))
 }
 
 /// The main page's title when the API does not say (a stock Wikibase says `Main Page`).

@@ -182,34 +182,23 @@ impl<F: Fn(&str) -> bool> triplespace_accounts::settings::plan::Rights for Asset
 /// A version's `Cache-Tag` (12 §4.4; 0039 A24): its bytes' and its file's, then its
 /// record's and its page's, which are the tags the version's subject gives and so the
 /// ones moderation and erasure purge (03 §10.5), and its tenant's.
-fn cache_tags(scope: &Scope, h: &str, tenant: &str, version: &Version) -> String {
-    let subject = crate::http_cache::Subject::FileVersion {
+fn subject(scope: &Scope, h: &str, tenant: &str, version: &Version) -> crate::http_cache::Subject {
+    crate::http_cache::Subject::FileVersion {
         tenant: tenant.to_owned(),
         page: u64::try_from(version.page_id).unwrap_or(0),
         scope: scope.as_str().to_owned(),
         sha256: h.to_owned(),
         partition: scatter_log_postgres::ids::partition_from_db(version.partition),
         offset: u64::try_from(version.offset).unwrap_or(0),
-    };
-    subject
-        .tags()
-        .iter()
-        .map(ToString::to_string)
-        .chain([crate::http_cache::tenant_tag(tenant)])
-        .collect::<Vec<_>>()
-        .join(",")
+    }
 }
 
 fn not_found() -> Response {
-    (
+    crate::http_cache::no_store((
         StatusCode::NOT_FOUND,
-        [
-            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
-            (header::CACHE_CONTROL, "no-store"),
-        ],
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
         "Not found\n",
-    )
-        .into_response()
+    ))
 }
 
 /// Whether the tenant's media base shares the wiki's origin.
@@ -313,15 +302,18 @@ async fn serve_inner(
     // What anyone may read is the same for everyone; what this caller's identity opened
     // stays in their own cache.
     let public = is_asset || ctx.caller.identity.actor_key.is_none();
-    out.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static(if public {
-            "public, max-age=86400, s-maxage=2592000"
-        } else {
-            "private, max-age=86400"
-        }),
-    );
-    out.insert("cache-tag", value(&cache_tags(&scope, h, tenant, &version)));
+    // An asset is the same bytes for every caller, so its answer is public whoever asks.
+    let caching = public
+        .then(crate::http_cache::open_get)
+        .flatten()
+        .map_or_else(crate::http_cache::CachePolicy::kept, |proof| {
+            crate::http_cache::CachePolicy::immutable(
+                proof,
+                tenant,
+                subject(&scope, h, tenant, &version),
+            )
+        });
+    crate::http_cache::write(&caching, &mut out);
     if is_asset && policy.font {
         out.insert(
             header::ACCESS_CONTROL_ALLOW_ORIGIN,
@@ -397,9 +389,24 @@ mod tests {
             actor_key: None,
             comment: None,
         };
+        let proof = crate::http_cache::open_get().unwrap();
+        let written = crate::http_cache::CachePolicy::immutable(
+            proof,
+            "lb",
+            subject(&scope, "ab", "lb", &version),
+        )
+        .headers(crate::http_cache::S_MAXAGE);
+        let mut tags: Vec<&str> = written.cache_tag.as_deref().unwrap().split(", ").collect();
+        tags.sort_unstable();
         assert_eq!(
-            cache_tags(&scope, "ab", "lb", &version),
-            "blob:lb:ab,file:lb:42,record:7:9,page:42,tenant:lb"
+            tags,
+            [
+                "blob:lb:ab",
+                "file:lb:42",
+                "page:42",
+                "record:7:9",
+                "tenant:lb"
+            ]
         );
     }
 }

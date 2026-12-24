@@ -265,14 +265,10 @@ async fn dispatch_post(
     if let Some(r) = special_post(site, headers, peer, title, query, form).await {
         return r;
     }
-    (
+    triplespace_ui_kit::pages::no_store((
         StatusCode::METHOD_NOT_ALLOWED,
-        [
-            (header::ALLOW, "GET, HEAD"),
-            (header::CACHE_CONTROL, "no-store"),
-        ],
-    )
-        .into_response()
+        [(header::ALLOW, "GET, HEAD")],
+    ))
 }
 
 /// `POST /wiki/{title}`.

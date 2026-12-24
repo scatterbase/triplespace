@@ -226,7 +226,12 @@ const DEV_REQUEST_HEADERS: [&str; 5] = [
 ];
 
 /// The response headers passed back from it.
-const DEV_RESPONSE_HEADERS: [&str; 4] = ["content-type", "etag", "last-modified", "cache-control"];
+const DEV_RESPONSE_HEADERS: [axum::http::HeaderName; 4] = [
+    axum::http::header::CONTENT_TYPE,
+    axum::http::header::ETAG,
+    axum::http::header::LAST_MODIFIED,
+    axum::http::header::CACHE_CONTROL,
+];
 
 impl DevServer {
     /// The dev server at a URL: `http` or `https`, with a host, and nothing after it but
@@ -366,10 +371,10 @@ impl DevServer {
         }
         let mut out = axum::http::HeaderMap::new();
         for name in DEV_RESPONSE_HEADERS {
-            if let Some(v) = answer.headers().get(name)
+            if let Some(v) = answer.headers().get(name.as_str())
                 && let Ok(v) = axum::http::HeaderValue::from_bytes(v.as_bytes())
             {
-                out.insert(axum::http::HeaderName::from_static(name), v);
+                out.insert(name, v);
             }
         }
         let body = answer.bytes().await.ok()?;

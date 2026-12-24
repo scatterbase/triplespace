@@ -953,12 +953,8 @@ async fn post_subsidiary(
 }
 
 /// Marks a response as not to be stored anywhere.
-fn no_store(mut r: Response) -> Response {
-    r.headers_mut().insert(
-        axum::http::header::CACHE_CONTROL,
-        axum::http::HeaderValue::from_static("no-store"),
-    );
-    r
+fn no_store(r: Response) -> Response {
+    pages::no_store(r)
 }
 
 /// `POST Special:Account`: removes a sign-in method, with `email_action` acts on an

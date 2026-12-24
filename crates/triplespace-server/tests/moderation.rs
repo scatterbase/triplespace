@@ -8872,7 +8872,7 @@ async fn version_etags_answer_without_building() {
 }
 
 /// `cache.s_maxage` (0014 §5 rule 3, §6; 03 §9.6 step 3, §10.1; 0014 A43): a deployment whose proxy cannot
-/// purge by tag gives it a shorter `s-maxage`, and every public answer carries it, with
+/// purge by tag gives it a shorter `s-maxage`, and every public answer about subjects carries it, with
 /// `stale-while-revalidate` following it down; an answer to a session stays private. Two
 /// apps over one database: the second is set before its first request, as the server is.
 #[tokio::test]
@@ -8919,14 +8919,15 @@ async fn a_deployment_sets_the_proxy_s_maxage() {
         r.headers[header::CACHE_CONTROL],
         "public, max-age=0, s-maxage=10, stale-while-revalidate=50"
     );
-    // A REST answer, built by another route, is given it too.
+    // An answer about no one target is held to the default whatever the deployment set,
+    // since no purge by tag reaches it (0127 §1, A5; 03 §10.4).
     let r = anonymous
         .send("GET", "/w/rest.php/triplespace/v0/version", None, None, &[])
         .await;
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(
         r.headers[header::CACHE_CONTROL],
-        "public, max-age=0, s-maxage=10, stale-while-revalidate=50"
+        "public, max-age=0, s-maxage=60, stale-while-revalidate=300"
     );
     // A session's answer is private, whatever the proxy keeps.
     let mut session = Client {

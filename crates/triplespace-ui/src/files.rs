@@ -25,24 +25,19 @@ pub async fn asset(
         return r;
     }
     match assets::get(&path) {
-        Some((data, content_type)) => (
-            [
-                (header::CONTENT_TYPE, content_type),
-                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
-            ],
-            data.into_owned(),
-        )
-            .into_response(),
+        Some((data, content_type)) => kept(
+            ([(header::CONTENT_TYPE, content_type)], data.into_owned()),
+            true,
+        ),
         // A file of another release (0057 §9): the base that holds every release's.
         None => match site.assets_from() {
-            Some(base) if !path.contains("..") => (
-                StatusCode::TEMPORARY_REDIRECT,
-                [
-                    (header::LOCATION, base.url_of(&path)),
-                    (header::CACHE_CONTROL, "public, max-age=60".to_string()),
-                ],
-            )
-                .into_response(),
+            Some(base) if !path.contains("..") => kept(
+                (
+                    StatusCode::TEMPORARY_REDIRECT,
+                    [(header::LOCATION, base.url_of(&path))],
+                ),
+                false,
+            ),
             _ => (StatusCode::NOT_FOUND, "Not found\n").into_response(),
         },
     }
@@ -61,19 +56,13 @@ pub async fn skin_asset(
     let Some(data) = s.file(&path) else {
         return (StatusCode::NOT_FOUND, "Not found\n").into_response();
     };
-    let cache = if hash == s.hash() {
-        "public, max-age=31536000, immutable"
-    } else {
-        "public, max-age=60"
-    };
-    (
-        [
-            (header::CONTENT_TYPE, assets::content_type(&path)),
-            (header::CACHE_CONTROL, cache),
-        ],
-        data.to_vec(),
+    kept(
+        (
+            [(header::CONTENT_TYPE, assets::content_type(&path))],
+            data.to_vec(),
+        ),
+        hash == s.hash(),
     )
-        .into_response()
 }
 
 /// `/ui/theme/{p|t}-{name}-{hash}.css`: a palette's or a type set's stylesheet (0086 §5).
@@ -97,17 +86,17 @@ pub async fn theme_css(
     let Some((css, current)) = theme.file(&file) else {
         return (StatusCode::NOT_FOUND, "Not found\n").into_response();
     };
-    let cache = if current {
-        "public, max-age=31536000, immutable"
-    } else {
-        "public, max-age=60"
-    };
-    (
-        [
-            (header::CONTENT_TYPE, "text/css; charset=utf-8"),
-            (header::CACHE_CONTROL, cache),
-        ],
-        css,
+    kept(
+        ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], css),
+        current,
     )
-        .into_response()
+}
+
+/// `response` as one of the site's own files ([`CachePolicy::asset`]; 03 §10.4): kept for
+/// a year under a name that holds its content's hash (`hashed`), for a minute otherwise.
+fn kept(response: impl IntoResponse, hashed: bool) -> Response {
+    triplespace_ui_kit::pages::with_policy(
+        response,
+        &triplespace_ui_kit::pages::CachePolicy::asset(hashed),
+    )
 }

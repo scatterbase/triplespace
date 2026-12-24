@@ -26,16 +26,14 @@ use axum::body::Body;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use sha2::{Digest as _, Sha256};
-pub use triplespace_cache_control::{CachePolicy, Subject, Tag, tags_of};
+pub use triplespace_cache_control::{
+    CachePolicy, Cacheable, STABLE_MAX_AGE, Subject, Tag, TenantWide, tags_of,
+};
 
 /// The default `s-maxage` and `stale-while-revalidate` of a public response, and the rule
 /// that puts a deployment's `cache.s_maxage` in place of the default (0014 §6, A43), shared
 /// with the site's pages (0005 A140).
 pub use triplespace_cache_control::{S_MAXAGE, STALE_WHILE_REVALIDATE, with_s_maxage};
-
-/// How long a client may keep a [`Class::Stable`] response without revalidating, and the
-/// ceiling of the web tier's `web.cache.max_ttl` (0057 §5).
-pub const STABLE_MAX_AGE: u32 = 60;
 
 /// The cache class of a response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -51,19 +49,20 @@ pub enum Class {
 }
 
 impl Class {
-    /// The `Cache-Control` value.
+    /// The policy of an answer of this class about `subjects` on `tenant` (03 §10.4): a
+    /// public answer about no subject is the tenant's alone, and a stable one is always
+    /// that. A class is public only once [`Class::permitted`] has let it be, so the proof
+    /// is made here, for the one writer.
     #[must_use]
-    pub fn cache_control(self) -> String {
+    pub fn policy(self, tenant: &str, subjects: &[Subject]) -> CachePolicy {
+        let Some(proof) = (self != Self::Private).then(open_get).flatten() else {
+            return CachePolicy::private();
+        };
         match self {
-            Self::Private => CachePolicy::private().headers(S_MAXAGE).cache_control,
-            Self::Public => {
-                format!(
-                    "public, max-age=0, s-maxage={S_MAXAGE}, stale-while-revalidate={STALE_WHILE_REVALIDATE}"
-                )
-            }
-            Self::Stable => format!(
-                "public, max-age={STABLE_MAX_AGE}, s-maxage={S_MAXAGE}, stale-while-revalidate={STALE_WHILE_REVALIDATE}"
-            ),
+            Self::Private => CachePolicy::private(),
+            Self::Stable => CachePolicy::stable(proof, tenant, TenantWide::Unsaid),
+            Self::Public => CachePolicy::public(proof, tenant, subjects.iter().cloned())
+                .unwrap_or_else(|| CachePolicy::tenant_wide(proof, tenant, TenantWide::Unsaid)),
         }
     }
 
@@ -85,7 +84,15 @@ impl Class {
         sets_cookie: bool,
         failed: bool,
     ) -> Self {
-        if method == Method::GET && !credentialed && !sets_cookie && !failed {
+        let request = triplespace_cache_control::Request {
+            get: method == Method::GET,
+            credentialed,
+            sets_cookie,
+            failed,
+            // A handler asks for a public class only for what an outsider is shown.
+            open: true,
+        };
+        if Cacheable::test(request).is_some() {
             self
         } else {
             Self::Private
@@ -93,13 +100,32 @@ impl Class {
     }
 }
 
-/// The `Cache-Tag` of a tenant (03 §9.6; 0014 A36): `tenant:{slug}`, on every public
-/// answer the tenant serves. A `read` ACL on a namespace, a graph or the tenant bumps the
-/// tenant's visibility epoch, which every L1 key carries, and queues this tag, which
-/// does the same for the proxy and the CDN: every public answer of the tenant lapses.
+/// The proof for an answer its handler has already found to be a credential-free `GET`'s
+/// that did not fail, or to be the same bytes for every caller: the handler attests the
+/// facts of 03 §10.1, and this states them to the one test.
 #[must_use]
-pub fn tenant_tag(slug: &str) -> String {
-    Tag::Tenant(slug.to_owned()).to_string()
+pub fn open_get() -> Option<Cacheable> {
+    Cacheable::test(triplespace_cache_control::Request {
+        get: true,
+        credentialed: false,
+        sets_cookie: false,
+        failed: false,
+        open: true,
+    })
+}
+
+/// The tenant this request resolved, by its slug, or the empty string where it resolved
+/// none: the tenant a public answer is tagged with (03 §9.6; 0014 A36).
+#[must_use]
+pub fn tenant() -> String {
+    crate::rate::cache_scope().0
+}
+
+/// Writes `policy` on `headers` with the deployment's `s-maxage` (`cache.s_maxage`;
+/// 03 §10.1): every answer of the API is written here, by the one writer (03 §10.4).
+// implements 0127 §1 (A5)
+pub fn write(policy: &CachePolicy, headers: &mut HeaderMap) {
+    policy.write(crate::rate::cache_scope().1, headers);
 }
 
 /// The namespaces whose pages are entities (`namespaces.toml`), as
@@ -176,13 +202,12 @@ pub fn names(if_none_match: &str, etag: &str) -> bool {
         .any(|t| t == "*" || t.trim_start_matches("W/") == want)
 }
 
-/// `response` with `policy` written on it by the one writer (03 §10.4; 0127 §1). A public
-/// answer is written at the default `s-maxage`; the API's layer puts the deployment's in
-/// its place afterwards (`crate::rate`), until the public answers are written here too.
+/// `response` with `policy` written on it by the one writer (03 §10.4; 0127 §1), a
+/// public answer at the deployment's `s-maxage` ([`write()`]).
 #[must_use]
 pub fn with_policy(response: impl IntoResponse, policy: &CachePolicy) -> Response {
     let mut r = response.into_response();
-    policy.write(S_MAXAGE, r.headers_mut());
+    write(policy, r.headers_mut());
     r
 }
 
@@ -258,24 +283,14 @@ pub fn respond_tagged(
     if let Ok(v) = HeaderValue::from_str(&tag) {
         h.insert(header::ETAG, v);
     }
-    if class == Class::Private {
-        CachePolicy::private().write(S_MAXAGE, h);
-    } else if let Ok(v) = HeaderValue::from_str(&class.cache_control()) {
-        h.insert(header::CACHE_CONTROL, v);
-    }
+    // A private answer varies as a public one does, for the client that keeps it.
     h.insert(
         header::VARY,
         HeaderValue::from_static("Accept, Accept-Language"),
     );
-    if class != Class::Private && !subjects.is_empty() {
-        // 0127 §2; 03 §10.5: a response's tags are its subjects', from the one function
-        // a purge of them takes its tags from.
-        let mut tags: Vec<String> = tags_of(subjects).iter().map(Tag::to_string).collect();
-        tags.sort_unstable();
-        if let Ok(v) = HeaderValue::from_str(&tags.join(", ")) {
-            h.insert("cache-tag", v);
-        }
-    }
+    // 0127 §2; 03 §10.5: a response's tags are its subjects' and its tenant's, from the
+    // one function a purge of them takes its tags from.
+    write(&class.policy(&tenant(), subjects), h);
     r
 }
 
@@ -288,8 +303,9 @@ mod tests {
     /// touched.
     #[test]
     fn a_deployment_sets_the_proxy_s_maxage() {
-        let public = Class::Public.cache_control();
-        let stable = Class::Stable.cache_control();
+        let cc = |class: Class| class.policy("lb", &[]).headers(S_MAXAGE).cache_control;
+        let public = cc(Class::Public);
+        let stable = cc(Class::Stable);
         assert_eq!(with_s_maxage(&public, S_MAXAGE), None);
         assert_eq!(
             with_s_maxage(&public, 10).as_deref(),
@@ -307,7 +323,7 @@ mod tests {
             with_s_maxage(&public, 3600).as_deref(),
             Some("public, max-age=0, s-maxage=3600, stale-while-revalidate=300")
         );
-        assert_eq!(with_s_maxage(&Class::Private.cache_control(), 10), None);
+        assert_eq!(with_s_maxage(&cc(Class::Private), 10), None);
         assert_eq!(with_s_maxage("public, s-maxage=86400", 10), None);
     }
 
@@ -337,21 +353,29 @@ mod tests {
             [Subject::Page(41), Subject::Entity("P31".into())]
         );
         assert!(listed_pages(&serde_json::json!({"query": {}})).is_empty());
-        assert_eq!(tenant_tag("lb"), "tenant:lb");
     }
 
     #[test]
     fn classes() {
-        assert_eq!(Class::Private.cache_control(), "private, no-cache");
-        assert!(
-            Class::Public
-                .cache_control()
-                .contains("max-age=0, s-maxage=60")
+        // 0127 §1; 03 §10.4: a class is written as a policy, by the one writer. An answer
+        // about subjects takes the deployment's `s-maxage` and its subjects' tags with
+        // its tenant's; one about none is the tenant's alone, at the default.
+        let of = |class: Class, subjects: &[Subject]| class.policy("lb", subjects).headers(10);
+        assert_eq!(of(Class::Private, &[]).cache_control, "private, no-cache");
+        assert_eq!(of(Class::Private, &[Subject::Page(1)]).cache_tag, None);
+        let about = of(Class::Public, &[Subject::Page(1)]);
+        assert_eq!(
+            about.cache_control,
+            "public, max-age=0, s-maxage=10, stale-while-revalidate=50"
         );
+        assert_eq!(about.cache_tag.as_deref(), Some("page:1, tenant:lb"));
+        let wide = of(Class::Public, &[]);
+        assert!(wide.cache_control.contains("max-age=0, s-maxage=60"));
+        assert_eq!(wide.cache_tag.as_deref(), Some("tenant:lb"));
         assert!(
-            Class::Stable
-                .cache_control()
-                .starts_with("public, max-age=60")
+            of(Class::Stable, &[])
+                .cache_control
+                .starts_with("public, max-age=60, s-maxage=60")
         );
         let get = Method::GET;
         assert_eq!(

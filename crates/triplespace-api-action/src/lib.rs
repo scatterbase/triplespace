@@ -211,15 +211,7 @@ pub fn router_with(app: App, extra: Router<App>) -> Router {
         .route(
             "/healthz",
             // About this process alone, and never kept (03 §10.1).
-            get(|| async {
-                (
-                    [
-                        (API_VERSION_HEADER, API_VERSION),
-                        (axum::http::header::CACHE_CONTROL.as_str(), "no-store"),
-                    ],
-                    "ok",
-                )
-            }),
+            get(|| async { http_cache::no_store(([(API_VERSION_HEADER, API_VERSION)], "ok")) }),
         )
         .merge(listed)
         .merge(extra)

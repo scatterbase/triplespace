@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use triplespace_client::settings::{Pref, Preferences, Saved};
@@ -807,12 +807,7 @@ async fn post_appearance(
         return pages::see_other(&back, &[]);
     }
     if !same_origin(headers, incoming.host()) {
-        return (
-            StatusCode::FORBIDDEN,
-            [(header::CACHE_CONTROL, "no-store")],
-            "Forbidden\n",
-        )
-            .into_response();
+        return pages::no_store((StatusCode::FORBIDDEN, "Forbidden\n"));
     }
     let current = cx.prefs.clone().unwrap_or_default();
     let mut set = Map::new();

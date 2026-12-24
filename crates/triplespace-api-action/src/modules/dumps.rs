@@ -190,21 +190,20 @@ async fn file(d: &Dumps, name: &str, file: &str, local: bool) -> Response {
     {
         headers.insert(header::ETAG, v);
     }
-    if let Ok(v) = cache_control(by_name && file != "manifest.json").parse() {
-        headers.insert(header::CACHE_CONTROL, v);
-    }
+    cached(headers, by_name && file != "manifest.json");
     response
 }
 
-/// `Cache-Control` of a served file. A dump never changes once written, so a file asked
-/// for by its dump's name is immutable; `latest` names another dump after the next one is
-/// written, so what is asked for through it is kept only briefly, as a manifest is.
-fn cache_control(immutable: bool) -> &'static str {
-    if immutable {
-        "public, max-age=31536000, immutable"
-    } else {
-        "public, max-age=300"
-    }
+/// Writes the caching of a served file ([`crate::http_cache::CachePolicy::dump`]). A dump
+/// never changes once written, so a file asked for by its dump's name is immutable;
+/// `latest` names another dump after the next one is written, so what is asked for
+/// through it is kept only briefly, as a manifest is. A dump is served to anyone alike.
+fn cached(headers: &mut axum::http::HeaderMap, named: bool) {
+    use crate::http_cache::{CachePolicy, open_get, tenant, write};
+    let policy = open_get().map_or_else(CachePolicy::private, |proof| {
+        CachePolicy::dump(proof, &tenant(), named)
+    });
+    write(&policy, headers);
 }
 
 /// `GET /dumps/`.
@@ -395,8 +394,6 @@ pub async fn bundle_file(
         h.insert(header::CONTENT_TYPE, v);
     }
     h.insert(header::CONTENT_LENGTH, len.into());
-    if let Ok(v) = cache_control(by_name).parse() {
-        h.insert(header::CACHE_CONTROL, v);
-    }
+    cached(h, by_name);
     response
 }

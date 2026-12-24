@@ -11,6 +11,23 @@ use crate::{S_MAXAGE, STALE_WHILE_REVALIDATE};
 /// cache does, resting on the purge of their subject (0039 §7).
 const IMMUTABLE: &str = "public, max-age=86400, s-maxage=2592000";
 
+/// How long a client keeps the same bytes where its own identity opened them (12 §4.4).
+const KEPT: &str = "private, max-age=86400";
+
+/// A file under a name that says its content: kept for a year, and never asked for again.
+const FOREVER: &str = "public, max-age=31536000, immutable";
+
+/// How long a client may keep a [`CachePolicy::stable`] answer without revalidating, and
+/// the ceiling of the web tier's `web.cache.max_ttl` (0057 §5).
+pub const STABLE_MAX_AGE: u32 = 60;
+
+/// How long a dump's listing, or a file asked for as `latest`, is kept (14 §3).
+const DUMP_LISTING: u32 = 300;
+
+/// How long one of the site's own files is kept under a name that does not say its
+/// content.
+const ASSET: u32 = 60;
+
 /// What a response varies by where a shared cache may keep it (03 §10.1).
 const VARY: &str = "Accept, Accept-Language";
 
@@ -70,15 +87,35 @@ pub enum TenantWide {
     Version,
     /// A registry.
     Registry,
+    /// An answer that names no subject, from a route that has yet to say which of the
+    /// others it is: what the API's central writer gives an answer with no subject. A new
+    /// route names one of the others.
+    Unsaid,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Kind {
     Private,
     NoStore,
+    /// The client that asked keeps it for a day: bytes its own identity opened.
+    Kept,
     Public(BTreeSet<Subject>),
     TenantWide(TenantWide),
+    /// [`Kind::TenantWide`], also kept by clients for [`STABLE_MAX_AGE`].
+    Stable(TenantWide),
     Immutable(Subject),
+    /// Anyone may keep it and must revalidate it each time.
+    Revalidated,
+    /// A dump's file: for good under its dump's name, briefly otherwise.
+    Dump {
+        named: bool,
+    },
+    /// One of the site's own files: for good under a hashed name, briefly otherwise.
+    Asset {
+        hashed: bool,
+    },
+    /// A page drawn from public answers, with their tags.
+    Drawn(BTreeSet<Tag>),
 }
 
 /// A response's caching. Its constructors are the only ways to make one, and
@@ -160,10 +197,77 @@ impl CachePolicy {
         }
     }
 
+    /// Bytes the caller's own identity opened: the client that asked keeps them for a day
+    /// (12 §4.4), and no shared cache does.
+    #[must_use]
+    pub fn kept() -> Self {
+        Self {
+            tenant: String::new(),
+            kind: Kind::Kept,
+        }
+    }
+
+    /// [`CachePolicy::tenant_wide`] for an answer no purge, erasure or moderation can
+    /// change (`meta=siteinfo`, the version): clients keep it too, for
+    /// [`STABLE_MAX_AGE`], so the web tier reuses it without revalidating (0057 §5).
+    #[must_use]
+    pub fn stable(_: Cacheable, tenant: &str, why: TenantWide) -> Self {
+        Self {
+            tenant: tenant.to_owned(),
+            kind: Kind::Stable(why),
+        }
+    }
+
+    /// A document anyone may keep and must revalidate each time by its `ETag`: a
+    /// credential, whose status may change at any moment (08).
+    #[must_use]
+    pub fn revalidated(_: Cacheable, tenant: &str) -> Self {
+        Self {
+            tenant: tenant.to_owned(),
+            kind: Kind::Revalidated,
+        }
+    }
+
+    /// A dump's file (14 §3). A dump never changes once written, so a file asked for by
+    /// its dump's name (`named`) is kept for good; `latest` names another dump after the
+    /// next is written, so what is asked for through it, a manifest or a listing is kept
+    /// briefly.
+    #[must_use]
+    pub fn dump(_: Cacheable, tenant: &str, named: bool) -> Self {
+        Self {
+            tenant: tenant.to_owned(),
+            kind: Kind::Dump { named },
+        }
+    }
+
+    /// One of the site's own files, the same for every tenant and every caller, so it
+    /// takes no proof and no tenant: kept for good under a name that holds its hash
+    /// (`hashed`), briefly otherwise.
+    #[must_use]
+    pub fn asset(hashed: bool) -> Self {
+        Self {
+            tenant: String::new(),
+            kind: Kind::Asset { hashed },
+        }
+    }
+
+    /// A page of the site drawn from answers that were each public (03 §10.3): kept as an
+    /// answer about subjects is, and tagged with `tags`, the answers' own, as the site
+    /// read them. The site holds tags and no subjects, since it reaches the instance
+    /// only through its API; the tenant's tag is among them, as it is on every public
+    /// answer.
+    #[must_use]
+    pub fn drawn(_: Cacheable, tags: impl IntoIterator<Item = Tag>) -> Self {
+        Self {
+            tenant: String::new(),
+            kind: Kind::Drawn(tags.into_iter().collect()),
+        }
+    }
+
     /// Whether a shared cache may keep the answer.
     #[must_use]
     pub fn is_public(&self) -> bool {
-        !matches!(self.kind, Kind::Private | Kind::NoStore)
+        !matches!(self.kind, Kind::Private | Kind::NoStore | Kind::Kept)
     }
 
     /// The policy of something built from two inputs (03 §10.3): public only if both are,
@@ -173,23 +277,31 @@ impl CachePolicy {
         let subjects = |kind: Kind| match kind {
             Kind::Public(subjects) => subjects,
             Kind::Immutable(subject) => BTreeSet::from([subject]),
-            Kind::TenantWide(_) | Kind::Private | Kind::NoStore => BTreeSet::new(),
+            _ => BTreeSet::new(),
+        };
+        // An input about no one target says why; the first to say so is kept.
+        let why = |kind: &Kind| match kind {
+            Kind::TenantWide(why) | Kind::Stable(why) => *why,
+            _ => TenantWide::Unsaid,
         };
         match (&self.kind, &other.kind) {
             (Kind::NoStore, _) | (_, Kind::NoStore) => Self::no_store(),
-            (Kind::Private, _) | (_, Kind::Private) => Self::private(),
+            (Kind::Private | Kind::Kept, _) | (_, Kind::Private | Kind::Kept) => Self::private(),
             // Two tenants' answers on one page have no one tenant's tag to lapse by.
             _ if self.tenant != other.tenant => Self::private(),
-            (Kind::TenantWide(why), Kind::TenantWide(_)) => Self {
-                tenant: self.tenant,
-                kind: Kind::TenantWide(*why),
-            },
             _ => {
+                let said = why(&self.kind);
                 let mut all = subjects(self.kind);
                 all.extend(subjects(other.kind));
                 Self {
                     tenant: self.tenant,
-                    kind: Kind::Public(all),
+                    // The shortest any input is kept for: neither a stable answer's
+                    // minute at the client nor a file's long life passes to the page.
+                    kind: if all.is_empty() {
+                        Kind::TenantWide(said)
+                    } else {
+                        Kind::Public(all)
+                    },
                 }
             }
         }
@@ -200,12 +312,19 @@ impl CachePolicy {
     #[must_use]
     pub fn tags(&self) -> Vec<Tag> {
         let mut tags: BTreeSet<Tag> = match &self.kind {
-            Kind::Private | Kind::NoStore => return Vec::new(),
+            Kind::Private | Kind::NoStore | Kind::Kept | Kind::Asset { .. } => return Vec::new(),
             Kind::Public(subjects) => subjects.iter().flat_map(Subject::tags).collect(),
-            Kind::TenantWide(_) => BTreeSet::new(),
+            Kind::TenantWide(_) | Kind::Stable(_) | Kind::Revalidated | Kind::Dump { .. } => {
+                BTreeSet::new()
+            }
             Kind::Immutable(subject) => subject.tags().into_iter().collect(),
+            Kind::Drawn(tags) => tags.clone(),
         };
-        tags.insert(Tag::Tenant(self.tenant.clone()));
+        // An answer for no tenant, such as one on a host that names none, has no tag of
+        // a tenant's to lapse by.
+        if !self.tenant.is_empty() {
+            tags.insert(Tag::Tenant(self.tenant.clone()));
+        }
         tags.into_iter().collect()
     }
 
@@ -225,15 +344,30 @@ impl CachePolicy {
         let cache_control = match &self.kind {
             Kind::Private => "private, no-cache".to_owned(),
             Kind::NoStore => "private, no-store".to_owned(),
-            Kind::Public(_) => short(s_maxage),
+            Kind::Kept => KEPT.to_owned(),
+            Kind::Public(_) | Kind::Drawn(_) => short(s_maxage),
             Kind::TenantWide(_) => short(S_MAXAGE),
+            Kind::Stable(_) => format!(
+                "public, max-age={STABLE_MAX_AGE}, s-maxage={S_MAXAGE}, \
+                 stale-while-revalidate={STALE_WHILE_REVALIDATE}"
+            ),
             Kind::Immutable(_) => IMMUTABLE.to_owned(),
+            Kind::Revalidated => "public, no-cache".to_owned(),
+            Kind::Dump { named: true } | Kind::Asset { hashed: true } => FOREVER.to_owned(),
+            Kind::Dump { named: false } => format!("public, max-age={DUMP_LISTING}"),
+            Kind::Asset { hashed: false } => format!("public, max-age={ASSET}"),
         };
-        let tags: Vec<String> = self.tags().iter().map(Tag::to_string).collect();
+        // In the order of their text, which is the order a reader of the header sees.
+        let mut tags: Vec<String> = self.tags().iter().map(Tag::to_string).collect();
+        tags.sort_unstable();
         Headers {
             cache_control,
             cache_tag: (!tags.is_empty()).then(|| tags.join(", ")),
-            vary: matches!(self.kind, Kind::Public(_) | Kind::TenantWide(_)).then_some(VARY),
+            vary: matches!(
+                self.kind,
+                Kind::Public(_) | Kind::TenantWide(_) | Kind::Stable(_) | Kind::Drawn(_)
+            )
+            .then_some(VARY),
         }
     }
 
@@ -333,7 +467,7 @@ mod tests {
         );
         assert_eq!(
             h.cache_tag.as_deref(),
-            Some("page:17, entity:Q42, tenant:lb")
+            Some("entity:Q42, page:17, tenant:lb")
         );
         assert_eq!(h.vary, Some("Accept, Accept-Language"));
         assert_eq!(
@@ -374,8 +508,68 @@ mod tests {
         );
         assert_eq!(
             media.cache_tag.as_deref(),
-            Some("page:42, tenant:lb, record:7:9, file:lb:42, blob:lb:ab")
+            Some("blob:lb:ab, file:lb:42, page:42, record:7:9, tenant:lb")
         );
+    }
+
+    // 0127 §1 (A5); 03 §10.4: the kinds an answer of one of four sorts is written as,
+    // each with its own keeping: a stable answer, a revalidated document, a dump's file,
+    // one of the site's own files, and bytes the caller's identity opened.
+    #[test]
+    fn the_kinds_with_a_keeping_of_their_own() {
+        let stable = CachePolicy::stable(proof(), "lb", TenantWide::Settings).headers(10);
+        assert_eq!(
+            stable.cache_control,
+            "public, max-age=60, s-maxage=60, stale-while-revalidate=300"
+        );
+        assert_eq!(stable.cache_tag.as_deref(), Some("tenant:lb"));
+        assert_eq!(stable.vary, Some("Accept, Accept-Language"));
+        let credential = CachePolicy::revalidated(proof(), "lb").headers(10);
+        assert_eq!(credential.cache_control, "public, no-cache");
+        assert_eq!(credential.cache_tag.as_deref(), Some("tenant:lb"));
+        let dump = |named| CachePolicy::dump(proof(), "lb", named).headers(10);
+        assert_eq!(
+            dump(true).cache_control,
+            "public, max-age=31536000, immutable"
+        );
+        assert_eq!(dump(false).cache_control, "public, max-age=300");
+        assert_eq!(dump(true).cache_tag.as_deref(), Some("tenant:lb"));
+        let asset = |hashed| CachePolicy::asset(hashed).headers(10);
+        assert_eq!(
+            asset(true).cache_control,
+            "public, max-age=31536000, immutable"
+        );
+        assert_eq!(asset(false).cache_control, "public, max-age=60");
+        assert_eq!(asset(true).cache_tag, None);
+        assert!(CachePolicy::asset(true).is_public());
+        let kept = CachePolicy::kept();
+        assert_eq!(kept.headers(10).cache_control, "private, max-age=86400");
+        assert_eq!(kept.headers(10).cache_tag, None);
+        assert!(!kept.is_public());
+        // A page of the site carries the tags of the answers it is drawn from.
+        let page = CachePolicy::drawn(
+            proof(),
+            [Tag::Tenant("lb".into()), Tag::Page(3), Tag::Page(3)],
+        )
+        .headers(10);
+        assert_eq!(
+            page.cache_control,
+            "public, max-age=0, s-maxage=10, stale-while-revalidate=50"
+        );
+        assert_eq!(page.cache_tag.as_deref(), Some("page:3, tenant:lb"));
+        // An answer for no tenant carries no tenant's tag.
+        let nowhere = CachePolicy::tenant_wide(proof(), "", TenantWide::Version).headers(10);
+        assert_eq!(nowhere.cache_tag, None);
+        // On a page, a stable input is the tenant's alone, and bytes kept privately make
+        // the page private.
+        let stable = || CachePolicy::stable(proof(), "lb", TenantWide::Settings);
+        let page = || CachePolicy::public(proof(), "lb", [Subject::Page(1)]).unwrap();
+        assert_eq!(
+            stable().meet(stable()),
+            CachePolicy::tenant_wide(proof(), "lb", TenantWide::Settings)
+        );
+        assert_eq!(page().meet(stable()), page());
+        assert_eq!(page().meet(CachePolicy::kept()), CachePolicy::private());
     }
 
     // 0127 §1; 03 §10.3: a page's policy is the meet of its inputs': public only if every
@@ -387,7 +581,7 @@ mod tests {
         let list = || CachePolicy::tenant_wide(proof(), "lb", TenantWide::List);
         assert_eq!(
             page().meet(entity()).headers(60).cache_tag.as_deref(),
-            Some("page:1, entity:Q1, tenant:lb")
+            Some("entity:Q1, page:1, tenant:lb")
         );
         assert_eq!(
             page().meet(list()).headers(60).cache_tag.as_deref(),

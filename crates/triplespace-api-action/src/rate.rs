@@ -59,6 +59,8 @@ pub struct Scope {
     /// session itself, so the caller is looked up again from then on.
     stale: AtomicBool,
     tenant: Mutex<Option<(String, Tenant)>>,
+    /// The deployment's `cache.s_maxage` (03 §10.1), which a public answer is written at.
+    s_maxage: u32,
     caller: Mutex<Option<Held>>,
     /// The client's address, for the autoblocks it is under (09 §3.5).
     client: Mutex<Option<IpAddr>>,
@@ -80,6 +82,7 @@ impl Scope {
             page,
             stale: AtomicBool::new(false),
             tenant: Mutex::new(None),
+            s_maxage: app.s_maxage(),
             caller: Mutex::new(None),
             client: Mutex::new(None),
             stats: app.stats().clone(),
@@ -89,6 +92,23 @@ impl Scope {
     fn current() -> Option<Arc<Self>> {
         REQUEST.try_with(Arc::clone).ok()
     }
+}
+
+/// What the one writer of the caching headers takes from the request
+/// ([`crate::http_cache::write`]): the slug of the tenant it resolved, empty where it
+/// resolved none, and the deployment's `s-maxage`. Outside a request, no tenant and the
+/// default.
+pub(crate) fn cache_scope() -> (String, u32) {
+    let Some(scope) = Scope::current() else {
+        return (String::new(), crate::http_cache::S_MAXAGE);
+    };
+    let slug = scope
+        .tenant
+        .lock()
+        .ok()
+        .and_then(|t| t.as_ref().map(|(_, t)| t.slug.clone()))
+        .unwrap_or_default();
+    (slug, scope.s_maxage)
 }
 
 /// The address of the client this request came from, where the request's layer knows
@@ -423,10 +443,9 @@ fn refused(path: &str, wait: u64) -> Response {
         )
             .into_response()
     };
-    let h = r.headers_mut();
-    h.insert(header::RETRY_AFTER, HeaderValue::from(wait));
-    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    r
+    r.headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from(wait));
+    crate::http_cache::no_store(r)
 }
 
 /// The API's layer, inside [`crate::forwarded::layer`]: counts the request in the `read`
@@ -437,11 +456,10 @@ pub async fn layer(State(app): State<App>, req: Request, next: Next) -> Response
         && scope.page
     {
         let reads = matches!(*req.method(), Method::GET | Method::HEAD);
-        let mut r = next.run(req).await;
+        let r = next.run(req).await;
         if !reads {
             scope.stale.store(true, Ordering::Relaxed);
         }
-        tag_tenant(&mut r);
         return r;
     }
     if req.uri().path() == "/healthz" {
@@ -458,52 +476,17 @@ pub async fn layer(State(app): State<App>, req: Request, next: Next) -> Response
     REQUEST
         .scope(Scope::new(&app, false), async move {
             match Box::pin(admit(&app, &origin, req.headers(), writes)).await {
-                Ok(()) => {
-                    let mut r = next.run(req).await;
-                    tag_tenant(&mut r);
-                    proxy_s_maxage(&mut r, app.s_maxage());
-                    r
-                }
+                Ok(()) => next.run(req).await,
                 Err(wait) => refused(req.uri().path(), wait),
             }
         })
         .await
 }
 
-/// Adds the tenant's tag to a public answer (03 §9.6; 0014 A36), once, whichever route
-/// built it: the tenant is the one the request resolved, and an answer for no tenant, or
-/// one that is not public, is left as it is.
-fn tag_tenant(r: &mut Response) {
-    let public = r
-        .headers()
-        .get(header::CACHE_CONTROL)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.starts_with("public"));
-    if !public {
-        return;
-    }
-    let Some(slug) = Scope::current().and_then(|s| {
-        s.tenant
-            .lock()
-            .ok()
-            .and_then(|t| t.as_ref().map(|(_, t)| t.slug.clone()))
-    }) else {
-        return;
-    };
-    let tag = crate::http_cache::tenant_tag(&slug);
-    let value = match r.headers().get("cache-tag").and_then(|v| v.to_str().ok()) {
-        Some(v) if v.split(',').any(|t| t.trim() == tag) => return,
-        Some(v) if !v.trim().is_empty() => format!("{v}, {tag}"),
-        _ => tag,
-    };
-    if let Ok(v) = HeaderValue::from_str(&value) {
-        r.headers_mut().insert("cache-tag", v);
-    }
-}
-
-/// Gives a public answer the deployment's `s-maxage` (`cache.s_maxage`; 03 §9.6 step 3,
-/// §10.1), whichever route built it ([`crate::http_cache::with_s_maxage`]). With the purge
-/// hook and the `Cache-Tag`s, implements 0014 §5 rule 3 (A43).
+/// Gives a public page of the embedded site the deployment's `s-maxage` (`cache.s_maxage`;
+/// 03 §9.6 step 3, §10.1; [`crate::http_cache::with_s_maxage`]); the API's own answers
+/// are written with it ([`crate::http_cache::write`]). With the purge hook and the
+/// `Cache-Tag`s, implements 0014 §5 rule 3 (A43).
 fn proxy_s_maxage(r: &mut Response, s_maxage: u32) {
     let Some(value) = r
         .headers()
