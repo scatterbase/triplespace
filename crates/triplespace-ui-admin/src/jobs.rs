@@ -408,8 +408,11 @@ pub fn job_model(m: &Messages, info: &JobInfo, viewer: &Viewer) -> JobPage {
     if let Some(r) = &info.requested_by {
         header.push(Fact {
             label: m.get("ts-job-requested-by"),
-            value: r.clone(),
-            href: Some(format!("/wiki/Special:Contributions/{}", title_url(r))),
+            value: r.shown().to_string(),
+            href: Some(format!(
+                "/wiki/Special:Contributions/{}",
+                title_url(r.shown())
+            )),
             mono: false,
         });
     }
@@ -444,8 +447,11 @@ pub fn job_model(m: &Messages, info: &JobInfo, viewer: &Viewer) -> JobPage {
         if let Some(o) = &info.operator {
             header.push(Fact {
                 label: m.get("ts-job-operator"),
-                value: o.clone(),
-                href: Some(format!("/wiki/Special:Contributions/{}", title_url(o))),
+                value: o.shown().to_string(),
+                href: Some(format!(
+                    "/wiki/Special:Contributions/{}",
+                    title_url(o.shown())
+                )),
                 mono: false,
             });
         }

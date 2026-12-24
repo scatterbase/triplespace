@@ -1,22 +1,34 @@
 //! Jobs as recorded: `view.job` and `view.job_reject`.
 //!
 //! A job is its owner's and the job managers' to read; which of them the caller is, the
-//! handler decides with the row.
+//! handler decides with the row. A row read for a response ([`list`], [`get`]) holds the
+//! account the job runs as the way its reader may see it and whether the job is the
+//! reader's own, and no key (09 §9.9); [`held`] is the read with the key, for a write and
+//! for a route that tells a job to its own account alone.
 
 use scatter_log_postgres::PgClient;
 use serde_json::Value;
 use tokio_postgres::Error;
 
-/// A job's record.
+use crate::acl_read::Viewer;
+use crate::shown::ShownActor;
+
+/// A job's record as a reader is shown it.
 #[derive(Debug, Clone)]
 pub struct Job {
     /// Its ID.
     pub job_id: i64,
-    /// The account it runs as: its key, which a response writes only as the reader's
-    /// [`crate::shown::ShownActor`] gives it (09 §9.9).
-    pub actor_key: String,
-    /// Who asked for it.
-    pub requested_by: Option<String>,
+    /// The account it runs as, as the reader may see it (09 §9.9): the row holds no key,
+    /// so a serializer has none to write for a hidden account.
+    pub actor: ShownActor,
+    /// Whether the job is the reader's own. The key decides it where the row is read, so
+    /// that an account whose name is hidden from itself still reads its own job whole.
+    pub own: bool,
+    /// The operator a batch is keyed by (0104 §1), as the reader may see them; `None` for
+    /// a job that is no batch.
+    pub operator: Option<ShownActor>,
+    /// The account it was run on behalf of (07 §4.6), as the reader may see them.
+    pub requested_by: Option<ShownActor>,
     /// Its source: a provider, or a kind of job.
     pub source: String,
     /// The source's version.
@@ -54,11 +66,34 @@ macro_rules! job_columns {
     };
 }
 
-fn job_of(r: &tokio_postgres::Row) -> Job {
+/// The key of the account a row's job runs as.
+fn key_of(r: &tokio_postgres::Row) -> String {
+    r.get(1)
+}
+
+/// The key of the operator a row's batch is keyed by, which its parameters hold.
+fn operator_of(r: &tokio_postgres::Row) -> Option<String> {
+    let params: Value = r.get(8);
+    params
+        .get("batch")
+        .and(params.get("operator"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+fn job_of(
+    r: &tokio_postgres::Row,
+    actor: ShownActor,
+    own: bool,
+    operator: Option<ShownActor>,
+    requested_by: Option<ShownActor>,
+) -> Job {
     Job {
         job_id: r.get(0),
-        actor_key: r.get(1),
-        requested_by: r.get(2),
+        actor,
+        own,
+        operator,
+        requested_by,
         source: r.get(3),
         source_version: r.get(4),
         adapter_version: r.get(5),
@@ -75,18 +110,57 @@ fn job_of(r: &tokio_postgres::Row) -> Job {
     }
 }
 
-/// The tenant's jobs, the newest first, of one status when given. At most `limit`.
+/// The rows as `viewer` is shown them: each with its account as the viewer may see it, and
+/// as the reader's own where its key is `own`.
+async fn shown<C: PgClient>(
+    client: &C,
+    viewer: &Viewer,
+    own: Option<&str>,
+    rows: &[tokio_postgres::Row],
+) -> Result<Vec<Job>, String> {
+    let mut keys: Vec<String> = rows
+        .iter()
+        .flat_map(|r| {
+            std::iter::once(key_of(r))
+                .chain(operator_of(r))
+                .chain(r.get::<_, Option<String>>(2))
+        })
+        .collect();
+    keys.sort();
+    keys.dedup();
+    let actors = viewer.actors(client, &keys).await?;
+    let shown = |key: &str| actors.get(key).cloned().unwrap_or_else(ShownActor::hidden);
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let key = key_of(r);
+            let operator = operator_of(r).map(|o| shown(&o));
+            let requested_by = r.get::<_, Option<String>>(2).map(|k| shown(&k));
+            job_of(
+                r,
+                shown(&key),
+                own == Some(key.as_str()),
+                operator,
+                requested_by,
+            )
+        })
+        .collect())
+}
+
+/// The viewer's tenant's jobs, the newest first, of one status when given, as the viewer
+/// is shown them; `own` is the key of the account the reader acts as. At most `limit`.
 ///
 /// # Errors
 ///
 /// The database's.
 pub async fn list<C: PgClient>(
     client: &C,
-    tenant: &str,
+    viewer: &Viewer,
+    own: Option<&str>,
     status: Option<&str>,
     limit: i64,
-) -> Result<Vec<Job>, Error> {
-    Ok(client
+) -> Result<Vec<Job>, String> {
+    let rows = client
         .query(
             concat!(
                 "SELECT ",
@@ -95,32 +169,84 @@ pub async fn list<C: PgClient>(
                  WHERE j.tenant = $1 AND ($2::text IS NULL OR j.status = $2)
                  ORDER BY j.job_id DESC LIMIT $3"
             ),
-            &[&tenant, &status, &limit],
+            &[&viewer.tenant, &status, &limit],
         )
-        .await?
-        .iter()
-        .map(job_of)
-        .collect())
+        .await
+        .map_err(|e| crate::common::describe(&e))?;
+    shown(client, viewer, own, &rows).await
 }
 
-/// One job of the tenant.
+/// One job of the viewer's tenant, as the viewer is shown it ([`list`]).
 ///
 /// # Errors
 ///
 /// The database's.
-pub async fn get<C: PgClient>(client: &C, tenant: &str, job_id: i64) -> Result<Option<Job>, Error> {
-    let row = client
-        .query_opt(
+pub async fn get<C: PgClient>(
+    client: &C,
+    viewer: &Viewer,
+    own: Option<&str>,
+    job_id: i64,
+) -> Result<Option<Job>, String> {
+    let rows = client
+        .query(
             concat!(
                 "SELECT ",
                 job_columns!(),
                 " FROM view.job j
                  WHERE j.tenant = $1 AND j.job_id = $2"
             ),
+            &[&viewer.tenant, &job_id],
+        )
+        .await
+        .map_err(|e| crate::common::describe(&e))?;
+    Ok(shown(client, viewer, own, &rows).await?.pop())
+}
+
+/// What a write on a job, or a route that tells a job to its own account alone, reads of
+/// it: the key of the account it runs as, with which the caller decides whose the job is
+/// before anything of it is told. A write's read of its own target (09 §9.3); a response
+/// that lists a job reads [`get`].
+#[derive(Debug, Clone)]
+pub struct Held {
+    /// The key of the account it runs as.
+    pub actor_key: String,
+    /// Its source: a provider, or a kind of job.
+    pub source: String,
+    /// Its mode.
+    pub mode: Option<String>,
+    /// Its parameters.
+    pub params: Value,
+    /// `running`, `finished`, `failed`, ….
+    pub status: String,
+    /// What it counted, or its error.
+    pub counts: Option<Value>,
+}
+
+/// One job of the tenant as [`Held`].
+///
+/// # Errors
+///
+/// The database's.
+pub async fn held<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    job_id: i64,
+) -> Result<Option<Held>, Error> {
+    let row = client
+        .query_opt(
+            "SELECT j.actor_key, j.source, j.mode, j.params, j.status, j.counts
+             FROM view.job j WHERE j.tenant = $1 AND j.job_id = $2",
             &[&tenant, &job_id],
         )
         .await?;
-    Ok(row.as_ref().map(job_of))
+    Ok(row.map(|r| Held {
+        actor_key: r.get(0),
+        source: r.get(1),
+        mode: r.get(2),
+        params: r.get(3),
+        status: r.get(4),
+        counts: r.get(5),
+    }))
 }
 
 /// The lines a job rejected, in order: the line, the key it matched on and the reason.

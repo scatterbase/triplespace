@@ -19,9 +19,10 @@ use serde_json::{Value, json};
 use triplespace_api_action::App;
 use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::http_cache::{self, Class};
-use triplespace_api_ingest::jobs::{QueuedJob, queued, queued_one};
+use triplespace_api_ingest::jobs::{QueuedJob, queued_one_shown, queued_shown};
 use triplespace_projections::queries::{self, jobs::Job as JobRecord};
 use triplespace_projections::read::iso8601;
+use triplespace_projections::shown::ShownActor;
 
 use crate::entity_route::{error, internal};
 use crate::settings::prelude_inside;
@@ -49,7 +50,9 @@ fn micros(t: std::time::SystemTime) -> u64 {
 fn job_json(r: &JobRecord) -> Value {
     let JobRecord {
         job_id,
-        actor_key: _,
+        actor: _,
+        own: _,
+        operator,
         requested_by,
         source,
         source_version: version,
@@ -65,6 +68,15 @@ fn job_json(r: &JobRecord) -> Value {
         sweep_count,
         sweep_threshold,
     } = r.clone();
+    // The accounts a job's parameters name are written beside them, as the reader may see
+    // them, and not in the parameters, where they are bare keys (09 §9.9; 0128 A9).
+    let mut told = params.clone();
+    if let Some(m) = told.as_object_mut() {
+        m.remove("requested_by");
+        if m.contains_key("batch") {
+            m.remove("operator");
+        }
+    }
     let mut v = json!({
         "id": job_id,
         "status": status,
@@ -73,8 +85,8 @@ fn job_json(r: &JobRecord) -> Value {
         "version": version,
         "adapter": adapter,
         "graph": graph,
-        "params": params,
-        "requested_by": requested_by,
+        "params": told,
+        "requested_by": requested_by.as_ref().map_or(Value::Null, crate::actor::actor_json),
         "started": iso8601(micros(started)),
         "finished": finished.map(|t| iso8601(micros(t))),
         "links": {"page": format!("/wiki/Special:Jobs/{job_id}")},
@@ -124,58 +136,55 @@ fn job_json(r: &JobRecord) -> Value {
         }
         _ => {}
     }
-    // A batch's hash and operator, never its value (0104 §1).
+    // A batch's hash and operator, never its value (0104 §1): the operator as the reader
+    // may see them, as any actor is written (09 §9.9).
     if let Some(b) = params.get("batch") {
         v["batch"] = b.clone();
-        v["operator"] = params.get("operator").cloned().unwrap_or(Value::Null);
+        v["operator"] = operator
+            .as_ref()
+            .map_or(Value::Null, crate::actor::actor_json);
     }
     v
 }
 
-/// Who reads a job: whether the whole row is theirs to read, and the accounts that ran the
-/// jobs as they may see them (09 §9.9; 0128 §1).
+/// A job's row for its reader: the account that ran it as the reader may see it, whether
+/// the job is the reader's own, and whether it waits for or runs under the runner. The
+/// reads that take the viewer gave the first two with the row, which holds no key (09
+/// §9.9; 0128 §1).
+struct Listed {
+    actor: ShownActor,
+    own: bool,
+    queued: bool,
+    row: Value,
+}
+
+/// Who reads a job: whether a row that is not their own is theirs to read whole.
 struct Reader {
-    key: Option<String>,
     view_rejects: bool,
-    actors: std::collections::HashMap<String, triplespace_projections::shown::ShownActor>,
 }
 
 impl Reader {
-    /// The reader of the jobs `actors` ran.
-    async fn of(
-        app: &App,
-        client: &tokio_postgres::Client,
-        tenant: &str,
-        caller: &triplespace_api_action::auth::Caller,
-        actors: &[String],
-    ) -> Result<Self, String> {
-        let viewer =
-            triplespace_api_action::pages::viewer_of(app, client, tenant, &caller.effective)
-                .await?;
-        Ok(Self {
-            key: caller.identity.actor_key.clone(),
+    fn of(caller: &triplespace_api_action::auth::Caller) -> Self {
+        Self {
             view_rejects: caller.require("ts-viewrejects").is_ok(),
-            actors: viewer.actors(client, actors).await?,
-        })
+        }
     }
 
-    /// Whether the job `actor` ran is this reader's to read whole (0118 A5). A job that
-    /// waits or runs under the runner is its submitter's alone: its parameters are the
-    /// request as it was made (0104 A20).
-    fn whole(&self, actor: &str, queued: bool) -> bool {
-        self.key.as_deref() == Some(actor) || (self.view_rejects && !queued)
+    /// Whether a job is this reader's to read whole (0118 A5). A job that waits or runs
+    /// under the runner is its submitter's alone: its parameters are the request as it was
+    /// made (0104 A20).
+    fn whole(&self, job: &Listed) -> bool {
+        job.own || (self.view_rejects && !job.queued)
     }
 
-    /// The public form of the row of a job `actor` ran (0118 A5): without what can name a
-    /// target its reader may not read, and with the account as the reader may see it,
-    /// `null` where its name is hidden from them (09 §6.3, §9.9). The key decides whose the
-    /// row is and is not written from here.
-    fn shown(&self, mut v: Value, actor: &str, queued: bool) -> Value {
-        v["actor"] = self
-            .actors
-            .get(actor)
-            .map_or(Value::Null, crate::actor::actor_json);
-        if !self.whole(actor, queued) {
+    /// The public form of a job's row (0118 A5): without what can name a target its reader
+    /// may not read, and with the account as the reader may see it, `null` where its name
+    /// is hidden from them (09 §6.3, §9.9).
+    fn shown(&self, job: Listed) -> Value {
+        let whole = self.whole(&job);
+        let mut v = job.row;
+        v["actor"] = crate::actor::actor_json(&job.actor);
+        if !whole {
             v["params"] = Value::Null;
             if let Some(m) = v.as_object_mut() {
                 m.remove("rejects");
@@ -193,7 +202,7 @@ impl Reader {
 /// parameters are the request as its submitter made it, which may name what only they
 /// read (an export's pages); [`Reader::shown`] withholds them (0104 §6, A20; 0118 A5), and
 /// writes the account that submitted it.
-fn queued_json(q: &QueuedJob) -> Value {
+fn queued_json(q: &QueuedJob<ShownActor>) -> Value {
     let mut v = json!({
         "id": q.job_id,
         "status": if q.running { "running" } else { "queued" },
@@ -247,24 +256,39 @@ pub async fn list(
         .and_then(|l| l.parse::<i64>().ok())
         .unwrap_or(50)
         .clamp(1, LIMIT);
-    // Each row with the key of the account that ran it, which the reader writes.
-    let mut jobs: Vec<(String, Value)> = Vec::new();
+    let viewer = match triplespace_api_action::pages::viewer_of(
+        &app,
+        &client,
+        &tenant.slug,
+        &caller.effective,
+    )
+    .await
+    {
+        Ok(v) => v,
+        Err(e) => return internal(&e),
+    };
+    let own = caller.identity.actor_key.as_deref();
+    let mut jobs: Vec<Listed> = Vec::new();
     // What waits for the runner, and what runs under it, oldest first.
     if status.is_none_or(|s| s == "queued" || s == "running") {
-        let rows = match queued(&**client, &tenant.slug).await {
+        let rows = match queued_shown(&**client, &viewer, own).await {
             Ok(r) => r,
             Err(e) => return internal(&e),
         };
-        for r in &rows {
+        for (r, own) in rows {
             if status.is_none_or(|s| (s == "running") == r.running) {
-                jobs.push((r.actor.clone(), queued_json(r)));
+                jobs.push(Listed {
+                    row: queued_json(&r),
+                    actor: r.actor,
+                    own,
+                    queued: true,
+                });
             }
         }
     }
     // The rows so far are the queue's, the rest the finished jobs' records.
-    let in_queue = jobs.len();
     if status != Some("queued") {
-        let rows = match queries::jobs::list(&**client, &tenant.slug, status, limit).await {
+        let rows = match queries::jobs::list(&**client, &viewer, own, status, limit).await {
             Ok(r) => r,
             Err(e) => return internal(&e),
         };
@@ -273,30 +297,25 @@ pub async fn list(
         let held: BTreeMap<u64, usize> = jobs
             .iter()
             .enumerate()
-            .filter_map(|(i, (_, j))| j["id"].as_u64().map(|id| (id, i)))
+            .filter_map(|(i, j)| j.row["id"].as_u64().map(|id| (id, i)))
             .collect();
-        for r in &rows {
-            let v = job_json(r);
+        for r in rows {
+            let v = job_json(&r);
             if let Some(&i) = v["id"].as_u64().and_then(|id| held.get(&id)) {
-                jobs[i].1["started"] = v["started"].clone();
-                jobs[i].1["graph"] = v["graph"].clone();
+                jobs[i].row["started"] = v["started"].clone();
+                jobs[i].row["graph"] = v["graph"].clone();
             } else {
-                jobs.push((r.actor_key.clone(), v));
+                jobs.push(Listed {
+                    row: v,
+                    actor: r.actor,
+                    own: r.own,
+                    queued: false,
+                });
             }
         }
     }
-    let mut actors: Vec<String> = jobs.iter().map(|(actor, _)| actor.clone()).collect();
-    actors.sort();
-    actors.dedup();
-    let reader = match Reader::of(&app, &client, &tenant.slug, &caller, &actors).await {
-        Ok(r) => r,
-        Err(e) => return internal(&e),
-    };
-    let jobs: Vec<Value> = jobs
-        .into_iter()
-        .enumerate()
-        .map(|(i, (actor, j))| reader.shown(j, &actor, i < in_queue))
-        .collect();
+    let reader = Reader::of(&caller);
+    let jobs: Vec<Value> = jobs.into_iter().map(|j| reader.shown(j)).collect();
     ok(&headers, &json!({"jobs": jobs}))
 }
 
@@ -336,25 +355,47 @@ pub async fn get(
             format!("`{id}` is not a job ID"),
         );
     };
-    let record = match queries::jobs::get(&**client, &tenant.slug, id_db).await {
+    let viewer = match triplespace_api_action::pages::viewer_of(
+        &app,
+        &client,
+        &tenant.slug,
+        &caller.effective,
+    )
+    .await
+    {
+        Ok(v) => v,
+        Err(e) => return internal(&e),
+    };
+    let own = caller.identity.actor_key.as_deref();
+    let record = match queries::jobs::get(&**client, &viewer, own, id_db).await {
         Ok(r) => r,
         Err(e) => return internal(&e),
     };
-    let in_queue = match queued_one(&**client, &tenant.slug, job_id).await {
+    let in_queue = match queued_one_shown(&**client, &viewer, own, job_id).await {
         Ok(q) => q,
         Err(e) => return internal(&e),
     };
-    let (actor, mut v) = match (record.as_ref(), in_queue.as_ref()) {
-        (Some(r), None) => (r.actor_key.clone(), job_json(r)),
-        (record, Some(q)) => {
-            let mut v = queued_json(q);
+    let mut job = match (record, in_queue) {
+        (Some(r), None) => Listed {
+            row: job_json(&r),
+            actor: r.actor,
+            own: r.own,
+            queued: false,
+        },
+        (record, Some((q, own))) => {
+            let mut v = queued_json(&q);
             if let Some(r) = record {
-                let j = job_json(r);
+                let j = job_json(&r);
                 v["started"] = j["started"].clone();
                 v["graph"] = j["graph"].clone();
                 v["mode"] = j["mode"].clone();
             }
-            (q.actor.clone(), v)
+            Listed {
+                row: v,
+                actor: q.actor,
+                own,
+                queued: true,
+            }
         }
         (None, None) => {
             return error(
@@ -377,20 +418,8 @@ pub async fn get(
             .collect::<Vec<_>>(),
         Err(e) => return internal(&e),
     };
-    v["rejects"] = Value::Array(rejects);
-    let reader = match Reader::of(
-        &app,
-        &client,
-        &tenant.slug,
-        &caller,
-        std::slice::from_ref(&actor),
-    )
-    .await
-    {
-        Ok(r) => r,
-        Err(e) => return internal(&e),
-    };
-    ok(&headers, &reader.shown(v, &actor, in_queue.is_some()))
+    job.row["rejects"] = Value::Array(rejects);
+    ok(&headers, &Reader::of(&caller).shown(job))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -419,7 +448,7 @@ async fn job_row<C: scatter_log_postgres::PgClient>(
     tenant: &str,
     id: u64,
 ) -> Result<Option<JobRow>, tokio_postgres::Error> {
-    let row = queries::jobs::get(client, tenant, i64::try_from(id).unwrap_or(i64::MAX)).await?;
+    let row = queries::jobs::held(client, tenant, i64::try_from(id).unwrap_or(i64::MAX)).await?;
     Ok(row.map(|r| JobRow {
         operator: r
             .params

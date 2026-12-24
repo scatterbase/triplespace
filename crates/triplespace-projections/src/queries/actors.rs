@@ -1,21 +1,20 @@
 //! Accounts, memberships, blocks and groups: `view.actor`, `view.membership`, `view.block`
 //! and `view."group"`.
 //!
-//! A name read here is the row's. Whether a viewer may see it is the viewer's to say (09
-//! §6.3): a response takes an actor from [`crate::acl_read::Viewer::actors`] (09 §9.9), and
-//! a function here that returns a name is for a reader with no principal, or says in its
-//! own words that it leaves the question to its caller.
+//! Whether a viewer may see an account's name is the viewer's to say (09 §6.3): a response
+//! takes an actor from [`crate::acl_read::Viewer::actors`] (09 §9.9). So a function here
+//! that serves a request returns a key and never a name: the one that reads the names is
+//! this crate's alone, for the viewer, and [`own_name`] tells an account its own.
 
 use scatter_log_postgres::PgClient;
 use tokio_postgres::Error;
 
-/// An account's row on a tenant.
+/// An account's row on a tenant, without its name: a response takes the name from the
+/// viewer (09 §9.9).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
     /// Its key.
     pub key: String,
-    /// Its name, where it has one.
-    pub name: Option<String>,
     /// `registered`, `bot`, `surrogate`, ….
     pub kind: String,
     /// `active`, `retired`, `pending`, ….
@@ -36,17 +35,16 @@ pub async fn account<C: PgClient>(
 ) -> Result<Option<Account>, Error> {
     let row = client
         .query_opt(
-            "SELECT actor_key, name, kind, status, operator FROM view.actor
+            "SELECT actor_key, kind, status, operator FROM view.actor
              WHERE tenant = $1 AND actor_key = $2",
             &[&tenant, &key],
         )
         .await?;
     Ok(row.map(|r| Account {
         key: r.get(0),
-        name: r.get(1),
-        kind: r.get(2),
-        status: r.get(3),
-        operator: r.get(4),
+        kind: r.get(1),
+        status: r.get(2),
+        operator: r.get(3),
     }))
 }
 
@@ -63,19 +61,25 @@ pub async fn own_name<C: PgClient>(
     tenant: &str,
     key: &str,
 ) -> Result<Option<String>, Error> {
-    Ok(account(client, tenant, key).await?.and_then(|a| a.name))
+    Ok(client
+        .query_opt(
+            "SELECT name FROM view.actor WHERE tenant = $1 AND actor_key = $2",
+            &[&tenant, &key],
+        )
+        .await?
+        .and_then(|r| r.get(0)))
 }
 
 /// The names of some actor keys, on the tenant before the instance: each key that has a row,
 /// with the name of the first row where it has one, what its source called it (0007 §4), its
 /// kind and its IRI.
-/// A reader with no principal: a request
-/// reaches these names through [`crate::acl_read::Viewer::actors`] (09 §9.9).
+/// This crate's alone: a request reaches these names through
+/// [`crate::acl_read::Viewer::actors`] (09 §9.9).
 ///
 /// # Errors
 ///
 /// The database's.
-pub async fn names_here_or_shared<C: PgClient>(
+pub(crate) async fn names_here_or_shared<C: PgClient>(
     client: &C,
     tenant: &str,
     keys: &[String],
@@ -97,7 +101,7 @@ pub async fn names_here_or_shared<C: PgClient>(
 }
 
 /// A key with what its row tells: the name, the raw value, the kind and the IRI.
-pub type ToldActor = (
+pub(crate) type ToldActor = (
     String,
     Option<String>,
     Option<String>,
@@ -169,32 +173,34 @@ pub async fn key_of_user_id<C: PgClient>(
     Ok(row.map(|r| r.get(0)))
 }
 
-/// The named account of the tenant whose number is `user_id`: its key and name. With
-/// `registered`, a registered account only.
+/// The key of the named account of the tenant whose number is `user_id`. With
+/// `registered`, a registered account only. A number names no one, so it leads to the
+/// account whoever asks; what the caller is told of the account is the viewer's (09 §9.9).
 ///
 /// # Errors
 ///
 /// The database's.
-pub async fn named_by_user_id<C: PgClient>(
+pub async fn account_by_user_id<C: PgClient>(
     client: &C,
     tenant: &str,
     user_id: u64,
     registered: bool,
-) -> Result<Option<(String, String)>, Error> {
+) -> Result<Option<String>, Error> {
     let row = client
         .query_opt(
-            "SELECT actor_key, name FROM view.actor
+            "SELECT actor_key FROM view.actor
              WHERE tenant = $1 AND name IS NOT NULL AND (NOT $3::bool OR kind = 'registered')
                AND split_part(actor_key, ':', 2) = $2
              ORDER BY actor_key LIMIT 1",
             &[&tenant, &user_id.to_string(), &registered],
         )
         .await?;
-    Ok(row.map(|r| (r.get(0), r.get(1))))
+    Ok(row.map(|r| r.get(0)))
 }
 
-/// The registered account of the tenant with this name, compared without case: its key
-/// and name.
+/// The key of the registered account of the tenant with this name, compared without
+/// case. A row read for a caller that asks its viewer next: a name hidden from the caller
+/// leads to no account (09 §6.3, §9.9).
 ///
 /// # Errors
 ///
@@ -203,15 +209,15 @@ pub async fn registered_by_name<C: PgClient>(
     client: &C,
     tenant: &str,
     name: &str,
-) -> Result<Option<(String, String)>, Error> {
+) -> Result<Option<String>, Error> {
     let row = client
         .query_opt(
-            "SELECT actor_key, name FROM view.actor
+            "SELECT actor_key FROM view.actor
              WHERE tenant = $1 AND kind = 'registered' AND lower(name) = lower($2)",
             &[&tenant, &name],
         )
         .await?;
-    Ok(row.map(|r| (r.get(0), r.get(1))))
+    Ok(row.map(|r| r.get(0)))
 }
 
 /// Whether an issuer has an active account or bot with this name, compared without case.
@@ -347,7 +353,8 @@ pub async fn forget_link<C: PgClient>(client: &C, tenant: &str, offset: i64) -> 
     Ok(())
 }
 
-/// The bots an account operates on the tenant, by name: key, name and status.
+/// The bots an account operates on the tenant, in the order of their names: each one's key
+/// and status.
 ///
 /// # Errors
 ///
@@ -356,17 +363,17 @@ pub async fn subsidiaries<C: PgClient>(
     client: &C,
     tenant: &str,
     operator: &str,
-) -> Result<Vec<(String, Option<String>, String)>, Error> {
+) -> Result<Vec<(String, String)>, Error> {
     Ok(client
         .query(
-            "SELECT actor_key, name, status FROM view.actor
+            "SELECT actor_key, status FROM view.actor
              WHERE tenant = $1 AND operator = $2 AND kind = 'bot'
              ORDER BY lower(name)",
             &[&tenant, &operator],
         )
         .await?
         .iter()
-        .map(|r| (r.get(0), r.get(1), r.get(2)))
+        .map(|r| (r.get(0), r.get(1)))
         .collect())
 }
 
@@ -495,8 +502,6 @@ pub async fn tenant_block<C: PgClient>(
 pub struct Block {
     /// The account blocked.
     pub actor_key: String,
-    /// Its name on the tenant.
-    pub name: Option<String>,
     /// What the block removes; `None` for all but reading.
     pub removes: Option<Vec<String>>,
     /// When it ends, µs; `None` for never.
@@ -530,10 +535,9 @@ pub async fn blocks<C: PgClient>(
 ) -> Result<Vec<Block>, Error> {
     let rows = client
         .query(
-            "SELECT b.actor_key, b.removes, b.expires, a.name,
+            "SELECT b.actor_key, b.removes, b.expires,
                     l.logid, l.actor_key, l.time, l.comment, b.autoblock
              FROM view.block b
-             LEFT JOIN view.actor a ON a.tenant = b.tenant AND a.actor_key = b.actor_key
              LEFT JOIN LATERAL (
                SELECT logid, actor_key, time, comment FROM view.activity
                WHERE tenant = b.tenant AND target_kind = 3 AND target_id = b.actor_key
@@ -559,18 +563,17 @@ pub async fn blocks<C: PgClient>(
             actor_key: r.get(0),
             removes: r.get(1),
             expires: r.get(2),
-            name: r.get(3),
-            autoblock: r.get(8),
-            logid: r.get(4),
-            by: r.get(5),
-            time: r.get(6),
-            comment: r.get(7),
+            autoblock: r.get(7),
+            logid: r.get(3),
+            by: r.get(4),
+            time: r.get(5),
+            comment: r.get(6),
         })
         .collect())
 }
 
 /// The block in force on an account at `now` (µs), the tenant's before the instance's,
-/// with the event that made it when it is the tenant's. `name` and `autoblock` are not read.
+/// with the event that made it when it is the tenant's. `autoblock` is not read.
 ///
 /// # Errors
 ///
@@ -599,7 +602,6 @@ pub async fn block_on<C: PgClient>(
         .await?;
     Ok(row.map(|r| Block {
         actor_key: key.to_string(),
-        name: None,
         removes: r.get(0),
         expires: r.get(1),
         autoblock: false,
@@ -610,8 +612,8 @@ pub async fn block_on<C: PgClient>(
     }))
 }
 
-/// The account a block ID names, with its name: the target of the `block` log event with
-/// that log ID.
+/// The key of the account a block ID names: the target of the `block` log event with that
+/// log ID, where the tenant has a row for it.
 ///
 /// # Errors
 ///
@@ -620,16 +622,16 @@ pub async fn blocked_by_id<C: PgClient>(
     client: &C,
     tenant: &str,
     block_id: i64,
-) -> Result<Option<(String, Option<String>)>, Error> {
+) -> Result<Option<String>, Error> {
     let row = client
         .query_opt(
-            "SELECT a.target_id, v.name FROM view.activity a
+            "SELECT a.target_id FROM view.activity a
              JOIN view.actor v ON v.tenant = a.tenant AND v.actor_key = a.target_id
              WHERE a.tenant = $1 AND a.logid = $2 AND a.log_type = 'block'",
             &[&tenant, &block_id],
         )
         .await?;
-    Ok(row.map(|r| (r.get(0), r.get(1))))
+    Ok(row.map(|r| r.get(0)))
 }
 
 /// A signing key as `view.signing_key` holds it (07 §5.4): the latest state of one key an

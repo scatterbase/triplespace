@@ -61,13 +61,18 @@ pub async fn handle(
             "reading needs the \"read\" right",
         );
     }
-    match body(&app, &client).await {
+    match body(&app, &client, &tenant.slug, &caller).await {
         Ok(b) => respond(&headers, &method, &caller, &b),
         Err(e) => internal(&e),
     }
 }
 
-async fn body(app: &App, client: &tokio_postgres::Client) -> Result<Value, String> {
+async fn body(
+    app: &App,
+    client: &tokio_postgres::Client,
+    tenant: &str,
+    caller: &Caller,
+) -> Result<Value, String> {
     let farm = &app.config().farm;
     let primary = tenants::primary(client).await.map_err(|e| e.to_string())?;
     let mut list = Vec::new();
@@ -89,20 +94,47 @@ async fn body(app: &App, client: &tokio_postgres::Client) -> Result<Value, Strin
             "erase_after": t.erase_after,
         }));
     }
+    let offers = triplespace_api_ingest::tenant_requests::open_offers(
+        client,
+        triplespace_api_action::edit::now_micros(),
+    )
+    .await?;
     Ok(json!({
         "farm": {"slug": farm.slug, "code": farm.code, "base": farm.base},
         "primary": primary,
         "policy": tenant::tenancy_report(client).await.map_err(|e| e.to_string())?,
         "tenants": list,
-        "offers": triplespace_api_ingest::tenant_requests::open_offers(
-            client,
-            triplespace_api_action::edit::now_micros(),
-        )
-        .await?
-        .iter()
-        .map(|o| json!({"id": o.offset, "tenant": o.tenant, "expires": o.expires, "actor": o.actor}))
-        .collect::<Vec<_>>(),
+        "offers": offers_json(client, tenant, caller, &offers).await?,
     }))
+}
+
+/// Open offers of the primary role as the API shows them, each with who made it as the
+/// reader may see them (09 §9.9): an owner of the primary tenant, which the tenant that
+/// reads the offer need not be.
+pub(crate) async fn offers_json(
+    client: &tokio_postgres::Client,
+    tenant: &str,
+    caller: &Caller,
+    offers: &[triplespace_api_ingest::tenant_requests::Offer],
+) -> Result<Vec<Value>, String> {
+    let shown = crate::actor::shown_to(
+        client,
+        tenant,
+        caller,
+        offers.iter().filter_map(|o| o.actor.clone()),
+    )
+    .await?;
+    Ok(offers
+        .iter()
+        .map(|o| {
+            json!({
+                "id": o.offset,
+                "tenant": o.tenant,
+                "expires": o.expires,
+                "actor": crate::actor::named_json(&shown, o.actor.as_deref()),
+            })
+        })
+        .collect())
 }
 
 fn respond(headers: &HeaderMap, method: &Method, caller: &Caller, body: &Value) -> Response {

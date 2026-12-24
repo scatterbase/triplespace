@@ -251,7 +251,7 @@ A log type with no row in the type table of [02](02-graphs-rdf-and-query.md) §5
 
 ### 3.1 One row shape
 
-*Sources: [0012](../decisions/0012-api-requirements.md) §3.*
+*Sources: [0012](../decisions/0012-api-requirements.md) §3; [0128](../decisions/0128-actors-and-credentials-reach-a-response-through-checked-types.md) A9.*
 
 History, recent changes, contributions and the log all use one row shape in the REST API. Its table is `view.activity` ([03](03-storage-caches-and-search.md) §4.6).
 
@@ -265,7 +265,7 @@ History, recent changes, contributions and the log all use one row shape in the 
 | `upstream` | The upstream revision or log ID, and its URL |
 | `target` | The entity ID or page ID; the title; the label in the viewer's language; the cluster member the record is keyed to |
 | `actor` | Actor key, IRI, current name, kind, and a hidden flag ([07](07-actors-and-accounts.md) §1) |
-| `operator`, `requested_by` | For bots and jobs ([07](07-actors-and-accounts.md) §4.6; §2.2) |
+| `operator`, `requested_by` | For bots and jobs ([07](07-actors-and-accounts.md) §4.6; §2.2): each an actor as the reader may see it, its key and name, or `null` for a hidden one ([09](09-security-and-moderation.md) §9.9) |
 | `job` | The job ID |
 | `summary`, `comment` | The parsed summary: operation, arguments and automatic text ([0001](../decisions/0001-revision-metadata-rdf.md) §6). The user's own comment is a separate field. |
 | `tags`, `flags` | Change tags, which a record stores in its attestation part ([09](09-security-and-moderation.md) §7.6); the minor, bot and new flags |

@@ -1418,6 +1418,41 @@ pub(crate) async fn hidden_actors<C: PgClient>(
     Ok(out)
 }
 
+/// Which of these actors another tenant of the instance hides at `at`: those with an
+/// `actor` ACL there whose `read` restriction is in force, whatever group it names. It is
+/// asked for keys this tenant has no row for, which are another tenant's accounts where
+/// they are anyone's: a principal's groups here are not that tenant's, so none passes its
+/// restriction, and the account is shown to nobody outside it (09 §9.9; 0128 A9).
+pub(crate) async fn hidden_elsewhere<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    keys: &[String],
+    at: Timestamp,
+) -> Result<std::collections::HashSet<String>, String> {
+    if keys.is_empty() {
+        return Ok(std::collections::HashSet::new());
+    }
+    let targets: Vec<String> = keys.iter().map(|k| format!("acl:actor:{k}")).collect();
+    let rows = client
+        .query(
+            "SELECT target, restrictions, read_kind, extra FROM view.acl
+             WHERE tenant NOT IN ($1, '') AND target = ANY($2)",
+            &[&tenant, &targets],
+        )
+        .await
+        .map_err(|e| sql(&e))?;
+    let mut out = std::collections::HashSet::new();
+    for r in &rows {
+        let (key, acl) = acl_of(r)?;
+        if acl.read_restrictions_at(at).next().is_some()
+            && let Some(actor) = key.strip_prefix("acl:actor:")
+        {
+            out.insert(actor.to_string());
+        }
+    }
+    Ok(out)
+}
+
 /// Every number the registry lists.
 fn registry_numbers() -> Vec<i32> {
     scatter_titles::Namespaces::embedded()

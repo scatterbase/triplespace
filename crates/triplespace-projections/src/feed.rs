@@ -371,10 +371,12 @@ pub struct Row {
     /// The actor as the viewer may see it (09 §9.9): hidden where its account is, with no
     /// key then; `None` when the attestation was erased.
     pub actor: Option<ShownActor>,
-    /// The operator, for a subsidiary's row.
-    pub operator: Option<String>,
-    /// Who asked for the job.
-    pub requested_by: Option<String>,
+    /// The operator, for a subsidiary's row, as the viewer may see them (09 §9.9): hidden
+    /// where the operator's account is, with no key then.
+    pub operator: Option<ShownActor>,
+    /// The account the row's job was run on behalf of (07 §4.6), as the viewer may see
+    /// them.
+    pub requested_by: Option<ShownActor>,
     /// The job.
     pub job: Option<u64>,
     /// The summary's operation.
@@ -957,8 +959,13 @@ fn row_of(r: &tokio_postgres::Row) -> Result<Row, String> {
                 ShownActor::of_row(key, r.get(29), r.get("actor_raw"), r.get(30), r.get(31))
             }
         }),
-        operator: r.get(11),
-        requested_by: r.get(12),
+        // Named, and hidden where the viewer may not see them, in `run`.
+        operator: r
+            .get::<_, Option<String>>(11)
+            .map(|key| ShownActor::of_row(key, None, None, None, None)),
+        requested_by: r
+            .get::<_, Option<String>>(12)
+            .map(|key| ShownActor::of_row(key, None, None, None, None)),
         job: u(r.get(13))?,
         summary_op: r.get(14),
         summary_args: r.get(15),
@@ -1048,7 +1055,15 @@ async fn run<C: PgClient>(
         .filter(|r| r.target.kind == Some(target_kind::ACTOR))
         .filter_map(|r| r.target.id.clone())
         .collect();
+    // The operators of the subsidiaries' rows and the accounts their jobs were run for,
+    // each an actor as any other is.
+    let operators: Vec<String> = out
+        .iter()
+        .flat_map(|r| [r.operator.as_ref(), r.requested_by.as_ref()])
+        .filter_map(|a| a?.key().map(str::to_string))
+        .collect();
     keys.extend(about.iter().cloned());
+    keys.extend(operators.iter().cloned());
     keys.extend(asked_actors(feed));
     keys.sort();
     keys.dedup();
@@ -1065,51 +1080,90 @@ async fn run<C: PgClient>(
     if asked_actors(feed).iter().any(|k| hidden.contains(k)) {
         return Ok((Vec::new(), false));
     }
-    // The names of the accounts the events are about, for `User:{name}` titles.
-    let names: std::collections::HashMap<String, String> = if about.is_empty() {
-        std::collections::HashMap::new()
-    } else {
-        client
-            .query(
-                "SELECT actor_key, name FROM view.actor
-                 WHERE tenant IN ($1, '') AND actor_key = ANY($2) AND name IS NOT NULL",
-                &[&tenant, &about],
-            )
-            .await
-            .map_err(|e| e.to_string())?
-            .iter()
-            .map(|r| (r.get::<_, String>(0), r.get::<_, String>(1)))
-            .collect()
-    };
+    // The names of the accounts the events are about, for `User:{name}` titles, and of
+    // the operators; a hidden one's is not used.
+    let beside: Vec<String> = about.iter().chain(&operators).cloned().collect();
+    let names = names_of(client, tenant, &beside).await?;
     for r in &mut out {
-        // A record whose own actor is hidden (0023 §5) and an account an ACL hides from
-        // this viewer are the same to a serializer: an actor with no key (0128 A6).
-        let by_hidden = r
-            .actor
-            .as_ref()
-            .and_then(ShownActor::key)
-            .is_some_and(|k| hidden.contains(k));
-        if by_hidden || (r.actor.is_some() && r.visibility & crate::moderation::bits::USER != 0) {
-            r.actor = Some(ShownActor::hidden());
-        }
-        if r.target.kind == Some(target_kind::ACTOR)
-            && let Some(k) = r.target.id.clone()
-        {
-            // A hidden account's events name no target and carry no comment: its key
-            // leads to the account as its name does, and a block's reason or a rights
-            // change's says of the person what the name would (09 §6.3; 0023 A26; 0128 A6).
-            if hidden.contains(&k) {
-                r.visibility |= crate::moderation::bits::COMMENT;
-                r.comment = None;
-                r.summary_args = None;
-                r.target.id = None;
-                r.target.label = None;
-            } else if let Some(n) = names.get(&k) {
-                r.target.label = Some((n.clone(), String::new()));
-            }
-        }
+        withhold(r, &hidden, &names);
     }
     Ok((out, rows.len() > limit))
+}
+
+/// The names of these accounts on the tenant, else on the instance, for those that have
+/// one.
+async fn names_of<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    keys: &[String],
+) -> Result<std::collections::HashMap<String, String>, String> {
+    if keys.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    Ok(client
+        .query(
+            // The instance's row first, so that the tenant's own, read after it, is the
+            // one kept.
+            "SELECT actor_key, name FROM view.actor
+             WHERE tenant IN ($1, '') AND actor_key = ANY($2) AND name IS NOT NULL
+             ORDER BY tenant",
+            &[&tenant, &keys],
+        )
+        .await
+        .map_err(|e| e.to_string())?
+        .iter()
+        .map(|r| (r.get::<_, String>(0), r.get::<_, String>(1)))
+        .collect())
+}
+
+/// Withholds from a row what its viewer may not see of the accounts it names, those in
+/// `hidden`, and names the others it names beside its own actor (09 §6.3, §9.9).
+fn withhold(
+    r: &mut Row,
+    hidden: &std::collections::HashSet<String>,
+    names: &std::collections::HashMap<String, String>,
+) {
+    // A record whose own actor is hidden (0023 §5) and an account an ACL hides from this
+    // viewer are the same to a serializer: an actor with no key (0128 A6).
+    let by_hidden = r
+        .actor
+        .as_ref()
+        .and_then(ShownActor::key)
+        .is_some_and(|k| hidden.contains(k));
+    if by_hidden || (r.actor.is_some() && r.visibility & crate::moderation::bits::USER != 0) {
+        r.actor = Some(ShownActor::hidden());
+    }
+    // The operator of a subsidiary's row and the account its job was run for: named, or
+    // hidden with no key, as the row's own actor is (09 §9.9; 0128 A9).
+    for beside in [&mut r.operator, &mut r.requested_by] {
+        if let Some(k) = beside
+            .as_ref()
+            .and_then(ShownActor::key)
+            .map(str::to_string)
+        {
+            *beside = Some(if hidden.contains(&k) {
+                ShownActor::hidden()
+            } else {
+                ShownActor::of_row(k.clone(), names.get(&k).cloned(), None, None, None)
+            });
+        }
+    }
+    if r.target.kind == Some(target_kind::ACTOR)
+        && let Some(k) = r.target.id.clone()
+    {
+        // A hidden account's events name no target and carry no comment: its key leads
+        // to the account as its name does, and a block's reason or a rights change's
+        // says of the person what the name would (09 §6.3; 0023 A26; 0128 A6).
+        if hidden.contains(&k) {
+            r.visibility |= crate::moderation::bits::COMMENT;
+            r.comment = None;
+            r.summary_args = None;
+            r.target.id = None;
+            r.target.label = None;
+        } else if let Some(n) = names.get(&k) {
+            r.target.label = Some((n.clone(), String::new()));
+        }
+    }
 }
 
 impl Row {

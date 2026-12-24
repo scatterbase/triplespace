@@ -18,7 +18,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use std::collections::BTreeMap;
 use triplespace_client::settings::Saved;
-use triplespace_client::{Incoming, Invitation, TenantAsk, TenantRequest};
+use triplespace_client::{ActorRef, Incoming, Invitation, TenantAsk, TenantRequest};
 
 use triplespace_ui_kit::Site;
 use triplespace_ui_kit::codex::{
@@ -299,7 +299,7 @@ fn request_row(m: &Messages, r: &TenantRequest, token: &str) -> RequestRow {
         _ => m.with(
             "ts-tenants-requested-by",
             &[
-                r.actor.as_deref().unwrap_or("?"),
+                r.actor.as_ref().map_or("?", ActorRef::shown),
                 r.reason.as_deref().unwrap_or(""),
             ],
         ),
@@ -522,7 +522,10 @@ async fn accept_page(
                 id: o.id,
                 text: m.with(
                     "ts-tenants-accept-offer",
-                    &[o.actor.as_deref().unwrap_or("?"), &date(o.expires)],
+                    &[
+                        o.actor.as_ref().map_or("?", ActorRef::shown),
+                        &date(o.expires),
+                    ],
                 ),
                 withdraw: String::new(),
             })

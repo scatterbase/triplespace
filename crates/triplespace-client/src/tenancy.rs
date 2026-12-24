@@ -41,9 +41,9 @@ pub struct PrimaryOffer {
     pub tenant: String,
     /// When it expires, microseconds.
     pub expires: u64,
-    /// Who made it.
+    /// Who made it, as the reader may see them: `None` for nobody and for a hidden account.
     #[serde(default)]
-    pub actor: Option<String>,
+    pub actor: Option<crate::ActorRef>,
 }
 
 /// `GET /tenancy`: the farm, the primary tenant and the tenants.
@@ -80,9 +80,10 @@ pub struct TenantRequest {
     pub state: String,
     /// When it was filed, microseconds.
     pub time: u64,
-    /// Who filed it.
+    /// Who filed it, as the reader may see them: `None` for nobody and for a hidden
+    /// account.
     #[serde(default)]
-    pub actor: Option<String>,
+    pub actor: Option<crate::ActorRef>,
     /// Its public reason.
     #[serde(default)]
     pub reason: Option<String>,

@@ -407,7 +407,11 @@ async fn batches_are_keyed_rejected_closed_and_reverted() {
     let shown = owner.rest("GET", &format!("/jobs/{j1}"), None).await.json();
     assert_eq!(shown["mode"], "batch", "{shown}");
     assert_eq!(shown["batch"], hash);
-    assert_eq!(shown["operator"], operator);
+    // 0128 §1, A9; 09 §9.9: the operator is an actor as the reader may see them, and the
+    // parameters do not hold their key beside it.
+    assert_eq!(shown["operator"]["key"], operator, "{shown}");
+    assert!(shown["operator"]["name"].is_string(), "{shown}");
+    assert_eq!(shown["params"], json!({"batch": hash}), "{shown}");
     assert!(!shown.to_string().contains("run-2026-11-08"));
     let html = owner
         .send("GET", &format!("/wiki/Special:Jobs/{j1}"), None)

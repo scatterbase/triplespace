@@ -33,17 +33,21 @@ use scatter_projection::Backend as _;
 use serde_json::{Map, Value, json};
 use triplespace_api_ingest::membership::{Change, MembershipError, Writer, change};
 use triplespace_projections::queries;
+use triplespace_projections::shown::ShownActor;
 
+use crate::activity::{Names, named, write_user};
 use crate::api::Ctx;
 use crate::edit::now_micros;
 use crate::response::{ApiError, ApiResponse};
 
-/// The account a request names by `user` or `userid`: its key and name.
-async fn account(ctx: &Ctx) -> Result<(String, String), ApiError> {
+/// The account a request names by `user` or `userid`: the key the change is written on,
+/// and the account as the caller may see it (09 §9.9). A user ID reaches an account whose
+/// name is hidden from the caller, and nothing of it is told.
+async fn account(ctx: &Ctx) -> Result<(String, ShownActor), ApiError> {
     let tenant = &ctx.tenant.slug;
-    let row = if let Some(id) = ctx.params.get("userid") {
+    let key = if let Some(id) = ctx.params.get("userid") {
         let n: u64 = id.parse().map_err(|_| ApiError::bad_value("userid", id))?;
-        queries::actors::named_by_user_id(ctx.db(), tenant, n, false)
+        queries::actors::account_by_user_id(ctx.db(), tenant, n, false)
             .await?
             .ok_or_else(|| {
                 ApiError::new("nosuchuserid", format!("There is no user with ID {n}."))
@@ -53,12 +57,13 @@ async fn account(ctx: &Ctx) -> Result<(String, String), ApiError> {
         let key = crate::activity::actor_key_of(ctx, name)
             .await?
             .ok_or_else(|| no_such_user(name))?;
-        let row = queries::actors::account(ctx.db(), tenant, &key)
+        queries::actors::account(ctx.db(), tenant, &key)
             .await?
-            .ok_or_else(|| no_such_user(name))?;
-        (key, row.name.unwrap_or_else(|| name.to_string()))
+            .ok_or_else(|| no_such_user(name))?
+            .key
     };
-    Ok(row)
+    let shown = crate::activity::shown(ctx, &key).await?;
+    Ok((key, shown))
 }
 
 fn no_such_user(name: &str) -> ApiError {
@@ -111,7 +116,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         .actor_key
         .clone()
         .ok_or_else(|| ApiError::permission_denied("userrights"))?;
-    let (key, name) = account(ctx).await?;
+    let (key, shown) = account(ctx).await?;
     let add = ctx.params.list("add");
     let remove = ctx.params.list("remove");
     let expires = expiries(ctx, &add)?;
@@ -150,12 +155,11 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     if out.added.is_empty() && out.removed.is_empty() {
         ctx.unchanged("The user holds none of the groups to remove, and none was added.");
     }
-    Ok(ApiResponse::ok(json!({"userrights": {
-        "user": name,
-        "userid": crate::activity::user_id(Some(&key)),
-        "added": out.added,
-        "removed": out.removed,
-    }})))
+    let mut answer = Map::new();
+    write_user(&mut answer, Some(&shown), false, named(Names::USER));
+    answer.insert("added".into(), json!(out.added));
+    answer.insert("removed".into(), json!(out.removed));
+    Ok(ApiResponse::ok(json!({ "userrights": answer })))
 }
 
 /// The groups an actor may change, as `meta=userinfo&uiprop=changeablegroups` and
@@ -205,23 +209,25 @@ pub async fn users(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiE
     let now = i64::try_from(now_micros()).unwrap_or(i64::MAX);
     let mut out = Vec::new();
     for name in ctx.params.list("ususers") {
-        let found = match crate::activity::actor_key_of(ctx, &name).await? {
-            // A key leads to its account even when the name is hidden (09 §6.3), but the
-            // answer names the account, so it is `missing` to whoever may not see the
-            // name, however the account was asked for. Failing to decide hides it.
-            Some(key) if crate::activity::name_hidden(ctx, &key).await => None,
-            Some(key) => queries::actors::account(ctx.db(), &ctx.tenant.slug, &key)
+        // A key leads to its account even when the name is hidden (09 §6.3), but the
+        // answer names the account, so it is `missing` to whoever may not see the name,
+        // however the account was asked for. Failing to decide hides it.
+        let mut found = None;
+        if let Some(key) = crate::activity::actor_key_of(ctx, &name).await?
+            && let Ok(shown) = crate::activity::shown(ctx, &key).await
+            && !shown.is_hidden()
+            && queries::actors::account(ctx.db(), &ctx.tenant.slug, &key)
                 .await?
-                .map(|a| (key, a.name)),
-            None => None,
-        };
+                .is_some()
+        {
+            found = Some((key, shown));
+        }
         let Some((key, shown)) = found else {
             out.push(json!({"name": name, "missing": true}));
             continue;
         };
         let mut u = Map::new();
-        u.insert("userid".into(), json!(crate::activity::user_id(Some(&key))));
-        u.insert("name".into(), json!(shown.unwrap_or(name)));
+        write_user(&mut u, Some(&shown), false, named(Names::LISTED));
         if want("groups") || want("groupmemberships") {
             let rows = queries::actors::memberships(ctx.db(), &ctx.tenant.slug, &key, now).await?;
             if want("groups") {
@@ -291,9 +297,11 @@ async fn subsidiary_props(
         && let Some(op) = row.operator
         && let Ok(viewer) = ctx.viewer().await
         && let Ok(op) = viewer.actor(ctx.db(), &op).await
-        && let Some(name) = op.name()
+        && op.name().is_some()
     {
-        u.insert("operator".into(), json!(name));
+        // Named as a feed's row names it (09 §9.9); an operator the reader may not see
+        // leaves the relation out, as a bot whose operator is nobody's to know.
+        write_user(u, Some(&op), false, named(Names::OPERATOR));
         u.insert("subsidiarystatus".into(), json!(status));
         let flagged = queries::actors::memberships(
             ctx.db(),
@@ -318,15 +326,23 @@ async fn subsidiary_props(
     }
     if subsidiaries && kind == "registered" {
         let rows = queries::actors::subsidiaries(ctx.db(), &ctx.tenant.slug, key).await?;
-        let mut list = Vec::new();
-        for (sub, name, status) in rows {
-            if crate::activity::name_hidden(ctx, &sub).await {
-                continue;
-            }
-            if let Some(name) = name {
-                list.push(json!({"name": name, "status": status}));
-            }
-        }
+        let keys: Vec<String> = rows.iter().map(|(sub, _)| sub.clone()).collect();
+        let shown = ctx
+            .viewer()
+            .await?
+            .actors(ctx.db(), &keys)
+            .await
+            .map_err(ApiError::internal)?;
+        let list = rows
+            .iter()
+            .filter_map(|(sub, status)| {
+                let sub = shown.get(sub).filter(|s| s.name().is_some())?;
+                let mut listed = Map::new();
+                write_user(&mut listed, Some(sub), false, named(Names::LISTED));
+                listed.insert("status".into(), json!(status));
+                Some(Value::Object(listed))
+            })
+            .collect();
         u.insert("subsidiaries".into(), Value::Array(list));
     }
     Ok(())

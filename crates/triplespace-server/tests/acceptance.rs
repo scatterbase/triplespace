@@ -19,6 +19,8 @@ use triplespace_api_action::{App, Config as ServerConfig, Mode, router_with};
 use triplespace_cli::forwarder::{Create, Forwarder, Revoke, Target};
 use triplespace_cli::{accounts, adopt, instance, sync};
 
+mod common;
+
 const DB: &str = "tsaccept_test";
 const TENANT: &str = "librarybase";
 const HOST: &str = "librarybase.org";
@@ -2186,6 +2188,83 @@ async fn a_bot_logs_in_reads_and_edits() {
     assert_eq!(r["actor"]["kind"], "bot");
     assert_eq!(r["visibility"], json!([]));
     assert!(r["links"]["diff"].as_str().unwrap().contains("diff="));
+    // 0128 §1, A9; 09 §9.9: the operator of a subsidiary's row is an actor as the row's
+    // own is, in both APIs: its key and name, and the name and number MediaWiki's fields
+    // give. Hidden from a reader, it is `null` in one and `operatorhidden` in the other,
+    // with no key or number; the bot is still named. The activity projection does not
+    // fill the column yet (07 §4.6), so the rows are given it here.
+    assert!(r.get("operator").is_none(), "{r}");
+    conn.execute(
+        "UPDATE view.activity SET operator = $2 WHERE tenant = $1 AND actor_key = $3",
+        &[&TENANT, &alice, &bot_key],
+    )
+    .await
+    .unwrap();
+    let (_, _, named) = send(
+        &c.router,
+        "/w/rest.php/triplespace/v0/activity?limit=100",
+        &[],
+    )
+    .await;
+    let r = named["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["actor"]["name"] == "Alice bot")
+        .unwrap();
+    assert_eq!(r["operator"], json!({"key": alice, "name": "Alice"}), "{r}");
+    let contribs = format!(
+        "/w/api.php?action=query&list=usercontribs&ucuser={}&ucprop=ids%7Coperator&uclimit=1\
+         &format=json&formatversion=2",
+        enc("Alice bot")
+    );
+    let (_, _, uc) = send(&c.router, &contribs, &[]).await;
+    let row = &uc["query"]["usercontribs"][0];
+    assert_eq!(row["operator"], "Alice", "{uc}");
+    assert_eq!(row["operatorid"], 7, "{uc}");
+    common::write_acl(
+        &conn,
+        TENANT,
+        &format!("acl:actor:{alice}"),
+        "suppress",
+        "moderation",
+        None,
+    )
+    .await;
+    let (_, _, unseen) = send(
+        &c.router,
+        "/w/rest.php/triplespace/v0/activity?limit=100",
+        &[],
+    )
+    .await;
+    let by_bot: Vec<&Value> = unseen["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["actor"]["name"] == "Alice bot")
+        .collect();
+    assert!(!by_bot.is_empty(), "{unseen}");
+    for r in by_bot {
+        assert!(
+            r.get("operator").is_some_and(Value::is_null),
+            "the operator is nobody: {r}"
+        );
+    }
+    let (_, _, uc) = send(&c.router, &contribs, &[]).await;
+    let row = &uc["query"]["usercontribs"][0];
+    assert_eq!(row["operatorhidden"], true, "{uc}");
+    assert!(
+        row.get("operator").is_none() && row.get("operatorid").is_none(),
+        "{uc}"
+    );
+    assert_eq!(row["user"], "Alice bot", "{uc}");
+    common::remove_acl(&conn, TENANT, &format!("acl:actor:{alice}")).await;
+    conn.execute(
+        "UPDATE view.activity SET operator = NULL WHERE tenant = $1 AND actor_key = $2",
+        &[&TENANT, &bot_key],
+    )
+    .await
+    .unwrap();
     let (status, _, history) = send(
         &c.router,
         "/w/rest.php/triplespace/v0/activity?target=entity:domain:wikipedia.org&dir=newer",

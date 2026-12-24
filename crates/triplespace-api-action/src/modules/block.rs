@@ -61,6 +61,7 @@ use triplespace_api_ingest::blocks::{BlockError, write};
 use triplespace_projections::queries;
 use triplespace_projections::shown::ShownActor;
 
+use crate::activity::{Names, named, write_user};
 use crate::api::Ctx;
 use crate::edit::now_micros;
 use crate::response::{ApiError, ApiResponse};
@@ -80,51 +81,42 @@ fn refused(e: BlockError) -> ApiError {
     }
 }
 
-/// The account named by `user` or `userid`, or for an unblock by `id`: key and name.
-async fn target(ctx: &Ctx) -> Result<(String, String), ApiError> {
+/// The account named by `user` or `userid`, or for an unblock by `id`: the key the block
+/// is written on, and the account as the caller may see it (09 §9.9). A block ID or a
+/// user ID reaches an account whose name may be hidden from the caller (09 §6.3): the
+/// account is acted on, and nothing of it is told.
+async fn target(ctx: &Ctx) -> Result<(String, ShownActor), ApiError> {
     let tenant = &ctx.tenant.slug;
-    if let Some(id) = ctx.params.get("id") {
+    let key = if let Some(id) = ctx.params.get("id") {
         let n: i64 = id.parse().map_err(|_| ApiError::bad_value("id", id))?;
-        let (key, shown) = queries::actors::blocked_by_id(ctx.db(), tenant, n)
+        queries::actors::blocked_by_id(ctx.db(), tenant, n)
             .await?
             .ok_or_else(|| {
                 ApiError::new("nosuchblockid", format!("There is no block with ID {n}."))
-            })?;
-        // A block ID reaches an account whose name may be hidden from the caller (09
-        // §6.3): the account is acted on, and the name is not told.
-        let hidden = ctx
-            .viewer()
-            .await?
-            .actor(ctx.db(), &key)
-            .await
-            .map_err(ApiError::internal)?
-            .is_hidden();
-        let name = if hidden {
-            String::new()
-        } else {
-            shown.unwrap_or_default()
-        };
-        return Ok((key, name));
-    }
-    if let Some(id) = ctx.params.get("userid") {
+            })?
+    } else if let Some(id) = ctx.params.get("userid") {
         let n: u64 = id.parse().map_err(|_| ApiError::bad_value("userid", id))?;
-        return queries::actors::named_by_user_id(ctx.db(), tenant, n, false)
+        queries::actors::account_by_user_id(ctx.db(), tenant, n, false)
             .await?
             .ok_or_else(|| {
                 ApiError::new("nosuchuserid", format!("There is no user with ID {n}."))
-            });
-    }
-    let name = ctx.params.required("user")?;
-    let key = crate::activity::actor_key_of(ctx, name)
-        .await?
-        .ok_or_else(|| {
-            ApiError::new("nosuchuser", format!("The user \"{name}\" does not exist."))
-        })?;
-    // The key was found on the tenant or on the instance; the block is on the tenant's row.
-    let account = queries::actors::account(ctx.db(), tenant, &key)
-        .await?
-        .ok_or_else(|| ApiError::internal(format!("no row on the tenant for {key}")))?;
-    Ok((account.key, account.name.unwrap_or_default()))
+            })?
+    } else {
+        let name = ctx.params.required("user")?;
+        let key = crate::activity::actor_key_of(ctx, name)
+            .await?
+            .ok_or_else(|| {
+                ApiError::new("nosuchuser", format!("The user \"{name}\" does not exist."))
+            })?;
+        // The key was found on the tenant or on the instance; the block is on the
+        // tenant's row.
+        queries::actors::account(ctx.db(), tenant, &key)
+            .await?
+            .ok_or_else(|| ApiError::internal(format!("no row on the tenant for {key}")))?
+            .key
+    };
+    let shown = crate::activity::shown(ctx, &key).await?;
+    Ok((key, shown))
 }
 
 async fn save(
@@ -181,7 +173,7 @@ pub async fn block(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         Some(Err(RangeError::TooWide)) => return Err(too_wide()),
         _ => {}
     }
-    let (account, name) = target(ctx).await?;
+    let (account, shown) = target(ctx).await?;
     if Some(account.as_str()) == ctx.caller.identity.actor_key.as_deref() {
         return Err(ApiError::new(
             "ts-cantblock-self",
@@ -240,8 +232,6 @@ pub async fn block(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         unhide(ctx, &account, &reason).await?;
     }
     let mut out = json!({"block": {
-        "user": name,
-        "userID": crate::activity::user_id(Some(&account)),
         "expiry": match expires {
             None => "infinite".to_string(),
             Some(Timestamp(t)) => triplespace_projections::feed::iso8601(t),
@@ -249,6 +239,9 @@ pub async fn block(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         "id": logid,
         "reason": reason,
     }});
+    if let Some(m) = out["block"].as_object_mut() {
+        write_user(m, Some(&shown), false, named(Names::BLOCKED));
+    }
     for (flag, on) in [
         ("nocreate", nocreate),
         ("hidename", hidename),
@@ -315,19 +308,16 @@ pub async fn unblock(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         Some(Err(RangeError::TooWide)) => return Err(too_wide()),
         _ => {}
     }
-    let (account, name) = target(ctx).await?;
+    let (account, shown) = target(ctx).await?;
     let reason = ctx.params.get("reason").unwrap_or_default().to_string();
     let logid = save(ctx, &account, &Block::Unblock, false, &reason).await?;
     unhide(ctx, &account, &reason).await?;
     let mut out = json!({"unblock": {
         "id": logid,
-        "userid": crate::activity::user_id(Some(&account)),
         "reason": reason,
     }});
-    if name.is_empty() {
-        out["unblock"]["userhidden"] = json!(true);
-    } else {
-        out["unblock"]["user"] = json!(name);
+    if let Some(m) = out["unblock"].as_object_mut() {
+        write_user(m, Some(&shown), false, named(Names::USER));
     }
     Ok(ApiResponse::ok(out))
 }
@@ -454,12 +444,10 @@ async fn addresses(ctx: &Ctx, farm: bool, holding: Option<&Range>) -> Result<Vec
                 Some(p) => json!(p),
             };
         }
-        match setters.get(&a.by).and_then(|by| Some((by.key()?, by))) {
-            Some((key, by)) => {
-                b["by"] = json!(by.name().unwrap_or(key));
-                b["byid"] = json!(crate::activity::user_id(Some(key)));
-            }
-            None => b["byhidden"] = json!(true),
+        // A setter the viewer gave no answer for is not named either.
+        let by = setters.get(&a.by);
+        if let Some(m) = b.as_object_mut() {
+            write_user(m, by, by.is_none(), named(Names::BY));
         }
         if !farm
             && a.removes
@@ -603,21 +591,13 @@ pub async fn list(
         if let Some(id) = r.logid {
             b.insert("id".into(), json!(id));
         }
-        b.insert("userid".into(), json!(crate::activity::user_id(Some(&key))));
-        b.insert("user".into(), json!(r.name.unwrap_or(key.clone())));
+        write_user(&mut b, shown.get(&key), false, named(Names::USER));
         if is_hidden(&to_every_reader, &key) {
             b.insert("ts-hidden".into(), json!(true));
         }
-        let by = r.by;
-        match by.as_ref().and_then(|by| shown.get(by)) {
-            Some(by) if by.is_hidden() => {
-                b.insert("byhidden".into(), json!(true));
-            }
-            Some(by) => {
-                b.insert("by".into(), json!(by.name().or(by.key())));
-                b.insert("byid".into(), json!(crate::activity::user_id(by.key())));
-            }
-            None => {}
+        // A block whose event is gone names nobody as its setter, and says nothing.
+        if let Some(by) = r.by.as_ref().and_then(|by| shown.get(by)) {
+            write_user(&mut b, Some(by), false, named(Names::BY));
         }
         if let Some(t) = r.time {
             let micros = t
@@ -693,19 +673,8 @@ pub async fn own(ctx: &Ctx) -> Result<Option<serde_json::Map<String, Value>>, Ap
     }
     // Who set it, where the blocked account may see who that is (09 §9.9).
     if let Some(by) = r.by {
-        let by = ctx
-            .viewer()
-            .await?
-            .actor(ctx.db(), &by)
-            .await
-            .map_err(ApiError::internal)?;
-        if let Some(key) = by.key() {
-            u.insert("blockedby".into(), json!(by.name().unwrap_or(key)));
-            u.insert(
-                "blockedbyid".into(),
-                json!(crate::activity::user_id(Some(key))),
-            );
-        }
+        let by = crate::activity::shown(ctx, &by).await?;
+        write_user(&mut u, Some(&by), false, named(Names::BLOCKED_BY));
     }
     u.insert("blockreason".into(), json!(r.comment.unwrap_or_default()));
     if let Some(t) = r.time {

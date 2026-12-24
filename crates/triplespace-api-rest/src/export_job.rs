@@ -487,7 +487,9 @@ pub async fn get(
         Ok(None) => {}
         Err(e) => return internal(&e),
     }
-    let row = match triplespace_projections::queries::jobs::get(client, &tenant.slug, id_db).await {
+    // Whose the job is, before anything of it is told: only its own account reads it.
+    let row = match triplespace_projections::queries::jobs::held(client, &tenant.slug, id_db).await
+    {
         Ok(r) => r,
         Err(e) => return internal(&e),
     };

@@ -479,12 +479,33 @@ async fn tenant_requests_from_the_site() {
         .await;
     assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
     assert_eq!(r.body["request"]["act"], "unfreeze");
+    // 0128 §1, A9; 09 §9.9: who filed a request is an actor in the REST API's one shape,
+    // where the route wrote a bare key: the caller in the answer to its own filing, and
+    // the filer as the reader may see them when the request is read.
+    let owner_key: String = db
+        .query_one(
+            "SELECT actor_key FROM view.actor WHERE name = 'Owner' AND tenant IN ('alpha', '')",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let owner = json!({"key": owner_key, "name": "Owner"});
+    assert_eq!(r.body["request"]["actor"], owner, "{}", r.body);
     let id = r.body["request"]["id"].as_u64().unwrap();
     provisioner.pass().await.unwrap();
     let r = farm
         .rest("GET", &format!("/tenancy/requests/{id}"), None)
         .await;
     assert_eq!(r.body["request"]["state"], "done", "{}", r.body);
+    assert_eq!(r.body["request"]["actor"], owner, "{}", r.body);
+    let r = farm.rest("GET", "/tenancy/requests", None).await;
+    let listed = r.body["requests"].as_array().unwrap();
+    assert!(
+        !listed.is_empty() && listed.iter().all(|q| q["actor"] == owner),
+        "{}",
+        r.body
+    );
     let info = beta.api("action=query&meta=siteinfo").await;
     assert_eq!(info["query"]["general"]["readonly"], false, "{info}");
 
@@ -500,6 +521,8 @@ async fn tenant_requests_from_the_site() {
     let r = farm.rest("GET", "/tenancy", None).await;
     let offer = r.body["offers"][0]["id"].as_u64().unwrap();
     assert_eq!(r.body["offers"][0]["tenant"], "beta", "{}", r.body);
+    // So with who made an offer (0128 §1, A9).
+    assert_eq!(r.body["offers"][0]["actor"], owner, "{}", r.body);
     let token = farm.csrf().await;
     let r = farm
         .rest(
@@ -533,6 +556,35 @@ async fn tenant_requests_from_the_site() {
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let offer = r.body["offer"]["id"].as_u64().unwrap();
+    // 0128 §1, A9; 09 §9.9: beta reads an offer made by an account of alpha. It has no
+    // row on beta, so it is shown by its key alone; and not at all once alpha hides its
+    // name, whatever beta's reader holds on beta.
+    let r = beta.rest("GET", "/tenancy/acceptance", None).await;
+    assert_eq!(
+        r.body["offers"][0]["actor"],
+        json!({"key": owner_key, "name": null}),
+        "{}",
+        r.body
+    );
+    let hide = format!("acl:actor:{owner_key}");
+    db.execute(
+        "INSERT INTO view.acl (tenant, target, restrictions, read_kind, extra, \"offset\")
+         VALUES ('alpha', $1, '{\"read\": {\"group\": \"suppress\"}}', 'moderation', NULL,
+                 (SELECT coalesce(max(\"offset\"), 0) + 1 FROM view.acl WHERE tenant = 'alpha'))",
+        &[&hide],
+    )
+    .await
+    .unwrap();
+    let r = beta.rest("GET", "/tenancy/acceptance", None).await;
+    assert_eq!(r.body["offers"][0]["id"], offer, "{}", r.body);
+    assert!(r.body["offers"][0]["actor"].is_null(), "{}", r.body);
+    assert!(!r.body.to_string().contains(&owner_key), "{}", r.body);
+    db.execute(
+        "DELETE FROM view.acl WHERE tenant = 'alpha' AND target = $1",
+        &[&hide],
+    )
+    .await
+    .unwrap();
     let r = beta.page("/wiki/Special:Tenants").await;
     assert_eq!(r.status, StatusCode::OK);
     assert!(r.text.contains("Accept the primary role"), "{}", r.text);

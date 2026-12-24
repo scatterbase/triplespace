@@ -64,6 +64,34 @@ pub async fn actor_key_of(ctx: &Ctx, name: &str) -> Result<Option<String>, tokio
     Ok(Some(key))
 }
 
+/// The actor `key` as the caller may see it (09 §9.9): what a module writes of an account
+/// it was asked about, which it acts on by the key.
+///
+/// # Errors
+///
+/// The database's.
+pub(crate) async fn shown(ctx: &Ctx, key: &str) -> Result<ShownActor, ApiError> {
+    ctx.viewer()
+        .await?
+        .actor(ctx.db(), key)
+        .await
+        .map_err(ApiError::internal)
+}
+
+/// The fields of an account a write was asked about or a block was set by, both asked
+/// for, with flags as `true`: what the write modules and the lists of blocks write.
+pub(crate) const fn named(names: Names) -> UserFields<'static> {
+    UserFields {
+        names,
+        prefix: "",
+        user: true,
+        userid: true,
+        kinds: false,
+        erased: None,
+        v2: true,
+    }
+}
+
 /// Whether the caller may not see the name of the actor `key` (09 §6.3). Failing to
 /// decide hides it.
 pub async fn name_hidden(ctx: &Ctx, key: &str) -> bool {
@@ -148,11 +176,53 @@ pub(crate) fn user_name(actor: &ShownActor) -> Option<&str> {
         .or_else(|| actor.key())
 }
 
+/// What an answer calls an actor's fields: its name, its number, and the flag that stands
+/// for both where the actor is hidden. MediaWiki names them by where they stand, and an
+/// answer that has no flag leaves a hidden actor out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Names {
+    /// The name's field.
+    pub name: &'static str,
+    /// The number's.
+    pub id: &'static str,
+    /// The flag's, where the answer has one.
+    pub hidden: Option<&'static str>,
+}
+
+impl Names {
+    /// Who made a change: `user`, `userid`, `userhidden`.
+    pub const USER: Self = Self::of("user", "userid", Some("userhidden"));
+    /// The account `action=block` was asked about: MediaWiki answers `userID` there.
+    pub const BLOCKED: Self = Self::of("user", "userID", Some("userhidden"));
+    /// Who set a block, in a list of blocks: `by`, `byid`, `byhidden`.
+    pub const BY: Self = Self::of("by", "byid", Some("byhidden"));
+    /// Who set the caller's own block, in `uiprop=blockinfo`, which has no flag.
+    pub const BLOCKED_BY: Self = Self::of("blockedby", "blockedbyid", None);
+    /// An account `list=users` lists: `name`, `userid`. A hidden one is `missing` there.
+    pub const LISTED: Self = Self::of("name", "userid", None);
+    /// The account `action=renameuser` renamed, by its old name: `from`, `userid`.
+    pub const RENAMED: Self = Self::of("from", "userid", Some("userhidden"));
+    /// The operator of a subsidiary's row in a feed (`rcprop=operator`).
+    pub const OPERATOR: Self = Self::of("operator", "operatorid", Some("operatorhidden"));
+
+    const fn of(name: &'static str, id: &'static str, hidden: Option<&'static str>) -> Self {
+        Self { name, id, hidden }
+    }
+}
+
+impl Default for Names {
+    fn default() -> Self {
+        Self::USER
+    }
+}
+
 /// Which of the Action API's actor fields an answer asks for, and how it writes them.
 // Each flag is one thing an answer asks for or one way it writes.
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct UserFields<'a> {
+    /// What the answer calls the fields; `user`, `userid` and `userhidden` unless said.
+    pub names: Names,
     /// The prefix of each field's name: `from` in `action=compare`, else none.
     pub prefix: &'a str,
     /// Whether `user` is asked for.
@@ -167,9 +237,13 @@ pub(crate) struct UserFields<'a> {
     pub v2: bool,
 }
 
-/// Writes the Action API's `user`, `userid` and `userhidden` from an actor: the one
-/// function that does (09 §9.9). An actor withheld on its record (0023 §5) and a hidden
-/// one are `userhidden` alone; a hidden actor has no key or name to write.
+/// Writes the Action API's fields for an actor (`user`, `userid` and `userhidden`, or what
+/// the answer calls them: [`Names`]) from the actor as the caller may see it: the one
+/// function that does (09 §9.9; 0128 §1), for who made a change, who set a block and the
+/// account a write was asked about alike. An actor withheld on its record (0023 §5) and a
+/// hidden one are the flag alone, or nothing where the answer has no flag; a hidden actor
+/// has no key or name to write.
+// implements 0128 §1 (A9)
 pub(crate) fn write_user(
     m: &mut Map<String, Value>,
     actor: Option<&ShownActor>,
@@ -179,18 +253,20 @@ pub(crate) fn write_user(
     let key = |name: &str| format!("{}{name}", f.prefix);
     let yes = || if f.v2 { json!(true) } else { json!("") };
     if withheld || actor.is_some_and(ShownActor::is_hidden) {
-        m.insert(key("userhidden"), yes());
+        if let Some(flag) = f.names.hidden {
+            m.insert(key(flag), yes());
+        }
         return;
     }
     let name = actor.and_then(user_name).or(f.erased);
     if f.user
         && let Some(name) = name
     {
-        m.insert(key("user"), json!(name));
+        m.insert(key(f.names.name), json!(name));
     }
     if f.userid && (actor.is_some() || f.erased.is_some()) {
         m.insert(
-            key("userid"),
+            key(f.names.id),
             json!(user_id(actor.and_then(ShownActor::key))),
         );
     }
@@ -330,6 +406,7 @@ pub fn mw_row(
             row.actor.as_ref(),
             row.actor_hidden(),
             UserFields {
+                names: Names::USER,
                 prefix: "",
                 user: all || wants(props, "user"),
                 userid: all || wants(props, "userid"),
@@ -419,10 +496,19 @@ pub fn mw_row(
     {
         m.insert("upstream".into(), up.clone());
     }
+    // The operator of a subsidiary's row, an actor as the row's own is (09 §9.9).
     if wants(props, "operator")
         && let Some(o) = &row.operator
     {
-        m.insert("operator".into(), json!(o));
+        write_user(
+            &mut m,
+            Some(o),
+            false,
+            UserFields {
+                v2,
+                ..named(Names::OPERATOR)
+            },
+        );
     }
     Value::Object(m)
 }
@@ -498,31 +584,17 @@ pub fn ts_row(tenant: &Tenant, namespaces: &scatter_titles::Namespaces, row: &Ro
         }
         m.insert("target".into(), Value::Object(t));
     }
-    let mut a = Map::new();
-    if hidden_user {
-        a.insert("hidden".into(), json!(true));
-    } else {
-        // A hidden actor has none of these to give (09 §9.9).
-        let actor = row.actor.as_ref();
-        if let Some(k) = actor.and_then(|x| x.key()) {
-            a.insert("key".into(), json!(k));
-        }
-        if let Some(n) = actor.and_then(|x| x.name()) {
-            a.insert("name".into(), json!(n));
-        }
-        if let Some(k) = actor.and_then(|x| x.kind()) {
-            a.insert("kind".into(), json!(k));
-        }
-        if let Some(i) = actor.and_then(|x| x.iri()) {
-            a.insert("iri".into(), json!(i));
-        }
-    }
-    m.insert("actor".into(), Value::Object(a));
+    m.insert(
+        "actor".into(),
+        crate::rest_actor::feed_actor_json(row.actor.as_ref(), hidden_user),
+    );
+    // The operator of a subsidiary's row and the account its job was run for, in the REST
+    // API's one shape (09 §9.9).
     if let Some(o) = &row.operator {
-        m.insert("operator".into(), json!(o));
+        m.insert("operator".into(), crate::rest_actor::actor_json(o));
     }
     if let Some(r) = &row.requested_by {
-        m.insert("requested_by".into(), json!(r));
+        m.insert("requested_by".into(), crate::rest_actor::actor_json(r));
     }
     if let Some(j) = row.job {
         m.insert("job".into(), json!(j));
@@ -826,6 +898,55 @@ mod tests {
             write(Some(&ShownActor::hidden()), false, from),
             json!({"fromuserhidden": ""})
         );
+    }
+
+    // 0128 §1; 09 §9.9: the account a write was asked about and who set a block are
+    // written by the function that writes who made a change, under the names each
+    // answer has, and a hidden one leaves no key or name under any of them.
+    #[test]
+    fn every_answer_that_names_an_account_writes_it_the_same_way() {
+        let write = |actor: &ShownActor, names| {
+            let mut m = Map::new();
+            write_user(&mut m, Some(actor), false, named(names));
+            Value::Object(m)
+        };
+        let alice = ShownActor::in_fixture("librarybase:7", Some("Alice"), None, None);
+        let hidden = ShownActor::hidden();
+        for (names, shown, kept) in [
+            (
+                Names::USER,
+                json!({"user": "Alice", "userid": 7}),
+                json!({"userhidden": true}),
+            ),
+            (
+                Names::BLOCKED,
+                json!({"user": "Alice", "userID": 7}),
+                json!({"userhidden": true}),
+            ),
+            (
+                Names::BY,
+                json!({"by": "Alice", "byid": 7}),
+                json!({"byhidden": true}),
+            ),
+            (
+                Names::BLOCKED_BY,
+                json!({"blockedby": "Alice", "blockedbyid": 7}),
+                json!({}),
+            ),
+            (
+                Names::LISTED,
+                json!({"name": "Alice", "userid": 7}),
+                json!({}),
+            ),
+            (
+                Names::RENAMED,
+                json!({"from": "Alice", "userid": 7}),
+                json!({"userhidden": true}),
+            ),
+        ] {
+            assert_eq!(write(&alice, names), shown, "{names:?}");
+            assert_eq!(write(&hidden, names), kept, "{names:?}: hidden");
+        }
     }
 
     #[test]

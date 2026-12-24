@@ -294,7 +294,13 @@ async fn the_backup_key_set() {
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let offset = r.body["set"]["offset"].as_u64().unwrap();
+    // 0128 §1, A9; 09 §9.9: who registered the set is an actor in the REST API's one
+    // shape, where the route wrote a bare key.
+    assert!(r.body["set"]["actor"]["key"].is_string(), "{}", r.body);
+    assert!(r.body["set"]["actor"]["name"].is_string(), "{}", r.body);
+    let registered_by = r.body["set"]["actor"].clone();
     let r = c.rest("GET", "/backup-keys", None).await;
+    assert_eq!(r.body["set"]["actor"], registered_by, "{}", r.body);
     assert_eq!(r.body["set"]["threshold"], 2);
     assert_eq!(r.body["set"]["keys"], json!(publics));
     assert_eq!(r.body["set"]["offset"], offset);

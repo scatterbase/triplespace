@@ -193,12 +193,13 @@ async fn state_of(ctx: &Ctx, entry: &Entry, roles: &Roles) -> Result<State, ApiE
     })
 }
 
-fn entry_json(entry: &Entry, state: State) -> Value {
+/// A request as the API shows it. `actor` is who filed it as its reader may see them, in
+/// the REST API's shape (09 §9.9): nothing here writes the entry's key.
+fn entry_json(entry: &Entry, state: State, actor: Value) -> Value {
     let mut v = json!({
         "id": entry.filed.id,
         "partition": entry.filed.partition,
         "offset": entry.filed.offset,
-        "actor": entry.actor,
         "time": triplespace_projections::feed::iso8601(entry.time),
         "reason": entry.reason,
         "act": entry.params["act"],
@@ -207,6 +208,7 @@ fn entry_json(entry: &Entry, state: State) -> Value {
         "request": entry.request,
         "state": state.as_str(),
     });
+    v["actor"] = actor;
     if let Some(r) = &entry.refusal {
         v["refusal"] = json!({"reason": r.code, "comment": r.why});
     }
@@ -284,7 +286,9 @@ pub async fn file(ctx: &mut Ctx, body: &Map<String, Value>) -> Result<Value, Api
         request,
         refusal: None,
     };
-    Ok(json!({"request": entry_json(&entry, State::Pending)}))
+    // The caller's own request: its account is told to it as the session is.
+    let own = crate::rest_actor::caller_json(&ctx.caller);
+    Ok(json!({"request": entry_json(&entry, State::Pending, own)}))
 }
 
 /// Whether a pending request to award holds `id` for the caller (07 §5.4; 25 §4.3): the
@@ -343,6 +347,11 @@ async fn holder(ctx: &Ctx, required: Option<&str>, name: &str) -> Result<Value, 
     let Some(row) = queries::actors::account(db, tenant, &key).await? else {
         return Ok(Value::Null);
     };
+    // An account whose name is hidden from the issuer answers as no account does (09
+    // §9.9; 0122 A7): its key, its links and the name it gave would each name it.
+    if crate::activity::shown(ctx, &key).await?.is_hidden() {
+        return Ok(Value::Null);
+    }
     let links = queries::actors::links(db, tenant, &key).await?;
     let own = triplespace_accounts::preferences::own(ctx.accounts().await?, &key).await?;
     let subject = key.split_once(':').map_or(&*key, |(_, s)| s);
@@ -387,10 +396,21 @@ pub async fn list(ctx: &mut Ctx) -> Result<Value, ApiError> {
     let entries = store::list(ctx.db(), &ctx.tenant.slug)
         .await
         .map_err(ApiError::internal)?;
+    // Who filed each, as the caller may see them (09 §9.9).
+    let mut filers: Vec<String> = entries.iter().filter_map(|e| e.actor.clone()).collect();
+    filers.sort();
+    filers.dedup();
+    let filers = ctx
+        .viewer()
+        .await?
+        .actors(ctx.db(), &filers)
+        .await
+        .map_err(ApiError::internal)?;
     let mut out = Vec::with_capacity(entries.len());
     for entry in entries.iter().rev() {
         let state = state_of(ctx, entry, &roles).await?;
-        let mut v = entry_json(entry, state);
+        let filer = crate::rest_actor::named_json(&filers, entry.actor.as_deref());
+        let mut v = entry_json(entry, state, filer);
         if issuer && state == State::Pending {
             // 0122 A18: filing is refused without the right, so a request in
             // the log was filed by an account that held it at the request's offset.

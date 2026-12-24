@@ -99,9 +99,9 @@ pub struct JobInfo {
     /// then given no key either (09 §9.9).
     #[serde(default)]
     pub actor: Option<JobActor>,
-    /// The account it ran for.
+    /// The account it ran for, as the reader may see them.
     #[serde(default)]
-    pub requested_by: Option<String>,
+    pub requested_by: Option<ActorRef>,
     /// When it was submitted, ISO 8601 (a queued job).
     #[serde(default)]
     pub submitted: Option<String>,
@@ -138,9 +138,9 @@ pub struct JobInfo {
     /// A batch's hash (0104 §1).
     #[serde(default)]
     pub batch: Option<String>,
-    /// The operator a batch is keyed by.
+    /// The operator a batch is keyed by, as the reader may see them.
     #[serde(default)]
-    pub operator: Option<String>,
+    pub operator: Option<ActorRef>,
     /// A rejected job's reason.
     #[serde(default)]
     pub reason: Option<String>,

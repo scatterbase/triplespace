@@ -1132,7 +1132,7 @@ async fn a_registry_serves_its_stored_credentials() {
         "type": ["VerifiableCredential", "OpenBadgeCredential"],
         "issuer": format!("https://{HOST}{REST}/credential/issuer"),
         "validFrom": made,
-        // 0128 §2; 25 §5.4: the entry the award's ID gives, without which it is not served.
+        // 0128 §2; 25 §5.4: the entry the award's ID gives, without which nothing is served.
         "credentialStatus": triplespace_credentials::Position::of_award(&award)
             .unwrap()
             .entry(&triplespace_credentials::Registry {

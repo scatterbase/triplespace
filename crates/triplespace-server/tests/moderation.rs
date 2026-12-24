@@ -7811,6 +7811,119 @@ async fn a_write_meets_the_restriction_on_what_it_writes_to() {
             "the hidden account is not named: {shown}"
         );
     }
+
+    // 0128 §1, A9; 09 §9.9: the accounts a job names beside the one it runs as are actors
+    // too. A batch's operator and the account a job was run for are `null` for a hidden
+    // account, and the parameters hold no key of theirs for a reader who is shown them:
+    // Dave, who manages jobs and may not see Bob's name.
+    db.execute(
+        "INSERT INTO view.job
+           (tenant, job_id, actor_key, requested_by, source, graph, params, status, started,
+            start_offset)
+         VALUES ($1, 9003, $2, $3, 'batch', 'pages', $4, 'finished', now(), 0),
+                ($1, 9004, $2, $2, 'upload', 'pages', '{}', 'finished', now(), 0)",
+        &[
+            &TENANT,
+            &carol_key,
+            &bob_key,
+            &json!({"batch": "abc", "operator": bob_key, "requested_by": bob_key}),
+        ],
+    )
+    .await
+    .unwrap();
+    let mut dave = account(&alice.router, "Dave", "dave-secret-1234").await;
+    grant(&app, "Dave", "sysop").await;
+    grant(&app, "Dave", "bureaucrat").await;
+    let one = anon.rest("GET", "/jobs/9003", None).await;
+    assert_eq!(one.status, StatusCode::OK, "{}", one.body);
+    assert_eq!(one.body["batch"], "abc", "{}", one.body);
+    let whole = dave.rest("GET", "/jobs/9003", None).await;
+    assert_eq!(whole.status, StatusCode::OK, "{}", whole.body);
+    assert_eq!(
+        whole.body["params"],
+        json!({"batch": "abc"}),
+        "{}",
+        whole.body
+    );
+    for shown in [&one.body, &whole.body] {
+        assert!(
+            shown["operator"].is_null() && shown["requested_by"].is_null(),
+            "{shown}"
+        );
+        assert!(!shown.to_string().contains(&bob_key), "{shown}");
+    }
+    let named = anon.rest("GET", "/jobs/9004", None).await;
+    assert_eq!(
+        named.body["requested_by"],
+        json!({"key": carol_key, "name": "Carol"}),
+        "{}",
+        named.body
+    );
+
+    // 0128 §1, A9; 09 §9.9: the account a write was asked about is written as any actor
+    // is. By Bob's name there is no such account for Dave; by his ID each write is made,
+    // and its answer says that the account is hidden and nothing else of it.
+    let dt = enc(&dave.csrf().await);
+    let bob_id = bob_key.rsplit(':').next().unwrap().to_string();
+    let hidden_alone = |answer: &Value, name: &str, id: &str| {
+        assert_eq!(answer["userhidden"], true, "{answer}");
+        assert!(
+            answer.get(name).is_none() && answer.get(id).is_none(),
+            "{answer}"
+        );
+        assert!(!answer.to_string().contains("Bob"), "{answer}");
+    };
+    for by_name in [
+        format!("action=block&user=Bob&token={dt}"),
+        format!("action=renameuser&user=Bob&newuser=Robert&token={dt}"),
+    ] {
+        let r = dave.api_post(&by_name).await;
+        assert_eq!(r["error"]["code"], "nosuchuser", "{by_name}: {r}");
+    }
+    let r = dave.userrights("user=Bob&add=propertycreator").await;
+    assert_eq!(r["error"]["code"], "nosuchuser", "{r}");
+    let r = dave
+        .api_post(&format!(
+            "action=block&userid={bob_id}&reason=Testing&token={dt}"
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    hidden_alone(&r["block"], "user", "userID");
+    let r = dave
+        .api_post(&format!("action=unblock&userid={bob_id}&token={dt}"))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    hidden_alone(&r["unblock"], "user", "userid");
+    let r = dave
+        .userrights(&format!("userid={bob_id}&add=propertycreator"))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    hidden_alone(&r["userrights"], "user", "userid");
+    assert_eq!(r["userrights"]["added"], json!(["propertycreator"]), "{r}");
+    let r = dave
+        .api_post(&format!(
+            "action=renameuser&userid={bob_id}&newuser=Robert&token={dt}"
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    hidden_alone(&r["renameuser"], "from", "userid");
+    assert_eq!(r["renameuser"]["to"], "Robert", "{r}");
+    // A visible account is named in the same fields, by the same writer.
+    let carol_id: u64 = carol_key.rsplit(':').next().unwrap().parse().unwrap();
+    let r = dave.userrights("user=Carol&add=propertycreator").await;
+    assert_eq!(r["userrights"]["user"], "Carol", "{r}");
+    assert_eq!(r["userrights"]["userid"], carol_id, "{r}");
+    // `list=users` has no flag for a hidden account, which is `missing` there.
+    let r = anon
+        .api(&format!(
+            "action=query&list=users&ususers={}",
+            enc("Robert|Carol")
+        ))
+        .await;
+    let users = r["query"]["users"].as_array().unwrap();
+    assert_eq!(users[0], json!({"name": "Robert", "missing": true}), "{r}");
+    assert_eq!(users[1]["name"], "Carol", "{r}");
+    assert_eq!(users[1]["userid"], carol_id, "{r}");
 }
 
 /// Two decisions the reading of 2026-12-08 waited on (W6, W11; 09 §2.2, §3.2, §4.2).

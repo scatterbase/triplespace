@@ -19,26 +19,40 @@ use serde_json::json;
 use triplespace_accounts::logins;
 use triplespace_api_ingest::accounts::{CreateError, check_available, check_derived, rename};
 
+use triplespace_projections::shown::ShownActor;
+
+use crate::activity::{Names, named, write_user};
 use crate::api::Ctx;
 use crate::edit::now_micros;
 use crate::response::{ApiError, ApiResponse};
 
-/// The account a request names by `user` or `userid`: its key and name.
-async fn account(ctx: &Ctx) -> Result<(String, String), ApiError> {
+/// The account a request names by `user` or `userid`: the key the rename is written on,
+/// and the account as the caller may see it (09 §9.9). A user ID reaches an account whose
+/// name is hidden from the caller, and the old name is not told; a hidden name leads to
+/// no account, as a name nobody has does (09 §6.3).
+async fn account(ctx: &Ctx) -> Result<(String, ShownActor), ApiError> {
+    use triplespace_projections::queries::actors;
     let tenant = &ctx.tenant.slug;
     if let Some(id) = ctx.params.get("userid") {
         let n: u64 = id.parse().map_err(|_| ApiError::bad_value("userid", id))?;
-        triplespace_projections::queries::actors::named_by_user_id(ctx.db(), tenant, n, true)
-            .await?
-            .ok_or_else(|| ApiError::new("nosuchuserid", format!("There is no user with ID {n}.")))
-    } else {
-        let name = ctx.params.required("user")?;
-        triplespace_projections::queries::actors::registered_by_name(ctx.db(), tenant, name.trim())
+        let key = actors::account_by_user_id(ctx.db(), tenant, n, true)
             .await?
             .ok_or_else(|| {
-                ApiError::new("nosuchuser", format!("The user \"{name}\" does not exist."))
-            })
+                ApiError::new("nosuchuserid", format!("There is no user with ID {n}."))
+            })?;
+        let shown = crate::activity::shown(ctx, &key).await?;
+        return Ok((key, shown));
     }
+    let name = ctx.params.required("user")?;
+    let none = || ApiError::new("nosuchuser", format!("The user \"{name}\" does not exist."));
+    let key = actors::registered_by_name(ctx.db(), tenant, name.trim())
+        .await?
+        .ok_or_else(none)?;
+    let shown = crate::activity::shown(ctx, &key).await?;
+    if shown.is_hidden() {
+        return Err(none());
+    }
+    Ok((key, shown))
 }
 
 fn refused(e: CreateError) -> ApiError {
@@ -73,12 +87,15 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         .actor_key
         .clone()
         .ok_or_else(|| ApiError::permission_denied("renameuser"))?;
-    let (key, from) = account(ctx).await?;
+    let (key, shown) = account(ctx).await?;
     let new_name = ctx.params.required("newuser")?.to_string();
     let reason = ctx.params.get("reason").unwrap_or_default().to_string();
     // Under strict names nobody chooses a name, by hand least of all (0102 §3, Q1).
     if logins::strict_names(ctx.db()).await? {
-        return Err(refused(CreateError::StrictName(from)));
+        return Err(ApiError::new(
+            "ts-strict-name",
+            crate::external::message("ts-strict-name"),
+        ));
     }
     // Nor under random names, where the instance drew it (0122 §5).
     if logins::random_names(ctx.db()).await? {
@@ -133,9 +150,9 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
             return Err(refused(e));
         }
     };
-    Ok(ApiResponse::ok(json!({"renameuser": {
-        "from": from,
-        "to": to,
-        "userid": crate::activity::user_id(Some(&key)),
-    }})))
+    // The old name as the caller could see it before the rename; the new one is theirs.
+    let mut answer = serde_json::Map::new();
+    write_user(&mut answer, Some(&shown), false, named(Names::RENAMED));
+    answer.insert("to".into(), json!(to));
+    Ok(ApiResponse::ok(json!({ "renameuser": answer })))
 }

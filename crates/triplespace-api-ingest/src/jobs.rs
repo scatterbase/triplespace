@@ -41,11 +41,14 @@ use scatter_ingest::IngestStore as _;
 use scatter_ingest::job::{Counts, Job};
 use scatter_ingest::store::Sequence;
 use scatter_ingest::write::Attestation;
+use scatter_log_postgres::PgClient;
 use scatter_projection::{Backend as _, Pipeline};
 use scatter_wikibase_changeset::job::{JobHeader, Mode};
 use tokio_postgres::GenericClient;
 use triplespace_projections::PgCx;
+use triplespace_projections::acl_read::Viewer;
 use triplespace_projections::entities::EntityProjection;
+use triplespace_projections::shown::ShownActor;
 
 use crate::PgIngest;
 use crate::import::{ImportRequest, Stage, run_request};
@@ -364,9 +367,12 @@ async fn enqueue(
     Ok(Some(id))
 }
 
-/// A queued job, as the API and the job page read it.
+/// A queued job, as the API and the job page read it. `A` is how the row holds the account
+/// that submitted it: its key, for the runner and for a caller that decides whose the job
+/// is; or, for a response, the account as its reader may see it ([`queued_shown`]), so
+/// that a serializer has no key to write for a hidden account (09 §9.9).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct QueuedJob {
+pub struct QueuedJob<A = String> {
     /// The tenant.
     pub tenant: String,
     /// The job ID.
@@ -376,7 +382,7 @@ pub struct QueuedJob {
     /// What the job needs, without any payload.
     pub params: serde_json::Value,
     /// Who submitted it.
-    pub actor: String,
+    pub actor: A,
     /// When, in microseconds.
     pub submitted: u64,
     /// Whether a runner holds it now.
@@ -445,6 +451,85 @@ pub async fn queued<C: GenericClient>(
         .iter()
         .map(queued_row)
         .collect())
+}
+
+/// A queued job as a reader is shown it: its row with the submitter as the reader may see
+/// them, and whether the job is the reader's own.
+pub type ShownJob = (QueuedJob<ShownActor>, bool);
+
+/// The rows as `viewer` is shown them: each with its submitter as the viewer may see them
+/// in place of the key, and as the reader's own where the key is `own`. The key decides
+/// that here, so that an account whose name is hidden from itself still reads its own job.
+async fn shown<C: PgClient>(
+    client: &C,
+    viewer: &Viewer,
+    own: Option<&str>,
+    rows: Vec<QueuedJob>,
+) -> Result<Vec<ShownJob>, String> {
+    let mut keys: Vec<String> = rows.iter().map(|q| q.actor.clone()).collect();
+    keys.sort();
+    keys.dedup();
+    let actors = viewer.actors(client, &keys).await?;
+    Ok(rows
+        .into_iter()
+        .map(|q| {
+            let is_own = own == Some(q.actor.as_str());
+            let actor = actors
+                .get(&q.actor)
+                .cloned()
+                .unwrap_or_else(ShownActor::hidden);
+            let q = QueuedJob {
+                tenant: q.tenant,
+                job_id: q.job_id,
+                kind: q.kind,
+                params: q.params,
+                actor,
+                submitted: q.submitted,
+                running: q.running,
+                progress: q.progress,
+                position: q.position,
+                attempts: q.attempts,
+            };
+            (q, is_own)
+        })
+        .collect())
+}
+
+/// The viewer's tenant's queued jobs as the viewer is shown them, oldest first; `own` is
+/// the key of the account the reader acts as (09 §9.9).
+///
+/// # Errors
+///
+/// The store's.
+pub async fn queued_shown<C: PgClient>(
+    client: &C,
+    viewer: &Viewer,
+    own: Option<&str>,
+) -> Result<Vec<ShownJob>, String> {
+    let rows = queued(client.raw(), &viewer.tenant)
+        .await
+        .map_err(|e| e.to_string())?;
+    shown(client, viewer, own, rows).await
+}
+
+/// One queued job of the viewer's tenant as the viewer is shown it ([`queued_shown`]), if
+/// it is in the queue.
+///
+/// # Errors
+///
+/// The store's.
+pub async fn queued_one_shown<C: PgClient>(
+    client: &C,
+    viewer: &Viewer,
+    own: Option<&str>,
+    job_id: u64,
+) -> Result<Option<ShownJob>, String> {
+    let row = queued_one(client.raw(), &viewer.tenant, job_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(shown(client, viewer, own, row.into_iter().collect())
+        .await?
+        .pop())
 }
 
 /// One queued job, if it is in the queue.

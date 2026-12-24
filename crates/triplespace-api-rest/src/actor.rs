@@ -40,22 +40,11 @@ pub(crate) fn link_json(registry: &IssuerRegistry, target: &LinkTarget, row: &Li
     })
 }
 
-/// One of the caller's own accounts in the shape of [`actor_json`] (0128 A8): the caller
-/// itself, a subsidiary it operates, or an account its own request has just made. These
-/// are told to their holder as the session's identity is, which no viewer decides
-/// (09 §9.9).
-pub(crate) fn own_actor_json(key: &str, name: Option<&str>) -> Value {
-    json!({"key": key, "name": name})
-}
-
-/// An actor as the REST API writes one (09 §9.9; 0128 §1): its key and name, or `null`
-/// for an actor hidden from the reader.
-pub(crate) fn actor_json(actor: &ShownActor) -> Value {
-    match actor.key() {
-        Some(key) => json!({"key": key, "name": actor.name()}),
-        None => Value::Null,
-    }
-}
+// An actor as the REST API writes one (09 §9.9; 0128 §1): the one function is the API
+// crate's, since a module there answers a route too.
+pub(crate) use triplespace_api_action::rest_actor::{
+    actor_json, caller_json, named_json, own_actor_json, shown_to,
+};
 
 fn none(key: &str) -> Response {
     error(
@@ -121,7 +110,7 @@ pub async fn get(
     };
     let mut asked = vec![key.clone()];
     asked.extend(account.operator.clone());
-    asked.extend(bots.iter().map(|(k, _, _)| k.clone()));
+    asked.extend(bots.iter().map(|(k, _)| k.clone()));
     let shown = match viewer.actors(db, &asked).await {
         Ok(s) => s,
         Err(e) => return internal(&e),
@@ -134,7 +123,7 @@ pub async fn get(
     let registry = IssuerRegistry::default_registry();
     let mut body = json!({
         "key": account.key,
-        "name": account.name,
+        "name": visible(&key).and_then(ShownActor::name),
         "kind": account.kind,
         "status": account.status,
         "links": held
@@ -166,7 +155,7 @@ pub async fn get(
     } else if account.kind != "bot" {
         body["subsidiaries"] = bots
             .iter()
-            .filter_map(|(k, _, status)| {
+            .filter_map(|(k, status)| {
                 let mut v = actor_json(visible(k)?);
                 v["status"] = json!(status);
                 Some(v)

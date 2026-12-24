@@ -256,14 +256,14 @@ pub struct Entry {
 
 impl Entry {
     /// The request as the API shows it: everything it holds, to a holder of
-    /// `ts-createtenant` (0111 §7).
+    /// `ts-createtenant` (0111 §7). `actor` is who filed it as the route writes an actor
+    /// for its reader (09 §9.9): nothing here writes the entry's key.
     #[must_use]
-    pub fn to_json(&self) -> serde_json::Value {
+    pub fn to_json(&self, actor: serde_json::Value) -> serde_json::Value {
         let mut v = json!({
             "id": self.filed.offset,
             "state": self.state.name(),
             "time": self.time,
-            "actor": self.actor,
             "reason": self.reason,
             "slug": self.ask.slug,
             "base": self.ask.base,
@@ -273,6 +273,7 @@ impl Entry {
             "act": self.ask.act(),
             "offer": self.ask.offer,
         });
+        v["actor"] = actor;
         if let State::Refused { code, why } = &self.state {
             v["refusal"] = json!({"code": code, "why": why});
         }

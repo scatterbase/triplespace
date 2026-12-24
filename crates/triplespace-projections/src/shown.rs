@@ -165,7 +165,7 @@ impl Viewer {
             return Ok(HashMap::new());
         }
         let hidden = self.hidden_names(client, keys).await?;
-        shown(client, &self.tenant, keys, &hidden).await
+        shown(client, &self.tenant, keys, &hidden, self.at).await
     }
 
     /// Each of these actors as a reader who may see no hidden name sees it: what a record
@@ -184,7 +184,7 @@ impl Viewer {
         }
         let hidden =
             crate::acl_read::hidden_actors(client, &self.tenant, keys, |_| false, self.at).await?;
-        shown(client, &self.tenant, keys, &hidden).await
+        shown(client, &self.tenant, keys, &hidden, self.at).await
     }
 
     /// One actor as the viewer may see it ([`Viewer::actors`]).
@@ -221,11 +221,19 @@ impl Viewer {
 }
 
 /// The actors of `keys`, those in `hidden` as hidden and the rest with what their rows say.
+///
+/// A key with no row on the tenant or the instance may be another tenant's account, which
+/// a record of the instance names (a request for a tenant, an offer of the primary role, a
+/// backup key set). It is shown by its key alone, and hidden where a tenant of the instance
+/// hides its name at `at`: the groups a principal holds here are not that tenant's, so no
+/// group passes its restriction (09 §9.9; 0128 A9).
+// implements 0128 §1 (A9)
 async fn shown<C: PgClient>(
     client: &C,
     tenant: &str,
     keys: &[String],
     hidden: &std::collections::HashSet<String>,
+    at: scatter_actors::Timestamp,
 ) -> Result<HashMap<String, ShownActor>, String> {
     type Told = (
         Option<String>,
@@ -239,10 +247,17 @@ async fn shown<C: PgClient>(
         .into_iter()
         .map(|(key, name, raw, kind, iri)| (key, (name, raw, kind, iri)))
         .collect();
+    let elsewhere: Vec<String> = keys
+        .iter()
+        .filter(|k| !hidden.contains(*k) && !names.contains_key(*k))
+        .cloned()
+        .collect();
+    let hidden_elsewhere =
+        crate::acl_read::hidden_elsewhere(client, tenant, &elsewhere, at).await?;
     Ok(keys
         .iter()
         .map(|key| {
-            let shown = if hidden.contains(key) {
+            let shown = if hidden.contains(key) || hidden_elsewhere.contains(key) {
                 Shown::Hidden
             } else {
                 // Read, not taken: a key asked for twice has its name both times.

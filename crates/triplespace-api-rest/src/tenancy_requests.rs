@@ -174,7 +174,10 @@ pub async fn post(
         ask,
         state: tenant_requests::State::Pending,
     };
-    json_response(StatusCode::ACCEPTED, &json!({"request": entry.to_json()}))
+    json_response(
+        StatusCode::ACCEPTED,
+        &json!({"request": entry.to_json(crate::actor::caller_json(&caller))}),
+    )
 }
 
 /// `GET /tenancy/requests`.
@@ -194,13 +197,29 @@ pub async fn list(
     if let Err(r) = entitled(&app, &tenant, &caller) {
         return r;
     }
-    match tenant_requests::list(&**client).await {
-        Ok(entries) => json_response(
-            StatusCode::OK,
-            &json!({"requests": entries.iter().rev().map(tenant_requests::Entry::to_json).collect::<Vec<_>>()}),
-        ),
-        Err(e) => internal(&e),
-    }
+    let entries = match tenant_requests::list(&**client).await {
+        Ok(e) => e,
+        Err(e) => return internal(&e),
+    };
+    // Who filed each, as the reader may see them (09 §9.9): an account of the tenant that
+    // was the primary then.
+    let shown = match crate::actor::shown_to(
+        &**client,
+        &tenant.slug,
+        &caller,
+        entries.iter().filter_map(|e| e.actor.clone()),
+    )
+    .await
+    {
+        Ok(s) => s,
+        Err(e) => return internal(&e),
+    };
+    let requests: Vec<Value> = entries
+        .iter()
+        .rev()
+        .map(|e| e.to_json(crate::actor::named_json(&shown, e.actor.as_deref())))
+        .collect();
+    json_response(StatusCode::OK, &json!({ "requests": requests }))
 }
 
 /// `GET /tenancy/requests/{id}`.
@@ -228,17 +247,24 @@ pub async fn get(
             "a request's ID is a number",
         );
     };
-    match tenant_requests::list(&**client).await {
-        Ok(entries) => match entries.iter().find(|e| e.filed.offset == id) {
-            Some(e) => json_response(StatusCode::OK, &json!({"request": e.to_json()})),
-            None => error(
-                StatusCode::NOT_FOUND,
-                "nosuchrequest",
-                "no such tenant request",
-            ),
-        },
-        Err(e) => internal(&e),
-    }
+    let entries = match tenant_requests::list(&**client).await {
+        Ok(e) => e,
+        Err(e) => return internal(&e),
+    };
+    let Some(e) = entries.iter().find(|e| e.filed.offset == id) else {
+        return error(
+            StatusCode::NOT_FOUND,
+            "nosuchrequest",
+            "no such tenant request",
+        );
+    };
+    let shown =
+        match crate::actor::shown_to(&**client, &tenant.slug, &caller, e.actor.clone()).await {
+            Ok(s) => s,
+            Err(e) => return internal(&e),
+        };
+    let actor = crate::actor::named_json(&shown, e.actor.as_deref());
+    json_response(StatusCode::OK, &json!({"request": e.to_json(actor)}))
 }
 
 /// `POST /tenancy/requests/{id}/invitation` (0111 §5, A2): for a created tenant whose
@@ -586,7 +612,10 @@ pub async fn accept(
         ask,
         state: tenant_requests::State::Pending,
     };
-    json_response(StatusCode::ACCEPTED, &json!({"request": entry.to_json()}))
+    json_response(
+        StatusCode::ACCEPTED,
+        &json!({"request": entry.to_json(crate::actor::caller_json(&caller))}),
+    )
 }
 
 /// `GET /tenancy/acceptance` (08 §7.5): on any tenant, the open offers of the primary role
@@ -600,20 +629,18 @@ pub async fn offers_here(
         Ok(c) => c,
         Err(e) => return internal(&e),
     };
-    let (tenant, _) = match prelude(&app, &client, &origin, &headers).await {
+    let (tenant, caller) = match prelude(&app, &client, &origin, &headers).await {
         Ok(x) => x,
         Err(r) => return r,
     };
     let now = triplespace_api_action::edit::now_micros();
-    match tenant_requests::open_offers(&**client, now).await {
-        Ok(offers) => json_response(
-            StatusCode::OK,
-            &json!({"offers": offers
-                .iter()
-                .filter(|o| o.tenant == tenant.slug)
-                .map(|o| json!({"id": o.offset, "tenant": o.tenant, "expires": o.expires, "actor": o.actor}))
-                .collect::<Vec<_>>()}),
-        ),
+    let mut offers = match tenant_requests::open_offers(&**client, now).await {
+        Ok(o) => o,
+        Err(e) => return internal(&e),
+    };
+    offers.retain(|o| o.tenant == tenant.slug);
+    match crate::tenancy::offers_json(&client, &tenant.slug, &caller, &offers).await {
+        Ok(offers) => json_response(StatusCode::OK, &json!({ "offers": offers })),
         Err(e) => internal(&e),
     }
 }

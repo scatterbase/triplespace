@@ -49,6 +49,7 @@ pub mod purge_hook;
 pub mod rate;
 pub mod reports;
 pub mod response;
+pub mod rest_actor;
 pub mod served;
 pub mod shared;
 pub mod signing;

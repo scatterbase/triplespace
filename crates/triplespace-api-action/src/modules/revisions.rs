@@ -499,7 +499,14 @@ fn revision_row(
         props,
         "revisions",
     );
-    for key in ["source", "job", "operator", "upstream"] {
+    for key in [
+        "source",
+        "job",
+        "operator",
+        "operatorid",
+        "operatorhidden",
+        "upstream",
+    ] {
         if let Some(v) = extra.get(key) {
             m.insert(key.into(), v.clone());
         }

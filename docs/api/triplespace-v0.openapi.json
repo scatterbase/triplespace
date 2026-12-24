@@ -13166,11 +13166,40 @@
             }
           },
           "operator": {
-            "type": "string",
-            "description": "A subsidiary's operator."
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A subsidiary's operator. An actor as the reader may see it (architecture 09 §9.9): its key and its name, or `null` for one whose name is hidden from the reader, of whom the key is not given either.",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           },
           "requested_by": {
-            "type": "string"
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The account the row's job was run on behalf of. An actor as the reader may see it (architecture 09 §9.9): its key and its name, or `null` for one whose name is hidden from the reader, of whom the key is not given either.",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           },
           "job": {
             "type": "integer"
@@ -15443,7 +15472,7 @@
           "params": {
             "type": "object",
             "nullable": true,
-            "description": "The job's parameters, without any payload. Null for a reader who is neither the job's actor nor a holder of `ts-viewrejects` (0118 A5)."
+            "description": "The job's parameters, without any payload and without the accounts written beside them (`operator`, `requested_by`). Null for a reader who is neither the job's actor nor a holder of `ts-viewrejects` (0118 A5)."
           },
           "withheld": {
             "type": "array",
@@ -15467,8 +15496,22 @@
             }
           },
           "requested_by": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The account the job was run on behalf of; `null` where there is none. An actor as the reader may see it (architecture 09 §9.9): its key and its name, or `null` for one whose name is hidden from the reader, of whom the key is not given either.",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           },
           "submitted": {
             "type": "string",
@@ -15552,8 +15595,22 @@
             "description": "A batch's hash, the first 20 bytes of SHA-256 over the tenant, the operator and the submitter's value in z-base-32 (ADR 0104 §1); never the value."
           },
           "operator": {
-            "type": "string",
-            "description": "The operator a batch is keyed by: the submitter's account, or a subsidiary's operator."
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The operator a batch is keyed by: the submitter's account, or a subsidiary's operator. An actor as the reader may see it (architecture 09 §9.9): its key and its name, or `null` for one whose name is hidden from the reader, of whom the key is not given either.",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           },
           "reason": {
             "type": "string",
@@ -15603,8 +15660,22 @@
                 "description": "The offset of the `backup-keys` record in the instance `config` partition, which a backup names."
               },
               "actor": {
-                "type": "string",
-                "description": "Who registered it."
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Who registered the set. An actor as the reader may see it (architecture 09 §9.9): its key and its name, or `null` for one whose name is hidden from the reader, of whom the key is not given either. An account of another tenant has no name here.",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
               }
             }
           }
@@ -15642,10 +15713,21 @@
           },
           "actor": {
             "type": [
-              "string",
+              "object",
               "null"
             ],
-            "description": "The operator who filed it."
+            "description": "The operator who filed it. An actor as the reader may see it (architecture 09 §9.9): its key and its name, or `null` for one whose name is hidden from the reader, of whom the key is not given either. An account of another tenant has no name here.",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           },
           "reason": {
             "type": [
@@ -15748,10 +15830,21 @@
           },
           "actor": {
             "type": [
-              "string",
+              "object",
               "null"
             ],
-            "description": "Who made it."
+            "description": "Who made it. An actor as the reader may see it (architecture 09 §9.9): its key and its name, or `null` for one whose name is hidden from the reader, of whom the key is not given either. An account of another tenant has no name here.",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           }
         }
       },
@@ -16771,10 +16864,21 @@
           },
           "actor": {
             "type": [
-              "string",
+              "object",
               "null"
             ],
-            "description": "The actor key of the account that filed it; null when erased or hidden."
+            "description": "The account that filed it; `null` when erased. An actor as the reader may see it (architecture 09 §9.9): its key and its name, or `null` for one whose name is hidden from the reader, of whom the key is not given either.",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           },
           "time": {
             "type": "string",
@@ -16857,7 +16961,7 @@
                   "object",
                   "null"
                 ],
-                "description": "The account the request's `holder` resolves to; null where none does.",
+                "description": "The account the request's `holder` resolves to; null where none does, and for an account whose name is hidden from the issuer (architecture 09 §9.9).",
                 "properties": {
                   "key": {
                     "type": "string"

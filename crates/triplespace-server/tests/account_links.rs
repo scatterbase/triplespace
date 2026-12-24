@@ -1072,10 +1072,14 @@ async fn account_links() {
         r.body
     );
     assert_eq!(listed[1]["reason"], "Completed the course");
+    // 0128 §1 (A9): whoever filed it is an actor, its key and the name its reader may see.
+    let who = &listed[1]["actor"];
     assert_eq!(
-        listed[1]["actor"].as_str(),
-        carol.account().await["actor"]["key"].as_str()
+        who["key"].as_str(),
+        carol.account().await["actor"]["key"].as_str(),
+        "{who}"
     );
+    assert!(who["name"].as_str().is_some_and(|n| !n.is_empty()), "{who}");
 
     // An issuer reads each pending request with what its checks need (A16): the holder
     // the required link's name resolves to, the links, and the name the holder
