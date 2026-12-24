@@ -1011,6 +1011,170 @@ pub async fn erase_binding(
     Ok(())
 }
 
+/// Why a login was not deleted.
+#[derive(Debug, thiserror::Error)]
+pub enum DeleteLoginError {
+    /// There is no such login.
+    #[error("no such login")]
+    NoLogin,
+    /// It would leave a tenant with no owner who can sign in: `ts-last-owner`.
+    #[error("`{0}` would be left with no owner who can sign in")]
+    LastOwner(String),
+    /// The store failed.
+    #[error("store: {0}")]
+    Store(String),
+}
+
+/// What deleting a login took.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DeletedLogin {
+    /// The name it had.
+    pub name: String,
+    /// The tenant accounts it was bound to, now unbound: `(tenant, actor key)`.
+    pub accounts: Vec<(String, String)>,
+    /// Its external identities, removed: how many.
+    pub identities: usize,
+    /// Its verified addresses as they were, for the security notice (07 §2.9).
+    pub notify: Vec<String>,
+}
+
+/// Whether deleting `login` would leave a tenant with no owner who can sign in: a tenant
+/// where its account is in `owner` and no other member of `owner` is bound to a login.
+async fn last_owner_of(
+    cx: &PgCx,
+    login: i64,
+    accounts: &[(String, String)],
+) -> Result<Option<String>, DeleteLoginError> {
+    let failed = |e: &dyn std::fmt::Display| DeleteLoginError::Store(e.to_string());
+    let now = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_micros()),
+    )
+    .unwrap_or(i64::MAX);
+    for (tenant, actor_key) in accounts {
+        let owners = triplespace_projections::queries::actors::members(
+            cx.conn(),
+            tenant,
+            scatter_actors::group::OWNER,
+            now,
+        )
+        .await
+        .map_err(|e| failed(&e))?;
+        if !owners.contains(actor_key) {
+            continue;
+        }
+        let mut another = false;
+        for other in owners.iter().filter(|k| *k != actor_key) {
+            if logins::login_of(cx.conn(), tenant, other)
+                .await
+                .map_err(|e| failed(&e))?
+                .is_some_and(|l| l != login)
+            {
+                another = true;
+                break;
+            }
+        }
+        if !another {
+            return Ok(Some(tenant.clone()));
+        }
+    }
+    Ok(None)
+}
+
+/// Deletes a login (0089 A9; 07 §2.8): erases every record keyed `login:{n}` and each of
+/// its binding records through the erasure's entry point
+/// ([`crate::erasure::erase_own_record`]), whose handlers delete their rows, and deletes
+/// what is keyed by the login and is in no record: its password, its sessions and its
+/// email addresses with their pending codes. Its tenant accounts are left as they are,
+/// bound to nothing. With `keep_an_owner` it is refused where a tenant would be left
+/// with no owner who can sign in; an operator's command passes `false`, as it may remove
+/// the last owner from the group (09 §3.6). All in the caller's unit of work, on a
+/// connection that may write `private`.
+///
+/// # Errors
+///
+/// A [`DeleteLoginError`]; the caller rolls back.
+// 0089 A9: the deletion; its holder's route is not built.
+#[allow(clippy::too_many_arguments)]
+pub async fn delete_login(
+    store: &PgIngest,
+    pipeline: &Pipeline<PgIngest>,
+    cx: &mut PgCx,
+    login: i64,
+    actor: &str,
+    authority: &str,
+    keep_an_owner: bool,
+    now: u64,
+) -> Result<DeletedLogin, DeleteLoginError> {
+    let failed = |e: &dyn std::fmt::Display| DeleteLoginError::Store(e.to_string());
+    let Some(row) = logins::get(cx.conn(), login)
+        .await
+        .map_err(|e| failed(&e))?
+    else {
+        return Err(DeleteLoginError::NoLogin);
+    };
+    let accounts = logins::accounts_of(cx.conn(), login)
+        .await
+        .map_err(|e| failed(&e))?;
+    if keep_an_owner && let Some(tenant) = last_owner_of(cx, login, &accounts).await? {
+        return Err(DeleteLoginError::LastOwner(tenant));
+    }
+    let held = bindings::all_of_login(cx.conn(), login)
+        .await
+        .map_err(|e| failed(&e))?;
+    let identities = held.iter().filter(|b| b.issuer != logins::ISSUER).count();
+    for b in &held {
+        erase_binding(store, pipeline, cx, b, actor, authority, now)
+            .await
+            .map_err(|e| failed(&e))?;
+    }
+    // Every record under the login's key, the past names with the current one; the
+    // newest takes the row with it.
+    let records =
+        scatter_log_postgres::log::read_by_key(&*cx, row.partition, &logins::key_of(login))
+            .await
+            .map_err(|e| failed(&e))?;
+    for (offset, record) in records {
+        if record.header().payload_type != logins::PAYLOAD_LOGIN
+            || record.body().content().is_erased()
+        {
+            continue;
+        }
+        crate::erasure::erase_own_record(
+            store,
+            pipeline,
+            cx,
+            (row.partition, offset),
+            authority,
+            actor,
+            now,
+        )
+        .await
+        .map_err(|e| failed(&e))?;
+    }
+    // What is keyed by the login and is in no record.
+    password::remove(cx.conn(), login)
+        .await
+        .map_err(|e| failed(&e))?;
+    triplespace_accounts::session::delete_all_of(cx.conn(), login)
+        .await
+        .map_err(|e| failed(&e))?;
+    let notify = triplespace_accounts::email::remove_all(cx.conn(), &login.to_string())
+        .await
+        .map_err(|e| failed(&e))?
+        .into_iter()
+        .filter(|a| a.verified.is_some())
+        .map(|a| a.address)
+        .collect();
+    Ok(DeletedLogin {
+        name: row.name,
+        accounts,
+        identities,
+        notify,
+    })
+}
+
 /// What enacting `login.external_required` waits on (0101 §2; 07 §2.7): the auth host
 /// must offer an issuer, every login must hold an external identity, and no credential
 /// may still be keyed by a tenant account.

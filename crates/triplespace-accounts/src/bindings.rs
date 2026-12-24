@@ -140,6 +140,29 @@ pub async fn of<C: GenericClient>(client: &C, holder: &str) -> Result<Vec<Bindin
     Ok(rows.iter().map(binding_of).collect())
 }
 
+/// Every binding record a login has, for deleting it (0089 A9): its external identities,
+/// and each tenant account's binding to it.
+///
+/// # Errors
+///
+/// If the store fails.
+pub async fn all_of_login<C: GenericClient>(
+    client: &C,
+    login: i64,
+) -> Result<Vec<Binding>, AccountsError> {
+    let rows = client
+        .query(
+            &format!(
+                "SELECT {COLUMNS} FROM private.binding
+                 WHERE holder = $1 OR (issuer = 'login' AND subject = $2)
+                 ORDER BY added, issuer"
+            ),
+            &[&crate::logins::key_of(login), &login.to_string()],
+        )
+        .await?;
+    Ok(rows.iter().map(binding_of).collect())
+}
+
 /// A login's external identities, oldest first.
 ///
 /// # Errors

@@ -30,7 +30,9 @@ use scatter_log::registry::{GraphRegistry, PAYLOAD_CONFIG};
 use scatter_log_postgres::log;
 use scatter_projection::Backend as _;
 use triplespace_accounts::{bindings, logins, password};
-use triplespace_api_ingest::accounts::{bind_account, bind_external, create_login, erase_binding};
+use triplespace_api_ingest::accounts::{
+    DeletedLogin, bind_account, bind_external, create_login, delete_login, erase_binding,
+};
 
 use crate::common::{connect, draft_attested, farm_of, now, open_instance_act, signing_key, store};
 use crate::tenant::{instance_founding, open_partition, project, provision};
@@ -42,6 +44,22 @@ pub enum LoginsCommand {
     Migrate(Migrate),
     /// Report what requiring an external sign-in method waits on (0101 §2).
     Check(Check),
+    /// Delete a login: erase it and what is private to it, and unbind its accounts
+    /// (0089 A9).
+    Delete(Delete),
+}
+
+/// `logins delete`.
+#[derive(Debug, Args)]
+pub struct Delete {
+    /// The login's name.
+    pub name: String,
+    /// The Postgres URL.
+    #[arg(long, env = "TRIPLESPACE_DATABASE_URL")]
+    pub database: String,
+    /// The instance key file, for the records this appends as instance acts.
+    #[arg(long, env = "TRIPLESPACE_KEY_FILE", default_value = "triplespace.key")]
+    pub key_file: PathBuf,
 }
 
 /// `logins check`.
@@ -68,7 +86,75 @@ pub async fn run(command: LoginsCommand) -> Result<()> {
     match command {
         LoginsCommand::Migrate(args) => migrate(args).await,
         LoginsCommand::Check(args) => check(args).await,
+        LoginsCommand::Delete(args) => delete(args).await,
     }
+}
+
+/// Runs `logins delete` (0089 A9; 07 §2.8): the operator's deletion of a login, which is
+/// not held to leaving an owner who can sign in, as `rights remove` is not (09 §3.6).
+pub async fn delete(args: Delete) -> Result<()> {
+    let done = run_delete(&args.database, &args.key_file, &args.name).await?;
+    println!(
+        "deleted the login `{}`: {} sign-in methods removed, {} accounts unbound",
+        done.name,
+        done.identities,
+        done.accounts.len()
+    );
+    for (tenant, key) in &done.accounts {
+        println!("unbound: {key} on {tenant}");
+    }
+    if !done.notify.is_empty() {
+        println!(
+            "{} verified addresses were removed; this command sends them no notice",
+            done.notify.len()
+        );
+    }
+    Ok(())
+}
+
+/// Deletes the login named `name`, as one operator's act.
+///
+/// # Errors
+///
+/// If there is no such login, or the store fails.
+pub async fn run_delete(
+    database: &str,
+    key_file: &std::path::Path,
+    name: &str,
+) -> Result<DeletedLogin> {
+    let client = connect(database).await?;
+    let farm = farm_of(&client).await?;
+    let Some(login) = logins::by_name(&client, name).await? else {
+        anyhow::bail!("no login named `{name}`");
+    };
+    let (store, pipeline) = store(database, &farm)?;
+    let operator = farm.operator().to_string();
+    let mut cx = store.begin().await?;
+    open_instance_act(
+        &client,
+        &store,
+        &pipeline,
+        &mut cx,
+        &farm,
+        key_file,
+        "",
+        "logins delete",
+        "",
+    )
+    .await?;
+    let done = delete_login(
+        &store,
+        &pipeline,
+        &mut cx,
+        login.id,
+        &operator,
+        "logins delete",
+        false,
+        now(),
+    )
+    .await?;
+    store.commit(cx).await.context("commit")?;
+    Ok(done)
 }
 
 /// Runs `logins check`: prints the requirement's state and what enacting it waits on,

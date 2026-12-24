@@ -230,16 +230,23 @@ mod tests {
         assert!(activity.holds.contains(&Part::Comment));
         assert_eq!(activity.erase, Some(Erase::Rederive("activity".into())));
         assert_eq!(activity.hide, Some(Hide::Flag("moderation".into())));
-        // 0126 §2 (A9): of `private`, the index of bindings alone holds a part of a
-        // record, and its handler is the accounts service's.
+        // 0126 §2 (A9, A10): of `private`, the indexes of bindings and of logins alone
+        // hold a part of a record, their handlers are the accounts service's, and no
+        // table of `private` is left undeclared.
         let holding: Vec<_> = private
             .tables
             .iter()
             .filter(|t| !t.holds.is_empty())
+            .map(|t| (t.name.as_str(), t.erase.clone()))
             .collect();
-        assert_eq!(holding.len(), 1, "{holding:?}");
-        assert_eq!(holding[0].name, "binding");
-        assert_eq!(holding[0].erase, Some(Erase::Rederive("bindings".into())));
+        assert_eq!(
+            holding,
+            vec![
+                ("login", Some(Erase::Rederive("logins".into()))),
+                ("binding", Some(Erase::Rederive("bindings".into()))),
+            ]
+        );
+        assert!(private.undeclared.is_empty());
     }
 
     // 0126 §1: an entry whose `holds` is not empty and that lacks `erase` or `hide` is a

@@ -23,9 +23,14 @@
 # table is declared, never added to it, and the check fails for a name that is both here
 # and declared, or that names no table.
 
-undeclared = [
-  "login",
-]
+undeclared = []
+
+[[table]]
+name = "login"
+holds = ["content"]
+erase = { rederive = "logins" }
+hide = "read-time"
+why = "The index of logins: the private name a login's record holds, with the position of its newest record. Deleting a login erases every record under its key, and the erasure of the newest deletes the row, in the erasure's unit of work (`triplespace_accounts::logins::erased`; 07 §2.8). A login is in no public record and only its holder is shown it."
 
 [[table]]
 name = "binding"

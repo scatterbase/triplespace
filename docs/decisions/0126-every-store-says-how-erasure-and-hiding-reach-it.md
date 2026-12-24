@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-24 (A9)
+- **Updated:** 2026-12-24 (A10)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -141,3 +141,10 @@ Replaced text: 21 §2.3.
 - **Source:** Direct: Claude, while building 0126 §1 and §2, 2026-12-24; unconfirmed
 - **Change:** extends §1, §2
 - **Summary:** The erasure of a link's record deletes its row of `view.account_link`, and the erasure of a binding record deletes the row of `private.binding` that points at it, each in the erasure's unit of work; the callers that deleted them (`unlinkaccount`, `DELETE /account/links`, `logins migrate`) no longer do. `account_link`, `binding`, `inbox` and `name_tombstone` have entries. Five calls were made. The handler of `private.binding` is a function of `triplespace-accounts`, which owns the schema, and it is called by the entry point of `triplespace-api-ingest`, not by `triplespace-projections`, which may not depend on the accounts service; it is called for a binding record alone, because a link is erased on a connection that may not write `private`. It finds the row by the record's partition and offset, for which `private.binding` gains an index (migration 0079). `binding` says `hide = "read-time"`, read as: only the accounts service reads a row, and only for its holder, so nobody is shown the bindings of a hidden account. `inbox` holds none of a record's parts: a row is a position, a reason and a target's ID, what it says is read from `view.activity`, and the notifier already deletes the rows delivered for an erased or hidden record, though in its own unit of work and not the erasure's. `name_tombstone` holds none either, though a keyed hash is derived from a name: it is kept on purpose when the account's records are erased, and an entry that said it held a name would have to name a handler that takes it. `login` stays undeclared, and this is a gap in what can be erased and not in the declarations: a login's record holds its private name, and no route or command erases one, so the name outlives every account the login held. Chapter text: 03 §9.9, §9.10.
+
+### A10. A login's row goes with its record, and every table of `private` is declared
+
+- **Date:** 2026-12-24
+- **Source:** Direct: Claude, while building 0089 A9, 2026-12-24; unconfirmed
+- **Change:** extends §1, §2
+- **Summary:** `login` has its entry, so `private-tables.toml` lists nothing as undeclared. Deleting a login (0089 A9, James's decision) erases every record under its key through `erase_own_record`, and the erasure of the record its row points at, the newest, deletes the row of `private.login`, by a handler of `triplespace-accounts` called for a login record alone, as a binding's is. Two calls were made. The row goes with the newest record and stays when an older one is erased, since it indexes the newest; a rename that erases the old record (0089 A9, not built) therefore keeps the row. And `login` says `hide = "read-time"`, read as it is for `binding`: a login is in no public record and only its holder is shown it. Chapter text: 03 §9.9, §9.10.

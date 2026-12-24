@@ -792,6 +792,24 @@ pub async fn remove<C: GenericClient>(
     Ok(a)
 }
 
+/// Removes every address of a login that is being deleted, with their pending codes
+/// (0089 A9), whatever the removal rules say. Returns the addresses as they were, so that
+/// the security notice can reach the verified ones.
+///
+/// # Errors
+///
+/// The store's.
+pub async fn remove_all<C: GenericClient>(
+    client: &C,
+    login: &str,
+) -> Result<Vec<Address>, EmailError> {
+    let all = list(client, login).await?;
+    client
+        .execute("DELETE FROM private.email WHERE login = $1", &[&login])
+        .await?;
+    Ok(all)
+}
+
 /// Marks every row holding an address undeliverable after a hard bounce or a complaint
 /// (0100 A2): nothing more is sent to it until its holder confirms it by code again.
 /// Returns the logins affected.

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-10-18
-- **Updated:** 2026-12-13 (A8)
+- **Updated:** 2026-12-24 (A9)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0006](0006-log-integrity-and-erasure.md), [0016](0016-permissions-and-access-control.md), [0024](0024-subsidiary-accounts.md), [0025](0025-oauth-server.md), [0034](0034-frontend-stack.md), [0046](0046-primary-tenant.md), [0079](0079-derived-issuer-codes.md), [0085](0085-settings-and-preferences.md)
 
@@ -117,7 +117,7 @@ James's direction, from the design discussion of 2026-10-18:
 ## Open questions
 
 - **Q1. Who may create a login.** *Settled by A6.*
-- **Q2. Deleting a login.** What becomes of the tenant accounts bound to it: unbound and reclaimable, as after a move, or refusal while any remains.
+- **Q2. Deleting a login.** *Settled by A9.*
 - **Q3. The farm base.** Whether a farm base that is no tenant's logs in through the auth host, and which account its session holds: the primary tenant's account of the login, which instance acts need ([0046](0046-primary-tenant.md) §6).
 - **Q4. A login's data.** What the user data bundle of [0027](0027-preferences-and-portability.md) §7 carries of a login, which no tenant owns.
 - **Q5. Moving an account to another login**, for a person who ends up with two logins after the migration.
@@ -190,3 +190,10 @@ Replaced text: 07 §2.8.
 - **Summary:** §9 listed a central session's tenant sessions in a Valkey set, `sc:{central session}`, beside the columns of `private.session`. With sessions always in Postgres the columns alone serve logging out everywhere, and the set goes. Chapter text: 03 §12.1; 07 §2.4.
 
 Replaced text: 03 §12.1, the row for `sc:{central session}`; 07 §2.4, the sentence on the central session's Valkey set.
+
+### A9. Deleting a login erases it and unbinds its accounts
+
+- **Date:** 2026-12-24
+- **Source:** Direct: James, design discussion of 2026-12-24
+- **Change:** extends §2, §3
+- **Summary:** Deleting a login erases every record keyed `login:{n}` and each of its binding records through the erasure's entry point, deletes what is keyed by the login and is in no record (its password, sessions, email addresses and pending codes), and leaves its tenant accounts unbound: each keeps its name and history, has no way to sign in, and is bound to another login by an operator alone, never claimed by its name. James chose unbinding over refusing while an account remains, on Claude's recommendation: a person's private data should not wait on vanishing every account, which is a separate, public and irreversible act on each tenant, and an unbound account can be bound again. The holder deletes it on `Special:Account` after authenticating again, and an operator with `triplespace logins delete`; it is refused where it would leave the instance with no owner who can sign in. Renaming a login erases the record that held the old name. The question arose while building 0126 §1: `private.login` keeps the name a login record holds, and nothing erased one. Settles Q2. Chapter text: 07 §2.8.

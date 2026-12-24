@@ -32,6 +32,7 @@ use scatter_log::store::{Draft, StoreError};
 use scatter_projection::{Budget, Pipeline};
 use scatter_threads::{PAYLOAD_THREAD, ThreadOp};
 use scatter_wikibase_model::id::EntityId;
+use triplespace_accounts::logins::PAYLOAD_LOGIN;
 use triplespace_accounts::password::PAYLOAD_BINDING;
 use triplespace_projections::PgCx;
 use triplespace_projections::common::{
@@ -393,15 +394,16 @@ async fn append_erase(
     Ok(at)
 }
 
-/// Erases one record whole, for the service that wrote it: an account's binding or a link,
-/// which their holder removes (03 §9.10; 0126 §2). No route's checks apply, since the
+/// Erases one record whole, for the service that wrote it: an account's binding, a link
+/// or a login's record, which their holder removes (03 §9.10; 0126 §2). No route's checks apply, since the
 /// record is the caller's own to take; the `erase` record is appended, the record's three
 /// core parts are erased, and the views are brought to what a rebuild would derive
 /// ([`rederive`]), with the purges and the VACUUM an edit's erasure queues, in the
 /// caller's unit of work. The row the service keeps for the record goes with it, and the
 /// caller deletes nothing: a link's row of `view.account_link` in the re-derivation, and
-/// a binding's of `private.binding` here ([`triplespace_accounts::bindings::erased`]),
-/// which is why a binding is erased on a connection that may write `private`.
+/// a binding's of `private.binding` and a login's of `private.login` here
+/// ([`triplespace_accounts::bindings::erased`], [`triplespace_accounts::logins::erased`]),
+/// which is why those are erased on a connection that may write `private`.
 ///
 /// # Errors
 ///
@@ -452,11 +454,15 @@ pub async fn erase_own_record(
     let slot = scatter_log_postgres::log::read(&*cx, partition, target)
         .await
         .map_err(store_error)?;
-    if slot
-        .record()
-        .is_some_and(|r| r.header().payload_type == PAYLOAD_BINDING)
-    {
+    let kind = slot.record().map(|r| r.header().payload_type.clone());
+    if kind.as_deref() == Some(PAYLOAD_BINDING) {
         triplespace_accounts::bindings::erased(cx.conn(), partition, target)
+            .await
+            .map_err(store_error)?;
+    }
+    // And of `private.login` (0089 A9): the row goes with the newest record of its login.
+    if kind.as_deref() == Some(PAYLOAD_LOGIN) {
+        triplespace_accounts::logins::erased(cx.conn(), partition, target)
             .await
             .map_err(store_error)?;
     }

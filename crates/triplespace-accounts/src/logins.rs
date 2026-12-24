@@ -431,6 +431,28 @@ pub async fn touch<C: GenericClient>(client: &C, id: i64) -> Result<(), Accounts
     Ok(())
 }
 
+/// Deletes the row that points at the login record at `offset` of `partition`, which
+/// has just been erased: the erasure's handler for `private.login` (03 §9.10; 0126 §2;
+/// 0089 A9), called by the entry point that erased the record. A login's row points at
+/// its newest record, so it goes when that one is erased and stays when an older one is.
+///
+/// # Errors
+///
+/// If the store fails.
+pub async fn erased<C: GenericClient>(
+    client: &C,
+    partition: u64,
+    offset: u64,
+) -> Result<u64, AccountsError> {
+    let offset = i64::try_from(offset).map_err(|e| AccountsError::Invalid(e.to_string()))?;
+    Ok(client
+        .execute(
+            "DELETE FROM private.login WHERE \"partition\" = $1 AND \"offset\" = $2",
+            &[&partition_to_db(partition), &offset],
+        )
+        .await?)
+}
+
 /// The account a login reaches on a tenant: its binding `(login, n)` there (0089 §4).
 ///
 /// # Errors
