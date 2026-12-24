@@ -394,6 +394,16 @@ async fn append_erase(
     Ok(at)
 }
 
+/// Takes the entities an erasure composed again out of the tenant's update stream, in
+/// the erasure's unit of work (02 §6.3; 03 §9.10): what the stream stored of them held
+/// what was erased.
+async fn withdraw(cx: &PgCx, tenant: &str, rederived: &Rederived) -> Result<(), EraseError> {
+    triplespace_rdf::updates::erased(cx, tenant, &rederived.recomposed)
+        .await
+        .map_err(EraseError::Store)?;
+    Ok(())
+}
+
 /// Erases one record whole, for the service that wrote it: an account's binding, a link
 /// or a login's record, which their holder removes (03 §9.10; 0126 §2). No route's checks apply, since the
 /// record is the caller's own to take; the `erase` record is appended, the record's three
@@ -517,6 +527,7 @@ pub async fn erase(
     let rederived = rederive(cx, tenant, partition, &erase.offsets(), offset)
         .await
         .map_err(EraseError::Store)?;
+    withdraw(cx, tenant, &rederived).await?;
     Ok(Erased {
         offset,
         parts: erase.part_names(),
@@ -638,6 +649,7 @@ pub async fn erase_subject(
     let rederived = rederive(cx, tenant, partition, &offsets, offset)
         .await
         .map_err(EraseError::Store)?;
+    withdraw(cx, tenant, &rederived).await?;
     if let Some(page) = page_id
         && indices.contains(&CONTENT)
     {
@@ -793,6 +805,10 @@ pub async fn erase_mirror(
         .await?;
         let offsets: Vec<u64> = targets.iter().map(|(o, _)| *o).collect();
         let rederived = rederive_mirror(cx, partition, id, &offsets, offset)
+            .await
+            .map_err(EraseError::Store)?;
+        // The shared stream and each tenant's that showed the entity (02 §6.3).
+        triplespace_rdf::updates::erased_shared(cx, id.as_str())
             .await
             .map_err(EraseError::Store)?;
         Some(Erased {

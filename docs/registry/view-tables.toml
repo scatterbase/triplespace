@@ -42,10 +42,6 @@ undeclared = [
   "mirror_hold",
   "projected_statement",
   "projection_rule",
-  "rdf_delta",
-  "rdf_node",
-  "rdf_overlay",
-  "rdf_shown",
   "registry",
   "retired",
   "set_member",
@@ -236,3 +232,27 @@ holds = ["content"]
 erase = { rederive = "actors" }
 hide = "read-time"
 why = "An account's public links: the foreign account's key, or the issuer and username, that a link record's content holds, with the name the provider last gave. The erasure of a link's record deletes its row, as replaying the erased record does (`actors::unlink`). A link is read for its account, which an answer shows only to a viewer who may see the account's name."
+
+[[table]]
+name = "rdf_delta"
+holds = ["content"]
+erase = { rederive = "updates" }
+hide = { flag = "updates" }
+why = "The update stream's deltas: the triples an entity's public form gained and lost, as text. An erasure rewrites every delta stored for the entity to patterns and stores one of patterns, in its unit of work (`triplespace_rdf::updates::erased`); the consumer does the same when the entity is deleted or put behind a read restriction (`retract`), and the stream exists only for a tenant an anonymous reader may read (02 §6.3)."
+
+[[table]]
+name = "rdf_shown"
+holds = ["content"]
+erase = { rederive = "updates" }
+hide = { flag = "updates" }
+why = "What the stream last showed of an entity: its public form's triples, the old side of its next delta. An erasure forgets it in its unit of work (`triplespace_rdf::updates::erased`), and the consumer writes it again from what is left; a hidden entity's row holds nothing. Only the consumer reads it."
+
+[[table]]
+name = "rdf_node"
+holds = []
+why = "How many entities show a reference or value node, by the node's IRI, which holds a hash of the value and none of its text."
+
+[[table]]
+name = "rdf_overlay"
+holds = []
+why = "The spans of the stream's sequence over which a tenant overlays a shared entity: an ID and two positions."

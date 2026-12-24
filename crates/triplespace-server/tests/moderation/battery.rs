@@ -396,6 +396,100 @@ async fn an_erased_content_is_in_no_store() {
     seen_first(&database, &[ITEM_LABEL, PAGE_BODY]).await;
 }
 
+const STREAM_FIRST: &str = "Streamfirst9131";
+const STREAM_LATER: &str = "Streamlater9132";
+
+/// 0032 §5 (A23); 02 §6.3; 0126 §3: the update stream. An item's first label reaches the
+/// stream in one delta and leaves it in the next, so two stored rows hold it; once the
+/// change set that said it is erased, no row of the stream does, when the erasure
+/// answers, and the stream holds a delta of patterns for the item and then its whole
+/// public form again.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_erased_content_is_in_no_row_of_the_update_stream() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("batterystream").await;
+    grant(&app, "Alice", "suppress").await;
+    let db = direct(&database).await;
+    super::marker::updates_on(&mut alice, &db).await;
+    drain(&database).await;
+    let at = alice.csrf().await;
+    let t = enc(&at);
+    let label = |value: &str| {
+        enc(&json!({"labels": {"en": {"language": "en", "value": value}}}).to_string())
+    };
+    let made = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={}&token={t}",
+            label(STREAM_FIRST)
+        ))
+        .await;
+    let item = ok(&made)["entity"]["id"].as_str().unwrap().to_string();
+    let first = made["entity"]["lastrevid"].as_u64().unwrap();
+    drain(&database).await;
+    let edited = alice
+        .api_post(&format!(
+            "action=wbeditentity&id={item}&data={}&token={t}",
+            label(STREAM_LATER)
+        ))
+        .await;
+    ok(&edited);
+    drain(&database).await;
+    let stream = |marker: &'static str| {
+        let database = database.clone();
+        async move {
+            held(&database, &[marker])
+                .await
+                .into_keys()
+                .filter(|column| column.starts_with("view.rdf_"))
+                .collect::<Vec<_>>()
+        }
+    };
+    let before = stream(STREAM_FIRST).await;
+    assert!(
+        before.iter().any(|c| c.starts_with("view.rdf_delta.")),
+        "the stream stored the first label: {before:?}"
+    );
+    let record = record_of(&mut alice, first).await;
+    erase_at(&mut alice, &record, body(Some(json!(["content"])), &at)).await;
+    gone(&database, &[STREAM_FIRST], "when the erasure answers").await;
+    // Every delta stored for the item before the erasure holds patterns and no triple,
+    // and the erasure's own is of patterns alone.
+    let rows = db
+        .query(
+            "SELECT length(deleted), length(inserted), coalesce(length(retracted), 0) FROM view.rdf_delta
+              WHERE entity_id = $1 AND graph = 'resolved' ORDER BY seq",
+            &[&item],
+        )
+        .await
+        .unwrap();
+    assert!(rows.len() >= 3, "two edits and the erasure: {}", rows.len());
+    for r in &rows {
+        let (deleted, inserted, retracted): (i32, i32, i32) = (r.get(0), r.get(1), r.get(2));
+        assert_eq!(
+            (deleted, inserted),
+            (0, 0),
+            "no triple is left in a stored delta"
+        );
+        assert!(retracted > 0, "each holds patterns");
+    }
+    assert!(
+        stream(STREAM_LATER).await.is_empty(),
+        "the item is out of the stream until the consumer shows it again"
+    );
+    // The consumer then inserts what is left of the item, whole.
+    drain(&database).await;
+    gone(&database, &[STREAM_FIRST], "after the worker ran").await;
+    let after = stream(STREAM_LATER).await;
+    assert!(
+        after.iter().any(|c| c.starts_with("view.rdf_delta."))
+            && after.iter().any(|c| c.starts_with("view.rdf_shown.")),
+        "the stream shows the item as it is now: {after:?}"
+    );
+}
+
 /// 0126 §3; 03 §9.11 steps 2 and 3, a subject: an item, a page and a thread erased whole
 /// leave no text of theirs in any column of any table.
 #[tokio::test(flavor = "multi_thread")]

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-24 (A10)
+- **Updated:** 2026-12-24 (A11)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -148,3 +148,10 @@ Replaced text: 21 §2.3.
 - **Source:** Direct: Claude, while building 0089 A9, 2026-12-24; unconfirmed
 - **Change:** extends §1, §2
 - **Summary:** `login` has its entry, so `private-tables.toml` lists nothing as undeclared. Deleting a login (0089 A9, James's decision) erases every record under its key through `erase_own_record`, and the erasure of the record its row points at, the newest, deletes the row of `private.login`, by a handler of `triplespace-accounts` called for a login record alone, as a binding's is. Two calls were made. The row goes with the newest record and stays when an older one is erased, since it indexes the newest; a rename that erases the old record (0089 A9, not built) therefore keeps the row. And `login` says `hide = "read-time"`, read as it is for `binding`: a login is in no public record and only its holder is shown it. Chapter text: 03 §9.9, §9.10.
+
+### A11. The update stream's tables are declared, and an erasure reaches them in its unit of work
+
+- **Date:** 2026-12-24
+- **Source:** Direct: Claude, while building 0126 §2, 2026-12-24; unconfirmed
+- **Change:** extends §1, §2
+- **Summary:** `rdf_delta` and `rdf_shown` hold an entity's public form as text and have entries naming a handler of `triplespace-rdf`; `rdf_node` and `rdf_overlay` hold a hash, an ID and positions, and say why. The handler is called by the entry points of `triplespace-api-ingest` after the re-derivation, for the entities it composed again, since `triplespace-projections` may not depend on `triplespace-rdf`; what it does is 0032 A23. Found while declaring: nothing in an erasure touched these tables, so an erased label stayed in the stream's stored rows for the retention window, and the battery could not see it, because its instance has no stream. A test of the battery now turns one on. Still found and not yet built, for the tables left undeclared: the rows of `link`, `cluster`, `cluster_member`, `different_from` and `retired` that an erased same-as or different-from change set wrote stay until a rebuild; and an entity that an erased statement was projected onto by an inverse rule is composed again by the worker, not in the erasure's unit of work. Chapter text: 03 §9.9, §9.10; 02 §6.3.

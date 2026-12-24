@@ -2332,7 +2332,7 @@ pub(super) async fn loaded_source(database: &str) {
 }
 
 /// Turns the tenant's update stream on (02 §6.4), before anything is written.
-async fn updates_on(alice: &mut Client, db: &tokio_postgres::Client) {
+pub(super) async fn updates_on(alice: &mut Client, db: &tokio_postgres::Client) {
     let at = alice.csrf().await;
     let base = alice.rest("GET", "/settings", None).await.body["base"].clone();
     let r = alice

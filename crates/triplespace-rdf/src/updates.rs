@@ -20,11 +20,12 @@
 //!
 //! **An entity that is hidden** (deleted, or behind a read restriction) leaves the stream
 //! without its content (0032 A20): its delta holds patterns, not triples, and the deltas
-//! the stream already stored for it are rewritten the same way.
+//! the stream already stored for it are rewritten the same way. **An entity whose content
+//! is erased** leaves the same way, in the erasure's unit of work ([`erased`]), and the
+//! consumer then inserts what is left of it.
 //!
 //! **Not yet:** the `metadata` graph and so `graphs=full`; mirror source graphs; the batch
-//! files under `/dumps/updates/`; the erasure purge of stored rows (02 §6.3), which until
-//! then is bounded by the retention sweep alone; a tenant's own provider list, every
+//! files under `/dumps/updates/`; a tenant's own provider list, every
 //! tenant reading every shared provider as its dump does.
 //!
 //! About 0032 §1–§6 and 0083 §7.
@@ -196,7 +197,10 @@ async fn retract(
     shown: &[String],
     delta: &mut Delta,
 ) -> Result<Vec<String>, String> {
-    if !hidden || shown.is_empty() {
+    // With nothing shown there is no pattern to send, and what was stored for the
+    // entity is rewritten all the same: an entity that had left the stream before its
+    // content was erased still has the rows that said it.
+    if !hidden {
         return Ok(Vec::new());
     }
     let rows = cx
@@ -605,13 +609,39 @@ async fn store_delta(
     Ok(())
 }
 
-/// Records what one entity shows now, and stores the delta from what it showed.
-async fn apply_entity(cx: &PgCx, ctx: &Context, change: &Change) -> Result<usize, String> {
+/// Records what one entity shows now, and stores the delta from what it showed. With
+/// `withdrawn`, the entity is taken to show nothing and to be hidden, whatever it would
+/// render: it leaves the stream without its content, as a hidden entity does, for the
+/// erasure that has just taken some of that content ([`erased`]).
+async fn apply_entity(
+    cx: &PgCx,
+    ctx: &Context,
+    change: &Change,
+    withdrawn: bool,
+) -> Result<usize, String> {
     let Ok(id) = EntityId::parse(&change.entity_id) else {
         return Ok(0);
     };
+    let now = if withdrawn {
+        Shown {
+            exists: true,
+            ..Shown::default()
+        }
+    } else {
+        render(cx, ctx, &id).await?
+    };
+    apply_shown(cx, ctx, change, &id, now).await
+}
+
+/// [`apply_entity`], given what the entity shows now.
+async fn apply_shown(
+    cx: &PgCx,
+    ctx: &Context,
+    change: &Change,
+    id: &EntityId,
+    now: Shown,
+) -> Result<usize, String> {
     let tenant = ctx.tenant.as_str();
-    let now = render(cx, ctx, &id).await?;
     // On a tenant, an entity it holds no row of is the shared row's, unless the tenant
     // hides it: then, as when it overlays it, its own deltas stand in the shared ones'
     // place (08 §10.5).
@@ -883,6 +913,97 @@ async fn fill(
     Ok(n)
 }
 
+/// Takes entities whose content an erasure has just taken out of a tenant's stream, in
+/// the erasure's unit of work (02 §6.3; 0032 A23; 03 §9.10): for each, every delta the
+/// stream stored for it loses its two sides and holds patterns, what the stream last
+/// showed of it is forgotten, and a delta of patterns is stored, so that no row of the
+/// stream holds an erased triple once the erasure commits and a consumer that had read
+/// one is told to drop the entity. Nothing of what was erased is written, on either side
+/// of any delta. The composition the erasure made has queued the entity for the
+/// consumer, which then finds that the stream shows nothing of it and inserts its whole
+/// public form, as for an entity restored. `tenant` is `""` for the shared stream.
+///
+/// Returns the deltas written; none for a tenant with no stream, one that is loading or
+/// filling (the fill records what every entity shows afterwards and keeps no delta from
+/// before it), or one an anonymous reader may not read.
+///
+/// # Errors
+///
+/// The database's, as text.
+// 0032 §5 (A23): the entity's rows; the metadata graph's are not built.
+pub async fn erased(cx: &PgCx, tenant: &str, ids: &[String]) -> Result<usize, String> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    // The sequencer's lock, as the consumer takes it: this writes `seq`.
+    cx.execute("SELECT pg_advisory_xact_lock($1)", &[&SEQUENCER])
+        .await
+        .map_err(e)?;
+    let state = cx
+        .query_opt(
+            "SELECT filled, rendering_version, loading FROM ops.tenant_epoch
+              WHERE tenant = $1 AND enabled FOR UPDATE",
+            &[&tenant],
+        )
+        .await
+        .map_err(e)?;
+    let Some(state) = state else {
+        return Ok(0);
+    };
+    if state.get::<_, bool>(2)
+        || !state.get::<_, bool>(0)
+        || state.get::<_, i32>(1) != RENDERING_VERSION
+    {
+        return Ok(0);
+    }
+    let Some(ctx) = Context::load(cx, tenant).await? else {
+        return Ok(0);
+    };
+    if !ctx.public(cx).await? {
+        return Ok(0);
+    }
+    let txn: i64 = cx
+        .query_one("SELECT pg_current_xact_id()::text::bigint", &[])
+        .await
+        .map_err(e)?
+        .get(0);
+    let mut n = 0;
+    for id in ids {
+        let change = Change {
+            txn,
+            entity_id: id.clone(),
+        };
+        n += apply_entity(cx, &ctx, &change, true).await?;
+    }
+    Ok(n)
+}
+
+/// [`erased`] for a shared entity taken down in a mirror partition (01 §5.4): the shared
+/// stream, and each tenant whose own rows of the stream hold the entity, since a tenant
+/// that overlays it showed the mirror's content with its own.
+///
+/// # Errors
+///
+/// The database's, as text.
+pub async fn erased_shared(cx: &PgCx, id: &str) -> Result<usize, String> {
+    let rows = cx
+        .query(
+            "SELECT tenant FROM view.rdf_shown WHERE entity_id = $1 AND tenant <> ''
+             UNION
+             SELECT tenant FROM view.rdf_delta WHERE entity_id = $1 AND tenant <> ''
+             ORDER BY 1",
+            &[&id],
+        )
+        .await
+        .map_err(e)?;
+    let mut n = erased(cx, "", &[id.to_string()]).await?;
+    for r in rows {
+        let tenant: String = r.get(0);
+        n += erased(cx, &tenant, &[id.to_string()]).await?;
+    }
+    Ok(n)
+}
+
 /// The delta consumer (0032 §2).
 pub struct DeltaConsumer;
 
@@ -965,7 +1086,7 @@ impl<B: Backend<Cx = PgCx>> Consumer<B> for DeltaConsumer {
             let mut n = 0;
             for txn in order {
                 for change in changes.iter().filter(|c| c.txn == txn) {
-                    n += apply_entity(cx, &ctx, change).await?;
+                    n += apply_entity(cx, &ctx, change, false).await?;
                 }
             }
             Ok(n)

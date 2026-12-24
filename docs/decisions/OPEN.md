@@ -98,6 +98,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0026 A8](0026-sitelinks.md#a8-a-stray-does-not-gain-an-escape-from-a-decoded-digit) | 2026-11-06 | A stray `%` does not gain an escape from a decoded digit |
 | [0029 A11](0029-resolver-namespaces.md#a11-a-doi-is-percent-decoded-only-when-written-as-a-uri) | 2026-11-06 | A DOI is percent-decoded only when written as a URI |
 | [0029 A12](0029-resolver-namespaces.md#a12-resolver-pages-and-get-resolve-as-built) | 2026-11-22 | Resolver pages and `GET /resolve`, as built |
+| [0032 A23](0032-sparql-update-stream.md#a23-an-erased-entity-leaves-the-stream-as-a-hidden-one-does-in-the-erasures-unit-of-work) | 2026-12-24 | An erased entity leaves the stream as a hidden one does, in the erasure's unit of work |
 | [0033 A25](0033-backend-stack.md#a25-tls-to-postgres-when-the-url-says-sslmoderequire) | 2026-10-31 | TLS to Postgres when the URL says `sslmode=require` |
 | [0033 A28](0033-backend-stack.md#a28-dependabot-keeps-dependency-versions-current) | 2026-11-09 | Dependabot keeps dependency versions current |
 | [0033 A30](0033-backend-stack.md#a30-dependabot-ignores-a-major-release-that-cannot-be-taken-yet) | 2026-11-10 | Dependabot ignores a major release that cannot be taken yet |
@@ -206,6 +207,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0126 A8](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a8-three-more-writers-are-searched-the-queues-with-the-stores-and-what-an-erasure-leaves-is-named) | 2026-12-23 | Three more writers are searched, the queues with the stores, and what an erasure leaves is named |
 | [0126 A9](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a9-a-links-row-and-a-bindings-go-with-their-record-and-three-more-tables-of-private-are-declared) | 2026-12-24 | A link's row and a binding's go with their record, and three more tables of `private` are declared |
 | [0126 A10](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a10-a-logins-row-goes-with-its-record-and-every-table-of-private-is-declared) | 2026-12-24 | A login's row goes with its record, and every table of `private` is declared |
+| [0126 A11](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a11-the-update-streams-tables-are-declared-and-an-erasure-reaches-them-in-its-unit-of-work) | 2026-12-24 | The update stream's tables are declared, and an erasure reaches them in its unit of work |
 | [0127 A1](0127-one-cache-policy-for-every-response.md#a1-the-policy-and-tag-types-and-the-check-before-any-route-uses-them) | 2026-12-22 | The policy and tag types and the check, before any route uses them |
 | [0127 A2](0127-one-cache-policy-for-every-response.md#a2-the-l1-purge-reads-a-tag-by-its-type) | 2026-12-22 | The L1 purge reads a tag by its type |
 | [0127 A3](0127-one-cache-policy-for-every-response.md#a3-the-one-writer-with-the-private-and-unstorable-answers-on-it) | 2026-12-22 | The one writer, with the private and unstorable answers on it |
