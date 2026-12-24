@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-24 (A13)
+- **Updated:** 2026-12-24 (A14)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -169,3 +169,10 @@ Replaced text: 21 §2.3.
 - **Source:** Direct: Claude, while building 0126 §2, 2026-12-24; unconfirmed
 - **Change:** extends §1, §2
 - **Summary:** The re-derivation reads the entities an erased entity's statements are projected onto before it composes that entity again, then composes each of them, bumps its generation, queues its tag and its place in the update stream, and counts it among the entities composed again. Before, composing the source deleted its rows of `projected_statement` and only queued the targets, so a target's composed row kept the inverse statement, naming the erased entity, until a worker ran. Every target the source had is composed, not only those whose rows changed: the set is small, and it needs no second reading of what changed. `projected_statement` and `projection_rule` have entries. Chapter text: 03 §9.9, §9.10.
+
+### A14. The battery's fixtures have a stream, a same-as and an inverse rule; an erased link's other end leaves the work queue
+
+- **Date:** 2026-12-24
+- **Source:** Direct: Claude, while building 0126 §3, 2026-12-24; unconfirmed
+- **Change:** extends §2, §3
+- **Summary:** The battery's tenant has its update stream on, an item minted as the same thing as an entity source's item, and an inverse rule that projects the planted item's statement onto another item, so the search of every column covers the stream's tables, the identity tables and the projected statements (A11, A12, A13). The same-as's marker is the source item's number, since those tables hold IDs; a projected statement holds only the erased item's own ID, which the erase record names too and so is no marker, and the test reads the other item's composed row for it instead. The run found one thing left: working the clusters out again queues the other end of the erased link for the update stream, and that ID stayed in `ops.projection_work.key` until a worker ran. The call made: the erasure deletes, of the stream work its own transaction queued, the rows whose ID names no entity on the tenant or shared, since such an ID shows nothing in the stream. Work for an ID that does name an entity stays queued, and that entity's ID is then in a queue until the worker runs; it is an entity the tenant still holds, so its ID is not what was erased, though that it was linked is. Not planted: a mirrored provider, whose takedown is a different entry point with its own tests. Chapter text: 03 §9.10, §9.11.

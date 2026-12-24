@@ -29,6 +29,9 @@ const ITEM_ALIAS: &str = "batteryalias9105";
 const ITEM_VALUE: &str = "batteryvalue9106";
 const ITEM_EXTERNAL: &str = "batteryextid9107";
 const ITEM_SUMMARY: &str = "batterysummary9108";
+/// The number of the source's item that a second item, minted for it, is linked to by a
+/// same-as (05 §6.6): the identity tables hold IDs and no text, so the marker is an ID.
+const ITEM_SAME: &str = "Q91099109";
 
 /// The page's. The first body, link and category are the first revision's alone.
 const PAGE_TITLE: &str = "Batterytitle9110";
@@ -69,6 +72,7 @@ const ALL: &[&str] = &[
     ITEM_VALUE,
     ITEM_EXTERNAL,
     ITEM_SUMMARY,
+    ITEM_SAME,
     PAGE_TITLE,
     PAGE_FIRST_BODY,
     PAGE_FIRST_LINK,
@@ -94,6 +98,11 @@ const LOG_ONLY: &[&str] = &[THREAD_TEXT, REPLY_TEXT];
 struct Planted {
     item: String,
     item_first: u64,
+    /// The item minted as the same thing as the source's [`ITEM_SAME`].
+    linked: String,
+    /// The item the planted one is *part of*, which an inverse rule projects *has part*
+    /// onto (06 §7.5).
+    whole: String,
     page: u64,
     page_first: u64,
     thread: u64,
@@ -105,9 +114,15 @@ fn ok(v: &Value) -> &Value {
 }
 
 /// Plants the fixtures as Alice and runs the worker, so every projection that folds them
-/// has.
+/// has. The tenant's update stream is on from before the first of them, a second item is
+/// minted as the same thing as a source's, and the item's second change set states it is
+/// part of another item under an inverse rule: so the stream's tables, the identity tables and the
+/// projected statements hold what an erasure has to reach (0126 A11, A12, A13).
 #[allow(clippy::too_many_lines)]
 async fn plant(database: &str, alice: &mut Client) -> Planted {
+    super::marker::updates_on(alice, &direct(database).await).await;
+    source(database).await;
+    drain(database).await;
     let at = alice.csrf().await;
     let t = enc(&at);
     let property = |label: &str, datatype: &str| {
@@ -124,6 +139,36 @@ async fn plant(database: &str, alice: &mut Client) -> Planted {
     let notes = ok(&notes)["entity"]["id"].as_str().unwrap().to_string();
     let catalog = alice.api_post(&property("Catalog", "external-id")).await;
     let catalog = ok(&catalog)["entity"]["id"].as_str().unwrap().to_string();
+    // *part of* names *has part* as its inverse, and the role is bound.
+    let part_of = alice.api_post(&property("Part of", "wikibase-item")).await;
+    let part_of = ok(&part_of)["entity"]["id"].as_str().unwrap().to_string();
+    let has_part = alice.api_post(&property("Has part", "wikibase-item")).await;
+    let has_part = ok(&has_part)["entity"]["id"].as_str().unwrap().to_string();
+    let inverse = alice
+        .api_post(&property("Inverse property", "wikibase-property"))
+        .await;
+    let inverse = ok(&inverse)["entity"]["id"].as_str().unwrap().to_string();
+    let pair = json!({"claims": [
+        {"mainsnak": {"snaktype": "value", "property": inverse,
+            "datavalue": {"value": {"entity-type": "property", "id": has_part},
+                "type": "wikibase-entityid"}},
+         "type": "statement", "rank": "normal"},
+    ]});
+    let named = alice
+        .api_post(&format!(
+            "action=wbeditentity&id={part_of}&data={}&token={t}",
+            enc(&pair.to_string())
+        ))
+        .await;
+    ok(&named);
+    bind(database, "inverse-property", &inverse).await;
+    let whole = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={}&token={t}",
+            enc(&json!({"labels": {"en": {"language": "en", "value": "A whole"}}}).to_string())
+        ))
+        .await;
+    let whole = ok(&whole)["entity"]["id"].as_str().unwrap().to_string();
 
     let data = json!({
         "labels": {"en": {"language": "en", "value": ITEM_FIRST_LABEL}},
@@ -137,6 +182,16 @@ async fn plant(database: &str, alice: &mut Client) -> Planted {
         .await;
     let item = ok(&made)["entity"]["id"].as_str().unwrap().to_string();
     let item_first = made["entity"]["lastrevid"].as_u64().unwrap();
+    let linked = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={}&ts-sameas=bt:{ITEM_SAME}&token={t}",
+            enc(
+                &json!({"labels": {"en": {"language": "en", "value": "A linked item"}}})
+                    .to_string()
+            )
+        ))
+        .await;
+    let linked = ok(&linked)["entity"]["id"].as_str().unwrap().to_string();
     let data = json!({
         "labels": {"en": {"language": "en", "value": ITEM_LABEL}},
         "descriptions": {"en": {"language": "en", "value": ITEM_DESC}},
@@ -147,6 +202,10 @@ async fn plant(database: &str, alice: &mut Client) -> Planted {
              "type": "statement", "rank": "normal"},
             {"mainsnak": {"snaktype": "value", "property": catalog,
                 "datavalue": {"value": ITEM_EXTERNAL, "type": "string"}},
+             "type": "statement", "rank": "normal"},
+            {"mainsnak": {"snaktype": "value", "property": part_of,
+                "datavalue": {"value": {"entity-type": "item", "id": whole},
+                    "type": "wikibase-entityid"}},
              "type": "statement", "rank": "normal"},
         ],
     });
@@ -217,13 +276,81 @@ async fn plant(database: &str, alice: &mut Client) -> Planted {
     ok(&wanted);
 
     drain(database).await;
+    assert_eq!(
+        projected_onto(database, &whole, &item).await,
+        1,
+        "the inverse rule projected the item's statement"
+    );
     Planted {
         item,
         item_first,
+        linked,
+        whole,
         page,
         page_first,
         thread,
     }
+}
+
+/// Declares the entity source `bt`, which nothing is fetched from: the item's same-as
+/// names an item of it.
+async fn source(database: &str) {
+    use triplespace_cli::source;
+    source::run(source::SourceCommand::Add(source::Add {
+        which: source::Which {
+            at: source::At {
+                key_file: super::key_file(database),
+                database: database.to_string(),
+                tenant: TENANT.into(),
+            },
+            name: "bt".into(),
+            reason: "the battery".into(),
+        },
+        label: "A source".into(),
+        types: vec!["Q=item".into(), "P=property".into()],
+        iri: "https://bt.example/entity/{upstream_id}".into(),
+        api: None,
+        entity_data: None,
+        revision_ids: false,
+        licence: None,
+        namespace: None,
+        namespace_aliases: vec![],
+    }))
+    .await
+    .expect("source add");
+}
+
+/// Binds `property` to `role` on the tenant.
+async fn bind(database: &str, role: &str, property: &str) {
+    use triplespace_cli::role;
+    role::run(role::RoleCommand::Set(role::Set {
+        at: role::At {
+            key_file: super::key_file(database),
+            database: database.to_string(),
+            tenant: TENANT.into(),
+        },
+        role: role.into(),
+        properties: vec![property.to_string()],
+        reason: "the battery".into(),
+    }))
+    .await
+    .expect("the role is bound");
+}
+
+/// How many composed rows of `target` name `source` in their body: the statement an
+/// inverse rule projects holds the source's ID and no text of its own, so no marker
+/// finds it.
+async fn projected_onto(database: &str, target: &str, source: &str) -> i64 {
+    direct(database)
+        .await
+        .query_one(
+            "SELECT count(*) FROM view.entity WHERE tenant = $1 AND id = $2
+                AND encode(resolved, 'escape') LIKE '%\"' || $3 || '\"%'",
+            &[&TENANT, &target, &source],
+        )
+        .await
+        .unwrap()
+        .get(0)
 }
 
 /// Runs the projection worker until no queued work is left.
@@ -508,10 +635,18 @@ async fn an_erased_subject_is_in_no_store() {
     );
     let at = alice.csrf().await;
     erase_at(&mut alice, &format!("/entity/{}", p.item), body(None, &at)).await;
+    erase_at(
+        &mut alice,
+        &format!("/entity/{}", p.linked),
+        body(None, &at),
+    )
+    .await;
     erase_at(&mut alice, &format!("/page/{}", p.page), body(None, &at)).await;
     let whole = Some(json!(["attestation", "content", "comment", "text"]));
     erase_at(&mut alice, &format!("/page/{}", p.thread), body(whole, &at)).await;
     gone(&database, ALL, "when the erasure answers").await;
+    // 0126 A13: and the item it was part of no longer says it has the part.
+    assert_eq!(projected_onto(&database, &p.whole, &p.item).await, 0);
     // 0126 A7: the erasure recomputed the reports itself, to what a build derives.
     let kept = report_entries(&database).await;
     triplespace_projections::reports::rebuild(app.pool(), TENANT)

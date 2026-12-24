@@ -93,6 +93,30 @@ pub async fn load_begins<C: PgClient>(client: &C, tenant: &str) -> Result<u64, S
         .map_err(|e| e.to_string())
 }
 
+/// Takes off the queue the work this transaction queued for an ID that names no entity,
+/// on the tenant or shared: an erasure calls it after the clusters around an erased link
+/// are worked out again, since the link's other end may be an ID no graph holds, and the
+/// queue would keep that ID until a worker ran (03 §9.10; 0126 A14). Such an ID shows
+/// nothing in the stream, so nothing is lost.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn unqueue_absent(cx: &PgCx, tenant: &str) -> Result<u64, String> {
+    cx.execute(
+        "DELETE FROM ops.projection_work w
+          WHERE w.projection = $1 AND w.tenant = $2
+            AND w.key LIKE (pg_current_xact_id()::text::bigint)::text || ':%'
+            AND NOT EXISTS (
+                SELECT 1 FROM view.entity e
+                 WHERE e.tenant IN ($2, '')
+                   AND e.id = substr(w.key, strpos(w.key, ':') + 1))",
+        &[&CONSUMER, &tenant],
+    )
+    .await
+    .map_err(|e| crate::common::describe(&e))
+}
+
 /// Ends what [`load_begins`] began, whether the load finished or failed: each stream it
 /// switched off is switched on again with a fill queued, which records what the graphs
 /// show now, without deltas, and begins a new epoch (0032 A18). Returns the streams.

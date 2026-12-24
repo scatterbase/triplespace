@@ -368,6 +368,10 @@ pub async fn rederive(
         if record.header().payload_type == PAYLOAD_CHANGESET && record.body().content().is_erased()
         {
             crate::identity::erased(cx, tenant, record).await?;
+            // The other end of an erased link may be an ID no graph holds, which the
+            // recomputation queued for the update stream all the same: the queue would
+            // keep the ID until a worker ran (0126 A14).
+            crate::rdf_work::unqueue_absent(cx, tenant).await?;
         }
         if content_gone && record.header().payload_type == PAYLOAD_CHANGESET {
             if let Some(id) = entity_of(record)
