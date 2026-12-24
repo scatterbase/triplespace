@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-23 (A6)
+- **Updated:** 2026-12-23 (A7)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -116,3 +116,12 @@ Replaced text: 03 §9.9.
 - **Source:** Direct: Claude, while building 0126 §2, 2026-12-23; unconfirmed
 - **Change:** extends §2
 - **Summary:** `append_erase` is private to `triplespace-api-ingest`'s `erasure` module, and an account's binding and a link are erased through `erase_own_record` there, which appends the `erase` record, erases the record's three core parts and then brings the views to what a rebuild derives, with the purges and the VACUUM an edit's erasure queues; before, the two appended and erased and did nothing else, so the erased record's cached answers and its dead row versions stayed. Two calls were made. The entry point is the module, not one function: it has one function for each thing erased (a record, a subject, a thread, a mirror's entity, a service's own record), since their checks differ, and nothing outside the module can append. And `erase_own_record` applies no route's check, since the record is its holder's own to take: the partitions the erase route reaches, and the rule that a page's latest text is not erased, do not bind it. The row the service keeps for the record (`private.binding`, `view.account_link`) is still deleted by the caller, not by a handler the registry names. Chapter text: 03 §9.10.
+
+### A7. The battery searches the stores, and an erasure recomputes the stored reports itself
+
+- **Date:** 2026-12-23
+- **Source:** Direct: Claude, while building 0126 §3, 2026-12-23; unconfirmed
+- **Change:** extends §1, §2, §3
+- **Summary:** An erasure that takes a page's rows, a thread's links or a talk page recomputes the stored reports' entries for every title and category those rows named, in its own unit of work, and no longer leaves them to the worker. This is A4's rule applied to `view.report_entry`: until the worker ran, Special:WantedPages and the wanted categories still listed a title that only the erased text named. Before, a page erased whole queued nothing for the reports at all, so its entries stayed until something else touched the same title, and a thread's erasure queued its keys. The first part of §3's battery found it: three tests plant an item, a page and a thread with a marker in every text, erase a comment, a content and a text, and the three subjects whole, and search every column of every table of `view`, `private` and `log`, read from `information_schema`, when the erasure answers and again after the worker has run; each marker is looked for before the erasure too, so a marker the search cannot see fails the test. Three calls were made. The recomputation costs a few statements for each title and category the erased page named, inside the erasure's transaction, which a page of many thousands of links makes slow; the alternative, queueing, leaves the titles listed until the worker runs. An attestation's actor key is not searched for, since the actor's own rows hold it, and the comparison with a rebuild stays the check of it. And `report_entry` and `report_state` are declared, the first with `hide = { flag = "reports" }` for the exclusion the report projection keeps for a reader with no account, which the worker applies after a restriction and not with it. Not built of §3: the fixtures of 09 §9.8 rule 4 and its request generator are not reused; nothing is planted through an upload, a link, an account's binding or a job; no hiding is tested; L1's values are not searched; and steps 1 and 4, the outputs, are not built. Chapter text: 03 §9.6, §9.9, §9.11, 21 §2.3.
+
+Replaced text: 21 §2.3.

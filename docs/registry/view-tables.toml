@@ -48,8 +48,6 @@ undeclared = [
   "rdf_overlay",
   "rdf_shown",
   "registry",
-  "report_entry",
-  "report_state",
   "retired",
   "set_member",
   "signing_key",
@@ -220,3 +218,15 @@ holds = ["content"]
 erase = { rederive = "files" }
 hide = "read-time"
 why = "A hash a tenant's versions name, with how many readable versions name it. An erasure counts the hash again and queues its bytes for destruction when nothing names it (`files::recount`, `files::erased`); the media route serves a hash only while a readable version names it."
+
+[[table]]
+name = "report_entry"
+holds = ["content"]
+erase = { rederive = "reports" }
+hide = { flag = "reports" }
+why = "A stored report's rows: a title or a category that pages' latest texts name, with a count. An erasure that takes a page's rows or a thread's links recomputes the entries of every title and category they named, in its own unit of work (`reports::recompute`; 0126 A7). The rows are kept for a reader with no account and shown to every reader: a page under a read restriction is left out once the report projection has applied the key the ACL projection queued, which is the worker's doing and not the restriction's."
+
+[[table]]
+name = "report_state"
+holds = []
+why = "A report's mode in a tenant, when it was last built and how many rows it has; its presence is what turns the tenant's reports on."

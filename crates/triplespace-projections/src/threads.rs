@@ -385,31 +385,32 @@ pub(crate) async fn clear(cx: &PgCx, tenant: &str, thread: u64) -> Result<Vec<i6
             )
             .await
             .map_err(|e| sql(&e))?;
-        match newest {
-            Some(r) => {
-                cx.execute(
-                    "UPDATE view.page SET latest_offset = $3, latest_revid = $4, latest_at = $5
-                     WHERE tenant = $1 AND page_id = $2 AND content_model = 'triplespace-talk'",
-                    &[
-                        &tenant,
-                        talk,
-                        &r.get::<_, i64>(0),
-                        &r.get::<_, i64>(1),
-                        &r.get::<_, std::time::SystemTime>(2),
-                    ],
-                )
-                .await
-                .map_err(|e| sql(&e))?;
+        if let Some(r) = newest {
+            cx.execute(
+                "UPDATE view.page SET latest_offset = $3, latest_revid = $4, latest_at = $5
+                 WHERE tenant = $1 AND page_id = $2 AND content_model = 'triplespace-talk'",
+                &[
+                    &tenant,
+                    talk,
+                    &r.get::<_, i64>(0),
+                    &r.get::<_, i64>(1),
+                    &r.get::<_, std::time::SystemTime>(2),
+                ],
+            )
+            .await
+            .map_err(|e| sql(&e))?;
+        } else {
+            // The reports that listed the talk page lose it with its row, here and not
+            // when the worker next runs (03 §9.6; 0126 A7).
+            let reported = crate::reports::keys_of_page(cx, tenant, *talk).await?;
+            for q in [
+                "DELETE FROM view.talk_page WHERE tenant = $1 AND page_id = $2",
+                "DELETE FROM view.page WHERE tenant = $1 AND page_id = $2
+                   AND content_model = 'triplespace-talk' AND NOT reserved",
+            ] {
+                cx.execute(q, &[&tenant, talk]).await.map_err(|e| sql(&e))?;
             }
-            None => {
-                for q in [
-                    "DELETE FROM view.talk_page WHERE tenant = $1 AND page_id = $2",
-                    "DELETE FROM view.page WHERE tenant = $1 AND page_id = $2
-                       AND content_model = 'triplespace-talk' AND NOT reserved",
-                ] {
-                    cx.execute(q, &[&tenant, talk]).await.map_err(|e| sql(&e))?;
-                }
-            }
+            crate::reports::recompute(cx, tenant, &reported).await?;
         }
     }
     for q in [
@@ -443,14 +444,14 @@ pub(crate) async fn talks(cx: &PgCx, tenant: &str, thread: u64) -> Result<Vec<i6
         .collect())
 }
 
-/// Writes a thread's links again from the text its posts still hold, after the erasure at
-/// `offset` took some of it, as a rebuild derives them (01 §5.3; 0019 A43).
+/// Writes a thread's links again from the text its posts still hold, after an erasure
+/// took some of it, as a rebuild derives them (01 §5.3; 0019 A43). The reports that list
+/// the titles it named are recomputed here, not queued (03 §9.6; 0126 A7).
 pub(crate) async fn relink(
     cx: &PgCx,
     tenant: &str,
     partition: u64,
     thread: u64,
-    offset: u64,
 ) -> Result<(), String> {
     const TITLE: i16 = crate::common::target_kind::TITLE;
     let id = i64_of(thread)?;
@@ -481,7 +482,7 @@ pub(crate) async fn relink(
             touched.insert(format!("title:{target}"));
         }
     }
-    crate::reports::queue(cx, tenant, partition, offset, &touched).await
+    crate::reports::recompute(cx, tenant, &touched).await
 }
 
 /// Writes the `view.page_link` rows a record's text makes, from the thread's page (14

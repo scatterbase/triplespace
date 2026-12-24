@@ -143,7 +143,7 @@ Feeds ([0020](../decisions/0020-change-feeds.md)), logs, forms and pages about a
 
 ### 2.3 Live projections by default; batch by configuration
 
-*Sources: [0047](../decisions/0047-special-pages.md) §4.3; [0083](../decisions/0083-write-path-in-three-tiers.md) §3, §6.*
+*Sources: [0047](../decisions/0047-special-pages.md) §4.3, A45; [0083](../decisions/0083-write-path-in-three-tiers.md) §3, §6; [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) A7.*
 
 Every report has one of three backings:
 
@@ -175,7 +175,7 @@ A batch report's page says when it was computed, as MediaWiki's cached reports d
 **How the projection keeps up.**
 
 - The `report` projection is a **view-derived** projection and a **tier-3 consumer** ([03](03-storage-caches-and-search.md) §6): it is populated by a scan of the `view` tables it reads, never by a log replay, and it consumes events — "entity X composed to version N" for entity reports, the page projection's and the refresh job's row changes for page reports — in its own queue, at its own rate, in no write's transaction, and it is off during bootstrap and bulk modes until the operator turns it on. Each event recomputes only the entries its key affects. For example, a new `page_link` row to a missing title adds one to that title's `WantedPages` count, and a composition event for a canonical with no local member touches nothing (§2.2).
-- Report entries are never part of a write's own rows. Their lag is reported with the other consumers', on the report page and in `GET /reports`.
+- Report entries are part of no write's own rows but an erasure's. An erasure that takes a page's rows, a thread's links or a talk page recomputes the entries of every title and category those rows named in its own unit of work (0047 A45; 0126 A7; [03](03-storage-caches-and-search.md) §9.6), since a report would otherwise list a title that only the erased text named until the worker ran. The lag of everything else is reported with the other consumers', on the report page and in `GET /reports`.
 - Some inputs are written by the refresh job rather than by the page projection ([0042](../decisions/0042-template-expansion-and-parsoid.md) §10): `transclusion`, `entity_usage`, and the render-owned rows of links and categories under expansion. The refresh job's rows are events to the report projection like any other.
 
 **Rebuilds.**

@@ -23,6 +23,8 @@ const DB: &str = "tsmoderation_test";
 const HOST: &str = "librarybase.org";
 mod common;
 // The crate's root is this file, so the module's place is said.
+#[path = "moderation/battery.rs"]
+mod battery;
 #[path = "moderation/erasure.rs"]
 mod erasure;
 #[path = "moderation/l1.rs"]

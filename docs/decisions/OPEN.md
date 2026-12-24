@@ -119,6 +119,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0042 A24](0042-template-expansion-and-parsoid.md#a24-arguments-and-calls-inside-references) | 2026-12-17 | Arguments, and calls inside references |
 | [0046 A14](0046-primary-tenant.md#a14-how-a-load-names-its-account) | 2026-12-13 | How a load names its account |
 | [0046 A16](0046-primary-tenant.md#a16-how-the-append-checks-its-attestor) | 2026-12-14 | How the append checks its attestor |
+| [0047 A45](0047-special-pages.md#a45-an-erasure-recomputes-the-reports-entries-in-its-own-unit-of-work) | 2026-12-23 | An erasure recomputes the reports' entries in its own unit of work |
 | [0048 A7](0048-notation.md#a7-a-notation-propertys-only-scheme-is-filled-in) | 2026-11-30 | A notation property's only scheme is filled in |
 | [0051 A8](0051-page-redirects.md#a8-actionmove-the-calls-made-building-it) | 2026-10-30 | `action=move`: the calls made building it |
 | [0051 A10](0051-page-redirects.md#a10-a-move-over-a-redirect-is-logged-as-movemoveredir-and-its-record-names-what-it-displaced) | 2026-12-06 | A move over a redirect is logged as `move/move_redir`, and its record names what it displaced |
@@ -200,6 +201,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0126 A3](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a3-the-tables-of-an-entity-and-of-a-file-are-declared) | 2026-12-23 | The tables of an entity and of a file are declared |
 | [0126 A5](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a5-twelve-tables-of-private-that-hold-no-part-of-a-record-are-declared) | 2026-12-23 | Twelve tables of `private` that hold no part of a record are declared |
 | [0126 A6](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a6-a-binding-and-a-link-are-erased-through-the-entry-points-and-the-append-is-private) | 2026-12-23 | A binding and a link are erased through the entry points, and the append is private |
+| [0126 A7](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a7-the-battery-searches-the-stores-and-an-erasure-recomputes-the-stored-reports-itself) | 2026-12-23 | The battery searches the stores, and an erasure recomputes the stored reports itself |
 | [0127 A1](0127-one-cache-policy-for-every-response.md#a1-the-policy-and-tag-types-and-the-check-before-any-route-uses-them) | 2026-12-22 | The policy and tag types and the check, before any route uses them |
 | [0127 A2](0127-one-cache-policy-for-every-response.md#a2-the-l1-purge-reads-a-tag-by-its-type) | 2026-12-22 | The L1 purge reads a tag by its type |
 | [0127 A3](0127-one-cache-policy-for-every-response.md#a3-the-one-writer-with-the-private-and-unstorable-answers-on-it) | 2026-12-22 | The one writer, with the private and unstorable answers on it |

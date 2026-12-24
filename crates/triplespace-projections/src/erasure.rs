@@ -406,7 +406,7 @@ pub async fn rederive(
     // write, from the text that is left; and the talk pages that list it, whose answers
     // draw its posts, bumped and tagged as the thread's own page is (0019 A45).
     for thread in threads {
-        crate::threads::relink(cx, tenant, partition, thread, erase_offset).await?;
+        crate::threads::relink(cx, tenant, partition, thread).await?;
         let talks = crate::threads::talks(cx, tenant, thread).await?;
         crate::generation::bump(cx, tenant, &[], &talks).await?;
         for talk in talks {

@@ -858,8 +858,11 @@ async fn apply_run(cx: &PgCx, records: &[Record]) -> Result<Applied, String> {
 /// moderation's, stays), its redirect, its search text, its links and categories, the
 /// refresh job's included since they too were drawn from its text, and its stored texts;
 /// redirects to it no longer resolve, as a rebuild would leave them with no page there.
+/// The reports that listed its title, the titles it linked and its categories are
+/// recomputed here, not queued (03 §9.6; 0126 A7).
 pub(crate) async fn clear(cx: &PgCx, tenant: &str, page_id: u64) -> Result<(), String> {
     let id = i64::try_from(page_id).map_err(|e| e.to_string())?;
+    let reported = crate::reports::keys_of_page(cx, tenant, id).await?;
     for q in [
         "DELETE FROM view.page_link WHERE tenant = $1 AND from_page = $2",
         "DELETE FROM view.page_category WHERE tenant = $1 AND page_id = $2",
@@ -876,7 +879,7 @@ pub(crate) async fn clear(cx: &PgCx, tenant: &str, page_id: u64) -> Result<(), S
     )
     .await
     .map_err(|e| sql(&e))?;
-    Ok(())
+    crate::reports::recompute(cx, tenant, &reported).await
 }
 
 async fn current_title(cx: &PgCx, tenant: &str, page_id: i64) -> Result<(i32, String), String> {

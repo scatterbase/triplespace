@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-07 (A44)
+- **Updated:** 2026-12-23 (A45)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0019](0019-discussions.md), [0021](0021-notifications.md), [0028](0028-tenancy-policy.md), [0034](0034-frontend-stack.md), [0038](0038-page-metadata-and-categories.md), [0039](0039-files-and-media.md), [0040](0040-instance-prerogatives.md)
 
@@ -518,3 +518,12 @@ Replaced text: 03 §4.10, the table's columns and the sentence on `articles`.
 - **Source:** Direct: Claude, while testing Nuke against restricted pages, 2026-12-07; confirmed by James, 2026-12-07
 - **Change:** extends §7
 - **Summary:** What a confidential restriction keeps from the administrator is no candidate: the preview does not list or count it, a pattern cannot find it, and the job, which reads as its actor, leaves it alone without a word. Where the administrator may read a restricted target, Nuke acts on it as on any other, and what it writes where everyone reads names none: an item of the finish record's `left` under a confidential restriction carries its ID and reason with an empty title. A deletion the job writes goes over the target's ACL as it stands, as `action=delete` writes it, so the target's other restrictions stay and a confidential one is kept beside the deletion group; before, the job wrote a fresh ACL, which made a deleted confidential page readable by the deletion group and named it in the public deletion log. Reverting a job deletes what it created the same way. Chapter text: 21 §4.1.
+
+### A45. An erasure recomputes the reports' entries in its own unit of work
+
+- **Date:** 2026-12-23
+- **Source:** Direct: Claude, while building 0126 §3, 2026-12-23; unconfirmed
+- **Change:** amends §4.3
+- **Summary:** The `report` projection's entries are recomputed in one write's transaction after all: an erasure's, for the titles and categories that the rows it takes named (0126 A7). §4.3 had every recomputation in the projection's own queue and in no write's transaction, which left a title that only an erased text named in Special:WantedPages until the worker ran, and for a page erased whole, where nothing was queued, until something else touched the title. Every other write queues as before. Chapter text: 21 §2.3.
+
+Replaced text: 21 §2.3.

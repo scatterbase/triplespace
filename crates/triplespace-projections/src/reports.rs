@@ -17,6 +17,9 @@
 //!   only those keys ([`recompute_title`], [`recompute_category`]), in no write's
 //!   transaction; a `tenant` key is a rebuild. A read never applies queued work: the
 //!   report's state says how much is waiting.
+//! - **An erasure recomputes its keys itself** (`recompute`; 03 §9.6; 0126 A7), in the
+//!   unit of work that takes the rows, so no report lists a title or a category that only
+//!   an erased text named once the erasure answers.
 //! - **Off until built.** A tenant's reports are on once `view.report_state` has rows for
 //!   it. Until then nothing is queued, so an adoption or a bulk load costs the write path
 //!   one guarded statement per page record and no rows; the first read builds
@@ -337,6 +340,47 @@ pub async fn queue(
     )
     .await
     .map_err(|e| sql(&e))?;
+    Ok(())
+}
+
+/// The work keys a page reaches, for an erasure that is about to take its rows
+/// ([`recompute`]): its title, its link targets and its categories. None for a tenant
+/// whose reports have never been built.
+///
+/// # Errors
+///
+/// The database's.
+pub(crate) async fn keys_of_page(
+    cx: &PgCx,
+    tenant: &str,
+    page_id: i64,
+) -> Result<BTreeSet<String>, String> {
+    if !is_on(cx, tenant).await? {
+        return Ok(BTreeSet::new());
+    }
+    expand_page(cx, tenant, page_id).await
+}
+
+/// Recomputes work keys in the caller's unit of work, if the tenant's reports are on
+/// (03 §9.6; 0126 A7). An erasure's keys are not queued for the worker as a page write's
+/// are ([`queue`]): until the worker ran, a report would still list a title that only the
+/// erased text named.
+///
+/// # Errors
+///
+/// The database's.
+pub(crate) async fn recompute(
+    cx: &PgCx,
+    tenant: &str,
+    keys: &BTreeSet<String>,
+) -> Result<(), String> {
+    if keys.is_empty() || !is_on(cx, tenant).await? {
+        return Ok(());
+    }
+    let public = Public::of(cx, tenant).await?;
+    for k in keys {
+        apply_key(cx, tenant, &public, k).await?;
+    }
     Ok(())
 }
 
