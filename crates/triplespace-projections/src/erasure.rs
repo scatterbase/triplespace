@@ -422,9 +422,31 @@ pub async fn rederive(
     for id in refold {
         crate::revision_state::refold(cx, tenant, partition, &id).await?;
         crate::sources::reset_cursor(cx, partition, &id).await?;
+        // The entities its statements are projected onto by an inverse rule, read
+        // before its composition replaces those rows (06 §7.5).
+        let onto = crate::inverse::targets_of(cx, tenant, id.as_str()).await?;
         // 0126 §2 (A4): composed here, not queued for the worker.
         compose(cx, tenant, &id).await?;
         out.recomposed.push(id.as_str().to_string());
+        // 0126 §2 (A13): and so is each of those, whose rows held a copy of a statement
+        // that may be the erased one; bumped and tagged as the entity itself is.
+        let mut tags = Vec::new();
+        let mut subjects = Vec::new();
+        for target in onto {
+            let Ok(target_id) = EntityId::parse(&target) else {
+                continue;
+            };
+            if out.recomposed.contains(&target) {
+                continue;
+            }
+            compose(cx, tenant, &target_id).await?;
+            crate::rdf_work::queue(cx, tenant, &[target.as_str()]).await?;
+            tags.push(Tag::Entity(target.clone()));
+            subjects.push(Subject::Entity(target.clone()));
+            out.recomposed.push(target);
+        }
+        crate::purges::bump(cx, tenant, &subjects).await?;
+        queue_new(cx, tenant, &mut out, tags, partition, erase_offset).await?;
     }
     crate::vacuum::queue(cx, Some(partition)).await?;
     Ok(out)

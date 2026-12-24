@@ -1408,3 +1408,87 @@ async fn a_key_queued_by_each_of_its_sources_is_claimed_whole() {
     got.sort();
     assert_eq!(got, parts);
 }
+
+// 0126 §2 (A13); 03 §9.10: erasing the source composes the entity its statement was
+// projected onto in the erasure's unit of work, so no read after the erasure answers
+// finds the inverse statement, with no worker run in between.
+#[tokio::test]
+async fn an_erased_source_takes_what_it_projected_when_the_erasure_answers() {
+    let Some((database, key_file)) = setup("tsinverse_erase_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let site = site(&database, &key_file).await;
+    let (mut owner, csrf) = owner_of(&site).await;
+    let (part_of, has_part) = part_of_and_has_part(&database, &key_file, &mut owner, &csrf).await;
+    let whole = new_item(&mut owner, &csrf, "An album").await;
+    let part = new_item(&mut owner, &csrf, "A leaf of the album").await;
+    let value = entity_value("item", &whole);
+    new_claim(&mut owner, &csrf, &part, &part_of, value).await;
+    drain(&database).await;
+    assert_eq!(
+        values(&mut owner, &whole, &has_part).await,
+        std::slice::from_ref(&part)
+    );
+    assert_eq!(
+        count(&database, &composed(&whole, &part)).await,
+        1,
+        "the composed row names the part"
+    );
+
+    let actor: String = triplespace_cli::common::connect(&database)
+        .await
+        .unwrap()
+        .query_one(
+            "SELECT actor_key FROM view.actor WHERE tenant = $1 AND name = 'Owner'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
+    let (ingest, pipeline) = triplespace_cli::common::store(&database, &farm).unwrap();
+    let mut cx = scatter_projection::Backend::begin(&ingest).await.unwrap();
+    triplespace_api_ingest::erasure::erase_subject(
+        &ingest,
+        &pipeline,
+        &mut cx,
+        TENANT,
+        &triplespace_api_ingest::erasure::Subject::Entity(
+            scatter_wikibase_model::id::EntityId::parse(&part).unwrap(),
+        ),
+        &triplespace_api_ingest::erasure::Asked {
+            parts: None,
+            reason: "privacy".into(),
+            authority: "ticket:9150".into(),
+            comment: None,
+            actor: &actor,
+            now: 9_150,
+        },
+    )
+    .await
+    .expect("the part is erased");
+    scatter_projection::Backend::commit(&ingest, cx)
+        .await
+        .unwrap();
+
+    // No worker has run since the erasure.
+    let rows = format!(
+        "SELECT count(*) FROM view.projected_statement WHERE source_id = '{part}' OR target_id = '{whole}'"
+    );
+    assert_eq!(count(&database, &rows).await, 0);
+    assert_eq!(
+        count(&database, &composed(&whole, &part)).await,
+        0,
+        "the composed row has lost it"
+    );
+    assert!(values(&mut owner, &whole, &has_part).await.is_empty());
+}
+
+/// Counts the composed rows of `id` whose body names `other`.
+fn composed(id: &str, other: &str) -> String {
+    format!(
+        "SELECT count(*) FROM view.entity WHERE id = '{id}' \
+         AND encode(resolved, 'escape') LIKE '%\"{other}\"%'"
+    )
+}

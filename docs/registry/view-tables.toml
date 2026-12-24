@@ -36,8 +36,6 @@ undeclared = [
   "match_key",
   "membership",
   "mirror_hold",
-  "projected_statement",
-  "projection_rule",
   "registry",
   "set_member",
   "signing_key",
@@ -286,3 +284,15 @@ holds = ["content"]
 erase = { rederive = "identity" }
 hide = { flag = "identity" }
 why = "An entity's place in a cluster. Written with `cluster`, and reached by an erasure and by hiding as it is."
+
+[[table]]
+name = "projected_statement"
+holds = ["content"]
+erase = { rederive = "entities" }
+hide = { flag = "inverse" }
+why = "A statement an inverse rule projects from one entity onto another, in the storage form. An erasure composes the source again, which replaces its rows from the states that are left, and then composes each entity the rows were projected onto, in its unit of work (`erasure::rederive`). A source behind a read restriction projects nothing (`inverse::acl_changed`)."
+
+[[table]]
+name = "projection_rule"
+holds = []
+why = "The pairs of properties a tenant's inverse rules are read from: property IDs and nothing a record's part holds."

@@ -371,6 +371,30 @@ pub async fn write(
     Ok(rows.iter().map(|r| r.get(0)).collect())
 }
 
+/// The entities `source`'s statements are projected onto on `tenant`, as its rows of
+/// `view.projected_statement` stand. An erasure reads them before it composes the source
+/// again, and composes each in its own unit of work (03 §9.10; 0126 A13).
+///
+/// # Errors
+///
+/// The database's.
+pub async fn targets_of(cx: &PgCx, tenant: &str, source: &str) -> Result<Vec<String>, String> {
+    if tenant.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(cx
+        .query(
+            "SELECT DISTINCT target_id FROM view.projected_statement
+              WHERE tenant = $1 AND source_id = $2 ORDER BY target_id",
+            &[&tenant, &source],
+        )
+        .await
+        .map_err(|e| sql(&e))?
+        .iter()
+        .map(|r| r.get(0))
+        .collect())
+}
+
 /// Queues the composition of `targets` on `tenant` (06 §7.5): tier-2 work the worker does
 /// as the entity projection's fan-out, a key at a time and coalesced.
 ///
