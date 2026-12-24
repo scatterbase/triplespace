@@ -19,6 +19,8 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+pub use triplespace_cache::Key;
+pub use triplespace_cache::key::{Hashed, Segment};
 use triplespace_cache::{Flights, L1};
 
 /// How long the lock on computing an entry lasts, and so the longest a server waits for
@@ -31,7 +33,7 @@ const FIRST_LOOK: Duration = Duration::from_millis(10);
 const LAST_LOOK: Duration = Duration::from_millis(250);
 
 /// The entry under `key`, where L1 has a readable one.
-pub async fn kept<V: DeserializeOwned>(l1: &L1, key: &str) -> Option<V> {
+pub async fn kept<V: DeserializeOwned>(l1: &L1, key: &Key) -> Option<V> {
     serde_json::from_slice(&l1.get(key).await?).ok()
 }
 
@@ -44,7 +46,7 @@ pub async fn kept<V: DeserializeOwned>(l1: &L1, key: &str) -> Option<V> {
 pub async fn through<V, E, F, Fut>(
     l1: &L1,
     flights: &Flights<Option<V>>,
-    key: &str,
+    key: &Key,
     ttl: Duration,
     compute: F,
 ) -> Result<Option<V>, E>
@@ -57,12 +59,12 @@ where
     if let Some(v) = Box::pin(kept(l1, key)).await {
         return Ok(Some(v));
     }
-    Box::pin(flights.run(key, || fill(l1, key, ttl, compute))).await
+    Box::pin(flights.run(key.as_str(), || fill(l1, key, ttl, compute))).await
 }
 
 /// The value for a key L1 missed, computed under the lock between servers or taken from the
 /// entry its holder writes.
-async fn fill<V, E, F, Fut>(l1: &L1, key: &str, ttl: Duration, compute: F) -> Result<Option<V>, E>
+async fn fill<V, E, F, Fut>(l1: &L1, key: &Key, ttl: Duration, compute: F) -> Result<Option<V>, E>
 where
     V: Serialize + DeserializeOwned,
     F: FnOnce() -> Fut,
@@ -98,7 +100,7 @@ where
 /// `compute`'s value, kept under `key` for `ttl` where it is one.
 async fn compute_and_keep<V, E, F, Fut>(
     l1: &L1,
-    key: &str,
+    key: &Key,
     ttl: Duration,
     compute: F,
 ) -> Result<Option<V>, E>
@@ -114,20 +116,4 @@ where
         let _ = l1.set(key, &body, ttl).await;
     }
     Ok(value)
-}
-
-/// A tenant's key of 03 §12.1 under the instance's cache epoch, from its segments in order,
-/// each written by [`triplespace_cache::key::segment`], so that a segment holding `:` or
-/// `*` stays one segment wherever it stands (`c{epoch}:{tenant}:{family}:…`).
-#[must_use]
-pub fn key(l1: &L1, tenant: &str, segments: &[&str]) -> String {
-    let (family, rest) = segments
-        .split_first()
-        .map_or(("", &[][..]), |(f, r)| (*f, r));
-    let mut k = family.to_string();
-    for s in rest {
-        k.push(':');
-        k.push_str(&triplespace_cache::key::segment(s));
-    }
-    triplespace_cache::key::cached(l1.epoch(), Some(tenant), &k)
 }

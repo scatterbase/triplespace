@@ -1528,9 +1528,9 @@ Every cacheable thing has one version number, and the key carries it.
 
 ### 9.4 Key structure: generation, version, tenant and visibility
 
-*Sources: [0014](../decisions/0014-caches-and-search.md) §4, §10; [0018](../decisions/0018-tenants.md) §6; [0056](../decisions/0056-security-model.md) §7; [0083](../decisions/0083-write-path-in-three-tiers.md) §6; [0119](../decisions/0119-the-shared-cache-in-valkey.md) §3, §6; [0119](../decisions/0119-the-shared-cache-in-valkey.md) A5; [0119](../decisions/0119-the-shared-cache-in-valkey.md) A6; [0119](../decisions/0119-the-shared-cache-in-valkey.md) A8; [0119](../decisions/0119-the-shared-cache-in-valkey.md) A9; [0127](../decisions/0127-one-cache-policy-for-every-response.md) §3.*
+*Sources: [0014](../decisions/0014-caches-and-search.md) §4, §10; [0018](../decisions/0018-tenants.md) §6; [0056](../decisions/0056-security-model.md) §7; [0083](../decisions/0083-write-path-in-three-tiers.md) §6; [0119](../decisions/0119-the-shared-cache-in-valkey.md) §3, §6; [0119](../decisions/0119-the-shared-cache-in-valkey.md) A5; [0119](../decisions/0119-the-shared-cache-in-valkey.md) A6; [0119](../decisions/0119-the-shared-cache-in-valkey.md) A8; [0119](../decisions/0119-the-shared-cache-in-valkey.md) A9; [0127](../decisions/0127-one-cache-policy-for-every-response.md) §3, A6.*
 
-The keys themselves are catalogued in §12.1, and every one is built by its family's builder from typed parts (§9.12). The builders are not built yet: callers compose keys as strings. `{gen}` is the entity's or page's `generation` (§4.2, §4.5), which changes only on erasure or hiding (§9.6). `{ver}` is the version of §9.3.
+The keys themselves are catalogued in §12.1, and every one is built by its family's builder from typed parts (§9.12). `{gen}` is the entity's or page's `generation` (§4.2, §4.5), which changes only on erasure or hiding (§9.6). `{ver}` is the version of §9.3.
 
 **The cache epoch.** Every L1 key begins with the instance-wide **cache epoch**, `c{epoch}:`, a counter in `ops` that every projection rebuild bumps (§6.1), so a key written before a rebuild never matches a body after it, whatever its version says; §12.1 writes the keys without it. It starts from the clock, in microseconds since 1970 when the database is made, so a database made afresh beside a Valkey that kept running, whose versions start again from 1, never meets the keys of the one before it ([0119](../decisions/0119-the-shared-cache-in-valkey.md) A5). It is distinct from a tenant's visibility epoch below and from the stream epochs of §4.11.
 
@@ -1658,7 +1658,7 @@ Not built: the fixtures and the request generator of 09 §9.8 rule 4 are not reu
 
 ### 9.12 Keys are built by type
 
-*Sources: [0127](../decisions/0127-one-cache-policy-for-every-response.md) §3, A2.*
+*Sources: [0127](../decisions/0127-one-cache-policy-for-every-response.md) §3, A2, A6.*
 
 **An L1 key is a value of `Key`, built by its family's builder in `triplespace-cache`,** one for each family of §12.1, and never composed from strings by its caller. Each builder takes typed parts:
 
@@ -1668,7 +1668,13 @@ Not built: the fixtures and the request generator of 09 §9.8 rule 4 are not reu
 
 The tag-to-prefix mapping of the L1 purge (§9.6 step 2) is derived from the same builders, by a match on the tag's variant that names every variant (§10.5), so a family whose keys no tag deletes, or a tag that deletes no family, does not compile.
 
-**As built** (0127 A2). The purge's mapping is `key::purge_patterns_of` in `triplespace-cache`, a match on every variant of `Tag` with no catch-all arm, so a new kind of tag does not compile until it says which keys it deletes; a row of the purge queue is read into a `Tag` first, and one that is no tag deletes nothing. The match writes the prefixes itself. Not built: there is no `Key`, `Segment` or `Hashed` type, so the mapping is not derived from builders and a family no tag deletes still compiles. Callers compose keys as strings, and a free-text segment is encoded by `key::segment`.
+**As built** (0127 A2, A6). `Key`, `Segment`, `Hashed`, `Vis` and `Generation` are in `triplespace-cache`'s `key`, with `Ver` beside `Generation` for the version of the same read. **The store reads and writes under a `Key` and nothing else:** `get`, `get_many`, `set` and `unlink` of `L1` take one, a scan gives them back, and nothing outside the crate can make one from a string, so a key composed by its caller does not compile. The keys of §12.3, which are not caches, stay strings, with a deletion of their own (`forget`).
+
+**A builder exists for each family that is written:** `e:` on a tenant and on the shared view, `t:`, `prov:`, `d:`, `sug:`, `th:` and `tp:`. The other families of §12.1 are named in `Family`, each with what deletes its keys, and get a builder when something first writes them.
+
+**The purge's mapping is derived from the families.** Each family says, in a match that names every family, which kind of tag deletes its keys or that none does and why; `key::purge_patterns_of` matches every variant of `Tag` with no catch-all arm and writes one pattern for each family the tag deletes. So a new family, or a new kind of tag, does not compile until it has said. That a tag meant to delete something finds at least one family is held by a test, not by the compiler, as is that every key a builder makes matches its family's tag's pattern.
+
+**Two things rest on where the code is, not on the type** (0127 A6). `Vis` and `Generation` have public constructors, because `triplespace-cache` sits below the viewer and the read of versions and cannot name either: a `Vis` is made in `l1_vis` of `triplespace-api-action` and, for the public form of an entity's key, in `entity_cache`; a `Generation` in `entity_cache` and `thread_view`, from the rows just read.
 
 ## 10. HTTP and response caching
 

@@ -41,6 +41,7 @@ use serde_json::{Value, json};
 use triplespace_api_action::auth::{Caller, bearer};
 use triplespace_api_action::forwarded::Origin;
 use triplespace_api_action::http_cache::{self, Class};
+use triplespace_api_action::l1_entry::{Key, Segment};
 use triplespace_api_action::modules::entities::parse_id;
 use triplespace_api_action::modules::search::{self, EntityHit};
 use triplespace_api_action::pages::Site;
@@ -214,16 +215,13 @@ where
     let vis = triplespace_api_action::entity_cache::visibility_epoch(client, tenant)
         .await
         .map_err(|e| internal(&e))?;
-    let key = triplespace_api_action::l1_entry::key(
-        l1,
+    let key = Key::suggestions(
+        l1.epoch(),
         tenant,
-        &[
-            "sug",
-            &chain.join("|"),
-            &format!("all.{limit}"),
-            &triplespace_api_action::l1_vis::of_index(hidden, vis),
-            q,
-        ],
+        &Segment::new(&chain.join("|")),
+        &Segment::new(&format!("all.{limit}")),
+        &triplespace_api_action::l1_vis::of_index(hidden, vis),
+        &Segment::new(q),
     );
     triplespace_api_action::l1_entry::through(l1, app.json_flights(), &key, TTL, compute).await
 }

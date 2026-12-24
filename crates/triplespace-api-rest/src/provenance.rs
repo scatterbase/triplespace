@@ -344,14 +344,14 @@ async fn kept(
     let vis = triplespace_api_action::entity_cache::visibility_epoch(client, slug).await?;
     let standing = read::standing(client, slug, id).await?;
     let (frontier, _) = app.registry_stamped(client, slug).await?;
-    // The same hash on every server and Rust release (`l1_vis::short`), not `DefaultHasher`,
+    // The same hash on every server and Rust release (`Hashed`), not `DefaultHasher`,
     // whose algorithm may change between releases and split the key across servers.
-    let standing = triplespace_api_action::l1_vis::short(&format!("{frontier:?}|{standing:?}"));
-    let key = triplespace_api_action::entity_cache::tenant_key(
+    let standing =
+        triplespace_api_action::l1_entry::Hashed::of(&format!("{frontier:?}|{standing:?}"));
+    let key = triplespace_api_action::entity_cache::provenance_key(
         l1.epoch(),
         slug,
-        "prov",
-        id.as_str(),
+        id,
         rows,
         vis,
         &standing,

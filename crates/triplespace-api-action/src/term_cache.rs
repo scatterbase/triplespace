@@ -19,7 +19,8 @@ use std::time::Duration;
 
 use scatter_wikibase_model::id::EntityId;
 use serde::{Deserialize, Serialize};
-use triplespace_cache::key;
+use triplespace_cache::Key;
+use triplespace_cache::key::{Generation, Segment, Ver};
 
 use crate::app::App;
 use triplespace_projections::common::Partitions;
@@ -38,15 +39,13 @@ pub struct Terms {
 
 /// The `t:` key of `id` in `lang`, from its shared row's generation and version.
 #[must_use]
-pub fn key_of(cache_epoch: i64, lang: &str, id: &str, generation: i32, version: i64) -> String {
-    key::cached(
+pub fn key_of(cache_epoch: i64, lang: &str, id: &EntityId, generation: i32, version: i64) -> Key {
+    Key::terms(
         cache_epoch,
-        None,
-        &format!(
-            "t:{}:{}:{generation}:-:{version}",
-            key::escape(lang),
-            key::escape(id)
-        ),
+        &Segment::new(lang),
+        id,
+        &Generation::row(generation),
+        &Ver::row(version),
     )
 }
 
@@ -88,7 +87,7 @@ pub async fn shared_terms<R: Partitions>(
             continue;
         };
         for lang in langs {
-            keys.push(key_of(l1.epoch(), lang, id.as_str(), row.2, row.1));
+            keys.push(key_of(l1.epoch(), lang, id, row.2, row.1));
             at.push((id.as_str(), lang.as_str()));
         }
     }
@@ -129,7 +128,7 @@ pub async fn shared_terms<R: Partitions>(
             if let Some(row) = row
                 && let Ok(body) = serde_json::to_vec(&t)
             {
-                let k = key_of(l1.epoch(), lang, id.as_str(), row.2, row.1);
+                let k = key_of(l1.epoch(), lang, id, row.2, row.1);
                 let _ = Box::pin(l1.set(&k, &body, TTL)).await;
             }
             terms.insert(lang.clone(), t);
@@ -142,10 +141,15 @@ pub async fn shared_terms<R: Partitions>(
 #[cfg(test)]
 mod tests {
     use super::key_of;
+    use scatter_wikibase_model::id::EntityId;
 
     // 03 §9.4, §12.1: a shared key, of the shared row's generation and version.
     #[test]
     fn a_term_key_is_shared() {
-        assert_eq!(key_of(3, "nds", "Q42", 1, 20), "c3::t:nds:Q42:1:-:20");
+        let q42 = EntityId::parse("Q42").unwrap();
+        assert_eq!(
+            key_of(3, "nds", &q42, 1, 20).as_str(),
+            "c3::t:nds:Q42:1:-:20"
+        );
     }
 }

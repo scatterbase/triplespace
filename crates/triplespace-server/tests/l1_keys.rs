@@ -95,12 +95,12 @@ async fn get(router: &Router, path: &str) -> Value {
 }
 
 /// The keys matching `pattern`.
-async fn keys(l1: &L1, pattern: &str) -> Vec<String> {
+async fn keys(l1: &L1, pattern: &str) -> Vec<triplespace_cache::Key> {
     l1.keys_matching(pattern).await.unwrap()
 }
 
 /// Changes the JSON kept under `key` with `f`.
-async fn tamper(l1: &L1, key: &str, f: impl FnOnce(&mut Value)) {
+async fn tamper(l1: &L1, key: &triplespace_cache::Key, f: impl FnOnce(&mut Value)) {
     let mut v: Value = serde_json::from_slice(&l1.get(key).await.expect("kept")).unwrap();
     f(&mut v);
     assert!(

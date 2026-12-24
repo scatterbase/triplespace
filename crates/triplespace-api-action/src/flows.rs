@@ -121,7 +121,7 @@ pub async fn finish<C: GenericClient>(
 ) -> Result<(), AccountsError> {
     // A Valkey that does not answer keeps the flow until its TTL; its outcome is set, so
     // the callback refuses it if it comes back.
-    let _ = Box::pin(app.l1().unlink(&[state::login_flow(state_hash)])).await;
+    let _ = Box::pin(app.l1().forget(&[state::login_flow(state_hash)])).await;
     oauth::finish(client, state_hash).await
 }
 
@@ -150,7 +150,7 @@ pub async fn keep_pending<C: GenericClient>(
                 && before != flow.state_hash.as_bytes()
                 && let Ok(before) = String::from_utf8(before)
             {
-                let _ = Box::pin(l1.unlink(&[state::login_flow(&before)])).await;
+                let _ = Box::pin(l1.forget(&[state::login_flow(&before)])).await;
             }
             let _ = Box::pin(l1.put(
                 &pointer,

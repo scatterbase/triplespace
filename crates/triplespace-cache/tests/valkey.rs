@@ -9,8 +9,31 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
+use scatter_wikibase_model::id::EntityId;
+use triplespace_cache::key::{Generation, Segment, Ver, Vis};
 use triplespace_cache::settings::{Checked, DEFAULT_TIMEOUT};
-use triplespace_cache::{L1, Status, epoch, key};
+use triplespace_cache::{Key, L1, Status, epoch, key};
+
+/// An `e:` key of `id` at version 1: `tenant`'s, or the shared view's.
+fn entity(e: i64, tenant: Option<&str>, id: &str) -> Key {
+    let id = EntityId::parse(id).unwrap();
+    match tenant {
+        Some(t) => Key::entity(
+            e,
+            t,
+            &id,
+            &Generation::row(0),
+            &Vis::public(0),
+            &Ver::row(1),
+        ),
+        None => Key::entity_shared(e, &id, &Generation::row(0), &Ver::row(1)),
+    }
+}
+
+/// A `th:` key of `page` on `lb`.
+fn thread(e: i64, page: u64) -> Key {
+    Key::thread(e, "lb", page, &Generation::row(0), &Vis::public(0), 5)
+}
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
@@ -47,17 +70,18 @@ async fn a_stored_body_reads_back_and_expires() {
     let e = own_epoch(&l1);
     assert!(l1.probe().await);
     assert_eq!(l1.status(), Status::Answering);
-    let k = key::cached(e, Some("lb"), "e:Q42:0:-0:1");
+    let k = entity(e, Some("lb"), "Q42");
     let body = "{\"labels\":{}}".repeat(500).into_bytes();
     assert!(l1.set(&k, &body, Duration::from_mins(1)).await);
     assert_eq!(l1.get(&k).await.as_deref(), Some(body.as_slice()));
     let ttl: i64 = l1
-        .command(redis::cmd("PTTL").arg(&k).clone())
+        .command(redis::cmd("PTTL").arg(k.as_str()).clone())
         .await
         .unwrap();
     assert!(ttl > 0 && ttl <= 60_000, "{ttl}");
 
-    let short = key::cached(e, None, "sug:en:item:q");
+    let s = |t: &str| Segment::new(t);
+    let short = Key::suggestions(e, "lb", &s("en"), &s("item"), &Vis::public(0), &s("q"));
     assert!(l1.set(&short, b"[]", Duration::from_millis(50)).await);
     tokio::time::sleep(Duration::from_millis(120)).await;
     assert!(l1.get(&short).await.is_none());
@@ -68,11 +92,11 @@ async fn a_stored_body_reads_back_and_expires() {
 async fn an_unknown_format_is_a_miss() {
     let Some(l1) = valkey() else { return };
     let e = own_epoch(&l1);
-    let k = key::cached(e, None, "e:Q1:0:-:1");
+    let k = entity(e, None, "Q1");
     let _: () = l1
         .command(
             redis::cmd("SET")
-                .arg(&k)
+                .arg(k.as_str())
                 .arg(b"\x09future")
                 .arg("PX")
                 .arg(60_000)
@@ -91,15 +115,21 @@ async fn one_scan_deletes_a_batchs_keys_across_tenants() {
     let e = own_epoch(&l1);
     let ttl = Duration::from_mins(1);
     let gone = [
-        key::cached(e, Some("lb"), "e:Q42:0:-0:1"),
-        key::cached(e, None, "e:Q42:0:-:1"),
-        key::cached(e, Some("other"), "t:en:Q42:0:-0:1"),
-        key::cached(e, Some("lb"), "p:17:0:-0:5:1:1:en"),
+        entity(e, Some("lb"), "Q42"),
+        entity(e, None, "Q42"),
+        Key::terms(
+            e,
+            &Segment::new("en"),
+            &EntityId::parse("Q42").unwrap(),
+            &Generation::row(0),
+            &Ver::row(1),
+        ),
+        thread(e, 17),
     ];
     let kept = [
-        key::cached(e, Some("lb"), "e:Q420:0:-0:1"),
-        key::cached(e, Some("lb"), "p:170:0:-0:5:1:1:en"),
-        key::cached(e + 1, Some("lb"), "e:Q42:0:-0:1"),
+        entity(e, Some("lb"), "Q420"),
+        thread(e, 170),
+        entity(e + 1, Some("lb"), "Q42"),
     ];
     for k in gone.iter().chain(&kept) {
         assert!(l1.set(k, b"x", ttl).await);
@@ -107,7 +137,7 @@ async fn one_scan_deletes_a_batchs_keys_across_tenants() {
     let patterns = vec![
         key::every_tenant(e, "e:Q42:"),
         key::every_tenant(e, "t:en:Q42:"),
-        key::every_tenant(e, "p:17:"),
+        key::every_tenant(e, "th:17:"),
     ];
     assert_eq!(l1.unlink_matching(&patterns).await, Ok(4));
     for k in &gone {
@@ -203,7 +233,7 @@ async fn a_valkey_that_comes_back_is_found_again() {
     })
     .unwrap();
     let e = own_epoch(&l1);
-    let k = key::cached(e, None, "e:Q7:0:-:1");
+    let k = entity(e, None, "Q7");
     assert!(l1.set(&k, b"before", Duration::from_mins(1)).await);
     assert_eq!(l1.status(), Status::Answering);
 
@@ -266,7 +296,7 @@ async fn a_valkey_over_tls_is_verified_against_its_authority() {
     let l1 = L1::new(&checked).unwrap();
     assert!(l1.probe().await, "the Valkey over TLS answers");
     let e = own_epoch(&l1);
-    let k = key::cached(e, None, "e:Q5:0:-:1");
+    let k = entity(e, None, "Q5");
     assert!(l1.set(&k, b"tls", Duration::from_mins(1)).await);
     assert_eq!(l1.get(&k).await.as_deref(), Some(b"tls".as_slice()));
     assert_eq!(l1.unlink(&[k]).await, Ok(1));
@@ -345,7 +375,7 @@ async fn a_lock_is_held_by_one_holder() {
     use triplespace_cache::state;
     let Some(l1) = valkey() else { return };
     let e = own_epoch(&l1);
-    let k = state::lock(&key::cached(e, Some("lb"), "e:Q42:0.:-0:1."));
+    let k = state::lock(&entity(e, Some("lb"), "Q42"));
     assert!(k.starts_with("lock:c"), "{k}");
 
     let held = l1

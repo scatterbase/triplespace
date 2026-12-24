@@ -55,7 +55,7 @@ pub fn pending_flow(tenant: &str, session: &str) -> String {
 /// §12.3). It is not itself a cache key, so it begins with neither prefix, and a purge's
 /// patterns, which begin `c{epoch}:`, never find it; it outlives nothing but its TTL.
 #[must_use]
-pub fn lock(cached: &str) -> String {
+pub fn lock(cached: &crate::key::Key) -> String {
     format!("lock:{cached}")
 }
 
@@ -85,6 +85,19 @@ fn token() -> String {
 }
 
 impl L1 {
+    /// Deletes the state keys `keys` (03 §12.3), which are not caches and so are no
+    /// [`crate::Key`]. Returns how many existed.
+    ///
+    /// # Errors
+    /// [`Unavailable`] where Valkey is absent or does not answer.
+    pub async fn forget(&self, keys: &[String]) -> Result<u64, Unavailable> {
+        if keys.is_empty() {
+            return Ok(0);
+        }
+        self.command::<u64>(redis::cmd("UNLINK").arg(keys).clone())
+            .await
+    }
+
     /// Takes the lock `key` ([`lock`]) for `ttl`, unless another holder has it. Returns
     /// the lock, or `None` where it is held.
     ///

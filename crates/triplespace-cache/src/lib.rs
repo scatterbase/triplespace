@@ -32,6 +32,7 @@ mod valkey;
 pub mod value;
 
 pub use flight::Flights;
+pub use key::Key;
 pub use settings::{Settings, SettingsError};
 pub use state::Lock;
 pub use valkey::{L1, Status, Unavailable};

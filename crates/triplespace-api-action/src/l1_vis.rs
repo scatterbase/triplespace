@@ -24,45 +24,25 @@
 use scatter_actors::acl::Visibility;
 use scatter_actors::evaluate::Effective;
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
+use triplespace_cache::key::Vis;
 use triplespace_projections::acl_read::Hidden;
 
 /// What an entry holds where the set's reader was refused something within the target, so
 /// that each reader is answered for itself: JSON `null`.
 pub const INEXACT: Value = Value::Null;
 
-/// A short, stable hash of `text`: 16 hex digits of its SHA-256, the same on every server
-/// and every Rust release. Every hashed segment of an L1 key is this hash, so that a key
-/// written by one server is the key another reads (03 §12.1).
-#[must_use]
-pub fn short(text: &str) -> String {
-    let digest = Sha256::digest(text.as_bytes());
-    digest[..8].iter().fold(String::new(), |mut out, b| {
-        use std::fmt::Write as _;
-        let _ = write!(out, "{b:02x}");
-        out
-    })
-}
-
 /// The `{vis}` segment for a target whose visibility set is `v`, on a tenant key under the
 /// tenant's visibility epoch (`Some`) or on a shared key (`None`); `None` for a target
 /// restricted to nobody, which is not kept.
 #[must_use]
-pub fn segment(v: &Visibility, visibility_epoch: Option<i64>) -> Option<String> {
+pub fn segment(v: &Visibility, visibility_epoch: Option<i64>) -> Option<Vis> {
     if v.nobody {
         return None;
     }
     Some(match (v.is_public(), visibility_epoch) {
-        (true, Some(e)) => format!("-{e}"),
-        (true, None) => "-".to_string(),
-        (false, e) => format!(
-            "v{}",
-            short(&format!(
-                "{}|{}",
-                v.key(),
-                e.map_or(String::new(), |e| e.to_string())
-            ))
-        ),
+        (true, Some(e)) => Vis::public(e),
+        (true, None) => Vis::shared(),
+        (false, e) => Vis::set(&v.key(), e),
     })
 }
 
@@ -85,11 +65,11 @@ pub fn reader(v: &Visibility) -> Option<Effective> {
 /// The `{vis}` segment of a list across many targets for a reader whose index is `hidden`,
 /// under the tenant's visibility epoch.
 #[must_use]
-pub fn of_index(hidden: &Hidden, visibility_epoch: i64) -> String {
+pub fn of_index(hidden: &Hidden, visibility_epoch: i64) -> Vis {
     if *hidden == Hidden::default() {
-        format!("-{visibility_epoch}")
+        Vis::public(visibility_epoch)
     } else {
-        format!("h{}", short(&format!("{hidden:?}|{visibility_epoch}")))
+        Vis::index(&format!("{hidden:?}"), visibility_epoch)
     }
 }
 
@@ -108,10 +88,13 @@ mod tests {
     /// group names with the epoch for any other, none for nobody.
     #[test]
     fn a_visibility_set_names_its_segment() {
-        assert_eq!(segment(&set(&[]), Some(7)).as_deref(), Some("-7"));
-        assert_eq!(segment(&set(&[]), None).as_deref(), Some("-"));
+        assert_eq!(segment(&set(&[]), Some(7)).unwrap().as_str(), "-7");
+        assert_eq!(segment(&set(&[]), None).unwrap().as_str(), "-");
         let staff = segment(&set(&["staff", "board"]), Some(7)).unwrap();
-        assert!(staff.starts_with('v') && staff.len() == 17, "{staff}");
+        assert!(
+            staff.as_str().starts_with('v') && staff.as_str().len() == 17,
+            "{staff}"
+        );
         assert_eq!(segment(&set(&["board", "staff"]), Some(7)).unwrap(), staff);
         assert_ne!(segment(&set(&["staff"]), Some(7)).unwrap(), staff);
         assert_ne!(segment(&set(&["staff", "board"]), Some(8)).unwrap(), staff);
@@ -137,11 +120,11 @@ mod tests {
     /// Readers with one index share one segment; an empty index is the public form's.
     #[test]
     fn an_index_names_its_segment() {
-        assert_eq!(of_index(&Hidden::default(), 3), "-3");
+        assert_eq!(of_index(&Hidden::default(), 3).as_str(), "-3");
         let mut h = Hidden::default();
         h.pages.insert(17);
         let a = of_index(&h, 3);
-        assert!(a.starts_with('h'));
+        assert!(a.as_str().starts_with('h'));
         assert_eq!(of_index(&h.clone(), 3), a);
         assert_ne!(of_index(&h, 4), a);
     }
@@ -151,7 +134,8 @@ mod tests {
     /// promise to keep (the `prov:` key's last segment used it).
     #[test]
     fn a_hashed_segment_is_the_same_everywhere() {
-        assert_eq!(short(""), "e3b0c44298fc1c14");
-        assert_eq!(short("abc"), "ba7816bf8f01cfea");
+        let short = |text: &str| triplespace_cache::key::Hashed::of(text);
+        assert_eq!(short("").as_str(), "e3b0c44298fc1c14");
+        assert_eq!(short("abc").as_str(), "ba7816bf8f01cfea");
     }
 }

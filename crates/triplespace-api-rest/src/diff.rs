@@ -398,9 +398,8 @@ async fn kept_change(
     let key = triplespace_api_action::entity_cache::record_key(
         l1.epoch(),
         tenant,
-        partition,
-        offset,
-        id.as_str(),
+        (partition, offset),
+        id,
         rows,
         vis,
     );

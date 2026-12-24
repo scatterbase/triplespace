@@ -487,10 +487,13 @@ pub async fn kept_body(
     else {
         return own().await;
     };
-    let key = triplespace_cache::key::cached(
+    let key = triplespace_cache::Key::thread(
         l1.epoch(),
-        Some(tenant),
-        &format!("th:{id}:{generation}:{vis}:{revid}"),
+        tenant,
+        id,
+        &triplespace_cache::key::Generation::row(generation),
+        &vis,
+        revid,
     );
     let for_set = || async {
         let viewer = crate::pages::viewer_of(app, client, tenant, &reader).await?;
@@ -598,10 +601,13 @@ pub async fn kept_listing(
     else {
         return own().await;
     };
-    let key = triplespace_cache::key::cached(
+    let key = triplespace_cache::Key::thread_listing(
         l1.epoch(),
-        Some(tenant),
-        &format!("tp:{talk_page}:{generation}:{vis}:{version}"),
+        tenant,
+        talk_page,
+        &triplespace_cache::key::Generation::row(generation),
+        &vis,
+        &triplespace_cache::key::Segment::new(&version),
     );
     let for_set = || async {
         let (threads, refused) = listing(client, tenant, &reader, talk_page, at).await?;

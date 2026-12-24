@@ -31,7 +31,31 @@ pub(super) async fn with_l1(app: &App, database: &str) -> Option<L1> {
 }
 
 /// The `e:` key `id` is kept under now.
-pub(super) async fn e_key(l1: &L1, database: &str, id: &str) -> String {
+pub(super) async fn e_key(l1: &L1, database: &str, id: &str) -> triplespace_cache::Key {
+    let (versions, vis) = versions_of(database, id).await;
+    let id = scatter_wikibase_model::id::EntityId::parse(id).unwrap();
+    triplespace_api_action::entity_cache::key_of(l1.epoch(), TENANT, &id, &versions, vis).unwrap()
+}
+
+/// The `d:` key a record of `id`'s history is kept under now.
+async fn d_key(l1: &L1, database: &str, id: &str, record: (u64, u64)) -> triplespace_cache::Key {
+    let (versions, vis) = versions_of(database, id).await;
+    let id = scatter_wikibase_model::id::EntityId::parse(id).unwrap();
+    triplespace_api_action::entity_cache::record_key(
+        l1.epoch(),
+        TENANT,
+        record,
+        &id,
+        &versions,
+        vis,
+    )
+}
+
+/// `id`'s rows' versions on the tenant, and the tenant's visibility epoch.
+async fn versions_of(
+    database: &str,
+    id: &str,
+) -> (Vec<triplespace_projections::read::Version>, i64) {
     let db = direct(database).await;
     let versions = triplespace_projections::read::versions(&db, TENANT, &[id.to_string()])
         .await
@@ -44,8 +68,7 @@ pub(super) async fn e_key(l1: &L1, database: &str, id: &str) -> String {
         .await
         .unwrap()
         .map_or(0, |r| r.get(0));
-    triplespace_api_action::entity_cache::key_of(l1.epoch(), TENANT, id, &versions[id], vis)
-        .unwrap()
+    (versions[id].clone(), vis)
 }
 
 /// Runs L1's purge consumer until the queue is consumed.
@@ -190,14 +213,14 @@ async fn a_read_waits_for_the_server_composing_it() {
 }
 
 /// The one key of L1 matching `pattern`.
-async fn only_key(l1: &L1, pattern: &str) -> String {
+async fn only_key(l1: &L1, pattern: &str) -> triplespace_cache::Key {
     let found = l1.keys_matching(pattern).await.unwrap();
     assert_eq!(found.len(), 1, "{pattern}: {found:?}");
     found[0].clone()
 }
 
 /// Changes the JSON kept under `key` with `f`.
-async fn tamper(l1: &L1, key: &str, f: impl FnOnce(&mut Value)) {
+async fn tamper(l1: &L1, key: &triplespace_cache::Key, f: impl FnOnce(&mut Value)) {
     let mut v: Value = serde_json::from_slice(&l1.get(key).await.expect("kept")).unwrap();
     f(&mut v);
     assert!(
@@ -361,7 +384,8 @@ async fn a_diff_is_served_only_under_its_own_entity() {
 
     // Nor does an entry written under Q2's key by anything else get served as Q2's change:
     // the body is checked against the entity asked about.
-    let q2_key = key.replace(&format!(":{q1}:"), &format!(":{q2}:"));
+    let record = (partition, u64::try_from(offset).unwrap());
+    let q2_key = d_key(&l1, &database, &q2, record).await;
     let kept = l1.get(&key).await.expect("Q1's entry is kept");
     assert!(
         l1.set(&q2_key, &kept, std::time::Duration::from_mins(1))
@@ -381,8 +405,8 @@ async fn a_diff_is_served_only_under_its_own_entity() {
 /// for their visibility set and served from there to every reader who satisfies it; a
 /// reply moves both keys; a post whose text a `record` ACL hides from the set's reader is
 /// answered to each reader for itself, the entry holding only that it is; a thread
-/// restricted to a group is kept under that group's segment, and not served to anyone
-/// outside it.
+/// restricted to a group is kept under that group's segment, and served to no one
+/// outside it. The keys are their families' builders' (0127 §3).
 #[tokio::test(flavor = "multi_thread")]
 #[allow(clippy::too_many_lines)]
 async fn a_thread_and_its_listing_are_kept_for_their_visibility_set() {
@@ -519,7 +543,7 @@ async fn a_thread_and_its_listing_are_kept_for_their_visibility_set() {
         "A reply.",
         "the board sees it: {seen}"
     );
-    let kept: Vec<String> = l1
+    let kept = l1
         .keys_matching(&format!("c{e}:{TENANT}:th:{thread}:*"))
         .await
         .unwrap();
@@ -542,7 +566,7 @@ async fn a_thread_and_its_listing_are_kept_for_their_visibility_set() {
     .await;
     let got = alice.rest("GET", &listing, None).await;
     assert_eq!(got.status, StatusCode::OK, "{}", got.body);
-    let restricted: Vec<String> = l1
+    let restricted = l1
         .keys_matching(&format!("c{e}:{TENANT}:tp:{talk}:*:v*"))
         .await
         .unwrap();

@@ -4449,6 +4449,8 @@ name = "triplespace-cache"
 version = "0.1.0"
 dependencies = [
  "redis",
+ "scatter-wikibase-model",
+ "sha2",
  "thiserror",
  "tokio",
  "tokio-postgres",

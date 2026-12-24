@@ -215,6 +215,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0127 A2](0127-one-cache-policy-for-every-response.md#a2-the-l1-purge-reads-a-tag-by-its-type) | 2026-12-22 | The L1 purge reads a tag by its type |
 | [0127 A3](0127-one-cache-policy-for-every-response.md#a3-the-one-writer-with-the-private-and-unstorable-answers-on-it) | 2026-12-22 | The one writer, with the private and unstorable answers on it |
 | [0127 A4](0127-one-cache-policy-for-every-response.md#a4-responses-name-subjects-and-the-purge-queue-has-one-writer) | 2026-12-23 | Responses name subjects, and the purge queue has one writer |
+| [0127 A6](0127-one-cache-policy-for-every-response.md#a6-the-store-takes-a-key-and-nothing-else) | 2026-12-24 | The store takes a key and nothing else |
 | [0128 A1](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a1-a-record-names-no-actor-hidden-from-anyone) | 2026-12-20 | A record names no actor hidden from anyone |
 | [0128 A2](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a2-the-checked-credential-types-as-built) | 2026-12-22 | The checked credential types as built |
 | [0128 A3](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a3-shownactor-and-the-viewers-makers-before-the-lists-use-them) | 2026-12-22 | `ShownActor` and the viewer's makers, before the lists use them |

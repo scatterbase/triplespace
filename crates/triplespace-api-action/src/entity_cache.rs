@@ -35,7 +35,8 @@
 use std::time::Duration;
 
 use scatter_wikibase_model::id::EntityId;
-use triplespace_cache::key;
+use triplespace_cache::Key;
+use triplespace_cache::key::{Generation, Hashed, Ver, Vis};
 
 use crate::api::Ctx;
 use crate::app::App;
@@ -51,7 +52,7 @@ pub const TTL: Duration = Duration::from_hours(24);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     /// The `e:` key.
-    pub key: String,
+    pub key: Key,
     /// The tenant the entry is composed under: the reader's, or `""` for the shared view.
     pub view: String,
 }
@@ -63,10 +64,10 @@ pub struct Entry {
 pub fn key_of(
     cache_epoch: i64,
     tenant: &str,
-    id: &str,
+    id: &EntityId,
     versions: &[triplespace_projections::read::Version],
     visibility_epoch: i64,
-) -> Option<String> {
+) -> Option<Key> {
     entry_of(cache_epoch, tenant, id, versions, visibility_epoch).map(|e| e.key)
 }
 
@@ -75,7 +76,7 @@ pub fn key_of(
 pub fn entry_of(
     cache_epoch: i64,
     tenant: &str,
-    id: &str,
+    id: &EntityId,
     versions: &[triplespace_projections::read::Version],
     visibility_epoch: i64,
 ) -> Option<Entry> {
@@ -85,55 +86,51 @@ pub fn entry_of(
         // The shared row stands for every tenant that has none of its own (03 §7).
         let s = shared?;
         return Some(Entry {
-            key: key::cached(
-                cache_epoch,
-                None,
-                &format!("e:{}:{}:-:{}", key::escape(id), s.2, s.1),
-            ),
+            key: Key::entity_shared(cache_epoch, id, &Generation::row(s.2), &Ver::row(s.1)),
             view: String::new(),
         });
     }
+    let (generation, ver) = rows_on(tenant, versions);
     Some(Entry {
-        key: key::cached(
+        key: Key::entity(
             cache_epoch,
-            Some(tenant),
-            &format!(
-                "e:{}:{}",
-                key::escape(id),
-                versions_on(tenant, versions, visibility_epoch)
-            ),
+            tenant,
+            id,
+            &generation,
+            &Vis::public(visibility_epoch),
+            &ver,
         ),
         view: tenant.to_string(),
     })
 }
 
-/// A tenant's key of `family` about an entity, beside `e:` (`prov:`; 03 §12.1):
-/// `c{epoch}:{tenant}:{family}:{id}:{gen}:-{vis}:{ver}`, then `:{suffix}` where there is one.
+/// A tenant's `prov:` key about an entity (03 §12.1):
+/// `c{epoch}:{tenant}:prov:{id}:{gen}:-{vis}:{ver}:{standing}`, `standing` hashing what
+/// can change with no new version.
 #[must_use]
-pub fn tenant_key(
+pub fn provenance_key(
     cache_epoch: i64,
     tenant: &str,
-    family: &str,
-    id: &str,
+    id: &EntityId,
     versions: &[triplespace_projections::read::Version],
     visibility_epoch: i64,
-    suffix: &str,
-) -> String {
-    let mut k = format!(
-        "{family}:{}:{}",
-        key::escape(id),
-        versions_on(tenant, versions, visibility_epoch)
-    );
-    if !suffix.is_empty() {
-        k.push(':');
-        k.push_str(&key::escape(suffix));
-    }
-    key::cached(cache_epoch, Some(tenant), &k)
+    standing: &Hashed,
+) -> Key {
+    let (generation, ver) = rows_on(tenant, versions);
+    Key::provenance(
+        cache_epoch,
+        tenant,
+        id,
+        &generation,
+        &Vis::public(visibility_epoch),
+        &ver,
+        standing,
+    )
 }
 
 /// The `d:` key of a record of an entity's history (03 §12.1):
 /// `c{epoch}:{tenant}:d:{partition}:{offset}:{id}:{gen}:-{vis}`, `{gen}` naming the tenant's
-/// row and the shared view's, `{tenant}.{shared}`, as [`versions_on`] does. A record never
+/// row and the shared view's, `{tenant}.{shared}`, as [`rows_on`] does. A record never
 /// changes, so the key names no version; the generation moves on a hiding or an erasure
 /// (03 §9.6), and the purge of `record:{partition}:{offset}` finds it. `{id}` is the entity
 /// the change is asked about, whose read decision and generations the key was made under, so
@@ -142,51 +139,34 @@ pub fn tenant_key(
 pub fn record_key(
     cache_epoch: i64,
     tenant: &str,
-    partition: u64,
-    offset: u64,
-    id: &str,
+    record: (u64, u64),
+    id: &EntityId,
     versions: &[triplespace_projections::read::Version],
     visibility_epoch: i64,
-) -> String {
-    let gen_of = |t: &str| {
-        versions
-            .iter()
-            .find(|v| v.0 == t)
-            .map(|v| v.2.to_string())
-            .unwrap_or_default()
-    };
-    key::cached(
+) -> Key {
+    Key::diff(
         cache_epoch,
-        Some(tenant),
-        &format!(
-            "d:{partition}:{offset}:{}:{}.{}:-{visibility_epoch}",
-            key::escape(id),
-            gen_of(tenant),
-            gen_of("")
-        ),
+        tenant,
+        record,
+        id,
+        &rows_on(tenant, versions).0,
+        &Vis::public(visibility_epoch),
     )
 }
 
-/// The `{gen}:-{vis}:{ver}` of a tenant's key about an entity (03 §9.4): `{gen}` and
-/// `{ver}` name the tenant's row and the shared view's, `{tenant}.{shared}`, either empty
-/// where there is no such row.
+/// The `{gen}` and `{ver}` of a tenant's key about an entity (03 §9.4): each names the
+/// tenant's row and the shared view's, `{tenant}.{shared}`, either empty where there is no
+/// such row. They are made here, from the read of the entity's versions, and nowhere else.
 #[must_use]
-pub fn versions_on(
+pub fn rows_on(
     tenant: &str,
     versions: &[triplespace_projections::read::Version],
-    visibility_epoch: i64,
-) -> String {
+) -> (Generation, Ver) {
     let row = |t: &str| versions.iter().find(|v| v.0 == t);
     let (own, shared) = (row(tenant), row(""));
-    let part = |v: Option<&triplespace_projections::read::Version>, f: fn(&_) -> String| {
-        v.map(f).unwrap_or_default()
-    };
-    format!(
-        "{}.{}:-{visibility_epoch}:{}.{}",
-        part(own, |v| v.2.to_string()),
-        part(shared, |v| v.2.to_string()),
-        part(own, |v| v.1.to_string()),
-        part(shared, |v| v.1.to_string())
+    (
+        Generation::rows(own.map(|v| v.2), shared.map(|v| v.2)),
+        Ver::rows(own.map(|v| v.1), shared.map(|v| v.1)),
     )
 }
 
@@ -246,7 +226,7 @@ pub async fn composed_in<R: Partitions>(
     } else {
         0
     };
-    let Some(entry) = entry_of(l1.epoch(), tenant, id.as_str(), rows, vis) else {
+    let Some(entry) = entry_of(l1.epoch(), tenant, id, rows, vis) else {
         return compose(app, reader, tenant, id).await;
     };
     crate::l1_entry::through(l1, app.entity_flights(), &entry.key, TTL, || {
@@ -273,7 +253,12 @@ async fn compose<R: Partitions>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, entry_of, key_of, record_key};
+    use super::{entry_of, key_of, record_key};
+    use scatter_wikibase_model::id::EntityId;
+
+    fn id(s: &str) -> EntityId {
+        EntityId::parse(s).unwrap()
+    }
 
     // 03 §9.4, §12.1: the tenant, then the ID, the generations, the public form's
     // visibility epoch and the versions, of the tenant's row and the shared view's.
@@ -282,27 +267,27 @@ mod tests {
         let own = ("lb".to_string(), 17, 0, 9);
         let shared = (String::new(), 20, 1, 9);
         assert_eq!(
-            key_of(3, "lb", "Q42", &[own.clone(), shared.clone()], 2).as_deref(),
-            Some("c3:lb:e:Q42:0.1:-2:17.20")
+            key_of(3, "lb", &id("Q42"), &[own.clone(), shared.clone()], 2)
+                .unwrap()
+                .as_str(),
+            "c3:lb:e:Q42:0.1:-2:17.20"
         );
         assert_eq!(
-            key_of(3, "lb", "Q42", &[own], 0).as_deref(),
-            Some("c3:lb:e:Q42:0.:-0:17.")
+            key_of(3, "lb", &id("Q42"), &[own], 0).unwrap().as_str(),
+            "c3:lb:e:Q42:0.:-0:17."
         );
         // 03 §7, §9.4: a tenant with no row of its own reads the shared row, kept once
         // for every such tenant under the shared key, composed under the shared view.
+        let entry = entry_of(3, "lb", &id("WDQ1"), std::slice::from_ref(&shared), 4).unwrap();
+        assert_eq!(entry.key.as_str(), "c3::e:WDQ1:1:-:20");
+        assert_eq!(entry.view, "");
         assert_eq!(
-            entry_of(3, "lb", "WDQ1", std::slice::from_ref(&shared), 4),
-            Some(Entry {
-                key: "c3::e:WDQ1:1:-:20".to_string(),
-                view: String::new()
-            })
+            key_of(3, "other", &id("WDQ1"), &[shared], 0)
+                .unwrap()
+                .as_str(),
+            "c3::e:WDQ1:1:-:20"
         );
-        assert_eq!(
-            key_of(3, "other", "WDQ1", &[shared], 0).as_deref(),
-            Some("c3::e:WDQ1:1:-:20")
-        );
-        assert_eq!(key_of(3, "lb", "Q42", &[], 0), None);
+        assert_eq!(key_of(3, "lb", &id("Q42"), &[], 0), None);
     }
 
     // 03 §12.1; 0119 A10: a record's `d:` key names the entity it is asked about, so two
@@ -311,15 +296,15 @@ mod tests {
     #[test]
     fn a_record_key_names_its_entity() {
         let own = ("lb".to_string(), 17, 0, 9);
-        let q1 = record_key(3, "lb", 12, 345, "Q1", std::slice::from_ref(&own), 2);
-        let q2 = record_key(3, "lb", 12, 345, "Q2", std::slice::from_ref(&own), 2);
-        assert_eq!(q1, "c3:lb:d:12:345:Q1:0.:-2");
+        let q1 = record_key(3, "lb", (12, 345), &id("Q1"), std::slice::from_ref(&own), 2);
+        let q2 = record_key(3, "lb", (12, 345), &id("Q2"), std::slice::from_ref(&own), 2);
+        assert_eq!(q1.as_str(), "c3:lb:d:12:345:Q1:0.:-2");
         assert_ne!(q1, q2);
         for k in [&q1, &q2] {
             assert!(
                 triplespace_cache::key::purge_patterns(3, "record:12:345")
                     .iter()
-                    .any(|p| triplespace_cache::key::matches(p, k)),
+                    .any(|p| triplespace_cache::key::matches(p, k.as_str())),
                 "{k}"
             );
         }

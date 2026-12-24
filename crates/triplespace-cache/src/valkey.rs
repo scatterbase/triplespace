@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use redis::aio::ConnectionManager;
 
+use crate::key::Key;
 use crate::settings::{Checked, SettingsError};
 use crate::value;
 
@@ -193,9 +194,9 @@ impl L1 {
 
     /// The body stored under `key`, or `None`: absent, expired, unreadable, or Valkey not
     /// answering, all of which are a miss.
-    pub async fn get(&self, key: &str) -> Option<Vec<u8>> {
+    pub async fn get(&self, key: &Key) -> Option<Vec<u8>> {
         let stored: Option<Vec<u8>> = self
-            .command(redis::cmd("GET").arg(key).clone())
+            .command(redis::cmd("GET").arg(key.as_str()).clone())
             .await
             .ok()?;
         value::decode(&stored?)
@@ -203,12 +204,13 @@ impl L1 {
 
     /// The bodies stored under `keys`, in order, in one round trip: each `None` where
     /// [`L1::get`] would miss, and every one `None` where Valkey does not answer.
-    pub async fn get_many(&self, keys: &[String]) -> Vec<Option<Vec<u8>>> {
+    pub async fn get_many(&self, keys: &[Key]) -> Vec<Option<Vec<u8>>> {
         if keys.is_empty() {
             return Vec::new();
         }
+        let names: Vec<&str> = keys.iter().map(Key::as_str).collect();
         let stored: Vec<Option<Vec<u8>>> = self
-            .command(redis::cmd("MGET").arg(keys).clone())
+            .command(redis::cmd("MGET").arg(names).clone())
             .await
             .unwrap_or_default();
         let mut out: Vec<Option<Vec<u8>>> = stored
@@ -223,7 +225,7 @@ impl L1 {
     /// it was stored: not when Valkey does not answer, the body is too large to keep
     /// ([`value::MAX_STORED`]), or `ttl` is under a millisecond, since no key is written
     /// without a TTL (0119 §6).
-    pub async fn set(&self, key: &str, body: &[u8], ttl: Duration) -> bool {
+    pub async fn set(&self, key: &Key, body: &[u8], ttl: Duration) -> bool {
         let ms = u64::try_from(ttl.as_millis()).unwrap_or(u64::MAX);
         if ms == 0 || self.inner.is_none() {
             return false;
@@ -233,7 +235,7 @@ impl L1 {
         };
         self.command::<()>(
             redis::cmd("SET")
-                .arg(key)
+                .arg(key.as_str())
                 .arg(stored)
                 .arg("PX")
                 .arg(ms)
@@ -248,11 +250,12 @@ impl L1 {
     /// # Errors
     /// [`Unavailable`] where Valkey did not answer, or is absent; some keys may then have
     /// gone and others not.
-    pub async fn unlink(&self, keys: &[String]) -> Result<u64, Unavailable> {
+    pub async fn unlink(&self, keys: &[Key]) -> Result<u64, Unavailable> {
         let mut gone = 0;
         for chunk in keys.chunks(UNLINK_BATCH) {
+            let names: Vec<&str> = chunk.iter().map(Key::as_str).collect();
             gone += self
-                .command::<u64>(redis::cmd("UNLINK").arg(chunk).clone())
+                .command::<u64>(redis::cmd("UNLINK").arg(names).clone())
                 .await?;
         }
         Ok(gone)
@@ -263,7 +266,7 @@ impl L1 {
     ///
     /// # Errors
     /// [`Unavailable`] where Valkey stopped answering before the scan finished.
-    pub async fn keys_matching(&self, pattern: &str) -> Result<Vec<String>, Unavailable> {
+    pub async fn keys_matching(&self, pattern: &str) -> Result<Vec<Key>, Unavailable> {
         let mut cursor: u64 = 0;
         let mut out = Vec::new();
         loop {
@@ -276,7 +279,11 @@ impl L1 {
                         .clone(),
                 )
                 .await?;
-            out.extend(keys.into_iter().filter(|k| crate::key::matches(pattern, k)));
+            out.extend(
+                keys.into_iter()
+                    .filter(|k| crate::key::matches(pattern, k))
+                    .map(Key::stored),
+            );
             if next == 0 {
                 return Ok(out);
             }
@@ -306,9 +313,10 @@ impl L1 {
                         .clone(),
                 )
                 .await?;
-            let matched: Vec<String> = keys
+            let matched: Vec<Key> = keys
                 .into_iter()
                 .filter(|k| patterns.iter().any(|p| crate::key::matches(p, k)))
+                .map(Key::stored)
                 .collect();
             gone += self.unlink(&matched).await?;
             if next == 0 {
@@ -432,7 +440,7 @@ fn unreachable(e: &redis::RedisError) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{L1, Status};
+    use super::{Key, L1, Status};
     use crate::settings::{Checked, DEFAULT_TIMEOUT};
     use std::time::Duration;
 
@@ -448,14 +456,18 @@ mod tests {
         .unwrap()
     }
 
+    fn k() -> Key {
+        Key::stored("k".into())
+    }
+
     // 03 §9.1 principle 5: with no Valkey, reads miss and writes are dropped.
     #[tokio::test]
     async fn absent_misses_and_drops() {
         let l1 = L1::absent();
         assert_eq!(l1.status(), Status::Absent);
-        assert!(!l1.set("k", b"v", Duration::from_secs(1)).await);
-        assert!(l1.get("k").await.is_none());
-        assert!(l1.unlink(&["k".into()]).await.is_err());
+        assert!(!l1.set(&k(), b"v", Duration::from_secs(1)).await);
+        assert!(l1.get(&k()).await.is_none());
+        assert!(l1.unlink(&[k()]).await.is_err());
     }
 
     // 0119 §2; 03 §9.8: a Valkey that does not answer is a miss, a dropped write and a
@@ -466,11 +478,11 @@ mod tests {
         let l1 = nowhere();
         assert_eq!(l1.status(), Status::NotAnswering);
         assert!(!l1.probe().await);
-        assert!(l1.get("k").await.is_none());
+        assert!(l1.get(&k()).await.is_none());
         let t = std::time::Instant::now();
         for _ in 0..100 {
-            assert!(!l1.set("k", b"v", Duration::from_secs(1)).await);
-            assert!(l1.get("k").await.is_none());
+            assert!(!l1.set(&k(), b"v", Duration::from_secs(1)).await);
+            assert!(l1.get(&k()).await.is_none());
         }
         assert!(t.elapsed() < Duration::from_millis(50), "{:?}", t.elapsed());
         assert!(l1.unlink_matching(&["c0:*".into()]).await.is_err());
@@ -480,6 +492,6 @@ mod tests {
     // 0119 §6: no key is written without a TTL.
     #[tokio::test]
     async fn no_key_without_a_ttl() {
-        assert!(!nowhere().set("k", b"v", Duration::ZERO).await);
+        assert!(!nowhere().set(&k(), b"v", Duration::ZERO).await);
     }
 }
