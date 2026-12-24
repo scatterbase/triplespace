@@ -242,53 +242,9 @@ async fn drain(database: &str) {
     .expect("the worker runs until idle");
 }
 
-/// Every column of every table of `view`, `private` and `log` that holds one of
-/// `markers`, in any case, with the markers it holds. A byte column is read as its bytes'
-/// text, and every other column as its text form, so a text array, a JSON document and a
-/// search vector are searched as a text column is.
+/// Every column that holds one of `markers` ([`common::held_at`]).
 async fn held(database: &str, markers: &[&str]) -> BTreeMap<String, BTreeSet<String>> {
-    let db = direct(database).await;
-    let columns = db
-        .query(
-            "SELECT c.table_schema::text, c.table_name::text, c.column_name::text, c.data_type::text
-             FROM information_schema.columns c
-             JOIN information_schema.tables t USING (table_schema, table_name)
-             WHERE c.table_schema IN ('view', 'private', 'log') AND t.table_type = 'BASE TABLE'
-             ORDER BY 1, 2, 3",
-            &[],
-        )
-        .await
-        .expect("the columns");
-    assert!(
-        columns.len() > 100,
-        "the schemas are read: {}",
-        columns.len()
-    );
-    let markers: Vec<String> = markers.iter().map(ToString::to_string).collect();
-    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for c in &columns {
-        let (schema, table, column, kind): (String, String, String, String) =
-            (c.get(0), c.get(1), c.get(2), c.get(3));
-        let text = if kind == "bytea" {
-            format!("encode(t.\"{column}\", 'escape')")
-        } else {
-            format!("t.\"{column}\"::text")
-        };
-        let q = format!(
-            "SELECT m FROM unnest($1::text[]) m WHERE EXISTS (
-                 SELECT 1 FROM \"{schema}\".\"{table}\" t WHERE {text} ILIKE '%' || m || '%')"
-        );
-        let rows = db
-            .query(&q, &[&markers])
-            .await
-            .unwrap_or_else(|e| panic!("{schema}.{table}.{column}: {e}"));
-        for r in rows {
-            out.entry(format!("{schema}.{table}.{column}"))
-                .or_default()
-                .insert(r.get(0));
-        }
-    }
-    out
+    common::held_at(database, markers).await
 }
 
 /// Fails unless each of `markers` is in some column of `log` and, but for those of

@@ -2,6 +2,7 @@
 #![allow(dead_code)] // each test binary uses its own part
 
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicI64, Ordering};
 use tokio_postgres::Client;
 
@@ -55,4 +56,104 @@ pub async fn remove_acl(db: &Client, tenant: &str, target: &str) {
     triplespace_projections::common::bump_l0_epoch(db, tenant)
         .await
         .unwrap();
+}
+
+/// Every column of every table of `view`, `private`, `log` and `ops` that holds one of
+/// `markers`, in any case, with the markers it holds. `ops` is searched so that a queue
+/// that copies a part of a record is found (0126 Q2). A byte column is read as its bytes'
+/// text and as their hexadecimal digits, and every other column as its text form, so a
+/// text array, a JSON document and a search vector are searched as a text column is, and
+/// a hash is found whether it is kept as digits or as bytes. The columns are read from
+/// `information_schema`, so a table added later is searched with no one listing it; a
+/// partition is read through its parent, so that a column has one name in every run
+/// (0126 §3; 03 §9.11 step 3). It reads over a connection of its own to the database at
+/// `database`, as the role the test's URL names, which reads all four schemas.
+pub async fn held_at(database: &str, markers: &[&str]) -> BTreeMap<String, BTreeSet<String>> {
+    let (db, conn) = database
+        .parse::<tokio_postgres::Config>()
+        .expect("the database's URL")
+        .connect(tokio_postgres::NoTls)
+        .await
+        .expect("connect");
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    held_in(&db, markers).await
+}
+
+/// Fails unless each of `markers` is in some column: what the search cannot see, it
+/// cannot show to be erased. For before an erasure.
+pub async fn held_first(database: &str, markers: &[&str]) {
+    let found = held_at(database, markers).await;
+    for m in markers {
+        assert!(
+            found.values().any(|ms| ms.contains(*m)),
+            "`{m}` is in no column before the erasure, so the search would not see it left \
+             behind: {found:#?}"
+        );
+    }
+}
+
+/// Fails unless the columns that hold any of `markers` are exactly `kept`: none, after an
+/// erasure that leaves nothing, or the columns of what the erasure is meant to leave. It
+/// is checked both ways, so a column listed as kept that no longer holds a marker fails
+/// too, and the list a test passes only shrinks (0126 §3; 03 §9.11).
+pub async fn held_only(database: &str, markers: &[&str], kept: &[&str], when: &str) {
+    let found = held_at(database, markers).await;
+    let columns: Vec<&str> = found.keys().map(String::as_str).collect();
+    let mut kept: Vec<&str> = kept.to_vec();
+    kept.sort_unstable();
+    assert_eq!(columns, kept, "{when}: {found:#?}");
+}
+
+async fn held_in(db: &Client, markers: &[&str]) -> BTreeMap<String, BTreeSet<String>> {
+    let columns = db
+        .query(
+            "SELECT c.table_schema::text, c.table_name::text, c.column_name::text, c.data_type::text
+             FROM information_schema.columns c
+             JOIN information_schema.tables t USING (table_schema, table_name)
+             JOIN pg_catalog.pg_namespace n ON n.nspname = c.table_schema
+             JOIN pg_catalog.pg_class r ON r.relnamespace = n.oid AND r.relname = c.table_name
+             WHERE c.table_schema IN ('view', 'private', 'log', 'ops') AND t.table_type = 'BASE TABLE'
+               AND NOT r.relispartition
+             ORDER BY 1, 2, 3",
+            &[],
+        )
+        .await
+        .expect("the columns");
+    assert!(
+        columns.len() > 100,
+        "the schemas are read: {}",
+        columns.len()
+    );
+    let markers: Vec<String> = markers.iter().map(ToString::to_string).collect();
+    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for c in &columns {
+        let (schema, table, column, kind): (String, String, String, String) =
+            (c.get(0), c.get(1), c.get(2), c.get(3));
+        // A byte column is read both ways: as text, for a text in a record's bytes, and
+        // as hexadecimal digits, for a hash kept as its bytes.
+        let holds = if kind == "bytea" {
+            format!(
+                "(encode(t.\"{column}\", 'escape') ILIKE '%' || m || '%'
+                  OR encode(t.\"{column}\", 'hex') ILIKE '%' || m || '%')"
+            )
+        } else {
+            format!("t.\"{column}\"::text ILIKE '%' || m || '%'")
+        };
+        let q = format!(
+            "SELECT m FROM unnest($1::text[]) m WHERE EXISTS (
+                 SELECT 1 FROM \"{schema}\".\"{table}\" t WHERE {holds})"
+        );
+        let rows = db
+            .query(&q, &[&markers])
+            .await
+            .unwrap_or_else(|e| panic!("{schema}.{table}.{column}: {e}"));
+        for r in rows {
+            out.entry(format!("{schema}.{table}.{column}"))
+                .or_default()
+                .insert(r.get(0));
+        }
+    }
+    out
 }

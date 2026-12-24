@@ -34,6 +34,7 @@ const HOST: &str = "registry.example";
 const TENANT: &str = "registry";
 const REST: &str = "/w/rest.php/triplespace/v0";
 const WIKIMEDIA: &str = "wikimedia-central";
+mod common;
 
 fn admin_config() -> Option<Config> {
     let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").ok()?;
@@ -311,6 +312,12 @@ impl Browser {
     }
 }
 
+/// What is left of a link once it is erased, and why: the sign-in method the link was made
+/// through stays (0122 A5), and its row keeps what the provider's profile last called the
+/// account, privately (07 §2.7). No other column of any store holds either text.
+const SIGN_IN_NAME: &str = "private.binding.name";
+const SIGN_IN_USERNAME: &str = "private.binding.username";
+
 fn query_of(url: &str) -> BTreeMap<String, String> {
     let u = url::Url::parse(url)
         .unwrap_or_else(|_| url::Url::parse(&format!("https://{HOST}{url}")).unwrap());
@@ -571,6 +578,8 @@ async fn account_links() {
     );
     assert_eq!(codes_of(&a, "can_link"), Vec::<String>::new());
     assert_eq!(records(&db).await, 3);
+    // 0126 §3; 03 §9.11: what each link says is where the search after an erasure sees it.
+    common::held_first(&database, &["Bob Example", "octocat", "The Octocat"]).await;
 
     // A foreign account is linked to at most one local account: Carol cannot link the
     // GitHub account that signs in to Bob.
@@ -636,12 +645,17 @@ async fn account_links() {
         .unwrap()
         .get(0);
     assert_ne!(erased, 0, "the record under the old name is erased");
+    // 0126 §3: no column of any store holds the display name the erased record gave.
+    common::held_only(&database, &["Bob Example"], &[], "after the link moved").await;
+    common::held_first(&database, &["Robert Example"]).await;
     // The same through the link flow: GitHub now gives another display name.
     let r = bob2.link("github", "gh-bob-renamed").await;
     assert!(r.location.as_deref().unwrap().contains("ts-link-made"));
     let a = bob2.account().await;
     assert_eq!(link_named(&a, "github").unwrap()["name"], "Octo Cat");
     assert_eq!(records(&db).await, 4);
+    common::held_only(&database, &["The Octocat"], &[], "after the name changed").await;
+    common::held_first(&database, &["octocat", "Octo Cat"]).await;
 
     // Unlinking erases the link (0007 §7). It takes the session's token, removes only
     // the caller's own link, and leaves the sign-in method.
@@ -680,6 +694,15 @@ async fn account_links() {
         vacuums > 0,
         "the erased link's table is queued for the VACUUM"
     );
+    // 0126 §3; 03 §9.11: and what the link said is in no store but the sign-in method's
+    // own row, which unlinking leaves.
+    common::held_only(
+        &database,
+        &["octocat", "Octo Cat"],
+        &[SIGN_IN_NAME, SIGN_IN_USERNAME],
+        "after the unlink",
+    )
+    .await;
     let a = bob2.account().await;
     assert_eq!(link_named(&a, "github"), None, "{a}");
     assert_eq!(codes_of(&a, "can_link"), ["github"]);
@@ -694,6 +717,13 @@ async fn account_links() {
     let r = bob2.unlink("wikimedia-central:Robert", Some(&token)).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(records(&db).await, 2);
+    common::held_only(
+        &database,
+        &["Robert Example"],
+        &[SIGN_IN_NAME],
+        "after the unlink by name",
+    )
+    .await;
     // And linked again.
     let r = bob2.link("github", "gh-bob").await;
     assert!(r.location.as_deref().unwrap().contains("ts-link-made"));

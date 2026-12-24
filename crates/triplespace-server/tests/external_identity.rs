@@ -33,6 +33,7 @@ const HOST: &str = "librarybase.org";
 const TENANT: &str = "librarybase";
 const REST: &str = "/w/rest.php/triplespace/v0";
 const ISSUER: &str = "wikimedia-central";
+mod common;
 
 fn admin_config() -> Option<Config> {
     let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").ok()?;
@@ -798,6 +799,8 @@ async fn external_identity_providers() {
         .await
         .map(|r| (r.get(0), r.get(1)))
         .unwrap();
+    // 0126 §3; 03 §9.11: what the provider called Alice is where the search sees it.
+    common::held_first(&database, &["AliceWM"]).await;
     let csrf = alice.token("csrf").await;
     let r = alice
         .post(&format!(
@@ -806,6 +809,14 @@ async fn external_identity_providers() {
         ))
         .await;
     assert_eq!(r["unlinkaccount"], json!({}), "{r}");
+    // And once the sign-in method is removed, it is in no column of any store.
+    common::held_only(
+        &database,
+        &["AliceWM"],
+        &[],
+        "after the sign-in method went",
+    )
+    .await;
     let erased: i16 = db
         .query_one(
             "SELECT erased FROM log.record WHERE partition = $1 AND \"offset\" = $2",

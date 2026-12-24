@@ -18,6 +18,7 @@ use triplespace_cli::instance;
 const DB: &str = "tsuploadapi_test";
 const TENANT: &str = "wiki";
 const HOST: &str = "wiki.example";
+mod common;
 
 fn admin_config() -> Option<Config> {
     let url = std::env::var("TRIPLESPACE_TEST_DATABASE_URL").ok()?;
@@ -1699,6 +1700,221 @@ async fn an_erased_version_loses_its_bytes() {
     let pass = blob_worker::drain(&app).await.unwrap();
     assert_eq!((pass.destroyed, pass.kept, pass.failed), (0, 0, 0));
     assert!(at(&sha(&first)).exists() && at(&sha(&second)).exists());
+}
+
+/// 0126 §3; 03 §9.11 steps 2 and 3, for an upload: a file is uploaded twice with a marker
+/// in its name, in each version's comment and in its description page's text and
+/// category, and each version's hash is a marker too. The old version's record is erased,
+/// then the comment of the record that created the page, and then the page whole; after
+/// each, no column of any table of `view`, `private`, `log` or `ops` holds a text that
+/// was erased, when the erasure answers and once the workers have run.
+///
+/// Two things stay, and the test says where (0126 A8). A first upload writes two records
+/// in one request, the page's creation and the version, and each carries the upload's
+/// comment (12 §3.1): erasing the version's record erases that record's comment and no
+/// other's, so the other stays until it is erased too. And an erased version's hash is
+/// named by the two queues that act on it: the one that destroys the bytes, until its job
+/// has run, and the purge queue, whose tag for the bytes is the hash and whose rows are
+/// never taken away.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn an_erased_upload_is_in_no_store() {
+    use axum::http::StatusCode;
+    use serde_json::json;
+    use triplespace_api_action::blob_worker;
+    const REST: &str = "/w/rest.php/triplespace/v0";
+    const NAME: &str = "Batteryfile9130";
+    const FIRST_COMMENT: &str = "batteryupload9131";
+    const TEXT: &str = "batteryfiletext9132";
+    const CATEGORY: &str = "Batteryfilecat9133";
+    const COMMENT: &str = "batteryupload9134";
+
+    let Some((database, key_file, blobs)) = setup("tsuploadbattery_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let (app, router) = site_app(&database, &key_file, &blobs).await;
+    let mut owner = Browser {
+        router,
+        cookie: None,
+    };
+    owner.login("Owner", "owner-secret-1234").await;
+    let token = owner.csrf().await;
+    let (first, second) = (png(31), png(32));
+    let sha = |b: &[u8]| scatter_blob::Sha256::of(b).hex();
+    let (old_hash, new_hash) = (sha(&first), sha(&second));
+    let filename = format!("{NAME}.png");
+    let text = format!("{TEXT} [[Category:{CATEGORY}]]");
+    for (bytes, comment) in [(&first, FIRST_COMMENT), (&second, COMMENT)] {
+        let r = owner
+            .multipart(
+                "upload",
+                &[
+                    ("filename", &filename),
+                    ("comment", comment),
+                    ("text", &text),
+                    ("ignorewarnings", "1"),
+                    ("token", &token),
+                ],
+                Some(bytes),
+            )
+            .await;
+        assert_eq!(r["upload"]["result"], "Success", "{r}");
+    }
+    let drain = || async {
+        triplespace_cli::worker::run(triplespace_cli::worker::WorkerCommand::Run(
+            triplespace_cli::worker::Run {
+                at: triplespace_cli::worker::At {
+                    database: database.clone(),
+                },
+                workers: 1,
+                until_idle: true,
+                idle_ms: 10,
+            },
+        ))
+        .await
+        .expect("the worker runs until idle");
+        blob_worker::drain(&app).await.expect("the blob job runs");
+    };
+    drain().await;
+
+    let client = triplespace_cli::common::connect(&database).await.unwrap();
+    let row = client
+        .query_one(
+            "SELECT partition, \"offset\", page_id FROM view.file_version
+              WHERE tenant = $1 AND sha256 = $2",
+            &[&TENANT, &old_hash],
+        )
+        .await
+        .unwrap();
+    let partition = scatter_log_postgres::ids::partition_from_db(row.get::<_, i64>(0));
+    let (offset, page): (i64, i64) = (row.get(1), row.get(2));
+    let all: &[&str] = &[
+        NAME,
+        FIRST_COMMENT,
+        TEXT,
+        CATEGORY,
+        COMMENT,
+        &old_hash,
+        &new_hash,
+    ];
+    common::held_first(&database, all).await;
+
+    // The old version's record, whole: its comment and its hash are in no store, and
+    // what the page and the current version say stays.
+    let body = json!({"reason": "privacy", "authority": "ticket:7", "token": token});
+    let (status, _, answer) = owner
+        .raw(
+            "POST",
+            &format!("{REST}/record/{partition}/{offset}/erase"),
+            &[],
+            Some(body.clone()),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&answer)
+    );
+    let (destroy, purge) = ("ops.blob_delete.sha256", "ops.purge.tag");
+    common::held_only(
+        &database,
+        &[&old_hash],
+        &[destroy, purge],
+        "when the version's erasure answers",
+    )
+    .await;
+    // The comment is still the comment of the record that created the page, and of no
+    // other record: in the log and in that record's row of the activity view.
+    let created = ["log.record.body", "view.activity.comment"];
+    common::held_only(
+        &database,
+        &[FIRST_COMMENT],
+        &created,
+        "when the version's erasure answers",
+    )
+    .await;
+    let holders = client
+        .query(
+            "SELECT partition, \"offset\", payload_type FROM log.record
+              WHERE encode(body, 'escape') LIKE '%' || $1 || '%'",
+            &[&FIRST_COMMENT],
+        )
+        .await
+        .unwrap();
+    assert_eq!(holders.len(), 1, "one record holds the comment");
+    assert_eq!(holders[0].get::<_, String>(2), "scatter:v0/page");
+    let creation = (
+        scatter_log_postgres::ids::partition_from_db(holders[0].get::<_, i64>(0)),
+        holders[0].get::<_, i64>(1),
+    );
+    drain().await;
+    common::held_only(&database, &[&old_hash], &[purge], "after the workers ran").await;
+    common::held_only(
+        &database,
+        &[FIRST_COMMENT],
+        &created,
+        "after the workers ran",
+    )
+    .await;
+
+    // That record's comment, erased in its turn: the comment is in no store.
+    let mut comment = body.clone();
+    comment["parts"] = json!(["comment"]);
+    let (status, _, answer) = owner
+        .raw(
+            "POST",
+            &format!("{REST}/record/{}/{}/erase", creation.0, creation.1),
+            &[],
+            Some(comment),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&answer)
+    );
+    common::held_only(
+        &database,
+        &[FIRST_COMMENT],
+        &[],
+        "when the comment's erasure answers",
+    )
+    .await;
+    drain().await;
+    common::held_only(&database, &[FIRST_COMMENT], &[], "after the workers ran").await;
+    common::held_first(&database, &[NAME, TEXT, CATEGORY, COMMENT, &new_hash]).await;
+
+    // The page, whole: nothing of the file is in any store.
+    let (status, _, answer) = owner
+        .raw(
+            "POST",
+            &format!("{REST}/page/{page}/erase"),
+            &[],
+            Some(body.clone()),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&answer)
+    );
+    let texts = [NAME, FIRST_COMMENT, TEXT, CATEGORY, COMMENT];
+    let hashes = [old_hash.as_str(), new_hash.as_str()];
+    common::held_only(&database, &texts, &[], "when the page's erasure answers").await;
+    common::held_only(
+        &database,
+        &hashes,
+        &[destroy, purge],
+        "when the page's erasure answers",
+    )
+    .await;
+    drain().await;
+    common::held_only(&database, &texts, &[], "after the workers ran").await;
+    common::held_only(&database, &hashes, &[purge], "after the workers ran").await;
 }
 
 /// 12 §9; 01 §8.2, §8.3 (0039 §14, A25): a bundle written with `--blobs include` lists
