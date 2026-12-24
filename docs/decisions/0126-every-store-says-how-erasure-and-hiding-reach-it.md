@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-24 (A11)
+- **Updated:** 2026-12-24 (A12)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -155,3 +155,10 @@ Replaced text: 21 §2.3.
 - **Source:** Direct: Claude, while building 0126 §2, 2026-12-24; unconfirmed
 - **Change:** extends §1, §2
 - **Summary:** `rdf_delta` and `rdf_shown` hold an entity's public form as text and have entries naming a handler of `triplespace-rdf`; `rdf_node` and `rdf_overlay` hold a hash, an ID and positions, and say why. The handler is called by the entry points of `triplespace-api-ingest` after the re-derivation, for the entities it composed again, since `triplespace-projections` may not depend on `triplespace-rdf`; what it does is 0032 A23. Found while declaring: nothing in an erasure touched these tables, so an erased label stayed in the stream's stored rows for the retention window, and the battery could not see it, because its instance has no stream. A test of the battery now turns one on. Still found and not yet built, for the tables left undeclared: the rows of `link`, `cluster`, `cluster_member`, `different_from` and `retired` that an erased same-as or different-from change set wrote stay until a rebuild; and an entity that an erased statement was projected onto by an inverse rule is composed again by the worker, not in the erasure's unit of work. Chapter text: 03 §9.9, §9.10; 02 §6.3.
+
+### A12. An erased link leaves the identity tables in the erasure's unit of work
+
+- **Date:** 2026-12-24
+- **Source:** Direct: Claude, while building 0126 §2, 2026-12-24; unconfirmed
+- **Change:** extends §1, §2
+- **Summary:** The re-derivation calls the identity projection for a change set whose content was erased: the rows of `link`, `different_from` and `retired` that the record wrote are deleted, the clusters around their ends are worked out again and their members resolved. It is the code the projection already ran for an erased record on a replay, so the live views now match what a rebuild derives; before, the link and the cluster it made stayed until one. The five tables have entries. Two calls were made. IDs taken from a change set count as its content, so each table says it holds content though most rows hold no text; a mirror-derived or inferred link's `source` can hold a statement's value. And the members the recomputation reaches are resolved by the projection as they are when a link is removed by an edit, which queues them for the update stream and leaves their cache tags to that path. Still not built: an entity that an erased statement was projected onto by an inverse rule is composed again by the worker, not in the erasure's unit of work. Chapter text: 03 §9.9, §9.10.

@@ -28,22 +28,17 @@ undeclared = [
   "acl",
   "actor",
   "block",
-  "cluster",
-  "cluster_member",
-  "different_from",
   "group",
   "job",
   "job_reject",
   "keyed_map",
   "keyed_surrogate",
-  "link",
   "match_key",
   "membership",
   "mirror_hold",
   "projected_statement",
   "projection_rule",
   "registry",
-  "retired",
   "set_member",
   "signing_key",
 ]
@@ -256,3 +251,38 @@ why = "How many entities show a reference or value node, by the node's IRI, whic
 name = "rdf_overlay"
 holds = []
 why = "The spans of the stream's sequence over which a tenant overlays a shared entity: an ID and two positions."
+
+[[table]]
+name = "link"
+holds = ["content"]
+erase = { rederive = "identity" }
+hide = { flag = "identity" }
+why = "A same-as link between two IDs, with the record or the statement it comes from. An erasure deletes the rows its erased record wrote and works the clusters around their ends out again, in its unit of work (`identity::erased`); a link to a member that is deleted or behind a read restriction is marked as not applied (`identity::mark_links`). No answer serves a row."
+
+[[table]]
+name = "different_from"
+holds = ["content"]
+erase = { rederive = "identity" }
+hide = "read-time"
+why = "A block between two IDs, from a different-from change set. An erasure deletes the rows its erased record wrote (`identity::erased`). Only the cluster computation reads a row, and it leaves out the members a reader may not see."
+
+[[table]]
+name = "retired"
+holds = ["content"]
+erase = { rederive = "identity" }
+hide = "read-time"
+why = "An ID retired as an alias of another, or as deleted upstream, from a redirect or a tombstone. An erasure deletes the rows its erased record wrote (`identity::erased`). Only the cluster computation reads a row."
+
+[[table]]
+name = "cluster"
+holds = ["content"]
+erase = { rederive = "identity" }
+hide = { flag = "identity" }
+why = "An identity cluster and its canonical member, worked out from the links. An erasure that takes a link works the clusters around its ends out again and resolves their members, in its unit of work (`identity::erased`); a member that is deleted or behind a read restriction leaves its cluster when that is recorded (`identity::recompute`)."
+
+[[table]]
+name = "cluster_member"
+holds = ["content"]
+erase = { rederive = "identity" }
+hide = { flag = "identity" }
+why = "An entity's place in a cluster. Written with `cluster`, and reached by an erasure and by hiding as it is."

@@ -362,6 +362,13 @@ pub async fn rederive(
             crate::files::erased(cx, record).await?;
         }
         let content_gone = text_erased(record);
+        // A change set that linked entities, blocked a link or retired an ID: its rows
+        // of the identity tables go, and the clusters around them are worked out again
+        // (0126 §2), before the entity is folded and composed below.
+        if record.header().payload_type == PAYLOAD_CHANGESET && record.body().content().is_erased()
+        {
+            crate::identity::erased(cx, tenant, record).await?;
+        }
         if content_gone && record.header().payload_type == PAYLOAD_CHANGESET {
             if let Some(id) = entity_of(record)
                 && !refold.contains(&id)

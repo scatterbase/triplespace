@@ -637,6 +637,41 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for IdentityProjection {
     }
 }
 
+/// What a record of a tenant's own graph wrote goes with its content: its rows of
+/// `view.link`, `view.different_from` and `view.retired`, by the record's position, and
+/// then the clusters around their ends are recomputed and the entities reached resolved
+/// again. It is what applying the erased record does on a replay, and the erasure's
+/// handler for these tables and for `view.cluster` and `view.cluster_member` (03 §9.10;
+/// 0126 §2), called in the erasure's unit of work so that the views do not wait for a
+/// rebuild to lose the link.
+///
+/// # Errors
+///
+/// The database's, as text.
+pub(crate) async fn erased(cx: &PgCx, tenant: &str, record: &Record) -> Result<Applied, String> {
+    let partition = scatter_log_postgres::ids::partition_to_db(record.header().partition);
+    let offset = offset_db(record)?;
+    let mut seeds = Vec::new();
+    for (table, ends) in [
+        ("view.link", "a, b"),
+        ("view.different_from", "a, b"),
+        ("view.retired", "entity_id, COALESCE(target, entity_id)"),
+    ] {
+        let rows = cx
+            .query(
+                &format!(
+                    "DELETE FROM {table} WHERE tenant = $1 AND \"partition\" = $2
+                       AND \"offset\" = $3 RETURNING {ends}"
+                ),
+                &[&tenant, &partition, &offset],
+            )
+            .await
+            .map_err(|e| sql(&e))?;
+        seeds.extend(rows.iter().flat_map(|r| [r.get::<_, String>(0), r.get(1)]));
+    }
+    changed(cx, tenant, seeds).await
+}
+
 /// A record of a tenant's own graph: a link, a block, their removal, a redirect, a
 /// correction of a mirrored statement a link comes from, an ACL that hides an entity from
 /// some readers or shows it again, or an erased record.
@@ -655,25 +690,7 @@ async fn local_record(
     let offset = offset_db(record)?;
     let Some(op) = operation(record)? else {
         // Erased: what the record wrote goes with it.
-        let mut seeds = Vec::new();
-        for (table, ends) in [
-            ("view.link", "a, b"),
-            ("view.different_from", "a, b"),
-            ("view.retired", "entity_id, COALESCE(target, entity_id)"),
-        ] {
-            let rows = cx
-                .query(
-                    &format!(
-                        "DELETE FROM {table} WHERE tenant = $1 AND \"partition\" = $2
-                           AND \"offset\" = $3 RETURNING {ends}"
-                    ),
-                    &[&tenant, &partition, &offset],
-                )
-                .await
-                .map_err(|e| sql(&e))?;
-            seeds.extend(rows.iter().flat_map(|r| [r.get::<_, String>(0), r.get(1)]));
-        }
-        return changed(cx, tenant, seeds).await;
+        return erased(cx, tenant, record).await;
     };
     let (a, b) = match op.as_ref() {
         Operation::SameAs { ids, .. }
