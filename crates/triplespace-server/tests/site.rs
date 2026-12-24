@@ -247,12 +247,13 @@ async fn the_web_tier_and_the_embedded_site_serve_the_same_pages() {
             "/w/index.php?title=Special:Search&search=six&fulltext=1",
             Some("entity:Q6"),
         ),
-        ("/wiki/Special:RecentChanges", Some("activity")),
+        // A feed of no one subject carries its tenant's tag alone (03 §12.4; 0127 A4).
+        ("/wiki/Special:RecentChanges", None),
         (
             "/w/index.php?title=Special:RecentChanges&filtered=1&kind=edit&kind=sync&days=90",
-            Some("activity"),
+            None,
         ),
-        ("/wiki/Special:Contributions/Alice", Some("activity")),
+        ("/wiki/Special:Contributions/Alice", None),
         (
             "/wiki/Domain:wikipedia.org?action=history&source=local",
             Some("entity:domain:wikipedia.org"),
