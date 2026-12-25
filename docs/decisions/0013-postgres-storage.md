@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-18 (A124)
+- **Updated:** 2026-12-25 (A125)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0014](0014-caches-and-search.md)
 
@@ -1161,3 +1161,12 @@ Replaced text: none.
 - **Summary:** One table, `view.mirror_hold`, holds the keys of each mirror partition that an operator's takedown holds (0006 A66), with the `hold` record that set each: keyed by partition and entity ID, with no `tenant` column, since a mirror is the instance's. The projection that keeps `view.entity_source` writes it from `hold` operations (0002 A53), so a rebuild derives it. A sync reads it once for each unit of items, by the unit's keys, and a batch or single write into a mirror for the keys it names; migration 0077 creates it empty. Chapter text: 03 §4.2.
 
 Replaced text: none.
+
+### A125. A released hold keeps its row
+
+- **Date:** 2026-12-25
+- **Source:** Direct: Claude, while building the dump withdrawal of 0118 A13, 2026-12-25; unconfirmed
+- **Change:** amends §5.1
+- **Summary:** `view.mirror_hold` gains `released`, and a `hold` operation that releases a key marks its row where A124 had it removed. The dump routes withdraw every dump taken before a takedown (0118 A25) and read when it was from this table, the only place a takedown is recorded outside a mirror's log; a row that went with the release would bring the dumps back while they still hold what was erased. A sync and a write into a mirror read the rows that are not released. A key held again takes the row over, with the later time, which reaches every dump the earlier one did. Migration `0080_mirror_hold_released`. Chapter text: 03 §4.2.
+
+Replaced text: 03 §4.2.

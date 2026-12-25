@@ -359,7 +359,7 @@ name = "mirror_hold"
 holds = ["content"]
 erase = { rederive = "sources" }
 hide = "read-time"
-why = "The keys of a mirror partition that no sync writes, each with the position of its `hold` record: an entity's ID and nothing of its content. A takedown writes the hold so that what it erased does not come back, and nothing erases a hold; releasing it deletes the row (`sources`). A sync reads it, and the query that says whether a key is held."
+why = "The keys of a mirror partition that no sync writes, each with the position of its `hold` record: an entity's ID and nothing of its content. A takedown writes the hold so that what it erased does not come back, and nothing erases a hold; releasing it marks the row, which stays to say when the takedown was (`sources`; 09 §9.7). A sync reads it, the query that says whether a key is held, and the dump routes."
 
 [[table]]
 name = "job"

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-25 (A20)
+- **Updated:** 2026-12-25 (A21)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -224,3 +224,10 @@ Replaced text: 03 §9.10, the sentence on a change set's rows of the identity ta
 - **Source:** Direct: James, design discussion of 2026-12-25
 - **Change:** extends §1
 - **Summary:** Each gap the draft of `outputs.toml` records is to be closed, and one entry is not an output. An erasure withdraws the dumps that could hold its record, as 0118 A13 already has it, and starts no dump: a new one is allowed at any time and not required. A confidential `read` restriction withdraws older dumps too, which changes 0118 A6, where a restriction that is no suppression leaves them; an ordinary deletion or hiding still does, being routine and reversible. The update stream after a restriction on a namespace or a graph stays as 0118 A11 has it, a new epoch of the tenant's stream: James first answered that every member be queued, asked without A11 in front of him, and confirmed A11 once shown it, for its cost on a tenant that mirrors a large provider. The query store follows from the stream and has no rule of its own. An erasure deletes its tenant's kept export files in its unit of work, and a hiding leaves them, since the submitter could read the content when the job ran and the file expires. The cache of labels fetched from other sites is taken out of the file: it holds no part of a record of this instance. Media has the long life at a proxy only where a purge address is set, and otherwise the short `s-maxage` of other answers; a browser's day is accepted. A dump's files carry a tag naming their dump, which withdrawing queues, with the long life at a proxy only where a purge address is set and a day at most in a browser. This settles Q6. None of it is built by this entry: each is folded into its own chapter (09 §9.7, 03 §9.6) and logged in its own ADR (0118 for the dumps, 0127 for the lifetimes) by the change that builds it, and an entry of `outputs.toml` keeps its `gap` until then. Chapter text: 03 §9.9.
+
+### A21. The dumps are withdrawn, and `withdrawn` is a value of `erase` and `hide`
+
+- **Date:** 2026-12-25
+- **Source:** Direct: Claude, while building the dump withdrawal of 0118 A13 and A24, 2026-12-25; unconfirmed
+- **Change:** extends §1
+- **Summary:** The first of A20's decisions is built: an erasure, a mirror's takedown and a new confidential restriction withdraw the dumps that could hold what they reach (0118 A24, A25). One call was made here. The dumps' entry of `outputs.toml` could not say how it is reached with the three values §1 gives: a dump is not rewritten from the log, not dropped through the purge queue, and not left to a ceiling. `erase` and `hide` therefore take a fourth, `withdrawn`: refused from the moment the record that reaches the output is applied, and deleted later. Calling it `purge` was the other choice and would have the word mean two mechanisms. The entry keeps a `gap` for the lifetime its files are sent with, which is A20's last decision and not built. Chapter text: 03 §9.9.

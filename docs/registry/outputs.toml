@@ -18,10 +18,12 @@
 #   erase     where `holds` is not empty, how an erasure reaches it:
 #             { rederive = "<handler>" }, rewritten from the log in the erasure's unit of
 #             work (03 §9.10); "purge", dropped by tag or key through the purge queue
-#             (03 §9.6); { expires = "<ceiling>" }, kept until a ceiling.
+#             (03 §9.6); { expires = "<ceiling>" }, kept until a ceiling; "withdrawn",
+#             refused from the moment the record that reaches it is applied, and deleted
+#             later (a dump, 09 §9.7).
 #   hide      where `holds` is not empty, how a deletion, a hiding or a `read` restriction
-#             reaches it: "read-time", { flag = "<handler>" }, "purge" or
-#             { expires = "<ceiling>" }.
+#             reaches it: "read-time", { flag = "<handler>" }, "purge",
+#             { expires = "<ceiling>" } or "withdrawn".
 #   gap       what does not reach it yet, where something does not. An entry with a `gap`
 #             is not as 03 §9.9 has it: what is to be done about each is decided (0126
 #             A20), and the field goes from an entry when that is built.
@@ -59,10 +61,10 @@ name = "dumps"
 audience = "public"
 stored = "{dumps.dir}/{tenant}/{name}/ with its bundle/; served under /dumps/"
 holds = ["content", "comment", "attestation", "name"]
-erase = { expires = "dumps.keep" }
-hide = "read-time"
-gap = "An erasure withdraws no dump: a dump taken before it is served until `dumps.keep` (7 dumps) pushes it out. A dump is withdrawn by a suppression alone; a deletion, a hiding that is no suppression and a confidential restriction withdraw none. A file asked for by name is sent as immutable for a year, with its tenant's tag alone."
-why = "The RDF dumps and the public log bundle of a tenant an anonymous reader may read, written with the erased and hidden parts left out as they stood. A dump that predates a suppression is not served (`Withdrawn`) and is deleted when the next dump is written."
+erase = "withdrawn"
+hide = "withdrawn"
+gap = "A file asked for by name is sent as immutable for a year, with its tenant's tag alone, so a proxy or a browser may go on serving a withdrawn dump."
+why = "The RDF dumps and the public log bundle of a tenant an anonymous reader may read, written with the erased and hidden parts left out as they stood. A dump that could hold what an erasure, a mirror's takedown, a suppression or a new confidential restriction reached is not served from then on (`triplespace_rdf::Withdrawn`) and is deleted when the next dump is written. A deletion or a hiding that is no suppression leaves the dumps taken before it, which is the rule and no gap (09 §9.7)."
 
 [[output]]
 name = "search-pages"

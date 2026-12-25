@@ -672,7 +672,7 @@ pub async fn held_with_prefix<C: PgClient>(
 }
 
 /// Those of `ids` that are held in the mirror partition `partition` (its database form):
-/// the rows of `view.mirror_hold` (01 §5.4; 0006 A66).
+/// the rows of `view.mirror_hold` that are not released (01 §5.4; 0006 A66).
 ///
 /// # Errors
 ///
@@ -687,7 +687,8 @@ pub async fn held<C: PgClient>(
     }
     Ok(client
         .query(
-            "SELECT entity_id FROM view.mirror_hold WHERE partition = $1 AND entity_id = ANY($2)",
+            "SELECT entity_id FROM view.mirror_hold
+             WHERE partition = $1 AND entity_id = ANY($2) AND NOT released",
             &[&partition, &ids],
         )
         .await?

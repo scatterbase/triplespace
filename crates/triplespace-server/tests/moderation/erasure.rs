@@ -1991,6 +1991,30 @@ async fn a_mirrored_entity_is_taken_down_and_held() {
     );
     let before = mirror_records(&database, "XDQ21").await;
     assert!(!before.is_empty() && before.iter().all(|(_, erased)| !erased));
+    // 09 §9.7; 0118 A25: a dump taken now holds the mirrored entity.
+    let dumps = std::env::temp_dir().join(format!("ts-takedown-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dumps);
+    app.set_dumps_dir(dumps.clone());
+    triplespace_cli::dump::run(triplespace_cli::dump::Dump {
+        database: database.clone(),
+        replica: None,
+        tenant: TENANT.into(),
+        dir: dumps.clone(),
+        keep: Some(7),
+    })
+    .await
+    .unwrap();
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let listed = anon.send("GET", "/dumps/", None, None, &[]).await;
+    assert_eq!(
+        listed.body["dumps"].as_array().map(Vec::len),
+        Some(1),
+        "{}",
+        listed.body
+    );
 
     let body = |token: &str| json!({"reason": "legal", "authority": "notice:7", "comment": "taken down", "token": token});
     // Without `ts-erase`, refused.
@@ -2030,6 +2054,9 @@ async fn a_mirrored_entity_is_taken_down_and_held() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.body["erased"]["entity"], "XDQ21", "{}", r.body);
     assert!(r.body["erase"]["offset"].is_u64(), "{}", r.body);
+    // The takedown withdraws the dump, which every tenant's could hold.
+    let listed = anon.send("GET", "/dumps/", None, None, &[]).await;
+    assert_eq!(listed.body["dumps"], json!([]), "{}", listed.body);
     assert!(r.body["hold"]["offset"].is_u64(), "{}", r.body);
     drain(&database).await;
     let after = mirror_records(&database, "XDQ21").await;
@@ -2133,6 +2160,10 @@ async fn a_mirrored_entity_is_taken_down_and_held() {
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.body["released"]["entity"], "XDQ21", "{}", r.body);
+    // The release brings no dump back: what was erased is still in it.
+    let listed = anon.send("GET", "/dumps/", None, None, &[]).await;
+    assert_eq!(listed.body["dumps"], json!([]), "{}", listed.body);
+    let _ = std::fs::remove_dir_all(&dumps);
     assert_eq!(mirror_records(&database, "XDQ21").await, after);
     mirror_sync(
         &database,
@@ -2150,4 +2181,140 @@ async fn a_mirrored_entity_is_taken_down_and_held() {
     assert_eq!(now.len(), after.len() + 1, "{now:?}");
     assert!(!now.last().unwrap().1, "the new state is not erased");
     mirror_rebuilds_alike(&database).await;
+}
+
+/// 09 §9.7; 0118 A13, A24 (0126 A20): an erasure withdraws the dumps that could hold its
+/// record, as a suppression does, and one of a record written after a dump leaves it; an
+/// ACL record that puts a page behind a confidential restriction withdraws the dumps
+/// taken before it, and writing the same restriction again withdraws none; a deletion
+/// withdraws none.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn an_erasure_and_a_confidential_restriction_withdraw_dumps() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("erasedumps").await;
+    let dumps = std::env::temp_dir().join(format!("ts-erasedumps-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dumps);
+    app.set_dumps_dir(dumps.clone());
+    grant(&app, "Alice", "sysop").await;
+    grant(&app, "Alice", "suppress").await;
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let at = alice.csrf().await;
+    let t = enc(&at);
+    let dump = || async {
+        triplespace_cli::dump::run(triplespace_cli::dump::Dump {
+            database: database.clone(),
+            replica: None,
+            tenant: TENANT.into(),
+            dir: dumps.clone(),
+            keep: Some(7),
+        })
+        .await
+        .unwrap();
+    };
+    // A dump is named by the second it shows, so the steps are a second apart.
+    let tick = || tokio::time::sleep(std::time::Duration::from_millis(1100));
+    let edit = async |c: &mut Client, title: &str, text: &str| -> u64 {
+        let e = c
+            .api_post(&format!(
+                "action=edit&title={title}&text={}&token={t}",
+                enc(text)
+            ))
+            .await;
+        e["edit"]["newrevid"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("{e}"))
+    };
+    let names = async |c: &mut Client| -> Vec<String> {
+        let listed = c.send("GET", "/dumps/", None, None, &[]).await;
+        listed.body["dumps"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{}", listed.body))
+            .iter()
+            .map(|d| d["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let libel = edit(&mut alice, "Project:Erased", "A libel.").await;
+    edit(&mut alice, "Project:Erased", "Fixed.").await;
+    edit(&mut alice, "Project:Gone", "Routine.").await;
+    edit(&mut alice, "Project:Secret", "Minutes.").await;
+    tick().await;
+    dump().await;
+    let first = names(&mut anon).await;
+    assert_eq!(first.len(), 1);
+    tick().await;
+    let later = edit(&mut alice, "Project:Erased", "Later.").await;
+    edit(&mut alice, "Project:Erased", "Latest.").await;
+    tick().await;
+
+    // A deletion withdraws none (0118 A6).
+    let d = alice
+        .api_post(&format!(
+            "action=delete&title=Project:Gone&reason=Routine&token={t}"
+        ))
+        .await;
+    assert!(d.get("error").is_none(), "{d}");
+    assert_eq!(names(&mut anon).await, first);
+
+    // The dump was taken before this revision was written, and stays.
+    let ask = json!({"reason": "privacy", "authority": "ticket:1", "token": at});
+    let record = record_of(&mut alice, later).await;
+    let r = erase(&mut alice, record, ask.clone()).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(names(&mut anon).await, first);
+
+    // It was taken while this one was public, and is withdrawn.
+    let record = record_of(&mut alice, libel).await;
+    let r = erase(&mut alice, record, ask.clone()).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(names(&mut anon).await, Vec::<String>::new());
+    let r = anon
+        .send(
+            "GET",
+            &format!("/dumps/{}/manifest.json", first[0]),
+            None,
+            None,
+            &[],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+
+    // Withdrawing started no dump; the next one is served, and writing it deleted the
+    // withdrawn one.
+    tick().await;
+    dump().await;
+    let second = names(&mut anon).await;
+    assert_eq!(second.len(), 1);
+    assert_ne!(second, first);
+    assert!(!dumps.join(TENANT).join(&first[0]).exists(), "deleted");
+
+    // A confidential restriction withdraws the dumps taken before it.
+    tick().await;
+    let protect = async |c: &mut Client| {
+        let p = c
+            .api_post(&format!(
+                "action=protect&title=Project:Secret&protections=read%3Downer&token={t}"
+            ))
+            .await;
+        assert!(p.get("error").is_none(), "{p}");
+    };
+    protect(&mut alice).await;
+    assert_eq!(names(&mut anon).await, Vec::<String>::new());
+
+    // The same restriction written again puts nothing new behind it: a dump taken under
+    // it holds none of the page, and stays.
+    tick().await;
+    dump().await;
+    let third = names(&mut anon).await;
+    assert_eq!(third.len(), 1);
+    tick().await;
+    protect(&mut alice).await;
+    assert_eq!(names(&mut anon).await, third);
+    let _ = std::fs::remove_dir_all(&dumps);
 }

@@ -375,8 +375,8 @@ pub async fn dump(client: &mut Client, req: &Request<'_>) -> Result<Manifest, Du
         fs::remove_dir_all(&final_dir).map_err(|e| DumpError::Io(final_dir.clone(), e))?;
     }
     fs::rename(&partial, &final_dir).map_err(|e| DumpError::Io(final_dir.clone(), e))?;
-    // A dump a suppression withdrew is no longer served (`Withdrawn`), and is deleted
-    // here, before the count of dumps to keep is taken (09 §9.7; 0118 A6, A8).
+    // A withdrawn dump is no longer served (`Withdrawn`), and is deleted here, before the
+    // count of dumps to keep is taken (09 §9.7; 0118 A6, A8).
     let withdrawn = Withdrawn::read(&*client, req.tenant, req.dir)
         .await
         .map_err(db)?;
@@ -390,15 +390,16 @@ pub async fn dump(client: &mut Client, req: &Request<'_>) -> Result<Manifest, Du
     Ok(manifest)
 }
 
-/// The dumps a suppression withdrew (09 §9.7; 0118 A6): a dump whose snapshot was taken
-/// while something later suppressed was public holds it, and stops being served. A
-/// suppression lifted afterwards does not bring the dump back: it is deleted when the next
-/// dump is written.
+/// The dumps that are withdrawn (09 §9.7; 0118 A6, A13, A24, A25): a dump whose snapshot
+/// was taken while something later suppressed, erased, taken down or put behind a
+/// confidential restriction was public holds it, and stops being served. A suppression or
+/// a restriction lifted afterwards does not bring the dump back: it is deleted when the
+/// next dump is written.
 #[derive(Debug, Clone, Default)]
-pub struct Withdrawn(Vec<acl_read::Suppression>);
+pub struct Withdrawn(Vec<acl_read::Withdrawal>);
 
 impl Withdrawn {
-    /// The suppressions that reach a dump in `dir`.
+    /// What reaches a dump in `dir`.
     ///
     /// # Errors
     ///
@@ -413,13 +414,13 @@ impl Withdrawn {
             return Ok(Self::default());
         };
         Ok(Self(
-            acl_read::suppressions_since(client, tenant, &oldest).await?,
+            acl_read::withdrawals_since(client, tenant, &oldest).await?,
         ))
     }
 
     /// Whether the dump `name` is withdrawn. A dump is named by the second its snapshot
-    /// shows, so one taken in the second of a suppression, or of the record it
-    /// suppressed, counts as holding it.
+    /// shows, so one taken in the second of a suppression or an erasure, or of the
+    /// record it reached, counts as holding it.
     #[must_use]
     pub fn holds(&self, name: &str) -> bool {
         self.0

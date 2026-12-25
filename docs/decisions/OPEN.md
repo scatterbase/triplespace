@@ -63,6 +63,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0013 A109](0013-postgres-storage.md#a109-the-page-id-lookup-opens-only-the-tenants-record-tables) | 2026-11-23 | The page ID lookup opens only the tenant's record tables |
 | [0013 A111](0013-postgres-storage.md#a111-viewentity-is-indexed-by-cluster) | 2026-12-03 | `view.entity` is indexed by cluster |
 | [0013 A124](0013-postgres-storage.md#a124-viewmirrorhold) | 2026-12-18 | `view.mirror_hold` |
+| [0013 A125](0013-postgres-storage.md#a125-a-released-hold-keeps-its-row) | 2026-12-25 | A released hold keeps its row |
 | [0014 A36](0014-caches-and-search.md#a36-every-public-answer-carries-its-tenants-tag-and-the-pages-it-lists) | 2026-12-08 | Every public answer carries its tenant's tag, and the pages it lists |
 | [0014 A38](0014-caches-and-search.md#a38-how-l0-learns-of-a-change) | 2026-12-08 | How L0 learns of a change |
 | [0014 A39](0014-caches-and-search.md#a39-the-l0-epoch) | 2026-12-08 | The L0 epoch |
@@ -190,6 +191,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0116 A4](0116-inverse-properties.md#a4-an-acl-change-queues-what-it-encloses) | 2026-12-03 | An ACL change queues what it encloses |
 | [0117 A4](0117-rollback.md#a4-rollback-from-the-diff-of-the-latest-revision) | 2026-12-06 | Rollback from the diff of the latest revision |
 | [0117 A6](0117-rollback.md#a6-a-rollback-names-no-hidden-user) | 2026-12-19 | A rollback names no hidden user |
+| [0118 A25](0118-enforcement-below-the-handler.md#a25-which-dumps-an-erasure-a-takedown-and-a-confidential-restriction-withdraw) | 2026-12-25 | Which dumps an erasure, a takedown and a confidential restriction withdraw |
 | [0119 A2](0119-the-shared-cache-in-valkey.md#a2-a-composition-draws-one-version-however-many-records-it-folds) | 2026-12-13 | A composition draws one version, however many records it folds |
 | [0119 A3](0119-the-shared-cache-in-valkey.md#a3-how-the-counters-and-spent-challenges-fall-back-and-how-they-are-keyed) | 2026-12-13 | How the counters and spent challenges fall back, and how they are keyed |
 | [0119 A4](0119-the-shared-cache-in-valkey.md#a4-how-an-external-login-flow-is-kept-in-valkey) | 2026-12-13 | How an external-login flow is kept in Valkey |
@@ -215,6 +217,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0126 A15](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a15-an-erased-entitys-cluster-partners-are-composed-and-withdrawn-with-it-and-the-vacuum-queue-is-read-last) | 2026-12-24 | An erased entity's cluster partners are composed and withdrawn with it, and the VACUUM queue is read last |
 | [0126 A18](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a18-thirteen-more-tables-of-view-are-declared-and-one-is-left-that-nothing-writes) | 2026-12-24 | Thirteen more tables of `view` are declared, and one is left that nothing writes |
 | [0126 A19](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a19-outputstoml-is-drafted-with-a-field-for-what-is-not-reached) | 2026-12-24 | `outputs.toml` is drafted, with a field for what is not reached |
+| [0126 A21](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a21-the-dumps-are-withdrawn-and-withdrawn-is-a-value-of-erase-and-hide) | 2026-12-25 | The dumps are withdrawn, and `withdrawn` is a value of `erase` and `hide` |
 | [0127 A1](0127-one-cache-policy-for-every-response.md#a1-the-policy-and-tag-types-and-the-check-before-any-route-uses-them) | 2026-12-22 | The policy and tag types and the check, before any route uses them |
 | [0127 A2](0127-one-cache-policy-for-every-response.md#a2-the-l1-purge-reads-a-tag-by-its-type) | 2026-12-22 | The L1 purge reads a tag by its type |
 | [0127 A3](0127-one-cache-policy-for-every-response.md#a3-the-one-writer-with-the-private-and-unstorable-answers-on-it) | 2026-12-22 | The one writer, with the private and unstorable answers on it |

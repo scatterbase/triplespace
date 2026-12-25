@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Updated:** 2026-12-20 (A23)
+- **Updated:** 2026-12-25 (A25)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0023](0023-moderation.md), [0104](0104-batches-and-the-job-runner.md)
 
@@ -359,3 +359,21 @@ Replaced text: none.
 - **Summary:** Rule 13 names an owning module for each table of `view` and `private`, inside the crate that owns its schema, and `cargo xtask sql` checks writes against it; an owner's exported fragments carry their checks as types. Chapter text: 22 §1.2 rule 13.
 
 Replaced text: none.
+
+### A24. A confidential restriction withdraws the dumps taken before it; withdrawing starts no dump
+
+- **Date:** 2026-12-25
+- **Source:** Direct: James, design discussion of 2026-12-25
+- **Change:** amends §8
+- **Summary:** A confidential `read` restriction withdraws the dumps taken before it, as a suppression does, and a withdrawal starts no dump. A6 had every restriction that is not a suppression leave the dumps to age out, for the reason that one protected page would delete every kept dump of a large wiki. That reason holds for a deletion and for a hiding, which are routine and reversible, and they still leave the dumps. A confidential restriction is not routine: it exists to stop its target being read, and a dump that goes on serving the target defeats it. The second half answers what a tenant has after a withdrawal: nothing until the next dump, which may be written at once or on its schedule, allowed and never required. Decided with the outputs of 0126 A20. Chapter text: 09 §9.7.
+
+Replaced text: 09 §9.7.
+
+### A25. Which dumps an erasure, a takedown and a confidential restriction withdraw
+
+- **Date:** 2026-12-25
+- **Source:** Direct: Claude, while building the dump withdrawal of A13 and A24, 2026-12-25; unconfirmed
+- **Change:** amends §8
+- **Summary:** The withdrawals of A13 and A24 are built on the mechanism of A8, with four calls. (1) An erasure that names several records reaches back to the earliest; one by a subject's key, or one that names a record with no activity row to say when it was written, reaches every dump before it, which withdraws more than it must and never less. (2) A takedown of a mirrored entity withdraws the dumps of every tenant taken before it. A13 spoke of an `erase` of a record, and a takedown is one, in a partition no tenant owns; a dump holds the shared view, so any tenant's could hold the entity. A takedown has no activity row, and a mirror partition is too large to search for `erase` records at each request, so the routes read the hold it writes, and a released hold keeps its row, marked (0013 A125). Withdrawing only for the tenants that mirror the provider was the narrower choice, and needs the routes to know which those are. A takedown that erased nothing withdraws too, since the hold does not say. (3) An ACL record withdraws for a confidential restriction when it puts something behind one that was not behind one before: the restriction is new, it is written over one that had lapsed by then (the target was public in between), it newly takes the talk page, or a set under it gained a member. Reading every record of a confidential ACL as a withdrawal is the other choice, and is what A18 undid for a suppression's lifting: a wiki would lose its dumps each time a confidential page's group is changed. (4) The activity row of such a record says `confidential` among its parameters, which the routes read; a row projected before this has none, so a restriction older than the change withdraws nothing until the activity projection is rebuilt. Chapter text: 09 §9.7.
+
+Replaced text: 09 §9.7.

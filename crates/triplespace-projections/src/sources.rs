@@ -137,7 +137,7 @@ impl<B: Backend<Cx = PgCx>> Projection<B> for KeyedSurrogateProjection {
 ///
 /// It also keeps `view.mirror_hold`, the keys of a mirror partition that no sync writes
 /// (01 §5.4; 0006 A66): a `hold` operation sets its entity's row and one with `release`
-/// removes it. A hold is about the key and sets no cursor.
+/// marks it released. A hold is about the key and sets no cursor.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct EntitySourceProjection;
 
@@ -251,13 +251,16 @@ fn content_size(record: &Record, declared: Option<u64>) -> i32 {
 
 impl EntitySourceProjection {
     /// Applies a `hold` (01 §5.4; 0006 A66): the entity's row of `view.mirror_hold` in the
-    /// record's partition, set, or removed where the operation releases the key.
+    /// record's partition, set, or marked released where the operation releases the key.
+    /// A released row is no hold, and stays to say when the takedown was, which the dump
+    /// routes read (09 §9.7; 0118 A25).
     async fn hold(cx: &PgCx, record: &Record, id: &EntityId, release: bool) -> Result<u64, String> {
         let p = scatter_log_postgres::ids::partition_to_db(record.header().partition);
         if release {
             return cx
                 .execute(
-                    "DELETE FROM view.mirror_hold WHERE partition = $1 AND entity_id = $2",
+                    "UPDATE view.mirror_hold SET released = true
+                     WHERE partition = $1 AND entity_id = $2",
                     &[&p, &id.as_str()],
                 )
                 .await
@@ -267,7 +270,7 @@ impl EntitySourceProjection {
             "INSERT INTO view.mirror_hold (partition, entity_id, \"offset\", held_at)
              VALUES ($1, $2, $3, $4)
              ON CONFLICT (partition, entity_id) DO UPDATE SET
-               \"offset\" = EXCLUDED.\"offset\", held_at = EXCLUDED.held_at",
+               \"offset\" = EXCLUDED.\"offset\", held_at = EXCLUDED.held_at, released = false",
             &[
                 &p,
                 &id.as_str(),

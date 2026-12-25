@@ -1875,28 +1875,37 @@ pub async fn held_entity_chain<C: Partitions>(
     entity_chain(client, tenant, id, &held).await
 }
 
-/// A suppression as a dump is tested against it (09 §9.7; 0118 A6): the instants between
-/// which a dump could hold what it suppressed, as dump names (`YYYYMMDDTHHMMSSZ`), which
-/// sort as their instants do.
+/// What withdraws a dump, as a dump is tested against it (09 §9.7; 0118 A6, A13, A24): the
+/// instants between which a dump could hold what was suppressed, erased or put behind a
+/// confidential restriction, as dump names (`YYYYMMDDTHHMMSSZ`), which sort as their
+/// instants do.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Suppression {
-    /// When the suppressed record was written, where the suppression is of one record
-    /// and the record has an activity row; `None` for any other target, which a dump of
-    /// any age could hold.
+pub struct Withdrawal {
+    /// When the record was written, where one record was suppressed, or every record an
+    /// erasure names has an activity row, the earliest of them; `None` for any other
+    /// target, which a dump of any age could hold.
     pub since: Option<String>,
-    /// When it was suppressed.
+    /// When it was suppressed, erased or restricted.
     pub at: String,
 }
 
-/// The tenant's suppressions written at or after the instant the dump `oldest` shows, the
-/// only ones a kept dump can predate. A hidden username counts; its unhiding does not, nor
-/// does the lifting of a record's suppression (0118 A18): a dump taken while the record
-/// was suppressed holds none of it, and the ones taken before are withdrawn already.
-pub async fn suppressions_since<C: PgClient>(
+/// What withdraws a dump of the tenant, written at or after the instant the dump `oldest`
+/// shows, the only ones a kept dump can predate (09 §9.7):
+///
+/// - a suppression. A hidden username counts; its unhiding does not, nor does the lifting
+///   of a record's suppression (0118 A18): a dump taken while the record was suppressed
+///   holds none of it, and the ones taken before are withdrawn already;
+/// - an erasure of the tenant's records (0118 A13), from the earliest record it names,
+///   or of any age where it names an entity's key;
+/// - an ACL record that put something behind a confidential `read` restriction that was
+///   not behind one before (0118 A24), which its activity row says;
+/// - a takedown of a mirrored entity (0118 A25), which every tenant's dump could hold:
+///   its hold's row, which stays when the hold is released.
+pub async fn withdrawals_since<C: PgClient>(
     client: &C,
     tenant: &str,
     oldest: &str,
-) -> Result<Vec<Suppression>, String> {
+) -> Result<Vec<Withdrawal>, String> {
     const NAME: &str = "YYYYMMDD\"T\"HH24MISS\"Z\"";
     // A record's partition is in the target as an unsigned number and stored bit for bit
     // as a signed one (`scatter_log_postgres::ids`). A name is read back as UTC whatever
@@ -1905,20 +1914,37 @@ pub async fn suppressions_since<C: PgClient>(
         .query(
             &format!(
                 "SELECT to_char(a.time AT TIME ZONE 'UTC', '{NAME}'),
-                        (SELECT to_char(r.time AT TIME ZONE 'UTC', '{NAME}')
-                         FROM view.activity r
-                         WHERE a.target_kind = {record} AND r.tenant = a.tenant
-                           AND r.partition = (CASE
-                                 WHEN split_part(a.target_id, ':', 1)::numeric > 9223372036854775807
-                                 THEN split_part(a.target_id, ':', 1)::numeric - 18446744073709551616
-                                 ELSE split_part(a.target_id, ':', 1)::numeric END)::bigint
-                           AND r.\"offset\" = split_part(a.target_id, ':', 2)::bigint
-                         LIMIT 1)
+                        CASE WHEN a.log_type = 'erase' THEN
+                          (SELECT CASE WHEN count(*) = jsonb_array_length(a.params->'offsets')
+                                       THEN to_char(min(r.time) AT TIME ZONE 'UTC', '{NAME}') END
+                           FROM view.activity r
+                           WHERE r.tenant = a.tenant AND r.partition = a.partition
+                             AND r.\"offset\" IN (
+                               SELECT o::bigint
+                               FROM jsonb_array_elements_text(a.params->'offsets') o))
+                        WHEN a.target_kind = {record} THEN
+                          (SELECT to_char(r.time AT TIME ZONE 'UTC', '{NAME}')
+                           FROM view.activity r
+                           WHERE r.tenant = a.tenant
+                             AND r.partition = (CASE
+                                   WHEN split_part(a.target_id, ':', 1)::numeric > 9223372036854775807
+                                   THEN split_part(a.target_id, ':', 1)::numeric - 18446744073709551616
+                                   ELSE split_part(a.target_id, ':', 1)::numeric END)::bigint
+                             AND r.\"offset\" = split_part(a.target_id, ':', 2)::bigint
+                           LIMIT 1)
+                        END
                  FROM view.activity a
-                 WHERE a.tenant = $1 AND a.log_type = 'suppress'
-                   AND a.log_action <> 'unhide-user'
-                   AND a.params->'restrictions' IS DISTINCT FROM 'null'::jsonb
-                   AND a.time >= to_timestamp($2, '{NAME}')::timestamp AT TIME ZONE 'UTC'",
+                 WHERE a.tenant = $1
+                   AND a.time >= to_timestamp($2, '{NAME}')::timestamp AT TIME ZONE 'UTC'
+                   AND ((a.log_type = 'suppress' AND a.log_action <> 'unhide-user'
+                         AND a.params->'restrictions' IS DISTINCT FROM 'null'::jsonb)
+                        OR a.log_type = 'erase'
+                        OR (a.log_type = 'protect'
+                            AND a.params->'confidential' = 'true'::jsonb))
+                 UNION ALL
+                 SELECT to_char(h.held_at AT TIME ZONE 'UTC', '{NAME}'), NULL::text
+                 FROM view.mirror_hold h
+                 WHERE h.held_at >= to_timestamp($2, '{NAME}')::timestamp AT TIME ZONE 'UTC'",
                 record = crate::common::target_kind::RECORD,
             ),
             &[&tenant, &oldest],
@@ -1927,7 +1953,7 @@ pub async fn suppressions_since<C: PgClient>(
         .map_err(|e| e.to_string())?;
     Ok(rows
         .iter()
-        .map(|r| Suppression {
+        .map(|r| Withdrawal {
             at: r.get(0),
             since: r.get(1),
         })
