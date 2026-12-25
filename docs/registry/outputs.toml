@@ -23,11 +23,14 @@
 #             reaches it: "read-time", { flag = "<handler>" }, "purge" or
 #             { expires = "<ceiling>" }.
 #   gap       what does not reach it yet, where something does not. An entry with a `gap`
-#             is not as 03 §9.9 has it; the list of them is 0126 Q6.
+#             is not as 03 §9.9 has it: what is to be done about each is decided (0126
+#             A20), and the field goes from an entry when that is built.
 #   why       what it holds and how it is reached.
 #
 # Not outputs: a backup and an instance export are system work and no route serves them
-# (09 §9.8 rule 3). Not built, so not listed: Atom feeds (a list is built per request from
+# (09 §9.8 rule 3). Nor is the cache of labels and titles fetched from other sites
+# (`entities.label_ttl`): it holds no part of a record of this instance, so an erasure
+# here has nothing in it to reach (0126 A20). Not built, so not listed: Atom feeds (a list is built per request from
 # `view.activity`), sitemaps, outbound federation, a stored render of a page, the fragment
 # cache, and the update stream's batch files.
 
@@ -136,16 +139,6 @@ holds = ["content"]
 erase = "purge"
 hide = "purge"
 why = "Lookups a request repeats: partitions, clusters, the registry, ACLs and sets, and versions: what config and ACL records say, and IDs. The L0 epoch and a notification drop what changed, and a version is kept five seconds."
-
-[[output]]
-name = "label-cache"
-audience = "public"
-stored = "each server process"
-holds = ["content"]
-erase = { expires = "entities.label_ttl" }
-hide = { expires = "entities.label_ttl" }
-gap = "A label fetched from another site is kept for `entities.label_ttl` (7 days), which is past the ceilings of 03 §12.1; it is that site's content and no erasure here names it."
-why = "Labels and titles of entities and pages on other sites, fetched to show a value."
 
 [[output]]
 name = "cache-l1"
