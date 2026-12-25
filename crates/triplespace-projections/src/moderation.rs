@@ -265,8 +265,25 @@ async fn purge(
         Target::Record { partition, offset } => {
             // The record, the page or entity it was written to and, for an upload's, the
             // file version: each queues the tags its answers carry (03 §10.5).
-            let subjects =
+            let mut subjects =
                 crate::purges::subjects_of_record(cx, tenant, *partition, *offset).await?;
+            // A post's record is written to its thread, and the talk pages that list the
+            // thread draw its posts in their own answers, their histories among them:
+            // each is bumped and tagged as the thread is, as an erasure does (0127 A7;
+            // 0019 A45).
+            let mut listing = Vec::new();
+            for s in &subjects {
+                if let Subject::Page(thread) = s {
+                    for talk in crate::threads::talks(cx, tenant, *thread).await? {
+                        listing.extend(u64::try_from(talk).ok().map(Subject::Page));
+                    }
+                }
+            }
+            for talk in listing {
+                if !subjects.contains(&talk) {
+                    subjects.push(talk);
+                }
+            }
             crate::purges::bump(cx, tenant, &subjects).await?;
             tags.extend(tags_of(&subjects));
         }

@@ -401,6 +401,10 @@ async fn withdraw(cx: &PgCx, tenant: &str, rederived: &Rederived) -> Result<(), 
     triplespace_rdf::updates::erased(cx, tenant, &rederived.recomposed)
         .await
         .map_err(EraseError::Store)?;
+    // The stream's rows went after the re-derivation queued its tables (01 §5.2).
+    triplespace_projections::erasure::vacuum(cx)
+        .await
+        .map_err(EraseError::Store)?;
     Ok(())
 }
 
@@ -809,6 +813,9 @@ pub async fn erase_mirror(
             .map_err(EraseError::Store)?;
         // The shared stream and each tenant's that showed the entity (02 §6.3).
         triplespace_rdf::updates::erased_shared(cx, id.as_str())
+            .await
+            .map_err(EraseError::Store)?;
+        triplespace_projections::erasure::vacuum(cx)
             .await
             .map_err(EraseError::Store)?;
         Some(Erased {

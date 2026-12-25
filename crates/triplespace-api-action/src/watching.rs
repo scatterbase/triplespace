@@ -305,7 +305,7 @@ pub async fn first_unseen(ctx: &Ctx, holder: &str, w: &Watch) -> Result<Option<i
     feed.set = target_set(&x);
     feed.direction = triplespace_projections::feed::Direction::Newer;
     feed.filters.since = Some(since);
-    feed.filters.exclude_actor = Some(holder.to_string());
+    feed.filters.exclude_own = Some(holder.to_string());
     feed.filters.kinds = triplespace_projections::feed::KINDS
         .iter()
         .map(|k| (*k).to_string())

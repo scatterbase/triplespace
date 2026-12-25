@@ -25,6 +25,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use sha2::{Digest as _, Sha256};
+use triplespace_cache_control::directive;
 
 use crate::ClientError;
 use crate::transport::{ApiRequest, ApiResponse, BoxFuture, StreamedResponse, Transport};
@@ -108,7 +109,7 @@ impl Entry {
             return None;
         }
         let cc = cache_control(&response.headers);
-        if !cc.iter().any(|d| d == "public") || cc.iter().any(|d| d == "no-store") {
+        if !cc.iter().any(|d| d == "public") || cc.iter().any(|d| d == directive::NO_STORE) {
             return None;
         }
         let etag = response.headers.get(header::ETAG)?.to_str().ok()?;
@@ -200,7 +201,7 @@ fn cache_control(headers: &HeaderMap) -> Vec<String> {
 fn max_age(directives: &[String]) -> u64 {
     directives
         .iter()
-        .find_map(|d| d.strip_prefix("max-age=")?.parse().ok())
+        .find_map(|d| d.strip_prefix(directive::MAX_AGE)?.parse().ok())
         .unwrap_or(0)
 }
 

@@ -206,7 +206,21 @@ pub async fn targets<C: PgClient>(
 ///
 /// The database's.
 pub async fn clear_page(cx: &PgCx, tenant: &str, page_id: u64) -> Result<(), String> {
-    crate::pages::clear(cx, tenant, page_id).await
+    crate::pages::clear(cx, tenant, page_id).await?;
+    // The rows deleted here hold the page's title and text (01 §5.2).
+    crate::vacuum::queue(cx, None).await
+}
+
+/// Queues, for the erasure worker, the tables the erasure's unit of work has updated or
+/// deleted rows of since [`rederive`] queued its own (01 §5.2): what a caller takes after
+/// it, such as an entity's rows of the update stream, holds the erased bytes in old row
+/// versions as much as what the re-derivation took.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn vacuum(cx: &PgCx) -> Result<(), String> {
+    crate::vacuum::queue(cx, None).await
 }
 
 /// Takes the rows a thread's records derive, once the erasure at `erase_offset` of
@@ -424,36 +438,63 @@ pub async fn rederive(
     // and graph state folded again, its cursor moved to the newest change set left, and
     // its composition queued, from which its resolved rows follow.
     for id in refold {
-        crate::revision_state::refold(cx, tenant, partition, &id).await?;
-        crate::sources::reset_cursor(cx, partition, &id).await?;
-        // The entities its statements are projected onto by an inverse rule, read
-        // before its composition replaces those rows (06 §7.5).
-        let onto = crate::inverse::targets_of(cx, tenant, id.as_str()).await?;
-        // 0126 §2 (A4): composed here, not queued for the worker.
-        compose(cx, tenant, &id).await?;
-        out.recomposed.push(id.as_str().to_string());
-        // 0126 §2 (A13): and so is each of those, whose rows held a copy of a statement
-        // that may be the erased one; bumped and tagged as the entity itself is.
-        let mut tags = Vec::new();
-        let mut subjects = Vec::new();
-        for target in onto {
-            let Ok(target_id) = EntityId::parse(&target) else {
-                continue;
-            };
-            if out.recomposed.contains(&target) {
-                continue;
-            }
-            compose(cx, tenant, &target_id).await?;
-            crate::rdf_work::queue(cx, tenant, &[target.as_str()]).await?;
-            tags.push(Tag::Entity(target.clone()));
-            subjects.push(Subject::Entity(target.clone()));
-            out.recomposed.push(target);
-        }
-        crate::purges::bump(cx, tenant, &subjects).await?;
-        queue_new(cx, tenant, &mut out, tags, partition, erase_offset).await?;
+        refold_entity(cx, tenant, partition, &id, erase_offset, &mut out).await?;
     }
     crate::vacuum::queue(cx, Some(partition)).await?;
     Ok(out)
+}
+
+/// One entity whose change sets lost their content, for [`rederive`]: folded and composed
+/// again, with the other members of its cluster and the targets of its inverse rules.
+async fn refold_entity(
+    cx: &mut PgCx,
+    tenant: &str,
+    partition: u64,
+    id: &EntityId,
+    erase_offset: u64,
+    out: &mut Rederived,
+) -> Result<(), String> {
+    crate::revision_state::refold(cx, tenant, partition, id).await?;
+    crate::sources::reset_cursor(cx, partition, id).await?;
+    // The entities its statements are projected onto by an inverse rule, read
+    // before its composition replaces those rows (06 §7.5).
+    let onto = crate::inverse::targets_of(cx, tenant, id.as_str()).await?;
+    // 0126 §2 (A4): composed here, not queued for the worker.
+    compose(cx, tenant, id).await?;
+    out.recomposed.push(id.as_str().to_string());
+    // The other members of its cluster each hold the fused body, and the composition
+    // wrote theirs again with its own: what they showed held the erased content too,
+    // so they are bumped, tagged and taken out of the stream as it is (0126 A15).
+    let partners: Vec<String> = crate::identity::membership(&*cx, tenant, id.as_str())
+        .await?
+        .map(|m| m.members)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|m| m != id.as_str())
+        .collect();
+    // 0126 §2 (A13): and so is each of those, whose rows held a copy of a statement
+    // that may be the erased one; bumped and tagged as the entity itself is.
+    let mut tags = Vec::new();
+    let mut subjects = Vec::new();
+    for target in partners.iter().cloned().chain(onto) {
+        let Ok(target_id) = EntityId::parse(&target) else {
+            continue;
+        };
+        if out.recomposed.contains(&target) {
+            continue;
+        }
+        // A partner was composed with the entity; a target of a rule is composed now.
+        if !partners.contains(&target) {
+            compose(cx, tenant, &target_id).await?;
+        }
+        crate::rdf_work::queue(cx, tenant, &[target.as_str()]).await?;
+        tags.push(Tag::Entity(target.clone()));
+        subjects.push(Subject::Entity(target.clone()));
+        out.recomposed.push(target);
+    }
+    crate::purges::bump(cx, tenant, &subjects).await?;
+    queue_new(cx, tenant, out, tags, partition, erase_offset).await?;
+    Ok(())
 }
 
 /// [`rederive`] for a takedown in a mirror partition (01 §5.4; 0006 A66): the targets at

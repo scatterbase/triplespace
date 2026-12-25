@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-24 (A14)
+- **Updated:** 2026-12-24 (A15)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -176,3 +176,12 @@ Replaced text: 21 §2.3.
 - **Source:** Direct: Claude, while building 0126 §3, 2026-12-24; unconfirmed
 - **Change:** extends §2, §3
 - **Summary:** The battery's tenant has its update stream on, an item minted as the same thing as an entity source's item, and an inverse rule that projects the planted item's statement onto another item, so the search of every column covers the stream's tables, the identity tables and the projected statements (A11, A12, A13). The same-as's marker is the source item's number, since those tables hold IDs; a projected statement holds only the erased item's own ID, which the erase record names too and so is no marker, and the test reads the other item's composed row for it instead. The run found one thing left: working the clusters out again queues the other end of the erased link for the update stream, and that ID stayed in `ops.projection_work.key` until a worker ran. The call made: the erasure deletes, of the stream work its own transaction queued, the rows whose ID names no entity on the tenant or shared, since such an ID shows nothing in the stream. Work for an ID that does name an entity stays queued, and that entity's ID is then in a queue until the worker runs; it is an entity the tenant still holds, so its ID is not what was erased, though that it was linked is. Not planted: a mirrored provider, whose takedown is a different entry point with its own tests. Chapter text: 03 §9.10, §9.11.
+
+### A15. An erased entity's cluster partners are composed and withdrawn with it, and the VACUUM queue is read last
+
+- **Date:** 2026-12-24
+- **Source:** Direct: Claude, while building 0126 §2, 2026-12-24; unconfirmed
+- **Change:** extends §2
+- **Summary:** Two gaps a code review of the branch found are closed. The other members of an erased entity's identity cluster hold its fused body, so the re-derivation now counts each among the entities it composed again: it is bumped, tagged, queued for the update stream and withdrawn from it as the erased entity is, where before its rows of `rdf_delta` and `rdf_shown` kept the erased text. And the tables an erasure touches after the re-derivation (the update stream's, a page's own rows cleared with a subject) are queued for VACUUM: the queue is read again after each of those steps, where it was read once, before them. Chapter text: 03 §9.10; 01 §5.2; 02 §6.3.
+
+Replaced text: 01 §5.2, the sentence on an erased entity's later composition.

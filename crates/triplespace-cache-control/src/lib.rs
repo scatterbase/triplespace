@@ -93,3 +93,12 @@ mod tests {
         );
     }
 }
+
+/// The directives of `Cache-Control` a reader of a response looks for, named here so
+/// that no other crate writes one as text (`cargo xtask cache`).
+pub mod directive {
+    /// `no-store`.
+    pub const NO_STORE: &str = "no-store";
+    /// `max-age=`, before its seconds.
+    pub const MAX_AGE: &str = "max-age=";
+}

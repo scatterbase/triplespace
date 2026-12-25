@@ -925,7 +925,7 @@ async fn fill(
 ///
 /// Returns the deltas written; none for a tenant with no stream, one that is loading or
 /// filling (the fill records what every entity shows afterwards and keeps no delta from
-/// before it), or one an anonymous reader may not read.
+/// before it).
 ///
 /// # Errors
 ///
@@ -959,9 +959,8 @@ pub async fn erased(cx: &PgCx, tenant: &str, ids: &[String]) -> Result<usize, St
     let Some(ctx) = Context::load(cx, tenant).await? else {
         return Ok(0);
     };
-    if !ctx.public(cx).await? {
-        return Ok(0);
-    }
+    // A tenant an anonymous reader may not read is not skipped: its stream is not
+    // written while it is private, and still holds what it stored while it was public.
     let txn: i64 = cx
         .query_one("SELECT pg_current_xact_id()::text::bigint", &[])
         .await

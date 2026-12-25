@@ -1,8 +1,8 @@
 # 0127. One cache policy for every response
 
-- **Status:** Accepted
+- **Status:** Accepted with proposed amendment (A7)
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-24 (A6)
+- **Updated:** 2026-12-24 (A7)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0039](0039-files-and-media.md), [0056](0056-security-model.md), [0057](0057-web-tier.md), [0118](0118-enforcement-below-the-handler.md)
 
@@ -119,3 +119,12 @@ Replaced text: 03 §10.4, the paragraph As built; 03 §10.1, the sentences on a 
 - **Summary:** An L1 key is a `Key`, built by its family's builder from typed parts, and the store's reads, writes and deletions take a `Key`, so a key composed as a string by its caller does not compile. Six calls were made. A builder exists for each of the seven families that are written (`e:`, `t:`, `prov:`, `d:`, `sug:`, `th:`, `tp:`); the other ten are named in `Family` with what deletes them and get a builder when first written, since a builder nothing calls could not be checked against a use. The purge's mapping is derived by having each family name the kind of tag that deletes it, so a family that has not said does not compile; that a tag finds at least one family, and that every built key matches its tag's pattern, are held by tests. `Vis` and `Generation` have public constructors, because `triplespace-cache` sits below the viewer and the read of versions, so that only they make one rests on the two modules that do and not on the type. A `Ver` type stands beside `Generation` for the version read with it. The keys of 03 §12.3 stay strings, with a deletion of their own. And `triplespace-cache` now depends on `scatter-wikibase-model`, for `EntityId`, and on `sha2`, for `Hashed`. Chapter text: 03 §9.4, §9.12.
 
 Replaced text: 03 §9.12, the paragraph As built; 03 §9.4, the sentence that the builders are not built.
+
+### A7. Hiding a post purges the talk pages that list its thread; the check reads a header's value in any order
+
+- **Date:** 2026-12-24
+- **Source:** Direct: Claude, while building 0127 §1 and §2, 2026-12-24; unconfirmed
+- **Change:** extends §1, §2
+- **Summary:** Four findings of a code review are closed. Hiding a part of a post bumps and tags the talk pages that list or ever listed its thread, as erasing it does, since their listings and histories draw the post; before, only the thread's own tag was queued. `cargo xtask cache` also finds a bare `no-store` or `no-cache`, a value whose directives come in another order (`max-age=60, public`) and one that begins `private,`; a cookie's `Max-Age` is left out, and the two directives the site's client reads from a response are constants of `triplespace-cache-control`. The text that said the deployment's `s-maxage` covers every public answer is corrected to what A5 decided: an answer about no one target is held to 60 seconds whatever is set. And a dump's listing is no longer said to be written by the dump policy, which writes a dump's files alone. Chapter text: 03 §10.4, §10.5, §9.6.
+
+Replaced text: 03 §9.6 step 3, the clause on the API's answers; 03 §10.4, the listing in the dump constructor's bullet.

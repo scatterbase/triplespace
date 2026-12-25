@@ -7756,6 +7756,28 @@ async fn a_write_meets_the_restriction_on_what_it_writes_to() {
         .await;
     assert_eq!(his.status, StatusCode::OK, "{}", his.body);
     assert_eq!(his.body["rows"], json!([]), "{}", his.body);
+    // 0128 A10: nor does a feed that leaves his rows out, or that is of the events about
+    // him, say which rows are his: each answers as one asked for by no account.
+    for asked in [
+        format!("/activity?exclude_actor={}", enc(&bob_key)),
+        format!("/activity?target={}", enc(&format!("actor:{bob_key}"))),
+    ] {
+        let r = anon.rest("GET", &asked, None).await;
+        assert_eq!(r.status, StatusCode::OK, "{asked}: {}", r.body);
+        assert_eq!(r.body["rows"], json!([]), "{asked}: {}", r.body);
+    }
+    let without = anon
+        .api(&format!(
+            "action=query&list=recentchanges&rcexcludeuser={}",
+            enc(&bob_key)
+        ))
+        .await;
+    assert!(
+        without["query"]["recentchanges"]
+            .as_array()
+            .is_none_or(Vec::is_empty),
+        "{without}"
+    );
     let his = anon
         .api(&format!(
             "action=query&list=usercontribs&ucuser={}",

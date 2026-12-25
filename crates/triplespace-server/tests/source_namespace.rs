@@ -505,6 +505,70 @@ async fn a_sources_namespace_resolves_and_mints() {
     tokio::spawn(async move {
         let _ = conn.await;
     });
+    let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
+    let (ingest, pipeline) = triplespace_cli::common::store(&database, &farm).unwrap();
+
+    // 0126 A15: a later change set of the item, erased by itself, leaves the cluster
+    // standing, and the item's partner, which holds the fused body, is among what the
+    // erasure composed again and takes out of the update stream.
+    let relabel = json!({"labels": {"en": {"language": "en", "value": "Nine again"}}}).to_string();
+    let edited = owner
+        .post_api(
+            "action=wbeditentity",
+            &format!("id={id}&data={}&token={}", enc(&relabel), enc(&token)),
+        )
+        .await;
+    assert!(edited.get("error").is_none(), "{edited}");
+    let at = db
+        .query_one(
+            "SELECT partition, \"offset\" FROM view.activity
+              WHERE tenant = $1 AND target_id = $2 ORDER BY \"offset\" DESC LIMIT 1",
+            &[&TENANT, &id],
+        )
+        .await
+        .unwrap();
+    let partition = scatter_log_postgres::ids::partition_from_db(at.get(0));
+    let offset = u64::try_from(at.get::<_, i64>(1)).unwrap();
+    let owner_key: String = db
+        .query_one(
+            "SELECT actor_key FROM view.actor WHERE tenant = $1 AND name = 'Owner'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let mut cx = scatter_projection::Backend::begin(&ingest).await.unwrap();
+    let erased = triplespace_api_ingest::erasure::erase(
+        &ingest,
+        &pipeline,
+        &mut cx,
+        TENANT,
+        partition,
+        &triplespace_projections::erasure::Erase {
+            targets: triplespace_projections::erasure::Targets::Offsets(vec![offset]),
+            parts: Some(vec!["content".into()]),
+            reason: "privacy".into(),
+            authority: "ticket:9141".into(),
+        },
+        None,
+        &owner_key,
+        9_139,
+    )
+    .await
+    .expect("the change set is erased");
+    scatter_projection::Backend::commit(&ingest, cx)
+        .await
+        .unwrap();
+    assert!(
+        erased.rederived.recomposed.contains(&id),
+        "{:?}",
+        erased.rederived
+    );
+    assert!(
+        erased.rederived.recomposed.iter().any(|m| m != &id),
+        "the item's partner is composed again with it: {:?}",
+        erased.rederived
+    );
     assert!(
         named(&db, &id).await >= 3,
         "the link, its member and its cluster"
@@ -517,8 +581,6 @@ async fn a_sources_namespace_resolves_and_mints() {
         .await
         .unwrap()
         .get(0);
-    let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
-    let (ingest, pipeline) = triplespace_cli::common::store(&database, &farm).unwrap();
     let mut cx = scatter_projection::Backend::begin(&ingest).await.unwrap();
     triplespace_api_ingest::erasure::erase_subject(
         &ingest,

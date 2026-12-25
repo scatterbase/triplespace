@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-27
-- **Updated:** 2026-12-24 (A23)
+- **Updated:** 2026-12-24 (A24)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0002](0002-source-graphs-and-mass-ingest.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0018](0018-tenants.md), [0022](0022-federation.md), [0024](0024-subsidiary-accounts.md), [Wikibase contract](../api/wikibase-compat.md)
 
@@ -300,3 +300,10 @@ Replaced text: none.
 - **Summary:** An erasure that takes content out of an entity's public form withdraws the entity from the stream in its own unit of work: the deltas stored for it are rewritten to patterns, what the stream last showed of it is forgotten, a delta of patterns is stored, and the consumer then inserts its whole public form. Before, nothing in the erasure touched the stream's tables: the stored rows kept the erased triples until the retention sweep, thirty days by default, and the consumer's next delta wrote them once more on its deleted side. Three calls were made. The deleting delta holds patterns and not the erased triples, which §5 said it would name: naming them publishes them again to every reader, which is the reason A20 gave for hiding, and it holds for erasure with more force. The whole entity is withdrawn and inserted again, not only the triples that went, because a pattern names a subject and not a triple. And the rewrite runs in the erasure's unit of work and not as a later step of the erasure path, as the composition does (0126 A4), so the retention window no longer bounds how long an erased triple stays in the table. A takedown in a mirror partition does the same for the shared stream and each tenant whose rows hold the entity. Chapter text: 02 §6.3.
 
 Replaced text: 02 §6.3, the paragraphs on the consumer and the store.
+
+### A24. An erasure reaches the stream of a wiki that is no longer public
+
+- **Date:** 2026-12-24
+- **Source:** Direct: Claude, while building 0126 §2, 2026-12-24; unconfirmed
+- **Change:** extends §5
+- **Summary:** An erasure rewrites an entity's rows of the stream whether or not an anonymous reader may read the wiki now. The stream is not written while a wiki is private, and still holds what it stored while the wiki was public; the erasure's handler skipped a private wiki, so those rows kept the erased triples. A code review of the branch found it. Chapter text: 02 §6.3.

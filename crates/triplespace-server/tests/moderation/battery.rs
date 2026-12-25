@@ -582,6 +582,18 @@ async fn an_erased_content_is_in_no_row_of_the_update_stream() {
     let record = record_of(&mut alice, first).await;
     erase_at(&mut alice, &record, body(Some(json!(["content"])), &at)).await;
     gone(&database, &[STREAM_FIRST], "when the erasure answers").await;
+    // 01 §5.2: the stream's tables are queued for the erasure worker's VACUUM, though
+    // their rows went after the re-derivation queued its own.
+    let queued: i64 = db
+        .query_one(
+            "SELECT count(*) FROM ops.erase_vacuum
+              WHERE relation IN ('view.rdf_delta', 'view.rdf_shown')",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(queued, 2, "the stream's tables are vacuumed");
     // Every delta stored for the item before the erasure holds patterns and no triple,
     // and the erasure's own is of patterns alone.
     let rows = db
@@ -614,6 +626,137 @@ async fn an_erased_content_is_in_no_row_of_the_update_stream() {
         after.iter().any(|c| c.starts_with("view.rdf_delta."))
             && after.iter().any(|c| c.starts_with("view.rdf_shown.")),
         "the stream shows the item as it is now: {after:?}"
+    );
+}
+
+/// 0127 A7; 03 §10.5: hiding a post queues the tag of the talk page that lists its
+/// thread, whose history and listing draw the post, beside the thread's own.
+#[tokio::test(flavor = "multi_thread")]
+async fn hiding_a_post_purges_the_talk_page_that_lists_it() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("batteryposthide").await;
+    grant(&app, "Alice", "suppress").await;
+    let db = direct(&database).await;
+    let at = alice.csrf().await;
+    let t = enc(&at);
+    let e = alice
+        .api_post(&format!(
+            "action=edit&title=Project:Porch&text=Open.&token={t}"
+        ))
+        .await;
+    let porch = ok(&e)["edit"]["pageid"].as_u64().expect("a page");
+    let r = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(
+                json!({"target": {"kind": "page", "id": porch}, "subject": "A subject",
+                "text": "A post.", "token": at}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let thread = r.body["thread"].as_u64().unwrap();
+    let post = r.body["revid"].as_u64().unwrap();
+    let before: i64 = db
+        .query_one("SELECT coalesce(max(id), 0) FROM ops.purge", &[])
+        .await
+        .unwrap()
+        .get(0);
+    let hidden = alice
+        .api_post(&format!(
+            "action=revisiondelete&type=revision&ids={post}&hide=content&reason=test&token={t}"
+        ))
+        .await;
+    ok(&hidden);
+    let queued: Vec<String> = db
+        .query(
+            "SELECT tag FROM ops.purge WHERE tenant = $1 AND id > $2",
+            &[&TENANT, &before],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    assert!(queued.contains(&format!("page:{thread}")), "{queued:?}");
+    let talk: i64 = db
+        .query_one(
+            "SELECT talk_page_id FROM view.talk_page_thread WHERE tenant = $1 AND thread_id = $2",
+            &[&TENANT, &i64::try_from(thread).unwrap()],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert!(
+        queued.contains(&format!("page:{talk}")),
+        "the talk page that lists the thread: {queued:?}"
+    );
+}
+
+/// 02 §6.3; 0032 A24: a wiki made private keeps what its stream stored while it was
+/// public, and an erasure takes an entity out of that as it does on a public wiki.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_erasure_reaches_the_stream_of_a_wiki_made_private() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("batteryprivate").await;
+    grant(&app, "Alice", "suppress").await;
+    grant(&app, "Alice", "board").await;
+    let db = direct(&database).await;
+    super::marker::updates_on(&mut alice, &db).await;
+    drain(&database).await;
+    let at = alice.csrf().await;
+    let t = enc(&at);
+    let label = |value: &str| {
+        enc(&json!({"labels": {"en": {"language": "en", "value": value}}}).to_string())
+    };
+    let made = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={}&token={t}",
+            label(STREAM_FIRST)
+        ))
+        .await;
+    let item = ok(&made)["entity"]["id"].as_str().unwrap().to_string();
+    let first = made["entity"]["lastrevid"].as_u64().unwrap();
+    drain(&database).await;
+    let edited = alice
+        .api_post(&format!(
+            "action=wbeditentity&id={item}&data={}&token={t}",
+            label(STREAM_LATER)
+        ))
+        .await;
+    ok(&edited);
+    drain(&database).await;
+    let in_stream = |marker: &'static str| {
+        let database = database.clone();
+        async move {
+            held(&database, &[marker])
+                .await
+                .into_keys()
+                .any(|column| column.starts_with("view.rdf_"))
+        }
+    };
+    assert!(in_stream(STREAM_FIRST).await, "stored while public");
+    let record = record_of(&mut alice, first).await;
+    common::write_acl(
+        &db,
+        TENANT,
+        &format!("acl:tenant:{TENANT}"),
+        "board",
+        "confidential",
+        None,
+    )
+    .await;
+    erase_at(&mut alice, &record, body(Some(json!(["content"])), &at)).await;
+    assert!(
+        !in_stream(STREAM_FIRST).await,
+        "the erased label is out of the private wiki's stream"
     );
 }
 

@@ -230,8 +230,7 @@ impl CachePolicy {
 
     /// A dump's file (14 §3). A dump never changes once written, so a file asked for by
     /// its dump's name (`named`) is kept for good; `latest` names another dump after the
-    /// next is written, so what is asked for through it, a manifest or a listing is kept
-    /// briefly.
+    /// next is written, so what is asked for through it, or a manifest, is kept briefly.
     #[must_use]
     pub fn dump(_: Cacheable, tenant: &str, named: bool) -> Self {
         Self {

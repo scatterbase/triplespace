@@ -166,6 +166,10 @@ pub struct Filters {
     pub actor: Option<String>,
     /// No rows by this actor key.
     pub exclude_actor: Option<String>,
+    /// No rows by the reader's own key: what is new to them leaves out what they did.
+    /// It asks nothing about another account, so it is not among the accounts a feed is
+    /// asked for by.
+    pub exclude_own: Option<String>,
     /// Only rows carrying this tag.
     pub tag: Option<String>,
     /// Only rows of this job.
@@ -776,7 +780,7 @@ fn build_in(tenant: &str, feed: &Feed, viewer: &Viewer, window: Option<&Window>)
     if let Some(a) = &f.actor {
         push(&mut sql, "a.actor_key = $n", Box::new(a.clone()));
     }
-    if let Some(a) = &f.exclude_actor {
+    for a in [&f.exclude_actor, &f.exclude_own].into_iter().flatten() {
         push(
             &mut sql,
             "(a.actor_key IS NULL OR a.actor_key <> $n)",
@@ -1065,6 +1069,13 @@ async fn run<C: PgClient>(
     keys.extend(about.iter().cloned());
     keys.extend(operators.iter().cloned());
     keys.extend(asked_actors(feed));
+    // What an event's parameters name may be an account too: a job's operator, the
+    // account a nuke was of, the account a hidden event was about (0128 A10).
+    for r in &out {
+        if let Some(p) = &r.params {
+            strings_of(p, &mut keys);
+        }
+    }
     keys.sort();
     keys.dedup();
     let hidden = crate::acl_read::hidden_actors(
@@ -1148,6 +1159,12 @@ fn withhold(
             });
         }
     }
+    // No parameter names a hidden account either: a job's operator and the account it
+    // was run on, and what a hidden event was about (`of`), are as the row's own (0128
+    // A10).
+    if let Some(p) = &mut r.params {
+        scrub(p, hidden);
+    }
     if r.target.kind == Some(target_kind::ACTOR)
         && let Some(k) = r.target.id.clone()
     {
@@ -1183,14 +1200,41 @@ impl Row {
     }
 }
 
-/// The accounts a feed is asked for by: its target set's and its filter's.
+/// The accounts a feed is asked for by: its target set's, as the performer or as the
+/// target, and its filters', the one it keeps and the one it leaves out, since a feed
+/// without an account's rows says which rows are its as much as a feed of them does
+/// (0128 A10).
 fn asked_actors(feed: &Feed) -> Vec<String> {
     let mut keys = Vec::new();
-    if let TargetSet::Actor(k) = &feed.set {
-        keys.push(k.clone());
+    match &feed.set {
+        TargetSet::Actor(k) => keys.push(k.clone()),
+        TargetSet::Target { kind, id } if *kind == target_kind::ACTOR => keys.push(id.clone()),
+        _ => {}
     }
     keys.extend(feed.filters.actor.clone());
+    keys.extend(feed.filters.exclude_actor.clone());
     keys
+}
+
+/// Every string in `v`, at any depth, onto `out`.
+fn strings_of(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::String(s) => out.push(s.clone()),
+        Value::Array(a) => a.iter().for_each(|v| strings_of(v, out)),
+        Value::Object(m) => m.values().for_each(|v| strings_of(v, out)),
+        _ => {}
+    }
+}
+
+/// Takes out of `v`, at any depth, each string that is the key of an account in
+/// `hidden`: null in its place.
+fn scrub(v: &mut Value, hidden: &std::collections::HashSet<String>) {
+    match v {
+        Value::String(s) if hidden.contains(s.as_str()) => *v = Value::Null,
+        Value::Array(a) => a.iter_mut().for_each(|v| scrub(v, hidden)),
+        Value::Object(m) => m.values_mut().for_each(|v| scrub(v, hidden)),
+        _ => {}
+    }
 }
 
 /// Where a stream has read to (16 §4.4): for each partition, the highest offset it has
@@ -1410,6 +1454,41 @@ pub fn iso8601(micros: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 0128 A10; 09 §9.9: a hidden account's key is in no parameter of an event, at any
+    // depth, and a feed that names it as its target or leaves its rows out is asked for
+    // by it.
+    #[test]
+    fn a_hidden_account_is_in_no_parameter_and_no_filter() {
+        let hidden: std::collections::HashSet<String> =
+            std::iter::once("iss:7".to_string()).collect();
+        let mut params = serde_json::json!({
+            "args": {"operator": "iss:7", "target": "iss:7", "limit": 5},
+            "of": {"kind": target_kind::ACTOR, "id": "iss:7"},
+            "others": ["iss:8", "iss:7"],
+        });
+        let mut found = Vec::new();
+        strings_of(&params, &mut found);
+        assert!(found.contains(&"iss:7".to_string()) && found.contains(&"iss:8".to_string()));
+        scrub(&mut params, &hidden);
+        assert!(!params.to_string().contains("iss:7"), "{params}");
+        assert_eq!(params["others"][0], "iss:8");
+        assert_eq!(params["args"]["limit"], 5);
+
+        let mut feed = Feed::everything(1);
+        feed.filters.exclude_actor = Some("iss:7".into());
+        assert_eq!(asked_actors(&feed), ["iss:7"]);
+        let mut feed = Feed::everything(1);
+        feed.set = TargetSet::Target {
+            kind: target_kind::ACTOR,
+            id: "iss:7".into(),
+        };
+        assert_eq!(asked_actors(&feed), ["iss:7"]);
+        // The reader's own exclusion asks about no account.
+        let mut feed = Feed::everything(1);
+        feed.filters.exclude_own = Some("iss:7".into());
+        assert!(asked_actors(&feed).is_empty());
+    }
 
     // 16 §4.1; 0020 A21: `changed` names a part of a change set's summary, optionally
     // by key, and finds it among the summary's parts and their comma-separated keys.

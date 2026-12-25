@@ -1,8 +1,8 @@
 # 0128. Actors and credentials reach a response through checked types
 
-- **Status:** Accepted
+- **Status:** Accepted with proposed amendment (A10)
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-23 (A9)
+- **Updated:** 2026-12-24 (A10)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0007](0007-actor-identity.md), [0023](0023-moderation.md), [0117](0117-rollback.md), [0122](0122-credential-registries.md)
 
@@ -134,3 +134,12 @@ Replaced text: 09 §9.9.
 - **Source:** Direct: Claude, while building 0128 §1, 2026-12-23; unconfirmed
 - **Change:** extends §1
 - **Summary:** The three places §1 was not built are built, and each took calls of Claude's, all unconfirmed. In the Action API, `write_user` takes the names an answer uses, so the account a write was asked about and who set a block are written by it. `action=block`, `action=unblock`, `action=userrights` and `action=renameuser`, reached by an account's ID where the caller may not see its name, make the write and answer `userhidden` alone, where `block` and `userrights` wrote the row's name and number; reached by a hidden name there is no such account, which `renameuser` now answers too. An answer with no flag for a hidden account (`blockedby`, `list=users`) leaves the account out. The other accounts a row names are actors as well: a feed row's `operator` and `requested_by` and a job's were bare keys, and are `{key, name}` or `null` in the REST API and `operator`, `operatorid` or `operatorhidden` under `rcprop`, `ucprop` and `rvprop=operator`, which gave the key and now give the name, as `usprop=operator` does; a job's parameters are told without those keys. The instance's routes write who filed a tenancy request, made a primary offer, registered a backup key set or filed a credential request as an actor, and a credential request's `facts.holder` is `null` for a holder hidden from the issuer. For those routes the viewer shows an account with no row on the serving tenant or the instance by its key alone, with no name, and as hidden where another tenant of the instance has an `actor` ACL on it whose read restriction is in force, whatever group the reader holds here; the name was not read from the account's own tenant, whose rule for who sees it cannot be asked of a reader with no groups there. A job's row holds a `ShownActor` and whether the job is the reader's own, which the key decides where the row is read; a write reads the key through `queries::jobs::held`. The functions of `queries::actors` a request reaches return keys and no names. Three things were left: a feed row's own `actor` keeps the fuller shape of 16 §3.1, with `{hidden: true}` and an empty object for an erased attestation, so A8's one shape has that exception, written by a second function beside `actor_json`; `meta=userinfo` gives a subsidiary its own operator's key from the session; and a name inside text or a title, the nested `user` of MediaWiki's REST file answer and the `agent` of a notification are written where they are made, from a `ShownActor`. Chapter text: 09 §9.9; 16 §3.1.
+
+### A10. A hidden account's key is in no parameter of an event, and no filter singles it out
+
+- **Date:** 2026-12-24
+- **Source:** Direct: Claude, while building 0128 §1, 2026-12-24; unconfirmed
+- **Change:** extends §1
+- **Summary:** Three leaks of a hidden account's key that a code review found in the feed are closed, as A6 decided for the row's own fields. An event's parameters are searched at any depth and a string that is the key of an account hidden from the reader is written as null: a job's operator, the account a nuke was of, and the account a hidden log event was about. A feed that leaves an account's rows out, and one of the events about an account, are asked for by that account as a feed of its rows is, so each answers a reader who may not see the account as one asked for by no account. The feed's own exclusion of the reader's rows, for what is new on a watchlist, is a filter of its own and asks about no account. One call is open: any string in the parameters that equals a hidden account's key is taken out, whatever field holds it, which is broader than the three fields found and cannot miss a fourth. Chapter text: 09 §9.9, §6.3.
+
+Replaced text: 09 §6.3, the paragraph on an event about a hidden account.

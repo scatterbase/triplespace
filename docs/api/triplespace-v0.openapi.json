@@ -2921,8 +2921,17 @@
                           "type": "string"
                         },
                         "actor": {
-                          "type": "string",
-                          "description": "The new account's actor key."
+                          "type": "object",
+                          "description": "The new account: its key and its name.",
+                          "properties": {
+                            "key": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string",
+                              "nullable": true
+                            }
+                          }
                         }
                       }
                     }
@@ -3311,7 +3320,17 @@
                   ],
                   "properties": {
                     "actor": {
-                      "type": "string"
+                      "type": "object",
+                      "description": "The caller's own account: its key and its name.",
+                      "properties": {
+                        "key": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
                     },
                     "name": {
                       "type": [
@@ -9835,7 +9854,17 @@
                           "type": "string"
                         },
                         "actor": {
-                          "type": "string"
+                          "type": "object",
+                          "description": "The subsidiary's account: its key and its name.",
+                          "properties": {
+                            "key": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string",
+                              "nullable": true
+                            }
+                          }
                         }
                       }
                     }
@@ -10675,7 +10704,17 @@
                           "type": "string"
                         },
                         "actor": {
-                          "type": "string"
+                          "type": "object",
+                          "description": "The subsidiary's account: its key and its name.",
+                          "properties": {
+                            "key": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string",
+                              "nullable": true
+                            }
+                          }
                         },
                         "valid_from": {
                           "type": "integer"

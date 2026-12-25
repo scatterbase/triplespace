@@ -37,12 +37,21 @@ const OWNER: &str = "triplespace-cache-control";
 pub fn writes_caching(text: &[u8]) -> bool {
     let lower = text.to_ascii_lowercase();
     let holds = |needle: &[u8]| lower.windows(needle.len()).any(|w| w == needle);
+    // A header named by a constant is seen only by its value: a directive that stands
+    // alone, or one among others in any order (`max-age=60, public`).
+    // `public` and `private` alone are words of many other things, and are left out.
+    let alone: [&[u8]; 2] = [b"no-store", b"no-cache"];
     holds(b"cache-control")
         || holds(b"cache-tag")
         || holds(b"s-maxage")
+        // A cookie's `Max-Age` is no caching header.
+        || (holds(b"max-age=") && !holds(b"path=") && !holds(b"samesite"))
+        || holds(b"stale-while-revalidate")
+        || alone.contains(&lower.as_slice())
         || lower.starts_with(b"public,")
-        || lower.starts_with(b"private, no-cache")
-        || lower.starts_with(b"private, no-store")
+        || lower.starts_with(b"private,")
+        || lower.starts_with(b"no-store,")
+        || lower.starts_with(b"no-cache,")
 }
 
 /// The lines of the literals of a source text that write a caching header, up to the
@@ -200,6 +209,12 @@ mod tests {
         let source = "fn f() {\n    h.insert(\"cache-tag\", v);\n    let c = \"public, max-age=0\";\n    // \"Cache-Control\" in a comment\n    let d = format!(\"x, s-maxage={n}\");\n    let e = \"private, no-store\";\n    let ok = (\"republic, of\", \"private\", \"a public, thing\");\n}\n#[cfg(test)]\nmod tests {\n    const C: &str = \"Cache-Control\";\n}\n";
         assert_eq!(lines_in(source), [2, 3, 5, 6]);
         assert!(writes_caching(b"Cache-Control"));
+        // A header named by a constant is seen by its value alone, in any order.
+        assert!(writes_caching(b"no-store"));
+        assert!(writes_caching(b"max-age=60, public"));
+        assert!(writes_caching(b"private, max-age=86400"));
+        assert!(!writes_caching(b"sid=1; Path=/; Max-Age=0; SameSite=Lax"));
+        assert!(!writes_caching(b"public"));
         assert!(!writes_caching(b"Accept, Accept-Language"));
     }
 }

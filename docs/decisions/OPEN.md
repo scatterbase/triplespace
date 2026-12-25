@@ -99,6 +99,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0029 A11](0029-resolver-namespaces.md#a11-a-doi-is-percent-decoded-only-when-written-as-a-uri) | 2026-11-06 | A DOI is percent-decoded only when written as a URI |
 | [0029 A12](0029-resolver-namespaces.md#a12-resolver-pages-and-get-resolve-as-built) | 2026-11-22 | Resolver pages and `GET /resolve`, as built |
 | [0032 A23](0032-sparql-update-stream.md#a23-an-erased-entity-leaves-the-stream-as-a-hidden-one-does-in-the-erasures-unit-of-work) | 2026-12-24 | An erased entity leaves the stream as a hidden one does, in the erasure's unit of work |
+| [0032 A24](0032-sparql-update-stream.md#a24-an-erasure-reaches-the-stream-of-a-wiki-that-is-no-longer-public) | 2026-12-24 | An erasure reaches the stream of a wiki that is no longer public |
 | [0033 A25](0033-backend-stack.md#a25-tls-to-postgres-when-the-url-says-sslmoderequire) | 2026-10-31 | TLS to Postgres when the URL says `sslmode=require` |
 | [0033 A28](0033-backend-stack.md#a28-dependabot-keeps-dependency-versions-current) | 2026-11-09 | Dependabot keeps dependency versions current |
 | [0033 A30](0033-backend-stack.md#a30-dependabot-ignores-a-major-release-that-cannot-be-taken-yet) | 2026-11-10 | Dependabot ignores a major release that cannot be taken yet |
@@ -211,11 +212,13 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0126 A12](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a12-an-erased-link-leaves-the-identity-tables-in-the-erasures-unit-of-work) | 2026-12-24 | An erased link leaves the identity tables in the erasure's unit of work |
 | [0126 A13](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a13-the-entities-an-erased-statement-was-projected-onto-are-composed-in-the-erasures-unit-of-work) | 2026-12-24 | The entities an erased statement was projected onto are composed in the erasure's unit of work |
 | [0126 A14](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a14-the-batterys-fixtures-have-a-stream-a-same-as-and-an-inverse-rule-an-erased-links-other-end-leaves-the-work-queue) | 2026-12-24 | The battery's fixtures have a stream, a same-as and an inverse rule; an erased link's other end leaves the work queue |
+| [0126 A15](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a15-an-erased-entitys-cluster-partners-are-composed-and-withdrawn-with-it-and-the-vacuum-queue-is-read-last) | 2026-12-24 | An erased entity's cluster partners are composed and withdrawn with it, and the VACUUM queue is read last |
 | [0127 A1](0127-one-cache-policy-for-every-response.md#a1-the-policy-and-tag-types-and-the-check-before-any-route-uses-them) | 2026-12-22 | The policy and tag types and the check, before any route uses them |
 | [0127 A2](0127-one-cache-policy-for-every-response.md#a2-the-l1-purge-reads-a-tag-by-its-type) | 2026-12-22 | The L1 purge reads a tag by its type |
 | [0127 A3](0127-one-cache-policy-for-every-response.md#a3-the-one-writer-with-the-private-and-unstorable-answers-on-it) | 2026-12-22 | The one writer, with the private and unstorable answers on it |
 | [0127 A4](0127-one-cache-policy-for-every-response.md#a4-responses-name-subjects-and-the-purge-queue-has-one-writer) | 2026-12-23 | Responses name subjects, and the purge queue has one writer |
 | [0127 A6](0127-one-cache-policy-for-every-response.md#a6-the-store-takes-a-key-and-nothing-else) | 2026-12-24 | The store takes a key and nothing else |
+| [0127 A7](0127-one-cache-policy-for-every-response.md#a7-hiding-a-post-purges-the-talk-pages-that-list-its-thread-the-check-reads-a-headers-value-in-any-order) | 2026-12-24 | Hiding a post purges the talk pages that list its thread; the check reads a header's value in any order |
 | [0128 A1](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a1-a-record-names-no-actor-hidden-from-anyone) | 2026-12-20 | A record names no actor hidden from anyone |
 | [0128 A2](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a2-the-checked-credential-types-as-built) | 2026-12-22 | The checked credential types as built |
 | [0128 A3](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a3-shownactor-and-the-viewers-makers-before-the-lists-use-them) | 2026-12-22 | `ShownActor` and the viewer's makers, before the lists use them |
@@ -223,6 +226,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0128 A5](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a5-the-remaining-callers-ask-the-viewer-and-a-jobs-account-is-a-shownactor) | 2026-12-22 | The remaining callers ask the viewer, and a job's account is a `ShownActor` |
 | [0128 A7](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a7-the-action-api-writes-user-userid-and-userhidden-in-one-function-and-a-raw-name-is-an-accounts-own) | 2026-12-23 | The Action API writes `user`, `userid` and `userhidden` in one function, and a raw name is an account's own |
 | [0128 A9](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a9-every-account-a-response-names-is-a-shownactor-in-a-writes-answer-on-a-jobs-row-and-in-the-instances-routes) | 2026-12-23 | Every account a response names is a `ShownActor`: in a write's answer, on a job's row and in the instance's routes |
+| [0128 A10](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a10-a-hidden-accounts-key-is-in-no-parameter-of-an-event-and-no-filter-singles-it-out) | 2026-12-24 | A hidden account's key is in no parameter of an event, and no filter singles it out |
 | [0129 A1](0129-one-owner-per-table-and-one-type-per-normal-form.md#a1-emailkey-is-built) | 2026-12-22 | `EmailKey` is built |
 | [0129 A2](0129-one-owner-per-table-and-one-type-per-normal-form.md#a2-username-is-built-and-the-talk-parsers-normalizer-is-left) | 2026-12-22 | `UserName` is built, and the talk parser's normalizer is left |
 
