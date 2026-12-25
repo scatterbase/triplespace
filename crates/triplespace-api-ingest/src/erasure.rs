@@ -811,10 +811,26 @@ pub async fn erase_mirror(
         let rederived = rederive_mirror(cx, partition, id, &offsets, offset)
             .await
             .map_err(EraseError::Store)?;
-        // The shared stream and each tenant's that showed the entity (02 §6.3).
-        triplespace_rdf::updates::erased_shared(cx, id.as_str())
-            .await
-            .map_err(EraseError::Store)?;
+        // The shared stream and each tenant's that showed the entity (02 §6.3), and so
+        // for every shared entity the takedown composed again: a partner of its cluster
+        // and a target of its rules held its content (0126 A22).
+        let mut shared = vec![id.as_str().to_string()];
+        for other in &rederived.recomposed {
+            if !shared.contains(other) {
+                shared.push(other.clone());
+            }
+        }
+        for sid in &shared {
+            triplespace_rdf::updates::erased_shared(cx, sid)
+                .await
+                .map_err(EraseError::Store)?;
+        }
+        // And a tenant's own entities that were in a cluster of the tenant's with it.
+        for (tenant, ids) in &rederived.partners {
+            triplespace_rdf::updates::erased(cx, tenant, ids)
+                .await
+                .map_err(EraseError::Store)?;
+        }
         triplespace_projections::erasure::vacuum(cx)
             .await
             .map_err(EraseError::Store)?;

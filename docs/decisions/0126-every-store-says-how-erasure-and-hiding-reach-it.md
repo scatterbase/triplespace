@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-25 (A21)
+- **Updated:** 2026-12-25 (A22)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -231,3 +231,10 @@ Replaced text: 03 §9.10, the sentence on a change set's rows of the identity ta
 - **Source:** Direct: Claude, while building the dump withdrawal of 0118 A13 and A24, 2026-12-25; unconfirmed
 - **Change:** extends §1
 - **Summary:** The first of A20's decisions is built: an erasure, a mirror's takedown and a new confidential restriction withdraw the dumps that could hold what they reach (0118 A24, A25). One call was made here. The dumps' entry of `outputs.toml` could not say how it is reached with the three values §1 gives: a dump is not rewritten from the log, not dropped through the purge queue, and not left to a ceiling. `erase` and `hide` therefore take a fourth, `withdrawn`: refused from the moment the record that reaches the output is applied, and deleted later. Calling it `purge` was the other choice and would have the word mean two mechanisms. The entry keeps a `gap` for the lifetime its files are sent with, which is A20's last decision and not built. Chapter text: 03 §9.9.
+
+### A22. An erased entity's partners are those of its cluster before the erasure, and a takedown's are brought along
+
+- **Date:** 2026-12-25
+- **Source:** Direct: Claude, while fixing what a review of the branch found, 2026-12-25; unconfirmed
+- **Change:** extends §2
+- **Summary:** The partners of A15 are read before the erasure changes the cluster, and a mirror's takedown treats what it composed again as it treats the entity. A15 read the cluster after the identity tables were worked out again, so an erasure that took the link itself, which an erasure of a subject always does where the subject's own record made it, found no partner: the entities that had shown the erased content were composed by the recomputation and neither bumped, tagged nor withdrawn from the update stream, and kept the text in `rdf_delta` and in caches. The re-derivation now remembers each entity's partners before each erased link goes and counts them with the ones that are left. A former partner that names no entity is left out, as A14 takes its ID off the stream's queue: it has no rows to compose, and its ID is what the erased link said, which the erasure battery found in the work queue and the purge queue when it was not. A takedown had the same gap twice over: of what the shared re-derivation composed again (a partner of the shared view, a target of a rule) only the entity itself was composed on the tenants that overlay it, tagged for every tenant and withdrawn from the streams; and a tenant's own entity that the tenant had linked to the mirror's was not reached at all. Each shared entity is now handled as the entity is, and each tenant's partners of it, read before and after, are composed, bumped, tagged and queued on that tenant and named in the result (`Rederived::partners`) for the route to withdraw from that tenant's stream. A review of the branch found both. Chapter text: 03 §9.10.

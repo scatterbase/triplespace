@@ -2085,6 +2085,34 @@ pub struct Membership {
     pub members: Vec<String>,
 }
 
+/// The other members of the clusters `id` is in, in each tenant's own clusters: by tenant,
+/// for the tenants that have a cluster of their own with it. The shared view is not one.
+///
+/// # Errors
+///
+/// The database's.
+pub(crate) async fn tenant_partners<C: PgClient>(
+    client: &C,
+    id: &str,
+) -> Result<BTreeMap<String, Vec<String>>, String> {
+    let rows = client
+        .query(
+            "SELECT m1.tenant, m2.entity_id FROM view.cluster_member m1
+               JOIN view.cluster_member m2
+                 ON m2.tenant = m1.tenant AND m2.cluster_id = m1.cluster_id
+              WHERE m1.tenant <> '' AND m1.entity_id = $1 AND m2.entity_id <> $1
+              ORDER BY 1, 2",
+            &[&id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for r in rows {
+        out.entry(r.get(0)).or_default().push(r.get(1));
+    }
+    Ok(out)
+}
+
 /// The cluster `id` is a member of on `tenant`, where it is in one.
 ///
 /// # Errors

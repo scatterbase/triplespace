@@ -26,6 +26,8 @@
 //! A thread erased with its content is gone likewise, and [`clear_thread`] takes its rows
 //! and sets its talk pages back (0006 A64).
 
+use std::collections::BTreeMap;
+
 use scatter_log::body::{ATTESTATION, COMMENT, CONTENT};
 use scatter_log::record::Record;
 use scatter_log_postgres::PgClient;
@@ -307,6 +309,11 @@ pub struct Rederived {
     pub tags: Vec<Tag>,
     /// The entities whose composition was queued.
     pub recomposed: Vec<String>,
+    /// For a takedown in a mirror partition: per tenant, the entities of the tenant's own
+    /// clusters that were partners of what was taken down, whose rows and whose rows of
+    /// the tenant's stream held the mirror's content with their own (0126 A22). The
+    /// caller takes each out of that tenant's stream.
+    pub partners: Vec<(String, Vec<String>)>,
 }
 
 /// Brings the views to what a rebuild would derive from the targets at `offsets` of
@@ -339,6 +346,9 @@ pub async fn rederive(
 ) -> Result<Rederived, String> {
     let mut out = Rederived::default();
     let mut refold = Vec::new();
+    // Each entity's partners as its cluster stood before a link of it was erased, which
+    // hold its fused body and are in no cluster with it afterwards (0126 A22).
+    let mut former: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut threads: Vec<u64> = Vec::new();
     let p = scatter_log_postgres::ids::partition_to_db(partition);
     for &offset in offsets {
@@ -381,6 +391,14 @@ pub async fn rederive(
         // (0126 §2), before the entity is folded and composed below.
         if record.header().payload_type == PAYLOAD_CHANGESET && record.body().content().is_erased()
         {
+            if let Some(id) = entity_of(record) {
+                let partners = former.entry(id.as_str().to_string()).or_default();
+                for member in partners_of(cx, tenant, id.as_str()).await? {
+                    if !partners.contains(&member) {
+                        partners.push(member);
+                    }
+                }
+            }
             crate::identity::erased(cx, tenant, record).await?;
             // The other end of an erased link may be an ID no graph holds, which the
             // recomputation queued for the update stream all the same: the queue would
@@ -438,19 +456,45 @@ pub async fn rederive(
     // and graph state folded again, its cursor moved to the newest change set left, and
     // its composition queued, from which its resolved rows follow.
     for id in refold {
-        refold_entity(cx, tenant, partition, &id, erase_offset, &mut out).await?;
+        let left = former.remove(id.as_str()).unwrap_or_default();
+        refold_entity(cx, tenant, partition, &id, &left, erase_offset, &mut out).await?;
     }
     crate::vacuum::queue(cx, Some(partition)).await?;
     Ok(out)
 }
 
+/// Whether `id` names an entity on `tenant` or in the shared view: one with a row, as
+/// [`crate::rdf_work::unqueue_absent`] reads it.
+async fn names_entity(cx: &PgCx, tenant: &str, id: &str) -> Result<bool, String> {
+    cx.query_opt(
+        "SELECT 1 FROM view.entity WHERE tenant IN ($1, '') AND id = $2 LIMIT 1",
+        &[&tenant, &id],
+    )
+    .await
+    .map(|r| r.is_some())
+    .map_err(|e| crate::common::describe(&e))
+}
+
+/// The other members of the cluster `id` is in on `tenant`, as the tables have it now.
+async fn partners_of(cx: &PgCx, tenant: &str, id: &str) -> Result<Vec<String>, String> {
+    Ok(crate::identity::membership(cx, tenant, id)
+        .await?
+        .map(|m| m.members)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|m| m != id)
+        .collect())
+}
+
 /// One entity whose change sets lost their content, for [`rederive`]: folded and composed
-/// again, with the other members of its cluster and the targets of its inverse rules.
+/// again, with the other members of its cluster, those it was in a cluster with before
+/// the erasure (`former`) and the targets of its inverse rules.
 async fn refold_entity(
     cx: &mut PgCx,
     tenant: &str,
     partition: u64,
     id: &EntityId,
+    former: &[String],
     erase_offset: u64,
     out: &mut Rederived,
 ) -> Result<(), String> {
@@ -465,25 +509,30 @@ async fn refold_entity(
     // The other members of its cluster each hold the fused body, and the composition
     // wrote theirs again with its own: what they showed held the erased content too,
     // so they are bumped, tagged and taken out of the stream as it is (0126 A15).
-    let partners: Vec<String> = crate::identity::membership(&*cx, tenant, id.as_str())
-        .await?
-        .map(|m| m.members)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|m| m != id.as_str())
-        .collect();
+    let partners = partners_of(cx, tenant, id.as_str()).await?;
+    // And those it was in a cluster with until the erasure took the link (0126 A22): the
+    // composition above no longer reaches them, so each is composed here. One that names
+    // no entity has no rows and shows nothing, and its ID is what the erased link said:
+    // it is left out, so that no queue keeps it (0126 A14).
+    let mut left = Vec::new();
+    for member in former {
+        if !partners.contains(member) && names_entity(cx, tenant, member).await? {
+            left.push(member.clone());
+        }
+    }
     // 0126 §2 (A13): and so is each of those, whose rows held a copy of a statement
     // that may be the erased one; bumped and tagged as the entity itself is.
     let mut tags = Vec::new();
     let mut subjects = Vec::new();
-    for target in partners.iter().cloned().chain(onto) {
+    for target in partners.iter().cloned().chain(left).chain(onto) {
         let Ok(target_id) = EntityId::parse(&target) else {
             continue;
         };
         if out.recomposed.contains(&target) {
             continue;
         }
-        // A partner was composed with the entity; a target of a rule is composed now.
+        // A partner was composed with the entity; a former partner and a target of a
+        // rule are composed now.
         if !partners.contains(&target) {
             compose(cx, tenant, &target_id).await?;
         }
@@ -514,32 +563,90 @@ pub async fn rederive_mirror(
     offsets: &[u64],
     erase_offset: u64,
 ) -> Result<Rederived, String> {
-    let mut out = rederive(cx, "", partition, offsets, erase_offset).await?;
     let key = id.as_str().to_string();
-    for tenant in crate::entities::EntityProjection::overlay_tenants(cx, id).await? {
-        crate::generation::bump(cx, &tenant, std::slice::from_ref(&key), &[]).await?;
-        // The row's `first_seen` is the earliest of its sources' and only ever moves
-        // back, so the mirror's, now erased, would stay: the composition sets it again
-        // from the sources that are left, as a rebuild does.
-        cx.execute(
-            "UPDATE view.entity SET first_seen = 'infinity' WHERE tenant = $1 AND id = $2",
-            &[&tenant, &key],
-        )
-        .await
-        .map_err(|e| crate::common::describe(&e))?;
-        compose(cx, &tenant, id).await?;
-        crate::rdf_work::queue(cx, &tenant, &[key.as_str()]).await?;
+    // The entity's partners in each tenant's own clusters, before the takedown changes
+    // them: a tenant's entity linked to the mirror's showed its content (0126 A22).
+    let mut partners = crate::identity::tenant_partners(cx, &key).await?;
+    let mut out = rederive(cx, "", partition, offsets, erase_offset).await?;
+    // The shared entities whose rows the takedown changed: the entity, its partners of
+    // the shared view and the targets of its rules. Each tenant that overlays one composes
+    // it again, as it does the entity.
+    let mut shared = vec![key.clone()];
+    for other in &out.recomposed {
+        if !shared.contains(other) {
+            shared.push(other.clone());
+        }
     }
-    let tag = Tag::Entity(key.clone());
+    for sid in &shared {
+        let Ok(entity) = EntityId::parse(sid) else {
+            continue;
+        };
+        for tenant in crate::entities::EntityProjection::overlay_tenants(cx, &entity).await? {
+            crate::generation::bump(cx, &tenant, std::slice::from_ref(sid), &[]).await?;
+            if *sid == key {
+                // The row's `first_seen` is the earliest of its sources' and only ever
+                // moves back, so the mirror's, now erased, would stay: the composition
+                // sets it again from the sources that are left, as a rebuild does.
+                cx.execute(
+                    "UPDATE view.entity SET first_seen = 'infinity' WHERE tenant = $1 AND id = $2",
+                    &[&tenant, &key],
+                )
+                .await
+                .map_err(|e| crate::common::describe(&e))?;
+            }
+            compose(cx, &tenant, &entity).await?;
+            crate::rdf_work::queue(cx, &tenant, &[sid.as_str()]).await?;
+        }
+    }
+    // A tenant's own entities that were, or still are, in a cluster of the tenant's with
+    // the entity: composed, bumped, tagged and queued on that tenant, and named for the
+    // caller to take out of the tenant's stream.
+    for (tenant, members) in crate::identity::tenant_partners(cx, &key).await? {
+        let list = partners.entry(tenant).or_default();
+        for member in members {
+            if !list.contains(&member) {
+                list.push(member);
+            }
+        }
+    }
+    for (tenant, members) in partners {
+        let mut subjects = Vec::new();
+        let mut tags = Vec::new();
+        let mut named = Vec::new();
+        for member in members {
+            if shared.contains(&member) || !names_entity(cx, &tenant, &member).await? {
+                continue;
+            }
+            let Ok(entity) = EntityId::parse(&member) else {
+                continue;
+            };
+            compose(cx, &tenant, &entity).await?;
+            crate::rdf_work::queue(cx, &tenant, &[member.as_str()]).await?;
+            subjects.push(Subject::Entity(member.clone()));
+            tags.push(Tag::Entity(member.clone()));
+            named.push(member);
+        }
+        if named.is_empty() {
+            continue;
+        }
+        crate::purges::bump(cx, &tenant, &subjects).await?;
+        queue(cx, &tenant, &tags, partition, erase_offset).await?;
+        out.partners.push((tenant, named));
+    }
+    // Every tenant serves the shared rows, so each shared entity's tag is every tenant's.
+    let shared_tags: Vec<Tag> = shared.iter().cloned().map(Tag::Entity).collect();
     let tenants = crate::tenants::tenants(cx.conn())
         .await
         .map_err(|e| crate::common::describe(&e))?;
     for tenant in tenants {
-        let tags = [tag.clone(), Tag::Suggest(tenant.slug.clone())];
+        let mut tags = shared_tags.clone();
+        tags.push(Tag::Suggest(tenant.slug.clone()));
         queue(cx, &tenant.slug, &tags, partition, erase_offset).await?;
     }
-    if !out.tags.contains(&tag) {
-        out.tags.push(tag);
+    for tag in shared_tags {
+        if !out.tags.contains(&tag) {
+            out.tags.push(tag);
+        }
     }
     Ok(out)
 }

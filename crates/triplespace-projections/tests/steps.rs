@@ -1697,6 +1697,49 @@ async fn a_clusters_members_share_its_fused_body() {
     );
     p.rebuild(&backend, &store, &ALL, 3).await.unwrap();
     assert_eq!(identity_rows(store.client()).await, live);
+
+    // 0126 §2 (A22): the record that made the link is erased too. XDQ10 was in Q6's
+    // cluster until then and held its fused body, so it is composed again, bumped and
+    // tagged with Q6 and named for the stream, though nothing links them afterwards.
+    let link: i64 = store
+        .client()
+        .query_one(
+            "SELECT max(\"offset\") FROM log.record
+              WHERE partition = $1 AND key = 'Q6' AND \"offset\" < $2",
+            &[
+                &scatter_log_postgres::ids::partition_to_db(LOCAL),
+                &i64::try_from(removal).unwrap(),
+            ],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let link = u64::try_from(link).unwrap();
+    let before = generations(store.client()).await;
+    store
+        .erase_parts(LOCAL, link, &[scatter_log::body::CONTENT])
+        .await
+        .unwrap();
+    let mut cx = scatter_projection::Backend::begin(&backend).await.unwrap();
+    let out =
+        triplespace_projections::erasure::rederive(&mut cx, TENANT, LOCAL, &[link], removal + 2)
+            .await
+            .unwrap();
+    scatter_projection::Backend::commit(&backend, cx)
+        .await
+        .unwrap();
+    assert!(out.recomposed.iter().any(|id| id == "XDQ10"), "{out:?}");
+    assert!(
+        out.tags
+            .contains(&triplespace_cache_control::Tag::Entity("XDQ10".into())),
+        "{out:?}"
+    );
+    let after = generations(store.client()).await;
+    assert!(after["XDQ10"] > before["XDQ10"], "{before:?} {after:?}");
+    let live = identity_rows(store.client()).await;
+    assert!(!live.iter().any(|r| r.starts_with("link|")), "{live:?}");
+    p.rebuild(&backend, &store, &ALL, 3).await.unwrap();
+    assert_eq!(identity_rows(store.client()).await, live);
 }
 
 // 04 §4.6–§4.8 (0004 A27): statements that say the same thing through two members of a
@@ -2262,6 +2305,74 @@ async fn inferred_links_join_entities_that_share_a_unique_value() {
         .await
         .unwrap();
     assert_eq!(shared_clusters(store.client()).await, ["WDQ42:WDQ42,XDQ10"]);
+    let live = identity_rows(store.client()).await;
+    p.rebuild(&backend, &store, &order, 3).await.unwrap();
+    assert_eq!(identity_rows(store.client()).await, live);
+
+    // 0126 §2 (A22): the tenant links an item of its own to WDQ42, and WDQ42 is taken
+    // down. XDQ10 was its partner of the shared view until its records were erased, and
+    // Q6 is its partner in the tenant's own cluster: both held its content and are
+    // brought along, XDQ10 with the shared rows and Q6 on the tenant.
+    let client = append_local(
+        store.into_inner(),
+        &backend,
+        &p,
+        draft(
+            PAYLOAD_CHANGESET,
+            "Q6",
+            &json!({"op": "same-as", "id": "Q6", "ids": ["Q6", "WDQ42"]}),
+            None,
+            Some(6),
+        ),
+    )
+    .await;
+    let before = generations(&client).await;
+    let taken: Vec<u64> = client
+        .query(
+            "SELECT \"offset\" FROM log.record WHERE partition = $1 AND key = 'WDQ42'
+              ORDER BY \"offset\"",
+            &[&scatter_log_postgres::ids::partition_to_db(WIKIDATA)],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| u64::try_from(r.get::<_, i64>(0)).unwrap())
+        .collect();
+    let mut store = PgLog::new(client);
+    for &offset in &taken {
+        store
+            .erase_parts(WIKIDATA, offset, &[scatter_log::body::CONTENT])
+            .await
+            .unwrap();
+    }
+    let mut cx = scatter_projection::Backend::begin(&backend).await.unwrap();
+    let out = triplespace_projections::erasure::rederive_mirror(
+        &mut cx,
+        WIKIDATA,
+        &scatter_wikibase_model::id::EntityId::parse("WDQ42").unwrap(),
+        &taken,
+        taken[taken.len() - 1] + 2,
+    )
+    .await
+    .unwrap();
+    scatter_projection::Backend::commit(&backend, cx)
+        .await
+        .unwrap();
+    assert!(out.recomposed.iter().any(|id| id == "XDQ10"), "{out:?}");
+    assert!(
+        out.tags
+            .contains(&triplespace_cache_control::Tag::Entity("XDQ10".into())),
+        "{out:?}"
+    );
+    assert!(
+        out.partners
+            .iter()
+            .any(|(tenant, ids)| tenant == TENANT && ids.iter().any(|id| id == "Q6")),
+        "{out:?}"
+    );
+    let after = generations(store.client()).await;
+    assert!(after["Q6"] > before["Q6"], "{before:?} {after:?}");
+    assert!(shared_clusters(store.client()).await.is_empty());
     let live = identity_rows(store.client()).await;
     p.rebuild(&backend, &store, &order, 3).await.unwrap();
     assert_eq!(identity_rows(store.client()).await, live);
