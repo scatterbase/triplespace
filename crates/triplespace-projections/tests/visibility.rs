@@ -300,4 +300,32 @@ async fn another_tenants_account_is_shown_by_its_key_or_not_at_all() {
     let shown = there.actors(&db, &keys).await.expect("shown");
     assert_eq!(shown["other:1"].name(), Some("Olga"));
     assert_eq!(shown["other:2"].name(), Some("Unseen"));
+
+    // 0128 A11; 09 §9.9: a feed's row is no other answer. What an event's parameters
+    // name of the account its tenant hides is withheld here too, and the account it
+    // shows stays.
+    fixture(&db).await;
+    db.batch_execute(&format!(
+        "INSERT INTO view.activity (tenant, time, partition, \"offset\", kind, source,
+                                    target_kind, target_id, log_type, log_action, params)
+         VALUES ('{TENANT}', now(), {CONFIG}, 20, 'log', 'log', NULL, 'acl:namespace:5',
+                 'protect', 'protect', '{{\"operator\": \"other:2\", \"target\": \"other:1\"}}')"
+    ))
+    .await
+    .expect("an event");
+    let here = Viewer {
+        tenant: TENANT.into(),
+        ..Viewer::default()
+    };
+    let page = feed::query(&db, TENANT, &Feed::everything(100), &here)
+        .await
+        .expect("feed");
+    let row = page
+        .rows
+        .iter()
+        .find(|r| r.offset == 20)
+        .expect("the event");
+    let params = row.params.as_ref().expect("its parameters");
+    assert!(params["operator"].is_null(), "{params}");
+    assert_eq!(params["target"], "other:1", "{params}");
 }

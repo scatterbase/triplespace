@@ -328,8 +328,10 @@ impl CachePolicy {
     }
 
     /// `Cache-Control`, `Cache-Tag` and `Vary`, with the deployment's `s_maxage`
-    /// (`cache.s_maxage`, `web.cache.s_maxage`; 03 §10.1) applied once: to an answer about
-    /// subjects, and to no other.
+    /// (`cache.s_maxage`, `web.cache.s_maxage`; 03 §10.1) applied once: an answer about
+    /// subjects takes it, and an answer about no one target takes it where it is under the
+    /// default, so that a deployment may shorten such an answer and never lengthen it
+    /// (0127 A8).
     #[must_use]
     pub fn headers(&self, s_maxage: u32) -> Headers {
         let short = |s_maxage: u32| {
@@ -345,10 +347,11 @@ impl CachePolicy {
             Kind::NoStore => "private, no-store".to_owned(),
             Kind::Kept => KEPT.to_owned(),
             Kind::Public(_) | Kind::Drawn(_) => short(s_maxage),
-            Kind::TenantWide(_) => short(S_MAXAGE),
+            Kind::TenantWide(_) => short(S_MAXAGE.min(s_maxage)),
             Kind::Stable(_) => format!(
-                "public, max-age={STABLE_MAX_AGE}, s-maxage={S_MAXAGE}, \
-                 stale-while-revalidate={STALE_WHILE_REVALIDATE}"
+                "public, max-age={STABLE_MAX_AGE}, s-maxage={}, \
+                 stale-while-revalidate={STALE_WHILE_REVALIDATE}",
+                S_MAXAGE.min(s_maxage)
             ),
             Kind::Immutable(_) => IMMUTABLE.to_owned(),
             Kind::Revalidated => "public, no-cache".to_owned(),
@@ -492,6 +495,12 @@ mod tests {
             "public, max-age=0, s-maxage=60, stale-while-revalidate=300"
         );
         assert_eq!(list.cache_tag.as_deref(), Some("tenant:lb"));
+        // 0127 A8: a deployment's shorter value reaches it; a longer one does not.
+        let short = CachePolicy::tenant_wide(proof(), "lb", TenantWide::List).headers(10);
+        assert_eq!(
+            short.cache_control,
+            "public, max-age=0, s-maxage=10, stale-while-revalidate=50"
+        );
         let version = Subject::FileVersion {
             tenant: "lb".into(),
             page: 42,
@@ -516,10 +525,16 @@ mod tests {
     // one of the site's own files, and bytes the caller's identity opened.
     #[test]
     fn the_kinds_with_a_keeping_of_their_own() {
-        let stable = CachePolicy::stable(proof(), "lb", TenantWide::Settings).headers(10);
+        let stable = CachePolicy::stable(proof(), "lb", TenantWide::Settings).headers(3600);
         assert_eq!(
             stable.cache_control,
             "public, max-age=60, s-maxage=60, stale-while-revalidate=300"
+        );
+        // 0127 A8: a proxy keeps it no longer than the deployment's shorter value.
+        let short = CachePolicy::stable(proof(), "lb", TenantWide::Settings).headers(10);
+        assert_eq!(
+            short.cache_control,
+            "public, max-age=60, s-maxage=10, stale-while-revalidate=300"
         );
         assert_eq!(stable.cache_tag.as_deref(), Some("tenant:lb"));
         assert_eq!(stable.vary, Some("Accept, Accept-Language"));

@@ -1,8 +1,8 @@
 # 0127. One cache policy for every response
 
-- **Status:** Accepted with proposed amendment (A7)
+- **Status:** Accepted with proposed amendment (A7, A8)
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-24 (A7)
+- **Updated:** 2026-12-24 (A8)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0039](0039-files-and-media.md), [0056](0056-security-model.md), [0057](0057-web-tier.md), [0118](0118-enforcement-below-the-handler.md)
 
@@ -128,3 +128,12 @@ Replaced text: 03 §9.12, the paragraph As built; 03 §9.4, the sentence that th
 - **Summary:** Four findings of a code review are closed. Hiding a part of a post bumps and tags the talk pages that list or ever listed its thread, as erasing it does, since their listings and histories draw the post; before, only the thread's own tag was queued. `cargo xtask cache` also finds a bare `no-store` or `no-cache`, a value whose directives come in another order (`max-age=60, public`) and one that begins `private,`; a cookie's `Max-Age` is left out, and the two directives the site's client reads from a response are constants of `triplespace-cache-control`. The text that said the deployment's `s-maxage` covers every public answer is corrected to what A5 decided: an answer about no one target is held to 60 seconds whatever is set. And a dump's listing is no longer said to be written by the dump policy, which writes a dump's files alone. Chapter text: 03 §10.4, §10.5, §9.6.
 
 Replaced text: 03 §9.6 step 3, the clause on the API's answers; 03 §10.4, the listing in the dump constructor's bullet.
+
+### A8. An answer about no one target takes the lower of the default and the deployment's `s-maxage`
+
+- **Date:** 2026-12-24
+- **Source:** Direct: James, design discussion of 2026-12-24
+- **Change:** amends §1
+- **Summary:** A list, a feed or another answer about no one target is written with the lower of the default `s-maxage`, 60 seconds, and `cache.s_maxage`, and its `stale-while-revalidate` follows it down. A5 held such an answer to the default whatever was set, so that a deployment that raised the setting for a proxy that purges by tag did not lengthen an answer no purge reaches; that still holds. But a deployment lowers the setting because its proxy cannot purge at all, and for that proxy a list is as stale as any other answer, so the lower value reaches it. A stable answer's `s-maxage` follows the same rule; what clients keep of it is unchanged. Chapter text: 03 §9.6, §10.1, §10.4; 23 §3.6.
+
+Replaced text: 03 §9.6 step 3, §10.1 and §10.4, the clauses that held such an answer to 60 seconds whatever is set; 23 §3.6, the same clause of the `cache.s_maxage` row.

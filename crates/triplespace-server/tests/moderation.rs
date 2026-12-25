@@ -8941,15 +8941,15 @@ async fn a_deployment_sets_the_proxy_s_maxage() {
         r.headers[header::CACHE_CONTROL],
         "public, max-age=0, s-maxage=10, stale-while-revalidate=50"
     );
-    // An answer about no one target is held to the default whatever the deployment set,
-    // since no purge by tag reaches it (0127 §1, A5; 03 §10.4).
+    // An answer about no one target takes the deployment's value where it is under the
+    // default, and is never kept longer than the default (0127 §1, A5, A8; 03 §10.4).
     let r = anonymous
         .send("GET", "/w/rest.php/triplespace/v0/version", None, None, &[])
         .await;
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(
         r.headers[header::CACHE_CONTROL],
-        "public, max-age=0, s-maxage=60, stale-while-revalidate=300"
+        "public, max-age=0, s-maxage=10, stale-while-revalidate=50"
     );
     // A session's answer is private, whatever the proxy keeps.
     let mut session = Client {

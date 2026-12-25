@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-24 (A15)
+- **Updated:** 2026-12-24 (A17)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -185,3 +185,19 @@ Replaced text: 21 §2.3.
 - **Summary:** Two gaps a code review of the branch found are closed. The other members of an erased entity's identity cluster hold its fused body, so the re-derivation now counts each among the entities it composed again: it is bumped, tagged, queued for the update stream and withdrawn from it as the erased entity is, where before its rows of `rdf_delta` and `rdf_shown` kept the erased text. And the tables an erasure touches after the re-derivation (the update stream's, a page's own rows cleared with a subject) are queued for VACUUM: the queue is read again after each of those steps, where it was read once, before them. Chapter text: 03 §9.10; 01 §5.2; 02 §6.3.
 
 Replaced text: 01 §5.2, the sentence on an erased entity's later composition.
+
+### A16. Erasing the record that removed a link puts the link back
+
+- **Date:** 2026-12-24
+- **Source:** Direct: James, design discussion of 2026-12-24
+- **Change:** extends §2
+- **Summary:** When the content of a record that removed a same-as, an equivalent-property or a different-from is erased, the link or block an earlier record wrote stands again, in the erasure's unit of work: an erased record says nothing, a replay therefore keeps the earlier record's row, and the live views are to equal a replay (01 §5.3). Two alternatives were not taken: leaving the link removed, which needs the replay to learn what an erased record removed, and refusing such an erasure. Built with it: a link and its removal are records of one key, the higher-ranked of the two IDs, so the handler folds the records left under the erased record's key in their order and inserts what they say and the tables lack. A retired ID is the key of the redirect that retired it and of the whole state that brought it back, so the same fold retires it again where the state that brought it back is the record erased. One thing was left, and is Claude's call, unconfirmed: a link written by a conversion, whose record is under the foreign ID where its removal is under the local one, is not put back, though a rebuild derives it. Chapter text: 03 §9.10.
+
+### A17. A takedown works an entity's inferred links out again, and deletes none by position
+
+- **Date:** 2026-12-24
+- **Source:** Direct: James, design discussion of 2026-12-24
+- **Change:** amends §2
+- **Summary:** The erasure of a mirror record no longer deletes inferred links by the record's position; it works out again the inferred links of every value the entity held, from who holds the value now. An inferred link's row holds the position of whichever record last changed who holds its value, so deleting by position on a takedown removed links between two other entities and left a stale link to the entity taken down; and a value the entity had made ambiguous in its namespace links the others once it is gone, which no deletion gives. The alternative, a row that holds the positions of both entities' records, is a change of the table and was not taken. Built with it: the entity's values are read from its shared identifier rows and from the links it is an end of, and it is left holding what the newest record under its key says, which is nothing after a takedown. A projection's reset of a partition still deletes the links by the partition, which is sound where it is used: a rebuild resets every partition before it replays any. Chapter text: 03 §9.10.
+
+Replaced text: 03 §9.10, the sentence on a change set's rows of the identity tables, as it applied to inferred links.

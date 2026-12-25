@@ -1664,6 +1664,39 @@ async fn a_clusters_members_share_its_fused_body() {
             .unwrap(),
         ("XDQ10".into(), true)
     );
+
+    // 0126 §2 (A16); 01 §5.3: the record that removed the link is erased. A replay reads
+    // it as saying nothing, so the link the earlier record wrote stands, and the erasure
+    // puts it back in its own unit of work: the views are what a rebuild derives.
+    let removal: i64 = client
+        .query_one(
+            "SELECT max(\"offset\") FROM log.record WHERE partition = $1 AND key = 'Q6'",
+            &[&scatter_log_postgres::ids::partition_to_db(LOCAL)],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let removal = u64::try_from(removal).unwrap();
+    let mut store = PgLog::new(client);
+    store
+        .erase_parts(LOCAL, removal, &[scatter_log::body::CONTENT])
+        .await
+        .unwrap();
+    let mut cx = scatter_projection::Backend::begin(&backend).await.unwrap();
+    triplespace_projections::erasure::rederive(&mut cx, TENANT, LOCAL, &[removal], removal + 1)
+        .await
+        .unwrap();
+    scatter_projection::Backend::commit(&backend, cx)
+        .await
+        .unwrap();
+    let live = identity_rows(store.client()).await;
+    assert!(
+        live.iter()
+            .any(|r| r.starts_with(&format!("link|{TENANT}|Q6|XDQ10|1|"))),
+        "{live:?}"
+    );
+    p.rebuild(&backend, &store, &ALL, 3).await.unwrap();
+    assert_eq!(identity_rows(store.client()).await, live);
 }
 
 // 04 §4.6–§4.8 (0004 A27): statements that say the same thing through two members of a
@@ -2182,6 +2215,56 @@ async fn inferred_links_join_entities_that_share_a_unique_value() {
     ];
     p.rebuild(&backend, &store, &order, 3).await.unwrap();
     assert_eq!(identity_rows(store.client()).await, before);
+
+    // 0126 §2 (A17); 01 §5.3: a second Wikidata item takes the value and is taken down.
+    // While it held the value nothing was linked; its erased records say nothing, so the
+    // link of the other two is back in the erasure's unit of work, as a rebuild has it.
+    // The link's row held the position of the item's record, which last changed who holds
+    // the value: it is not deleted by that position.
+    let client = append_to(
+        store.into_inner(),
+        &backend,
+        &p,
+        WIKIDATA,
+        mirror_put("WDQ43", &doi("WDQ43", "10.1/x"), 4, 143),
+    )
+    .await;
+    assert!(shared_clusters(&client).await.is_empty());
+    let taken: Vec<u64> = client
+        .query(
+            "SELECT \"offset\" FROM log.record WHERE partition = $1 AND key = 'WDQ43'
+              ORDER BY \"offset\"",
+            &[&scatter_log_postgres::ids::partition_to_db(WIKIDATA)],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| u64::try_from(r.get::<_, i64>(0)).unwrap())
+        .collect();
+    let mut store = PgLog::new(client);
+    for &offset in &taken {
+        store
+            .erase_parts(WIKIDATA, offset, &[scatter_log::body::CONTENT])
+            .await
+            .unwrap();
+    }
+    let mut cx = scatter_projection::Backend::begin(&backend).await.unwrap();
+    triplespace_projections::erasure::rederive_mirror(
+        &mut cx,
+        WIKIDATA,
+        &scatter_wikibase_model::id::EntityId::parse("WDQ43").unwrap(),
+        &taken,
+        taken[taken.len() - 1] + 1,
+    )
+    .await
+    .unwrap();
+    scatter_projection::Backend::commit(&backend, cx)
+        .await
+        .unwrap();
+    assert_eq!(shared_clusters(store.client()).await, ["WDQ42:WDQ42,XDQ10"]);
+    let live = identity_rows(store.client()).await;
+    p.rebuild(&backend, &store, &order, 3).await.unwrap();
+    assert_eq!(identity_rows(store.client()).await, live);
 }
 
 /// Every row of the cluster tables, but for a cluster's version, which counts recomputations.
@@ -2497,6 +2580,38 @@ async fn a_local_merge_makes_an_alias() {
         cluster_state(store.client()).await.0,
         ["Q7:XD=XDQ10,local=Q7", "Q8:OA=OAW1,local=Q8"]
     );
+
+    // 0126 §2 (A16); 01 §5.3: the state that brought Q8 back is erased. A replay reads it
+    // as saying nothing, so the redirect before it stands, and the erasure retires Q8
+    // again in its own unit of work.
+    let back: i64 = store
+        .client()
+        .query_one(
+            "SELECT max(\"offset\") FROM log.record WHERE partition = $1 AND key = 'Q8'",
+            &[&scatter_log_postgres::ids::partition_to_db(LOCAL)],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let back = u64::try_from(back).unwrap();
+    store
+        .erase_parts(LOCAL, back, &[scatter_log::body::CONTENT])
+        .await
+        .unwrap();
+    let mut cx = scatter_projection::Backend::begin(&backend).await.unwrap();
+    triplespace_projections::erasure::rederive(&mut cx, TENANT, LOCAL, &[back], back + 1)
+        .await
+        .unwrap();
+    scatter_projection::Backend::commit(&backend, cx)
+        .await
+        .unwrap();
+    let live = identity_rows(store.client()).await;
+    assert!(
+        live.iter().any(|r| r == &format!("retired|{TENANT}|Q8|Q6")),
+        "{live:?}"
+    );
+    p.rebuild(&backend, &store, &ALL, 3).await.unwrap();
+    assert_eq!(identity_rows(store.client()).await, live);
 }
 
 const SOURCE: u64 = 0x2007;

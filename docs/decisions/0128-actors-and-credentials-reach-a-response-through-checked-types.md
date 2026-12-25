@@ -1,8 +1,8 @@
 # 0128. Actors and credentials reach a response through checked types
 
-- **Status:** Accepted with proposed amendment (A10)
+- **Status:** Accepted with proposed amendment (A10, A11)
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-24 (A10)
+- **Updated:** 2026-12-24 (A11)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0007](0007-actor-identity.md), [0023](0023-moderation.md), [0117](0117-rollback.md), [0122](0122-credential-registries.md)
 
@@ -138,8 +138,15 @@ Replaced text: 09 §9.9.
 ### A10. A hidden account's key is in no parameter of an event, and no filter singles it out
 
 - **Date:** 2026-12-24
-- **Source:** Direct: Claude, while building 0128 §1, 2026-12-24; unconfirmed
+- **Source:** Direct: Claude, while building 0128 §1, 2026-12-24; confirmed by James, 2026-12-24
 - **Change:** extends §1
 - **Summary:** Three leaks of a hidden account's key that a code review found in the feed are closed, as A6 decided for the row's own fields. An event's parameters are searched at any depth and a string that is the key of an account hidden from the reader is written as null: a job's operator, the account a nuke was of, and the account a hidden log event was about. A feed that leaves an account's rows out, and one of the events about an account, are asked for by that account as a feed of its rows is, so each answers a reader who may not see the account as one asked for by no account. The feed's own exclusion of the reader's rows, for what is new on a watchlist, is a filter of its own and asks about no account. One call is open: any string in the parameters that equals a hidden account's key is taken out, whatever field holds it, which is broader than the three fields found and cannot miss a fourth. Chapter text: 09 §9.9, §6.3.
 
 Replaced text: 09 §6.3, the paragraph on an event about a hidden account.
+
+### A11. A feed withholds an account another tenant hides, as every other answer does
+
+- **Date:** 2026-12-24
+- **Source:** Direct: James, design discussion of 2026-12-24
+- **Change:** extends §1
+- **Summary:** The activity feed and recent changes show an account with no row on the serving tenant or the instance as A9 has the viewer show it: hidden where another tenant of the instance hides its name. The feed had asked only the serving tenant's ACLs and the instance's, so such an account showed by its key in a row's fields and in an event's parameters, and a feed asked for by it answered; the alternative, hiding per tenant in the feed alone, was not taken, since one account would then be hidden in a record's answer and shown in the feed that lists the record. Chapter text: 09 §9.9.

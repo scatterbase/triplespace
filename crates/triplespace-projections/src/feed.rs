@@ -1078,14 +1078,25 @@ async fn run<C: PgClient>(
     }
     keys.sort();
     keys.dedup();
-    let hidden = crate::acl_read::hidden_actors(
-        client,
-        tenant,
-        &keys,
-        |g| viewer.reads_in(g),
-        scatter_actors::Timestamp(micros(SystemTime::now())),
-    )
-    .await?;
+    let at = scatter_actors::Timestamp(micros(SystemTime::now()));
+    let mut hidden =
+        crate::acl_read::hidden_actors(client, tenant, &keys, |g| viewer.reads_in(g), at).await?;
+    // An account with no row here or on the instance may be another tenant's, and one
+    // that tenant hides is shown to nobody outside it, in a feed as in any other answer
+    // (09 §9.9; 0128 A11).
+    let here: std::collections::HashSet<String> =
+        crate::queries::actors::names_here_or_shared(client, tenant, &keys)
+            .await
+            .map_err(|e| crate::common::describe(&e))?
+            .into_iter()
+            .map(|row| row.0)
+            .collect();
+    let elsewhere: Vec<String> = keys
+        .iter()
+        .filter(|k| !hidden.contains(*k) && !here.contains(*k))
+        .cloned()
+        .collect();
+    hidden.extend(crate::acl_read::hidden_elsewhere(client, tenant, &elsewhere, at).await?);
     // A feed asked for by an account hidden from the viewer answers as one asked for by
     // no account (0128 A6): its rows would say what each of them withholds.
     if asked_actors(feed).iter().any(|k| hidden.contains(k)) {
