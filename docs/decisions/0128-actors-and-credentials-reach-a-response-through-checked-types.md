@@ -1,6 +1,6 @@
 # 0128. Actors and credentials reach a response through checked types
 
-- **Status:** Accepted with proposed amendment (A10, A11)
+- **Status:** Accepted
 - **Date:** 2026-12-18
 - **Updated:** 2026-12-24 (A11)
 - **Author:** James Hare / Claude Opus

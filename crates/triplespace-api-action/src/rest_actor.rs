@@ -16,7 +16,7 @@ use crate::auth::Caller;
 
 /// An actor as the REST API writes one: its key and name, or `null` for an actor hidden
 /// from the reader.
-// implements 0128 §1 (A9)
+// implements 0128 §1 (A11)
 #[must_use]
 pub fn actor_json(actor: &ShownActor) -> Value {
     match actor.key() {

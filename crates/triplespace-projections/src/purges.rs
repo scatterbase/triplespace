@@ -41,7 +41,7 @@ impl Reason {
 /// offset) made, or a reader's with no record.
 ///
 /// This is the only statement that writes the queue, so that it holds nothing but what
-/// the one type wrote: implements 0127 §2 (A4).
+/// the one type wrote: implements 0127 §2 (A7).
 ///
 /// # Errors
 ///

@@ -716,7 +716,7 @@ pub fn caching(h: &mut HeaderMap, etag: Option<&str>, inputs: &[CacheInfo]) {
         header::VARY,
         HeaderValue::from_static("Cookie, Accept-Language"),
     );
-    // implements 0127 §1 (A5): the site's pages are written by the one writer too.
+    // implements 0127 §1 (A8): the site's pages are written by the one writer too.
     policy.write(S_MAXAGE, h);
 }
 

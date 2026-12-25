@@ -25,20 +25,7 @@
 # and declared, or that names no table.
 
 undeclared = [
-  "acl",
-  "actor",
-  "block",
-  "group",
-  "job",
-  "job_reject",
-  "keyed_map",
-  "keyed_surrogate",
   "match_key",
-  "membership",
-  "mirror_hold",
-  "registry",
-  "set_member",
-  "signing_key",
 ]
 
 [[table]]
@@ -296,3 +283,94 @@ why = "A statement an inverse rule projects from one entity onto another, in the
 name = "projection_rule"
 holds = []
 why = "The pairs of properties a tenant's inverse rules are read from: property IDs and nothing a record's part holds."
+
+[[table]]
+name = "actor"
+holds = ["content", "name"]
+erase = { rederive = "actors" }
+hide = "read-time"
+why = "An account's row: its name, its raw value (an address, an imported name, a remote actor's IRI), kind, status, operator and groups, from its newest actor record. No entry point erases such a record yet (03 §9.10); replaying an erased actor record empties the name and the raw value and marks the account vanished (`actors`). A name reaches an answer only through the viewer, who withholds one an `actor` ACL hides (09 §9.9)."
+
+[[table]]
+name = "group"
+holds = ["content"]
+erase = { rederive = "actors" }
+hide = "read-time"
+why = "A permission group's current definition: its permissions and scope, from its newest group record. No entry point erases such a record yet (03 §9.10); replaying an erased group record deletes the row (`actors`). It names no target and no account."
+
+[[table]]
+name = "membership"
+holds = ["content"]
+erase = { rederive = "actors" }
+hide = "read-time"
+why = "An account's current memberships, by layer, with their expiry. No entry point erases such a record yet (03 §9.10); replaying an erased membership record writes nothing, so a rebuild has no row where the record that added it is erased and an incremental replay keeps it. A member's groups are told with the account, which the viewer may withhold."
+
+[[table]]
+name = "block"
+holds = ["content"]
+erase = { rederive = "actors" }
+hide = "read-time"
+why = "An account's current blocks, by layer: what each removes and when it lapses. No entry point erases such a record yet (03 §9.10); replaying an erased block record writes nothing, as for a membership. A block is told with its account, by the viewer."
+
+[[table]]
+name = "acl"
+holds = ["content"]
+erase = { rederive = "actors" }
+hide = "read-time"
+why = "The current ACL of a target: its restrictions, the kind of a read restriction, and what else the record says (the parts, a reserved title, a set's members and name). No entry point erases such a record yet (03 §9.10). It is read to decide what a viewer may read (`acl_read`) and by the projections that apply a restriction; hiding a target is itself a row here."
+
+[[table]]
+name = "set_member"
+holds = ["content"]
+erase = { rederive = "actors" }
+hide = "read-time"
+why = "The pages and entities a set's ACL record lists, by ID, rewritten whole from each record of the set. No entry point erases such a record yet (03 §9.10). Read with the set's ACL, by the viewer."
+
+[[table]]
+name = "signing_key"
+holds = ["content"]
+erase = { rederive = "actors" }
+hide = "read-time"
+why = "An account's registered signing keys: the public key, its ID, its validity and whether it is revoked. No entry point erases such a record yet (03 §9.10); replaying an erased registration writes nothing, so the row an incremental replay made stays and a rebuild makes none. A key is listed for its account, which the viewer may withhold."
+
+[[table]]
+name = "registry"
+holds = ["content"]
+erase = { rederive = "registry" }
+hide = "read-time"
+why = "The current configuration, an entry per kind and code, with who set it. No entry point erases such a record yet (03 §9.10); replaying an erased config record deletes its entry (`registry`). It names no target a `read` ACL hides; it is read by its kind, by the code that applies it and by the settings routes."
+
+[[table]]
+name = "keyed_surrogate"
+holds = ["content"]
+erase = { rederive = "sources" }
+hide = "read-time"
+why = "A keyed entity's surrogate number and its key, from the mapping records of the instance's log. No entry point erases such a record yet (03 §9.10); replaying an erased mapping record empties the key and keeps the number (`sources`). A key is read to resolve an ID the viewer asked for."
+
+[[table]]
+name = "keyed_map"
+holds = ["content"]
+erase = { rederive = "sources" }
+hide = "read-time"
+why = "Which upstream item of a key-mapped provider is which keyed entity, from the mirror's `put` records. A takedown is refused for a keyed entity (03 §9.10), so no erasure reaches a record that writes it yet; a later `put` of the key rewrites its rows (`sources`). It is read to rewrite a mirrored value, for an entity the viewer may see."
+
+[[table]]
+name = "mirror_hold"
+holds = ["content"]
+erase = { rederive = "sources" }
+hide = "read-time"
+why = "The keys of a mirror partition that no sync writes, each with the position of its `hold` record: an entity's ID and nothing of its content. A takedown writes the hold so that what it erased does not come back, and nothing erases a hold; releasing it deletes the row (`sources`). A sync reads it, and the query that says whether a key is held."
+
+[[table]]
+name = "job"
+holds = ["content"]
+erase = { rederive = "jobs" }
+hide = "read-time"
+why = "A job's row, from its events in the log: who ran it and for whom, its source, mode, parameters, status and counts. No entry point erases such a record yet (03 §9.10); replaying an erased job event writes nothing. A job's accounts reach an answer through the viewer, and its parameters without a hidden account's key (09 §9.9)."
+
+[[table]]
+name = "job_reject"
+holds = ["content"]
+erase = { rederive = "jobs" }
+hide = "read-time"
+why = "The first rejected lines of a job, for its page: each line's match key and the reason. No entry point erases such a record yet (03 §9.10). Read with its job, by a viewer who may see the job."

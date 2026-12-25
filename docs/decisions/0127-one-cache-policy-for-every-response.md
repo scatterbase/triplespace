@@ -1,6 +1,6 @@
 # 0127. One cache policy for every response
 
-- **Status:** Accepted with proposed amendment (A7, A8)
+- **Status:** Accepted
 - **Date:** 2026-12-18
 - **Updated:** 2026-12-24 (A8)
 - **Author:** James Hare / Claude Opus

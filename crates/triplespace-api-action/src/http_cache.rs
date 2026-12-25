@@ -123,7 +123,7 @@ pub fn tenant() -> String {
 
 /// Writes `policy` on `headers` with the deployment's `s-maxage` (`cache.s_maxage`;
 /// 03 §10.1): every answer of the API is written here, by the one writer (03 §10.4).
-// implements 0127 §1 (A5)
+// implements 0127 §1 (A8)
 pub fn write(policy: &CachePolicy, headers: &mut HeaderMap) {
     policy.write(crate::rate::cache_scope().1, headers);
 }

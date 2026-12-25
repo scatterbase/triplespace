@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-24 (A17)
+- **Updated:** 2026-12-24 (A18)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -63,6 +63,7 @@ James's question, after the daily review of 2026-12-18: **"Are there architectur
 - **Q2. Whether `ops` is declared.** Its tables hold queue rows and positions. The draft leaves it out and lets the battery's scan cover it, so a queue that copies a part of a record is found without a declaration.
 - **Q3. Whether erasing an upload's version reaches the page's creation record.** A first upload writes two records in one request: the description page's creation and the version. Both carry the upload's comment, and where the upload gave no `text` the comment is the page's text as well (12 §3.1). Erasing the version's record, as 12 §5.2 has it, erases that record's parts and leaves the same words in the other, where the battery found them (A8). The choices are to leave it so, since each is a record of its own and the page's record can be erased in its turn; to have the page's creation record carry no comment of its own, and the history show the version's; or to have the erase route offer both records when it is given a first version. The draft leaves it so and has the test say where the comment stays.
 - **Q4. Whether the purge queue keeps an erased hash.** The tag that purges a file's bytes from the caches is `blob:{scope}:{sha256}`, so the purge queue's row for an erased version holds the hash that the erasure took out of the log, and nothing takes a row of `ops.purge` away (A8). A hash is not the bytes, but it lets someone who holds the same file show that the instance held it. The choices are to prune the queue behind its slowest consumer once a row is older than some age; to tag the bytes by something that does not name them; or to accept it, as the log's own leaf for the erased part is accepted. The draft changes nothing and has the test name the column.
+- **Q5. Whether the records of accounts, groups, ACLs and jobs are erased.** Thirteen tables of `view` are written by records that no entry point erases: an actor's, a group's, a membership's, a block's, an ACL's, a signing key's, a config, a keyed mapping, a hold and a job's events (A18). Their entries name the module that applies the record, and three of those modules write nothing for an erased record, so a rebuild and an incremental replay would disagree if one were erased. The question is which of these records an erasure may take (an account's vanishing empties its name, 0010 A6, and has no route), and whether their handlers are then called in the erasure's unit of work as a revision's are (§2).
 
 ## References
 
@@ -201,3 +202,10 @@ Replaced text: 01 §5.2, the sentence on an erased entity's later composition.
 - **Summary:** The erasure of a mirror record no longer deletes inferred links by the record's position; it works out again the inferred links of every value the entity held, from who holds the value now. An inferred link's row holds the position of whichever record last changed who holds its value, so deleting by position on a takedown removed links between two other entities and left a stale link to the entity taken down; and a value the entity had made ambiguous in its namespace links the others once it is gone, which no deletion gives. The alternative, a row that holds the positions of both entities' records, is a change of the table and was not taken. Built with it: the entity's values are read from its shared identifier rows and from the links it is an end of, and it is left holding what the newest record under its key says, which is nothing after a takedown. A projection's reset of a partition still deletes the links by the partition, which is sound where it is used: a rebuild resets every partition before it replays any. Chapter text: 03 §9.10.
 
 Replaced text: 03 §9.10, the sentence on a change set's rows of the identity tables, as it applied to inferred links.
+
+### A18. Thirteen more tables of `view` are declared, and one is left that nothing writes
+
+- **Date:** 2026-12-24
+- **Source:** Direct: Claude, while building 0126 §1, 2026-12-24; unconfirmed
+- **Change:** extends §1
+- **Summary:** The tables that an account's, a group's, a membership's, a block's, an ACL's, a set's, a signing key's, a config, a keyed mapping, a mirror's put of a keyed entity, a hold and a job's records write are declared: `actor`, `group`, `membership`, `block`, `acl`, `set_member`, `signing_key`, `registry`, `keyed_surrogate`, `keyed_map`, `mirror_hold`, `job` and `job_reject`. Each holds content, and `actor` a name too. Three calls were made. No entry point erases a record that writes any of them, so each entry names the module that applies the record and says what replaying an erased one does, and that no erasure reaches it yet; the alternative, declaring that they hold nothing, would have been untrue, and building handlers for erasures no route can ask for was left to Q5. `match_key` stays in the list of undeclared tables, since nothing writes it and an entry would have to guess what its writer will hold. And a table read by the code that applies it and not through a viewer (`registry`, `mirror_hold`) says `read-time`, the nearer of the two values, with the entry saying who reads it. Chapter text: 03 §9.9.
