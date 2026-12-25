@@ -14777,7 +14777,7 @@
                 "null"
               ]
             },
-            "description": "Actors other than the author who edited the post, in the order of their first edit; `null` for one a `record` ACL hides from the viewer (architecture 19 §5). Absent when only the author edited it."
+            "description": "Actors other than the author who edited the post, in the order of their first edit; `null` for one hidden from the viewer, by a `record` ACL on the edit or an `actor` ACL on the account (architecture 19 §5; 09 §9.9). Absent when only the author edited it."
           }
         }
       },

@@ -262,7 +262,7 @@ async fn the_api_away_or_too_old_is_a_503() {
     let (status, h, html) = get(&fake, "/wiki/Main_Page", &[]).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(h[header::RETRY_AFTER], "30");
-    assert_eq!(h[header::CACHE_CONTROL], "no-store");
+    assert_eq!(h[header::CACHE_CONTROL], "private, no-store");
     assert!(html.contains("cannot reach its server"));
     let old = FakeApi {
         api_version: 0,
@@ -285,7 +285,7 @@ async fn a_siteinfo_section_that_does_not_decode_is_a_502_not_an_empty_list() {
         h.get(header::RETRY_AFTER).is_none(),
         "waiting will not mend it"
     );
-    assert_eq!(h[header::CACHE_CONTROL], "no-store");
+    assert_eq!(h[header::CACHE_CONTROL], "private, no-store");
     assert!(html.contains("could not read"), "{html}");
 }
 
@@ -304,7 +304,7 @@ async fn a_reader_over_the_rate_limit_is_a_429_with_the_apis_wait() {
         let (status, h, html) = get(&fake, path, &[]).await;
         assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{part}: {html}");
         assert_eq!(h[header::RETRY_AFTER], "17", "{part}");
-        assert_eq!(h[header::CACHE_CONTROL], "no-store", "{part}");
+        assert_eq!(h[header::CACHE_CONTROL], "private, no-store", "{part}");
         assert!(h.get(header::ETAG).is_none(), "{part}");
         assert!(html.contains("Too many requests"), "{part}: {html}");
         assert!(html.contains("Wait 17 seconds"), "{part}: {html}");
@@ -601,7 +601,7 @@ async fn at_the_auth_base_only_the_logins_pages_are_served() {
     ] {
         let (status, h, html) = get(&auth, path, &[]).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
-        assert_eq!(h[header::CACHE_CONTROL], "no-store", "{path}");
+        assert_eq!(h[header::CACHE_CONTROL], "private, no-store", "{path}");
         assert!(html.contains("There is no page at this address."), "{path}");
         // The plain frame: no wiki to navigate, search or log in to from here.
         assert!(!html.contains("Special:RecentChanges"), "{path}");

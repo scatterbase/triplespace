@@ -369,13 +369,26 @@ mod tests {
             "public, max-age=0, s-maxage=10, stale-while-revalidate=50"
         );
         assert_eq!(about.cache_tag.as_deref(), Some("page:1, tenant:lb"));
-        let wide = of(Class::Public, &[]);
+        // 0127 A8: an answer about no one target takes the lower of the default and the
+        // deployment's, so a longer one does not reach it and a shorter one does.
+        let long = |class: Class| class.policy("lb", &[]).headers(3600);
+        let wide = long(Class::Public);
         assert!(wide.cache_control.contains("max-age=0, s-maxage=60"));
         assert_eq!(wide.cache_tag.as_deref(), Some("tenant:lb"));
         assert!(
-            of(Class::Stable, &[])
+            of(Class::Public, &[])
+                .cache_control
+                .contains("max-age=0, s-maxage=10")
+        );
+        assert!(
+            long(Class::Stable)
                 .cache_control
                 .starts_with("public, max-age=60, s-maxage=60")
+        );
+        assert!(
+            of(Class::Stable, &[])
+                .cache_control
+                .starts_with("public, max-age=60, s-maxage=10")
         );
         let get = Method::GET;
         assert_eq!(

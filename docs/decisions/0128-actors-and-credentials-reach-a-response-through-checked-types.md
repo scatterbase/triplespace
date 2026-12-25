@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-24 (A11)
+- **Updated:** 2026-12-25 (A12)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0007](0007-actor-identity.md), [0023](0023-moderation.md), [0117](0117-rollback.md), [0122](0122-credential-registries.md)
 
@@ -150,3 +150,12 @@ Replaced text: 09 §6.3, the paragraph on an event about a hidden account.
 - **Source:** Direct: James, design discussion of 2026-12-24
 - **Change:** extends §1
 - **Summary:** The activity feed and recent changes show an account with no row on the serving tenant or the instance as A9 has the viewer show it: hidden where another tenant of the instance hides its name. The feed had asked only the serving tenant's ACLs and the instance's, so such an account showed by its key in a row's fields and in an event's parameters, and a feed asked for by it answered; the alternative, hiding per tenant in the feed alone, was not taken, since one account would then be hidden in a record's answer and shown in the feed that lists the record. Chapter text: 09 §9.9.
+
+### A12. A thread's posts write their author and editors from the viewer's actors
+
+- **Date:** 2026-12-25
+- **Source:** Direct: Claude, while fixing what a review of the branch found, 2026-12-25; unconfirmed
+- **Change:** extends §1
+- **Summary:** A thread's answer writes each post's author and editors from the viewer's `ShownActor`s, so a hidden account's key is on none of its posts. The thread's body had written the key each record held in `attributedTo` and `editedBy`, and had asked the viewer only for an imported post's fields: an account hidden after it posted kept its key in every read of the thread, of a revision of it and of the talk page that lists it, while the feed showed the same post as hidden, against A6. Two calls were made with it. A post by a hidden account is written as one whose author a `record` ACL hides, `userhidden` with `attributedTo` null, and a hidden editor is `null` among `editedBy`, so a reader cannot tell which of the two hid it, as a feed's row does not say. And a reader the ACL's group includes is shown the account with no flag, as the Action API shows it. An imported post's fields now follow the actor its post is written with, where they asked `Viewer::hidden_names`. A review of the branch found the gap. Chapter text: 09 §9.9.
+
+Replaced text: 09 §9.9.

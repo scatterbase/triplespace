@@ -2949,6 +2949,158 @@ async fn anothers_post_needs_ts_editpost() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
 }
 
+/// A hidden account's key is on none of its posts (09 §9.9, §6.3; 0128 §1, A12): the post
+/// it wrote reads as one whose author is hidden, and the post it edited names an editor
+/// who is `null`, in the thread's own read, with the posts rendered, and in the talk
+/// page's one read. A reader in the ACL's group is shown the account as before.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn a_hidden_accounts_posts_name_no_one() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (mut alice, token, scope, database) = signed_in_at("hiddenposter").await;
+    let r = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(
+                json!({"subject": "Shelving", "target": {"kind": "page", "id": scope},
+                "text": "By sizee?", "token": token}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let thread = r.body["thread"].as_u64().unwrap();
+    let opening = r.body["revid"].as_u64().unwrap();
+    let path = format!("/thread/{thread}");
+
+    // Bob may edit another's post, so he corrects Alice's and answers it.
+    let mut bob = account(&alice.router, "Bob", "bob-secret-12345").await;
+    let rights = alice
+        .api("action=query&meta=tokens&type=userrights")
+        .await["query"]["tokens"]["userrightstoken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = alice
+        .api_post(&format!(
+            "action=userrights&user=Bob&add=sysop&token={}",
+            enc(&rights)
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    let bob_token = bob.csrf().await;
+    let read = bob.rest("GET", &path, None).await;
+    let base = read.body["base"].as_u64().unwrap();
+    let talk = read.body["home"]["talk_page_id"].as_u64().unwrap();
+    let r = bob
+        .rest(
+            "PUT",
+            &format!("{path}/post/{opening}"),
+            Some(json!({"text": "By size?", "base": base, "token": bob_token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = bob
+        .rest(
+            "POST",
+            &format!("{path}/post"),
+            Some(json!({"inReplyTo": opening, "text": "By subject.", "token": bob_token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let reply = r.body["revid"].as_u64().unwrap();
+
+    let (db, conn) = database
+        .parse::<Config>()
+        .unwrap()
+        .connect(NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    let bob_key: String = db
+        .query_one(
+            "SELECT actor_key FROM view.actor WHERE tenant = $1 AND name = 'Bob'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let post = |body: &Value, id: u64| {
+        body["posts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == id)
+            .cloned()
+            .unwrap_or_else(|| panic!("post {id} in {body}"))
+    };
+    // Until he is hidden, every reader is shown him.
+    let seen = anon.rest("GET", &path, None).await.body;
+    assert_eq!(post(&seen, reply)["attributedTo"], bob_key, "{seen}");
+    assert_eq!(post(&seen, opening)["editedBy"], json!([bob_key]), "{seen}");
+
+    // His name is hidden from everyone outside `owner`, which Alice is in.
+    common::write_acl(
+        &db,
+        TENANT,
+        &format!("acl:actor:{bob_key}"),
+        "owner",
+        "moderation",
+        None,
+    )
+    .await;
+    let quoted = format!("\"{bob_key}\"");
+    let reads = [
+        path.clone(),
+        format!("{path}?html=1"),
+        format!("/page/{talk}/threads?posts=1"),
+        format!("/page/{talk}/threads?posts=html"),
+    ];
+    for uri in &reads {
+        let r = anon.rest("GET", uri, None).await;
+        assert_eq!(r.status, StatusCode::OK, "{uri}: {}", r.body);
+        let text = r.body.to_string();
+        assert!(!text.contains(&quoted), "{uri}: {text}");
+        assert!(!text.contains("Bob"), "{uri}: {text}");
+        let body = if uri.contains("/threads") {
+            r.body["threads"][0]["thread"].clone()
+        } else {
+            r.body.clone()
+        };
+        let his = post(&body, reply);
+        assert_eq!(his["attributedTo"], Value::Null, "{uri}: {his}");
+        assert_eq!(his["userhidden"], true, "{uri}: {his}");
+        assert_eq!(his["content"], "By subject.", "{uri}: {his}");
+        assert!(his.get("author").is_none_or(Value::is_null), "{uri}: {his}");
+        let hers = post(&body, opening);
+        assert_eq!(hers["editedBy"], json!([null]), "{uri}: {hers}");
+        assert!(hers.get("userhidden").is_none(), "{uri}: {hers}");
+        if uri.contains("html") {
+            assert_eq!(hers["editors"], json!([null]), "{uri}: {hers}");
+            assert_eq!(hers["author"], "Alice", "{uri}: {hers}");
+        }
+    }
+    // The ACL's group is shown him as before.
+    let seen = alice
+        .rest("GET", &format!("{path}?html=1"), None)
+        .await
+        .body;
+    assert_eq!(post(&seen, reply)["attributedTo"], bob_key, "{seen}");
+    assert_eq!(post(&seen, reply)["author"], "Bob", "{seen}");
+    assert!(post(&seen, reply).get("userhidden").is_none(), "{seen}");
+    assert_eq!(post(&seen, opening)["editedBy"], json!([bob_key]), "{seen}");
+    assert_eq!(post(&seen, opening)["editors"], json!(["Bob"]), "{seen}");
+}
+
 /// A site over the API, as the server mounts it.
 fn site_over(api: &Router) -> Router {
     api.clone()

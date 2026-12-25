@@ -8,8 +8,11 @@
 //! order, and `base`, the offset a later write names. A `record` ACL hides a post's text
 //! or author from those outside its group (`texthidden`, `userhidden`, the part itself
 //! omitted); erased text is `texthidden` and `erased`. A post that actors other than its
-//! author edited names them in `editedBy`, `null` for one hidden from the viewer. Whether
-//! the viewer may read the thread at all is the caller's gate.
+//! author edited names them in `editedBy`, `null` for one hidden from the viewer. An
+//! author or an editor is written from the viewer's [`ShownActor`], so an account whose
+//! name an `actor` ACL hides from the viewer is written as a record's hidden author is,
+//! with no key (09 §9.9; 0128 §1). Whether the viewer may read the thread at all is the
+//! caller's gate.
 //!
 //! [`kept_body`] and [`kept_listing`] keep a thread and a talk page's listing in L1, under
 //! `th:` and `tp:`, for their visibility set (03 §9.4, §12.1; 0119 A9).
@@ -24,6 +27,7 @@ use serde_json::{Value, json};
 use triplespace_projections::acl_read::{Hidden, record_acls};
 use triplespace_projections::common::{Partitions, partition_of};
 use triplespace_projections::feed::iso8601;
+use triplespace_projections::shown::ShownActor;
 use triplespace_projections::threads::{read_record, text};
 
 /// The thread's body as the viewer may see it, as of revision `upto` (the latest when
@@ -121,31 +125,30 @@ pub async fn body_refusing<C: PgClient + triplespace_projections::common::Partit
         })
         .collect();
     let thread = Thread::replay(folded.iter().map(|(r, _)| r)).map_err(|e| e.to_string())?;
+    // Each post's author and editors as this viewer may see them (09 §9.9; 0128 §1): the
+    // only form a post writes one in, so a hidden account's key is in no answer. An
+    // imported post's fields name its author (0090 §9), so they follow it too (09 §6.3).
+    let written: Vec<String> = thread
+        .posts()
+        .iter()
+        .flat_map(|p| std::iter::once(&p.actor).chain(p.edits.iter().filter_map(|e| actors.get(e))))
+        .cloned()
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let authors = triplespace_projections::acl_read::Viewer::for_actors(tenant, who, at)
+        .actors(client, &written)
+        .await?;
     let shown = redactions(
-        client, tenant, partition, &thread, &offsets, &actors, &erased, who, at,
+        client, tenant, partition, &thread, &offsets, &actors, &authors, &erased, who, at,
     )
     .await?;
     let statuses = Statuses::embedded();
     let (mut attachments, left_out) =
         attachments_json(client, tenant, &thread, &appended, hidden).await?;
     let home = attachments.remove(0);
-    // An imported post's fields name its author (0090 §9), so they follow the author's
-    // name where an `actor` ACL hides it (09 §6.3). Asked only where a post was imported.
-    let nameless = if imported.is_empty() {
-        HashSet::new()
-    } else {
-        let authors: Vec<String> = actors
-            .values()
-            .cloned()
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
-        triplespace_projections::acl_read::Viewer::for_actors(tenant, who, at)
-            .hidden_names(client, &authors)
-            .await?
-    };
     let refused = left_out
-        || !nameless.is_empty()
+        || authors.values().any(ShownActor::is_hidden)
         || shown.values().any(|sh| {
             (sh.text.hidden && !sh.text.visible)
                 || (sh.user.hidden && !sh.user.visible)
@@ -159,7 +162,7 @@ pub async fn body_refusing<C: PgClient + triplespace_projections::common::Partit
         "category": match thread.category(statuses) { Category::Open => "open", Category::Closed => "closed" },
         "home": home,
         "listings": attachments,
-        "posts": notes(&thread, &texts, &appended, &shown, &imported, &nameless),
+        "posts": notes(&thread, &texts, &appended, &shown, &imported, &authors),
         "base": last_offset,
     });
     Ok(Some((body, refused)))
@@ -287,6 +290,7 @@ async fn redactions<C: Partitions>(
     thread: &Thread,
     offsets: &HashMap<u64, u64>,
     actors: &HashMap<u64, String>,
+    authors: &HashMap<String, ShownActor>,
     erased: &HashSet<u64>,
     who: &Effective,
     at: Timestamp,
@@ -304,7 +308,7 @@ async fn redactions<C: Partitions>(
                     text: part(acl_of(p.text), "text", who, at),
                     user: part(acl_of(p.revid), "attestation", who, at),
                     erased: erased.contains(&p.text),
-                    edited_by: editors(p, actors, |r| {
+                    edited_by: editors(p, actors, authors, |r| {
                         part(acl_of(r), "attestation", who, at).visible
                     }),
                 },
@@ -313,11 +317,22 @@ async fn redactions<C: Partitions>(
         .collect())
 }
 
+/// The key the viewer is shown for an actor: `None` for one hidden from them, and for one
+/// that was not asked for, so that no key is written but a [`ShownActor`]'s.
+fn shown_key(authors: &HashMap<String, ShownActor>, actor: &str) -> Option<String> {
+    authors
+        .get(actor)
+        .and_then(ShownActor::key)
+        .map(str::to_string)
+}
+
 /// The actors other than a post's author who edited it, in the order of their first edit;
-/// `None` for one the viewer may not see.
+/// `None` for one the viewer may not see: one whose edit a `record` ACL hides the author
+/// of, and one whose name an `actor` ACL hides (09 §6.3).
 fn editors(
     p: &scatter_threads::Post,
     actors: &HashMap<u64, String>,
+    authors: &HashMap<String, ShownActor>,
     visible: impl Fn(u64) -> bool,
 ) -> Vec<Option<String>> {
     let mut seen = HashSet::new();
@@ -327,7 +342,7 @@ fn editors(
         if *a == p.actor || !seen.insert(a.clone()) {
             continue;
         }
-        out.push(visible(*e).then(|| a.clone()));
+        out.push(visible(*e).then(|| shown_key(authors, a)).flatten());
     }
     out
 }
@@ -339,7 +354,7 @@ fn notes(
     appended: &HashMap<u64, u64>,
     shown: &HashMap<u64, Shown>,
     imported: &HashMap<u64, ImportedFrom>,
-    nameless: &HashSet<String>,
+    authors: &HashMap<String, ShownActor>,
 ) -> Vec<Value> {
     let posts = thread.posts();
     let mut children: HashMap<Option<u64>, Vec<usize>> = HashMap::new();
@@ -354,11 +369,13 @@ fn notes(
         .unwrap_or_default();
     while let Some((k, depth)) = stack.pop() {
         let p = &posts[k];
+        // implements 0128 §1 (A12)
+        let author = shown_key(authors, &p.actor);
         let mut note = json!({
             "type": "Note",
             "id": p.revid,
             "inReplyTo": p.parent,
-            "attributedTo": p.actor,
+            "attributedTo": author,
             "published": appended.get(&p.revid).map(|t| iso8601(*t)),
             "updated": p.edits.last().and_then(|r| appended.get(r)).map(|t| iso8601(*t)),
             "mediaType": p.media_type,
@@ -379,7 +396,8 @@ fn notes(
         if sh.erased || !sh.text.visible {
             note["content"] = Value::Null;
         }
-        if sh.user.hidden {
+        // A hidden account's post reads as one whose author a `record` ACL hides.
+        if sh.user.hidden || author.is_none() {
             note["userhidden"] = json!(true);
             if !sh.user.visible {
                 note["attributedTo"] = Value::Null;
@@ -409,7 +427,8 @@ fn notes(
             let mut from = serde_json::Map::new();
             let named = |revid: u64, actor: &str| {
                 let sh = shown.get(&revid).cloned().unwrap_or_default();
-                (!sh.user.hidden || sh.user.visible) && !nameless.contains(actor)
+                (!sh.user.hidden || sh.user.visible)
+                    && authors.get(actor).is_some_and(|a| !a.is_hidden())
             };
             let user_shown = named(p.revid, &p.actor);
             let id_shown = user_shown
