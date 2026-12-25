@@ -1,0 +1,176 @@
+# The outputs (09 §9.8 rule 3; 03 §9.9; 0118 §12; 0126 §1).
+#
+# DRAFT (0126 A19): no crate embeds this file yet, and its fields, its values and its list
+# are to be confirmed (0118 A4). The entries were written from a reading of the code on
+# 2026-12-24.
+#
+# An output is anything that holds or sends content other than a response built for the
+# viewer who asked. Each says here who its audience is and what erasure and hiding do to it.
+#
+# An entry:
+#   name      the output.
+#   audience  "public": it holds only the public form, what a reader with no account is
+#             shown. "viewer": it is built through one viewer and kept under what that
+#             viewer may read.
+#   stored    where it is kept or sent: tables, a key prefix, a directory, another system.
+#   holds     as in `view-tables.toml`: "content", "comment", "attestation", "name";
+#             `[]` with `why` for an output that holds none.
+#   erase     where `holds` is not empty, how an erasure reaches it:
+#             { rederive = "<handler>" }, rewritten from the log in the erasure's unit of
+#             work (03 §9.10); "purge", dropped by tag or key through the purge queue
+#             (03 §9.6); { expires = "<ceiling>" }, kept until a ceiling.
+#   hide      where `holds` is not empty, how a deletion, a hiding or a `read` restriction
+#             reaches it: "read-time", { flag = "<handler>" }, "purge" or
+#             { expires = "<ceiling>" }.
+#   gap       what does not reach it yet, where something does not. An entry with a `gap`
+#             is not as 03 §9.9 has it; the list of them is 0126 Q6.
+#   why       what it holds and how it is reached.
+#
+# Not outputs: a backup and an instance export are system work and no route serves them
+# (09 §9.8 rule 3). Not built, so not listed: Atom feeds (a list is built per request from
+# `view.activity`), sitemaps, outbound federation, a stored render of a page, the fragment
+# cache, and the update stream's batch files.
+
+[[output]]
+name = "update-stream"
+audience = "public"
+stored = "view.rdf_delta, view.rdf_shown, view.rdf_node, view.rdf_overlay; served by GET /updates"
+holds = ["content"]
+erase = { rederive = "updates" }
+hide = { flag = "updates" }
+gap = "A read restriction on a namespace or on a graph queues no work for the stream, so the deltas stored before it are as they were until `updates.retention` (30 days) takes them."
+why = "The triples each entity's public form gained and lost. An erasure rewrites the entity's stored deltas to patterns in its unit of work (`triplespace_rdf::updates::erased`); a deletion or a read restriction on an entity or on a set queues the entity, and the consumer retracts it. Its tables are declared in `view-tables.toml`."
+
+[[output]]
+name = "query-store"
+audience = "public"
+stored = "an operator's SPARQL store, which `triplespace sparql-sync` feeds from the update stream"
+holds = ["content"]
+erase = { rederive = "updates" }
+hide = { flag = "updates" }
+gap = "It is reached only as the stream's deletions, while its feeder follows the stream: a store that falls behind `updates.retention` is told to load a dump again, and whatever the stream misses the store keeps."
+why = "A copy of the public form outside the instance. The instance holds no quad store of its own and serves no SPARQL endpoint."
+
+[[output]]
+name = "dumps"
+audience = "public"
+stored = "{dumps.dir}/{tenant}/{name}/ with its bundle/; served under /dumps/"
+holds = ["content", "comment", "attestation", "name"]
+erase = { expires = "dumps.keep" }
+hide = "read-time"
+gap = "An erasure withdraws no dump: a dump taken before it is served until `dumps.keep` (7 dumps) pushes it out. A dump is withdrawn by a suppression alone; a deletion, a hiding that is no suppression and a confidential restriction withdraw none. A file asked for by name is sent as immutable for a year, with its tenant's tag alone."
+why = "The RDF dumps and the public log bundle of a tenant an anonymous reader may read, written with the erased and hidden parts left out as they stood. A dump that predates a suppression is not served (`Withdrawn`) and is deleted when the next dump is written."
+
+[[output]]
+name = "search-pages"
+audience = "public"
+stored = "view.page_text"
+holds = ["content"]
+erase = { rederive = "pages" }
+hide = "read-time"
+why = "The search vector of each page's latest text. Postgres is the only index; the table is declared in `view-tables.toml`."
+
+[[output]]
+name = "search-terms"
+audience = "public"
+stored = "view.term"
+holds = ["content"]
+erase = { rederive = "entities" }
+hide = "read-time"
+why = "Labels, descriptions and aliases, for search and suggestion. An erasure composes the entity again in its unit of work, which rewrites its rows."
+
+[[output]]
+name = "reports"
+audience = "public"
+stored = "view.report_entry"
+holds = ["content"]
+erase = { rederive = "reports" }
+hide = { flag = "reports" }
+why = "The stored reports' rows: titles and categories with counts. An erasure recomputes them in its unit of work; a page put behind a read restriction leaves once the worker has applied the key the ACL queued."
+
+[[output]]
+name = "statistics"
+audience = "public"
+stored = "view.site_stats"
+holds = []
+why = "Counts of a tenant's pages, edits, files, users and entities; no text of a record."
+
+[[output]]
+name = "inbox"
+audience = "viewer"
+stored = "private.inbox"
+holds = []
+why = "A recipient's notifications as positions and IDs; the notifier deletes the rows for an erased or hidden record, and what a row points at is read through the viewer when the inbox is."
+
+[[output]]
+name = "mail"
+audience = "viewer"
+stored = "ops.delivery, then the deployment's mail transport"
+holds = []
+why = "Verification codes and security notices to an account's own address. No notification of content is sent by mail, so no part of a record leaves this way."
+
+[[output]]
+name = "media"
+audience = "public"
+stored = "the blob store: a file version's bytes and its thumbnails"
+holds = ["content"]
+erase = { rederive = "files" }
+hide = { flag = "moderation" }
+why = "An erasure queues the bytes of a hash nothing references any more, and their thumbnails, for destruction (`files::erased`); a read restriction on the version sets its visibility bits and queues its `blob:` and `file:` tags."
+
+[[output]]
+name = "export-files"
+audience = "viewer"
+stored = "the blob store, {tenant}/job/{job}/export.xml and export.cbor"
+holds = ["content", "comment", "name"]
+erase = { expires = "export.keep_days" }
+hide = { expires = "export.keep_days" }
+gap = "Nothing reaches a kept file: a revision erased or hidden after the job ran stays in it until `export.keep_days` (7 days), which is past the ceilings of 03 §12.1."
+why = "The file an export job wrote with its submitter's rights, kept for the submitter to fetch."
+
+[[output]]
+name = "cache-l0"
+audience = "public"
+stored = "each server process"
+holds = ["content"]
+erase = "purge"
+hide = "purge"
+why = "Lookups a request repeats: partitions, clusters, the registry, ACLs and sets, and versions: what config and ACL records say, and IDs. The L0 epoch and a notification drop what changed, and a version is kept five seconds."
+
+[[output]]
+name = "label-cache"
+audience = "public"
+stored = "each server process"
+holds = ["content"]
+erase = { expires = "entities.label_ttl" }
+hide = { expires = "entities.label_ttl" }
+gap = "A label fetched from another site is kept for `entities.label_ttl` (7 days), which is past the ceilings of 03 §12.1; it is that site's content and no erasure here names it."
+why = "Labels and titles of entities and pages on other sites, fetched to show a value."
+
+[[output]]
+name = "cache-l1"
+audience = "public"
+stored = "Valkey, under the instance's cache epoch: the families e:, t:, prov:, d:, th:, tp: and sug:"
+holds = ["content", "comment", "name"]
+erase = "purge"
+hide = "purge"
+why = "Composed entities, terms, provenance, diffs, threads and suggestions, each keyed as the public form, with what a viewer may not see taken out on every read. An erasure and a restriction move the generation, so the keys are unreachable at once, and queue the tags by which the purge pass deletes the bytes; every family has a ceiling of 24 hours or less (03 §12.1)."
+
+[[output]]
+name = "cache-l2"
+audience = "public"
+stored = "the reverse proxy or CDN in front of the instance, and readers' browsers"
+holds = ["content", "comment", "name"]
+erase = "purge"
+hide = "purge"
+gap = "A proxy with no purge address keeps media bytes up to 30 days, and a browser keeps them a day and a named dump file a year; no purge reaches a browser."
+why = "Whole anonymous responses, kept by `Cache-Control` and named by `Cache-Tag`. The purge hook sends the queued tags to the proxy; one that cannot purge is given a short `s-maxage` instead (03 §9.6 step 3)."
+
+[[output]]
+name = "web-cache"
+audience = "public"
+stored = "the web tier: memory, or Valkey under web:"
+holds = ["content", "comment", "name"]
+erase = { expires = "PT1H" }
+hide = { expires = "PT1H" }
+why = "The API's anonymous answers, kept by the web tier and revalidated on every use, but for an answer with a `max-age`, used for at most 60 seconds. An entry not asked for again is dropped after an hour, and one whose answer is no longer cacheable when it is."
