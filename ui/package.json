@@ -115,12 +115,12 @@
 		"@wikimedia/codex-design-tokens": "2.9.0",
 		"@wikimedia/codex-icons": "2.9.0",
 		"banana-i18n": "2.4.1",
-		"vue": "3.5.47"
+		"vue": "3.5.48"
 	},
 	"devDependencies": {
 		"@axe-core/playwright": "4.14.1",
-		"@playwright/test": "1.66.0",
-		"@vitejs/plugin-vue": "6.1.1",
+		"@playwright/test": "1.66.1",
+		"@vitejs/plugin-vue": "6.1.2",
 		"@vue/test-utils": "2.6.0",
 		"eslint": "8.57.1",
 		"eslint-config-wikimedia": "0.33.1",
@@ -129,9 +129,9 @@
 		"smol-toml": "1.9.1",
 		"stylelint-config-wikimedia": "0.21.1",
 		"typescript": "5.9.3",
-		"vite": "8.4.4",
+		"vite": "8.4.5",
 		"vitest": "5.1.2",
-		"vue-tsc": "3.4.1"
+		"vue-tsc": "3.4.4"
 	},
 	"overrides": {
 		"minimatch@>=7.0.0 <11.0.1": "^11.0.1",
