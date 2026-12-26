@@ -17,6 +17,15 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   TRUE, INHERIT FALSE` (the roles must exist: run the tests once, or create them `NOLOGIN`). CI
   runs as the `postgres` superuser, which may set any role. `cargo test --workspace` stops at the
   first failing test binary; use `--no-fail-fast` to run the rest.
+- On James's Mac a test binary that was just built waits about a minute before its first run
+  (seen 2026-12-25: `sample` shows the process in `_dyld_start` at no CPU, then the tests take
+  milliseconds; the cause was not looked into). A binary that has run once starts at once. So
+  `cargo test --workspace --no-fail-fast`, some 120 binaries and the doc tests, takes over two
+  hours after a change near the bottom of the crate map, and the server's suite about one. Run
+  the crates a change touches and every crate that uses what it changed, and say which: two
+  changes to the headers `triplespace-cache-control` writes (2026-12-22 and 2026-12-24) left four
+  of `triplespace-ui`'s site tests and a unit test of `triplespace-api-action` asserting the
+  old values until 2026-12-25, because the runs named the crates edited and the server.
 - Two runs of the database tests may share a Postgres server, since 2026-12-17: a test names
   its database with `triplespace_db::scratch::name`, which adds the run's process ID
   (`tsmoderation_test_marker_p41877`). Before that the name was the test's alone and each test

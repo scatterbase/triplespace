@@ -17,6 +17,7 @@ pub struct CacheInfo {
     /// Whether the API sent it `public`, with no tag this build cannot read: a page
     /// drawn from an answer with such a tag could not be reached by that tag's purge, so
     /// the answer counts as the reader's alone and no proxy keeps the page (03 §10.5).
+    /// A `Cache-Tag` header that is not text holds tags this build cannot read.
     pub public: bool,
     /// Its `ETag`.
     pub etag: Option<String>,
@@ -37,19 +38,24 @@ impl CacheInfo {
             .get(header::ETAG)
             .and_then(|v| v.to_str().ok())
             .map(str::to_string);
-        let sent: Vec<&str> = h
-            .get(triplespace_cache_control::CACHE_TAG)
-            .and_then(|v| v.to_str().ok())
-            .map(|v| {
-                v.split(',')
-                    .map(str::trim)
-                    .filter(|t| !t.is_empty())
-                    .collect()
-            })
-            .unwrap_or_default();
+        // Every `Cache-Tag` line the answer carries. One that is not text is a line of
+        // tags this build cannot read, which is not a line of no tags.
+        let lines: Vec<Option<&str>> = h
+            .get_all(triplespace_cache_control::CACHE_TAG)
+            .iter()
+            .map(|v| v.to_str().ok())
+            .collect();
+        let readable = lines.iter().all(Option::is_some);
+        let sent: Vec<&str> = lines
+            .iter()
+            .flatten()
+            .flat_map(|v| v.split(','))
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .collect();
         let tags: Vec<Tag> = sent.iter().filter_map(|t| Tag::parse(t)).collect();
         Self {
-            public: public && tags.len() == sent.len(),
+            public: public && readable && tags.len() == sent.len(),
             etag,
             tags,
         }
@@ -818,5 +824,42 @@ mod tests {
             assert!(!c.public, "{unknown}");
             assert_eq!(c.tags, [Tag::Page(12)], "{unknown}");
         }
+    }
+
+    // 0127 §2 (A9); 03 §10.5: a `Cache-Tag` that is not text holds tags this build cannot
+    // read, so the answer is not public, where it read as an answer with no tags and
+    // stayed public. A tag as the API writes it is ASCII, and is read whatever its ID
+    // holds; and every line of the header is read.
+    #[test]
+    fn an_answer_whose_tags_are_not_text_is_not_public() {
+        let of = |lines: &[&[u8]]| {
+            let mut h = HeaderMap::new();
+            h.insert(header::CACHE_CONTROL, "public, max-age=0".parse().unwrap());
+            for line in lines {
+                h.append(
+                    "cache-tag",
+                    axum::http::HeaderValue::from_bytes(line).unwrap(),
+                );
+            }
+            CacheInfo::of(&ApiResponse {
+                status: StatusCode::OK,
+                headers: h,
+                body: Vec::new(),
+            })
+        };
+        let raw = of(&["entity:keyword:café, tenant:lb".as_bytes()]);
+        assert!(!raw.public);
+        assert!(raw.tags.is_empty());
+        let keyword = Tag::Entity("keyword:café".into());
+        let written = format!("{keyword}, tenant:lb");
+        assert!(written.is_ascii(), "{written}");
+        let read = of(&[written.as_bytes()]);
+        assert!(read.public);
+        assert_eq!(read.tags, [keyword.clone(), Tag::Tenant("lb".into())]);
+        // A second line is read with the first, and one that is not text spoils both.
+        let two = of(&[b"page:12", keyword.to_string().as_bytes()]);
+        assert!(two.public);
+        assert_eq!(two.tags, [Tag::Page(12), keyword]);
+        assert!(!of(&[b"page:12", "entity:keyword:café".as_bytes()]).public);
     }
 }

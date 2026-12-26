@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-24 (A8)
+- **Updated:** 2026-12-25 (A9)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0039](0039-files-and-media.md), [0056](0056-security-model.md), [0057](0057-web-tier.md), [0118](0118-enforcement-below-the-handler.md)
 
@@ -137,3 +137,10 @@ Replaced text: 03 §9.6 step 3, the clause on the API's answers; 03 §10.4, the 
 - **Summary:** A list, a feed or another answer about no one target is written with the lower of the default `s-maxage`, 60 seconds, and `cache.s_maxage`, and its `stale-while-revalidate` follows it down. A5 held such an answer to the default whatever was set, so that a deployment that raised the setting for a proxy that purges by tag did not lengthen an answer no purge reaches; that still holds. But a deployment lowers the setting because its proxy cannot purge at all, and for that proxy a list is as stale as any other answer, so the lower value reaches it. A stable answer's `s-maxage` follows the same rule; what clients keep of it is unchanged. Chapter text: 03 §9.6, §10.1, §10.4; 23 §3.6.
 
 Replaced text: 03 §9.6 step 3, §10.1 and §10.4, the clauses that held such an answer to 60 seconds whatever is set; 23 §3.6, the same clause of the `cache.s_maxage` row.
+
+### A9. A tag is written in ASCII, and an answer whose tags cannot be carried or read is not public
+
+- **Date:** 2026-12-25
+- **Source:** Direct: Claude, while fixing what a review of the branch found, 2026-12-25; unconfirmed
+- **Change:** extends §2
+- **Summary:** A tag is written in ASCII: of the text it is made of, every byte outside printable ASCII, and a space, a comma and a percent sign, is written `%XX`, and `Tag::parse` decodes it. The site's client counts an answer as not public where a `Cache-Tag` line is not text, and reads every line of the header. A review of the branch found that a tag of a keyed ID with a letter outside ASCII, such as `entity:keyword:café`, was written raw: the client could not read the header as text, read it as an answer with no tags, and left the page public with none of its inputs' tags, against A4; and a tag whose ID held a comma or a space was split by every reader of the list, so its purge matched nothing. James agreed to both changes as proposed on 2026-12-25; the particulars are Claude's. Which bytes are escaped: those three and everything outside printable ASCII, so that every minted ID, and every tag written until now that could be read, keeps its spelling. A percent sign that begins no escape names no tag. Any other byte that would have been escaped and is not reads as itself, so a row the purge queue has held since before the change is read as it was written, unless its ID holds a percent sign, which only a notation's text can: L1's reader then reads another ID or none, and deletes nothing of that entity's for the row. A proxy's copy made before the change under a raw tag of an ID with any of these bytes is not reached by a purge queued after it, and lapses with its `s-maxage`. And the writer makes an answer private where its `Cache-Tag` is no header value, where it left the answer public with no tags; no tag of the type is such a value now. The alternative, the client's change alone, was not taken: a page about such an entity would never be kept by a proxy, and the comma and the space would still split. Chapter text: 03 §10.5.

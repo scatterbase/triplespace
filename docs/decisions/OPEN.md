@@ -225,6 +225,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0127 A4](0127-one-cache-policy-for-every-response.md#a4-responses-name-subjects-and-the-purge-queue-has-one-writer) | 2026-12-23 | Responses name subjects, and the purge queue has one writer |
 | [0127 A6](0127-one-cache-policy-for-every-response.md#a6-the-store-takes-a-key-and-nothing-else) | 2026-12-24 | The store takes a key and nothing else |
 | [0127 A7](0127-one-cache-policy-for-every-response.md#a7-hiding-a-post-purges-the-talk-pages-that-list-its-thread-the-check-reads-a-headers-value-in-any-order) | 2026-12-24 | Hiding a post purges the talk pages that list its thread; the check reads a header's value in any order |
+| [0127 A9](0127-one-cache-policy-for-every-response.md#a9-a-tag-is-written-in-ascii-and-an-answer-whose-tags-cannot-be-carried-or-read-is-not-public) | 2026-12-25 | A tag is written in ASCII, and an answer whose tags cannot be carried or read is not public |
 | [0128 A1](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a1-a-record-names-no-actor-hidden-from-anyone) | 2026-12-20 | A record names no actor hidden from anyone |
 | [0128 A2](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a2-the-checked-credential-types-as-built) | 2026-12-22 | The checked credential types as built |
 | [0128 A3](0128-actors-and-credentials-reach-a-response-through-checked-types.md#a3-shownactor-and-the-viewers-makers-before-the-lists-use-them) | 2026-12-22 | `ShownActor` and the viewer's makers, before the lists use them |

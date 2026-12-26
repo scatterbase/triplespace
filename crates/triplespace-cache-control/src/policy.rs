@@ -378,25 +378,36 @@ impl CachePolicy {
     /// off an answer whose policy has none, so that a response made private or unstorable
     /// after it was built keeps no tag; `Vary` is written where the response has none,
     /// since a surface that varies by more (the site's pages, by the cookie) says so
-    /// first. A value that is not a header's is left out: a tag is made of IDs and slugs.
+    /// first.
     pub fn write(&self, s_maxage: u32, headers: &mut HeaderMap) {
-        let written = self.headers(s_maxage);
-        if let Ok(v) = HeaderValue::from_str(&written.cache_control) {
-            headers.insert(CACHE_CONTROL, v);
+        write_headers(&self.headers(s_maxage), headers);
+    }
+}
+
+/// Writes `written` on a response's headers, for [`CachePolicy::write`]. A `Cache-Tag`
+/// that is no header value cannot be carried, and a public answer without one of its tags
+/// is an answer that tag's purge never reaches (03 §10.5): it is written private instead.
+/// A [`Tag`] is written in ASCII, so none of this crate's is such a value (0127 A9).
+fn write_headers(written: &Headers, headers: &mut HeaderMap) {
+    let tag = written.cache_tag.as_deref().map(HeaderValue::from_str);
+    if matches!(tag, Some(Err(_))) {
+        return write_headers(&CachePolicy::private().headers(0), headers);
+    }
+    if let Ok(v) = HeaderValue::from_str(&written.cache_control) {
+        headers.insert(CACHE_CONTROL, v);
+    }
+    match tag {
+        Some(Ok(v)) => {
+            headers.insert(CACHE_TAG, v);
         }
-        match written.cache_tag.map(|t| HeaderValue::from_str(&t)) {
-            Some(Ok(v)) => {
-                headers.insert(CACHE_TAG, v);
-            }
-            Some(Err(_)) | None => {
-                headers.remove(CACHE_TAG);
-            }
+        Some(Err(_)) | None => {
+            headers.remove(CACHE_TAG);
         }
-        if let Some(vary) = written.vary
-            && !headers.contains_key(VARY_HEADER)
-        {
-            headers.insert(VARY_HEADER, HeaderValue::from_static(vary));
-        }
+    }
+    if let Some(vary) = written.vary
+        && !headers.contains_key(VARY_HEADER)
+    {
+        headers.insert(VARY_HEADER, HeaderValue::from_static(vary));
     }
 }
 
@@ -610,6 +621,39 @@ mod tests {
         );
         let other = CachePolicy::public(proof(), "other", [Subject::Page(1)]).unwrap();
         assert_eq!(page().meet(other), CachePolicy::private());
+    }
+
+    // 0127 §2 (A9); 03 §10.5: an ID of any text is carried as a header's value, and an
+    // answer whose tags could not be is private, never public without them.
+    #[test]
+    fn a_tag_of_any_text_is_carried_or_the_answer_is_private() {
+        let mut h = HeaderMap::new();
+        CachePolicy::public(
+            proof(),
+            "lb",
+            [Subject::Entity("keyword:café, au lait".into())],
+        )
+        .unwrap()
+        .write(10, &mut h);
+        assert_eq!(
+            h[CACHE_TAG].to_str().unwrap(),
+            "entity:keyword:caf%C3%A9%2C%20au%20lait, tenant:lb"
+        );
+        assert!(h[CACHE_CONTROL].to_str().unwrap().starts_with("public"));
+
+        let mut h = HeaderMap::new();
+        h.insert(CACHE_TAG, HeaderValue::from_static("page:1"));
+        write_headers(
+            &Headers {
+                cache_control: "public, max-age=0, s-maxage=10".into(),
+                cache_tag: Some("entity:a\nb, tenant:lb".into()),
+                vary: Some(VARY),
+            },
+            &mut h,
+        );
+        assert_eq!(h[CACHE_CONTROL], "private, no-cache");
+        assert!(!h.contains_key(CACHE_TAG));
+        assert!(!h.contains_key(VARY_HEADER));
     }
 
     // 0127 §1; 03 §10.4: one function writes the headers. It replaces `Cache-Control`,

@@ -6098,7 +6098,7 @@
       "get": {
         "operationId": "listPurges",
         "summary": "Queued cache purges",
-        "description": "The cache purges queued by visibility changes, deletions and hidings (architecture 03 §9.6; ADR 0056 §7), for the web tier, a CDN hook or an operator's script: each names a `Cache-Tag` to drop (`page:17`, `entity:Q42`, `ns:4`, `set:12`, `tenant:slug`, `actor:{key}`, `record:{partition}:{offset}`) and the record that caused it. `visibility_epoch` is the tenant's, bumped by a read restriction on a namespace, graph or the tenant. Pass the last `id` seen as `since`. Needs `ts-config`.",
+        "description": "The cache purges queued by visibility changes, deletions and hidings (architecture 03 §9.6; ADR 0056 §7), for the web tier, a CDN hook or an operator's script: each names a `Cache-Tag` to drop (`page:17`, `entity:Q42`, `ns:4`, `set:12`, `tenant:slug`, `actor:{key}`, `record:{partition}:{offset}`) and the record that caused it. A tag is spelled as the response carried it, in ASCII: of an ID, a slug or a key, every byte outside printable ASCII, and a space, a comma and a percent sign, is written `%XX` (`entity:keyword:caf%C3%A9`; architecture 03 §10.5). `visibility_epoch` is the tenant's, bumped by a read restriction on a namespace, graph or the tenant. Pass the last `id` seen as `since`. Needs `ts-config`.",
         "parameters": [
           {
             "name": "since",
