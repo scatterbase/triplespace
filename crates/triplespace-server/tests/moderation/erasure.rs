@@ -2436,10 +2436,54 @@ async fn a_dump_that_did_not_see_an_erasure_is_withdrawn_by_it() {
         erased.offset
     );
 
-    // The erasure commits, and the dump is withdrawn.
+    // 0118 §8 (A28); 0127 §1 (A10): a file of the dump carries the dump's tag, and with
+    // no purge address set a proxy keeps it no longer than any other answer; a client
+    // keeps it a day. Nothing is queued for a dump that is served.
+    let file = manifest["files"][0]["name"].as_str().unwrap().to_string();
+    let served = anon
+        .send("GET", &format!("/dumps/{name}/{file}"), None, None, &[])
+        .await;
+    assert_eq!(served.status, StatusCode::OK);
+    assert_eq!(
+        served.headers[header::CACHE_CONTROL],
+        "public, max-age=86400, s-maxage=60"
+    );
+    let tag = format!("dump:{TENANT}:{name}");
+    let tags = served.headers["cache-tag"].to_str().unwrap().to_string();
+    assert!(tags.split(", ").any(|t| t == tag), "{tags}");
+    assert_eq!(
+        triplespace_api_action::dump_worker::pass(&app)
+            .await
+            .unwrap(),
+        vec![]
+    );
+
+    // The erasure commits, and the dump is withdrawn: its tag is queued, once.
     scatter_projection::Backend::commit(&ingest, cx)
         .await
         .unwrap();
+    assert_eq!(
+        triplespace_api_action::dump_worker::pass(&app)
+            .await
+            .unwrap(),
+        vec![(TENANT.to_string(), vec![name.clone()])]
+    );
+    assert_eq!(
+        triplespace_api_action::dump_worker::pass(&app)
+            .await
+            .unwrap(),
+        vec![]
+    );
+    let queued: i64 = direct(&database)
+        .await
+        .query_one(
+            "SELECT count(*) FROM ops.purge WHERE tenant = $1 AND reason = 'withdraw' AND tag = $2",
+            &[&TENANT, &tag],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(queued, 1);
     let listed = anon.send("GET", "/dumps/", None, None, &[]).await;
     assert_eq!(listed.body["dumps"], json!([]), "{}", listed.body);
     let r = anon

@@ -459,6 +459,9 @@ pub async fn rederive(
         let left = former.remove(id.as_str()).unwrap_or_default();
         refold_entity(cx, tenant, partition, &id, &left, erase_offset, &mut out).await?;
     }
+    // An export job's kept file is rewritten by none of the above: the erasure takes the
+    // tenant's kept files with it, here, in its unit of work (03 §9.9; 0126 A20, A25).
+    crate::export_epoch::void(cx, tenant).await?;
     crate::vacuum::queue(cx, Some(partition)).await?;
     Ok(out)
 }

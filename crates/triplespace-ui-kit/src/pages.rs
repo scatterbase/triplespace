@@ -40,7 +40,9 @@ pub type Peer = Option<Extension<ConnectInfo<SocketAddr>>>;
 /// puts a deployment's `s-maxage` in place of the default: the API's rule for
 /// `cache.s_maxage` (0014 A43), which the standalone web tier applies to its pages with
 /// `web.cache.s_maxage` (03 §10.1; 0014 A48), from the crate both share (0005 A140).
-pub use triplespace_cache_control::{CachePolicy, S_MAXAGE, STALE_WHILE_REVALIDATE, with_s_maxage};
+pub use triplespace_cache_control::{
+    CachePolicy, Proxy, S_MAXAGE, STALE_WHILE_REVALIDATE, with_s_maxage,
+};
 
 /// How long a client waits before trying again after a `503`.
 const RETRY_AFTER: &str = "30";
@@ -716,8 +718,8 @@ pub fn caching(h: &mut HeaderMap, etag: Option<&str>, inputs: &[CacheInfo]) {
         header::VARY,
         HeaderValue::from_static("Cookie, Accept-Language"),
     );
-    // implements 0127 §1 (A8): the site's pages are written by the one writer too.
-    policy.write(S_MAXAGE, h);
+    // implements 0127 §1 (A10): the site's pages are written by the one writer too.
+    policy.write(Proxy::unpurged(S_MAXAGE), h);
 }
 
 /// A `304` for a client that holds the response already, when the status allows one.
@@ -1128,7 +1130,7 @@ pub struct ModerationTabs {
 #[must_use]
 pub fn with_policy(response: impl IntoResponse, policy: &CachePolicy) -> Response {
     let mut r = response.into_response();
-    policy.write(S_MAXAGE, r.headers_mut());
+    policy.write(Proxy::unpurged(S_MAXAGE), r.headers_mut());
     r
 }
 

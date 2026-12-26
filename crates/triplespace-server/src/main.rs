@@ -611,6 +611,9 @@ async fn run() -> Result<()> {
     app.set_mail(mail);
     app.set_dumps_dir(args.dumps_dir.clone());
     app.set_s_maxage(args.cache_s_maxage);
+    // Bytes whose long life at the proxy rests on a purge take it only where the proxy is
+    // sent one (03 §9.6 step 3; 0127 A10).
+    app.set_purges(args.purge_url.is_some());
     if l1.configured() {
         // A Valkey that does not answer does not stop the start (03 §9.8): it is said, and
         // the handle finds it once it answers.
@@ -674,6 +677,11 @@ async fn run() -> Result<()> {
     // deleted as soon as the erasure commits, and the sweeps of lapsed stash entries and
     // unreferenced objects run hourly.
     tokio::spawn(triplespace_api_action::blob_worker::run_forever(
+        app.clone(),
+    ));
+    // A dump that is withdrawn has its tag queued, so a proxy that keeps its files drops
+    // them (09 §9.7; 0118 A28).
+    tokio::spawn(triplespace_api_action::dump_worker::run_forever(
         app.clone(),
     ));
     // L0 serves what can go stale only while it hears the projections' changes (03 §9.2;

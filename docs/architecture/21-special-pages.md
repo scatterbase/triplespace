@@ -365,7 +365,7 @@ The REST routes `GET /nuke/preview` and `POST /nuke`, and the revert `POST /jobs
 
 ### 4.2 Special:Export
 
-*Sources: [0047](../decisions/0047-special-pages.md) §8.1, A37.*
+*Sources: [0047](../decisions/0047-special-pages.md) §8.1, A37; [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) A25.*
 
 **`Special:Export` keeps MediaWiki's form and parameters:**
 
@@ -398,7 +398,7 @@ The `records` format of §4.4 is the second format the page offers.
 **Size.**
 
 - An export up to `export.sync_revisions` (default 5,000 revisions) streams. The defaults, 5,000 here and 1,000 for `export.max_history`, stand, as tenant settings a tenant raises ([0047](../decisions/0047-special-pages.md) A34).
-- A larger one becomes an export job of the runner's ([16](16-logs-feeds-and-notifications.md) §2.2; [0104](../decisions/0104-batches-and-the-job-runner.md) A9), for a reader who is signed in: `POST /export` answers `202` with the job and the URL of its file, and the page says so, naming the job. Queuing is a write, where an export answered in place is a read: with a session it needs the session's CSRF token, which the form of a signed-in reader carries ([0104](../decisions/0104-batches-and-the-job-runner.md) A10). `Special:Export?job={id}` then serves the file once the job has finished, to the account that asked and to nobody else, and until then says what has become of the job. The file is kept `export.keep_days` days (7 by default). A reader who is not signed in is told to narrow the list, as is anyone on a server that keeps no blob store.
+- A larger one becomes an export job of the runner's ([16](16-logs-feeds-and-notifications.md) §2.2; [0104](../decisions/0104-batches-and-the-job-runner.md) A9), for a reader who is signed in: `POST /export` answers `202` with the job and the URL of its file, and the page says so, naming the job. Queuing is a write, where an export answered in place is a read: with a session it needs the session's CSRF token, which the form of a signed-in reader carries ([0104](../decisions/0104-batches-and-the-job-runner.md) A10). `Special:Export?job={id}` then serves the file once the job has finished, to the account that asked and to nobody else, and until then says what has become of the job. The file is kept `export.keep_days` days (7 by default), or until an erasure on the wiki, after which the export is asked for again ([03](03-storage-caches-and-search.md) §9.9; [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) A25). A reader who is not signed in is told to narrow the list, as is anyone on a server that keeps no blob store.
 - Exports count in a rate class of their own, `export` ([0024](../decisions/0024-subsidiary-accounts.md) §5; [07](07-actors-and-accounts.md) §6.2), default 30 / 300 per hour for `user` / `bot`.
 - Export needs only `read`, and every response is redacted per viewer ([0012](../decisions/0012-api-requirements.md) §8).
 

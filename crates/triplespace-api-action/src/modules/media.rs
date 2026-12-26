@@ -395,7 +395,9 @@ mod tests {
             "lb",
             subject(&scope, "ab", "lb", &version),
         )
-        .headers(crate::http_cache::S_MAXAGE);
+        .headers(triplespace_cache_control::Proxy::purged(
+            crate::http_cache::S_MAXAGE,
+        ));
         let mut tags: Vec<&str> = written.cache_tag.as_deref().unwrap().split(", ").collect();
         tags.sort_unstable();
         assert_eq!(

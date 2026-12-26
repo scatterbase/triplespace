@@ -26,6 +26,13 @@
 //! `GET /export/{id}` treats a file of that age as gone, removing it, so that a wiki
 //! where no further export runs still forgets its files.
 //!
+//! **Erasure** (03 §9.9; 0126 A20, A25). An erasure on the tenant takes its kept files
+//! with it. The job reads the tenant's export epoch before it reads anything else and its
+//! finish record keeps it (`export.epoch`); an erasure moves the epoch in its unit of
+//! work; and `GET /export/{id}` treats a file whose job read another epoch as gone,
+//! removing it. The blob worker removes such files without being asked
+//! (`triplespace_api_action::blob_worker::void_exports`), and so does each export job.
+//!
 //! **Fetching** ([`get`]). Only the account that asked may fetch the file, or learn that
 //! the job exists: any other caller, an anonymous one included, is answered `404
 //! export-not-found`, as for an ID that is no export job. The submitter is answered `202`
@@ -371,6 +378,16 @@ async fn run(app: &App, job: &Claimed, now: fn() -> u64) -> Result<Outcome, Inge
     // Retention first: what this tenant's earlier jobs left past `export.keep_days`.
     let keep = keep(client, tenant).await.map_err(failed)?;
     sweep(blobs, &scope, keep).await.map_err(failed)?;
+    // And what an erasure since took: the files of jobs that read another epoch. The
+    // epoch is read before anything the file is written from, so that an erasure which
+    // commits while this job reads moves it away from the one the finish record keeps.
+    // 0126 §1 (A20, A25)
+    let epoch = triplespace_projections::export_epoch::current(client, tenant)
+        .await
+        .map_err(failed)?;
+    triplespace_api_action::blob_worker::void_exports(blobs, client, tenant)
+        .await
+        .map_err(failed)?;
 
     let who = For {
         tenant,
@@ -414,6 +431,7 @@ async fn run(app: &App, job: &Claimed, now: fn() -> u64) -> Result<Outcome, Inge
             "bytes": bytes,
             "missing": missing,
             "notices": notices,
+            "epoch": epoch,
         }),
     );
     let mut cx = store.begin().await?;
@@ -442,7 +460,7 @@ fn expired_answer(job: u64) -> Response {
         StatusCode::GONE,
         "export-expired",
         format!(
-            "the file of export job {job} is no longer kept (`export.keep_days`); ask for the export again"
+            "the file of export job {job} is no longer kept (`export.keep_days`, or an erasure since it was written); ask for the export again"
         ),
     )
 }
@@ -544,21 +562,38 @@ pub async fn get(
     } else {
         "xml"
     };
-    file_answer(blobs, client, &tenant.slug, job, format).await
+    // The epoch the job read; a job from before files said is at 0, where a tenant no
+    // erasure has reached since still is.
+    let epoch = detail("export")
+        .get("epoch")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    file_answer(blobs, client, &tenant.slug, job, format, epoch).await
 }
 
 /// The file of a finished export job, or `410 export-expired` where it is no longer
-/// kept: removed by a sweep, or past `export.keep_days` and removed here.
+/// kept: removed by a sweep, or past `export.keep_days` and removed here, or written at
+/// `epoch` where an erasure has since moved the tenant's (03 §9.9; 0126 A25).
 async fn file_answer(
     blobs: &BlobStore,
     client: &tokio_postgres::Client,
     tenant: &str,
     job: u64,
     format: &str,
+    epoch: u64,
 ) -> Response {
     let Ok(key) = Scope::tenant(tenant).and_then(|s| Key::job(s, job, file_name(format))) else {
         return not_found(&job.to_string());
     };
+    // A file written before an erasure is gone, whether or not the worker has met it yet.
+    match triplespace_projections::export_epoch::current(client, tenant).await {
+        Ok(now) if now == epoch => {}
+        Ok(_) => {
+            let _ = blobs.delete(&key).await;
+            return expired_answer(job);
+        }
+        Err(e) => return internal(&e),
+    }
     // A file past `export.keep_days` is gone, whether or not a sweep has met it yet.
     let keep = match keep(client, tenant).await {
         Ok(k) => k,

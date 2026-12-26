@@ -59,8 +59,9 @@ pub struct Scope {
     /// session itself, so the caller is looked up again from then on.
     stale: AtomicBool,
     tenant: Mutex<Option<(String, Tenant)>>,
-    /// The deployment's `cache.s_maxage` (03 §10.1), which a public answer is written at.
-    s_maxage: u32,
+    /// The deployment's proxy (03 §10.1): its `cache.s_maxage`, which a public answer is
+    /// written at, and whether it is sent purges.
+    proxy: triplespace_cache_control::Proxy,
     caller: Mutex<Option<Held>>,
     /// The client's address, for the autoblocks it is under (09 §3.5).
     client: Mutex<Option<IpAddr>>,
@@ -82,7 +83,7 @@ impl Scope {
             page,
             stale: AtomicBool::new(false),
             tenant: Mutex::new(None),
-            s_maxage: app.s_maxage(),
+            proxy: app.proxy(),
             caller: Mutex::new(None),
             client: Mutex::new(None),
             stats: app.stats().clone(),
@@ -96,11 +97,14 @@ impl Scope {
 
 /// What the one writer of the caching headers takes from the request
 /// ([`crate::http_cache::write`]): the slug of the tenant it resolved, empty where it
-/// resolved none, and the deployment's `s-maxage`. Outside a request, no tenant and the
-/// default.
-pub(crate) fn cache_scope() -> (String, u32) {
+/// resolved none, and the deployment's proxy. Outside a request, no tenant and the
+/// default `s-maxage` at a proxy that is sent no purge.
+pub(crate) fn cache_scope() -> (String, triplespace_cache_control::Proxy) {
     let Some(scope) = Scope::current() else {
-        return (String::new(), crate::http_cache::S_MAXAGE);
+        return (
+            String::new(),
+            triplespace_cache_control::Proxy::unpurged(crate::http_cache::S_MAXAGE),
+        );
     };
     let slug = scope
         .tenant
@@ -108,7 +112,7 @@ pub(crate) fn cache_scope() -> (String, u32) {
         .ok()
         .and_then(|t| t.as_ref().map(|(_, t)| t.slug.clone()))
         .unwrap_or_default();
-    (slug, scope.s_maxage)
+    (slug, scope.proxy)
 }
 
 /// The address of the client this request came from, where the request's layer knows

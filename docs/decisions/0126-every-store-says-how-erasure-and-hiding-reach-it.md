@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-25 (A24)
+- **Updated:** 2026-12-26 (A25)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -254,3 +254,10 @@ Replaced text: 03 §9.10, the sentence on a change set's rows of the identity ta
 - **Summary:** The as-built paragraph of 03 §9.9 says what is not built as it stands since A19: nothing reads `outputs.toml`, and the handlers' names are not compared with a dispatch. It had gone on listing the file itself, and the `purge` and `expires` values, as not built, two paragraphs above the description of the draft that holds them. No decision changes.
 
 Replaced text: 03 §9.9, the last sentence of the first as-built paragraph.
+
+### A25. An erasure takes the kept export files by moving an export epoch; the last of A20 is built
+
+- **Date:** 2026-12-26
+- **Source:** Direct: Claude, while building what A20 decided for export files, media and dump files, 2026-12-26; unconfirmed
+- **Change:** extends §1
+- **Summary:** An erasure takes its tenant's kept export files with it, by moving an epoch in its unit of work that a file is served under, and a hiding leaves them, as A20 decided. Five calls were made. (1) A20 has the erasure delete the files in its unit of work. The files are in the blob store, which no database transaction reaches, so a deletion there could neither roll back with the erasure nor be known to have happened when it commits. What the unit of work does is move the tenant's export epoch (`ops.export_epoch`); an export job reads the epoch before anything it writes from and keeps it in its finish record; and `GET /export/{id}` refuses a file whose job read another. From the erasure's commit no file from before it is served, which is what deleting them was for, and it also covers a job that was reading while the erasure ran, which a deletion at the erasure would have missed. The bytes are removed by the blob worker within seconds of an epoch moving, by each export job, and by a fetch. Queuing the keys in `ops.blob_delete` was the other choice: that queue is of hashes with no reference, and it would not have covered the job still reading. (2) An erasure of anything takes every kept file of its tenant, whether or not the file held what was erased, since which records a file holds is not kept. A submitter asks again. (3) A takedown in a mirror's partition moves an epoch that every tenant's is read with, so it takes every tenant's kept files. (4) A file of a job that finished before this was built has no epoch and is read as 0, so it is served until its tenant's first erasure. (5) `ops.export_epoch` is carried by a backup, as the other epochs are. With this, with the lifetimes of 0127 A10 and with the dump tag of 0118 A28, everything A20 decided is built but the update stream's new epoch, which 0118 A11 holds; the `gap` of the entries for the dumps, the export files and the proxy is gone from `outputs.toml`, the export files' `erase` is `withdrawn`, and two entries keep a `gap`. Chapter text: 03 §9.9, 16 §2.2, 21 §4.2.

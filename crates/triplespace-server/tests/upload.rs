@@ -606,9 +606,11 @@ async fn files_and_site_assets_are_served() {
     assert_eq!(head(&h, "cross-origin-resource-policy"), "cross-origin");
     assert!(head(&h, "content-security-policy").ends_with("sandbox"));
     assert!(head(&h, "content-disposition").starts_with("inline; filename=\"Logo.png\""));
+    // 0127 §1 (A10): with no purge address set, a proxy keeps the bytes as long as any
+    // other answer; the thirty days are given only where it is purged.
     assert_eq!(
         head(&h, "cache-control"),
-        "public, max-age=86400, s-maxage=2592000"
+        "public, max-age=86400, s-maxage=60"
     );
     assert_eq!(head(&h, "etag"), format!("\"{sha256}\""));
     // 0127 A5: the one writer's form, the tags in the order of their text.

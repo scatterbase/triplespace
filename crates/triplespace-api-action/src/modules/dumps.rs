@@ -190,18 +190,20 @@ async fn file(d: &Dumps, name: &str, file: &str, local: bool) -> Response {
     {
         headers.insert(header::ETAG, v);
     }
-    cached(headers, by_name && file != "manifest.json");
+    cached(headers, &name, by_name && file != "manifest.json");
     response
 }
 
-/// Writes the caching of a served file ([`crate::http_cache::CachePolicy::dump`]). A dump
-/// never changes once written, so a file asked for by its dump's name is immutable;
-/// `latest` names another dump after the next one is written, so what is asked for
+/// Writes the caching of a served file of the dump `name`
+/// ([`crate::http_cache::CachePolicy::dump`]). A dump never changes once written, but it
+/// may be withdrawn (09 §9.7), so a file asked for by its dump's name is kept long only
+/// by a proxy that is sent the purge of the dump's tag, which every file carries (0118
+/// A28); `latest` names another dump after the next one is written, so what is asked for
 /// through it is kept only briefly, as a manifest is. A dump is served to anyone alike.
-fn cached(headers: &mut axum::http::HeaderMap, named: bool) {
+fn cached(headers: &mut axum::http::HeaderMap, name: &str, named: bool) {
     use crate::http_cache::{CachePolicy, open_get, tenant, write};
     let policy = open_get().map_or_else(CachePolicy::private, |proof| {
-        CachePolicy::dump(proof, &tenant(), named)
+        CachePolicy::dump(proof, &tenant(), name, named)
     });
     write(&policy, headers);
 }
@@ -394,6 +396,6 @@ pub async fn bundle_file(
         h.insert(header::CONTENT_TYPE, v);
     }
     h.insert(header::CONTENT_LENGTH, len.into());
-    cached(h, by_name);
+    cached(h, &name, by_name);
     response
 }

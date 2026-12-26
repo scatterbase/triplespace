@@ -20,7 +20,7 @@
 #             work (03 §9.10); "purge", dropped by tag or key through the purge queue
 #             (03 §9.6); { expires = "<ceiling>" }, kept until a ceiling; "withdrawn",
 #             refused from the moment the record that reaches it is applied, and deleted
-#             later (a dump, 09 §9.7).
+#             later (a dump, 09 §9.7; an export file, 03 §9.9).
 #   hide      where `holds` is not empty, how a deletion, a hiding or a `read` restriction
 #             reaches it: "read-time", { flag = "<handler>" }, "purge",
 #             { expires = "<ceiling>" } or "withdrawn".
@@ -63,8 +63,7 @@ stored = "{dumps.dir}/{tenant}/{name}/ with its bundle/; served under /dumps/"
 holds = ["content", "comment", "attestation", "name"]
 erase = "withdrawn"
 hide = "withdrawn"
-gap = "A file asked for by name is sent as immutable for a year, with its tenant's tag alone, so a proxy or a browser may go on serving a withdrawn dump."
-why = "The RDF dumps and the public log bundle of a tenant an anonymous reader may read, written with the erased and hidden parts left out as they stood. A dump that could hold what an erasure, a mirror's takedown, a suppression or a new confidential restriction reached is not served from then on (`triplespace_rdf::Withdrawn`) and is deleted when the next dump is written; which dumps those are is decided by what each one's manifest says its snapshot saw of the log, and an erasure of a page's or a thread's record reaches none (0118 A26). A deletion or a hiding that is no suppression leaves the dumps taken before it, which is the rule and no gap (09 §9.7)."
+why = "The RDF dumps and the public log bundle of a tenant an anonymous reader may read, written with the erased and hidden parts left out as they stood. A dump that could hold what an erasure, a mirror's takedown, a suppression or a new confidential restriction reached is not served from then on (`triplespace_rdf::Withdrawn`) and is deleted when the next dump is written; which dumps those are is decided by what each one's manifest says its snapshot saw of the log, and an erasure of a page's or a thread's record reaches none (0118 A26). A deletion or a hiding that is no suppression leaves the dumps taken before it, which is the rule and no gap (09 §9.7). Each file carries its dump's tag, `dump:{tenant}:{name}`, which the server queues once it finds the dump withdrawn, so a proxy that is purged drops it; a browser keeps a named file a day (0118 A28; 0127 A10)."
 
 [[output]]
 name = "search-pages"
@@ -128,10 +127,9 @@ name = "export-files"
 audience = "viewer"
 stored = "the blob store, {tenant}/job/{job}/export.xml and export.cbor"
 holds = ["content", "comment", "name"]
-erase = { expires = "export.keep_days" }
+erase = "withdrawn"
 hide = { expires = "export.keep_days" }
-gap = "Nothing reaches a kept file: a revision erased or hidden after the job ran stays in it until `export.keep_days` (7 days), which is past the ceilings of 03 §12.1."
-why = "The file an export job wrote with its submitter's rights, kept for the submitter to fetch."
+why = "The file an export job wrote with its submitter's rights, kept for the submitter to fetch. An erasure on the tenant moves its export epoch in its unit of work, and a file is served only at the epoch its job read, so every kept file is refused from then on and its bytes are removed by the blob worker (03 §9.9; 0126 A25). A hiding leaves a file to `export.keep_days`: it holds what its submitter could read when it was written, and is the submitter's alone to fetch."
 
 [[output]]
 name = "cache-l0"
@@ -158,8 +156,7 @@ stored = "the reverse proxy or CDN in front of the instance, and readers' browse
 holds = ["content", "comment", "name"]
 erase = "purge"
 hide = "purge"
-gap = "A proxy with no purge address keeps media bytes up to 30 days, and a browser keeps them a day and a named dump file a year; no purge reaches a browser."
-why = "Whole anonymous responses, kept by `Cache-Control` and named by `Cache-Tag`. The purge hook sends the queued tags to the proxy; one that cannot purge is given a short `s-maxage` instead (03 §9.6 step 3)."
+why = "Whole anonymous responses, kept by `Cache-Control` and named by `Cache-Tag`. The purge hook sends the queued tags to the proxy; one that cannot purge is given a short `s-maxage` instead (03 §9.6 step 3), which media bytes and a named dump file then have too, their long life being given only where a purge address is set (0127 A10). A browser keeps those two a day, which no purge reaches and is accepted (0126 A20)."
 
 [[output]]
 name = "web-cache"

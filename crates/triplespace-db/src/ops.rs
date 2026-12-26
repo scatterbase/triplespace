@@ -89,6 +89,12 @@ pub const OPS_TABLES: &[(&str, Backup)] = &[
     // Entity IDs held for a signed create (07 §5.4): they lapse in hours, and one that is
     // lost leaves a gap in the sequence, as a lapsed one does.
     ("entity_reservation", Backup::Left),
+    // The export epoch (0126 A25): starting again from 0 would let an export file kept
+    // from before an erasure pass as current.
+    ("export_epoch", Backup::Carried),
+    // The dumps whose tag was queued on their withdrawal (0118 A28): without the rows
+    // each is queued once more, to no harm.
+    ("dump_withdrawn", Backup::Left),
 ];
 
 /// Why the live schema disagrees with [`OPS_TABLES`].

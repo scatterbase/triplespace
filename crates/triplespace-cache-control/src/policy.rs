@@ -7,9 +7,14 @@ use http::header::{CACHE_CONTROL, HeaderMap, HeaderName, HeaderValue, VARY as VA
 use crate::tag::{Subject, Tag};
 use crate::{S_MAXAGE, STALE_WHILE_REVALIDATE};
 
-/// How long a client keeps bytes no purge can change the meaning of, and how long a shared
-/// cache does, resting on the purge of their subject (0039 §7).
-const IMMUTABLE: &str = "public, max-age=86400, s-maxage=2592000";
+/// How long a client keeps bytes no purge can change the meaning of: a day, which no
+/// purge reaches and is accepted (0126 A20).
+const CLIENT_DAY: u32 = 86_400;
+
+/// How long a shared cache keeps such bytes where the deployment purges it by tag: the
+/// long life rests on the purge of their subject (0039 §7), so a cache that is sent no
+/// purge is given the deployment's `s-maxage` instead (0127 A10).
+const PURGED_S_MAXAGE: u32 = 2_592_000;
 
 /// How long a client keeps the same bytes where its own identity opened them (12 §4.4).
 const KEPT: &str = "private, max-age=86400";
@@ -34,6 +39,37 @@ const VARY: &str = "Accept, Accept-Language";
 /// The name of the `Cache-Tag` header, for what reads or forwards one: only
 /// [`CachePolicy::write`] writes it.
 pub const CACHE_TAG: HeaderName = HeaderName::from_static("cache-tag");
+
+/// The cache in front of the instance, as a policy is written for it (03 §9.6 step 3,
+/// §10.1): how long it keeps a public answer, and whether it is sent the purge queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Proxy {
+    /// `cache.s_maxage`, in seconds.
+    pub s_maxage: u32,
+    /// Whether a purge address is set (`purge.url`): only then do bytes whose long life
+    /// rests on a purge take it (0127 A10).
+    pub purges: bool,
+}
+
+impl Proxy {
+    /// A cache that keeps a public answer for `s_maxage` seconds and is sent no purge.
+    #[must_use]
+    pub const fn unpurged(s_maxage: u32) -> Self {
+        Self {
+            s_maxage,
+            purges: false,
+        }
+    }
+
+    /// A cache that is sent the purge queue.
+    #[must_use]
+    pub const fn purged(s_maxage: u32) -> Self {
+        Self {
+            s_maxage,
+            purges: true,
+        }
+    }
+}
 
 /// Proof that a request's answer may be kept by a shared cache (03 §10.1). Its field is
 /// private and [`Cacheable::test`] is its only maker, so a handler cannot make an
@@ -106,8 +142,9 @@ enum Kind {
     Immutable(Subject),
     /// Anyone may keep it and must revalidate it each time.
     Revalidated,
-    /// A dump's file: for good under its dump's name, briefly otherwise.
+    /// A dump's file: kept long under its dump's name, briefly otherwise.
     Dump {
+        name: String,
         named: bool,
     },
     /// One of the site's own files: for good under a hashed name, briefly otherwise.
@@ -188,7 +225,8 @@ impl CachePolicy {
         }
     }
 
-    /// Bytes whose long `s-maxage` rests on the purge of their subject (0039 §7).
+    /// Bytes whose long `s-maxage` rests on the purge of their subject (0039 §7), and is
+    /// theirs only where the cache is sent that purge ([`Proxy::purges`]).
     #[must_use]
     pub fn immutable(_: Cacheable, tenant: &str, subject: Subject) -> Self {
         Self {
@@ -228,14 +266,20 @@ impl CachePolicy {
         }
     }
 
-    /// A dump's file (14 §3). A dump never changes once written, so a file asked for by
-    /// its dump's name (`named`) is kept for good; `latest` names another dump after the
-    /// next is written, so what is asked for through it, or a manifest, is kept briefly.
+    /// A file of the dump `name` (14 §3; 09 §9.7). A dump never changes once written, but
+    /// it may be withdrawn, so a file asked for by its dump's name (`named`) is kept as
+    /// bytes that rest on a purge are: long where the cache is sent the purge of the
+    /// dump's tag, and a day by a client. `latest` names another dump after the next is
+    /// written, so what is asked for through it, or a manifest, is kept briefly. Either
+    /// way the answer carries the dump's tag (0118 A28).
     #[must_use]
-    pub fn dump(_: Cacheable, tenant: &str, named: bool) -> Self {
+    pub fn dump(_: Cacheable, tenant: &str, name: &str, named: bool) -> Self {
         Self {
             tenant: tenant.to_owned(),
-            kind: Kind::Dump { named },
+            kind: Kind::Dump {
+                name: name.to_owned(),
+                named,
+            },
         }
     }
 
@@ -313,9 +357,12 @@ impl CachePolicy {
         let mut tags: BTreeSet<Tag> = match &self.kind {
             Kind::Private | Kind::NoStore | Kind::Kept | Kind::Asset { .. } => return Vec::new(),
             Kind::Public(subjects) => subjects.iter().flat_map(Subject::tags).collect(),
-            Kind::TenantWide(_) | Kind::Stable(_) | Kind::Revalidated | Kind::Dump { .. } => {
-                BTreeSet::new()
-            }
+            Kind::TenantWide(_) | Kind::Stable(_) | Kind::Revalidated => BTreeSet::new(),
+            Kind::Dump { name, .. } => std::iter::once(Tag::Dump {
+                tenant: self.tenant.clone(),
+                name: name.clone(),
+            })
+            .collect(),
             Kind::Immutable(subject) => subject.tags().into_iter().collect(),
             Kind::Drawn(tags) => tags.clone(),
         };
@@ -333,7 +380,18 @@ impl CachePolicy {
     /// default, so that a deployment may shorten such an answer and never lengthen it
     /// (0127 A8).
     #[must_use]
-    pub fn headers(&self, s_maxage: u32) -> Headers {
+    pub fn headers(&self, proxy: Proxy) -> Headers {
+        let s_maxage = proxy.s_maxage;
+        // Bytes that never change and may be taken back: a client's day, and at the
+        // cache the long life only where a purge reaches it (0127 A10).
+        let resting = format!(
+            "public, max-age={CLIENT_DAY}, s-maxage={}",
+            if proxy.purges {
+                PURGED_S_MAXAGE
+            } else {
+                s_maxage
+            }
+        );
         let short = |s_maxage: u32| {
             let stale = STALE_WHILE_REVALIDATE.min(s_maxage.saturating_mul(5));
             if stale == 0 {
@@ -353,10 +411,10 @@ impl CachePolicy {
                  stale-while-revalidate={STALE_WHILE_REVALIDATE}",
                 S_MAXAGE.min(s_maxage)
             ),
-            Kind::Immutable(_) => IMMUTABLE.to_owned(),
+            Kind::Immutable(_) | Kind::Dump { named: true, .. } => resting,
             Kind::Revalidated => "public, no-cache".to_owned(),
-            Kind::Dump { named: true } | Kind::Asset { hashed: true } => FOREVER.to_owned(),
-            Kind::Dump { named: false } => format!("public, max-age={DUMP_LISTING}"),
+            Kind::Asset { hashed: true } => FOREVER.to_owned(),
+            Kind::Dump { named: false, .. } => format!("public, max-age={DUMP_LISTING}"),
             Kind::Asset { hashed: false } => format!("public, max-age={ASSET}"),
         };
         // In the order of their text, which is the order a reader of the header sees.
@@ -379,8 +437,8 @@ impl CachePolicy {
     /// after it was built keeps no tag; `Vary` is written where the response has none,
     /// since a surface that varies by more (the site's pages, by the cookie) says so
     /// first.
-    pub fn write(&self, s_maxage: u32, headers: &mut HeaderMap) {
-        write_headers(&self.headers(s_maxage), headers);
+    pub fn write(&self, proxy: Proxy, headers: &mut HeaderMap) {
+        write_headers(&self.headers(proxy), headers);
     }
 }
 
@@ -391,7 +449,7 @@ impl CachePolicy {
 fn write_headers(written: &Headers, headers: &mut HeaderMap) {
     let tag = written.cache_tag.as_deref().map(HeaderValue::from_str);
     if matches!(tag, Some(Err(_))) {
-        return write_headers(&CachePolicy::private().headers(0), headers);
+        return write_headers(&CachePolicy::private().headers(Proxy::unpurged(0)), headers);
     }
     if let Ok(v) = HeaderValue::from_str(&written.cache_control) {
         headers.insert(CACHE_CONTROL, v);
@@ -459,10 +517,10 @@ mod tests {
     // tenant's; and the deployment's `s-maxage` is applied once, by the one writer.
     #[test]
     fn a_policy_writes_its_headers() {
-        let private = CachePolicy::default().headers(10);
+        let private = CachePolicy::default().headers(Proxy::unpurged(10));
         assert_eq!(private.cache_control, "private, no-cache");
         assert_eq!((private.cache_tag, private.vary), (None, None));
-        let none = CachePolicy::no_store().headers(10);
+        let none = CachePolicy::no_store().headers(Proxy::unpurged(10));
         assert_eq!(none.cache_control, "private, no-store");
         assert_eq!((none.cache_tag, none.vary), (None, None));
 
@@ -473,7 +531,7 @@ mod tests {
         ];
         let public = CachePolicy::public(proof(), "lb", subjects).unwrap();
         assert!(public.is_public());
-        let h = public.headers(S_MAXAGE);
+        let h = public.headers(Proxy::unpurged(S_MAXAGE));
         assert_eq!(
             h.cache_control,
             "public, max-age=0, s-maxage=60, stale-while-revalidate=300"
@@ -484,11 +542,11 @@ mod tests {
         );
         assert_eq!(h.vary, Some("Accept, Accept-Language"));
         assert_eq!(
-            public.headers(10).cache_control,
+            public.headers(Proxy::unpurged(10)).cache_control,
             "public, max-age=0, s-maxage=10, stale-while-revalidate=50"
         );
         assert_eq!(
-            public.headers(0).cache_control,
+            public.headers(Proxy::unpurged(0)).cache_control,
             "public, max-age=0, s-maxage=0"
         );
         // A public answer about nothing cannot be made this way.
@@ -500,14 +558,16 @@ mod tests {
     // and carry their version's tags.
     #[test]
     fn tenant_wide_and_immutable_answers() {
-        let list = CachePolicy::tenant_wide(proof(), "lb", TenantWide::List).headers(3600);
+        let list = CachePolicy::tenant_wide(proof(), "lb", TenantWide::List)
+            .headers(Proxy::unpurged(3600));
         assert_eq!(
             list.cache_control,
             "public, max-age=0, s-maxage=60, stale-while-revalidate=300"
         );
         assert_eq!(list.cache_tag.as_deref(), Some("tenant:lb"));
         // 0127 A8: a deployment's shorter value reaches it; a longer one does not.
-        let short = CachePolicy::tenant_wide(proof(), "lb", TenantWide::List).headers(10);
+        let short =
+            CachePolicy::tenant_wide(proof(), "lb", TenantWide::List).headers(Proxy::unpurged(10));
         assert_eq!(
             short.cache_control,
             "public, max-age=0, s-maxage=10, stale-while-revalidate=50"
@@ -520,7 +580,14 @@ mod tests {
             partition: 7,
             offset: 9,
         };
-        let media = CachePolicy::immutable(proof(), "lb", version).headers(10);
+        // 0127 A10: the long life at a proxy rests on a purge, so it is given only where
+        // the proxy is sent one; a client's day is the same either way.
+        let media = CachePolicy::immutable(proof(), "lb", version);
+        assert_eq!(
+            media.headers(Proxy::unpurged(10)).cache_control,
+            "public, max-age=86400, s-maxage=10"
+        );
+        let media = media.headers(Proxy::purged(10));
         assert_eq!(
             media.cache_control,
             "public, max-age=86400, s-maxage=2592000"
@@ -536,30 +603,47 @@ mod tests {
     // one of the site's own files, and bytes the caller's identity opened.
     #[test]
     fn the_kinds_with_a_keeping_of_their_own() {
-        let stable = CachePolicy::stable(proof(), "lb", TenantWide::Settings).headers(3600);
+        let stable =
+            CachePolicy::stable(proof(), "lb", TenantWide::Settings).headers(Proxy::unpurged(3600));
         assert_eq!(
             stable.cache_control,
             "public, max-age=60, s-maxage=60, stale-while-revalidate=300"
         );
         // 0127 A8: a proxy keeps it no longer than the deployment's shorter value.
-        let short = CachePolicy::stable(proof(), "lb", TenantWide::Settings).headers(10);
+        let short =
+            CachePolicy::stable(proof(), "lb", TenantWide::Settings).headers(Proxy::unpurged(10));
         assert_eq!(
             short.cache_control,
             "public, max-age=60, s-maxage=10, stale-while-revalidate=300"
         );
         assert_eq!(stable.cache_tag.as_deref(), Some("tenant:lb"));
         assert_eq!(stable.vary, Some("Accept, Accept-Language"));
-        let credential = CachePolicy::revalidated(proof(), "lb").headers(10);
+        let credential = CachePolicy::revalidated(proof(), "lb").headers(Proxy::unpurged(10));
         assert_eq!(credential.cache_control, "public, no-cache");
         assert_eq!(credential.cache_tag.as_deref(), Some("tenant:lb"));
-        let dump = |named| CachePolicy::dump(proof(), "lb", named).headers(10);
+        // 0118 A28; 0127 A10: a dump's file carries its dump's tag, a client keeps one
+        // asked for by name a day, and a proxy keeps it long only where it is purged.
+        let dump = |named| {
+            CachePolicy::dump(proof(), "lb", "20260101T000000Z", named).headers(Proxy::unpurged(10))
+        };
         assert_eq!(
             dump(true).cache_control,
-            "public, max-age=31536000, immutable"
+            "public, max-age=86400, s-maxage=10"
+        );
+        assert_eq!(
+            CachePolicy::dump(proof(), "lb", "20260101T000000Z", true)
+                .headers(Proxy::purged(10))
+                .cache_control,
+            "public, max-age=86400, s-maxage=2592000"
         );
         assert_eq!(dump(false).cache_control, "public, max-age=300");
-        assert_eq!(dump(true).cache_tag.as_deref(), Some("tenant:lb"));
-        let asset = |hashed| CachePolicy::asset(hashed).headers(10);
+        for named in [true, false] {
+            assert_eq!(
+                dump(named).cache_tag.as_deref(),
+                Some("dump:lb:20260101T000000Z, tenant:lb")
+            );
+        }
+        let asset = |hashed| CachePolicy::asset(hashed).headers(Proxy::unpurged(10));
         assert_eq!(
             asset(true).cache_control,
             "public, max-age=31536000, immutable"
@@ -568,22 +652,26 @@ mod tests {
         assert_eq!(asset(true).cache_tag, None);
         assert!(CachePolicy::asset(true).is_public());
         let kept = CachePolicy::kept();
-        assert_eq!(kept.headers(10).cache_control, "private, max-age=86400");
-        assert_eq!(kept.headers(10).cache_tag, None);
+        assert_eq!(
+            kept.headers(Proxy::unpurged(10)).cache_control,
+            "private, max-age=86400"
+        );
+        assert_eq!(kept.headers(Proxy::unpurged(10)).cache_tag, None);
         assert!(!kept.is_public());
         // A page of the site carries the tags of the answers it is drawn from.
         let page = CachePolicy::drawn(
             proof(),
             [Tag::Tenant("lb".into()), Tag::Page(3), Tag::Page(3)],
         )
-        .headers(10);
+        .headers(Proxy::unpurged(10));
         assert_eq!(
             page.cache_control,
             "public, max-age=0, s-maxage=10, stale-while-revalidate=50"
         );
         assert_eq!(page.cache_tag.as_deref(), Some("page:3, tenant:lb"));
         // An answer for no tenant carries no tenant's tag.
-        let nowhere = CachePolicy::tenant_wide(proof(), "", TenantWide::Version).headers(10);
+        let nowhere =
+            CachePolicy::tenant_wide(proof(), "", TenantWide::Version).headers(Proxy::unpurged(10));
         assert_eq!(nowhere.cache_tag, None);
         // On a page, a stable input is the tenant's alone, and bytes kept privately make
         // the page private.
@@ -605,11 +693,19 @@ mod tests {
         let entity = || CachePolicy::public(proof(), "lb", [Subject::Entity("Q1".into())]).unwrap();
         let list = || CachePolicy::tenant_wide(proof(), "lb", TenantWide::List);
         assert_eq!(
-            page().meet(entity()).headers(60).cache_tag.as_deref(),
+            page()
+                .meet(entity())
+                .headers(Proxy::unpurged(60))
+                .cache_tag
+                .as_deref(),
             Some("entity:Q1, page:1, tenant:lb")
         );
         assert_eq!(
-            page().meet(list()).headers(60).cache_tag.as_deref(),
+            page()
+                .meet(list())
+                .headers(Proxy::unpurged(60))
+                .cache_tag
+                .as_deref(),
             Some("page:1, tenant:lb")
         );
         assert_eq!(list().meet(list()), list());
@@ -634,7 +730,7 @@ mod tests {
             [Subject::Entity("keyword:café, au lait".into())],
         )
         .unwrap()
-        .write(10, &mut h);
+        .write(Proxy::unpurged(10), &mut h);
         assert_eq!(
             h[CACHE_TAG].to_str().unwrap(),
             "entity:keyword:caf%C3%A9%2C%20au%20lait, tenant:lb"
@@ -664,7 +760,7 @@ mod tests {
         let mut h = HeaderMap::new();
         CachePolicy::public(proof(), "lb", [Subject::Page(17)])
             .unwrap()
-            .write(10, &mut h);
+            .write(Proxy::unpurged(10), &mut h);
         assert_eq!(
             h[CACHE_CONTROL],
             "public, max-age=0, s-maxage=10, stale-while-revalidate=50"
@@ -672,7 +768,7 @@ mod tests {
         assert_eq!(h[CACHE_TAG], "page:17, tenant:lb");
         assert_eq!(h[VARY_HEADER], "Accept, Accept-Language");
 
-        CachePolicy::no_store().write(10, &mut h);
+        CachePolicy::no_store().write(Proxy::unpurged(10), &mut h);
         assert_eq!(h[CACHE_CONTROL], "private, no-store");
         assert!(!h.contains_key(CACHE_TAG));
 
@@ -681,11 +777,12 @@ mod tests {
             VARY_HEADER,
             HeaderValue::from_static("Cookie, Accept-Language"),
         );
-        CachePolicy::tenant_wide(proof(), "lb", TenantWide::List).write(10, &mut site);
+        CachePolicy::tenant_wide(proof(), "lb", TenantWide::List)
+            .write(Proxy::unpurged(10), &mut site);
         assert_eq!(site[VARY_HEADER], "Cookie, Accept-Language");
 
         let mut private = HeaderMap::new();
-        CachePolicy::private().write(10, &mut private);
+        CachePolicy::private().write(Proxy::unpurged(10), &mut private);
         assert_eq!(private[CACHE_CONTROL], "private, no-cache");
         assert!(!private.contains_key(VARY_HEADER));
     }

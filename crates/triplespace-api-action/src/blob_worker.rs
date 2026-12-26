@@ -3,7 +3,9 @@
 //! It drains `ops.blob_delete`, which an erasure fills when it leaves a hash with no
 //! reference (`triplespace_files::destroy`), and hourly removes the stash entries that
 //! have lapsed and, tenant by tenant, the objects nothing references that are older than
-//! the tenant's `files.orphan_grace`, and the whole scope of each erased tenant.
+//! the tenant's `files.orphan_grace`, and the whole scope of each erased tenant. And it
+//! removes the kept export files an erasure took (03 §9.9; 0126 A25), whenever an export
+//! epoch has moved since it last looked.
 
 use std::time::{Duration, Instant, SystemTime};
 
@@ -95,6 +97,86 @@ pub async fn sweep(app: &App, now: SystemTime) -> Result<Vec<(String, Swept)>, S
     Ok(out)
 }
 
+/// Removes the kept files of the tenant's export jobs that an erasure took (03 §9.9; 0126
+/// A20, A25): those of a finished job whose finish record names another export epoch than
+/// the tenant's is now. A file whose job has not finished is left: its job reads the
+/// epoch it will record, and `GET /export/{id}` refuses a file from before an erasure
+/// whether or not this has met it. Returns how many it removed.
+///
+/// # Errors
+///
+/// The store's or the database's failure, as text.
+pub async fn void_exports<C: scatter_log_postgres::PgClient>(
+    blobs: &scatter_blob::BlobStore,
+    client: &C,
+    tenant: &str,
+) -> Result<u64, String> {
+    use futures_util::StreamExt as _;
+    let scope = scatter_blob::Scope::tenant(tenant).map_err(|e| e.to_string())?;
+    let now = triplespace_projections::export_epoch::current(client, tenant).await?;
+    let mut listing = blobs.list(&scatter_blob::Prefix::jobs(&scope));
+    let mut kept = Vec::new();
+    while let Some(entry) = listing.next().await {
+        if let Some(key) = entry.map_err(|e| e.to_string())?.key {
+            kept.push(key);
+        }
+    }
+    let mut removed = 0;
+    for key in kept {
+        let scatter_blob::Key::Job { job, .. } = &key else {
+            continue;
+        };
+        let Ok(id) = i64::try_from(*job) else {
+            continue;
+        };
+        let Some(held) = triplespace_projections::queries::jobs::held(client, tenant, id)
+            .await
+            .map_err(|e| e.to_string())?
+        else {
+            continue;
+        };
+        let read = held
+            .counts
+            .as_ref()
+            .and_then(|c| c.get("export"))
+            .and_then(|e| e.get("epoch"))
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0);
+        if held.status == "finished" && read != now {
+            blobs.delete(&key).await.map_err(|e| e.to_string())?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
+/// [`void_exports`] for every tenant, where an export epoch has moved since `seen`, which
+/// is brought up to date. The epochs only grow, so their sum moves when any does.
+async fn void_all(app: &App, seen: &mut Option<i64>) -> Result<u64, String> {
+    let Some(blobs) = app.blobs() else {
+        return Ok(0);
+    };
+    let client = app.pool().get().await.map_err(|e| e.to_string())?;
+    let sum = triplespace_projections::export_epoch::sum(&**client).await?;
+    if *seen == Some(sum) {
+        return Ok(0);
+    }
+    let mut tenants: Vec<String> = scatter_log_postgres::registry::all(&**client)
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter_map(|r| r.tenant)
+        .collect();
+    tenants.sort();
+    tenants.dedup();
+    let mut removed = 0;
+    for tenant in tenants {
+        removed += void_exports(blobs, &**client, &tenant).await?;
+    }
+    *seen = Some(sum);
+    Ok(removed)
+}
+
 /// Runs until the process ends: drains the queue, going again at once while there is
 /// work, and sweeps hourly. A failure is reported once, and once more when it clears.
 pub async fn run_forever(app: App) {
@@ -103,8 +185,9 @@ pub async fn run_forever(app: App) {
     }
     let mut failing = false;
     let mut swept: Option<Instant> = None;
+    let mut epochs: Option<i64> = None;
     loop {
-        let worked = match turn(&app, &mut swept).await {
+        let worked = match turn(&app, &mut swept, &mut epochs).await {
             Ok(worked) => {
                 if failing {
                     eprintln!("blob worker: working again");
@@ -127,8 +210,16 @@ pub async fn run_forever(app: App) {
 }
 
 /// One turn of [`run_forever`]: whether it destroyed anything.
-async fn turn(app: &App, swept: &mut Option<Instant>) -> Result<bool, String> {
+async fn turn(
+    app: &App,
+    swept: &mut Option<Instant>,
+    epochs: &mut Option<i64>,
+) -> Result<bool, String> {
     let pass = drain(app).await?;
+    let voided = void_all(app, epochs).await?;
+    if voided > 0 {
+        eprintln!("blob worker: {voided} export file(s) from before an erasure deleted");
+    }
     if swept.is_none_or(|at| at.elapsed() >= SWEEP_EVERY) {
         *swept = Some(Instant::now());
         for (tenant, done) in sweep(app, SystemTime::now()).await? {

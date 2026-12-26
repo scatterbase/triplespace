@@ -568,7 +568,8 @@ pub fn purge_patterns_of(epoch: i64, tag: &Tag) -> Vec<String> {
         | Tag::Actor(_)
         | Tag::Statement(_)
         | Tag::Property(_)
-        | Tag::Takedown(_) => return Vec::new(),
+        | Tag::Takedown(_)
+        | Tag::Dump { .. } => return Vec::new(),
     };
     Family::ALL
         .into_iter()

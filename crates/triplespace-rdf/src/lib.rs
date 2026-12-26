@@ -472,6 +472,11 @@ impl Withdrawn {
     pub fn holds(&self, name: &str) -> bool {
         self.0.contains(name)
     }
+
+    /// The withdrawn dumps, by name.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().map(String::as_str)
+    }
 }
 
 /// What a dump's snapshot saw of the log, by partition (`Manifest::seen`).

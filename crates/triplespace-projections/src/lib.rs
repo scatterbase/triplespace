@@ -24,6 +24,7 @@ pub mod common;
 pub mod entities;
 pub mod entity_sources;
 pub mod erasure;
+pub mod export_epoch;
 pub mod feed;
 pub mod fetch_queue;
 pub mod files;

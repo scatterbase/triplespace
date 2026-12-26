@@ -651,6 +651,105 @@ async fn a_large_export_runs_as_a_job() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// 03 §9.9; 0126 §1 (A20, A25): an erasure takes the tenant's kept export files with it.
+// The file of a job that finished before the erasure is refused from then on and its
+// bytes are removed; a job that runs afterwards keeps its file.
+#[tokio::test]
+async fn an_erasure_takes_the_kept_export_files() {
+    let Some((database, key_file, dir)) = setup("tsexport_erased").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    let blobs = dir.join("blobs");
+    let (app, api) = app(&database, &key_file, Some(&blobs)).await;
+    let mut owner = Client::new(&api);
+    owner.login("Owner").await;
+    let imported = owner.import(&dump_xml()).await;
+    assert_eq!(imported["error"], Value::Null, "{imported}");
+    set_setting(&database, &key_file, "export.sync_revisions", "1").await;
+    let selection = json!({"pages": ["Project:Home", "Project:Scope"], "history": true});
+    let before = queue_export(&mut owner, &selection).await;
+    assert_eq!(run_pass(&app).await.error, None);
+    let file = file_of(&blobs, before, "export.xml");
+    assert!(file.exists());
+    assert_eq!(owner.fetch(before).await.status, StatusCode::OK);
+    assert_eq!(job_row(&database, before).await.2["export"]["epoch"], 0);
+
+    // An earlier revision of a page is erased.
+    let at = query(
+        &database,
+        &format!(
+            "SELECT a.partition, a.\"offset\" FROM view.activity a
+              WHERE a.tenant = '{TENANT}' AND a.revid IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM view.activity b
+                     WHERE b.tenant = a.tenant AND b.target_kind = a.target_kind
+                       AND b.target_id = a.target_id AND b.revid > a.revid)
+              LIMIT 1"
+        ),
+    )
+    .await;
+    let partition = scatter_log_postgres::ids::partition_from_db(at[0].get(0));
+    let offset = u64::try_from(at[0].get::<_, i64>(1)).unwrap();
+    let actor: String = query(
+        &database,
+        &format!("SELECT actor_key FROM view.job WHERE tenant = '{TENANT}' AND job_id = {before}"),
+    )
+    .await[0]
+        .get(0);
+    let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
+    let (ingest, pipeline) = triplespace_cli::common::store(&database, &farm).unwrap();
+    let mut cx = scatter_projection::Backend::begin(&ingest).await.unwrap();
+    triplespace_api_ingest::erasure::erase(
+        &ingest,
+        &pipeline,
+        &mut cx,
+        TENANT,
+        partition,
+        &triplespace_projections::erasure::Erase {
+            targets: triplespace_projections::erasure::Targets::Offsets(vec![offset]),
+            parts: None,
+            reason: "privacy".into(),
+            authority: "ticket:77".into(),
+        },
+        None,
+        &actor,
+        now(),
+    )
+    .await
+    .expect("the revision is erased");
+    // Until the erasure commits, the file is the submitter's to fetch.
+    assert_eq!(owner.fetch(before).await.status, StatusCode::OK);
+    scatter_projection::Backend::commit(&ingest, cx)
+        .await
+        .unwrap();
+
+    // The worker's pass removes the bytes, and a fetch is refused whether or not it has.
+    let client = app.pool().get().await.unwrap();
+    let removed =
+        triplespace_api_action::blob_worker::void_exports(app.blobs().unwrap(), &**client, TENANT)
+            .await
+            .unwrap();
+    assert_eq!(removed, 1);
+    assert!(!file.exists(), "the erasure took the kept file");
+    let gone = owner.fetch(before).await;
+    assert_eq!(gone.status, StatusCode::GONE, "{}", gone.text());
+    assert_eq!(gone.json()["code"], "export-expired");
+
+    // An export asked for afterwards is written from what is left, and kept.
+    let after = queue_export(&mut owner, &selection).await;
+    assert_eq!(run_pass(&app).await.error, None);
+    assert_eq!(job_row(&database, after).await.2["export"]["epoch"], 1);
+    assert_eq!(owner.fetch(after).await.status, StatusCode::OK);
+    assert_eq!(
+        triplespace_api_action::blob_worker::void_exports(app.blobs().unwrap(), &**client, TENANT)
+            .await
+            .unwrap(),
+        0
+    );
+    assert!(file_of(&blobs, after, "export.xml").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // 0104 §4 (A9, A10): what an export job does where it cannot run, and how the site
 // queues one. A submitter who may no longer read gets no export; a blob store that
 // refuses the write fails the job and leaves no file; `Special:Export` queues with the

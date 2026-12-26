@@ -121,9 +121,10 @@ pub fn tenant() -> String {
     crate::rate::cache_scope().0
 }
 
-/// Writes `policy` on `headers` with the deployment's `s-maxage` (`cache.s_maxage`;
-/// 03 §10.1): every answer of the API is written here, by the one writer (03 §10.4).
-// implements 0127 §1 (A8)
+/// Writes `policy` on `headers` for the deployment's proxy (`cache.s_maxage`, and whether
+/// `purge.url` is set; 03 §10.1): every answer of the API is written here, by the one
+/// writer (03 §10.4).
+// implements 0127 §1 (A10)
 pub fn write(policy: &CachePolicy, headers: &mut HeaderMap) {
     policy.write(crate::rate::cache_scope().1, headers);
 }
@@ -297,13 +298,19 @@ pub fn respond_tagged(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use triplespace_cache_control::Proxy;
 
     /// 0014 §5 rule 3, §6 (A43); 03 §9.6 step 3, §10.1: the deployment's `s-maxage` replaces the default
     /// on a public answer, `stale-while-revalidate` follows it down, and nothing else is
     /// touched.
     #[test]
     fn a_deployment_sets_the_proxy_s_maxage() {
-        let cc = |class: Class| class.policy("lb", &[]).headers(S_MAXAGE).cache_control;
+        let cc = |class: Class| {
+            class
+                .policy("lb", &[])
+                .headers(Proxy::unpurged(S_MAXAGE))
+                .cache_control
+        };
         let public = cc(Class::Public);
         let stable = cc(Class::Stable);
         assert_eq!(with_s_maxage(&public, S_MAXAGE), None);
@@ -360,7 +367,9 @@ mod tests {
         // 0127 §1; 03 §10.4: a class is written as a policy, by the one writer. An answer
         // about subjects takes the deployment's `s-maxage` and its subjects' tags with
         // its tenant's; one about none is the tenant's alone, at the default.
-        let of = |class: Class, subjects: &[Subject]| class.policy("lb", subjects).headers(10);
+        let of = |class: Class, subjects: &[Subject]| {
+            class.policy("lb", subjects).headers(Proxy::unpurged(10))
+        };
         assert_eq!(of(Class::Private, &[]).cache_control, "private, no-cache");
         assert_eq!(of(Class::Private, &[Subject::Page(1)]).cache_tag, None);
         let about = of(Class::Public, &[Subject::Page(1)]);
@@ -371,7 +380,7 @@ mod tests {
         assert_eq!(about.cache_tag.as_deref(), Some("page:1, tenant:lb"));
         // 0127 A8: an answer about no one target takes the lower of the default and the
         // deployment's, so a longer one does not reach it and a shorter one does.
-        let long = |class: Class| class.policy("lb", &[]).headers(3600);
+        let long = |class: Class| class.policy("lb", &[]).headers(Proxy::unpurged(3600));
         let wide = long(Class::Public);
         assert!(wide.cache_control.contains("max-age=0, s-maxage=60"));
         assert_eq!(wide.cache_tag.as_deref(), Some("tenant:lb"));

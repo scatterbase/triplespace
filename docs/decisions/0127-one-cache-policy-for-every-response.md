@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-25 (A9)
+- **Updated:** 2026-12-26 (A10)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0039](0039-files-and-media.md), [0056](0056-security-model.md), [0057](0057-web-tier.md), [0118](0118-enforcement-below-the-handler.md)
 
@@ -144,3 +144,12 @@ Replaced text: 03 §9.6 step 3, §10.1 and §10.4, the clauses that held such an
 - **Source:** Direct: Claude, while fixing what a review of the branch found, 2026-12-25; unconfirmed
 - **Change:** extends §2
 - **Summary:** A tag is written in ASCII: of the text it is made of, every byte outside printable ASCII, and a space, a comma and a percent sign, is written `%XX`, and `Tag::parse` decodes it. The site's client counts an answer as not public where a `Cache-Tag` line is not text, and reads every line of the header. A review of the branch found that a tag of a keyed ID with a letter outside ASCII, such as `entity:keyword:café`, was written raw: the client could not read the header as text, read it as an answer with no tags, and left the page public with none of its inputs' tags, against A4; and a tag whose ID held a comma or a space was split by every reader of the list, so its purge matched nothing. James agreed to both changes as proposed on 2026-12-25; the particulars are Claude's. Which bytes are escaped: those three and everything outside printable ASCII, so that every minted ID, and every tag written until now that could be read, keeps its spelling. A percent sign that begins no escape names no tag. Any other byte that would have been escaped and is not reads as itself, so a row the purge queue has held since before the change is read as it was written, unless its ID holds a percent sign, which only a notation's text can: L1's reader then reads another ID or none, and deletes nothing of that entity's for the row. A proxy's copy made before the change under a raw tag of an ID with any of these bytes is not reached by a purge queued after it, and lapses with its `s-maxage`. And the writer makes an answer private where its `Cache-Tag` is no header value, where it left the answer public with no tags; no tag of the type is such a value now. The alternative, the client's change alone, was not taken: a page about such an entity would never be kept by a proxy, and the comma and the space would still split. Chapter text: 03 §10.5.
+
+### A10. A life that rests on a purge is given only where a purge address is set
+
+- **Date:** 2026-12-26
+- **Source:** Direct: James, design discussion of 2026-12-25
+- **Change:** amends §1
+- **Summary:** Media bytes, and a dump's file asked for by its dump's name, are kept long by a proxy only where the deployment sets a purge address (`purge.url`); without one a proxy keeps them the deployment's `s-maxage`, as it does any other answer. A browser keeps either a day, which no purge reaches and is accepted. James decided this on 2026-12-25 (recorded in 0126 A20) and it is built here. Before it media was sent with thirty days at a proxy whether or not anything purged it, and a named dump file as immutable for a year at proxy and browser alike, so a withdrawn dump or erased bytes could be served long after. As built: the policy's writer takes a `Proxy`, the `s-maxage` and whether purges are sent, which the server sets from `purge.url`; a dump's policy takes the dump's name, for its tag (0118 A28); and the site's own files with a hash in their name keep their year, since nothing withdraws them. A deployment whose proxy is purged by an operator's script reading `GET /purges`, with no `purge.url`, gets the short life: the server cannot know of the script. Chapter text: 03 §9.6, §9.9, §10.4; 12 §4.4.
+
+Replaced text: 03 §10.4, the bullets for `immutable` and `dump`; 12 §4.4, the first sentence on a public version's `Cache-Control`.

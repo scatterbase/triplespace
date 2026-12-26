@@ -22,6 +22,8 @@ pub enum Reason {
     Erase,
     /// A reader's `action=purge`, which no record caused (0057 A11).
     Purge,
+    /// A dump found withdrawn (09 §9.7; 0118 A28).
+    Withdraw,
 }
 
 impl Reason {
@@ -32,6 +34,7 @@ impl Reason {
             Self::Acl => "acl",
             Self::Erase => "erase",
             Self::Purge => "purge",
+            Self::Withdraw => "withdraw",
         }
     }
 }
@@ -81,6 +84,53 @@ pub async fn queue<C: PgClient>(
         .map_err(|e| describe(&e))?;
     }
     Ok(())
+}
+
+/// Queues the tag of each dump of `tenant` among `names`, which were found withdrawn,
+/// that has not been queued before (09 §9.7; 0118 A28): a proxy that kept a file of the
+/// dump under its long life drops it. Returns the dumps queued. The record that a dump's
+/// tag was queued is written after the tag, so a failure between the two queues it once
+/// more and never leaves it out.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn withdraw_dumps<C: PgClient>(
+    cx: &C,
+    tenant: &str,
+    names: &[String],
+) -> Result<Vec<String>, String> {
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let done: Vec<String> = cx
+        .query(
+            "SELECT name FROM ops.dump_withdrawn WHERE tenant = $1 AND name = ANY($2)",
+            &[&tenant, &names],
+        )
+        .await
+        .map_err(|e| describe(&e))?
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    let mut queued = Vec::new();
+    for name in names.iter().filter(|n| !done.contains(n)) {
+        let tag = Tag::Dump {
+            tenant: tenant.to_owned(),
+            name: name.clone(),
+        };
+        // 0118 §8 (A28)
+        queue(cx, tenant, &[tag], Reason::Withdraw, None).await?;
+        cx.execute(
+            "INSERT INTO ops.dump_withdrawn (tenant, name) VALUES ($1, $2)
+             ON CONFLICT (tenant, name) DO NOTHING",
+            &[&tenant, name],
+        )
+        .await
+        .map_err(|e| describe(&e))?;
+        queued.push(name.clone());
+    }
+    Ok(queued)
 }
 
 /// The subjects a record's restriction or erasure reaches: the record; the page or the

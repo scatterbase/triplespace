@@ -1701,7 +1701,9 @@ async fn a_bot_logs_in_reads_and_edits() {
             .unwrap_or_default()
             .to_string()
     };
-    for (uri, immutable) in [
+    // 0127 §1 (A10): a file under its dump's name is kept a day by a client, and by a
+    // proxy that is sent no purge only as long as any other answer.
+    for (uri, named) in [
         (format!("/dumps/{name}/wikibase.nt.gz"), true),
         (format!("/dumps/local/{name}/local.nq.gz"), true),
         (format!("/dumps/local/bundle/{name}/bundle.cbor"), true),
@@ -1714,10 +1716,12 @@ async fn a_bot_logs_in_reads_and_edits() {
         let (status, h, _) = download(uri.clone()).await;
         assert_eq!(status, StatusCode::OK, "{uri}");
         let cache = cache_of(&h);
-        assert_eq!(cache.contains("immutable"), immutable, "{uri}: {cache}");
-        if !immutable {
-            assert_eq!(cache, "public, max-age=300", "{uri}");
-        }
+        let kept = if named {
+            "public, max-age=86400, s-maxage=60"
+        } else {
+            "public, max-age=300"
+        };
+        assert_eq!(cache, kept, "{uri}");
     }
     let (status, _, _) = download("/dumps/../manifest.json".into()).await;
     assert_ne!(status, StatusCode::OK);

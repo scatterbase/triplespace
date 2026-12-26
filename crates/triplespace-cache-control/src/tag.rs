@@ -60,6 +60,14 @@ pub enum Tag {
     /// `blob:{takedown ID}`: what a takedown queues (12 §5.4). It names the takedown and
     /// never the hash, which is in no header (0006 §3), and no response carries it.
     Takedown(u64),
+    /// `dump:{tenant}:{name}`: the files of one dump, which its withdrawal queues (09
+    /// §9.7; 0118 A28).
+    Dump {
+        /// The tenant's slug.
+        tenant: String,
+        /// The dump's name.
+        name: String,
+    },
 }
 
 impl fmt::Display for Tag {
@@ -81,6 +89,7 @@ impl fmt::Display for Tag {
             Self::Statement(guid) => write!(f, "statement:{}", Ascii(guid)),
             Self::Property(id) => write!(f, "property:{}", Ascii(id)),
             Self::Takedown(id) => write!(f, "blob:{id}"),
+            Self::Dump { tenant, name } => write!(f, "dump:{}:{}", Ascii(tenant), Ascii(name)),
         }
     }
 }
@@ -171,6 +180,16 @@ impl Tag {
             "suggest" => Self::Suggest(decoded(rest)?),
             "statement" => Self::Statement(decoded(rest)?),
             "property" => Self::Property(decoded(rest)?),
+            "dump" => {
+                let (tenant, name) = rest.rsplit_once(':')?;
+                if tenant.is_empty() || name.is_empty() {
+                    return None;
+                }
+                Self::Dump {
+                    tenant: decoded(tenant)?,
+                    name: decoded(name)?,
+                }
+            }
             _ => return None,
         })
     }
@@ -300,6 +319,13 @@ mod tests {
             (Tag::Statement("Q6$1-2".into()), "statement:Q6$1-2"),
             (Tag::Property("P4".into()), "property:P4"),
             (Tag::Takedown(77), "blob:77"),
+            (
+                Tag::Dump {
+                    tenant: "lb".into(),
+                    name: "20260101T000000Z".into(),
+                },
+                "dump:lb:20260101T000000Z",
+            ),
         ]
     }
 
