@@ -1033,6 +1033,18 @@ async fn run<C: PgClient>(
     viewer: &Viewer,
     window: Option<&Window>,
 ) -> Result<(Vec<Row>, bool), String> {
+    // The accounts the feed is asked for by, decided before any row is read. A feed of
+    // an account hidden from the viewer, or of the events about one, answers as one
+    // asked for by no account: it is empty, as it is for a key that is no account's
+    // (0128 A6, A10).
+    let mut asked = asked_actors(feed);
+    asked.extend(feed.filters.exclude_actor.clone());
+    let unseen = hidden_among(client, tenant, viewer, &asked).await?;
+    if asked_actors(feed).iter().any(|k| unseen.contains(k)) {
+        return Ok((Vec::new(), false));
+    }
+    let run_as = as_run(feed, &unseen);
+    let feed = &*run_as;
     let built = build_in(tenant, feed, viewer, window);
     let refs: Vec<&(dyn ToSql + Sync)> = built
         .params
@@ -1068,7 +1080,6 @@ async fn run<C: PgClient>(
         .collect();
     keys.extend(about.iter().cloned());
     keys.extend(operators.iter().cloned());
-    keys.extend(asked_actors(feed));
     // What an event's parameters name may be an account too: a job's operator, the
     // account a nuke was of, the account a hidden event was about (0128 A10).
     for r in &out {
@@ -1078,14 +1089,35 @@ async fn run<C: PgClient>(
     }
     keys.sort();
     keys.dedup();
+    let hidden = hidden_among(client, tenant, viewer, &keys).await?;
+    // The names of the accounts the events are about, for `User:{name}` titles, and of
+    // the operators; a hidden one's is not used.
+    let beside: Vec<String> = about.iter().chain(&operators).cloned().collect();
+    let names = names_of(client, tenant, &beside).await?;
+    for r in &mut out {
+        withhold(r, &hidden, &names);
+    }
+    Ok((out, rows.len() > limit))
+}
+
+/// The accounts among `keys` that are hidden from the viewer: those an ACL of the tenant
+/// or of the instance hides from them and, of those with no row here or on the instance,
+/// which may be another tenant's, those that tenant hides, which are shown to nobody
+/// outside it, in a feed as in any other answer (09 §9.9; 0128 A11).
+async fn hidden_among<C: PgClient>(
+    client: &C,
+    tenant: &str,
+    viewer: &Viewer,
+    keys: &[String],
+) -> Result<std::collections::HashSet<String>, String> {
+    if keys.is_empty() {
+        return Ok(std::collections::HashSet::new());
+    }
     let at = scatter_actors::Timestamp(micros(SystemTime::now()));
     let mut hidden =
-        crate::acl_read::hidden_actors(client, tenant, &keys, |g| viewer.reads_in(g), at).await?;
-    // An account with no row here or on the instance may be another tenant's, and one
-    // that tenant hides is shown to nobody outside it, in a feed as in any other answer
-    // (09 §9.9; 0128 A11).
+        crate::acl_read::hidden_actors(client, tenant, keys, |g| viewer.reads_in(g), at).await?;
     let here: std::collections::HashSet<String> =
-        crate::queries::actors::names_here_or_shared(client, tenant, &keys)
+        crate::queries::actors::names_here_or_shared(client, tenant, keys)
             .await
             .map_err(|e| crate::common::describe(&e))?
             .into_iter()
@@ -1097,19 +1129,25 @@ async fn run<C: PgClient>(
         .cloned()
         .collect();
     hidden.extend(crate::acl_read::hidden_elsewhere(client, tenant, &elsewhere, at).await?);
-    // A feed asked for by an account hidden from the viewer answers as one asked for by
-    // no account (0128 A6): its rows would say what each of them withholds.
-    if asked_actors(feed).iter().any(|k| hidden.contains(k)) {
-        return Ok((Vec::new(), false));
+    Ok(hidden)
+}
+
+/// The feed as it is run for a viewer from whom the accounts of `unseen` are hidden. One
+/// that leaves such an account's rows out leaves nothing out, as one that leaves out a
+/// key that is no account's does: a feed without the rows would say which rows are the
+/// account's, and an empty one that the key is a hidden account's (09 §9.9; 0128 A13).
+fn as_run<'a>(
+    feed: &'a Feed,
+    unseen: &std::collections::HashSet<String>,
+) -> std::borrow::Cow<'a, Feed> {
+    match &feed.filters.exclude_actor {
+        Some(k) if unseen.contains(k) => {
+            let mut whole = feed.clone();
+            whole.filters.exclude_actor = None;
+            std::borrow::Cow::Owned(whole)
+        }
+        _ => std::borrow::Cow::Borrowed(feed),
     }
-    // The names of the accounts the events are about, for `User:{name}` titles, and of
-    // the operators; a hidden one's is not used.
-    let beside: Vec<String> = about.iter().chain(&operators).cloned().collect();
-    let names = names_of(client, tenant, &beside).await?;
-    for r in &mut out {
-        withhold(r, &hidden, &names);
-    }
-    Ok((out, rows.len() > limit))
 }
 
 /// The names of these accounts on the tenant, else on the instance, for those that have
@@ -1211,10 +1249,8 @@ impl Row {
     }
 }
 
-/// The accounts a feed is asked for by: its target set's, as the performer or as the
-/// target, and its filters', the one it keeps and the one it leaves out, since a feed
-/// without an account's rows says which rows are its as much as a feed of them does
-/// (0128 A10).
+/// The accounts a feed is of: its target set's, as the performer or as the target, and
+/// the one its filter keeps (0128 A10). The one a filter leaves out is [`as_run`]'s.
 fn asked_actors(feed: &Feed) -> Vec<String> {
     let mut keys = Vec::new();
     match &feed.set {
@@ -1223,7 +1259,6 @@ fn asked_actors(feed: &Feed) -> Vec<String> {
         _ => {}
     }
     keys.extend(feed.filters.actor.clone());
-    keys.extend(feed.filters.exclude_actor.clone());
     keys
 }
 
@@ -1466,9 +1501,9 @@ pub fn iso8601(micros: u64) -> String {
 mod tests {
     use super::*;
 
-    // 0128 A10; 09 §9.9: a hidden account's key is in no parameter of an event, at any
-    // depth, and a feed that names it as its target or leaves its rows out is asked for
-    // by it.
+    // 0128 A10, A13; 09 §9.9: a hidden account's key is in no parameter of an event, at
+    // any depth; a feed that names it as its target is of it, and one that leaves its
+    // rows out is run with nothing left out.
     #[test]
     fn a_hidden_account_is_in_no_parameter_and_no_filter() {
         let hidden: std::collections::HashSet<String> =
@@ -1486,9 +1521,16 @@ mod tests {
         assert_eq!(params["others"][0], "iss:8");
         assert_eq!(params["args"]["limit"], 5);
 
+        // 0128 A13: a feed that leaves a hidden account's rows out is of no account, and
+        // is run with nothing left out; one that leaves out an account the viewer may
+        // see is run as asked.
         let mut feed = Feed::everything(1);
         feed.filters.exclude_actor = Some("iss:7".into());
-        assert_eq!(asked_actors(&feed), ["iss:7"]);
+        assert!(asked_actors(&feed).is_empty());
+        assert_eq!(as_run(&feed, &hidden).filters.exclude_actor, None);
+        assert_eq!(*as_run(&feed, &std::collections::HashSet::new()), feed);
+        feed.filters.exclude_actor = Some("iss:8".into());
+        assert_eq!(*as_run(&feed, &hidden), feed);
         let mut feed = Feed::everything(1);
         feed.set = TargetSet::Target {
             kind: target_kind::ACTOR,

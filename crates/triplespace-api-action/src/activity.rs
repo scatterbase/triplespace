@@ -243,7 +243,7 @@ pub(crate) struct UserFields<'a> {
 /// account a write was asked about alike. An actor withheld on its record (0023 §5) and a
 /// hidden one are the flag alone, or nothing where the answer has no flag; a hidden actor
 /// has no key or name to write.
-// implements 0128 §1 (A12)
+// implements 0128 §1 (A13)
 pub(crate) fn write_user(
     m: &mut Map<String, Value>,
     actor: Option<&ShownActor>,

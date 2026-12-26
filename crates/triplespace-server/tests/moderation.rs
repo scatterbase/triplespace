@@ -7805,28 +7805,43 @@ async fn a_write_meets_the_restriction_on_what_it_writes_to() {
         .await;
     assert_eq!(his.status, StatusCode::OK, "{}", his.body);
     assert_eq!(his.body["rows"], json!([]), "{}", his.body);
-    // 0128 A10: nor does a feed that leaves his rows out, or that is of the events about
-    // him, say which rows are his: each answers as one asked for by no account.
-    for asked in [
-        format!("/activity?exclude_actor={}", enc(&bob_key)),
-        format!("/activity?target={}", enc(&format!("actor:{bob_key}"))),
-    ] {
+    // 0128 A10: nor does a feed of the events about him say which are his.
+    let asked = format!("/activity?target={}", enc(&format!("actor:{bob_key}")));
+    let r = anon.rest("GET", &asked, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{asked}: {}", r.body);
+    assert_eq!(r.body["rows"], json!([]), "{asked}: {}", r.body);
+    // 0128 A13: a feed that leaves his rows out leaves nothing out, so that it says
+    // neither which rows are his nor, by coming back empty, that the key is a hidden
+    // account's: it is the feed that leaves out a key no account has, row for row, and
+    // his block is in it, by nobody.
+    let whole = anon.rest("GET", "/activity", None).await;
+    assert_eq!(whole.status, StatusCode::OK, "{}", whole.body);
+    assert!(
+        whole.body["rows"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|r| r["actor"] == json!({"hidden": true}))),
+        "{}",
+        whole.body
+    );
+    for left_out in [bob_key.as_str(), "iss:no-such-account"] {
+        let asked = format!("/activity?exclude_actor={}", enc(left_out));
         let r = anon.rest("GET", &asked, None).await;
         assert_eq!(r.status, StatusCode::OK, "{asked}: {}", r.body);
-        assert_eq!(r.body["rows"], json!([]), "{asked}: {}", r.body);
+        assert_eq!(r.body["rows"], whole.body["rows"], "{asked}: {}", r.body);
     }
-    let without = anon
-        .api(&format!(
-            "action=query&list=recentchanges&rcexcludeuser={}",
-            enc(&bob_key)
-        ))
-        .await;
-    assert!(
-        without["query"]["recentchanges"]
-            .as_array()
-            .is_none_or(Vec::is_empty),
-        "{without}"
-    );
+    let changes = anon.api("action=query&list=recentchanges").await;
+    for left_out in [bob_key.as_str(), "No such account"] {
+        let without = anon
+            .api(&format!(
+                "action=query&list=recentchanges&rcexcludeuser={}",
+                enc(left_out)
+            ))
+            .await;
+        assert_eq!(
+            without["query"]["recentchanges"], changes["query"]["recentchanges"],
+            "{left_out}: {without}"
+        );
+    }
     let his = anon
         .api(&format!(
             "action=query&list=usercontribs&ucuser={}",

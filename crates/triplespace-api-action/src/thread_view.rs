@@ -369,7 +369,7 @@ fn notes(
         .unwrap_or_default();
     while let Some((k, depth)) = stack.pop() {
         let p = &posts[k];
-        // implements 0128 §1 (A12)
+        // implements 0128 §1 (A13)
         let author = shown_key(authors, &p.actor);
         let mut note = json!({
             "type": "Note",

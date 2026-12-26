@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-25 (A12)
+- **Updated:** 2026-12-25 (A13)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0007](0007-actor-identity.md), [0023](0023-moderation.md), [0117](0117-rollback.md), [0122](0122-credential-registries.md)
 
@@ -157,5 +157,14 @@ Replaced text: 09 §6.3, the paragraph on an event about a hidden account.
 - **Source:** Direct: Claude, while fixing what a review of the branch found, 2026-12-25; unconfirmed
 - **Change:** extends §1
 - **Summary:** A thread's answer writes each post's author and editors from the viewer's `ShownActor`s, so a hidden account's key is on none of its posts. The thread's body had written the key each record held in `attributedTo` and `editedBy`, and had asked the viewer only for an imported post's fields: an account hidden after it posted kept its key in every read of the thread, of a revision of it and of the talk page that lists it, while the feed showed the same post as hidden, against A6. Two calls were made with it. A post by a hidden account is written as one whose author a `record` ACL hides, `userhidden` with `attributedTo` null, and a hidden editor is `null` among `editedBy`, so a reader cannot tell which of the two hid it, as a feed's row does not say. And a reader the ACL's group includes is shown the account with no flag, as the Action API shows it. An imported post's fields now follow the actor its post is written with, where they asked `Viewer::hidden_names`. A review of the branch found the gap. Chapter text: 09 §9.9.
+
+Replaced text: 09 §9.9.
+
+### A13. A feed that leaves a hidden account's rows out leaves nothing out
+
+- **Date:** 2026-12-25
+- **Source:** Direct: Claude, while fixing what a review of the branch found, 2026-12-25; unconfirmed
+- **Change:** amends §1
+- **Summary:** A feed whose filter leaves out an account hidden from the reader is run without that filter: it holds the account's rows, by nobody, as the feed with no filter does, and as the same request does for a key that is no account's. A10 had it answer empty with the feeds of the account's rows and of the events about it. For those two an empty answer is what a key that is no account's gets, so it says nothing; for the filter that leaves rows out it is not, since leaving out a key that is no account's returns the whole feed, so the empty answer told a reader who held any key whether it was a hidden account's. "As one asked for by no account" (A10) now holds for each way of asking: a feed of nobody's rows is empty, and a feed that leaves nobody's rows out is whole. The alternative, an empty answer for a key that is no account's too, was not taken: it would change what `rcexcludeuser` and `exclude_actor` answer for a mistyped name, and a reader could still tell a hidden key from one of an account with rows. Which accounts a feed is asked for by, and which of them are hidden, is now settled before the query is built, since the filter is part of the query. Chapter text: 09 §9.9.
 
 Replaced text: 09 §9.9.

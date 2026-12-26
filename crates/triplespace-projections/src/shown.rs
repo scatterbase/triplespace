@@ -227,7 +227,7 @@ impl Viewer {
 /// backup key set). It is shown by its key alone, and hidden where a tenant of the instance
 /// hides its name at `at`: the groups a principal holds here are not that tenant's, so no
 /// group passes its restriction (09 §9.9; 0128 A9).
-// implements 0128 §1 (A12)
+// implements 0128 §1 (A13)
 async fn shown<C: PgClient>(
     client: &C,
     tenant: &str,
