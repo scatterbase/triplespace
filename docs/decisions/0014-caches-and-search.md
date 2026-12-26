@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-20 (A49)
+- **Updated:** 2026-12-25 (A50)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0003](0003-statement-ui.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0009](0009-keyed-entity-types-and-domain.md), [0011](0011-logs.md), [0013](0013-postgres-storage.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -493,3 +493,12 @@ Replaced text: 03 §9.6, step 2.
 - **Summary:** A response's caching is a value of `CachePolicy`, built from typed subjects, private when unset, and the only writer of `Cache-Control` and `Cache-Tag`; a tag is a value of `Tag`, and a subject's response tags and its purge tags come from one function. Chapter text: 03 §10.1, §10.4, §10.5, §12.4.
 
 Replaced text: none.
+
+### A50. A hide of an account queues its tenant's tag
+
+- **Date:** 2026-12-25
+- **Source:** Direct: Claude, while fixing what a review of the branch found, 2026-12-25; unconfirmed
+- **Change:** amends §5
+- **Summary:** An `actor` read ACL, written or retired, queues its tenant's tag beside the account's own, as a property's does, and still bumps nothing. A37 had it queue the account's tag alone, on the ground that what shows an account's name is served uncached. That no longer holds: a history, a thread (`GET /thread/{id}`), a diff and the account's own pages are public answers that show the account, a proxy keeps them under their subjects' tags and the tenant's, and no answer carries `actor:{key}`, so a proxy's copies showed a hidden account until `s-maxage`. Found while fixing the thread body, which wrote a hidden account's key (0128 A12); James asked for the gap to be closed on 2026-12-25, having been shown this as the recommended way, and the particulars are Claude's. The purge is coarse, every public answer of the tenant, for an action that is rare, which is the trade A36 makes for a namespace. L1 needs nothing more: a thread's entry, which holds its posts' authors as a reader is shown them, is keyed by the tenant's L0 epoch, which every ACL moves (A39), and a diff's holds the key and takes the shown form per request. Not reached, and left to `s-maxage`: another tenant's kept answers that show the account through a shared record (0128 A9), since one tenant's restriction would otherwise drop every tenant's answers, which A37 refuses for a shared row; and an ACL in the instance's own partition queues the instance's tag as every other target there does, which no tenant's answer carries. Chapter text: 03 §9.6.
+
+Replaced text: 03 §9.6, the clause that an actor's ACL bumps nothing since what shows an actor's name is served uncached.

@@ -237,8 +237,11 @@ async fn read_before(
 /// set bumps and tags every member when its restriction changed, and otherwise only its
 /// own tag, since the members it added or removed are bumped and tagged where the members
 /// are written (crate::actors); a property bumps every entity that uses it and queues
-/// the tenant's tag rather than one per entity (0014 A37). `talk` is the talk page whose
-/// deletion the ACL changed with its page, if any.
+/// the tenant's tag rather than one per entity (0014 A37); an actor bumps nothing, since
+/// no entity or page is the account, and queues the tenant's tag beside its own, since
+/// the answers that show an account carry their own subjects' tags and none the
+/// account's (0014 A50). `talk` is the talk page whose deletion the ACL changed with its
+/// page, if any.
 async fn purge(
     cx: &PgCx,
     tenant: &str,
@@ -261,7 +264,13 @@ async fn purge(
             crate::purges::bump(cx, tenant, &subjects).await?;
             tags.extend(tags_of(&subjects));
         }
-        Target::Actor(a) => tags.push(Tag::Actor(a.to_string())),
+        Target::Actor(a) => {
+            tags.push(Tag::Actor(a.to_string()));
+            // A history, a thread, a diff and the account's own pages show the account
+            // and are kept by a proxy under their subjects' tags and the tenant's: the
+            // tenant's is the one that reaches them all (03 §9.6; 0014 A50).
+            tags.push(Tag::Tenant(tenant.to_owned()));
+        }
         Target::Record { partition, offset } => {
             // The record, the page or entity it was written to and, for an upload's, the
             // file version: each queues the tags its answers carry (03 §10.5).

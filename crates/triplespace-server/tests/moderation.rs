@@ -6675,7 +6675,8 @@ async fn farm_wide_ip_blocks() {
 /// form stays reachable (0014 §5 step 1; 03 §9.4, §9.6): a page's read ACL, set and
 /// retired; an entity's; a record's hidden parts, which bump the record's page; a set's
 /// restriction, every member, and a set's members coming and going, only those touched.
-/// A protection hides nothing and bumps nothing.
+/// A protection hides nothing and bumps nothing. An account's hide bumps nothing either,
+/// and queues its tenant's tag (0014 A50).
 #[tokio::test]
 #[allow(clippy::too_many_lines, clippy::many_single_char_names)]
 async fn hiding_bumps_the_generation() {
@@ -6897,6 +6898,54 @@ async fn hiding_bumps_the_generation() {
         "retiring the set bumps its member"
     );
     assert_eq!(page_gen(joiner).await, 2, "a former member is untouched");
+
+    // An account's hide (03 §9.6; 0014 A50): no entity or page is the account, so nothing
+    // is bumped, and the answers that show it (a history, a thread, a diff, its own pages)
+    // carry their subjects' tags and the tenant's, never the account's. So the hide
+    // queues the tenant's tag beside the account's, and showing the account again does
+    // too: a proxy drops its copies with the name, and then those without it.
+    let _mallory = account(&alice.router, "Mallory", "mallory-secret-1234").await;
+    let key: String = db
+        .query_one(
+            "SELECT actor_key FROM view.actor WHERE tenant = $1 AND name = 'Mallory'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let tenant_tag = format!("tenant:{TENANT}");
+    let before = tagged(tenant_tag.clone()).await;
+    let pages = (page_gen(hidden).await, page_gen(revised).await);
+    let r = alice
+        .api_post(&format!("action=block&user=Mallory&hidename=1&token={t}"))
+        .await;
+    assert_eq!(r["block"]["hidename"], true, "{r}");
+    assert_eq!(tagged(format!("actor:{key}")).await, 1);
+    assert_eq!(
+        tagged(tenant_tag.clone()).await,
+        before + 1,
+        "hiding an account queues its tenant's tag"
+    );
+    // Alice is not in the suppression group, so the name no longer leads her to the
+    // account (09 §6.3); its key does.
+    let r = alice
+        .api_post(&format!(
+            "action=block&user={}&reblock=1&token={t}",
+            enc(&key)
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+    assert_eq!(tagged(format!("actor:{key}")).await, 2);
+    assert_eq!(
+        tagged(tenant_tag).await,
+        before + 2,
+        "and so does showing it again"
+    );
+    assert_eq!(
+        (page_gen(hidden).await, page_gen(revised).await),
+        pages,
+        "an account's hide bumps nothing"
+    );
 }
 
 /// L0 holds ACLs and sets under the tenant's L0 epoch (03 §12.2; 0014 A39), which every
