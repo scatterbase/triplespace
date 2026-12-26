@@ -299,7 +299,7 @@ async fn purge(
         Target::Namespace(n) => {
             tags.push(Tag::Ns(*n));
             tags.push(Tag::Tenant(tenant.to_owned()));
-            bump_epoch(cx, tenant).await?;
+            coarse(cx, tenant, restriction_changed).await?;
         }
         Target::Tenant(t) => {
             tags.push(Tag::Tenant(t.clone()));
@@ -311,7 +311,7 @@ async fn purge(
         Target::Graph(g) => {
             tags.push(Tag::Graph(g.clone()));
             tags.push(Tag::Tenant(tenant.to_owned()));
-            bump_epoch(cx, tenant).await?;
+            coarse(cx, tenant, restriction_changed).await?;
         }
         Target::Set(id) => {
             tags.push(Tag::Set(id.to_string()));
@@ -393,6 +393,18 @@ pub(crate) async fn queue_acl_purges(
 /// A page's tag (03 §10.5), from its ID as the views hold it.
 pub(crate) fn page_tag(page: i64) -> Result<Tag, String> {
     Ok(Tag::Page(u64::try_from(page).map_err(|e| e.to_string())?))
+}
+
+/// What a restriction on a namespace or on a graph does in place of reaching each thing
+/// under it: the tenant's visibility epoch moves (03 §9.6) and, where the `read`
+/// restriction changed, the update stream begins a new epoch, with no entity queued (09
+/// §9.7; 0118 A11).
+async fn coarse(cx: &PgCx, tenant: &str, restriction_changed: bool) -> Result<(), String> {
+    bump_epoch(cx, tenant).await?;
+    if restriction_changed {
+        crate::rdf_work::refill(cx, tenant).await?;
+    }
+    Ok(())
 }
 
 async fn bump_epoch(cx: &PgCx, tenant: &str) -> Result<(), String> {

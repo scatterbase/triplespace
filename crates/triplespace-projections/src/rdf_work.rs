@@ -93,6 +93,35 @@ pub async fn load_begins<C: PgClient>(client: &C, tenant: &str) -> Result<u64, S
         .map_err(|e| e.to_string())
 }
 
+/// Begins a new epoch of the stream of `tenant`, if it is on and no load has it off: what
+/// a `read` restriction on a namespace or on a graph does, in its unit of work, in place
+/// of queueing every entity under it (09 §9.7; 0118 A11). The stream stops being served
+/// when this commits, since it is no longer filled; the fill queued here then empties
+/// what the stream stored for the tenant, records what each of its entities shows now,
+/// without deltas, and begins the epoch, as the end of a load does ([`load_ends`]). A
+/// fill that was under way starts over. Returns whether a fill was queued.
+///
+/// # Errors
+///
+/// The database's.
+// 0118 §8 (A11, A29)
+pub async fn refill(cx: &PgCx, tenant: &str) -> Result<bool, String> {
+    let queued = cx
+        .execute(
+            "WITH begun AS (
+               UPDATE ops.tenant_epoch
+                  SET filled = false, fill_at = NULL, fill_start = NULL
+                WHERE tenant = $1 AND enabled AND NOT loading
+               RETURNING tenant)
+             INSERT INTO ops.projection_work (projection, tenant, partition, \"offset\", key)
+             SELECT $2, tenant, 0, 0, $3 FROM begun",
+            &[&tenant, &CONSUMER, &FILL_KEY],
+        )
+        .await
+        .map_err(|e| crate::common::describe(&e))?;
+    Ok(queued > 0)
+}
+
 /// Takes off the queue the work this transaction queued for an ID that names no entity,
 /// on the tenant or shared: an erasure calls it after the clusters around an erased link
 /// are worked out again, since the link's other end may be an ID no graph holds, and the

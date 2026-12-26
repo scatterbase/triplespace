@@ -25,8 +25,7 @@
 #             reaches it: "read-time", { flag = "<handler>" }, "purge",
 #             { expires = "<ceiling>" } or "withdrawn".
 #   gap       what does not reach it yet, where something does not. An entry with a `gap`
-#             is not as 03 §9.9 has it: what is to be done about each is decided (0126
-#             A20), and the field goes from an entry when that is built.
+#             is not as 03 §9.9 has it. No entry has one now (0126 A26).
 #   why       what it holds and how it is reached.
 #
 # Not outputs: a backup and an instance export are system work and no route serves them
@@ -43,8 +42,7 @@ stored = "view.rdf_delta, view.rdf_shown, view.rdf_node, view.rdf_overlay; serve
 holds = ["content"]
 erase = { rederive = "updates" }
 hide = { flag = "updates" }
-gap = "A read restriction on a namespace or on a graph queues no work for the stream, so the deltas stored before it are as they were until `updates.retention` (30 days) takes them."
-why = "The triples each entity's public form gained and lost. An erasure rewrites the entity's stored deltas to patterns in its unit of work (`triplespace_rdf::updates::erased`); a deletion or a read restriction on an entity or on a set queues the entity, and the consumer retracts it. Its tables are declared in `view-tables.toml`."
+why = "The triples each entity's public form gained and lost. An erasure rewrites the entity's stored deltas to patterns in its unit of work (`triplespace_rdf::updates::erased`); a deletion or a read restriction on an entity or on a set queues the entity, and the consumer retracts it; a read restriction on a namespace or on a graph begins a new epoch, which empties what the stream stored for the tenant (09 §9.7; 0118 A11). Its tables are declared in `view-tables.toml`."
 
 [[output]]
 name = "query-store"
@@ -53,8 +51,7 @@ stored = "an operator's SPARQL store, which `triplespace sparql-sync` feeds from
 holds = ["content"]
 erase = { rederive = "updates" }
 hide = { flag = "updates" }
-gap = "It is reached only as the stream's deletions, while its feeder follows the stream: a store that falls behind `updates.retention` is told to load a dump again, and whatever the stream misses the store keeps."
-why = "A copy of the public form outside the instance. The instance holds no quad store of its own and serves no SPARQL endpoint."
+why = "A copy of the public form outside the instance. The instance holds no quad store of its own and serves no SPARQL endpoint. It is reached only as the stream's deletions, while its feeder follows the stream: a store that falls behind `updates.retention`, or meets a new epoch, is told to load a dump again. It has no rule of its own (0126 A20)."
 
 [[output]]
 name = "dumps"

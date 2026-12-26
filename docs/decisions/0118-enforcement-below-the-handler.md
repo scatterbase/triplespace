@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Updated:** 2026-12-26 (A28)
+- **Updated:** 2026-12-26 (A29)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0023](0023-moderation.md), [0104](0104-batches-and-the-job-runner.md)
 
@@ -404,3 +404,10 @@ Replaced text: 09 §9.7, the paragraph on a takedown, its sentences on which dum
 - **Summary:** Every file of a dump is served with the tag `dump:{tenant}:{name}`, and withdrawing the dump queues it, as James decided on 2026-12-25 (0126 A20); how long the files are kept is 0127 A10. Four calls were made in building it. (1) Nothing happens at the moment a dump is withdrawn: which dumps a record withdraws is worked out from the dumps' manifests when a dump is asked for (A8, A26), the names are on disk and not in the database, and a proxy that holds a file does not ask. So the server looks without being asked: a dump worker reads, every 30 seconds, which dumps of each tenant under `dumps.dir` are withdrawn, and queues the tag of each it has not queued before. A proxy may therefore serve a withdrawn dump's file for up to 30 seconds more than the purge hook's own delay. Queuing one tag for all of a tenant's dumps in the unit of work of each record that could withdraw one was the other choice: it is immediate and needs no worker, and it departs from a tag that names the dump and purges dumps the record does not withdraw. (2) `ops.dump_withdrawn` records which dumps have had their tag queued; a backup leaves it out, and each is then queued once more. (3) The purge's reason is `withdraw`, a fourth beside `acl`, `erase` and `purge`, and it names no record, since several may withdraw one dump. (4) A file carries its dump's tag whether asked for by name or as `latest`, and keeps its tenant's tag. The sentence of 09 §9.7 that no restriction recalls a copy held by a cache no longer holds of a proxy that is purged. Chapter text: 09 §9.7; 03 §9.9, §10.4, §10.5.
 
 Replaced text: 09 §9.7, the last sentence of the paragraph on a suppression's dumps, and its words that a dump is served as immutable.
+
+### A29. The new epoch of A11 is built: the stream is unserved from the restriction's commit
+
+- **Date:** 2026-12-26
+- **Source:** Direct: Claude, while building A11, 2026-12-26; unconfirmed
+- **Change:** extends §8
+- **Summary:** A11 is built as decided, with three calls. (1) The transaction that applies the restriction marks the tenant's stream as not filled and queues the fill, so the stream is not served for the tenant from that commit until the fill has begun the new epoch: no delta stored before the restriction is read in between, where queueing the fill alone would have left them readable until a worker ran it. (2) A fill that was under way starts over, since what it had recorded may hold what the restriction hides. (3) A record on a namespace or a graph that leaves the `read` restriction as it was, a protection for one, begins no epoch. A stream that a load has switched off is left to the fill the load's end queues, and a tenant whose stream is off is not touched. A restriction on the tenant itself is as it was: the consumer stores nothing for a tenant an anonymous reader may not read. Chapter text: 09 §9.7.
