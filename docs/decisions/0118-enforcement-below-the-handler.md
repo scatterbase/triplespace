@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Updated:** 2026-12-25 (A25)
+- **Updated:** 2026-12-25 (A27)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0023](0023-moderation.md), [0104](0104-batches-and-the-job-runner.md)
 
@@ -377,3 +377,21 @@ Replaced text: 09 §9.7.
 - **Summary:** The withdrawals of A13 and A24 are built on the mechanism of A8, with four calls. (1) An erasure that names several records reaches back to the earliest; one by a subject's key, or one that names a record with no activity row to say when it was written, reaches every dump before it, which withdraws more than it must and never less. (2) A takedown of a mirrored entity withdraws the dumps of every tenant taken before it. A13 spoke of an `erase` of a record, and a takedown is one, in a partition no tenant owns; a dump holds the shared view, so any tenant's could hold the entity. A takedown has no activity row, and a mirror partition is too large to search for `erase` records at each request, so the routes read the hold it writes, and a released hold keeps its row, marked (0013 A125). Withdrawing only for the tenants that mirror the provider was the narrower choice, and needs the routes to know which those are. A takedown that erased nothing withdraws too, since the hold does not say. (3) An ACL record withdraws for a confidential restriction when it puts something behind one that was not behind one before: the restriction is new, it is written over one that had lapsed by then (the target was public in between), it newly takes the talk page, or a set under it gained a member. Reading every record of a confidential ACL as a withdrawal is the other choice, and is what A18 undid for a suppression's lifting: a wiki would lose its dumps each time a confidential page's group is changed. (4) The activity row of such a record says `confidential` among its parameters, which the routes read; a row projected before this has none, so a restriction older than the change withdraws nothing until the activity projection is rebuilt. Chapter text: 09 §9.7.
 
 Replaced text: 09 §9.7.
+
+### A26. A dump is compared by its place in the log; an erasure of records no dump holds withdraws none
+
+- **Date:** 2026-12-25
+- **Source:** Direct: James, design discussion of 2026-12-25
+- **Change:** amends §8
+- **Summary:** Two decisions on the dump withdrawal of A8, A13 and A25, each on a finding of the review of 2026-12-25. First, whether a dump predates what withdraws it is decided by position in the log and not by the clock. A8 compared a dump's name, the second its snapshot shows, with the second of the record that suppressed or erased. A record's time is set before its transaction commits, so a dump begun while an erasure was uncommitted was named after it, held the erased text, and stayed available. Second, the erasure of a page's revision or of a post withdraws no dump: A13 had every erasure withdraw, and a dump holds no page and no thread, so such an erasure cost a wiki its dumps for a text none of them had. How each is built is A27. Chapter text: 09 §9.7.
+
+Replaced text: 09 §9.7, the sentence on a dump's name in the paragraph on a suppression, and the last sentence of the paragraph on an erasure.
+
+### A27. What a dump says it saw, and which erasures reach a dump
+
+- **Date:** 2026-12-25
+- **Source:** Direct: Claude, while building A26, 2026-12-25; unconfirmed
+- **Change:** amends §8
+- **Summary:** A26 is built with six calls. (1) A dump's manifest gains `seen`: for each of the tenant's partitions and each mirror's, by its ID, how many records the snapshot held, read from the partition registry inside the dump's snapshot. The instance's other partitions are left out: nothing that withdraws a tenant's dump is written in them, and their lengths are not the tenant's to publish. The manifest's format number is unchanged, since the field is an addition. (2) A record withdraws a dump that did not see it and that saw what it reaches. What it reaches is the record a suppression names, the earliest record an erasure names, the first record of its partition for an erasure by a key and for a takedown's hold, and anything for a target of any age; a partition a dump does not name is one it saw nothing of. So a takedown no longer withdraws the dump of a tenant whose snapshot held no record of the mirror's partition, and an erasure that names a record with no activity row is placed by the record's offset, where A25 had it reach every older dump. (3) A dump written before this, whose manifest has no `seen`, is held to the clock as A8 has it. Withdrawing every such dump was the other choice: it is the safer one against the fault A26 closes and costs every instance its kept dumps on upgrade. (4) Which erasures withdraw is decided by partition: a dump holds the records of `local`, in its bundle and as the states its entities are composed from, and an erasure of a record of any other partition withdraws none. The list is the dump writer's (`triplespace_rdf`), passed to the read of the activity table, and grows when a dump comes to hold more, as with page statements (02 §5.4). An erasure of `local` withdraws whichever part it takes, the bundle carrying comments and attestations. (5) The same reasoning applies to a suppression of a page's revision and to a confidential restriction on a page, which reach nothing a dump holds either. They are left withdrawing: A26 speaks of erasures, and a restriction's target may be a set, a namespace or a graph, whose members would have to be read to know whether a dump holds any of them. Whether to narrow these too is for James to decide. (6) The dump routes read the records from the fewest any kept dump saw of each of the tenant's partitions, in place of the instant of the oldest dump; the holds are read whole, the table being one row for each entity taken down. Chapter text: 09 §9.7.
+
+Replaced text: 09 §9.7, the paragraph on a takedown, its sentences on which dumps go and on what the dump routes read.

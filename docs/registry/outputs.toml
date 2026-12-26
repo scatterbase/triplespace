@@ -64,7 +64,7 @@ holds = ["content", "comment", "attestation", "name"]
 erase = "withdrawn"
 hide = "withdrawn"
 gap = "A file asked for by name is sent as immutable for a year, with its tenant's tag alone, so a proxy or a browser may go on serving a withdrawn dump."
-why = "The RDF dumps and the public log bundle of a tenant an anonymous reader may read, written with the erased and hidden parts left out as they stood. A dump that could hold what an erasure, a mirror's takedown, a suppression or a new confidential restriction reached is not served from then on (`triplespace_rdf::Withdrawn`) and is deleted when the next dump is written. A deletion or a hiding that is no suppression leaves the dumps taken before it, which is the rule and no gap (09 §9.7)."
+why = "The RDF dumps and the public log bundle of a tenant an anonymous reader may read, written with the erased and hidden parts left out as they stood. A dump that could hold what an erasure, a mirror's takedown, a suppression or a new confidential restriction reached is not served from then on (`triplespace_rdf::Withdrawn`) and is deleted when the next dump is written; which dumps those are is decided by what each one's manifest says its snapshot saw of the log, and an erasure of a page's or a thread's record reaches none (0118 A26). A deletion or a hiding that is no suppression leaves the dumps taken before it, which is the rule and no gap (09 §9.7)."
 
 [[output]]
 name = "search-pages"

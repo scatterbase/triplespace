@@ -26,6 +26,18 @@ strike what stops being true. Implementation status is not kept here (24 §15: `
   changes to the headers `triplespace-cache-control` writes (2026-12-22 and 2026-12-24) left four
   of `triplespace-ui`'s site tests and a unit test of `triplespace-api-action` asserting the
   old values until 2026-12-25, because the runs named the crates edited and the server.
+- Those waits overlap in part, so starting the test binaries side by side shortens a run about
+  threefold (measured 2026-12-25): 83 binaries took 30 minutes six at a time, against some 85
+  one after another. Ten at a time was no faster (78 in 31 minutes, each waiting three minutes
+  or more), and a `cargo clippy` running beside them lengthened the waits. `cargo test` runs one
+  binary after another; `cargo nextest`, which CI uses, runs them side by side and is not on
+  the Mac. Without it: `cargo test --no-run --message-format=json` builds the binaries and
+  names each executable and its package's manifest, and each executable is then started from
+  its package's directory, several at once, with `--test-threads=2`. A database test names its
+  own database (next entry), so the binaries do not collide. Doc tests are not run this way,
+  and several `cargo test --doc -p {crate}` at once are slower than one `cargo test --workspace
+  --doc`: each selection resolves features for itself and compiles its dependencies again,
+  and they wait on one another's lock (three crates in ten minutes, six at a time).
 - Two runs of the database tests may share a Postgres server, since 2026-12-17: a test names
   its database with `triplespace_db::scratch::name`, which adds the run's process ID
   (`tsmoderation_test_marker_p41877`). Before that the name was the test's alone and each test

@@ -157,6 +157,10 @@ pub struct Manifest {
     pub local_entities: u64,
     /// The public bundle of the `local` partition, in `bundle/`, where the tenant has one.
     pub bundle: Option<BundleEntry>,
+    /// What the snapshot saw of the log: for each of the tenant's partitions and each
+    /// mirror's, by its ID, how many records it held. What withdraws a dump is held
+    /// against this, not against the clock (09 §9.7; 0118 A26).
+    pub seen: std::collections::BTreeMap<String, u64>,
     /// The files.
     pub files: Vec<FileEntry>,
 }
@@ -390,16 +394,21 @@ pub async fn dump(client: &mut Client, req: &Request<'_>) -> Result<Manifest, Du
     Ok(manifest)
 }
 
-/// The dumps that are withdrawn (09 §9.7; 0118 A6, A13, A24, A25): a dump whose snapshot
-/// was taken while something later suppressed, erased, taken down or put behind a
-/// confidential restriction was public holds it, and stops being served. A suppression or
-/// a restriction lifted afterwards does not bring the dump back: it is deleted when the
+/// The graphs whose records a dump holds: the `local` partition's, in its bundle and as
+/// the states its entities are composed from. An erasure of another partition's records,
+/// a page's revision or a post, reaches nothing in a dump (0118 A26).
+const HELD: [&str; 1] = ["local"];
+
+/// The dumps that are withdrawn (09 §9.7; 0118 A6, A13, A24, A25, A26): a dump whose
+/// snapshot held something that a record it did not see suppressed, erased, took down or
+/// put behind a confidential restriction, and stops being served. A suppression or a
+/// restriction lifted afterwards does not bring the dump back: it is deleted when the
 /// next dump is written.
 #[derive(Debug, Clone, Default)]
-pub struct Withdrawn(Vec<acl_read::Withdrawal>);
+pub struct Withdrawn(std::collections::BTreeSet<String>);
 
 impl Withdrawn {
-    /// What reaches a dump in `dir`.
+    /// The withdrawn dumps of `dir`.
     ///
     /// # Errors
     ///
@@ -410,23 +419,75 @@ impl Withdrawn {
         dir: &Path,
     ) -> Result<Self, String> {
         // A directory that cannot be read has no dump to withdraw.
-        let Some(oldest) = list(dir).ok().and_then(|n| n.into_iter().next()) else {
+        let dumps: Vec<(String, Option<Saw>)> = list(dir)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|name| {
+                let saw = saw(&dir.join(&name));
+                (name, saw)
+            })
+            .collect();
+        if dumps.is_empty() {
             return Ok(Self::default());
+        }
+        // How far back to read: to the oldest dump that says nothing of what it saw, by
+        // the clock, and for each of the tenant's partitions to the fewest records that
+        // a dump which says did see.
+        let oldest = dumps
+            .iter()
+            .find(|(_, saw)| saw.is_none())
+            .map(|(name, _)| name.as_str());
+        let mut fewest = Vec::new();
+        if dumps.iter().any(|(_, saw)| saw.is_some()) {
+            for p in scatter_log_postgres::registry::of_tenant(client, tenant)
+                .await
+                .map_err(|e| e.to_string())?
+            {
+                let least = dumps
+                    .iter()
+                    .filter_map(|(_, saw)| saw.as_ref())
+                    .map(|saw| saw.get(&p.partition).copied().unwrap_or(0))
+                    .min()
+                    .unwrap_or(0);
+                fewest.push((p.partition, least));
+            }
+        }
+        let kept = acl_read::Kept {
+            oldest,
+            fewest: &fewest,
+            held: &HELD,
         };
+        let found = acl_read::withdrawals(client, tenant, &kept).await?;
         Ok(Self(
-            acl_read::withdrawals_since(client, tenant, &oldest).await?,
+            dumps
+                .into_iter()
+                .filter(|(name, saw)| found.iter().any(|w| w.withdraws(name, saw.as_ref())))
+                .map(|(name, _)| name)
+                .collect(),
         ))
     }
 
-    /// Whether the dump `name` is withdrawn. A dump is named by the second its snapshot
-    /// shows, so one taken in the second of a suppression or an erasure, or of the
-    /// record it reached, counts as holding it.
+    /// Whether the dump `name` is withdrawn.
     #[must_use]
     pub fn holds(&self, name: &str) -> bool {
-        self.0
-            .iter()
-            .any(|s| name <= s.at.as_str() && s.since.as_deref().is_none_or(|since| since <= name))
+        self.0.contains(name)
     }
+}
+
+/// What a dump's snapshot saw of the log, by partition (`Manifest::seen`).
+type Saw = std::collections::BTreeMap<u64, u64>;
+
+/// What the dump in `dir` says its snapshot saw; `None` for one written before dumps
+/// said, or whose manifest does not read.
+fn saw(dir: &Path) -> Option<Saw> {
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.join("manifest.json")).ok()?).ok()?;
+    manifest
+        .get("seen")?
+        .as_object()?
+        .iter()
+        .map(|(partition, records)| Some((partition.parse().ok()?, records.as_u64()?)))
+        .collect()
 }
 
 /// The dump names in `dir`, oldest first: the directories a [`dump`] completed.
@@ -756,6 +817,15 @@ async fn write_files(
         .await
         .map_err(db)?
         .map(|h| h.cursor.to_string());
+    // And how far each partition ran in it: the tenant's own, and the mirrors', whose
+    // entities the resolved view holds (0118 A26).
+    let of_log = scatter_log_postgres::registry::read_by(tx, req.tenant)
+        .await
+        .map_err(db)?
+        .into_iter()
+        .filter(|p| p.tenant.is_some() || p.name.starts_with("mirror/"))
+        .map(|p| (p.partition.to_string(), p.next_offset))
+        .collect();
     files.open(&base, taken, cursor.as_deref())?;
 
     let ids: Vec<String> = tx
@@ -797,6 +867,7 @@ async fn write_files(
         entities,
         local_entities,
         bundle: None,
+        seen: of_log,
         files: files.finish()?,
     })
 }

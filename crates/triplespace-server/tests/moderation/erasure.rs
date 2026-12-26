@@ -2183,11 +2183,11 @@ async fn a_mirrored_entity_is_taken_down_and_held() {
     mirror_rebuilds_alike(&database).await;
 }
 
-/// 09 §9.7; 0118 A13, A24 (0126 A20): an erasure withdraws the dumps that could hold its
-/// record, as a suppression does, and one of a record written after a dump leaves it; an
-/// ACL record that puts a page behind a confidential restriction withdraws the dumps
-/// taken before it, and writing the same restriction again withdraws none; a deletion
-/// withdraws none.
+/// 09 §9.7; 0118 A13, A24, A26 (0126 A20): an erasure withdraws the dumps that could hold
+/// its record, as a suppression does; one of a record written after a dump leaves it,
+/// and so does one of a page's revision, which no dump holds; an ACL record that puts a
+/// page behind a confidential restriction withdraws the dumps taken before it, and
+/// writing the same restriction again withdraws none; a deletion withdraws none.
 #[tokio::test(flavor = "multi_thread")]
 #[allow(clippy::too_many_lines)]
 async fn an_erasure_and_a_confidential_restriction_withdraw_dumps() {
@@ -2240,17 +2240,28 @@ async fn an_erasure_and_a_confidential_restriction_withdraw_dumps() {
             .map(|d| d["name"].as_str().unwrap().to_string())
             .collect()
     };
-    let libel = edit(&mut alice, "Project:Erased", "A libel.").await;
+    let last = async |c: &mut Client, id: &str| -> u64 {
+        c.api(&format!("action=wbgetentities&ids={id}")).await["entities"][id]["lastrevid"]
+            .as_u64()
+            .expect("a revision")
+    };
+    let page_libel = edit(&mut alice, "Project:Erased", "A libel.").await;
     edit(&mut alice, "Project:Erased", "Fixed.").await;
     edit(&mut alice, "Project:Gone", "Routine.").await;
     edit(&mut alice, "Project:Secret", "Minutes.").await;
+    // An item's change sets are in the `local` partition, whose records a dump holds.
+    let fine = item(&mut alice, "Fine", &t).await;
+    set_label(&mut alice, &at, &fine, "A libel").await;
+    let libel = last(&mut alice, &fine).await;
+    set_label(&mut alice, &at, &fine, "Fixed").await;
     tick().await;
     dump().await;
     let first = names(&mut anon).await;
     assert_eq!(first.len(), 1);
     tick().await;
-    let later = edit(&mut alice, "Project:Erased", "Later.").await;
-    edit(&mut alice, "Project:Erased", "Latest.").await;
+    set_label(&mut alice, &at, &fine, "Later").await;
+    let later = last(&mut alice, &fine).await;
+    set_label(&mut alice, &at, &fine, "Latest").await;
     tick().await;
 
     // A deletion withdraws none (0118 A6).
@@ -2262,8 +2273,15 @@ async fn an_erasure_and_a_confidential_restriction_withdraw_dumps() {
     assert!(d.get("error").is_none(), "{d}");
     assert_eq!(names(&mut anon).await, first);
 
-    // The dump was taken before this revision was written, and stays.
+    // 0118 A26: a page's revision is in no dump, so its erasure withdraws none, though
+    // the dump was taken while the revision was public.
     let ask = json!({"reason": "privacy", "authority": "ticket:1", "token": at});
+    let record = record_of(&mut alice, page_libel).await;
+    let r = erase(&mut alice, record, ask.clone()).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(names(&mut anon).await, first);
+
+    // The dump was taken before this change set was written, and stays.
     let record = record_of(&mut alice, later).await;
     let r = erase(&mut alice, record, ask.clone()).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
@@ -2316,5 +2334,123 @@ async fn an_erasure_and_a_confidential_restriction_withdraw_dumps() {
     tick().await;
     protect(&mut alice).await;
     assert_eq!(names(&mut anon).await, third);
+    let _ = std::fs::remove_dir_all(&dumps);
+}
+
+/// 09 §9.7; 0118 A26: a dump is held against an erasure by what its snapshot saw of the
+/// log, not by the clock. An erasure whose record is written, and timed, before a dump is
+/// taken, and committed after it, is one the dump did not see: the dump holds the erased
+/// label, and is withdrawn though it is named after the erasure's second.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_dump_that_did_not_see_an_erasure_is_withdrawn_by_it() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("erasedumprace").await;
+    let dumps = std::env::temp_dir().join(format!("ts-erasedumprace-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dumps);
+    app.set_dumps_dir(dumps.clone());
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let at = alice.csrf().await;
+    let t = enc(&at);
+    let q = item(&mut alice, "Fine", &t).await;
+    set_label(&mut alice, &at, &q, "A libel").await;
+    let libel =
+        alice.api(&format!("action=wbgetentities&ids={q}")).await["entities"][&q]["lastrevid"]
+            .as_u64()
+            .expect("a revision");
+    set_label(&mut alice, &at, &q, "Fixed").await;
+    let (partition, offset) = record_of(&mut alice, libel).await;
+    let actor: String = direct(&database)
+        .await
+        .query_one(
+            "SELECT actor_key FROM view.actor WHERE tenant = $1 AND name = 'Alice'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+
+    // The erasure is begun, and its record written with its time, before the dump.
+    let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
+    let (ingest, pipeline) = triplespace_cli::common::store(&database, &farm).unwrap();
+    let mut cx = scatter_projection::Backend::begin(&ingest).await.unwrap();
+    let now = u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_micros(),
+    )
+    .unwrap();
+    let erased = triplespace_api_ingest::erasure::erase(
+        &ingest,
+        &pipeline,
+        &mut cx,
+        TENANT,
+        partition,
+        &triplespace_projections::erasure::Erase {
+            targets: triplespace_projections::erasure::Targets::Offsets(vec![offset]),
+            parts: None,
+            reason: "privacy".into(),
+            authority: "ticket:2".into(),
+        },
+        None,
+        &actor,
+        now,
+    )
+    .await
+    .expect("the change set is erased");
+
+    // The dump is taken a second later, while the erasure has not committed: its
+    // snapshot holds the label, and it is served.
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    triplespace_cli::dump::run(triplespace_cli::dump::Dump {
+        database: database.clone(),
+        replica: None,
+        tenant: TENANT.into(),
+        dir: dumps.clone(),
+        keep: Some(7),
+    })
+    .await
+    .unwrap();
+    let listed = anon.send("GET", "/dumps/", None, None, &[]).await;
+    let name = listed.body["dumps"][0]["name"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{}", listed.body))
+        .to_string();
+    let manifest: Value = serde_json::from_slice(
+        &std::fs::read(dumps.join(TENANT).join(&name).join("manifest.json")).unwrap(),
+    )
+    .unwrap();
+    let saw = manifest["seen"][partition.to_string()]
+        .as_u64()
+        .unwrap_or_else(|| panic!("{manifest}"));
+    assert!(
+        offset < saw && saw <= erased.offset,
+        "the dump saw the change set at {offset} and not its erasure at {}: {saw}",
+        erased.offset
+    );
+
+    // The erasure commits, and the dump is withdrawn.
+    scatter_projection::Backend::commit(&ingest, cx)
+        .await
+        .unwrap();
+    let listed = anon.send("GET", "/dumps/", None, None, &[]).await;
+    assert_eq!(listed.body["dumps"], json!([]), "{}", listed.body);
+    let r = anon
+        .send(
+            "GET",
+            &format!("/dumps/{name}/manifest.json"),
+            None,
+            None,
+            &[],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
     let _ = std::fs::remove_dir_all(&dumps);
 }
