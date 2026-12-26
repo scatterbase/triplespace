@@ -1,8 +1,9 @@
 # The outputs (09 §9.8 rule 3; 03 §9.9; 0118 §12; 0126 §1).
 #
-# DRAFT (0126 A19): no crate embeds this file yet, and its fields, its values and its list
-# are to be confirmed (0118 A4). The entries were written from a reading of the code on
-# 2026-12-24.
+# `triplespace-db` embeds this file and refuses an entry that breaks the rules below
+# (`triplespace_db::stores::outputs`; 0126 A27). Its fields, its values and its list are
+# as drafted on 2026-12-24 from a reading of the code, and are still to be confirmed
+# (0118 A4).
 #
 # An output is anything that holds or sends content other than a response built for the
 # viewer who asked. Each says here who its audience is and what erasure and hiding do to it.
@@ -14,7 +15,7 @@
 #             viewer may read.
 #   stored    where it is kept or sent: tables, a key prefix, a directory, another system.
 #   holds     as in `view-tables.toml`: "content", "comment", "attestation", "name";
-#             `[]` with `why` for an output that holds none.
+#             `[]` for an output that holds none, which says neither `erase` nor `hide`.
 #   erase     where `holds` is not empty, how an erasure reaches it:
 #             { rederive = "<handler>" }, rewritten from the log in the erasure's unit of
 #             work (03 §9.10); "purge", dropped by tag or key through the purge queue
@@ -24,9 +25,11 @@
 #   hide      where `holds` is not empty, how a deletion, a hiding or a `read` restriction
 #             reaches it: "read-time", { flag = "<handler>" }, "purge",
 #             { expires = "<ceiling>" } or "withdrawn".
-#   gap       what does not reach it yet, where something does not. An entry with a `gap`
-#             is not as 03 §9.9 has it. No entry has one now (0126 A26).
-#   why       what it holds and how it is reached.
+#   why       what it holds and how it is reached, or why it holds nothing.
+#
+# An erasure is neither "read-time" nor a flag, and a hiding is no re-derivation. There
+# is no field for an output that is not reached: one is added with the way it is reached
+# (0126 A27).
 #
 # Not outputs: a backup and an instance export are system work and no route serves them
 # (09 §9.8 rule 3). Nor is the cache of labels and titles fetched from other sites

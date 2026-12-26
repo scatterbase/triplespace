@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-26 (A26)
+- **Updated:** 2026-12-26 (A27)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -268,3 +268,10 @@ Replaced text: 03 §9.9, the last sentence of the first as-built paragraph.
 - **Source:** Direct: Claude, while building 0118 A11, 2026-12-26; unconfirmed
 - **Change:** extends §1
 - **Summary:** With the update stream's new epoch built (0118 A11, A29), nothing A20 decided is unbuilt, and no entry of `outputs.toml` says `gap`. The stream's entry loses its `gap`. So does the query store's, on one call: its `gap` described that an operator's store holds only what the stream sends it, which A20 decided is no rule of its own, so the sentence is part of the entry's `why` and no longer a gap. The file is still a draft that no crate embeds (A19). Chapter text: 03 §9.9.
+
+### A27. `triplespace-db` embeds and checks the outputs' file, which has no `gap` field
+
+- **Date:** 2026-12-26
+- **Source:** Direct: Claude, while building §1's check of the outputs, 2026-12-26; unconfirmed
+- **Change:** extends §1
+- **Summary:** `outputs.toml` is embedded by `triplespace-db` and read by `stores::outputs`, which refuses an entry that breaks §1, so the file is no longer a draft that nothing reads (A19). Four calls were made. (1) The fields and values are kept as A19 drafted them and A21 extended them: `audience`, `stored`, `holds`, `erase`, `hide`, `why`, with `purge`, `expires` and `withdrawn` beside a table's values. They are still to be confirmed under 0118 A4; embedding them makes a later change to a field a change to the parser too. (2) The field `gap` is removed and the parser refuses it. It marked an output that was not reached yet, and none is left (A26); keeping it would let an output be added without saying how it is reached, which is what §1 forbids for a table. (3) The check also refuses an erasure that is a flag or a read-time filter, since erased content must go, a hiding that is a re-derivation, and an empty handler, ceiling, place or `why`; `why` is required of every output, where a table says it only when it holds nothing. (4) Nothing holds the list against the running system: a table can be compared with the schema and an output cannot, so an output that nobody lists is for the battery of §3 to find. The handlers an entry names are not compared with a dispatch, as for the tables. Chapter text: 03 §9.9.
