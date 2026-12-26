@@ -15,7 +15,8 @@
 //! record says how an erasure and a hiding reach it, with three ways a table does not
 //! have. An output is not a table, so nothing holds the list against a database.
 //!
-//! The check of a handler's name against the erasure dispatch (03 §9.10) is not built.
+//! The handlers the entries name are held against the handlers that exist by
+//! `triplespace_projections::erasure::check_handlers`, which is above this crate (0126 A28).
 
 use serde::Deserialize;
 use tokio_postgres::GenericClient;

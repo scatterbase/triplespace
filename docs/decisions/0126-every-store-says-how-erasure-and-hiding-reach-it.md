@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-26 (A27)
+- **Updated:** 2026-12-26 (A28)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -275,3 +275,10 @@ Replaced text: 03 §9.9, the last sentence of the first as-built paragraph.
 - **Source:** Direct: Claude, while building §1's check of the outputs, 2026-12-26; unconfirmed
 - **Change:** extends §1
 - **Summary:** `outputs.toml` is embedded by `triplespace-db` and read by `stores::outputs`, which refuses an entry that breaks §1, so the file is no longer a draft that nothing reads (A19). Four calls were made. (1) The fields and values are kept as A19 drafted them and A21 extended them: `audience`, `stored`, `holds`, `erase`, `hide`, `why`, with `purge`, `expires` and `withdrawn` beside a table's values. They are still to be confirmed under 0118 A4; embedding them makes a later change to a field a change to the parser too. (2) The field `gap` is removed and the parser refuses it. It marked an output that was not reached yet, and none is left (A26); keeping it would let an output be added without saying how it is reached, which is what §1 forbids for a table. (3) The check also refuses an erasure that is a flag or a read-time filter, since erased content must go, a hiding that is a re-derivation, and an empty handler, ceiling, place or `why`; `why` is required of every output, where a table says it only when it holds nothing. (4) Nothing holds the list against the running system: a table can be compared with the schema and an output cannot, so an output that nobody lists is for the battery of §3 to find. The handlers an entry names are not compared with a dispatch, as for the tables. Chapter text: 03 §9.9.
+
+### A28. The handlers an entry names are held against a list of handlers
+
+- **Date:** 2026-12-26
+- **Source:** Direct: Claude, while building §1's check of the handlers' names, 2026-12-26; unconfirmed
+- **Change:** extends §1
+- **Summary:** A handler that a registry entry names and that does not exist is a check failure, as §1 has it, and so is a handler that no entry names. Three calls were made. (1) §1 compares the names with the dispatch of §2, which is not built: the erasure calls its handlers by name. The check is built against a list of the handlers in `triplespace-projections`' `erasure` module, with each one's crate and whether it re-derives, flags or both, which the dispatch can be built from when it is. Building the dispatch first was the other choice; it rewrites the order in which an erasure's steps run and is a change of its own. (2) A name is tied to code by its module, as 03 §9.9 has a handler's name be the module that does the work: the fifteen of `triplespace-projections` are imported by the list, which does not compile without them, and the three of the crates above it (`bindings`, `logins`, `updates`) are imported by a test of `triplespace-server`, since `triplespace-projections` cannot name a crate that depends on it. A module that exists and no longer does the work is not found by this. (3) The check covers `outputs.toml` with the two tables' files, and reads the embedded files with no database, where §1 speaks of a check run against a migrated one: nothing in it needs the schema. Chapter text: 03 §9.9.

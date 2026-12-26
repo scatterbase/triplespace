@@ -302,6 +302,135 @@ pub async fn current_page_revision(
         .is_some_and(|o| u64::try_from(o).ok() == Some(offset)))
 }
 
+/// A handler the registries name (03 §9.9, §9.10): the module that rewrites a table's rows
+/// from the log for an erasure, or sets its stored flag for a hiding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Handler {
+    /// Its name in `erase = { rederive = … }` and `hide = { flag = … }`: the module's.
+    pub name: &'static str,
+    /// The crate the module is in.
+    pub krate: &'static str,
+    /// Whether an entry may name it for an erasure.
+    pub rederives: bool,
+    /// Whether an entry may name it for a hiding.
+    pub flags: bool,
+}
+
+/// The handlers of this crate, each a module of it: the list fails to compile when one is
+/// renamed or removed.
+macro_rules! handlers {
+    ($($module:ident: $rederives:literal, $flags:literal;)*) => {
+        $(#[allow(unused_imports)] use crate::$module as _;)*
+        const HERE: &[Handler] = &[$(Handler {
+            name: stringify!($module),
+            krate: "triplespace-projections",
+            rederives: $rederives,
+            flags: $flags,
+        }),*];
+    };
+}
+
+handlers! {
+    activity: true, false;
+    actors: true, false;
+    entities: true, false;
+    files: true, false;
+    identity: true, true;
+    inverse: false, true;
+    jobs: true, false;
+    moderation: false, true;
+    pages: true, false;
+    refs: true, false;
+    registry: true, false;
+    reports: true, true;
+    revision_state: true, false;
+    sources: true, false;
+    threads: true, false;
+}
+
+/// The handlers of the crates above this one, which own what they rewrite: the accounts
+/// service's two tables of `private` (0126 A9, A10) and the update stream (02 §6.3).
+/// `triplespace-server`'s tests hold these names against the modules.
+const ABOVE: &[Handler] = &[
+    Handler {
+        name: "bindings",
+        krate: "triplespace-accounts",
+        rederives: true,
+        flags: false,
+    },
+    Handler {
+        name: "logins",
+        krate: "triplespace-accounts",
+        rederives: true,
+        flags: false,
+    },
+    Handler {
+        name: "updates",
+        krate: "triplespace-rdf",
+        rederives: true,
+        flags: true,
+    },
+];
+
+/// Every handler a registry entry may name.
+pub fn handlers() -> impl Iterator<Item = &'static Handler> {
+    HERE.iter().chain(ABOVE)
+}
+
+/// Holds the registries against the handlers (03 §9.9; 09 §9.8 rule 1; 0126 A28): every
+/// handler that an entry of `view-tables.toml`, `private-tables.toml` or `outputs.toml`
+/// names for an erasure or for a hiding is one of [`handlers`] and does that, and every
+/// handler is named for each thing it does, so that neither list keeps a name the other
+/// has lost.
+///
+/// # Errors
+///
+/// The first name that is wrong, as text; or a registry file that does not read.
+pub fn check_handlers() -> Result<(), String> {
+    use triplespace_db::stores::{Erase, Hide, Reach};
+    // (entry, handler, whether for an erasure)
+    let mut named: Vec<(String, String, bool)> = Vec::new();
+    for schema in triplespace_db::stores::declared().map_err(|e| e.to_string())? {
+        for table in &schema.tables {
+            let entry = format!("{}.{}", schema.schema, table.name);
+            if let Some(Erase::Rederive(h)) = &table.erase {
+                named.push((entry.clone(), h.clone(), true));
+            }
+            if let Some(Hide::Flag(h)) = &table.hide {
+                named.push((entry, h.clone(), false));
+            }
+        }
+    }
+    for output in triplespace_db::stores::outputs().map_err(|e| e.to_string())? {
+        let entry = format!("output {}", output.name);
+        if let Some(Reach::Rederive(h)) = &output.erase {
+            named.push((entry.clone(), h.clone(), true));
+        }
+        if let Some(Reach::Flag(h)) = &output.hide {
+            named.push((entry, h.clone(), false));
+        }
+    }
+    for (entry, name, erasure) in &named {
+        let does = handlers()
+            .find(|h| h.name == name)
+            .is_some_and(|h| if *erasure { h.rederives } else { h.flags });
+        if !does {
+            let what = if *erasure { "rederive" } else { "flag" };
+            return Err(format!(
+                "{entry} names `{name}` for `{what}`, which no handler does"
+            ));
+        }
+    }
+    for h in handlers() {
+        for (does, erasure, what) in [(h.rederives, true, "rederive"), (h.flags, false, "flag")] {
+            if does && !named.iter().any(|(_, n, e)| n == h.name && *e == erasure) {
+                return Err(format!("no entry names `{}` for `{what}`", h.name));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// What [`rederive`] changed.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Rederived {
@@ -763,6 +892,18 @@ fn entity_of(record: &Record) -> Option<EntityId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 0126 §1 (A28); 03 §9.9: the registries and the handlers agree, and each handler of
+    // this crate is one of its modules.
+    #[test]
+    fn the_registries_and_the_handlers_agree() {
+        check_handlers().unwrap();
+        let here: Vec<&str> = HERE.iter().map(|h| h.name).collect();
+        assert_eq!(here.len(), 15);
+        assert!(here.contains(&"activity") && here.contains(&"moderation"));
+        let activity = handlers().find(|h| h.name == "activity").unwrap();
+        assert!(activity.rederives && !activity.flags);
+    }
 
     // 0126 §2 (A4): a key an erasure queued before it composed in its own unit of work
     // still names its entity, and no entity's own key reads as one.

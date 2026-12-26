@@ -2498,3 +2498,27 @@ async fn a_dump_that_did_not_see_an_erasure_is_withdrawn_by_it() {
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     let _ = std::fs::remove_dir_all(&dumps);
 }
+
+// 0126 §1 (A28); 03 §9.9; 09 §9.8 rule 1: every handler a registry entry names is one the
+// erasure and the moderation projection have, and every handler is named. The three of
+// the crates above the projections are modules of those crates.
+#[test]
+fn the_registries_name_handlers_that_exist() {
+    #[allow(unused_imports)]
+    use triplespace_accounts::{bindings as _, logins as _};
+    #[allow(unused_imports)]
+    use triplespace_rdf::updates as _;
+    triplespace_projections::erasure::check_handlers().unwrap();
+    let above: Vec<(&str, &str)> = triplespace_projections::erasure::handlers()
+        .filter(|h| h.krate != "triplespace-projections")
+        .map(|h| (h.krate, h.name))
+        .collect();
+    assert_eq!(
+        above,
+        [
+            ("triplespace-accounts", "bindings"),
+            ("triplespace-accounts", "logins"),
+            ("triplespace-rdf", "updates"),
+        ]
+    );
+}

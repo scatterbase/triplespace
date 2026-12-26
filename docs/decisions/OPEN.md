@@ -228,6 +228,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0126 A25](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a25-an-erasure-takes-the-kept-export-files-by-moving-an-export-epoch-the-last-of-a20-is-built) | 2026-12-26 | An erasure takes the kept export files by moving an export epoch; the last of A20 is built |
 | [0126 A26](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a26-no-output-has-a-gap-left) | 2026-12-26 | No output has a gap left |
 | [0126 A27](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a27-triplespace-db-embeds-and-checks-the-outputs-file-which-has-no-gap-field) | 2026-12-26 | `triplespace-db` embeds and checks the outputs' file, which has no `gap` field |
+| [0126 A28](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a28-the-handlers-an-entry-names-are-held-against-a-list-of-handlers) | 2026-12-26 | The handlers an entry names are held against a list of handlers |
 | [0127 A1](0127-one-cache-policy-for-every-response.md#a1-the-policy-and-tag-types-and-the-check-before-any-route-uses-them) | 2026-12-22 | The policy and tag types and the check, before any route uses them |
 | [0127 A2](0127-one-cache-policy-for-every-response.md#a2-the-l1-purge-reads-a-tag-by-its-type) | 2026-12-22 | The L1 purge reads a tag by its type |
 | [0127 A3](0127-one-cache-policy-for-every-response.md#a3-the-one-writer-with-the-private-and-unstorable-answers-on-it) | 2026-12-22 | The one writer, with the private and unstorable answers on it |
