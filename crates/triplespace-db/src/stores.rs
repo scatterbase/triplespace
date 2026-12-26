@@ -7,8 +7,9 @@
 //! fails, as one added with no portability class does ([`crate::private`]).
 //!
 //! The tables that have no entry yet are each file's `undeclared` list (0126 A1), which
-//! only shrinks. Outputs (`outputs.toml`) and the check of a handler's name against the
-//! erasure dispatch (03 §9.10) are not built.
+//! only shrinks. The outputs' file (`outputs.toml`) is drafted and not read here (0126
+//! A19), and the check of a handler's name against the erasure dispatch (03 §9.10) is
+//! not built.
 
 use serde::Deserialize;
 use tokio_postgres::GenericClient;

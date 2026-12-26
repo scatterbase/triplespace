@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
-- **Updated:** 2026-12-25 (A22)
+- **Updated:** 2026-12-25 (A24)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0013](0013-postgres-storage.md), [0023](0023-moderation.md), [0039](0039-files-and-media.md), [0119](0119-the-shared-cache-in-valkey.md)
 
@@ -238,3 +238,19 @@ Replaced text: 03 §9.10, the sentence on a change set's rows of the identity ta
 - **Source:** Direct: Claude, while fixing what a review of the branch found, 2026-12-25; unconfirmed
 - **Change:** extends §2
 - **Summary:** The partners of A15 are read before the erasure changes the cluster, and a mirror's takedown treats what it composed again as it treats the entity. A15 read the cluster after the identity tables were worked out again, so an erasure that took the link itself, which an erasure of a subject always does where the subject's own record made it, found no partner: the entities that had shown the erased content were composed by the recomputation and neither bumped, tagged nor withdrawn from the update stream, and kept the text in `rdf_delta` and in caches. The re-derivation now remembers each entity's partners before each erased link goes and counts them with the ones that are left. A former partner that names no entity is left out, as A14 takes its ID off the stream's queue: it has no rows to compose, and its ID is what the erased link said, which the erasure battery found in the work queue and the purge queue when it was not. A takedown had the same gap twice over: of what the shared re-derivation composed again (a partner of the shared view, a target of a rule) only the entity itself was composed on the tenants that overlay it, tagged for every tenant and withdrawn from the streams; and a tenant's own entity that the tenant had linked to the mirror's was not reached at all. Each shared entity is now handled as the entity is, and each tenant's partners of it, read before and after, are composed, bumped, tagged and queued on that tenant and named in the result (`Rederived::partners`) for the route to withdraw from that tenant's stream. A review of the branch found both. Chapter text: 03 §9.10.
+
+### A23. What an erasure composes again brings its cluster, and is composed after the last source
+
+- **Date:** 2026-12-25
+- **Source:** Direct: Claude, while fixing what a review of the branch found, 2026-12-25; unconfirmed
+- **Change:** extends §2
+- **Summary:** An entity that an erasure composes again because a statement of the erased entity was projected onto it (A13), or because it was the erased entity's partner until the erasure (A22), brings the other members of its own cluster: each is bumped, tagged and withdrawn from the update stream with it. A15 did this for the erased entity's partners alone. A member of a cluster holds the cluster's fused body, and a statement projected onto one member is in it, so the partner of a rule's target went on being served from the caches, and kept its rows of the update stream, with the erased statement in them; the review of 2026-12-25 found it. A second fault of the same function was found with it and is closed here: a rule's target that an earlier entity of the same erasure had already composed was passed over, so where one erasure took two sources of a target, or a source and then an entity it projects onto, the target's row was written while the later source's rows were still there and kept its statement. A target is now composed for each erased entity whose statements reached it. Chapter text: 03 §9.10.
+
+### A24. The as-built text of the registry no longer says the outputs' file is not written
+
+- **Date:** 2026-12-25
+- **Source:** Direct: Claude, while fixing what a review of the branch found, 2026-12-25; unconfirmed
+- **Change:** corrects §1
+- **Summary:** The as-built paragraph of 03 §9.9 says what is not built as it stands since A19: nothing reads `outputs.toml`, and the handlers' names are not compared with a dispatch. It had gone on listing the file itself, and the `purge` and `expires` values, as not built, two paragraphs above the description of the draft that holds them. No decision changes.
+
+Replaced text: 03 §9.9, the last sentence of the first as-built paragraph.

@@ -16,7 +16,7 @@ use tokio_postgres::{Config, NoTls};
 use tower::ServiceExt as _;
 use triplespace_accounts::Secret;
 use triplespace_api_action::{App, Config as ServerConfig, Mode as ServerMode, router_with};
-use triplespace_cli::{adopt, instance, role, worker};
+use triplespace_cli::{adopt, instance, role, source, worker};
 
 const DB: &str = "tsinverse_test";
 const TENANT: &str = "wiki";
@@ -1483,6 +1483,158 @@ async fn an_erased_source_takes_what_it_projected_when_the_erasure_answers() {
         "the composed row has lost it"
     );
     assert!(values(&mut owner, &whole, &has_part).await.is_empty());
+}
+
+// 0126 §2 (A23); 03 §9.10: an erasure that takes two sources of one target composes
+// the target after the last of them, so its row keeps neither's statement; and the
+// other member of the target's cluster, which holds its fused body, is bumped, tagged
+// and named for the update stream with it.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn an_erasure_reaches_the_partners_of_what_its_sources_projected_onto() {
+    let Some((database, key_file)) = setup("tsinverse_partner_test").await else {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    };
+    // A source the tenant can name, with no API to fetch from: the album is the same
+    // thing as an item of it, so the two are one cluster.
+    source::run(source::SourceCommand::Add(source::Add {
+        which: source::Which {
+            at: source::At {
+                key_file: key_file.clone(),
+                database: database.clone(),
+                tenant: TENANT.into(),
+            },
+            name: "oc".into(),
+            reason: "the test".into(),
+        },
+        label: "OC".into(),
+        types: vec!["Q=item".into(), "P=property".into()],
+        iri: "https://oc.example/entity/{upstream_id}".into(),
+        api: None,
+        entity_data: None,
+        revision_ids: true,
+        licence: Some("CC0-1.0".into()),
+        namespace: None,
+        namespace_aliases: Vec::new(),
+    }))
+    .await
+    .expect("the source is declared");
+    let site = site(&database, &key_file).await;
+    let (mut owner, csrf) = owner_of(&site).await;
+    let (part_of, has_part) = part_of_and_has_part(&database, &key_file, &mut owner, &csrf).await;
+    let album = json!({"labels": {"en": {"language": "en", "value": "An album"}}}).to_string();
+    let made = owner
+        .post_api(
+            "action=wbeditentity",
+            &format!(
+                "new=item&data={}&ts-sameas=oc:Q9&token={}",
+                enc(&album),
+                enc(&csrf)
+            ),
+        )
+        .await;
+    let whole = made["entity"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{made}"))
+        .to_string();
+    let first = new_item(&mut owner, &csrf, "A leaf of the album").await;
+    let second = new_item(&mut owner, &csrf, "Another leaf of it").await;
+    for part in [&first, &second] {
+        let value = entity_value("item", &whole);
+        new_claim(&mut owner, &csrf, part, &part_of, value).await;
+    }
+    drain(&database).await;
+    let mut parts = values(&mut owner, &whole, &has_part).await;
+    parts.sort();
+    let mut both = vec![first.clone(), second.clone()];
+    both.sort();
+    assert_eq!(parts, both);
+
+    let db = triplespace_cli::common::connect(&database).await.unwrap();
+    let partner: String = db
+        .query_one(
+            "SELECT entity_id FROM view.cluster_member
+              WHERE tenant = $1 AND entity_id <> $2 AND cluster_id =
+                    (SELECT cluster_id FROM view.cluster_member
+                      WHERE tenant = $1 AND entity_id = $2)",
+            &[&TENANT, &whole],
+        )
+        .await
+        .expect("the album has a partner")
+        .get(0);
+    // Each leaf's newest record is the change set that says what it is part of.
+    let mut partition = 0;
+    let mut offsets = Vec::new();
+    for part in [&first, &second] {
+        let at = db
+            .query_one(
+                "SELECT partition, \"offset\" FROM view.activity
+                  WHERE tenant = $1 AND target_id = $2 ORDER BY \"offset\" DESC LIMIT 1",
+                &[&TENANT, part],
+            )
+            .await
+            .unwrap();
+        partition = scatter_log_postgres::ids::partition_from_db(at.get(0));
+        offsets.push(u64::try_from(at.get::<_, i64>(1)).unwrap());
+    }
+    let actor: String = db
+        .query_one(
+            "SELECT actor_key FROM view.actor WHERE tenant = $1 AND name = 'Owner'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let tagged = format!(
+        "SELECT count(*) FROM ops.purge WHERE tenant = '{TENANT}' AND tag = 'entity:{partner}'"
+    );
+    let before = count(&database, &tagged).await;
+
+    let farm = triplespace_cli::common::farm_at(&database).await.unwrap();
+    let (ingest, pipeline) = triplespace_cli::common::store(&database, &farm).unwrap();
+    let mut cx = scatter_projection::Backend::begin(&ingest).await.unwrap();
+    let erased = triplespace_api_ingest::erasure::erase(
+        &ingest,
+        &pipeline,
+        &mut cx,
+        TENANT,
+        partition,
+        &triplespace_projections::erasure::Erase {
+            targets: triplespace_projections::erasure::Targets::Offsets(offsets),
+            parts: Some(vec!["content".into()]),
+            reason: "privacy".into(),
+            authority: "ticket:9151".into(),
+        },
+        None,
+        &actor,
+        9_151,
+    )
+    .await
+    .expect("the two change sets are erased");
+    scatter_projection::Backend::commit(&ingest, cx)
+        .await
+        .unwrap();
+
+    // No worker has run since the erasure.
+    for part in [&first, &second] {
+        assert_eq!(
+            count(&database, &composed(&whole, part)).await,
+            0,
+            "the album's row has lost {part}"
+        );
+    }
+    assert!(values(&mut owner, &whole, &has_part).await.is_empty());
+    let recomposed = &erased.rederived.recomposed;
+    assert!(recomposed.contains(&whole), "{recomposed:?}");
+    assert!(
+        recomposed.contains(&partner),
+        "the album's partner {partner} is named for the stream: {recomposed:?}"
+    );
+    assert!(
+        count(&database, &tagged).await > before,
+        "and its tag is queued"
+    );
 }
 
 /// Counts the composed rows of `id` whose body names `other`.

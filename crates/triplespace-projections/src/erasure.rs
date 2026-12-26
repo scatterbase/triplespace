@@ -488,7 +488,8 @@ async fn partners_of(cx: &PgCx, tenant: &str, id: &str) -> Result<Vec<String>, S
 
 /// One entity whose change sets lost their content, for [`rederive`]: folded and composed
 /// again, with the other members of its cluster, those it was in a cluster with before
-/// the erasure (`former`) and the targets of its inverse rules.
+/// the erasure (`former`), the targets of its inverse rules, and the members of the
+/// clusters those are in.
 async fn refold_entity(
     cx: &mut PgCx,
     tenant: &str,
@@ -521,20 +522,38 @@ async fn refold_entity(
         }
     }
     // 0126 §2 (A13): and so is each of those, whose rows held a copy of a statement
-    // that may be the erased one; bumped and tagged as the entity itself is.
+    // that may be the erased one; bumped and tagged as the entity itself is. Each is
+    // listed with whether a composition has written its rows already: a partner's was
+    // written with the entity's.
     let mut tags = Vec::new();
     let mut subjects = Vec::new();
-    for target in partners.iter().cloned().chain(left).chain(onto) {
+    let mut work: Vec<(String, bool)> = partners.iter().cloned().map(|m| (m, true)).collect();
+    for target in left.into_iter().chain(onto) {
+        if !work.iter().any(|(listed, _)| *listed == target) {
+            work.push((target, false));
+        }
+    }
+    let mut next = 0;
+    while let Some((target, composed)) = work.get(next).cloned() {
+        next += 1;
         let Ok(target_id) = EntityId::parse(&target) else {
             continue;
         };
+        // A former partner and a target of a rule are composed now, whatever composed
+        // them earlier in this unit of work: their rows held this entity's statements
+        // until its own composition above. And the other members of the cluster each is
+        // in hold its fused body, which its composition wrote again with its own, so
+        // they are bumped, tagged and taken out of the stream with it (0126 A23).
+        if !composed {
+            compose(cx, tenant, &target_id).await?;
+            for member in partners_of(cx, tenant, &target).await? {
+                if !work.iter().any(|(listed, _)| *listed == member) {
+                    work.push((member, true));
+                }
+            }
+        }
         if out.recomposed.contains(&target) {
             continue;
-        }
-        // A partner was composed with the entity; a former partner and a target of a
-        // rule are composed now.
-        if !partners.contains(&target) {
-            compose(cx, tenant, &target_id).await?;
         }
         crate::rdf_work::queue(cx, tenant, &[target.as_str()]).await?;
         tags.push(Tag::Entity(target.clone()));
