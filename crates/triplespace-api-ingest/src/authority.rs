@@ -14,8 +14,7 @@
 //! itself. A deletion and a hiding are tested where they are written ([`crate::acl::write`]);
 //! an edit, a rollback and a move are written as records, so their rights are asked here
 //! ([`lacks_to_edit`], [`lacks_to_move`]), as `action=edit`, `action=rollback` and
-//! `action=move` ask them. A revert's move back asks only where the request had less than
-//! its account (0104 A18, A23).
+//! `action=move` ask them (0104 A23, A25).
 //!
 //! implements 0118 §6 (A36)
 
@@ -170,6 +169,82 @@ pub async fn lacks_to_edit<C: GenericClient + Partitions>(
         return Ok(Some("is for those who can read it".to_string()));
     }
     Ok(lacks(who, &rights, &scope, &chain, now))
+}
+
+/// Why `who` may not do to a page, a thread or an entity what `right` allows, or `None`
+/// where they may: the right on the target's chain, as the same act asks when it is made by
+/// itself (09 §4.4), so that a restriction of `delete` or `undelete` holds against a job as
+/// against a request (0104 A24). One who cannot know of the target does nothing there. What
+/// is deleted already is not refused for that: the act says so itself.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn lacks_on<C: GenericClient + Partitions>(
+    client: &C,
+    tenant: &str,
+    who: &Effective,
+    target: &Target,
+    right: &str,
+    now: u64,
+) -> Result<Option<String>, IngestError> {
+    let scoped = !who.scoped.is_empty();
+    let (chain, scope) = match target {
+        Target::Page(id) => (
+            acl_read::page_chain(client, tenant, *id).await,
+            if scoped {
+                acl_read::page_scope(client, tenant, *id).await
+            } else {
+                Ok(Vec::new())
+            },
+        ),
+        Target::Entity(id) => (
+            acl_read::held_entity_chain(client, tenant, id).await,
+            if scoped {
+                acl_read::entity_scope(client, tenant, id).await
+            } else {
+                Ok(Vec::new())
+            },
+        ),
+        _ => (Ok(Vec::new()), Ok(Vec::new())),
+    };
+    let (chain, scope) = (chain.map_err(store_err)?, scope.map_err(store_err)?);
+    if read_decision(who, &chain, Timestamp(now)) == ReadDecision::Absent {
+        return Ok(Some("is for those who can read it".to_string()));
+    }
+    Ok(lacks(who, &[right], &scope, &chain, now))
+}
+
+/// Whether a deletion of a page takes its talk page with it, as `deletetalk` of
+/// `action=delete` does: the talk page is a target of the deletion too, so `delete` is
+/// asked on its chain. One that `who` may not know of is left as it is, `false`; `Err` with
+/// why where its restriction keeps `delete` from them.
+///
+/// # Errors
+///
+/// The database's.
+pub async fn takes_talk<C: GenericClient + Partitions>(
+    client: &C,
+    tenant: &str,
+    who: &Effective,
+    page: u64,
+    now: u64,
+) -> Result<Result<bool, String>, IngestError> {
+    let listed = scatter_threads::Target::Page(page);
+    let chain = acl_read::listing_chain(client, tenant, &listed)
+        .await
+        .map_err(store_err)?;
+    if read_decision(who, &chain, Timestamp(now)) == ReadDecision::Absent {
+        return Ok(Ok(false));
+    }
+    let scope = if who.scoped.is_empty() {
+        Vec::new()
+    } else {
+        acl_read::listing_scope(client, tenant, &listed)
+            .await
+            .map_err(store_err)?
+    };
+    Ok(lacks(who, &["delete"], &scope, &chain, now).map_or(Ok(true), Err))
 }
 
 /// The rights a move asks at one of its ends beside `move` and `edit`, for a page in `ns`

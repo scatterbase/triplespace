@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-08 (A56)
+- **Updated:** 2026-12-30 (A57)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -566,3 +566,12 @@ Replaced text: none.
 - **Summary:** `createpage` and `edit` for a new item or property are each evaluated on its namespace, the `local` graph and the tenant, and a creator who may not read that chain is refused `permissiondenied` naming `createpage`. A54 said both permissions are asked before the ID is minted and not on what, since the entity has no ACL yet. Before it, the check ran after minting on the new ID's own chain, which is the same three targets with an entity that has no ACL. Asking `edit` there as well as `createpage` keeps an `edit` restriction on the Item namespace stopping creation, as it did. The refusal for an unreadable namespace names `createpage` so that it says nothing a holder of neither permission would not also be told. Chapter text: 09 §4.4.
 
 Replaced text: none.
+
+### A57. A hidden username is seen by the suppression group
+
+- **Date:** 2026-12-30
+- **Source:** Direct: Claude, while building the follow-ups of 0126, 2026-12-30; unconfirmed
+- **Change:** corrects §5
+- **Summary:** The table of 09 §2.4 gave membership in the deletion group as what seeing a hidden username needs. A name is hidden by an `actor` ACL restricted to `suppress` (0023; 09 §6.3), 09 §2.2 has `viewsuppressed` cover it, and the code asks for the group the ACL names, so it is the suppression group that sees it. An administrator who is in the deletion group alone does not. Only the table said otherwise. Chapter text: 09 §2.4.
+
+Replaced text: 09 §2.4, "membership in the deletion group".

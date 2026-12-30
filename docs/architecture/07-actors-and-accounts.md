@@ -91,7 +91,7 @@ Actor records are projected to `view.actor`, whose columns, including `operator`
 
 ### 1.4 Actors with no stable numeric ID
 
-*Sources: [0007](../decisions/0007-actor-identity.md) §5; [0103](../decisions/0103-export-transfer-and-backup.md) §6; [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) A61.*
+*Sources: [0007](../decisions/0007-actor-identity.md) §5; [0103](../decisions/0103-export-transfer-and-backup.md) §6, A23; [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) A61.*
 
 | Case | Treatment |
 |---|---|
@@ -104,7 +104,9 @@ Actor records are projected to `view.actor`, whose columns, including `operator`
 
 **Surrogates are minted by the tenant, in sequence,** from `log."{tenant}.actor_surrogate"` ([03](03-storage-caches-and-search.md) §2.3). Their actor key is `actor:{n}`: like `local`, the code `actor` is never registered, reads as the current tenant's, and is reserved in the shared namespace of slugs and issuer codes; outside the tenant a surrogate is named by its IRI. Its actor record is in the tenant's `actors` partition, keyed by that key. Surrogates carry no information about what they stand for. If a surrogate's actor record is erased, the surrogate stays behind as an opaque anonymous actor, shown by its key, and its revisions stay grouped. A holder of `ts-erase` asks for it by the record ([01](01-log-and-records.md) §5.1), since a surrogate has no account that could ask to vanish. An IP or a name seen after that erasure gets a new surrogate, which shares nothing with the erased one: a later import of the same author does not bring the name back onto the old revisions, and the two are not one actor again (0126 A61).
 
-**No export carries a surrogate's raw value.** RDF, dumps, the update stream and federation name a surrogate by its IRI, `{base}/actor/{n}`, and nothing else; the raw value it stands for, an upstream IP address among them, stays in the actor record, which transfers and backups carry with the `actors` partition ([0103](../decisions/0103-export-transfer-and-backup.md) §6).
+**RDF, dumps, the update stream and federation carry no surrogate's raw value.** They name a surrogate by its IRI, `{base}/actor/{n}`, and nothing else; the raw value it stands for, an upstream IP address among them, stays in the actor record, which transfers and backups carry with the `actors` partition ([0103](../decisions/0103-export-transfer-and-backup.md) §6).
+
+**The MediaWiki XML export names an author as the page's history does** ([0103](../decisions/0103-export-transfer-and-backup.md) A23). It is the history in another format, and the history shows an imported author's name and the address of an upstream edit made with no account, as upstream shows them. So `<contributor>` holds `imported>Name` or the IP address. Where a restriction is in effect the export honours it for everyone who asks ([09](09-security-and-moderation.md) §6.3): a revision whose user is hidden, or whose author's name is, has a contributor marked deleted, and a page the export's reader may not see is not in it. A surrogate whose raw value was erased is named by its key.
 
 ### 1.5 Providers without individual actors
 

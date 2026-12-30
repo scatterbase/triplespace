@@ -97,6 +97,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0014 A52](0014-caches-and-search.md#a52-an-erasure-moves-the-l0-epoch) | 2026-12-29 | An erasure moves the L0 epoch |
 | [0015 A70](0015-record-format-and-partition-registry.md#a70-the-instances-page-range) | 2026-12-08 | The instance's page range |
 | [0015 A78](0015-record-format-and-partition-registry.md#a78-revision-and-page-ids-are-taken-under-the-partitions-lock) | 2026-12-27 | Revision and page IDs are taken under the partition's lock |
+| [0016 A57](0016-permissions-and-access-control.md#a57-a-hidden-username-is-seen-by-the-suppression-group) | 2026-12-30 | A hidden username is seen by the suppression group |
 | [0018 A33](0018-tenants.md#a33-multi-tenant-round-1-the-assumptions-the-implementation-made) | 2026-10-30 | Multi-tenant round 1: the assumptions the implementation made |
 | [0018 A36](0018-tenants.md#a36-instances-and-tenants-created-by-question-and-answer) | 2026-11-12 | Instances and tenants created by question and answer |
 | [0018 A41](0018-tenants.md#a41-viewpartition-joins-the-registry-to-the-view-tables) | 2026-12-05 | `view.partition` joins the registry to the `view` tables |
@@ -165,6 +166,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0047 A48](0047-special-pages.md#a48-a-pages-restriction-reaches-the-reports-through-its-talk-page-too) | 2026-12-29 | A page's restriction reaches the reports through its talk page too |
 | [0047 A49](0047-special-pages.md#a49-a-report-lists-nothing-hidden-while-its-work-waits) | 2026-12-29 | A report lists nothing hidden while its work waits |
 | [0047 A50](0047-special-pages.md#a50-readers-of-a-report-that-is-computed-live-share-the-computation) | 2026-12-30 | Readers of a report that is computed live share the computation |
+| [0047 A51](0047-special-pages.md#a51-the-first-build-of-a-tenants-reports-is-made-by-the-worker-where-it-fails) | 2026-12-30 | The first build of a tenant's reports is made by the worker where it fails |
 | [0048 A7](0048-notation.md#a7-a-notation-propertys-only-scheme-is-filled-in) | 2026-11-30 | A notation property's only scheme is filled in |
 | [0051 A8](0051-page-redirects.md#a8-actionmove-the-calls-made-building-it) | 2026-10-30 | `action=move`: the calls made building it |
 | [0051 A10](0051-page-redirects.md#a10-a-move-over-a-redirect-is-logged-as-movemoveredir-and-its-record-names-what-it-displaced) | 2026-12-06 | A move over a redirect is logged as `move/move_redir`, and its record names what it displaced |
@@ -225,6 +227,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0104 A21](0104-batches-and-the-job-runner.md#a21-a-revert-puts-back-no-hidden-text-or-state) | 2026-12-30 | A revert puts back no hidden text or state |
 | [0104 A22](0104-batches-and-the-job-runner.md#a22-a-revert-deletes-an-entity-only-where-the-job-created-it) | 2026-12-30 | A revert deletes an entity only where the job created it |
 | [0104 A23](0104-batches-and-the-job-runner.md#a23-a-reverts-edits-need-edit-and-a-key-moves-nothing-back-that-its-grants-do-not-cover) | 2026-12-30 | A revert's edits need `edit`, and a key moves nothing back that its grants do not cover |
+| [0104 A24](0104-batches-and-the-job-runner.md#a24-a-jobs-deletions-and-undeletions-ask-what-restricts-the-target) | 2026-12-30 | A job's deletions and undeletions ask what restricts the target |
 | [0106 A5](0106-create-entities-grid-and-drafts.md#a5-what-a-draft-needed-to-hold-the-tables-text-found-while-building) | 2026-11-10 | What a draft needed to hold the table's text, found while building |
 | [0106 A6](0106-create-entities-grid-and-drafts.md#a6-how-the-grid-and-the-mapping-step-are-built-found-while-building) | 2026-11-10 | How the grid and the mapping step are built, found while building |
 | [0106 A7](0106-create-entities-grid-and-drafts.md#a7-a-quantitys-unit-in-the-text-found-while-building) | 2026-11-10 | A quantity's unit in the text, found while building |

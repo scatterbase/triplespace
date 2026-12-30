@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-15 (A31)
+- **Updated:** 2026-12-30 (A32)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md)
 
@@ -339,3 +339,12 @@ Replaced text: 07 §1.5.
 - **Source:** 0122 §4
 - **Change:** extends §7
 - **Summary:** A local account may be linked to a GitHub account, by numeric user ID with the IRI `https://api.github.com/user/{id}`, to a LinkedIn account, by `sub`, which has no IRI and is not projected, or to the global Wikimedia account, named by its global username with its global account page on Meta as IRI, the central ID staying on the private binding. Every link carries the display name its profile gave. On a credential registry linking is offered as soon as an account is created, and the authentication that created it stands in for re-authentication for five minutes (07 §3.1).
+
+### A32. The MediaWiki XML export names an imported author
+
+- **Date:** 2026-12-30
+- **Source:** 0103 A23
+- **Change:** amends §5, A29
+- **Summary:** A29 has no export carry a surrogate's raw value. The MediaWiki XML export does, where the page's history shows it and no restriction hides it; RDF, dumps, the stream and federation name a surrogate by its IRI alone, as before. Chapter text: 07 §1.4.
+
+Replaced text: 07 §1.4, "No export carries a surrogate's raw value".

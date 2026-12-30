@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-30
-- **Updated:** 2026-12-30 (A50)
+- **Updated:** 2026-12-30 (A51)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0019](0019-discussions.md), [0021](0021-notifications.md), [0028](0028-tenancy-policy.md), [0034](0034-frontend-stack.md), [0038](0038-page-metadata-and-categories.md), [0039](0039-files-and-media.md), [0040](0040-instance-prerogatives.md)
 
@@ -564,5 +564,14 @@ Replaced text: 21 §2.3.
 - **Source:** Direct: Claude, while building the fixes of the 2026-12-30 review of 0126's branch, 2026-12-30; unconfirmed
 - **Change:** extends §4.5
 - **Summary:** While a restriction's work waits, a server process computes a report once for the readers who ask for it at once, and gives each its own rows of the block computed. A49 has each such read run the report's build, up to 0.9 s at fifty thousand pages, on the reader's own connection, so a handful of readers held the pool. It is the single flight the caches have (03 §9.4), with nothing kept afterwards: the answer is for those who waited for it, and a stored one would need a rule for when it lapses. The key holds the tenant's L0 epoch, which every restriction and erasure moves, so a reader never gets rows from before a hiding it could know of. What remains: a reader who waits still holds its request's connection, for as long as one run takes in place of as long as all of them; and each process runs its own. Chapter text: 21 §2.5.
+
+Replaced text: none.
+
+### A51. The first build of a tenant's reports is made by the worker where it fails
+
+- **Date:** 2026-12-30
+- **Source:** Direct: Claude, while building the follow-ups of 0126, 2026-12-30; unconfirmed
+- **Change:** extends §4.3
+- **Summary:** The first reader of a report turns the tenant's reports on and builds them. The two are separate transactions, since the build is long and the state is what other readers and the writes ask for, so a build that failed, or whose process ended, left the reports on with no entry: every later reader was told that nothing is listed, and only an operator's rebuild put it right. The state rows and a piece of work that computes every report are now written in one statement, and a build that is done takes the work away. While it waits it is marked as a restriction's work is, so the reports are read live (A49) and the worker tries until it has built them. A reader who asks while the first build runs is therefore answered by the live query, and no longer with the empty tables. Chapter text: 21 §2.3.
 
 Replaced text: none.

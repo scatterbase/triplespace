@@ -155,7 +155,7 @@ impl Output {
     /// the battery that is not a test: the tests are `triplespace-server`'s `moderation`
     /// tests (`battery`, `hiding`).
     ///
-    /// implements 0126 §3 (A63)
+    /// implements 0126 §3 (A80)
     #[must_use]
     pub fn may_hold_after(&self, act: Act) -> Allowance {
         let reach = match act {

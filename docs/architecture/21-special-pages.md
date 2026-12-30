@@ -143,7 +143,7 @@ Feeds ([0020](../decisions/0020-change-feeds.md)), logs, forms and pages about a
 
 ### 2.3 Live projections by default; batch by configuration
 
-*Sources: [0047](../decisions/0047-special-pages.md) §4.3, A46; [0083](../decisions/0083-write-path-in-three-tiers.md) §3, §6; [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) A7.*
+*Sources: [0047](../decisions/0047-special-pages.md) §4.3, A46, A51; [0083](../decisions/0083-write-path-in-three-tiers.md) §3, §6; [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) A7.*
 
 Every report has one of three backings:
 
@@ -177,6 +177,8 @@ A batch report's page says when it was computed, as MediaWiki's cached reports d
 - The `report` projection is a **view-derived** projection and a **tier-3 consumer** ([03](03-storage-caches-and-search.md) §6): it is populated by a scan of the `view` tables it reads, never by a log replay, and it consumes events — "entity X composed to version N" for entity reports, the page projection's and the refresh job's row changes for page reports — in its own queue, at its own rate, in no write's transaction, and it is off during bootstrap and bulk modes until the operator turns it on. Each event recomputes only the entries its key affects. For example, a new `page_link` row to a missing title adds one to that title's `WantedPages` count, and a composition event for a canonical with no local member touches nothing (§2.2).
 - Report entries are part of no write's own rows but an erasure's. An erasure that takes a page's rows, a thread's links or a talk page recomputes the entries of every title and category those rows named in its own unit of work (0047 A46; 0126 A7; [03](03-storage-caches-and-search.md) §9.6), since a report would otherwise list a title that only the erased text named until the worker ran. The lag of everything else is reported with the other consumers', on the report page and in `GET /reports`.
 - Some inputs are written by the refresh job rather than by the page projection ([0042](../decisions/0042-template-expansion-and-parsoid.md) §10): `transclusion`, `entity_usage`, and the render-owned rows of links and categories under expansion. The refresh job's rows are events to the report projection like any other.
+
+- The first reader of a tenant's reports turns them on and builds them ([0047](../decisions/0047-special-pages.md) A51). Turning them on queues the build as work of its own, marked as a restriction's work is ([03](03-storage-caches-and-search.md) §6.1), and the build that is done takes it from the queue. Until then the reports are read by the queries that build them (§2.5), and where the first build fails, or its process ends, the worker makes it.
 
 **Rebuilds.**
 
@@ -306,7 +308,7 @@ All four are in the `identity` group of `Special:SpecialPages`.
 
 ### 4.1 Special:Nuke
 
-*Sources: [0047](../decisions/0047-special-pages.md) §7, A42, A44; [0118](../decisions/0118-enforcement-below-the-handler.md) A36.*
+*Sources: [0047](../decisions/0047-special-pages.md) §7, A42, A44; [0104](../decisions/0104-batches-and-the-job-runner.md) A24; [0118](../decisions/0118-enforcement-below-the-handler.md) A36.*
 
 **MediaWiki's Nuke** lists pages that one user created, taken from recent changes, and deletes the selected pages one deletion at a time. It takes `target`, `pattern`, `namespace` and `limit`, and needs the `nuke` right, held by `sysop` ([09](09-security-and-moderation.md) §8.6). Triplespace serves `Special:Nuke` at that address with that right and those parameters. It extends Nuke in three ways that the log makes cheap.
 
@@ -314,7 +316,7 @@ All four are in the `identity` group of `Special:SpecialPages`.
 
 | The target's contribution | What Nuke does |
 |---|---|
-| A page, thread or local entity it created | Deletes it: a `read` ACL naming the deletion group ([0023](../decisions/0023-moderation.md) §4). With `deletetalk`, the talk page too. |
+| A page, thread or local entity it created | Deletes it: a `read` ACL naming the deletion group ([0023](../decisions/0023-moderation.md) §4). With `deletetalk`, the talk page too. One whose own restrictions, or with `deletetalk` its talk page's, keep `delete` from whoever asked is left and listed ([0104](../decisions/0104-batches-and-the-job-runner.md) A24). |
 | A file it uploaded first | Deletes the file page (0039 §9) |
 | A new version of someone else's file | Reverts the file to the previous version ([0039](../decisions/0039-files-and-media.md) §2, `upload/revert`) |
 | Change sets on others' entities, or on page statements ([0038](../decisions/0038-page-metadata-and-categories.md) §1) | Rolls back, as for text edits: where the target's records are the latest, the operations that restore the state the previous other actor left. Otherwise the entity is listed and left alone. |

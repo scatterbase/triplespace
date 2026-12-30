@@ -18,7 +18,7 @@
 //! in different literals is not seen. A migration's `.sql` file is not read either: it is
 //! the schema's own change, not a module writing a table (0129 A5).
 //!
-//! implements 0129 §1 (A12)
+//! implements 0129 §1 (A15)
 
 use std::collections::BTreeMap;
 use std::path::Path;

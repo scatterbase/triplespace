@@ -177,7 +177,7 @@ An **instance right** is a permission that authorizes an instance act ([08](08-t
 
 ### 2.4 Which permission each action needs
 
-*Sources: [0016](../decisions/0016-permissions-and-access-control.md) §5.*
+*Sources: [0016](../decisions/0016-permissions-and-access-control.md) §5, A57.*
 
 | Action | Permission |
 |---|---|
@@ -185,7 +185,7 @@ An **instance right** is a permission that authorizes an instance act ([08](08-t
 | `same-as`, `different-from`, bulk links, conflict resolution | `ts-link`; in bulk, with `ts-runjob`; `equivalent-property` needs `ts-linkproperty` |
 | Rename, hide, vanish, remove a link | Own account: the holder. Others: `renameuser`, `hideuser`, `ts-unlink`. Nobody vanishes another's account |
 | Create, move, delete, protect pages | `createpage`, `move`, `delete`, `protect`, plus the user-page ownership rule |
-| Revert a job, see hidden usernames, erase, retain from the history page | `ts-revertjob`, membership in the deletion group, `ts-erase`, `ts-retain` |
+| Revert a job, see hidden usernames, erase, retain from the history page | `ts-revertjob`, membership in the suppression group (§6.3), `ts-erase`, `ts-retain` |
 | Protection, blocks, user rights | §3 and §4; each projects as the log events [16](16-logs-feeds-and-notifications.md) reserves |
 
 ## 3. Groups, memberships and blocks
@@ -1081,7 +1081,7 @@ The API crates receive no database client. A request's context exposes the viewe
 
 ### 9.5 A job's authority
 
-*Sources: [0118](../decisions/0118-enforcement-below-the-handler.md) §6, A5, A32, A33, A35, A36; [0104](../decisions/0104-batches-and-the-job-runner.md) A23; [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) A60, A73, A78.*
+*Sources: [0118](../decisions/0118-enforcement-below-the-handler.md) §6, A5, A32, A33, A35, A36, A37; [0104](../decisions/0104-batches-and-the-job-runner.md) A23, A24, A25; [0126](../decisions/0126-every-store-says-how-erasure-and-hiding-reach-it.md) A60, A73, A78.*
 
 **A job acts as the principal that submitted it, and no wider.** A queued job keeps, beside its actor ([07](07-actors-and-accounts.md) §4.6), the grants of the credential it was submitted with. The runner evaluates the actor's groups and blocks as they are when the job runs, intersected with those grants (§3.4): a right the actor has lost since is lost to the job, and a key that could not have made an edit cannot have a job make it. The right the job was submitted under is checked again when it starts.
 
@@ -1089,7 +1089,7 @@ The API crates receive no database client. A request's context exposes the viewe
 
 **A row queued before this was kept says nothing of its request**, so the job does no more than any request of the account could: an import, a revert and a Nuke fail, saying that they are to be submitted again, and an export reads as a key with `basic` does, so its file holds nothing hidden.
 
-The runner opens every unit of work of the job under that principal, so each record the job writes passes §9.4: the edits and moves a revert undoes and the rollbacks a nuke makes as much as its deletions. Until the authority of §9.4 is built, each writer of a job asks for the rights of its own act, as the same act asks when it is made by itself ([0118](../decisions/0118-enforcement-below-the-handler.md) A36; [0104](../decisions/0104-batches-and-the-job-runner.md) A23): an import and a deletion did, and a revert's edits need `edit` on the target, and a Nuke's rollbacks `edit` and `rollback`. A revert's moves back need nothing beyond `ts-revertjob` in a session (0104 A18), and what `action=move` needs where the request had less than its account. What the principal may not write is left as it is and listed with the right it needs.
+The runner opens every unit of work of the job under that principal, so each record the job writes passes §9.4: the edits and moves a revert undoes and the rollbacks a nuke makes as much as its deletions. Until the authority of §9.4 is built, each writer of a job asks for the rights of its own act, as the same act asks when it is made by itself ([0118](../decisions/0118-enforcement-below-the-handler.md) A36; [0104](../decisions/0104-batches-and-the-job-runner.md) A23): an import and a deletion did, and a revert's edits need `edit` on the target, and a Nuke's rollbacks `edit` and `rollback`. A right is asked for on the target, with what encloses it, so that a restriction of `delete` or `undelete` holds against a revert's or a Nuke's deletions and a revert's undeletions as it does against `action=delete` and `action=undelete` ([0104](../decisions/0104-batches-and-the-job-runner.md) A24). A revert's moves back need what `action=move` needs, whoever asks and however ([0104](../decisions/0104-batches-and-the-job-runner.md) A25). What the principal may not write is left as it is and listed with the right it needs.
 
 An instance job (a sync, a follow, an adoption; [05](05-providers-and-ingest.md) §5.5) runs under the system authority, with the job as its reason. A dump, which holds what everyone may read, acts for the instance too.
 

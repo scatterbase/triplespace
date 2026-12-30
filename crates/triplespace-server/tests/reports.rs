@@ -238,7 +238,7 @@ async fn paged(api: &mut Client) -> Vec<(&'static str, Vec<Value>, Value)> {
     out
 }
 
-/// 0047 §4.5 (A51); 0126 §2 (A51): while the work a restriction queued waits, a report is
+/// 0047 §4.5 (A49); 0126 §2 (A51): while the work a restriction queued waits, a report is
 /// answered as the worker will leave it, page by page and in order; and its count, which
 /// is of the stored entries, is left out until then.
 async fn nothing_waits_for_the_worker(api: &mut Client, app: &App, database: &str, after: &str) {

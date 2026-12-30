@@ -981,6 +981,13 @@ pub async fn rebuild(pool: &Pool, tenant: &str) -> Result<u64, String> {
 /// The database's.
 pub async fn rebuild_in<C: crate::common::Partitions>(c: &C, tenant: &str) -> Result<u64, String> {
     hold(c, tenant).await?;
+    // What asked for a build has it with this one (0047 A51).
+    c.execute(
+        "DELETE FROM ops.projection_work WHERE projection = $1 AND tenant = $2 AND key = $3",
+        &[&PROJECTION, &tenant, &TENANT_KEY],
+    )
+    .await
+    .map_err(|e| sql(&e))?;
     let public = Public::of(c, tenant).await?;
     c.execute(
         "DELETE FROM view.report_entry WHERE tenant = $1 AND scope = $2",
@@ -1041,6 +1048,11 @@ pub async fn is_on<C: PgClient>(c: &C, tenant: &str) -> Result<bool, String> {
 /// has read, a hiding queues its keys all the same, an erasure is waited for
 /// ([`rebuild_in`]; 0126 A80), and an edit's keys are lost ([`queue`]).
 ///
+/// The build is queued with the state rows, as work that computes every report, and taken
+/// from the queue by the build that does it. So the reports are read live until one has
+/// ended ([`restriction_waits`]), and where this one fails, or its process ends, the worker
+/// builds them: they would otherwise be on and empty for good (0047 A51).
+///
 /// # Errors
 ///
 /// The database's.
@@ -1051,15 +1063,19 @@ pub async fn ensure_built(pool: &Pool, tenant: &str) -> Result<bool, String> {
     if is_on(&**conn, tenant).await? {
         return Ok(false);
     }
-    for r in projection_reports() {
-        conn.execute(
-            "INSERT INTO view.report_state (tenant, report, scope, mode)
-             VALUES ($1, $2, $3, 'projection') ON CONFLICT DO NOTHING",
-            &[&tenant, &r.name, &LOCAL],
-        )
-        .await
-        .map_err(|e| sql(&e))?;
-    }
+    let names: Vec<&str> = projection_reports().map(|r| r.name).collect();
+    conn.execute(
+        "WITH on_now AS (
+             INSERT INTO view.report_state (tenant, report, scope, mode)
+             SELECT $1, r, $3, 'projection' FROM unnest($2::text[]) AS r
+             ON CONFLICT DO NOTHING RETURNING 1
+         )
+         INSERT INTO ops.projection_work (projection, tenant, partition, \"offset\", key, restricts)
+         SELECT $4, $1, 0, 0, $5, true WHERE EXISTS (SELECT 1 FROM on_now)",
+        &[&tenant, &names, &LOCAL, &PROJECTION, &TENANT_KEY],
+    )
+    .await
+    .map_err(|e| sql(&e))?;
     drop(conn);
     rebuild(pool, tenant).await?;
     Ok(true)

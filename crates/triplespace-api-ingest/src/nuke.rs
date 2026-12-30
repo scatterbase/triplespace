@@ -48,6 +48,7 @@ use triplespace_projections::common::Partitions;
 use triplespace_projections::queries::activity::{self, Theirs};
 
 use crate::PgIngest;
+use crate::authority::{lacks_on, takes_talk};
 use crate::revert::{Moderated, delete_target, groups, hide_post};
 use crate::rollback::{Rollback, RollbackError, Subject, rollback};
 
@@ -628,6 +629,26 @@ pub async fn run<C: GenericClient + Partitions>(
                         Err(_) => continue,
                     }
                 };
+                // As `action=delete` asks, on the target and on the talk page that goes with
+                // it, so that a restriction of `delete` holds (0104 A24).
+                if let Some(why) = lacks_on(client, tenant, &who, &target, "delete", now()).await? {
+                    report.left.push(leave(format!("deleting it {why}")));
+                    continue;
+                }
+                let talk = match (&target, c.group) {
+                    (Target::Page(page), Group::CreatedPage) if request.deletetalk => {
+                        match takes_talk(client, tenant, &who, *page, now()).await? {
+                            Ok(talk) => talk,
+                            Err(why) => {
+                                report
+                                    .left
+                                    .push(leave(format!("deleting its talk page {why}")));
+                                continue;
+                            }
+                        }
+                    }
+                    _ => false,
+                };
                 let mut cx = store.begin().await?;
                 let done = delete_target(
                     store,
@@ -637,7 +658,7 @@ pub async fn run<C: GenericClient + Partitions>(
                     actor,
                     &who,
                     target,
-                    request.deletetalk && c.group == Group::CreatedPage,
+                    talk,
                     &groups,
                     &comment,
                     job.id,

@@ -311,7 +311,7 @@ statement and property ACLs in any emitter.
 | R2 `meta=allmessages` | 0118 §2, §4 | Fixed |
 | R3 `/jobs` shows every job | 0118 A5, A9 | Fixed |
 | R4 routes with no private-tenant check | 0118 §2 | Fixed for `/jobs`, `/entity-sources`, the mirror route and `/updates`; `/settings` left (0118 A1) |
-| R5 update stream | 0118 §8 | Fixed for a set's restriction and its members (§10); a namespace's or a graph's restriction is decided (0118 A11: a new epoch) and not built, and the battery owes the namespace's probe (§8) |
+| R5 update stream | 0118 §8 | Fixed for a set's restriction and its members (§10); a namespace's begins a new epoch of the stream (0118 A11, A29; `updates.rs`, `updates_shared.rs`), and a graph's would by the same code, which no route writes yet (09 §4.6). Read again on 2026-12-30 |
 | R6 dumps on disk | 0118 A6, A8, A13, A18 | Fixed for a suppression, and for the lifting of one, which withdrew the dumps taken under it (§8); an erasure is decided (A13) and not built |
 | R7 threads under a deleted home | 0118 §3, A19 | Fixed: at lookups by title and page ID, and in every list (2026-12-10) |
 | R8 `revids=`/`pageids=` | 0118 §4 | Fixed |
@@ -320,7 +320,7 @@ statement and property ACLs in any emitter.
 | R11 reserved titles' protection | 0118 §4 | Fixed |
 | R12 `/resolve`, `/suggest` and graphs | 0118 §4 | Fixed |
 | R13 `/labels` | 0118 §4, A7, A10 | Fixed |
-| R14 statistics and reports | 0118 §4, §8 | Fixed for entity types and the `local` graph, and for DoubleRedirects (§10); stored rows awaiting the worker not; `WantedPages` and `BrokenRedirects` leave out a reference to a confidential page, which 0056 A35 decides and nothing builds yet |
+| R14 statistics and reports | 0118 §4, §8 | Fixed for entity types and the `local` graph, and for DoubleRedirects (§10); stored rows awaiting the worker are not read while a restriction's work waits (0047 A49; 0126 A51, A80; `reports.rs`). Read again on 2026-12-30; `WantedPages` and `BrokenRedirects` leave out a reference to a confidential page, which 0056 A35 decides and nothing builds yet |
 | R15 `list=protectedsets` | 0118 §2 | Fixed |
 | R16 thread listings, `importedFrom` | 0118 §4; 0090 A15 | Fixed (2026-12-09) |
 | R17 notifications | 0118 §4, §8; 0021 A29 | Fixed for the list's pages and continuation (2026-12-10, §8); an item about anything but a page or a thread is not checked again, and a set's or a namespace's restriction deletes no row |

@@ -1111,10 +1111,10 @@ async fn acl_columns(cx: &PgCx, record: &Record) -> Result<Columns, String> {
     }
     // A restore names the revisions that stay hidden under `record` ACLs, written before
     // it in a partial undeletion (09 §4.3).
-    if let AclTarget::Page(page) = &target
-        && (log_type, log_action) == ("delete", "restore")
+    if (log_type, log_action) == ("delete", "restore")
+        && let Some(kept) = kept_hidden(cx, h.partition, &target).await?
     {
-        params["kept"] = serde_json::json!(kept_hidden(cx, h.partition, *page).await?);
+        params["kept"] = serde_json::json!(kept);
     }
     Ok(Columns {
         kind: "log",
@@ -1138,11 +1138,21 @@ async fn is_event(cx: &PgCx, partition: u64, offset: u64) -> Result<bool, String
     }
 }
 
-/// The revisions of a page that stay hidden under `record` ACLs of their own: what a
-/// restore leaves so. One that is erased and has no ACL is not the restore's to leave, and
+/// The revisions of a page or an entity that stay hidden under `record` ACLs of their own:
+/// what a restore leaves so, or `None` for a target of another kind. One that is erased and has no ACL is not the restore's to leave, and
 /// a rebuild, which reads each record as erased from the start, could not tell whether the
 /// erasure was before it (01 §5.3).
-async fn kept_hidden(cx: &PgCx, partition: u64, page: u64) -> Result<Vec<i64>, String> {
+async fn kept_hidden(
+    cx: &PgCx,
+    partition: u64,
+    target: &scatter_actors::acl::Target,
+) -> Result<Option<Vec<i64>>, String> {
+    use scatter_actors::acl::Target;
+    let (kind, id) = match target {
+        Target::Page(page) => (target_kind::PAGE, page.to_string()),
+        Target::Entity(id) => (target_kind::ENTITY, id.clone()),
+        _ => return Ok(None),
+    };
     let info = partition_info(cx, partition).await?;
     let rows: Vec<(i64, String)> = cx
         .query(
@@ -1150,13 +1160,13 @@ async fn kept_hidden(cx: &PgCx, partition: u64, page: u64) -> Result<Vec<i64>, S
              WHERE tenant = $1 AND target_kind = $2 AND target_id = $3
                AND revid IS NOT NULL AND visibility & 7 <> 0
              ORDER BY revid",
-            &[&info.tenant, &target_kind::PAGE, &page.to_string()],
+            &[&info.tenant, &kind, &id],
         )
         .await
         .map_err(|e| sql(&e))?
         .iter()
         .map(|r| {
-            let record = scatter_actors::acl::Target::Record {
+            let record = Target::Record {
                 partition: scatter_log_postgres::ids::partition_from_db(r.get(1)),
                 offset: u64::try_from(r.get::<_, i64>(2)).unwrap_or_default(),
             };
@@ -1165,11 +1175,12 @@ async fn kept_hidden(cx: &PgCx, partition: u64, page: u64) -> Result<Vec<i64>, S
         .collect();
     let keys: Vec<String> = rows.iter().map(|(_, key)| key.clone()).collect();
     let acls = crate::acl_read::acls_by_key(cx.conn(), &info.tenant, &keys).await?;
-    Ok(rows
-        .into_iter()
-        .filter(|(_, key)| acls.contains_key(key))
-        .map(|(revid, _)| revid)
-        .collect())
+    Ok(Some(
+        rows.into_iter()
+            .filter(|(_, key)| acls.contains_key(key))
+            .map(|(revid, _)| revid)
+            .collect(),
+    ))
 }
 
 /// A membership record as `rights/rights` (09 §3.3): public, on the account, with the

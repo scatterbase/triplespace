@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Updated:** 2026-12-30 (A36)
+- **Updated:** 2026-12-30 (A37)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0016](0016-permissions-and-access-control.md), [0023](0023-moderation.md), [0104](0104-batches-and-the-job-runner.md)
 
@@ -470,3 +470,12 @@ Replaced text: none.
 - **Summary:** The row of a submitted job keeps, in `ops.job_queue.authority` (migration `0098_job_authority`), the grants of its credential, what each block that held for its address took, and the right it was submitted under; the runner evaluates the account anew, narrowed by them. §6 decided the grants and was not built: the runner evaluated the account with no credential, so an export, a revert or a Nuke queued with a key ran with all the account's rights. The second review of 2026-12-30 found it for the export (0126 A78), and a probe found it for the other two: a key with `ts-jobs` alone took back every record of a batch, its deletions, its edits and its moves among them. (1) One place. Every job that acts or reads for its submitter asks `triplespace_api_ingest::authority::submitter`: the import, the revert, the Nuke and the export. An adoption, a sync, a follow and a dump act for the instance and evaluate no account; an operator's submission from the command line is narrowed by nothing. (2) What is kept is what was taken and not what was left. The rights left at submission would give a job a right the account has lost since, and withhold one it has gained and the key covers. (3) A block on the address is kept as it was at submission, since the runner has no address to look one up by and an address is not a thing to keep in a queue; the row names neither the address nor the key. A key revoked after it queued a job does not stop the job, as it takes back nothing else the key did; cancelling the job does. (4) The rights of each write. §3's authority is not built, and until it is each writer of a job asks for the rights of its act itself. A deletion, a hiding and an import's pages did; a revert's edits (0104 A23) and a Nuke's rollbacks (`edit` and `rollback`) asked for reading alone, for a session too, and now ask for what the same act asks when it is made by itself. A revert's moves back need nothing more in a session (0104 A18), and what `action=move` asks where the request had less than its account. What may not be written is listed with the right it needs. (5) Rows queued before the migration do not say what their request could do. The safe reading is taken: an import, a revert and a Nuke fail and ask to be submitted again, and an export reads as a key with `basic` does. The other reading, the account's own rights, would leave the gap open for as long as such a row waits. (6) No grant covers `import`, so no key queues an import; an import queued in a session from a blocked address is narrowed by the block. What stays as it was: a deletion a revert or a Nuke writes asks for `delete` and not whether a restriction of `delete` on the target's chain admits the actor. Changed: 09 §9.5; 03 §4.12; 07 §4.6; 16 §2.2; 21 §4.1; `job_queue` in `ops-tables.toml`.
 
 Replaced text: none.
+
+### A37. A revert's moves back ask for `move` in a session too
+
+- **Date:** 2026-12-30
+- **Source:** 0104 A25
+- **Change:** amends A36
+- **Summary:** A36 (4) had a revert's moves back need nothing more than `ts-revertjob` in a session. They need what `action=move` asks, as §6 says of every record a job writes. Chapter text: 09 §9.5.
+
+Replaced text: 09 §9.5, of a move back in a session.

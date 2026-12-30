@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-07
-- **Updated:** 2026-12-27 (A22)
+- **Updated:** 2026-12-30 (A23)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0039](0039-files-and-media.md), [0081](0081-recovery-keys-and-continuations.md)
 
@@ -73,7 +73,7 @@ James's direction, from the design discussion of 2026-11-07:
 - **The old instance keeps the moved tenant's partitions read-only for the grace period** (08 §6.6), so the tenant can move back; until then the old operator still holds restricted content, under backup custody.
 - **The full dump publishes revision metadata and log events** in their visible form: names an account later vanishes from remain in dumps already downloaded, as they do in Wikimedia's dumps; the update stream carries the erasure to consumers that follow it (02 §6.3).
 - **A community can leave a vanished or hostile host with its own restricted content**, if its recovery-key holders sign; a leaked backup without them yields only what an anonymous reader could already see, and the continuation says `unauthorized` to every reader. Nothing here stops a leak itself: an instance backup holds every tenant and `private`, and only encryption at rest and the custody rules of 20 §5.3 protect it.
-- **A raw upstream IP, or any surrogate's raw value, never leaves the instance in an export**; transfers and backups carry it, since they carry the `actors` partition.
+- **A raw upstream IP, or any surrogate's raw value, is in no RDF, dump, stream or federated copy.** The MediaWiki XML export writes it where the page's history shows it (A23), and transfers and backups carry it, since they carry the `actors` partition.
 
 ## Open questions
 
@@ -262,3 +262,12 @@ Replaced text: none.
 - **Summary:** `bundle.cbor` states how many checkpoints and how many segment manifests each partition has, beside the size and root of A13, and opening a bundle holds the files to them, for `verify` and a restore alike. One lost file now loses a partition's whole signed history, and what is left verifies as a log that was never signed; nothing noticed a lost checkpoint before either, but then one file lost one. A number and not a digest, since each note is signed and the notes are in order, so only an absence can go unseen. Format 2 requires the numbers, and format 1 has none. Chapter text: 01 §8.1, §8.2.
 
 Replaced text: none.
+
+### A23. The MediaWiki XML export names an author as the page's history does
+
+- **Date:** 2026-12-30
+- **Source:** Direct: James, 2026-12-30, on the export's names of imported authors
+- **Change:** amends §6
+- **Summary:** The MediaWiki XML export writes the name of an imported author, and the IP address of an upstream edit made with no account, as the page's history shows them, unless a restriction in effect hides them. §6 said that no export carries a surrogate's raw value, and 07 §1.4 gave the reason for RDF, dumps, the update stream and federation without naming this format, while the export has written the names since it was built. James, asked whether that was a leak: "As far as I can tell this is the correct behavior. The exception being if there's an applicable restriction in effect." The history is public and already gives the same names, so the export tells nobody more, and a wiki that leaves for MediaWiki needs them for its attribution (0130 §1). A restriction holds for the export as for the history, and for whoever asks: a hidden user or a hidden name gives a contributor marked deleted, and an erased one the surrogate's key. The other formats go on naming a surrogate by its IRI alone. Nothing in the code changes. Chapter text: 07 §1.4.
+
+Replaced text: 07 §1.4, "No export carries a surrogate's raw value"; Consequences, that a raw value never leaves the instance in an export.

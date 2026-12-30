@@ -392,8 +392,9 @@ fn page_model(m: &Messages, report: &Report, window: Window, page: &ReportPage) 
         }),
         start: first,
         rows: page.rows.iter().map(|r| row_model(m, report, r)).collect(),
-        pager: (!empty || window.offset > 0)
-            .then(|| pager_model(m, report, window, if empty { None } else { page.next })),
+        // A window can hold no row that is still public while others follow it (0126 A80).
+        pager: (!empty || window.offset > 0 || page.next.is_some())
+            .then(|| pager_model(m, report, window, page.next)),
         arrow: arrow(m).to_string(),
     }
 }
@@ -563,6 +564,24 @@ mod tests {
             value: value.into(),
             ..ReportRow::default()
         }
+    }
+
+    /// 0126 A80: a window none of whose entries is public still says so, and leads to those
+    /// after it.
+    #[test]
+    fn an_empty_window_leads_to_the_next() {
+        let m = Messages::for_language("en");
+        let none = ReportPage {
+            next: Some(2),
+            ..ReportPage::default()
+        };
+        let w = Window {
+            offset: 0,
+            limit: 2,
+        };
+        let p = page_model(&m, Report::of("ShortPages").unwrap(), w, &none);
+        assert!(p.empty.is_some() && p.rows.is_empty());
+        assert!(p.pager.unwrap().next.href.is_some(), "the way on");
     }
 
     /// A report's model (19 §5.10): the range, the pager both sides, a row's value in

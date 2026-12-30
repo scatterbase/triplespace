@@ -445,7 +445,10 @@ wait for that fix: the binaries alone cannot go back to a release older than the
 
 - **No updates without downtime.** Both services stop for the cut-over. Several replicas cannot
   be updated one at a time, because a replica on the old binary refuses to start on a migrated
-  database ([0033](../decisions/0033-backend-stack.md) A31).
+  database ([0033](../decisions/0033-backend-stack.md) A31). A replica of the old version that is
+  left running past the migration is no better: it takes no notice of what the new version
+  added, such as the limits kept with a queued job or the lock that keeps a rebuild's half-built
+  views from being served. Stop every replica before the first one starts on the new version.
 - **No backups.** `<database>_predeploy` holds only the state before the last update, and it lives
   on the same Postgres. Keep taking backups as
   [Moving an instance](moving-an-instance.md) describes.
