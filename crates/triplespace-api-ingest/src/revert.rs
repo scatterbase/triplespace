@@ -7,7 +7,7 @@
 //! previous text as an `edit` for a page revision, with the previous content model
 //! where the record changed it; a move back for a page move, where the title it left is
 //! free and nobody has moved it again, the redirect the move left being displaced under
-//! `delete-redirect` (A19); an undeletion for a deletion of a page or an
+//! `delete-redirect` (A19) by a person who may move the page back (A25); an undeletion for a deletion of a page or an
 //! entity, by a holder of `undelete` who reads what was deleted, where the page's title is
 //! still free (A18). A record someone has
 //! changed since, whose key has a newer record that neither the reverted job nor this
@@ -27,7 +27,7 @@
 //!
 //! Each inverse needs the right its act needs by itself, `edit`, `move`, `delete` and the
 //! rest, held by the account now and left to it by the credential that asked for the revert;
-//! where it is missing the record is listed with it (A23; 09 §9.5).
+//! where it is missing the record is listed with it (A23, A25; 09 §9.5).
 //!
 //! implements 0104 §3 (A23)
 
@@ -409,21 +409,17 @@ enum Inverse {
 impl Inverse {
     /// The inverse, where `who` may write it by itself, and otherwise left as it is with the
     /// right that is missing (09 §9.5; 0104 A23): an edit for an entity's state or a page's
-    /// text, a deletion for what the job created. An undeletion and a hiding are tested where
-    /// they are made. A move back needs nothing beyond `ts-revertjob` (0104 A18), but where
-    /// the request was `narrowed`, had less than its account, it needs what a move by itself
-    /// does, so that a credential moves nothing its grants do not cover. `target` is what the
-    /// record was about.
+    /// text, a deletion for what the job created. A move back (0104 A25), an undeletion and a
+    /// hiding are tested where they are made. `target` is what the record was about.
     async fn allowed<C: GenericClient + Partitions>(
         self,
         client: &C,
         tenant: &str,
         who: &scatter_actors::evaluate::Effective,
-        narrowed: bool,
         target: &str,
         now: u64,
     ) -> Result<Self, IngestError> {
-        use crate::authority::{lacks_on, lacks_to_edit, lacks_to_move};
+        use crate::authority::{lacks_on, lacks_to_edit};
         use crate::rollback::Subject;
         let lacks = match &self {
             Self::Operations(..) => {
@@ -433,9 +429,6 @@ impl Inverse {
             // Its content model comes back with it, without a test of its own (0104 A18).
             Self::PageText(page, ..) => {
                 lacks_to_edit(client, tenant, who, &Subject::Page(*page), &[], now).await?
-            }
-            Self::MoveBack(page, ns, title, _) if narrowed => {
-                lacks_to_move(client, tenant, who, *page, (*ns, title), now).await?
             }
             Self::Delete(target, own_redirect) => {
                 let as_mover = own_redirect.then(|| crate::acl::displacing(who));
@@ -483,7 +476,6 @@ pub async fn run_revert<C: GenericClient + Partitions>(
     let records = records_of(client, tenant, reverts).await?;
     let groups = groups(client, tenant).await?;
     let who = crate::authority::submitter(client, tenant, actor, authority).await?;
-    let narrowed = authority.narrowing != scatter_actors::evaluate::Narrowing::default();
 
     // The revert job's own record first, in its own unit of work.
     let mut cx = store.begin().await?;
@@ -554,10 +546,7 @@ pub async fn run_revert<C: GenericClient + Partitions>(
                 return Err(e);
             }
         };
-        let inverse = match inverse
-            .allowed(client, tenant, &who, narrowed, &target, now())
-            .await
-        {
+        let inverse = match inverse.allowed(client, tenant, &who, &target, now()).await {
             Ok(i) => i,
             Err(e) => {
                 let _ = store.rollback(cx).await;
@@ -947,8 +936,8 @@ async fn inverse_of<C: GenericClient + Partitions>(
             let op = PageOp::from_json(to_jsonb(&c)).map_err(store_err)?;
             match op {
                 PageOp::Create { .. } => {
-                    let own = latest_offset == r.offset
-                        && moves_redirect(
+                    let moved = if latest_offset == r.offset {
+                        moves_redirect(
                             client,
                             cx,
                             tenant,
@@ -957,8 +946,35 @@ async fn inverse_of<C: GenericClient + Partitions>(
                             reverts,
                             revert_job,
                         )
-                        .await?;
-                    Ok(Inverse::Delete(Target::Page(page_id), own))
+                        .await?
+                    } else {
+                        None
+                    };
+                    // It goes so that the page can come back. Where the person may not move
+                    // the page it stays, or the title it left would lead nowhere (A25).
+                    if let Some(moved) = moved
+                        && let Some((ns, title)) = queries::pages::name_of(
+                            client,
+                            tenant,
+                            i64::try_from(page_id).map_err(store_err)?,
+                        )
+                        .await
+                        .map_err(store_err)?
+                        && let Some(why) = crate::authority::lacks_to_move(
+                            client,
+                            tenant,
+                            who,
+                            moved,
+                            (ns, &title),
+                            now,
+                        )
+                        .await?
+                    {
+                        return Ok(Inverse::Skip(format!(
+                            "taking back the move that left it {why}"
+                        )));
+                    }
+                    Ok(Inverse::Delete(Target::Page(page_id), moved.is_some()))
                 }
                 PageOp::Edit { model, .. } => {
                     // A record that changed the content model is taken back with the
@@ -1015,6 +1031,20 @@ async fn inverse_of<C: GenericClient + Partitions>(
                         .map_err(store_err)?
                     {
                         return Ok(Inverse::Skip("the previous title is hidden".into()));
+                    }
+                    // The right before the title, which the redirect the move left holds still
+                    // where the person may not move the page (A25).
+                    if let Some(why) = crate::authority::lacks_to_move(
+                        client,
+                        tenant,
+                        who,
+                        page_id,
+                        (ns, &title),
+                        now,
+                    )
+                    .await?
+                    {
+                        return Ok(Inverse::Skip(format!("taking it back {why}")));
                     }
                     if title_taken(client, tenant, ns, &title, page_id).await? {
                         return Ok(Inverse::Skip("the title it was moved from is taken".into()));
@@ -1077,9 +1107,9 @@ async fn moved_since(
     Ok(false)
 }
 
-/// Whether a page is the redirect a move of the reverted job left, still pointing at the
-/// page that moved, where that move is one the revert takes back: nobody has moved the
-/// page again. The caller has found the redirect to have its one revision only.
+/// The page that moved, where the page asked about is the redirect a move of the reverted
+/// job left, still points at it, and that move is one the revert takes back: nobody has
+/// moved the page again. The caller has found the redirect to have its one revision only.
 async fn moves_redirect<C: GenericClient>(
     client: &C,
     cx: &triplespace_projections::PgCx,
@@ -1088,7 +1118,7 @@ async fn moves_redirect<C: GenericClient>(
     redirect: u64,
     reverts: u64,
     revert_job: u64,
-) -> Result<bool, IngestError> {
+) -> Result<Option<u64>, IngestError> {
     let Some(target) = queries::pages::redirect_target(
         client,
         tenant,
@@ -1097,10 +1127,10 @@ async fn moves_redirect<C: GenericClient>(
     .await
     .map_err(store_err)?
     else {
-        return Ok(false);
+        return Ok(None);
     };
     let Some(moved) = target.and_then(|p| u64::try_from(p).ok()) else {
-        return Ok(false);
+        return Ok(None);
     };
     let key = moved.to_string();
     let records = scatter_log_postgres::log::read_by_key(cx, partition, &key)
@@ -1117,10 +1147,11 @@ async fn moves_redirect<C: GenericClient>(
             }) = PageOp::from_json(to_jsonb(&c))
             && left == redirect
         {
-            return Ok(!moved_since(cx, partition, o, &key, reverts, revert_job).await?);
+            let again = moved_since(cx, partition, o, &key, reverts, revert_job).await?;
+            return Ok((!again).then_some(moved));
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 /// A page as it stood before one of its records. Its title or its model is `None` where

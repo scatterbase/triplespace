@@ -14,8 +14,7 @@
 //! itself. A deletion and a hiding are tested where they are written ([`crate::acl::write`]);
 //! an edit, a rollback and a move are written as records, so their rights are asked here
 //! ([`lacks_to_edit`], [`lacks_to_move`]), as `action=edit`, `action=rollback` and
-//! `action=move` ask them. A revert's move back asks only where the request had less than
-//! its account (0104 A18, A23).
+//! `action=move` ask them (0104 A23, A25).
 //!
 //! implements 0118 §6 (A36)
 

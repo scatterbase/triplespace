@@ -921,7 +921,7 @@ impl Asked<'_> {
 /// 09 §9.5; 07 §5.3; 0126 A78: a revert and a Nuke that a key asked for do what the key's
 /// grants allow and no more, whatever the account holds: each edit, move, deletion and
 /// undeletion needs the right it needs when it is asked for by itself. A full session is held
-/// to its account alone, and moves a page back with `ts-revertjob` and no `move` (0104 A18).
+/// to its account alone, and moves no page back with `ts-revertjob` and no `move` (0104 A25).
 /// A right the account lost while the job waited is lost to the job, and
 /// one queued before jobs kept what their credential left does nothing and says so.
 #[tokio::test(flavor = "multi_thread")]
@@ -1130,8 +1130,9 @@ async fn a_queued_job_does_no_more_than_its_key_allows() {
         "a session"
     );
 
-    // In a session, one who may revert jobs and may not move a page takes a job's move back
-    // all the same (0104 A18). The wiki gives `move` to nobody but its administrators.
+    // In a session too, one who may revert jobs and may not move a page moves none back, and
+    // the page stays where the job put it (0104 A25). The wiki gives `move` to nobody but its
+    // administrators.
     for (group, permissions) in [
         ("reverters", json!(["ts-revertjob"])),
         ("autoconfirmed", json!(["upload"])),
@@ -1160,13 +1161,59 @@ async fn a_queued_job_does_no_more_than_its_key_allows() {
     let later = r["batch"]
         .as_u64()
         .unwrap_or_else(|| panic!("the batch's job: {r}"));
+    let r = alice
+        .api_post(&format!(
+            "action=edit&title=Project:Linked&text=linked&token={t}"
+        ))
+        .await;
+    ok(&r);
+    let r = alice
+        .api_post(&format!(
+            "action=move&from=Project:Linked&to=Project:Linked on&batch=later&token={t}"
+        ))
+        .await;
+    ok(&r);
     close(&mut alice, &token, later).await;
+    let revert = ask_revert(&mut bob, &bobs, later).await;
+    run_job(&app).await;
+    let (count, mut left) = reverted(&mut asked.reader, revert).await;
+    left.sort();
+    assert_eq!(
+        (count, left),
+        (
+            0,
+            vec![
+                "taking back the move that left it needs the \"move\" right".to_string(),
+                "taking it back needs the \"move\" right".to_string(),
+                "taking it back needs the \"move\" right".to_string(),
+            ]
+        ),
+        "a session with no `move`"
+    );
+    // The redirect the move left stays with the move, so the old title still leads there.
+    let r = bob
+        .api("action=query&prop=info&redirects=1&titles=Project:Linked")
+        .await;
+    assert_eq!(
+        r["query"]["pages"][0]["title"], "Library Base:Linked on",
+        "the old title leads to the page: {r}"
+    );
+
+    // Given `move`, the same person takes it back.
+    let r = alice
+        .rest(
+            "PUT",
+            "/group/reverters",
+            Some(json!({"permissions": ["ts-revertjob", "move"], "token": token})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let revert = ask_revert(&mut bob, &bobs, later).await;
     run_job(&app).await;
     assert_eq!(
         reverted(&mut asked.reader, revert).await,
-        (1, Vec::new()),
-        "a session with no `move`"
+        (3, Vec::new()),
+        "a session with `move`"
     );
 }
 

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-08
-- **Updated:** 2026-12-30 (A24)
+- **Updated:** 2026-12-30 (A25)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0007](0007-actor-identity.md), [0024](0024-subsidiary-accounts.md), [0030](0030-edit-filters.md), [0047](0047-special-pages.md)
 
@@ -287,3 +287,12 @@ Replaced text: 05 §3.3, of the rights of a revert's records.
 - **Summary:** A revert's deletions and undeletions, and a Nuke's deletions, need `delete` or `undelete` on the target and not only in the person's groups, as `action=delete` and `action=undelete` do. A23 did this for a revert's edits and left these with a test of the right alone, so a page whose `delete` is restricted to a group could be deleted by a revert or a Nuke of an administrator outside it, who could not delete it by hand. What encloses the target counts too: its namespace, a parent page, a set. With `deletetalk` a Nuke asks the same of the talk page, and leaves a page whose talk page it may not delete, as `action=delete` refuses the whole; a talk page the person may not know of is left where it is and nothing is said of it. The redirect a job's move left still goes with `delete-redirect` alone (A19), asked on the redirect's own restrictions. What is refused is left and listed with the reason, and the job goes on. What was deleted before is not looked for. Chapter text: 05 §3.3; 09 §9.5; 21 §4.1.
 
 Replaced text: none.
+
+### A25. A move is taken back by a person who may move pages
+
+- **Date:** 2026-12-30
+- **Source:** Direct: James, 2026-12-30, on the question A23 left to him
+- **Change:** amends §3; amends A18, A23
+- **Summary:** A revert moves a page back only for a person who may move it, in a session as with a key. A18 had a move back need nothing beyond `ts-revertjob`, and 0118 §6, decided two days later, has every record a job writes pass the checks of the same act made by itself, a revert's moves among them. A23 kept A18 for a session and asked which holds. James: "They should also need the right to move pages." The rights are those `action=move` asks at both titles: `move` and `edit` where the page is, `createpage`, `edit` and `move` where it goes back to, and what either namespace asks beside them, each on what restricts the title. What the person may not move is left where it is and listed with the right it needs. The redirect the move left stays with it: a revert takes records newest first, so it would delete the redirect and then be refused the move, and the old title would lead nowhere. So such a redirect (A19) goes only for a person who may also move the page back. Kept from A18, and not asked of James: the move back leaves no redirect without a test of `suppressredirect`, and a revision that changed the content model is taken back without one of `editcontentmodel`. Chapter text: 05 §3.3; 09 §9.5; `routes.toml`.
+
+Replaced text: 05 §3.3 and 09 §9.5, of a move back in a session.
