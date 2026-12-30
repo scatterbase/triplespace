@@ -29,10 +29,7 @@ async fn info_of(ctx: &Ctx, site: &Site, page: &PageAsk) -> Result<Map<String, V
     let v2 = ctx.formatversion == 2;
     let props = ctx.params.list("inprop");
     let want = |p: &str| props.iter().any(|x| x == p);
-    let mut m = Map::new();
-    m.insert("pageid".into(), json!(page.page_id));
-    m.insert("ns".into(), json!(page.ns));
-    m.insert("title".into(), json!(page.title));
+    let mut m = page.entry();
     m.insert("contentmodel".into(), json!(page.content_model()));
     m.insert("pagelanguage".into(), json!(site.lang));
     m.insert("pagelanguagehtmlcode".into(), json!(site.lang));
@@ -316,6 +313,19 @@ pub async fn info(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiEr
     Ok(())
 }
 
+/// The page set by itself, for a query none of whose `prop` modules lists it: each page's
+/// ID, namespace and title, with the titles and IDs that name no page the caller may read,
+/// as MediaWiki lists them whatever modules a query names (its `outputGeneralPageInfo`).
+/// It needs `read`, as in MediaWiki a query with a page set does.
+pub async fn page_set(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiError> {
+    ctx.caller.require("read")?;
+    let site = Site::load(ctx).await?;
+    let mut set = pageset::resolve(ctx, &site).await?;
+    let entries = set.pages.iter().map(PageAsk::entry).collect();
+    merge_pages(query, &mut set, entries, ctx.formatversion == 2);
+    Ok(())
+}
+
 /// Puts a prop module's page entries into the query: added to the pages an earlier prop
 /// module listed, or listed with the page set's report.
 pub(super) fn merge_pages(
@@ -381,10 +391,7 @@ pub async fn templates(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), 
     let tenant = ctx.tenant.slug.as_str();
     let mut entries = Vec::new();
     for p in &set.pages {
-        let mut m = Map::new();
-        m.insert("pageid".into(), json!(p.page_id));
-        m.insert("ns".into(), json!(p.ns));
-        m.insert("title".into(), json!(p.title));
+        let mut m = p.entry();
         let used = match &p.doc {
             Some(doc) if doc.model == "wikitext" => {
                 match crate::pages::latest_text(ctx.db(), tenant, doc).await? {

@@ -43,8 +43,8 @@ pub async fn export(
         );
     }
     let site = crate::pages::Site::load(ctx).await?;
-    let mut set = pageset::resolve(ctx, &site).await?;
-    set.report(query);
+    // The query has listed it by now, with what names no page.
+    let set = pageset::resolve(ctx, &site).await?;
     let mut selection = xml::Selection::default();
     for page in &set.pages {
         match &page.id {

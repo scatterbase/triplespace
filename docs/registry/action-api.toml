@@ -263,7 +263,7 @@ sources = "[0012](../decisions/0012-api-requirements.md) §1; [0108](../decision
 [[module]]
 kind = "action"
 modules = ["action=query"]
-changes = "As in MediaWiki: runs the `meta`, `prop`, `list` and `generator` submodules below"
+changes = "As in MediaWiki: runs the `meta`, `prop`, `list` and `generator` submodules below, and lists the page set (`titles`, `pageids`, `revids`) with each page's ID, namespace and title whatever submodules are named"
 sources = "[0012](../decisions/0012-api-requirements.md) §1; [0108](../decisions/0108-routes-modules-and-tenancy-switches-checked-against-the-running-code.md) §1"
 
 [[module]]

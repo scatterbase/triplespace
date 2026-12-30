@@ -796,3 +796,221 @@ async fn the_chain_and_its_index_agree_on_every_target_of_the_battery() {
         "as it was before them"
     );
 }
+
+/// The pages a query lists, each cut to what a query with no `prop` says of one, by title.
+fn listed(answer: &Value) -> Vec<Value> {
+    let mut pages: Vec<Value> = answer["query"]["pages"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no pages: {answer}"))
+        .iter()
+        .map(|p| {
+            let mut p = p.clone();
+            p.as_object_mut().expect("a page").retain(|k, _| {
+                [
+                    "pageid",
+                    "ns",
+                    "title",
+                    "missing",
+                    "invalid",
+                    "invalidreason",
+                ]
+                .contains(&k.as_str())
+            });
+            p
+        })
+        .collect();
+    pages.sort_by_key(|p| p["title"].to_string());
+    pages
+}
+
+/// 18 §1.1 (0012 §1): a query lists its page set whatever modules it names, as MediaWiki's
+/// does: with no `prop`, with one that is not served, beside a `meta` or a `list`, and with
+/// `export`. Each page has its ID, namespace and title and nothing more; a page the caller
+/// may not know of is listed as one that does not exist is. An answer of `meta` alone lists
+/// none, and is kept as the tenant's settings only then.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_query_lists_its_page_set_whatever_it_names() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice) = instance("pageset").await;
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    grant(&app, "Alice", "board").await;
+    let t = enc(&alice.csrf().await);
+    let mut ids = Vec::new();
+    for (title, text) in [
+        ("Project:Listed", "Here."),
+        ("Project:Old name", "#REDIRECT [[Project:Listed]]"),
+        ("Project:Sealed", "For the board."),
+    ] {
+        let r = alice
+            .api_post(&format!(
+                "action=edit&title={}&text={}&token={t}",
+                enc(title),
+                enc(text)
+            ))
+            .await;
+        ids.push(
+            r["edit"]["pageid"]
+                .as_u64()
+                .unwrap_or_else(|| panic!("{r}")),
+        );
+    }
+    let r = alice
+        .api_post(&format!(
+            "action=wbeditentity&new=item&data={}&token={t}",
+            enc(r#"{"labels":{"en":{"language":"en","value":"Listed"}}}"#)
+        ))
+        .await;
+    let item = r["entity"]["id"].as_str().expect("an item").to_string();
+    let r = alice
+        .api_post(&format!(
+            "action=protect&title=Project:Sealed&protections=read%3Dboard&token={t}"
+        ))
+        .await;
+    assert!(r.get("error").is_none(), "{r}");
+
+    // By title: one in another form, a redirect, an item, one that no page has, one that is
+    // no title, and the board's.
+    let titles = format!(
+        "titles={}",
+        enc(&format!(
+            "project:listed|Project:Old name|Item:{item}|Project:Nowhere|Talk:|Project:Sealed"
+        ))
+    );
+    let bare = anon.api(&format!("action=query&{titles}")).await;
+    let pages = listed(&bare);
+    assert_eq!(bare["query"]["pages"].as_array().map(Vec::len), Some(6));
+    assert_eq!(pages.len(), 6, "{bare}");
+    let mut whole = bare["query"]["pages"].as_array().unwrap().clone();
+    whole.sort_by_key(|p| p["title"].to_string());
+    assert_eq!(whole, pages, "nothing but what names the page");
+    assert_eq!(
+        pages.iter().filter(|p| p["pageid"].is_u64()).count(),
+        3,
+        "{bare}"
+    );
+    let info = anon.api(&format!("action=query&prop=info&{titles}")).await;
+    assert_eq!(pages, listed(&info), "the pages prop=info lists");
+    assert_eq!(bare["query"]["normalized"], info["query"]["normalized"]);
+    assert!(!bare["query"]["normalized"].is_null(), "{bare}");
+    let of = |name: &str| {
+        let mut p = pages
+            .iter()
+            .find(|p| p["title"].as_str().is_some_and(|t| t.ends_with(name)))
+            .unwrap_or_else(|| panic!("{name}: {bare}"))
+            .clone();
+        p["title"] = Value::Null;
+        p
+    };
+    assert_eq!(of(":Sealed"), of(":Nowhere"), "{bare}");
+    assert_eq!(of(":Nowhere")["missing"], true, "{bare}");
+    let board = alice.api("action=query&titles=Project:Sealed").await;
+    assert_eq!(board["query"]["pages"][0]["pageid"], ids[2], "{board}");
+
+    // Beside other modules, and under a `prop` that is not served.
+    for with in [
+        "meta=userinfo",
+        "meta=siteinfo",
+        "list=allpages&aplimit=1",
+        "prop=nosuchprop",
+        "export=1",
+        "generator=nosuchgenerator",
+    ] {
+        let v = anon.api(&format!("action=query&{with}&{titles}")).await;
+        assert_eq!(pages, listed(&v), "{with}: {v}");
+    }
+    let v = anon
+        .api("action=query&prop=info&export=1&titles=Project:Listed|Project:Nowhere")
+        .await;
+    assert_eq!(listed(&v).len(), 2, "an export keeps the pages found: {v}");
+    assert!(v["query"]["export"].is_string(), "{v}");
+    let v = anon
+        .api("action=query&generator=allpages&gapnamespace=4&gaplimit=max&prop=nosuchprop")
+        .await;
+    assert!(
+        listed(&v).iter().any(|p| p["pageid"] == ids[0]),
+        "a generator's pages: {v}"
+    );
+    assert!(!v.to_string().contains("Sealed"), "{v}");
+
+    // A redirect followed, pages by ID, and the older format, keyed by page ID.
+    let v = anon
+        .api("action=query&redirects=1&titles=Project:Old%20name")
+        .await;
+    assert_eq!(v["query"]["pages"][0]["pageid"], ids[0], "{v}");
+    assert_eq!(
+        v["query"]["redirects"].as_array().map(Vec::len),
+        Some(1),
+        "{v}"
+    );
+    let v = anon
+        .api(&format!(
+            "action=query&pageids={}|{}|987654321",
+            ids[0], ids[2]
+        ))
+        .await;
+    let by_id = v["query"]["pages"].as_array().expect("pages").clone();
+    assert_eq!(by_id.len(), 3, "{v}");
+    for id in [ids[2], 987_654_321] {
+        assert!(
+            by_id.contains(&json!({"pageid": id, "missing": true})),
+            "{id}: {v}"
+        );
+    }
+    let get = async |c: &mut Client, query: &str| {
+        let r = c
+            .send("GET", &format!("/w/api.php?{query}"), None, None, &[])
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        r
+    };
+    let r = get(
+        &mut anon,
+        "action=query&titles=Project:Listed&format=json&formatversion=1",
+    )
+    .await;
+    let entry = &r.body["query"]["pages"][ids[0].to_string()];
+    assert_eq!(entry["pageid"], ids[0], "{}", r.body);
+
+    // No page set, no pages. What `meta=siteinfo` says alone is the wiki's settings, which
+    // clients keep; with a page set it is about the page, whose purge must reach it.
+    for none in ["action=query", "action=query&titles=&meta=userinfo"] {
+        let v = anon.api(none).await;
+        assert!(v["query"].get("pages").is_none(), "{none}: {v}");
+    }
+    let settings = "action=query&meta=siteinfo&format=json&formatversion=2";
+    let tag = format!("page:{}", ids[0]);
+    let header = |r: &Reply, name: &str| {
+        r.headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let alone = get(&mut anon, settings).await;
+    assert!(!header(&alone, "cache-tag").contains("page:"));
+    assert!(
+        !header(&alone, "cache-control").contains("max-age=0"),
+        "{:?}",
+        alone.headers
+    );
+    for about in ["action=query&format=json", settings] {
+        let r = get(&mut anon, &format!("{about}&titles=Project:Listed")).await;
+        assert!(
+            header(&r, "cache-tag").split(", ").any(|t| t == tag),
+            "{about}: {:?}",
+            r.headers
+        );
+        assert!(
+            header(&r, "cache-control").contains("max-age=0"),
+            "{about}: {:?}",
+            r.headers
+        );
+    }
+}

@@ -46,6 +46,17 @@ impl PageAsk {
         }
     }
 
+    /// The page as `pages` lists it before any `prop` module adds to it: its ID, namespace
+    /// and title.
+    #[must_use]
+    pub fn entry(&self) -> Map<String, Value> {
+        let mut m = Map::new();
+        m.insert("pageid".into(), json!(self.page_id));
+        m.insert("ns".into(), json!(self.ns));
+        m.insert("title".into(), json!(self.title));
+        m
+    }
+
     /// The page's content model.
     #[must_use]
     pub fn content_model(&self) -> String {
@@ -101,13 +112,21 @@ fn flag(ctx: &Ctx) -> Value {
     }
 }
 
+/// Whether the request names a page set.
+#[must_use]
+pub fn asked(ctx: &Ctx) -> bool {
+    ["titles", "pageids", "revids"]
+        .iter()
+        .any(|p| !ctx.params.list(p).is_empty())
+}
+
 /// Resolves the request's page set.
 #[allow(clippy::too_many_lines)]
 pub async fn resolve(ctx: &Ctx, site: &Site) -> Result<PageSet, ApiError> {
     let titles = ctx.params.list("titles");
     let pageids = ctx.params.list("pageids");
     let revids = ctx.params.list("revids");
-    if titles.is_empty() && pageids.is_empty() && revids.is_empty() {
+    if !asked(ctx) {
         return Err(ApiError::new(
             "missingparam",
             "One of the parameters \"titles\", \"pageids\" and \"revids\" is required.",

@@ -437,7 +437,7 @@ async fn revisions_of(
             }
             revs.push(with_content(ctx, page, r, left, &props, in_slots, v2).await?);
         }
-        let mut pg = page_json(page);
+        let mut pg = Value::Object(page.entry());
         pg[field] = Value::Array(revs);
         out.push(pg);
         if let Some(next) = p.next {
@@ -478,10 +478,6 @@ pub(crate) fn format_of(model: &str) -> String {
         .get(model)
         .and_then(|m| m.format.clone())
         .unwrap_or_else(|| "application/json".into())
-}
-
-fn page_json(page: &PageAsk) -> Value {
-    json!({"pageid": page.page_id, "ns": page.ns, "title": page.title})
 }
 
 /// A revision row, from the activity row: MediaWiki's fields. A hidden part is its flag,
