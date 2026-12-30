@@ -2,7 +2,8 @@
 //! `meta=userinfo`, `meta=wikibase`; `list=recentchanges`, `list=usercontribs` and
 //! `list=logevents` ([`super::changes`]). Other `meta`, `prop` and `list` values are
 //! warned about and ignored, as MediaWiki does with an unknown parameter value in a
-//! module it does serve. `export` writes the current revisions of the page set as
+//! module it does serve. A page set (`titles`, `pageids`, `revids`) is listed whatever
+//! modules the query names. `export` writes the current revisions of the page set as
 //! `Special:Export` writes them, and `exportnowrap` sends that XML as the whole
 //! response ([`super::export`]; 0047 §8.1).
 
@@ -63,9 +64,10 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let metas = ctx.params.list("meta");
     let meta_alone = !metas.is_empty()
         && ctx.params.list("prop").is_empty()
-        && ctx.params.list("list").is_empty();
-    // A query of `meta` alone lists nothing: what it answers with is the tenant's
-    // settings (03 §10.4).
+        && ctx.params.list("list").is_empty()
+        && !super::pageset::asked(ctx);
+    // A query of `meta` alone lists nothing, a page set's pages among it: what it answers
+    // with is the tenant's settings (03 §10.4).
     if meta_alone
         && ctx.params.get("generator").is_none()
         && ctx.cache_class != crate::http_cache::Keep::Private
@@ -186,7 +188,8 @@ fn finish(
     response
 }
 
-/// The `prop` modules over the page set.
+/// The `prop` modules over the page set, and the page set by itself where none of them
+/// lists it: a query with no `prop`, or with none this API serves.
 async fn run_props(
     ctx: &mut Ctx,
     mut props: Vec<String>,
@@ -218,6 +221,9 @@ async fn run_props(
                 &format!("Unrecognized value for parameter \"prop\": {other}."),
             ),
         }
+    }
+    if !query.contains_key("pages") && super::pageset::asked(ctx) {
+        super::info::page_set(ctx, query).await?;
     }
     Ok(())
 }

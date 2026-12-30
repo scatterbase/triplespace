@@ -241,10 +241,7 @@ pub async fn run(ctx: &Ctx, query: &mut Map<String, Value>) -> Result<(), ApiErr
     let media = media_base(ctx).await?;
     let mut entries = Vec::new();
     for p in &set.pages {
-        let mut m = Map::new();
-        m.insert("pageid".into(), json!(p.page_id));
-        m.insert("ns".into(), json!(p.ns));
-        m.insert("title".into(), json!(p.title));
+        let mut m = p.entry();
         let Some(doc) = p.doc.as_ref().filter(|d| d.ns == NS_FILE) else {
             entries.push(m);
             continue;

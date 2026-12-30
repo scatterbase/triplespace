@@ -2645,6 +2645,8 @@ async fn a_private_tenant_is_absent_for_outsiders() {
     for who in [&mut anon, &mut bob] {
         let i = who.api("action=query&prop=info&titles=Project:Index").await;
         assert_eq!(i["query"]["pages"][0]["missing"], true, "{i}");
+        let i = who.api("action=query&titles=Project:Index").await;
+        assert_eq!(i["query"]["pages"][0]["missing"], true, "{i}");
         let rc = who.api("action=query&list=recentchanges&rclimit=50").await;
         assert_eq!(rc["query"]["recentchanges"], json!([]), "{rc}");
         let e = who.api(&get_q).await;
@@ -5596,6 +5598,7 @@ async fn nuke() {
 
     // Bob's page and thread are deleted; his item, left out, is not.
     let v = carol.api("action=query&titles=Project:Spam").await;
+    assert_eq!(v["query"]["pages"][0]["missing"], true, "{v}");
     assert!(!v.to_string().contains("pageid"), "{v}");
     let r = carol.rest("GET", &format!("/thread/{his}"), None).await;
     assert_ne!(r.status, StatusCode::OK, "{}", r.body);
@@ -5748,6 +5751,7 @@ async fn nuke_takes_talk_pages_and_hides_summaries() {
 
     // The page is gone, and its talk page with it: Alice's thread is no longer read.
     let v = carol.api("action=query&titles=Project:Junk").await;
+    assert_eq!(v["query"]["pages"][0]["missing"], true, "{v}");
     assert!(!v.to_string().contains("pageid"), "{v}");
     let r = carol.rest("GET", &format!("/thread/{thread}"), None).await;
     assert_ne!(r.status, StatusCode::OK, "{}", r.body);
