@@ -181,10 +181,20 @@ fn reference(kind: RefKind, v: &Value) -> Result<(), String> {
 /// A site asset's value (0085 §8): the `File:` title and the pinned version's SHA-1.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssetRef<'a> {
-    /// The file's title, `File:Logo.svg`.
+    /// The file's title as it was written, `File:Logo.svg` or `file:logo.svg`: the reader
+    /// that looks the file up normalizes it (0129 A9).
     pub title: &'a str,
     /// The version's SHA-1, 40 lower-case hex digits.
     pub sha1: &'a str,
+}
+
+/// Whether a title names something in the File namespace: its prefix read as titles are
+/// read, in any case and with spaces or underscores around it (0129 A9), and a name after it.
+fn is_file_title(title: &str) -> bool {
+    let blank = |c: char| c == '_' || c.is_whitespace();
+    title.split_once(':').is_some_and(|(prefix, name)| {
+        prefix.trim_matches(blank).eq_ignore_ascii_case("file") && !name.chars().all(blank)
+    })
 }
 
 /// Reads a site asset's value.
@@ -197,7 +207,7 @@ pub fn site_asset(v: &Value) -> Result<AssetRef<'_>, String> {
         .get("sha1")
         .and_then(Value::as_str)
         .ok_or("a site asset is {title, sha1}")?;
-    if !title.starts_with("File:") || title.len() <= 5 {
+    if !is_file_title(title) {
         return Err(format!("`{title}` is not a File: title"));
     }
     if sha1.len() != 40
@@ -368,6 +378,27 @@ mod tests {
         );
         assert!(check(def("instance.source_url"), &json!("example.org")).is_err());
         assert!(check(def("instance.owner_of_record"), &json!("librarybase:7")).is_ok());
+    }
+
+    // 0129 A9: a site asset's title is read as any title is, so its prefix may be written
+    // in another case; the title is given on as written, for its reader to normalize.
+    #[test]
+    fn a_site_assets_title_may_be_written_as_any_title() {
+        let sha1 = "0123456789abcdef0123456789abcdef01234567";
+        let at = |title: &str| json!({"title": title, "sha1": sha1});
+        for title in [
+            "File:Logo.png",
+            "file:logo.png",
+            "FILE:logo.png",
+            "File: site  logo.png",
+            "File_:Site_logo.png",
+        ] {
+            assert!(check(def("site.logo"), &at(title)).is_ok(), "{title}");
+            assert_eq!(site_asset(&at(title)).unwrap().title, title);
+        }
+        for title in ["File:", "file: _", "Logo.png", "Help:Logo.png", ":", ""] {
+            assert!(check(def("site.logo"), &at(title)).is_err(), "{title}");
+        }
     }
 
     #[test]

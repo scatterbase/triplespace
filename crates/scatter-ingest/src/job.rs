@@ -312,7 +312,8 @@ impl Job {
     /// unchanged, as a held key's items are counted. A refusal is about a key as well: why
     /// it was refused can quote what upstream says of it, and a takedown made while the job
     /// ran is not to be followed by a record that does (0126 §2, A71, A76). Asked in the
-    /// unit of work that finishes the job.
+    /// unit of work that finishes the job, which holds the partition from here on: a
+    /// takedown has then either ended, and is seen, or comes after the job.
     pub async fn forget_held<S: IngestStore>(
         &mut self,
         store: &S,
@@ -329,6 +330,9 @@ impl Job {
         if about.is_empty() {
             return Ok(());
         }
+        // A load whose last block was full, or that refused all it had left, has no write in
+        // this unit of work that took the partition.
+        store.lock_partition(cx, partition).await?;
         let keys: Vec<String> = about.values().cloned().collect();
         let held = store.held(cx, partition, &keys).await?;
         let before = self.rejects.len();

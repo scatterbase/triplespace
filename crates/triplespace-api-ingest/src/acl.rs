@@ -42,6 +42,8 @@ use scatter_log::store::Draft;
 use scatter_projection::{Budget, Pipeline};
 use triplespace_projections::PgCx;
 use triplespace_projections::actors::payload;
+use triplespace_projections::common::Partitions;
+use triplespace_projections::{acl_read, queries};
 
 use crate::PgIngest;
 
@@ -122,6 +124,41 @@ pub async fn current(cx: &PgCx, tenant: &str, target: &Target) -> Result<Option<
             .await?
             .pop(),
     )
+}
+
+/// The namespaces and sets enclosing a target, for a writer whose rights some scoped group
+/// grants (09 §3.4), which [`AclWrite::enclosing`] takes; nothing for anyone else, whose
+/// rights hold everywhere or nowhere. A record's are those of the page it was written to.
+/// Every writer that acts for a person asks here, a request and a job alike, so that a job
+/// may write what the same act may when it is made by itself (0104 A24, A27).
+///
+/// # Errors
+///
+/// The database's, as text.
+pub async fn enclosing<C: Partitions>(
+    client: &C,
+    tenant: &str,
+    who: &Effective,
+    target: &Target,
+) -> Result<Vec<Target>, String> {
+    if who.scoped.is_empty() {
+        return Ok(Vec::new());
+    }
+    match target {
+        Target::Page(id) => acl_read::page_scope(client, tenant, *id).await,
+        Target::Entity(id) => acl_read::entity_scope(client, tenant, id).await,
+        Target::Namespace(_) | Target::Set(_) => Ok(vec![target.clone()]),
+        Target::Record { partition, offset } => {
+            let page = queries::activity::page_of_record(client, *partition, *offset)
+                .await
+                .map_err(|e| e.to_string())?;
+            match page {
+                Some(page) => acl_read::page_scope(client, tenant, page).await,
+                None => Ok(Vec::new()),
+            }
+        }
+        _ => Ok(Vec::new()),
+    }
 }
 
 /// Where a target's ACL records are.

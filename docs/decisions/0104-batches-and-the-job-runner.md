@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-08
-- **Updated:** 2026-12-30 (A26)
+- **Updated:** 2026-12-30 (A27)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0007](0007-actor-identity.md), [0024](0024-subsidiary-accounts.md), [0030](0030-edit-filters.md), [0047](0047-special-pages.md)
 
@@ -305,3 +305,12 @@ Replaced text: 05 §3.3 and 09 §9.5, of a move back in a session.
 - **Summary:** A revert that gives a page back the content model it had needs `editcontentmodel` on the page beside `edit`, in a session as with a key. A18 had a revert put the model back without a test of its own. Asked whether someone who reverts a content-model change also needs the right to change content models, James said yes. What the person may not take back is left and listed with the right it needs. The right is asked where the page's model would change, and not wherever a record changed it: where a job changed the model and changed it back, the text from before both goes back under the model the page has. A page left under its new model keeps its text too. A revert takes records newest first, so a text the job wrote before it changed the model would otherwise go back under the new one, wikitext under `json`; it goes back under the model it was written under, by a person who may change it, or not at all. Still kept from A18, and not asked of James: a move back leaves no redirect without a test of `suppressredirect`. Chapter text: 05 §3.3; 09 §9.5.
 
 Replaced text: 05 §3.3, of a revision that changed the content model.
+
+### A27. A redirect stays wherever its page does, and a scoped right holds for a job
+
+- **Date:** 2026-12-30
+- **Source:** Direct: Claude, while fixing the findings of the daily review of 2026-12-30, 2026-12-30; unconfirmed
+- **Change:** amends §3; extends A24, A25
+- **Summary:** A revert keeps the redirect a move left wherever it leaves the move, and a right held through a scoped group holds for a job as it does for the act. **(1) The redirect.** A25 kept it where the person may not move the page back, and 0126 A77 then had a move back to a hidden title left, without a word on the redirect: a revert came to the redirect first, deleted it, and left the move, so the old title led nowhere. Whether the page goes back is now asked in one place, for the move and before it for its redirect, and an erased title is a reason as a hidden one is. The redirect is listed with the reason the move is not taken back. The alternative was to take the move and its redirect back in one unit of work, which would close the moment between the two in which the title can still be hidden, and would change what a revert counts as one record; it is left. **(2) The scoped right.** A24 asks for `delete` and `undelete` on the target with what encloses it, and the writer of the record then asked for the right everywhere, so a revert or a Nuke by a person who holds `delete` within a namespace or a set was refused the page that `action=delete` lets them delete. The writer is given what encloses the target, for a revert's deletions, undeletions and hidden posts and a Nuke's deletions, hidden posts and summaries. What encloses a target is told by one function for requests and jobs. That function names what encloses an entity, which `action=delete` and the ACL routes did not, so a scoped right reaches an entity in its scope there too, as 09 §3.4 has it. Whether a scoped `delete-redirect` displaces a redirect stays as it was: it does not. Chapter text: 05 §3.3; 09 §9.5.
+
+Replaced text: 05 §3.3, that the redirect stays where the person may not move the page back.

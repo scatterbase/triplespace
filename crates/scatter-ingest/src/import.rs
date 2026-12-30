@@ -49,11 +49,11 @@
 //! path that creates it, never copied from a file (0008 A48).
 //!
 //! implements 0008 §9.1 (A50)
-//! implements 0008 §9.4 (A60)
+//! implements 0008 §9.4 (A63)
 
 pub mod census;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use scatter_projection::{Budget, Pipeline};
@@ -238,6 +238,10 @@ pub struct Import {
     /// rejected lines and counts them, so that its record says what the file held and
     /// what became of it (0008 A58).
     pub left_out: Vec<Reject>,
+    /// Pages, by namespace and title, whose content model the importer may not change: one
+    /// that exists, and that the import would leave with another model than it has, is
+    /// rejected (0008 A63).
+    pub keep_model: BTreeSet<(i32, String)>,
 }
 
 /// Whether a count is none, and is left out.
@@ -434,6 +438,7 @@ pub async fn run_import_then<S: IngestStore, H: ImportHost<S>>(
                 tenant,
                 &job_attestation,
                 &page,
+                import.keep_model.contains(&(page.ns, page.title.clone())),
                 &mut surrogates,
                 now,
             )
@@ -589,7 +594,8 @@ const CHANGED_TRIES: u32 = 8;
 /// Writes one page's revisions, in timestamp order, creating the page or merging into
 /// the one its title names. The revisions are decided one after another, from what the
 /// page held before the job, and written together as one block ([`write_raw_many`];
-/// 0013 A91), the restoring edit last.
+/// 0013 A91), the restoring edit last. With `keep_model`, a page that exists and would be
+/// left with another content model than it has is not written.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 async fn import_page<S: IngestStore, H: ImportHost<S>>(
     store: &S,
@@ -599,6 +605,7 @@ async fn import_page<S: IngestStore, H: ImportHost<S>>(
     tenant: &str,
     job_attestation: &Attestation,
     page: &ImportPage,
+    keep_model: bool,
     surrogates: &mut BTreeMap<(String, String), String>,
     now: u64,
 ) -> Result<PageOutcome, IngestError> {
@@ -733,6 +740,14 @@ async fn import_page<S: IngestStore, H: ImportHost<S>>(
                     page.title, page.ns
                 )));
             }
+        }
+        // The page is as it was read. Where its own newest revision is written again it keeps
+        // its model, whatever the older ones that go behind it had.
+        if keep_model && newest_held.is_none() && model.as_deref() != Some(h.model.as_str()) {
+            return Ok(PageOutcome::Rejected(format!(
+                "`{}` (ns {}): you may not change its content model",
+                page.title, page.ns
+            )));
         }
     }
     // The newest revision by timestamp becomes the current one (0008 A48): when the

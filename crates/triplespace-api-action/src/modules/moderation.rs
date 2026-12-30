@@ -107,14 +107,12 @@ pub(crate) async fn enclosing(
     target: &Target,
     reserve: Option<&ReservedTitle>,
 ) -> Result<Vec<Target>, ApiError> {
-    use triplespace_projections::acl_read::{page_scope, title_scope};
-    if ctx.caller.effective.scoped.is_empty() {
-        return Ok(Vec::new());
-    }
+    let who = &ctx.caller.effective;
     let tenant = &ctx.tenant.slug;
-    let out = match (target, reserve) {
-        (_, Some(r)) => {
-            title_scope(
+    let out = match reserve {
+        Some(_) if who.scoped.is_empty() => Ok(Vec::new()),
+        Some(r) => {
+            triplespace_projections::acl_read::title_scope(
                 ctx.db(),
                 tenant,
                 i32::try_from(r.namespace).unwrap_or_default(),
@@ -123,15 +121,7 @@ pub(crate) async fn enclosing(
             )
             .await
         }
-        (Target::Page(id), None) => page_scope(ctx.db(), tenant, *id).await,
-        (Target::Namespace(_) | Target::Set(_), None) => Ok(vec![target.clone()]),
-        (Target::Record { partition, offset }, None) => {
-            match queries::activity::page_of_record(ctx.db(), *partition, *offset).await? {
-                Some(page) => page_scope(ctx.db(), tenant, page).await,
-                None => Ok(Vec::new()),
-            }
-        }
-        _ => Ok(Vec::new()),
+        None => triplespace_api_ingest::acl::enclosing(ctx.db(), tenant, who, target).await,
     };
     out.map_err(ApiError::internal)
 }

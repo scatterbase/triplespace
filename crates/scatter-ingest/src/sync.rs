@@ -1306,8 +1306,8 @@ async fn sync_job<S: IngestStore, H: BeforeCommit<S> + Send>(
         );
     }
     if finish {
-        // A key can have been taken down since the unit that met its refusal: this one
-        // holds the partition, so a takedown is either seen here or comes after the job.
+        // A key can have been taken down since the unit that met its refusal: this one takes
+        // the partition, so a takedown is either seen here or comes after the job.
         // A follower's lines are taken from its row, as it saves (0126 A58).
         if graph.is_mirror() {
             job.forget_held(store, &mut cx, partition, foreign_of, &mut counts)

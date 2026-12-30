@@ -1518,6 +1518,7 @@ async fn an_import_writes_each_page_as_a_block() {
         summary: None,
         job_id: None,
         left_out: Vec::new(),
+        keep_model: std::collections::BTreeSet::new(),
     };
     let mut outcomes = Vec::new();
     for pages in [

@@ -40,6 +40,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0008 A55](0008-namespaces-and-document-pages.md#a55-the-site-is-told-the-wikis-names-for-registered-namespaces) | 2026-12-06 | The site is told the wiki's names for registered namespaces |
 | [0008 A59](0008-namespaces-and-document-pages.md#a59-an-import-leaves-out-a-page-whose-hidden-text-it-would-write-again-and-passes-over-a-files-uploads) | 2026-12-30 | An import leaves out a page whose hidden text it would write again, and passes over a file's uploads |
 | [0008 A60](0008-namespaces-and-document-pages.md#a60-an-import-tells-a-revision-by-its-second-and-by-that-alone-where-its-text-was-erased) | 2026-12-30 | An import tells a revision by its second, and by that alone where its text was erased |
+| [0008 A63](0008-namespaces-and-document-pages.md#a63-an-import-asks-for-editinterface-and-editcontentmodel-where-an-edit-does) | 2026-12-30 | An import asks for `editinterface` and `editcontentmodel` where an edit does |
 | [0009 A17](0009-keyed-entity-types-and-domain.md#a17-only-same-as-with-a-keyword-or-notation-is-refused) | 2026-11-20 | Only `same-as` with a keyword or notation is refused |
 | [0010 A49](0010-site-ui.md#a49-the-compare-form-and-the-diff-views-the-calls-made-building-them) | 2026-11-04 | The compare form and the diff views: the calls made building them |
 | [0010 A50](0010-site-ui.md#a50-a-document-pages-tabs-its-about-panel-and-its-format-selector-the-calls-made-building-them) | 2026-11-05 | A document page's tabs, its About panel and its Format selector: the calls made building them |
@@ -228,6 +229,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0104 A22](0104-batches-and-the-job-runner.md#a22-a-revert-deletes-an-entity-only-where-the-job-created-it) | 2026-12-30 | A revert deletes an entity only where the job created it |
 | [0104 A23](0104-batches-and-the-job-runner.md#a23-a-reverts-edits-need-edit-and-a-key-moves-nothing-back-that-its-grants-do-not-cover) | 2026-12-30 | A revert's edits need `edit`, and a key moves nothing back that its grants do not cover |
 | [0104 A24](0104-batches-and-the-job-runner.md#a24-a-jobs-deletions-and-undeletions-ask-what-restricts-the-target) | 2026-12-30 | A job's deletions and undeletions ask what restricts the target |
+| [0104 A27](0104-batches-and-the-job-runner.md#a27-a-redirect-stays-wherever-its-page-does-and-a-scoped-right-holds-for-a-job) | 2026-12-30 | A redirect stays wherever its page does, and a scoped right holds for a job |
 | [0106 A5](0106-create-entities-grid-and-drafts.md#a5-what-a-draft-needed-to-hold-the-tables-text-found-while-building) | 2026-11-10 | What a draft needed to hold the table's text, found while building |
 | [0106 A6](0106-create-entities-grid-and-drafts.md#a6-how-the-grid-and-the-mapping-step-are-built-found-while-building) | 2026-11-10 | How the grid and the mapping step are built, found while building |
 | [0106 A7](0106-create-entities-grid-and-drafts.md#a7-a-quantitys-unit-in-the-text-found-while-building) | 2026-11-10 | A quantity's unit in the text, found while building |

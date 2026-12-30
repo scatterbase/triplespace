@@ -270,6 +270,7 @@ fn import() -> Import {
         summary: None,
         job_id: None,
         left_out: Vec::new(),
+        keep_model: std::collections::BTreeSet::new(),
     }
 }
 
@@ -893,6 +894,83 @@ fn a_hidden_text_is_withheld_and_a_model_change_is_kept() {
         assert_eq!(second["op"], "edit");
         assert_eq!(second["model"], "css");
         assert_eq!(text_of(&recs[1]).as_deref(), Some("body {}"));
+    });
+}
+
+// 0008 §9.4 (A63): an importer who may not change a page's content model takes no page
+// that exists to another one: it is left whole and is one of the rejects. A page that
+// keeps its model in the end is written, its own newest revision being written again over
+// older ones of another model, and so is a new page, whatever model it comes under.
+#[test]
+fn a_page_keeps_its_model_from_who_may_not_change_it() {
+    pollster::block_on(async {
+        let (store, pipeline) = setup();
+        let by = || Author::Actor("lb:7".into());
+        let page = |title: &str, revisions: Vec<ImportRevision>| ImportPage {
+            ns: 4,
+            title: title.into(),
+            revisions,
+        };
+        let as_css = |id: u64, day: u64| {
+            let mut r = revision(id, day, "body {}", by());
+            r.model = "css".into();
+            r
+        };
+        let run = async |import: Import, pages: Vec<ImportPage>| {
+            run_import(
+                &store,
+                &pipeline,
+                &Host,
+                TENANT,
+                Attestation::by("lb:1"),
+                import,
+                pages,
+                NOW,
+            )
+            .await
+            .unwrap()
+        };
+        let first = run(
+            import(),
+            ["Changed", "Behind", "Same"]
+                .map(|t| page(t, vec![revision(5, 5, "Text.", by())]))
+                .into(),
+        )
+        .await;
+        let id = |i: usize| first.pages[i].page_id;
+
+        let file = || {
+            vec![
+                page("Changed", vec![as_css(6, 6)]),
+                page("Behind", vec![as_css(2, 2)]),
+                page("Same", vec![revision(6, 6, "More.", by())]),
+                page("New", vec![revision(1, 1, "Text.", by()), as_css(2, 2)]),
+            ]
+        };
+        let kept = Import {
+            keep_model: ["Changed", "Behind", "Same", "New"]
+                .map(|t| (4, t.to_string()))
+                .into(),
+            ..import()
+        };
+        let out = run(kept, file()).await;
+        assert_eq!(
+            out.rejects.iter().map(|r| &r.reason).collect::<Vec<_>>(),
+            ["`Changed` (ns 4): you may not change its content model"]
+        );
+        assert_eq!(history(&store, id(0)).len(), 1, "nothing of it is written");
+        assert_eq!((out.counts.merged, out.counts.created), (2, 1));
+        assert_eq!(out.counts.restored, 1);
+        let texts: Vec<_> = history(&store, id(1)).into_iter().map(|r| r.2).collect();
+        assert_eq!(
+            texts,
+            ["Text.", "body {}", "Text."].map(|t| Some(t.to_string()))
+        );
+
+        // Who may change it writes the page.
+        let out = run(import(), file()).await;
+        assert_eq!(out.rejects, []);
+        assert_eq!(history(&store, id(0)).len(), 2);
     });
 }
 

@@ -13,7 +13,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt as _;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio_postgres::{Config, NoTls};
 use tower::ServiceExt as _;
 use triplespace_accounts::Secret;
@@ -108,17 +108,34 @@ struct Client {
 
 impl Client {
     async fn call(&mut self, method: &str, uri: &str, form: Option<&str>) -> (StatusCode, Value) {
+        let form = form.map(|f| ("application/x-www-form-urlencoded", f.to_string()));
+        self.send(method, uri, form).await
+    }
+
+    /// A REST write.
+    async fn json(&mut self, method: &str, uri: &str, body: Value) -> (StatusCode, Value) {
+        self.send(method, uri, Some(("application/json", body.to_string())))
+            .await
+    }
+
+    async fn send(
+        &mut self,
+        method: &str,
+        uri: &str,
+        body: Option<(&str, String)>,
+    ) -> (StatusCode, Value) {
         let mut req = Request::builder()
             .method(method)
             .uri(uri)
-            .header(header::HOST, HOST);
+            .header(header::HOST, HOST)
+            .header(header::ORIGIN, format!("https://{HOST}"));
         if let Some(c) = &self.cookie {
             req = req.header(header::COOKIE, format!("triplespace_session={c}"));
         }
-        let req = match form {
-            Some(f) => req
-                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from(f.to_string()))
+        let req = match body {
+            Some((kind, b)) => req
+                .header(header::CONTENT_TYPE, kind)
+                .body(Body::from(b))
                 .unwrap(),
             None => req.body(Body::empty()).unwrap(),
         };
@@ -508,6 +525,44 @@ async fn reports_are_built_kept_and_served() {
         "no report lists a page an anonymous reader cannot see: {e:?}"
     );
     incremental_matches_rebuild(&app, &database, "the read restriction").await;
+
+    // Round 4, a thread whose talk page is deleted: it is a page of its own that goes with
+    // its home, so its link is counted no more, by the worker as by a build (21 §2.5;
+    // 0047 A47).
+    let r = api
+        .post(
+            "action=edit",
+            &edit("A subject", "It links to [[A far title]]."),
+        )
+        .await;
+    let subject = r["edit"]["pageid"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("{r}"));
+    let (status, made) = api
+        .json(
+            "POST",
+            "/w/rest.php/triplespace/v0/thread",
+            json!({"target": {"kind": "page", "id": subject}, "subject": "On it",
+                "text": "See [[A far title]].", "token": csrf}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    app.work_until_idle(100_000).await.unwrap();
+    let e = entries(&database).await;
+    assert_eq!(count(&e, "WantedPages", "0:A far title"), Some(2));
+    assert_eq!(count(&e, "MostLinkedPages", "0:A far title"), Some(2));
+    let r = api
+        .post(
+            "action=delete",
+            &format!("title=Talk:A%20subject&reason=test&token={}", enc(&csrf)),
+        )
+        .await;
+    assert!(r["delete"].is_object(), "{r}");
+    nothing_waits_for_the_worker(&mut api, &app, &database, "the talk page's deletion").await;
+    let e = entries(&database).await;
+    assert_eq!(count(&e, "WantedPages", "0:A far title"), Some(1));
+    assert!(!listed(&e, "MostLinkedPages", "0:A far title"));
+    incremental_matches_rebuild(&app, &database, "the talk page's deletion").await;
 
     // Index-backed reports read live: the adopted redirects, the new pages by size.
     let redirects = api
