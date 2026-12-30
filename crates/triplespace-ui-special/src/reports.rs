@@ -566,6 +566,24 @@ mod tests {
         }
     }
 
+    /// 0126 A80: a window none of whose entries is public still says so, and leads to those
+    /// after it.
+    #[test]
+    fn an_empty_window_leads_to_the_next() {
+        let m = Messages::for_language("en");
+        let none = ReportPage {
+            next: Some(2),
+            ..ReportPage::default()
+        };
+        let w = Window {
+            offset: 0,
+            limit: 2,
+        };
+        let p = page_model(&m, Report::of("ShortPages").unwrap(), w, &none);
+        assert!(p.empty.is_some() && p.rows.is_empty());
+        assert!(p.pager.unwrap().next.href.is_some(), "the way on");
+    }
+
     /// A report's model (19 §5.10): the range, the pager both sides, a row's value in
     /// its unit, a missing title red, a redirect's target with its fragment, a labelled
     /// property with its ID.
@@ -597,15 +615,6 @@ mod tests {
             0,
             "2 is not one of the sizes, so every size links"
         );
-
-        // 0126 A80: a window none of whose entries is public still, with others after it.
-        let none = ReportPage {
-            next: Some(2),
-            ..ReportPage::default()
-        };
-        let p = page_model(&m, short, w, &none);
-        assert!(p.empty.is_some() && p.rows.is_empty());
-        assert!(p.pager.unwrap().next.href.is_some(), "the way on");
 
         let wanted = Report::of("WantedPages").unwrap();
         let p = page_model(
