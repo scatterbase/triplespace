@@ -8,8 +8,8 @@
 //! where the record changed it; a move back for a page move, where the title it left is
 //! free and nobody has moved it again, the redirect the move left being displaced under
 //! `delete-redirect` (A19) by a person who may move the page back (A25); an undeletion for
-//! a deletion of a page or an entity, by a holder of `undelete` who reads what was deleted, where the page's title is
-//! still free (A18). A record someone has
+//! a deletion of a page or an entity, by a holder of `undelete` who reads what was deleted,
+//! where the page's title is still free (A18). A record someone has
 //! changed since, whose key has a newer record that neither the reverted job nor this
 //! revert wrote, is skipped and listed, as is a record that has no inverse yet (a
 //! protection, a restore, a thread's rename) and one whose previous text or state is erased
