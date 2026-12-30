@@ -392,8 +392,9 @@ fn page_model(m: &Messages, report: &Report, window: Window, page: &ReportPage) 
         }),
         start: first,
         rows: page.rows.iter().map(|r| row_model(m, report, r)).collect(),
-        pager: (!empty || window.offset > 0)
-            .then(|| pager_model(m, report, window, if empty { None } else { page.next })),
+        // A window can hold no row that is still public while others follow it (0126 A80).
+        pager: (!empty || window.offset > 0 || page.next.is_some())
+            .then(|| pager_model(m, report, window, page.next)),
         arrow: arrow(m).to_string(),
     }
 }
@@ -596,6 +597,15 @@ mod tests {
             0,
             "2 is not one of the sizes, so every size links"
         );
+
+        // 0126 A80: a window none of whose entries is public still, with others after it.
+        let none = ReportPage {
+            next: Some(2),
+            ..ReportPage::default()
+        };
+        let p = page_model(&m, short, w, &none);
+        assert!(p.empty.is_some() && p.rows.is_empty());
+        assert!(p.pager.unwrap().next.href.is_some(), "the way on");
 
         let wanted = Report::of("WantedPages").unwrap();
         let p = page_model(

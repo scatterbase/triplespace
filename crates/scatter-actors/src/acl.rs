@@ -505,7 +505,7 @@ impl Acl {
     /// restriction or a hidden user's name wherever it is shown, asks also what a block or
     /// the request's credential takes away ([`Effective::reads_hidden`]). One that names no
     /// group leaves the target to nobody.
-    // implements 0126 §2 (A72)
+    // 0126 §2 (A72)
     #[must_use]
     pub fn left_to(&self, kind: ReadKind, restriction: &Restriction, who: &Effective) -> bool {
         // A hidden user's pages are absent, not removed, so their restriction comes here as

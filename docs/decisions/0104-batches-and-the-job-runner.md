@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-08
-- **Updated:** 2026-12-30 (A23)
+- **Updated:** 2026-12-30 (A24)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0007](0007-actor-identity.md), [0024](0024-subsidiary-accounts.md), [0030](0030-edit-filters.md), [0047](0047-special-pages.md)
 
@@ -278,3 +278,12 @@ Replaced text: none.
 - **Summary:** A job's revert puts back a text or a state where the person reverting holds `edit` on the page or the entity, and `editinterface` for a page of the interface. What they may not write is listed with the right it needs, as a deletion without `delete` was. The edits had no test but reading. So a restriction of `edit` on the target holds against a revert as against an edit. A move back needs nothing beyond `ts-revertjob`, as A18 has it. A18 speaks of a person and not of a credential: where the request that asked for the revert had less than its account, by a key's grants or by a block on its address, a move back needs what `action=move` asks at both titles, so that a key does by a revert no more than its grants allow (0118 A36). 0118 §6, written two days after A18, has every record a job writes pass the checks of the write path, "the edits and moves a revert undoes" among them, which would ask for `move` in a session too. A18 is the more explicit of the two on this act and is kept; which of them is to hold for a session is James's to say. The rest of A18 stands as well: a revision that changed the content model is taken back without a test of `editcontentmodel`, and the move back leaves no redirect. Chapter text: 05 §3.3; 09 §9.5; `routes.toml`.
 
 Replaced text: 05 §3.3, of the rights of a revert's records.
+
+### A24. A job's deletions and undeletions ask what restricts the target
+
+- **Date:** 2026-12-30
+- **Source:** Direct: Claude, while building the follow-ups of 0126, 2026-12-30; unconfirmed
+- **Change:** amends §3; extends A23
+- **Summary:** A revert's deletions and undeletions, and a Nuke's deletions, need `delete` or `undelete` on the target and not only in the person's groups, as `action=delete` and `action=undelete` do. A23 did this for a revert's edits and left these with a test of the right alone, so a page whose `delete` is restricted to a group could be deleted by a revert or a Nuke of an administrator outside it, who could not delete it by hand. What encloses the target counts too: its namespace, a parent page, a set. With `deletetalk` a Nuke asks the same of the talk page, and leaves a page whose talk page it may not delete, as `action=delete` refuses the whole; a talk page the person may not know of is left where it is and nothing is said of it. The redirect a job's move left still goes with `delete-redirect` alone (A19), asked on the redirect's own restrictions. What is refused is left and listed with the reason, and the job goes on. What was deleted before is not looked for. Chapter text: 05 §3.3; 09 §9.5; 21 §4.1.
+
+Replaced text: none.

@@ -290,10 +290,20 @@ async fn an_entity_is_undeleted_in_part() {
         given(&mut anon, revs[2].0, labels[2]).await,
         (true, false, false)
     );
-    let l = alice
-        .api("action=query&list=logevents&letype=delete&leprop=type%7Cdetails&lelimit=1")
-        .await;
-    assert_eq!(l["query"]["logevents"][0]["action"], "restore", "{l}");
+    // The event names what stays hidden, as a page's does (09 §4.3; 16 §2.3).
+    let restored = async |c: &mut Client| {
+        let l = c
+            .api("action=query&list=logevents&letype=delete&leprop=type%7Cdetails&lelimit=1")
+            .await;
+        let event = l["query"]["logevents"][0].clone();
+        assert_eq!(event["action"], "restore", "{l}");
+        event["params"]["kept"].clone()
+    };
+    assert_eq!(
+        restored(&mut alice).await,
+        json!([revs[0].0, revs[1].0]),
+        "kept back"
+    );
     ok(&alice.api_post(&deleting).await);
     let r = alice
         .api_post(&format!("action=undelete&title=Item:{byt}&token={t}"))

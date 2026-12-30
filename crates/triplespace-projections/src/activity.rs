@@ -1111,10 +1111,15 @@ async fn acl_columns(cx: &PgCx, record: &Record) -> Result<Columns, String> {
     }
     // A restore names the revisions that stay hidden under `record` ACLs, written before
     // it in a partial undeletion (09 §4.3).
-    if let AclTarget::Page(page) = &target
-        && (log_type, log_action) == ("delete", "restore")
-    {
-        params["kept"] = serde_json::json!(kept_hidden(cx, h.partition, *page).await?);
+    if (log_type, log_action) == ("delete", "restore") {
+        let restored = match &target {
+            AclTarget::Page(page) => Some((target_kind::PAGE, page.to_string())),
+            AclTarget::Entity(id) => Some((target_kind::ENTITY, id.clone())),
+            _ => None,
+        };
+        if let Some((kind, id)) = restored {
+            params["kept"] = serde_json::json!(kept_hidden(cx, h.partition, kind, &id).await?);
+        }
     }
     Ok(Columns {
         kind: "log",
@@ -1142,7 +1147,7 @@ async fn is_event(cx: &PgCx, partition: u64, offset: u64) -> Result<bool, String
 /// restore leaves so. One that is erased and has no ACL is not the restore's to leave, and
 /// a rebuild, which reads each record as erased from the start, could not tell whether the
 /// erasure was before it (01 §5.3).
-async fn kept_hidden(cx: &PgCx, partition: u64, page: u64) -> Result<Vec<i64>, String> {
+async fn kept_hidden(cx: &PgCx, partition: u64, kind: i16, id: &str) -> Result<Vec<i64>, String> {
     let info = partition_info(cx, partition).await?;
     let rows: Vec<(i64, String)> = cx
         .query(
@@ -1150,7 +1155,7 @@ async fn kept_hidden(cx: &PgCx, partition: u64, page: u64) -> Result<Vec<i64>, S
              WHERE tenant = $1 AND target_kind = $2 AND target_id = $3
                AND revid IS NOT NULL AND visibility & 7 <> 0
              ORDER BY revid",
-            &[&info.tenant, &target_kind::PAGE, &page.to_string()],
+            &[&info.tenant, &kind, &id],
         )
         .await
         .map_err(|e| sql(&e))?

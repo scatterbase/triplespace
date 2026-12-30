@@ -2060,6 +2060,100 @@ async fn exported_xml(router: &axum::Router, pages: &[&str]) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
 }
 
+/// 0103 §6 (A23); 07 §1.4: MediaWiki's XML names the author of an imported revision, and
+/// gives the address of one made with no account, as the page's history shows them. What a
+/// restriction hides from the history is in no export, whoever asks for one: the author of
+/// a revision whose user is hidden, or a page that is restricted to a group.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_xml_export_names_an_imported_author_unless_a_restriction_hides_them() {
+    use super::moves::exported;
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, app, mut alice) = instance("xmlauthors").await;
+    for group in ["suppress", "sysop"] {
+        grant(&app, "Alice", group).await;
+    }
+    let at = alice.csrf().await;
+    let db = direct(&database).await;
+    let r = super::import_file(
+        &mut alice,
+        &at,
+        false,
+        &super::export_of(&[
+            upstream_page("Project:Named", false),
+            upstream_page("Project:Named again", false),
+            upstream_page("Project:Addressed", true),
+        ]),
+    )
+    .await;
+    assert!(r.get("error").is_none(), "{r}");
+    drain(&database).await;
+    let mut anon = Client {
+        router: alice.router.clone(),
+        cookie: None,
+    };
+    let named = format!("<username>imported&gt;{UPSTREAM}</username>");
+    let addressed = format!("<ip>{UPSTREAM_IP}</ip>");
+    for (title, author) in [
+        ("Project:Named", &named),
+        ("Project:Named again", &named),
+        ("Project:Addressed", &addressed),
+    ] {
+        let xml = exported(&mut anon, title).await;
+        assert!(xml.contains(author.as_str()), "{title}: {xml}");
+    }
+
+    // The user of two revisions is hidden; the third is still the author's.
+    for (title, value) in [("Named", UPSTREAM), ("Addressed", UPSTREAM_IP)] {
+        let title = format!("Project:{title}");
+        let history =
+            format!("action=query&prop=revisions&titles={title}&rvprop=ids%7Cuser&rvlimit=5");
+        let r = alice.api(&history).await;
+        let revid = r["query"]["pages"][0]["revisions"][0]["revid"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("{r}"));
+        let r = alice
+            .api_post(&format!(
+                "action=revisiondelete&type=revision&ids={revid}&hide=user&token={}",
+                enc(&at)
+            ))
+            .await;
+        assert!(r.get("error").is_none(), "{r}");
+        let shown = anon.api(&history).await.to_string();
+        assert!(!shown.contains(value), "the history: {shown}");
+        for c in [&mut anon, &mut alice] {
+            let xml = exported(c, &title).await;
+            assert!(
+                !xml.contains(value) && xml.contains("<contributor deleted=\"deleted\""),
+                "{title}: {xml}"
+            );
+        }
+    }
+    let again = exported(&mut anon, "Project:Named again").await;
+    assert!(again.contains(&named), "{again}");
+
+    // The page of the third is put behind a group.
+    let (_, page) = author_of(&db, "Named again").await;
+    let r = alice
+        .rest(
+            "PUT",
+            &format!("/acl/page/{page}"),
+            Some(json!({"restrictions": {"read": {"group": "suppress"}}, "token": at})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = anon
+        .rest(
+            "POST",
+            "/export",
+            Some(json!({"format": "xml", "pages": ["Project:Named again"], "history": true})),
+        )
+        .await;
+    assert!(!r.body.to_string().contains(UPSTREAM), "{}", r.body);
+}
+
 /// 0126 §2 (A61); 03 §9.10; 07 §1.4: the erase route takes the raw value of a surrogate,
 /// the name of an upstream author who is no account here and the address of an edit made
 /// with none. The surrogate stays as an opaque actor: its revisions stay grouped under its

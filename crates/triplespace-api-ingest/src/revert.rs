@@ -423,7 +423,7 @@ impl Inverse {
         target: &str,
         now: u64,
     ) -> Result<Self, IngestError> {
-        use crate::authority::{lacks_to_edit, lacks_to_move};
+        use crate::authority::{lacks_on, lacks_to_edit, lacks_to_move};
         use crate::rollback::Subject;
         let lacks = match &self {
             Self::Operations(..) => {
@@ -437,9 +437,10 @@ impl Inverse {
             Self::MoveBack(page, ns, title, _) if narrowed => {
                 lacks_to_move(client, tenant, who, *page, (*ns, title), now).await?
             }
-            Self::Delete(_, own_redirect) => {
-                let may = who.holds("delete") || (*own_redirect && who.holds("delete-redirect"));
-                (!may).then(|| "needs the \"delete\" right".to_string())
+            Self::Delete(target, own_redirect) => {
+                let as_mover = own_redirect.then(|| crate::acl::displacing(who));
+                let who = as_mover.as_ref().unwrap_or(who);
+                lacks_on(client, tenant, who, target, "delete", now).await?
             }
             Self::MoveBack(..) | Self::Undelete(..) | Self::HidePost | Self::Skip(_) => None,
         };
@@ -1244,11 +1245,6 @@ async fn undeletion_of<C: GenericClient + Partitions>(
     else {
         return Ok(Inverse::Skip("not deleted any more".into()));
     };
-    if !who.holds_on("undelete", &[]) {
-        return Ok(Inverse::Skip(
-            "undeleting needs the \"undelete\" right".into(),
-        ));
-    }
     // As `action=undelete` tests it (09 §5.3): the deleted target must be one the person
     // can read, and an entity's deletion group one they read in.
     let chain = match &target {
@@ -1275,6 +1271,11 @@ async fn undeletion_of<C: GenericClient + Partitions>(
         return Ok(Inverse::Skip(
             "undeleting is for those who can read what was deleted".into(),
         ));
+    }
+    if let Some(why) =
+        crate::authority::lacks_on(client, tenant, who, &target, "undelete", now).await?
+    {
+        return Ok(Inverse::Skip(format!("undeleting {why}")));
     }
     if let Target::Page(page_id) = &target {
         let name =

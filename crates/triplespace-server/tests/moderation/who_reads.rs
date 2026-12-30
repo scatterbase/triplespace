@@ -1205,3 +1205,153 @@ async fn failed_job(app: &App) -> String {
     .error
     .expect("the job fails")
 }
+
+/// 09 §9.5 (0104 A24): a job's deletions and undeletions ask what `action=delete` and
+/// `action=undelete` ask on the target, so that one restricted to a group is neither
+/// deleted by a revert or a Nuke of someone outside it, nor undeleted; a page whose talk
+/// page alone is restricted is left by a Nuke that would take the talk page too. The jobs
+/// had asked for the right alone, whatever restricted the target.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_restriction_of_deletion_holds_against_a_job() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice, token, mut anon) = moderated("whodeletes").await;
+    let t = enc(&token);
+    let mut warden = account(&alice.router, "Whowarden", "warden-secret-1234").await;
+    grant(&app, "Whowarden", "sysop").await;
+    let csrf = warden.csrf().await;
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let bobs = bob.csrf().await;
+
+    let restrict = async |c: &mut Client, target: String, right: &str| {
+        let r = c
+            .rest(
+                "PUT",
+                &format!("/acl/{target}"),
+                Some(json!({"restrictions": {right: {"group": "suppress"}}, "token": token})),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{target}: {}", r.body);
+    };
+    let page_of = async |c: &mut Client, title: &str| {
+        let r = c
+            .api(&format!("action=query&prop=info&titles={}", enc(title)))
+            .await;
+        r["query"]["pages"][0]["pageid"].as_u64()
+    };
+
+    save(&mut alice, &token, "Project:Doomed", "Doomed.").await;
+    let doomed = page_of(&mut alice, "Project:Doomed").await.expect("a page");
+    restrict(&mut alice, format!("page/{doomed}"), "undelete").await;
+    let mut batch = None;
+    let mut made_item = String::new();
+    for act in [
+        "action=edit&title=Project:Made&text=Made.".to_string(),
+        format!(
+            "action=wbeditentity&new=item&data={}",
+            enc(r#"{"labels":{"en":{"language":"en","value":"Made"}}}"#)
+        ),
+        "action=delete&title=Project:Doomed".to_string(),
+    ] {
+        let r = alice
+            .api_post(&format!("{act}&batch=sweep&token={t}"))
+            .await;
+        assert!(r.get("error").is_none(), "{act}: {r}");
+        batch = batch.or(r["batch"].as_u64());
+        if let Some(id) = r["entity"]["id"].as_str() {
+            made_item = id.to_string();
+        }
+    }
+    let batch = batch.expect("the batch's job");
+    close(&mut alice, &token, batch).await;
+    let made = page_of(&mut alice, "Project:Made").await.expect("a page");
+    restrict(&mut alice, format!("page/{made}"), "delete").await;
+    restrict(&mut alice, format!("entity/{made_item}"), "delete").await;
+
+    let refused =
+        |what: &str, right: &str| format!("{what} is refused by a restriction of \"{right}\"");
+    let revert = ask_revert(&mut warden, &csrf, batch).await;
+    run_job(&app).await;
+    assert_eq!(
+        reverted(&mut alice, revert).await,
+        (
+            0,
+            vec![
+                refused("undeleting", "undelete"),
+                refused("taking it back", "delete"),
+                refused("taking it back", "delete"),
+            ]
+        ),
+        "outside the group"
+    );
+    assert!(page_of(&mut anon, "Project:Made").await.is_some());
+    assert_eq!(page_of(&mut anon, "Project:Doomed").await, None);
+
+    // A Nuke of Bob: a page restricted, one whose talk page is, and one that is neither.
+    for title in ["Project:Bobs", "Project:Talked", "Project:Plain"] {
+        save(&mut bob, &bobs, title, "Spam.").await;
+    }
+    let bobs_page = page_of(&mut bob, "Project:Bobs").await.expect("a page");
+    restrict(&mut alice, format!("page/{bobs_page}"), "delete").await;
+    let talked = page_of(&mut bob, "Project:Talked").await.expect("a page");
+    let r = alice
+        .rest(
+            "POST",
+            "/thread",
+            Some(
+                json!({"target": {"kind": "page", "id": talked}, "subject": "On it",
+                "text": "Words.", "token": token}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let talk = page_of(&mut alice, "Project talk:Talked")
+        .await
+        .expect("a talk page");
+    restrict(&mut alice, format!("page/{talk}"), "delete").await;
+    let r = warden
+        .rest(
+            "POST",
+            "/nuke",
+            Some(json!({"target": "Bob", "deletetalk": true, "token": csrf})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let job = r.body["job"].as_u64().expect("a job");
+    run_job(&app).await;
+    let r = alice.rest("GET", &format!("/jobs/{job}"), None).await;
+    let n = &r.body["counts"]["nuke"];
+    let left: Vec<&str> = n["left"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{}", r.body))
+        .iter()
+        .map(|l| l["reason"].as_str().unwrap())
+        .collect();
+    assert_eq!(n["deleted"], 1, "{}", r.body);
+    assert_eq!(
+        left,
+        [
+            refused("deleting it", "delete"),
+            refused("deleting its talk page", "delete"),
+        ],
+        "{}",
+        r.body
+    );
+    assert!(page_of(&mut anon, "Project:Bobs").await.is_some());
+    assert!(page_of(&mut anon, "Project:Talked").await.is_some());
+    assert_eq!(page_of(&mut anon, "Project:Plain").await, None);
+
+    // One of the group takes the batch back.
+    let revert = ask_revert(&mut alice, &token, batch).await;
+    run_job(&app).await;
+    assert_eq!(
+        reverted(&mut warden, revert).await,
+        (3, Vec::new()),
+        "in the group"
+    );
+    assert_eq!(page_of(&mut anon, "Project:Made").await, None);
+    assert!(page_of(&mut anon, "Project:Doomed").await.is_some());
+}

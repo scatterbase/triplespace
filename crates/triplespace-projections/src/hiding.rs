@@ -18,7 +18,7 @@
 //! out of the stream in the same unit of work, so that no reader is answered with it for
 //! the worker's lag (0126 A51).
 //!
-//! implements 0126 §2 (A69)
+//! implements 0126 §2 (A80)
 
 use std::collections::BTreeSet;
 

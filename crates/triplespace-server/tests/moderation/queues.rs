@@ -1554,3 +1554,42 @@ async fn a_first_build_keeps_nothing_of_what_goes_meanwhile() {
         assert!(names(&wanted(&mut anon).await, "Open"), "{what}");
     }
 }
+
+/// 0047 §4.3 (A51): a first build that fails is built by the worker, and until it is, the
+/// reports are computed as they are read. The first reader turned them on before the build,
+/// so nobody built them again and every later reader was told that nothing is listed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_build_that_fails_is_made_again() {
+    use super::moves::{moderated, save};
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, _app, mut alice, token, mut anon) = moderated("failedbuild").await;
+    let db = direct(&database).await;
+    save(&mut alice, &token, "Project:Plain", "[[Project:Open]]").await;
+    drain(&database).await;
+    db.batch_execute(
+        "DELETE FROM view.report_entry; DELETE FROM view.report_state;
+         DELETE FROM ops.projection_work;
+         CREATE FUNCTION public.no_entry() RETURNS trigger LANGUAGE plpgsql
+           AS $$ BEGIN RAISE EXCEPTION 'no room'; END $$;
+         CREATE TRIGGER no_entry BEFORE INSERT ON view.report_entry
+           FOR EACH ROW EXECUTE FUNCTION public.no_entry()",
+    )
+    .await
+    .unwrap();
+    let first = anon
+        .api("action=query&list=querypage&qppage=WantedPages")
+        .await;
+    assert!(first.get("error").is_some(), "the build fails: {first}");
+    assert!(names(&wanted(&mut anon).await, "Open"), "computed as read");
+    assert_eq!(entries(&db).await, Vec::<String>::new());
+    db.batch_execute("DROP TRIGGER no_entry ON view.report_entry")
+        .await
+        .unwrap();
+    drain(&database).await;
+    assert_eq!(report_work(&db).await, []);
+    assert!(entries(&db).await.join("\n").contains("Open"), "stored");
+    assert!(names(&wanted(&mut anon).await, "Open"), "read from there");
+}

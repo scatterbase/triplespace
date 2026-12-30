@@ -146,7 +146,7 @@ fn observed(permission: &str) {
 /// [`Effective::reads_hidden`]. A hiding names the group it leaves the part to, and a
 /// member reads it whether or not the group holds [`READS_HIDDEN`]; those permissions
 /// count where something **takes them away**. A later variant leaves less.
-// implements 0126 §2 (A72)
+// 0126 §2 (A72)
 #[derive(
     Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Default, serde::Serialize, serde::Deserialize,
 )]
