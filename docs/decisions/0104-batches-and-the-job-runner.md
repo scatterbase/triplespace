@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-08
-- **Updated:** 2026-12-30 (A25)
+- **Updated:** 2026-12-30 (A26)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0007](0007-actor-identity.md), [0024](0024-subsidiary-accounts.md), [0030](0030-edit-filters.md), [0047](0047-special-pages.md)
 
@@ -296,3 +296,12 @@ Replaced text: none.
 - **Summary:** A revert moves a page back only for a person who may move it, in a session as with a key. A18 had a move back need nothing beyond `ts-revertjob`, and 0118 §6, decided two days later, has every record a job writes pass the checks of the same act made by itself, a revert's moves among them. A23 kept A18 for a session and asked which holds. James: "They should also need the right to move pages." The rights are those `action=move` asks at both titles: `move` and `edit` where the page is, `createpage`, `edit` and `move` where it goes back to, and what either namespace asks beside them, each on what restricts the title. What the person may not move is left where it is and listed with the right it needs. The redirect the move left stays with it: a revert takes records newest first, so it would delete the redirect and then be refused the move, and the old title would lead nowhere. So such a redirect (A19) goes only for a person who may also move the page back. Kept from A18, and not asked of James: the move back leaves no redirect without a test of `suppressredirect`, and a revision that changed the content model is taken back without one of `editcontentmodel`. Chapter text: 05 §3.3; 09 §9.5; `routes.toml`.
 
 Replaced text: 05 §3.3 and 09 §9.5, of a move back in a session.
+
+### A26. A content model is given back by a person who may change content models
+
+- **Date:** 2026-12-30
+- **Source:** Direct: James, 2026-12-30, on the question A25 left open
+- **Change:** amends §3; amends A18, A25
+- **Summary:** A revert that gives a page back the content model it had needs `editcontentmodel` on the page beside `edit`, in a session as with a key. A18 had a revert put the model back without a test of its own. Asked whether someone who reverts a content-model change also needs the right to change content models, James said yes. What the person may not take back is left and listed with the right it needs. The right is asked where the page's model would change, and not wherever a record changed it: where a job changed the model and changed it back, the text from before both goes back under the model the page has. A page left under its new model keeps its text too. A revert takes records newest first, so a text the job wrote before it changed the model would otherwise go back under the new one, wikitext under `json`; it goes back under the model it was written under, by a person who may change it, or not at all. Still kept from A18, and not asked of James: a move back leaves no redirect without a test of `suppressredirect`. Chapter text: 05 §3.3; 09 §9.5.
+
+Replaced text: 05 §3.3, of a revision that changed the content model.

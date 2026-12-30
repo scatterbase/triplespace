@@ -4,30 +4,30 @@
 //! before an entity record restored by the operations that take the current state back
 //! to it ([`crate::diff`]), nothing where the wiki had said nothing of a mirror's entity;
 //! a deletion for an entity or page whose record of the job's is its creation (A22); the
-//! previous text as an `edit` for a page revision, with the previous content model
-//! where the record changed it; a move back for a page move, where the title it left is
-//! free and nobody has moved it again, the redirect the move left being displaced under
-//! `delete-redirect` (A19) by a person who may move the page back (A25); an undeletion for
-//! a deletion of a page or an entity, by a holder of `undelete` who reads what was deleted,
-//! where the page's title is still free (A18). A record someone has
-//! changed since, whose key has a newer record that neither the reverted job nor this
-//! revert wrote, is skipped and listed, as is a record that has no inverse yet (a
-//! protection, a restore, a thread's rename) and one whose previous text or state is erased
-//! or hidden from anyone, read under the lock the write takes, since the inverse would
-//! publish it (A21; 0126 §2, A67), and as a move is whose previous title is hidden (0126
-//! A77). A
-//! post in a thread has no inverse and is hidden instead, its text part put under a
-//! `record` ACL to the deletion group, whatever was posted after it; where the person
-//! reverting may not hide a post it is listed (A14). A thread the job began is deleted,
-//! as a page it created is. The revert's finish record carries what was skipped and why,
-//! and a `job/revert` record under the reverted job's key names the revert.
+//! previous text as an `edit` for a page revision, with the content model it was written
+//! under where the page has another now, by a person who may change it (A26); a move back
+//! for a page move, where the title it left is free and nobody has moved it again, the
+//! redirect the move left being displaced under `delete-redirect` (A19) by a person who
+//! may move the page back (A25); an undeletion for a deletion of a page or an entity, by
+//! a holder of `undelete` who reads what was deleted, where the page's title is still
+//! free (A18). A record someone has changed since, whose key has a newer record that
+//! neither the reverted job nor this revert wrote, is skipped and listed, as is a record
+//! that has no inverse yet (a protection, a restore, a thread's rename) and one whose
+//! previous text or state is erased or hidden from anyone, read under the lock the write
+//! takes, since the inverse would publish it (A21; 0126 §2, A67), and as a move is whose
+//! previous title is hidden (0126 A77). A post in a thread has no inverse and is hidden
+//! instead, its text part put under a `record` ACL to the deletion group, whatever was
+//! posted after it; where the person reverting may not hide a post it is listed (A14). A
+//! thread the job began is deleted, as a page it created is. The revert's finish record
+//! carries what was skipped and why, and a `job/revert` record under the reverted job's
+//! key names the revert.
 //!
 //! Reverting a job again writes nothing: every key's newest record is then the revert's
 //! own, so each record is skipped as changed since.
 //!
 //! Each inverse needs the right its act needs by itself, `edit`, `move`, `delete` and the
 //! rest, held by the account now and left to it by the credential that asked for the revert;
-//! where it is missing the record is listed with it (A23, A25; 09 §9.5).
+//! where it is missing the record is listed with it (A23, A25, A26; 09 §9.5).
 //!
 //! implements 0104 §3 (A23)
 
@@ -426,9 +426,13 @@ impl Inverse {
                 let subject = Subject::Entity(target.to_string());
                 lacks_to_edit(client, tenant, who, &subject, &[], now).await?
             }
-            // Its content model comes back with it, without a test of its own (0104 A18).
-            Self::PageText(page, ..) => {
-                lacks_to_edit(client, tenant, who, &Subject::Page(*page), &[], now).await?
+            // One that gives the page another content model changes it, as an edit does (A26).
+            Self::PageText(page, _, _, model) => {
+                let also: &[&str] = match model {
+                    Some(_) => &["editcontentmodel"],
+                    None => &[],
+                };
+                lacks_to_edit(client, tenant, who, &Subject::Page(*page), also, now).await?
             }
             Self::Delete(target, own_redirect) => {
                 let as_mover = own_redirect.then(|| crate::acl::displacing(who));
@@ -507,11 +511,16 @@ pub async fn run_revert<C: GenericClient + Partitions>(
     store.commit(cx).await?;
     let comment = format!("Reverting job {reverts}");
 
-    let mut skipped = Vec::new();
+    let mut skipped: Vec<Skipped> = Vec::new();
     let mut reverted = 0u64;
     let mut written = 0u64;
+    // The targets that a record so far was left on.
+    let mut left = std::collections::BTreeSet::new();
+    let mut counted = 0;
     for r in &records {
         let target = r.target_id.clone().unwrap_or_default();
+        left.extend(skipped[counted..].iter().map(|s| s.target.clone()));
+        counted = skipped.len();
         let skip = |reason: String| Skipped {
             partition: r.partition,
             offset: r.offset,
@@ -534,6 +543,7 @@ pub async fn run_revert<C: GenericClient + Partitions>(
             tenant,
             &who,
             r,
+            left.contains(&target),
             reverts,
             job.id,
             now(),
@@ -789,7 +799,8 @@ pub async fn run_revert<C: GenericClient + Partitions>(
     })
 }
 
-/// The inverse of one record, or why there is none.
+/// The inverse of one record, or why there is none. `left` is whether a later record of
+/// the job on the same target was left as it is.
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 async fn inverse_of<C: GenericClient + Partitions>(
     store: &PgIngest,
@@ -798,6 +809,7 @@ async fn inverse_of<C: GenericClient + Partitions>(
     tenant: &str,
     who: &scatter_actors::evaluate::Effective,
     r: &JobRecord,
+    left: bool,
     reverts: u64,
     revert_job: u64,
     now: u64,
@@ -977,20 +989,22 @@ async fn inverse_of<C: GenericClient + Partitions>(
                     Ok(Inverse::Delete(Target::Page(page_id), moved.is_some()))
                 }
                 PageOp::Edit { model, .. } => {
-                    // A record that changed the content model is taken back with the
-                    // model the page had before it.
-                    let model = match model {
-                        Some(_) => {
-                            match page_before(cx, r.partition, &key, r.offset).await?.model {
-                                Some(m) => Some(m),
-                                None => {
-                                    return Ok(Inverse::Skip(
-                                        "the previous content model could not be read".into(),
-                                    ));
-                                }
-                            }
+                    // The text goes back under the content model it was written under. The
+                    // page has another where this record changed it, or a later one of the
+                    // job that was left.
+                    let back = if model.is_some() || left {
+                        model_back(cx, r.partition, &key, r.offset).await?
+                    } else {
+                        ModelBack::Stays
+                    };
+                    let model = match back {
+                        ModelBack::Stays => None,
+                        ModelBack::Was(m) => Some(m),
+                        ModelBack::Unread => {
+                            return Ok(Inverse::Skip(
+                                "the previous content model could not be read".into(),
+                            ));
                         }
-                        None => None,
                     };
                     // Neither hidden nor erased, and not while this waits to write it
                     // (0126 A67).
@@ -1154,8 +1168,51 @@ async fn moves_redirect<C: GenericClient>(
     Ok(None)
 }
 
-/// A page as it stood before one of its records. Its title or its model is `None` where
-/// the records that set it are erased.
+/// The content model a page's text goes back under.
+enum ModelBack {
+    /// The one the page has.
+    Stays,
+    /// Another, which the page had before the record.
+    Was(String),
+    /// Another than the page has, or not: the records that set it are erased.
+    Unread,
+}
+
+/// The content model of the text before the record at `offset`, against the page's now:
+/// the same again where the job changed the model and changed it back (0104 A26).
+async fn model_back(
+    cx: &triplespace_projections::PgCx,
+    partition: u64,
+    key: &str,
+    offset: u64,
+) -> Result<ModelBack, IngestError> {
+    let records = scatter_log_postgres::log::read_by_key(cx, partition, key)
+        .await
+        .map_err(store_err)?;
+    let (mut before, mut since) = (None, None);
+    for (o, record) in records {
+        if record.header().payload_type != PAYLOAD_PAGE {
+            continue;
+        }
+        if let Some(c) = content(&record)?
+            && let PageOp::Create { model, .. }
+            | PageOp::Edit {
+                model: Some(model), ..
+            } = PageOp::from_json(to_jsonb(&c)).map_err(store_err)?
+        {
+            *(if o < offset { &mut before } else { &mut since }) = Some(model);
+        }
+    }
+    Ok(match (before, since) {
+        (_, None) => ModelBack::Stays,
+        (Some(before), Some(now)) if before == now => ModelBack::Stays,
+        (Some(before), Some(_)) => ModelBack::Was(before),
+        (None, Some(_)) => ModelBack::Unread,
+    })
+}
+
+/// A page as it stood before one of its moves. Its title is `None` where the records that
+/// set it are erased.
 #[derive(Default)]
 struct PageBefore {
     /// Its namespace and title.
@@ -1163,12 +1220,9 @@ struct PageBefore {
     /// The offset of the move that gave it that title; `None` where its `create` did,
     /// whose hiding is that of its text and not of the title.
     moved_at: Option<u64>,
-    /// Its content model.
-    model: Option<String>,
 }
 
-/// The page before the record at `offset`: what its `create`, moves and model changes
-/// below it set.
+/// The page before the record at `offset`: what its `create` and moves below it set.
 async fn page_before(
     cx: &triplespace_projections::PgCx,
     partition: u64,
@@ -1190,14 +1244,10 @@ async fn page_before(
             continue;
         };
         match PageOp::from_json(to_jsonb(&c)).map_err(store_err)? {
-            PageOp::Create {
-                ns, title, model, ..
-            } => {
+            PageOp::Create { ns, title, .. } => {
                 before.title = Some((ns, title));
                 before.moved_at = None;
-                before.model = Some(model);
             }
-            PageOp::Edit { model: Some(m), .. } => before.model = Some(m),
             PageOp::Edit { .. } => {}
             PageOp::Move { ns, title, .. } => {
                 before.title = Some((ns, title));

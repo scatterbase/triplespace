@@ -1253,6 +1253,136 @@ async fn failed_job(app: &App) -> String {
     .expect("the job fails")
 }
 
+/// 09 §9.5 (0104 A26): a revert that gives a page back its content model asks
+/// `editcontentmodel`, as the edit that changed it did. Where the person may not, the page
+/// is left whole: a text the job wrote before it changed the model is not put back under the
+/// new one. A page whose model the job changed and changed back is put back as it was, since
+/// that changes no model.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn a_revert_gives_back_a_content_model_to_who_may_change_it() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (_database, app, mut alice, token, _anon) = moderated("whomodels").await;
+    let t = enc(&token);
+    let mut bob = account(&alice.router, "Bob", "bob-secret-1234").await;
+    let bobs = bob.csrf().await;
+
+    // Every registered user may change a content model until the wiki takes it from them.
+    let g = alice
+        .api("action=query&meta=siteinfo&siprop=usergroups")
+        .await;
+    let users: Vec<Value> = g["query"]["usergroups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["name"] == "user")
+        .and_then(|g| g["rights"].as_array())
+        .unwrap_or_else(|| panic!("the group's rights: {g}"))
+        .iter()
+        .filter(|r| *r != "editcontentmodel")
+        .cloned()
+        .collect();
+    let group = async |alice: &mut Client, name: &str, permissions: Value| {
+        let r = alice
+            .rest(
+                "PUT",
+                &format!("/group/{name}"),
+                Some(json!({"permissions": permissions, "token": token})),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{name}: {}", r.body);
+    };
+    group(&mut alice, "user", json!(users)).await;
+    group(&mut alice, "reverters", json!(["ts-revertjob", "delete"])).await;
+    grant(&app, "Bob", "reverters").await;
+    let r = bob.api("action=query&meta=userinfo&uiprop=rights").await;
+    let rights = r["query"]["userinfo"]["rights"].to_string();
+    assert!(
+        rights.contains("\"edit\"") && !rights.contains("\"editcontentmodel\""),
+        "{rights}"
+    );
+
+    // One page edited and then given another model, one edited only, and one given another
+    // model and its own again.
+    for title in ["Project:Modelled", "Project:Plain", "Project:Returned"] {
+        save(&mut alice, &token, title, "first").await;
+    }
+    let mut batch = None;
+    for (title, text, model) in [
+        ("Project:Modelled", "second", "wikitext"),
+        ("Project:Modelled", r#"{"a": 1}"#, "json"),
+        ("Project:Plain", "second", "wikitext"),
+        ("Project:Returned", r#"{"a": 1}"#, "json"),
+        ("Project:Returned", "third", "wikitext"),
+    ] {
+        let r = alice
+            .api_post(&format!(
+                "action=edit&title={title}&text={}&contentmodel={model}&batch=models&token={t}",
+                enc(text)
+            ))
+            .await;
+        assert_eq!(r["edit"]["result"], "Success", "{r}");
+        batch = r["batch"].as_u64();
+    }
+    let batch = batch.expect("the batch's job");
+    close(&mut alice, &token, batch).await;
+    let shown = async |c: &mut Client, title: &str| {
+        let r = c
+            .api(&format!(
+                "action=query&prop=revisions&rvprop=content|contentmodel&rvslots=main&titles={title}"
+            ))
+            .await;
+        let slot = &r["query"]["pages"][0]["revisions"][0]["slots"]["main"];
+        (
+            slot["contentmodel"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+            slot["content"].as_str().unwrap_or_default().to_string(),
+        )
+    };
+    let is = |model: &str, text: &str| (model.to_string(), text.to_string());
+    let as_json = shown(&mut alice, "Project:Modelled").await;
+    assert_eq!(as_json.0, "json");
+
+    let refused = "taking it back needs the \"editcontentmodel\" right".to_string();
+    let revert = ask_revert(&mut bob, &bobs, batch).await;
+    run_job(&app).await;
+    assert_eq!(
+        reverted(&mut alice, revert).await,
+        (2, vec![refused.clone(), refused.clone(), refused]),
+        "who may not change a model"
+    );
+    assert_eq!(shown(&mut bob, "Project:Modelled").await, as_json);
+    for title in ["Project:Plain", "Project:Returned"] {
+        assert_eq!(
+            shown(&mut bob, title).await,
+            is("wikitext", "first"),
+            "{title}"
+        );
+    }
+
+    // Given the right, the same person takes the rest back; what the first revert wrote over
+    // is changed since.
+    group(
+        &mut alice,
+        "reverters",
+        json!(["ts-revertjob", "delete", "editcontentmodel"]),
+    )
+    .await;
+    let revert = ask_revert(&mut bob, &bobs, batch).await;
+    run_job(&app).await;
+    let (count, left) = reverted(&mut alice, revert).await;
+    assert_eq!((count, left.len()), (2, 3), "{left:?}");
+    assert_eq!(
+        shown(&mut bob, "Project:Modelled").await,
+        is("wikitext", "first")
+    );
+}
+
 /// 09 §9.5 (0104 A24): a job's deletions and undeletions ask what `action=delete` and
 /// `action=undelete` ask on the target, so that one restricted to a group is neither
 /// deleted by a revert or a Nuke of someone outside it, nor undeleted; a page whose talk
