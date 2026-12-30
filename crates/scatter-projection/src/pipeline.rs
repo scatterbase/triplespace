@@ -1,7 +1,7 @@
 //! The pipeline: projections in step order, applied inline or catching up.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use scatter_log::record::Record;
@@ -76,6 +76,14 @@ pub struct Pipeline<B: Backend> {
     projections: Vec<Arc<dyn Projection<B>>>,
     /// Run over a block before any projection applies it ([`Self::before_block`]).
     prelude: Option<fn(&[Record])>,
+    /// What the budget's time is measured by ([`Self::with_clock`]).
+    clock: fn() -> Duration,
+}
+
+/// The machine's monotonic clock, as time since the process first read it.
+fn monotonic() -> Duration {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed()
 }
 
 impl<B: Backend> Default for Pipeline<B> {
@@ -83,6 +91,7 @@ impl<B: Backend> Default for Pipeline<B> {
         Self {
             projections: Vec::new(),
             prelude: None,
+            clock: monotonic,
         }
     }
 }
@@ -100,6 +109,17 @@ impl<B: Backend> Pipeline<B> {
     #[must_use]
     pub fn before_block(mut self, prelude: fn(&[Record])) -> Self {
         self.prelude = Some(prelude);
+        self
+    }
+
+    /// Measures [`Budget::time`] by `clock` instead of the machine's monotonic clock, for a
+    /// target that has none: on `wasm32-unknown-unknown` the default panics, so a consumer
+    /// there passes its host's (0005 A145). `clock` returns the time since a fixed moment of
+    /// its choosing and must not go backwards, so it is not the time of day. Where the host
+    /// stops its clock while code runs, only [`Budget::rows`] bounds the fan-out.
+    #[must_use]
+    pub fn with_clock(mut self, clock: fn() -> Duration) -> Self {
+        self.clock = clock;
         self
     }
 
@@ -179,7 +199,7 @@ impl<B: Backend> Pipeline<B> {
         upto: Option<u64>,
         budget: Budget,
     ) -> Result<usize, ProjectionError> {
-        let started = Instant::now();
+        let started = (self.clock)();
         let mut positions: Vec<(&dyn Projection<B>, u64)> = Vec::new();
         for p in self.composed() {
             positions.push((p, backend.applied(cx, p.name(), partition).await?));
@@ -220,7 +240,7 @@ impl<B: Backend> Pipeline<B> {
         let mut spent = 0usize;
         let mut queue = Vec::new();
         for (p, target, offset) in pending {
-            if spent < budget.rows && started.elapsed() < budget.time {
+            if spent < budget.rows && (self.clock)().saturating_sub(started) < budget.time {
                 spent += p
                     .fanout(cx, &target.tenant, &target.key)
                     .await
@@ -307,7 +327,7 @@ impl<B: Backend> Pipeline<B> {
         record: &Record,
         budget: Budget,
     ) -> Result<Inline, ProjectionError> {
-        let started = Instant::now();
+        let started = (self.clock)();
         let mut out = Inline::default();
         let mut pending: Vec<(&dyn Projection<B>, Target)> = Vec::new();
         let h = record.header();
@@ -340,7 +360,7 @@ impl<B: Backend> Pipeline<B> {
         let mut spent = 0usize;
         let mut queue = Vec::new();
         for (p, target) in pending {
-            if spent < budget.rows && started.elapsed() < budget.time {
+            if spent < budget.rows && (self.clock)().saturating_sub(started) < budget.time {
                 let rows = p
                     .fanout(cx, &target.tenant, &target.key)
                     .await
@@ -417,7 +437,7 @@ impl<B: Backend> Pipeline<B> {
                 .all(|(r, o)| r.header().partition == partition && r.header().offset == o),
             "apply_inline_many takes consecutive records of one partition"
         );
-        let started = Instant::now();
+        let started = (self.clock)();
         if let Some(prelude) = self.prelude {
             prelude(records);
         }
@@ -451,7 +471,7 @@ impl<B: Backend> Pipeline<B> {
         let mut spent = 0usize;
         let mut queue = Vec::new();
         for (p, target) in pending {
-            if spent < budget.rows && started.elapsed() < budget.time {
+            if spent < budget.rows && (self.clock)().saturating_sub(started) < budget.time {
                 let rows = p
                     .fanout(cx, &target.tenant, &target.key)
                     .await

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-25
-- **Updated:** 2026-12-20 (A144)
+- **Updated:** 2026-12-30 (A145)
 - **Author:** James Hare / Claude Opus; revision by James Hare / Claude Fable
 - **Uses:** [0000](0000-init.md), [0002](0002-source-graphs-and-mass-ingest.md), [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [Wikibase data model and ontology contract](../api/wikibase-compat.md)
 
@@ -1237,5 +1237,14 @@ Replaced text: none.
 - **Source:** 0129 §2
 - **Change:** extends §3
 - **Summary:** A new crate rule, 14: an identifier compared after it is normalized has a type whose only constructor is its one normalizer, in the crate that owns the identifier, so raw and normalized values cannot be compared. Chapter text: 22 §1.2 rule 14.
+
+Replaced text: none.
+
+### A145. The log and the projection trait are on the wasm list
+
+- **Date:** 2026-12-30
+- **Source:** Direct: Claude, while building a consumer of the substrate that runs in a WebAssembly runtime, 2026-12-11; unconfirmed
+- **Change:** extends §3
+- **Summary:** `scatter-log` and `scatter-projection` join the crates the crate map marks `wasm` (rule 7), so that the record format, the Merkle tree, the `LogStore` contract with its memory backend, and the projection trait keep building for `wasm32-unknown-unknown`, for a consumer that runs the log outside a native process. Both already compiled for the target when built with the other listed crates; built alone, `scatter-log` did not, because it draws its salts from `getrandom` without asking for the JavaScript backend, which it now does on wasm targets as the other listed crates do. The feature selects JavaScript only on `wasm32-unknown-unknown` with no other backend named: a runtime without JavaScript names its own with `--cfg getrandom_backend="custom"`, or builds for WASI, and either takes precedence over the feature. `cargo xtask wasm` now builds each listed crate by itself, since building them together unifies their features and hid this. Nothing else changes: no format, no dependency edge and no native behaviour, and `scatter-wasm` does not bind either crate, so the browser bundle and its budget are as they were. Rule 7 was written for code the browser shares with the server, and neither crate is `pure`: the segments backend compiles for the target and cannot open a file there, so the claim is that the crates build, not that all of them runs. The projection pipeline timed its budget with `Instant::now`, which panics there; it now takes its clock as a value, `Pipeline::with_clock` (James, 2026-12-30), set once on the pipeline and by default the machine's monotonic clock, so no native caller changes and a consumer there passes its host's. Rule 7 names the two crates as exceptions, rather than there being a list of their own for "builds for wasm, not for the browser" (James, 2026-12-30), while what else they need to run there is worked out. The chapter text is 22 §1.2 and §2.1 (`crates.toml`).
 
 Replaced text: none.

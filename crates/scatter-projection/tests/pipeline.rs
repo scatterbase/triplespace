@@ -301,6 +301,49 @@ fn compacted_offsets_are_skipped() {
     });
 }
 
+/// The budget's time is measured by the clock the pipeline is given (0005 A145), which is
+/// what lets it run where there is no `Instant`.
+#[test]
+fn the_time_budget_reads_the_clock_it_is_given() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Duration;
+
+    fn stopped() -> Duration {
+        Duration::ZERO
+    }
+    /// Passes the whole default budget between one reading and the next.
+    fn leaping() -> Duration {
+        static READINGS: AtomicU64 = AtomicU64::new(0);
+        Budget::default().time * u32::try_from(READINGS.fetch_add(1, Ordering::Relaxed)).unwrap()
+    }
+
+    pollster::block_on(async {
+        for (clock, applied, queued) in [(stopped as fn() -> Duration, 3, 0), (leaping, 0, 3)] {
+            let mut store = store_with(&[]).await;
+            let backend = MemoryBackend::new();
+            let mut cx = backend.begin().await.unwrap();
+            store
+                .append(PARTITION, draft(0, "Q1", &["Q2", "Q3", "Q4"]))
+                .await
+                .unwrap();
+            let record = store
+                .read(PARTITION, 0)
+                .await
+                .unwrap()
+                .record()
+                .unwrap()
+                .clone();
+            let inline = pipeline()
+                .with_clock(clock)
+                .apply_inline(&backend, &mut cx, &record, Budget::default())
+                .await
+                .unwrap();
+            backend.commit(cx).await.unwrap();
+            assert_eq!((inline.fanned_out, inline.queued), (applied, queued));
+        }
+    });
+}
+
 #[test]
 fn inline_application_within_a_budget() {
     pollster::block_on(async {

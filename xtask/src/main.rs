@@ -453,15 +453,21 @@ fn wasm(root: &Path) -> Result<()> {
         println!("wasm: nothing to build");
         return Ok(());
     }
-    let mut cmd = Command::new(env!("CARGO"));
-    cmd.args(["build", "--target", "wasm32-unknown-unknown"])
-        .current_dir(root);
+    // One build per crate: built together, their features unify, and a crate that forgets
+    // `getrandom`'s `wasm_js` compiles on another's (0005 A145).
+    let mut failed = Vec::new();
     for c in &present {
-        cmd.args(["-p", c]);
+        let status = Command::new(env!("CARGO"))
+            .args(["build", "--target", "wasm32-unknown-unknown", "-p", c])
+            .current_dir(root)
+            .status()
+            .context("running cargo build for wasm32")?;
+        if !status.success() {
+            failed.push(*c);
+        }
     }
-    let status = cmd.status().context("running cargo build for wasm32")?;
-    if !status.success() {
-        bail!("wasm32 build failed for {}", present.join(", "));
+    if !failed.is_empty() {
+        bail!("wasm32 build failed for {}", failed.join(", "));
     }
     println!("wasm: built {}", present.join(", "));
     Ok(())
