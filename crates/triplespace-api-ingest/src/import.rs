@@ -1095,11 +1095,8 @@ pub async fn run_request<C: Partitions + tokio_postgres::GenericClient>(
     progress: &mut (dyn FnMut(Stage) + Send),
 ) -> Result<ImportReport, IngestError> {
     // What the importer may not write is left out and listed (0008 §9.4, A56).
-    let Writable {
-        pages,
-        refused,
-        keep_model,
-    } = writable(db, tenant, actor, authority, pages, now).await?;
+    let theirs = writable(db, tenant, actor, authority, pages, now).await?;
+    let pages = theirs.pages;
     // The source wiki as the file describes it, with what the operator added (0090 A8).
     // Read first: a zone the tz database does not have stops the job before it writes
     // anything, the issuer's accounts included (13 §5.16).
@@ -1164,8 +1161,8 @@ pub async fn run_request<C: Partitions + tokio_postgres::GenericClient>(
             history: !c.current_only,
             summary: request.summary.clone(),
             job_id,
-            left_out: refused_lines(refused),
-            keep_model,
+            left_out: refused_lines(theirs.refused),
+            keep_model: theirs.keep_model,
         },
         &authors,
         pages.iter().cloned(),
