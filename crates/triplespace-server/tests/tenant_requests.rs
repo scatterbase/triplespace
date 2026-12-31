@@ -231,6 +231,15 @@ async fn tenants_by_request() {
             .await
             .unwrap()
             .get(0);
+        let vacuums: bool = db
+            .query_one(
+                "SELECT has_table_privilege('ts_server', $1::text, 'MAINTAIN')",
+                &[&table],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        assert!(vacuums, "{name}: {table}");
         assert!(accounts_reads, "{table}");
         assert_eq!(server_reads, name != "accounts", "{name}: {table}");
     }
@@ -554,8 +563,32 @@ async fn tenant_lifecycle() {
         matches!(&done[..], [(_, Outcome::Refused(c, _))] if c == "ts-tenant-state"),
         "{done:?}"
     );
-    file_act(&database, &alpha_owner, act::UNFREEZE, "beta", None).await;
-    provisioner.pass().await.unwrap();
+    // Unfreezing it, or deleting it now, waits for whoever reads its tables, and readers
+    // wait behind: it gives up after two seconds, and the request is pending still
+    // (08 §6.6; 0111 A5).
+    for asked in [act::DELETE, act::UNDELETE, act::FREEZE, act::UNFREEZE] {
+        file_act(&database, &alpha_owner, asked, "beta", None).await;
+        if asked != act::FREEZE {
+            let before = status("beta").await;
+            let mut reader = common::connect(&database).await.unwrap();
+            let read = reader.transaction().await.unwrap();
+            read.execute("SELECT count(*) FROM log.record", &[])
+                .await
+                .unwrap();
+            let done = tokio::time::timeout(std::time::Duration::from_secs(30), provisioner.pass())
+                .await
+                .expect("it gives up")
+                .unwrap();
+            assert!(done.is_empty(), "{asked}: {done:?}");
+            assert_eq!(status("beta").await, before, "{asked}");
+            read.commit().await.unwrap();
+        }
+        let done = provisioner.pass().await.unwrap();
+        assert!(
+            matches!(&done[..], [(_, Outcome::Carried(a))] if a == asked),
+            "{asked}: {done:?}"
+        );
+    }
     assert_eq!(status("beta").await.as_deref(), Some("active"));
     try_append().await.expect("beta takes writes again");
 
@@ -627,6 +660,72 @@ async fn tenant_lifecycle() {
     .await
     .unwrap();
     file_act(&database, &alpha_owner, act::DELETE, "beta", None).await;
+    // 08 §6.6; 0111 §10, A5: the tables are dropped once no transaction has the log open, as a
+    // backup has, and that is waited for two seconds and no more, since whoever comes to the
+    // log meanwhile waits behind. The tenant is deleted beside such a transaction and is not
+    // erased, whether that one has beta's own tables open or only another's; a later look
+    // erases it.
+    for (open, carried) in [("", 1), ("WHERE partition = 0", 0)] {
+        let mut reader = common::connect(&database).await.unwrap();
+        let read = reader.transaction().await.unwrap();
+        read.execute(&format!("SELECT count(*) FROM log.record {open}"), &[])
+            .await
+            .unwrap();
+        let done = tokio::time::timeout(std::time::Duration::from_secs(30), provisioner.pass())
+            .await
+            .expect("it gives up")
+            .unwrap();
+        assert_eq!(done.len(), carried, "{open}: {done:?}");
+        assert!(done.iter().all(|(_, o)| matches!(o, Outcome::Carried(_))));
+        let kept: i64 = db
+            .query_one("SELECT count(*) FROM view.blob WHERE scope = 'beta'", &[])
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(kept, 1, "{open}: nothing of an erasure that gave up");
+        read.commit().await.unwrap();
+    }
+    // The tables go last: while the rest of beta's storage is deleted, which takes a while
+    // for a large wiki, nobody is shut out of the log.
+    let mut reader = common::connect(&database).await.unwrap();
+    let held = reader.transaction().await.unwrap();
+    let rows = held
+        .execute(
+            "SELECT 1 FROM log.partition WHERE tenant = 'beta' FOR UPDATE",
+            &[],
+        )
+        .await
+        .unwrap();
+    assert!(rows > 0);
+    let (done, shut) = tokio::join!(provisioner.pass(), async {
+        loop {
+            let waits: bool = db
+                .query_one(
+                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                     WHERE datname = current_database() AND wait_event_type = 'Lock'
+                       AND query LIKE '%drop_tenant_storage%')",
+                    &[],
+                )
+                .await
+                .unwrap()
+                .get(0);
+            if waits {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        db.query_one(
+            "SELECT count(*) FROM pg_locks
+             WHERE relation = 'log.record'::regclass AND mode = 'AccessExclusiveLock'",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get::<_, i64>(0)
+    });
+    assert!(done.unwrap().is_empty(), "it gives up on the rows as well");
+    assert_eq!(shut, 0, "the whole log is taken before the end");
+    held.rollback().await.unwrap();
     let done = provisioner.pass().await.unwrap();
     assert!(
         done.iter()

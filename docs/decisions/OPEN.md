@@ -90,6 +90,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0013 A134](0013-postgres-storage.md#a134-a-rebuild-waits-for-what-was-open-before-it-and-calls-the-views-whole-only-where-none-is-behind-the-log) | 2026-12-30 | A rebuild waits for what was open before it, and calls the views whole only where none is behind the log |
 | [0013 A135](0013-postgres-storage.md#a135-the-mark-of-a-restore-is-the-restores-to-take-away) | 2026-12-30 | The mark of a restore is the restore's to take away |
 | [0013 A137](0013-postgres-storage.md#a137-the-database-settles-one-time-for-each-transaction-after-the-newest-record-and-not-past-its-own-clock) | 2026-12-31 | The database settles one time for each transaction, after the newest record and not past its own clock |
+| [0013 A138](0013-postgres-storage.md#a138-a-partition-is-made-beside-those-that-read-the-log-and-write-to-it) | 2026-12-31 | A partition is made beside those that read the log and write to it |
 | [0014 A36](0014-caches-and-search.md#a36-every-public-answer-carries-its-tenants-tag-and-the-pages-it-lists) | 2026-12-08 | Every public answer carries its tenant's tag, and the pages it lists |
 | [0014 A38](0014-caches-and-search.md#a38-how-l0-learns-of-a-change) | 2026-12-08 | How L0 learns of a change |
 | [0014 A39](0014-caches-and-search.md#a39-the-l0-epoch) | 2026-12-08 | The L0 epoch |
@@ -247,6 +248,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0111 A1](0111-creating-a-tenant-by-request.md#a1-calls-made-building-the-provisioner) | 2026-11-16 | Calls made building the provisioner |
 | [0111 A2](0111-creating-a-tenant-by-request.md#a2-calls-made-building-the-requests-api-page-and-invitation) | 2026-11-16 | Calls made building the requests' API, page and invitation |
 | [0111 A3](0111-creating-a-tenant-by-request.md#a3-calls-made-building-freezing-deleting-and-the-primary-roles-acceptance) | 2026-11-16 | Calls made building freezing, deleting and the primary role's acceptance |
+| [0111 A5](0111-creating-a-tenant-by-request.md#a5-erasing-a-tenant-does-not-hold-up-the-others) | 2026-12-31 | Erasing a tenant does not hold up the others |
 | [0114 A2](0114-badges.md#a2-badges-drawn-everywhere-the-site-names-an-entity) | 2026-11-22 | Badges drawn everywhere the site names an entity |
 | [0115 A8](0115-publishing-the-shared-crates.md#a8-the-first-breaking-release-scatter-providers-020) | 2026-11-23 | The first breaking release: `scatter-providers` 0.2.0 |
 | [0115 A10](0115-publishing-the-shared-crates.md#a10-a-crate-that-waits-on-a-new-crates-publication-is-not-checked-against-oldest-versions) | 2026-12-29 | A crate that waits on a new crate's publication is not checked against oldest versions |
@@ -343,6 +345,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0126 A78](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a78-a-job-reads-no-more-than-the-request-that-queued-it-and-its-file-goes-to-no-one-who-reads-less) | 2026-12-30 | A job reads no more than the request that queued it, and its file goes to no one who reads less |
 | [0126 A79](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a79-an-open-stream-keeps-the-address-it-was-asked-from-and-an-unread-count-reads-on-past-what-is-withheld) | 2026-12-30 | An open stream keeps the address it was asked from, and an unread count reads on past what is withheld |
 | [0126 A80](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a80-a-stored-entry-is-given-only-while-something-public-names-it-and-what-takes-two-locks-takes-them-in-one-order) | 2026-12-30 | A stored entry is given only while something public names it, and what takes two locks takes them in one order |
+| [0126 A82](0126-every-store-says-how-erasure-and-hiding-reach-it.md#a82-an-erasure-takes-the-right-to-compose-its-partition) | 2026-12-31 | An erasure takes the right to compose its partition |
 | [0127 A1](0127-one-cache-policy-for-every-response.md#a1-the-policy-and-tag-types-and-the-check-before-any-route-uses-them) | 2026-12-22 | The policy and tag types and the check, before any route uses them |
 | [0127 A2](0127-one-cache-policy-for-every-response.md#a2-the-l1-purge-reads-a-tag-by-its-type) | 2026-12-22 | The L1 purge reads a tag by its type |
 | [0127 A3](0127-one-cache-policy-for-every-response.md#a3-the-one-writer-with-the-private-and-unstorable-answers-on-it) | 2026-12-22 | The one writer, with the private and unstorable answers on it |

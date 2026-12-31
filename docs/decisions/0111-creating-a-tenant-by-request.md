@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-16
-- **Updated:** 2026-12-27 (A4)
+- **Updated:** 2026-12-31 (A5)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0015](0015-record-format-and-partition-registry.md), [0079](0079-derived-issuer-codes.md), [0089](0089-the-auth-host-and-instance-logins.md)
 
@@ -202,3 +202,12 @@ Replaced text: 08 §6.3, §6.6, §8.6.
 - **Summary:** The database lets a `key:` record into the `config` partition of a frozen or deleted tenant, and refuses every other record as before. A rotation gives every tenant its copy in one transaction (0018 A43), so one frozen tenant, or one waiting out the grace period of its deletion, kept the whole instance on its key, a leaked one included. Passing such tenants over was the alternative: their chains would stop at a key the instance has left, and the next rotation would break them for good (0006 A70). The check is in `log.refuse_frozen()`, by payload type, key and partition name, so that a record named `key:…` anywhere else is refused. Chapter text: 01 §4.3; 08 §6.3.
 
 Replaced text: 08 §6.3.
+
+### A5. Erasing a tenant does not hold up the others
+
+- **Date:** 2026-12-31
+- **Source:** Direct: Claude, while building the fix of the write freeze that the 2026-12-31 review of chapter 01 found, 2026-12-31; unconfirmed
+- **Change:** amends §10 (A3)
+- **Summary:** The provisioner waits at most two seconds for a lock that shuts readers out of the log, and drops an erased tenant's tables last. Dropping a record table takes the whole log from every reader and writer, and Postgres waits for that until no transaction has the log open. The provisioner erases a tenant by itself when its grace period ends, so with a backup running at that moment every edit of every wiki waited until the backup was done. There is no way to detach a partition beside its readers here, since `DETACH … CONCURRENTLY` runs in no transaction and no function, and the tenant's record says `erased` in the unit of work that erases it. So the wait is bounded, the unit is undone when it gives up, and the request or the erasure is due still at the next look, within a minute; the provisioner says what it waits for. On an instance that always has a transaction open on the log for more than two seconds the erasure would never come: the message is then repeated each minute. Before the erasure's work begins, the tenant's tables are frozen again, which a backup that has them open stops, so that the work is seldom done only to be undone. The rows of a tenant's trees take about a second a million to delete, and were deleted after the tables, with the log shut: the tables now give up their names, which is what lets those rows go (0013 A126), and are dropped at the end. Unfreezing and deleting a frozen tenant drop a trigger, which shuts out those who read the tenant's own tables, and are bounded the same way. The first freeze of a tenant is not: it waits for that tenant's own writers and stops no reader, and a bound would let a long import put it off for ever. The function that makes a later tenant's tables now also gives `ts_server` its `MAINTAIN` on the accounts partition's, as 03 §1.2 says: until the next `migrate`, the erasure worker could not vacuum that table. Chapter text: 03 §2.4; 08 §6.6.
+
+Replaced text: 03 §2.4, that the record tables are dropped first.

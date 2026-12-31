@@ -367,3 +367,95 @@ async fn a_takedown_and_a_restriction_of_a_message_are_both_answered() {
     )
     .await;
 }
+
+/// 03 §6.2, §9.10; 0126 A82: an erasure that comes to a partition while the edit before it is
+/// still composed waits for the composition, which writes the entity's or the page's rows and
+/// then the edit's own in the change lists, before it writes them in the other order. The
+/// composition stops here between the two. Both are answered, the edit is composed, and a
+/// rebuild gives the same; an item and a page are erased whole and by one revision.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_erasure_waits_for_the_composition_of_the_edit_before_it() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, _app, mut alice, token, _) = moderated("waitscompose").await;
+    let t = enc(&token);
+    let db = direct(&database).await;
+    for (whole, page) in [(true, false), (false, false), (true, true), (false, true)] {
+        let case = format!("whole: {whole}, page: {page}");
+        let title = format!("Project:Composed {}", u8::from(whole));
+        let (edit, subject, first) = if page {
+            let first = save(&mut alice, &token, &title, "One.").await;
+            let subject = format!("/page/{}", page_id(&mut alice, &title).await);
+            let edit = format!("action=edit&title={}&text=Two.&token={t}", enc(&title));
+            (edit, subject, record_of(&mut alice, first).await)
+        } else {
+            let id = item(&mut alice, "One", &t).await;
+            let r = db
+                .query_one(
+                    "SELECT partition, \"offset\" FROM log.record WHERE key = $1",
+                    &[&id],
+                )
+                .await
+                .unwrap();
+            let partition = scatter_log_postgres::ids::partition_from_db(r.get(0));
+            let offset: i64 = r.get(1);
+            let edit = format!("action=wbsetlabel&id={id}&language=de&value=Zwei&token={t}");
+            let first = (partition, offset.try_into().unwrap());
+            (edit, format!("/entity/{id}"), first)
+        };
+        db.batch_execute(
+            "CREATE OR REPLACE FUNCTION public.stop() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+               -- The first to come alone.
+               IF NOT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+                                 AND (classid, objid, objsubid) = (82, 82, 2)) THEN
+                 PERFORM pg_advisory_lock(82, 82), pg_advisory_unlock(82, 82);
+               END IF;
+               RETURN NEW;
+             END $$;
+             CREATE OR REPLACE TRIGGER stop BEFORE INSERT ON view.activity
+               FOR EACH ROW EXECUTE FUNCTION public.stop();",
+        )
+        .await
+        .unwrap();
+        let (mut editor, mut eraser) = (again(&alice), again(&alice));
+        let body = json!({"reason": "privacy", "authority": "ticket:1", "token": token});
+        let path = if whole {
+            format!("{subject}/erase")
+        } else {
+            format!("/record/{}/{}/erase", first.0, first.1)
+        };
+        let (its_edit, its_erasure) = (case.clone(), case.clone());
+        crossed(
+            &database,
+            "SELECT pg_advisory_xact_lock(82, 82)".into(),
+            async move {
+                let r = editor.api_post(&edit).await;
+                assert!(r.get("error").is_none(), "{its_edit}: {r}");
+            },
+            async move {
+                let mut body = body;
+                if !whole {
+                    let part = if page { "text" } else { "content" };
+                    body["parts"] = json!([part]);
+                }
+                let r = eraser.rest("POST", &path, Some(body)).await;
+                assert_eq!(r.status, StatusCode::OK, "{its_erasure}: {}", r.body);
+            },
+        )
+        .await;
+        db.batch_execute("DROP TRIGGER stop ON view.activity")
+            .await
+            .unwrap();
+        let failed: i64 = db
+            .query_one("SELECT count(*) FROM ops.composition_failure", &[])
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(failed, 0, "{case}: the edit is composed");
+        drain(&database).await;
+        rebuilds_alike(&database).await;
+    }
+}

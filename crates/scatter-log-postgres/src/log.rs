@@ -139,6 +139,11 @@ pub fn erased_mask(parts: impl IntoIterator<Item = usize>) -> i16 {
 }
 
 /// Registers a partition with its registry row and creates its record table.
+///
+/// The table is made on its own and then attached to `log.record`, which locks `log.record`
+/// against another change of its shape alone: transactions that read the log or append to it
+/// are not waited for, and wait for nothing while the caller's is open (03 §2.1; 0013 A138).
+/// `CREATE TABLE … PARTITION OF` would take the parent from all of them.
 pub async fn create_partition<C: PgClient>(
     client: &C,
     partition: u64,
@@ -150,8 +155,9 @@ pub async fn create_partition<C: PgClient>(
     let table = record_table(partition);
     client
         .batch_execute(&format!(
-            "CREATE TABLE {table} PARTITION OF log.record FOR VALUES IN ({p}) WITH ({RECORD_AUTOVACUUM});
-             CREATE INDEX ON {table} (key, \"offset\" DESC);"
+            "CREATE TABLE {table} (LIKE log.record INCLUDING ALL) WITH ({RECORD_AUTOVACUUM});
+             CREATE INDEX ON {table} (key, \"offset\" DESC);
+             ALTER TABLE log.record ATTACH PARTITION {table} FOR VALUES IN ({p});"
         ))
         .await
         .map_err(|e| storage_error(&e))?;
@@ -316,8 +322,8 @@ pub async fn lock_partition<C: PgClient>(client: &C, partition: u64) -> Result<(
 /// Takes a partition for a block of a bootstrap load, beside the load's other blocks, until
 /// the transaction ends (0013 §9, A132): a [`lock_partition`] waits for the blocks that hold
 /// it so, and a block that asks after one that waits waits for it. The row's own lock would
-/// give neither: the blocks' records reference the row, and Postgres lets one reference
-/// after another pass a transaction that waits to lock it.
+/// give neither: Postgres lets one transaction after another share a row's lock past one
+/// that waits to take it alone.
 ///
 /// # Errors
 ///
@@ -1391,7 +1397,37 @@ pub async fn older_claims<C: PgClient>(
     Ok(out)
 }
 
-impl LogStore for PgLog<Client> {
+/// A connection that no transaction is open on: a [`PgLog`] over one makes each call that
+/// changes the log a transaction of its own, and keeps none open between two calls. One it
+/// owns, or one it borrows, as from a pool.
+pub trait Connection: Send + Sync {
+    /// To read on.
+    fn shared(&self) -> &Client;
+    /// To open a transaction on.
+    fn alone(&mut self) -> &mut Client;
+}
+
+impl Connection for Client {
+    fn shared(&self) -> &Client {
+        self
+    }
+
+    fn alone(&mut self) -> &mut Client {
+        self
+    }
+}
+
+impl Connection for &mut Client {
+    fn shared(&self) -> &Client {
+        self
+    }
+
+    fn alone(&mut self) -> &mut Client {
+        self
+    }
+}
+
+impl<C: Connection> LogStore for PgLog<C> {
     async fn create_partition(
         &mut self,
         partition: u64,
@@ -1399,6 +1435,7 @@ impl LogStore for PgLog<Client> {
     ) -> Result<(), StoreError> {
         let tx = self
             .client
+            .alone()
             .transaction()
             .await
             .map_err(|e| storage_error(&e))?;
@@ -1413,16 +1450,17 @@ impl LogStore for PgLog<Client> {
     }
 
     async fn partitions(&self) -> Result<Vec<u64>, StoreError> {
-        partitions(&self.client).await
+        partitions(self.client.shared()).await
     }
 
     async fn head(&self, partition: u64) -> Result<Head, StoreError> {
-        head(&self.client, partition).await
+        head(self.client.shared(), partition).await
     }
 
     async fn append(&mut self, partition: u64, draft: Draft) -> Result<Appended, StoreError> {
         let tx = self
             .client
+            .alone()
             .transaction()
             .await
             .map_err(|e| storage_error(&e))?;
@@ -1441,6 +1479,7 @@ impl LogStore for PgLog<Client> {
     async fn append_slot(&mut self, partition: u64, slot: Slot) -> Result<Appended, StoreError> {
         let tx = self
             .client
+            .alone()
             .transaction()
             .await
             .map_err(|e| storage_error(&e))?;
@@ -1450,7 +1489,7 @@ impl LogStore for PgLog<Client> {
     }
 
     async fn read(&self, partition: u64, offset: u64) -> Result<Slot, StoreError> {
-        read(&self.client, partition, offset).await
+        read(self.client.shared(), partition, offset).await
     }
 
     async fn scan(
@@ -1459,7 +1498,7 @@ impl LogStore for PgLog<Client> {
         from: u64,
         limit: usize,
     ) -> Result<Vec<(u64, Record)>, StoreError> {
-        scan(&self.client, partition, from, limit).await
+        scan(self.client.shared(), partition, from, limit).await
     }
 
     async fn erase_parts(
@@ -1470,6 +1509,7 @@ impl LogStore for PgLog<Client> {
     ) -> Result<(), StoreError> {
         let tx = self
             .client
+            .alone()
             .transaction()
             .await
             .map_err(|e| storage_error(&e))?;
@@ -1480,6 +1520,7 @@ impl LogStore for PgLog<Client> {
     async fn compact(&mut self, partition: u64, offsets: &[u64]) -> Result<(), StoreError> {
         let tx = self
             .client
+            .alone()
             .transaction()
             .await
             .map_err(|e| storage_error(&e))?;
