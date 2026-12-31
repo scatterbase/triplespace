@@ -182,9 +182,16 @@ impl<B: Backend> Pipeline<B> {
         if backend.applied(cx, first.name(), partition).await? >= offset {
             return Ok(());
         }
-        self.compose_in(backend, cx, partition, Some(offset), Budget::NONE)
-            .await
-            .map(|_| ())
+        // Every batch: what is left behind here is passed over for good, since the caller
+        // moves the positions past its own records.
+        loop {
+            let read = self
+                .compose_in(backend, cx, partition, Some(offset), Budget::NONE)
+                .await?;
+            if read < COMPOSE_BATCH {
+                return Ok(());
+            }
+        }
     }
 
     /// Composes `partition`'s records from the composed projections' positions on, up to

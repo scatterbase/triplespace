@@ -533,7 +533,7 @@ The instance is an actor of a reserved issuer, **`instance`**, with actor model 
 
 ### 8.3 The instance attestation
 
-*Sources: [0040](../decisions/0040-instance-prerogatives.md) §3; [0079](../decisions/0079-derived-issuer-codes.md) §4; [0125](../decisions/0125-hybrid-signatures.md) §1.*
+*Sources: [0006](../decisions/0006-log-integrity-and-erasure.md) A81; [0040](../decisions/0040-instance-prerogatives.md) §3; [0079](../decisions/0079-derived-issuer-codes.md) §4; [0125](../decisions/0125-hybrid-signatures.md) §1.*
 
 A written instance act carries, in the attestation part of the record appended to the guest ([01](01-log-and-records.md) §2.4), an **instance attestation**:
 
@@ -545,7 +545,7 @@ A written instance act carries, in the attestation part of the record appended t
 | `binding` | `true` for a prerogative, `false` for a provision |
 | `signature` | `{key: <instance key ID>, alg: <the key's algorithm>, sig: <the signature>}`, by the instance key current when the record is appended: `ed25519` and 64 bytes, or `ed25519+ml-dsa-44` and 2,484 ([01](01-log-and-records.md) §3.4; [0125](../decisions/0125-hybrid-signatures.md) §1) |
 
-**The signature** is over `H(0x06 ‖ H(0x03 ‖ content) ‖ H(0x03 ‖ comment) ‖ authority)`, where `authority` is the canonical CBOR of the `authority` field. Tag `0x06` joins the table of [0006](../decisions/0006-log-integrity-and-erasure.md) §2 ([01](01-log-and-records.md) §3.3); like `0x04` and `0x05` ([0015](../decisions/0015-record-format-and-partition-registry.md) §1) it never appears in the header tree. It has the shape of a client signature ([0015](../decisions/0015-record-format-and-partition-registry.md) §1), with the instance key in place of an actor's and the authority bound into the preimage, so the same verification code checks both.
+**The signature** is over `H(0x06 ‖ H(0x03 ‖ content) ‖ H(0x03 ‖ comment) ‖ authority)`, where `authority` is the canonical CBOR of the `authority` field. Tag `0x06` joins the table of [0006](../decisions/0006-log-integrity-and-erasure.md) §2 ([01](01-log-and-records.md) §3.3); like `0x04` and `0x05` ([0015](../decisions/0015-record-format-and-partition-registry.md) §1) it never appears in the header tree. It has the shape of a client signature ([0015](../decisions/0015-record-format-and-partition-registry.md) §1), with the instance key in place of an actor's and the authority bound into the preimage, so the same verification code checks both. It covers the content and the comment and no part a type adds. So of an `erase` record the instance attests, an expunge's or a reclamation's (§8.6), it signs what was erased and the public comment, and not the `basis` that says why ([01](01-log-and-records.md) §5.1), which is held only by the commitment in the record's header and the checkpoints over that; whether it should sign it is open ([0006](../decisions/0006-log-integrity-and-erasure.md) Q10).
 
 **Why the instance key.** It is the one key a guest's bundle already trusts: the first `key:` record of the guest's `config` and the key on every one of its checkpoints (§2.4). Signing instance acts with it adds no trust the guest does not already extend. It makes that trust auditable record by record, and it lets a third party holding only the guest's bundle tell an instance act from a tenant edit and check it, without the primary tenant's partitions.
 

@@ -23,7 +23,9 @@
 //! to it by the credential that asked (09 §9.5).
 //!
 //! A mirror's records are upstream's: only the tenant's `local` and `pages` partitions
-//! are read, so a foreign entity is never deleted (0023 §1).
+//! are read, so a foreign entity is never deleted (0023 §1). A record whose author is
+//! hidden on it is not the account's, as in a rollback (09 §6.7; 0117 A8): to list it would
+//! tell whose it is.
 // not built yet (0047 §7): files (a first upload deleted, a new version reverted), which
 // wait on removing files (0039 §8–§9); rolling back the edits of a change-tag
 // target, which are listed and left alone; and the inverse of a change set that others
@@ -712,7 +714,6 @@ pub async fn run<C: GenericClient + Partitions>(
                 let done = rollback(
                     store,
                     pipeline,
-                    client,
                     &Rollback {
                         tenant,
                         actor,
@@ -720,6 +721,7 @@ pub async fn run<C: GenericClient + Partitions>(
                         from: &actors,
                         attestation: Some(job.record_attestation()),
                         summary: Some(&comment),
+                        names: None,
                         tags: Vec::new(),
                     },
                     registry,

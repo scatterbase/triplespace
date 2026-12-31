@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-29 (A102)
+- **Updated:** 2026-12-30 (A103)
 - **Author:** James Hare / Claude Opus
 - **Uses:** [0001](0001-revision-metadata-rdf.md), [0004](0004-identity-clusters-and-equivalence.md), [0006](0006-log-integrity-and-erasure.md), [0007](0007-actor-identity.md), [0008](0008-namespaces-and-document-pages.md), [0010](0010-site-ui.md), [0011](0011-logs.md), [MediaWiki API contract](../api/mediawiki-compat.md)
 
@@ -887,3 +887,12 @@ Replaced text: 05 §2.7.
 - **Summary:** `GET /record/{partition}/{offset}` gives a part hidden by revision deletion to a member of the group the hiding names, with the part's state `hidden`, in the JSON form alone and in a private answer. A85 (2), which James confirmed, had such a part withheld from every caller, on the ground that the route serves the published form. The rest of A85 stands: everyone else is given the published form, `application/cbor` sends it to every caller, and so do the proof routes and every export. The reason and the rule are 0126 A63. Chapter text: 09 §6.3; 17 §1.1.
 
 Replaced text: 17 §1.1, "or any revision-deleted part".
+
+### A103. The record route gives the basis of an erasure to its holders and names every part
+
+- **Date:** 2026-12-30
+- **Source:** 0016 A58
+- **Change:** amends A85, A102
+- **Summary:** `GET /record/{partition}/{offset}` gives a second kind of part that it does not give everyone, with the state `hidden` and on the terms of A102: the `basis` of an `erase` record, to a holder of `ts-viewerasures`. The parts a type adds have their names in the answer, where `name` was null for any part after the third. Everyone else is given an `erase` record without its basis, where A85 published it whole. Chapter text: 17 §1.1; 18 §3.2.
+
+Replaced text: 17 §1.1.

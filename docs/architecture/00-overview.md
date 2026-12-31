@@ -247,7 +247,7 @@ Terms the chapters use without defining in place, each with the section that def
 
 **Entity source.** A graph of minted entities that one tenant reads, declared in that tenant's configuration as a `config` record of kind `entity-source` rather than in the provider registry; it adds one `source/{name}` partition and graph. [05](05-providers-and-ingest.md) §6.1, §6.4.
 
-**Erasure.** A record. An `erase` record is appended to the same partition as its targets, names them by offset or by key, names the parts it erases, and gives a reason class (`legal`, `privacy`, `upstream`, `operational`). The header stays; the named parts go. [01](01-log-and-records.md) §5.1.
+**Erasure.** A record. An `erase` record is appended to the same partition as its targets, names them by offset or by key, names the parts it erases, and gives, in a part of its own that only holders of `ts-viewerasures` read, a reason class (`legal`, `privacy`, `upstream`, `operational`) and the authority for it. The header stays; the named parts go. [01](01-log-and-records.md) §5.1.
 
 **Exact match.** A link the response rewrite may use: a tier-1 link (`same-as`, `convert`), a tier-2 link or `equivalent-property`; never tier-3 inference and never anything a `different-from` has split. Within a cluster the rewrite is therefore a bijection. [04](04-entities-and-identifiers.md) §4.12.
 

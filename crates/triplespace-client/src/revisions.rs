@@ -220,6 +220,9 @@ pub struct Revision {
     pub timestamp: String,
     /// The user name.
     pub user: Option<String>,
+    /// Whether the author is hidden on this revision; one who may see it is given `user`
+    /// too.
+    pub user_hidden: bool,
     /// The comment.
     pub comment: Option<String>,
     /// The content: the entity's JSON at that revision.
@@ -320,6 +323,7 @@ impl Client {
                     revid: rev["revid"].as_u64()?,
                     timestamp: rev["timestamp"].as_str().unwrap_or_default().to_string(),
                     user: rev["user"].as_str().map(str::to_string),
+                    user_hidden: rev["userhidden"].as_bool().unwrap_or(false),
                     comment: rev["comment"].as_str().map(str::to_string),
                     content: rev["slots"]["main"]["content"].as_str().map(str::to_string),
                     title: p["title"].as_str().unwrap_or_default().to_string(),
@@ -361,6 +365,7 @@ impl Client {
                         revid,
                         timestamp: rev["timestamp"].as_str().unwrap_or_default().to_string(),
                         user: rev["user"].as_str().map(str::to_string),
+                        user_hidden: rev["userhidden"].as_bool().unwrap_or(false),
                         comment: rev["comment"].as_str().map(str::to_string),
                         content: None,
                         title: p["title"].as_str().unwrap_or_default().to_string(),

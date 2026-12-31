@@ -163,8 +163,8 @@ sources = "[0012](../decisions/0012-api-requirements.md) §8; [0016](../decision
 [[permission]]
 names = ["ts-viewerasures"]
 new = true
-allows = "Seeing an erasure's reason class and authority reference (§6.6)"
-sources = "[0012](../decisions/0012-api-requirements.md) §8; [0016](../decisions/0016-permissions-and-access-control.md) §2"
+allows = "Seeing an erasure's reason class and authority reference, in its `erase` record (§6.6)"
+sources = "[0012](../decisions/0012-api-requirements.md) §8; [0016](../decisions/0016-permissions-and-access-control.md) §2, A58"
 
 [[permission]]
 names = ["ts-unlink"]

@@ -37,6 +37,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0006 A77](0006-log-integrity-and-erasure.md#a77-chapter-01-says-that-an-erased-uploads-bytes-are-destroyed) | 2026-12-28 | Chapter 01 says that an erased upload's bytes are destroyed |
 | [0006 A78](0006-log-integrity-and-erasure.md#a78-a-move-keeps-no-copy-of-its-pages-text) | 2026-12-29 | A move keeps no copy of its page's text |
 | [0006 A79](0006-log-integrity-and-erasure.md#a79-the-takedown-of-a-mirrored-entity-reaches-a-tenants-entity-source) | 2026-12-29 | The takedown of a mirrored entity reaches a tenant's entity source |
+| [0006 A81](0006-log-integrity-and-erasure.md#a81-how-the-basis-of-an-erasure-is-found-withheld-and-accounted-for) | 2026-12-30 | How the basis of an erasure is found, withheld and accounted for |
 | [0008 A55](0008-namespaces-and-document-pages.md#a55-the-site-is-told-the-wikis-names-for-registered-namespaces) | 2026-12-06 | The site is told the wiki's names for registered namespaces |
 | [0008 A59](0008-namespaces-and-document-pages.md#a59-an-import-leaves-out-a-page-whose-hidden-text-it-would-write-again-and-passes-over-a-files-uploads) | 2026-12-30 | An import leaves out a page whose hidden text it would write again, and passes over a file's uploads |
 | [0008 A60](0008-namespaces-and-document-pages.md#a60-an-import-tells-a-revision-by-its-second-and-by-that-alone-where-its-text-was-erased) | 2026-12-30 | An import tells a revision by its second, and by that alone where its text was erased |
@@ -98,6 +99,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0015 A70](0015-record-format-and-partition-registry.md#a70-the-instances-page-range) | 2026-12-08 | The instance's page range |
 | [0015 A78](0015-record-format-and-partition-registry.md#a78-revision-and-page-ids-are-taken-under-the-partitions-lock) | 2026-12-27 | Revision and page IDs are taken under the partition's lock |
 | [0016 A57](0016-permissions-and-access-control.md#a57-a-hidden-username-is-seen-by-the-suppression-group) | 2026-12-30 | A hidden username is seen by the suppression group |
+| [0016 A58](0016-permissions-and-access-control.md#a58-a-holder-of-ts-viewerasures-reads-why-something-was-erased-in-the-erase-record-itself) | 2026-12-30 | A holder of `ts-viewerasures` reads why something was erased in the `erase` record itself |
 | [0018 A33](0018-tenants.md#a33-multi-tenant-round-1-the-assumptions-the-implementation-made) | 2026-10-30 | Multi-tenant round 1: the assumptions the implementation made |
 | [0018 A36](0018-tenants.md#a36-instances-and-tenants-created-by-question-and-answer) | 2026-11-12 | Instances and tenants created by question and answer |
 | [0018 A41](0018-tenants.md#a41-viewpartition-joins-the-registry-to-the-view-tables) | 2026-12-05 | `view.partition` joins the registry to the `view` tables |
@@ -150,6 +152,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0034 A18](0034-frontend-stack.md#a18-the-job-progress-bar-is-built-alias-chips-wait-on-codex) | 2026-11-10 | The job progress bar is built; alias chips wait on Codex |
 | [0034 A19](0034-frontend-stack.md#a19-the-vite-dev-server-servervite-and-webvite) | 2026-11-15 | The Vite dev server: `server.vite` and `web.vite` |
 | [0034 A20](0034-frontend-stack.md#a20-the-headers-search-box-suggests-on-codexs-lookup) | 2026-11-15 | The header's search box suggests, on Codex's Lookup |
+| [0035 A17](0035-adopting-a-wikibase.md#a17-an-adoption-run-again-writes-nothing-back-that-was-erased-here) | 2026-12-30 | An adoption run again writes nothing back that was erased here |
 | [0039 A16](0039-files-and-media.md#a16-a-fifth-kind-of-key-what-a-job-wrote) | 2026-11-13 | A fifth kind of key: what a job wrote |
 | [0039 A17](0039-files-and-media.md#a17-the-blob-store-over-a-backend-trait-of-its-own) | 2026-11-17 | The blob store over a backend trait of its own |
 | [0039 A26](0039-files-and-media.md#a26-an-erased-tenants-blob-scope-goes-whole) | 2026-12-19 | An erased tenant's blob scope goes whole |
@@ -246,6 +249,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0117 A4](0117-rollback.md#a4-rollback-from-the-diff-of-the-latest-revision) | 2026-12-06 | Rollback from the diff of the latest revision |
 | [0117 A6](0117-rollback.md#a6-a-rollback-names-no-hidden-user) | 2026-12-19 | A rollback names no hidden user |
 | [0117 A7](0117-rollback.md#a7-a-rollback-to-a-hidden-text-or-state-is-refused) | 2026-12-30 | A rollback to a hidden text or state is refused |
+| [0117 A8](0117-rollback.md#a8-a-rollback-asks-the-log-who-wrote-what-under-the-writes-lock) | 2026-12-30 | A rollback asks the log who wrote what, under the write's lock |
 | [0118 A25](0118-enforcement-below-the-handler.md#a25-which-dumps-an-erasure-a-takedown-and-a-confidential-restriction-withdraw) | 2026-12-25 | Which dumps an erasure, a takedown and a confidential restriction withdraw |
 | [0118 A27](0118-enforcement-below-the-handler.md#a27-what-a-dump-says-it-saw-and-which-erasures-reach-a-dump) | 2026-12-25 | What a dump says it saw, and which erasures reach a dump |
 | [0118 A31](0118-enforcement-below-the-handler.md#a31-the-dump-writer-queues-a-withdrawn-dumps-purge-before-it-deletes-the-dump) | 2026-12-26 | The dump writer queues a withdrawn dump's purge before it deletes the dump |
@@ -389,6 +393,8 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0005 Q5](0005-crate-organization.md) | Whether `scatter.wiki` should redirect | to `scatter.red/terms/v0/` or stay unused. |
 | [0006 Q6](0006-log-integrity-and-erasure.md) | Key compromise | Revocation and recovery, shared with Scatterbase's identity work. |
 | [0006 Q8](0006-log-integrity-and-erasure.md) | Prior-use acknowledgments for each term | Whether they eventually move from the attestation into a log-level check shared by both products. |
+| [0006 Q9](0006-log-integrity-and-erasure.md) | An authority that itself holds personal data | Nothing erases an `erase` record's `basis` (A81), so a name typed into the authority reference, where a ticket number was meant, stays in the log for good. |
+| [0006 Q10](0006-log-integrity-and-erasure.md) | The basis is outside what is signed | The instance's signature (08 §8.3) and an actor's (01 §2.4) are over the content and the comment, so on an `erase` record they vouch for what was erased and not for why. |
 | [0007 Q2](0007-actor-identity.md) | Issuers in RDF | Whether actor nodes should carry their issuer explicitly, for example `scatter:issuedBy`, or leave consumers to infer it from the IRI template. |
 | [0007 Q3](0007-actor-identity.md) | Linking beyond Wikimedia | Other identity providers, such as ORCID, would need their own proof of control. |
 | [0007 Q4](0007-actor-identity.md) | Links between two foreign accounts | Whether a user may link, say, a Wikidata account and a Miraheze account without either being local. |

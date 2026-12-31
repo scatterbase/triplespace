@@ -107,7 +107,7 @@ why = "The names of withdrawn dumps whose files are still to be deleted (09 §9.
 [[table]]
 name = "export_epoch"
 holds = []
-why = "A counter per tenant, moved by an erasure, that a kept export file is served against (03 §9.9)."
+why = "A counter per tenant, moved by an erasure and by a restore, that a kept export file is served against (03 §9.9)."
 
 [[table]]
 name = "tenant_epoch"

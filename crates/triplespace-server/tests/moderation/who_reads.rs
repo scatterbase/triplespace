@@ -346,7 +346,7 @@ async fn run_export(app: &App) {
 }
 
 /// Signs what the log holds: an export of records leaves out what no checkpoint covers.
-async fn signed(database: &str) {
+pub(super) async fn signed(database: &str) {
     triplespace_cli::log_bundle::checkpoint(&triplespace_cli::log_bundle::Checkpoint {
         database: database.to_string(),
         key_file: key_file(database),

@@ -7,7 +7,9 @@
 # kind       = "source" | "projection"          (0005 §4.1)
 # history    = "full" | "latest"                (0002 §2)
 # integrity  = "logged" | "hashed"              (0006 §4)
-# export     = "public" | "internal" | "private" (0005 §4.1, 0007 §8)
+# export     = "public" | "internal" | "private" (0005 §4.1, 0007 §8). What leaves of a public
+#              partition is its public form: of each `scatter:v0/erase` record, what it erased
+#              and not why, which is its `basis` part (01 §8.2; 0006 A80).
 # per_provider = true means one graph exists per registered provider,
 #                with {provider} replaced by the provider's slug.
 # per_repo     = true means one graph exists per mirrored file repository (0039 §11),

@@ -9,23 +9,22 @@
 
 use scatter_log_postgres::PgClient;
 
-use crate::backend::PgCx;
-
 /// Moves the export epoch of `tenant`, for an erasure in its unit of work. The empty
 /// tenant is every tenant's: a takedown in a mirror's partition, whose content any
-/// tenant's export may hold.
+/// tenant's export may hold, or a restore.
 ///
 /// # Errors
 ///
 /// The database's.
-pub async fn void(cx: &PgCx, tenant: &str) -> Result<(), String> {
-    cx.execute(
-        "INSERT INTO ops.export_epoch (tenant, epoch) VALUES ($1, 1)
-         ON CONFLICT (tenant) DO UPDATE SET epoch = ops.export_epoch.epoch + 1",
-        &[&tenant],
-    )
-    .await
-    .map_err(|e| crate::common::describe(&e))?;
+pub async fn void<C: PgClient>(client: &C, tenant: &str) -> Result<(), String> {
+    client
+        .execute(
+            "INSERT INTO ops.export_epoch (tenant, epoch) VALUES ($1, 1)
+             ON CONFLICT (tenant) DO UPDATE SET epoch = ops.export_epoch.epoch + 1",
+            &[&tenant],
+        )
+        .await
+        .map_err(|e| crate::common::describe(&e))?;
     Ok(())
 }
 

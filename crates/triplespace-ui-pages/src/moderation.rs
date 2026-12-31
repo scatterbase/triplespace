@@ -896,9 +896,17 @@ async fn rollback_page(
     cx.inputs.push(token.value.cache);
     let m = &cx.m;
     let author = latest.value.first().and_then(|r| r.user.clone());
+    // A latest revision whose author is hidden is nobody's to roll back, whoever may still
+    // see the name (0117 A8).
+    let hidden = latest.value.first().is_some_and(|r| r.user_hidden);
     let mut notices_now = notices(notice.as_ref());
     // Whose edits: the latest author's, who must be the one a link named.
     let user = match (&author, &from) {
+        _ if hidden => {
+            notices_now
+                .push(Message::block(MessageKind::Warning, &m.get("ts-rollback-hidden")).model());
+            None
+        }
         (None, _) => {
             notices_now
                 .push(Message::block(MessageKind::Warning, &m.get("ts-rollback-nothing")).model());

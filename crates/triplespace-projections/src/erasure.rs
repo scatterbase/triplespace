@@ -1,5 +1,12 @@
-//! Erasure (01 §5; 0006 §7, A38): the `erase` record's content, and what an erasure
+//! Erasure (01 §5; 0006 §7, A38): what an `erase` record says, and what an erasure
 //! changes in the views besides the record itself.
+//!
+//! An `erase` record says two things in two parts ([`Erase`]; 0006 A80). Its content names
+//! what it erased, the targets and their parts, which everyone may read. Its basis, the
+//! reason class and the reference to the authority, is a part of its own, which only a
+//! holder of `ts-viewerasures` is given (09 §6.6). A record written before the basis had a
+//! part holds it in its content, and is read as it is; [`basis_part`] says which of the
+//! two a record is.
 //!
 //! A rebuild needs nothing here: it replays each target already erased in the log, and
 //! the projections derive from an erased body what they derive on any replay (an erased
@@ -49,7 +56,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
-use scatter_log::body::{ATTESTATION, COMMENT, CONTENT};
+use scatter_log::body::{
+    ATTESTATION, Body, BodyError, COMMENT, CONTENT, CORE_PARTS, Part as BodyPart,
+};
+use scatter_log::cbor::Value;
 use scatter_log::record::Record;
 use scatter_log_postgres::PgClient;
 use scatter_projection::{BoxFuture, Step};
@@ -63,6 +73,12 @@ use crate::common::{PAYLOAD_CHANGESET, PAYLOAD_LOGEVENT, content, to_jsonb};
 
 /// The payload type of an `erase` record (payloads.md §6).
 pub const PAYLOAD: &str = "scatter:v0/erase";
+
+/// The part of an `erase` record that holds its basis, by the name payloads.md §6 gives it.
+const BASIS: &str = "basis";
+
+/// The index of that part, the first after the three every record has.
+const BASIS_PART: usize = CORE_PARTS;
 
 /// The reason classes every instance has (01 §5.1); `site` configuration may add more.
 pub const REASONS: [&str; 4] = ["legal", "privacy", "upstream", "operational"];
@@ -84,40 +100,71 @@ pub enum Targets {
     Key(String),
 }
 
-/// An `erase` record's content (payloads.md §6).
+/// The part of the `erase` record with this body that holds its reason class and its
+/// authority: the basis, where the body has a part for it, and else the content, in which a
+/// record written before there was one holds them (payloads.md §6; 0006 A80). It is read
+/// from the number of parts alone. The content may be withheld or erased, and one that does
+/// not parse must not pass for one with nothing to withhold.
+#[must_use]
+pub fn basis_part(body: &Body) -> usize {
+    if body.part(BASIS_PART).is_some() {
+        BASIS_PART
+    } else {
+        CONTENT
+    }
+}
+
+/// What an `erase` record says (payloads.md §6): in its content what it erases, and in its
+/// basis why.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Erase {
     /// What it erases.
     pub targets: Targets,
     /// The parts it erases by name; every part where absent.
     pub parts: Option<Vec<String>>,
-    /// The reason class.
+    /// The reason class; empty where the record read does not say it. Nothing that is
+    /// derived from an `erase` record depends on it, or on the authority.
     pub reason: String,
-    /// The reference to the authority for the erasure.
+    /// The reference to the authority for the erasure; empty likewise.
     pub authority: String,
 }
 
 impl Erase {
-    /// The content of an `erase` record; `None` when that content is itself erased.
+    /// What an `erase` record says, from whichever part holds its basis ([`basis_part`]);
+    /// `None` when its content is itself erased.
     ///
     /// # Errors
     ///
-    /// A content that is not an `erase` record's.
+    /// A content that is not an `erase` record's, or a basis that is not canonical CBOR.
     pub fn read(record: &Record) -> Result<Option<Self>, String> {
         let Some(v) = content(record)? else {
             return Ok(None);
         };
-        Self::from_json(&to_jsonb(&v)).map(Some)
+        let content = to_jsonb(&v);
+        let body = record.body();
+        let basis = match basis_part(body) {
+            CONTENT => content.clone(),
+            part => body
+                .part(part)
+                .map(BodyPart::value)
+                .transpose()
+                .map_err(|e| format!("an erase record's basis: {e}"))?
+                .flatten()
+                .map_or(Json::Null, |v| to_jsonb(&v)),
+        };
+        Self::from_json(&content, &basis).map(Some)
     }
 
-    /// The content from its JSON (payloads.md §6).
+    /// The same from JSON (payloads.md §6): the content, and what holds the basis, which is
+    /// the content again for a record that has no part for it. A reason or an authority that
+    /// is not there is left empty: the part may be withheld from a copy of the record.
     ///
     /// # Errors
     ///
-    /// A field missing or of the wrong kind.
-    pub fn from_json(j: &Json) -> Result<Self, String> {
+    /// Targets or parts missing or of the wrong kind.
+    pub fn from_json(content: &Json, basis: &Json) -> Result<Self, String> {
         let bad = |what: &str| format!("an erase record's content: {what}");
-        let t = j.get("targets").ok_or_else(|| bad("no targets"))?;
+        let t = content.get("targets").ok_or_else(|| bad("no targets"))?;
         let targets = if let Some(o) = t.get("offsets") {
             Targets::Offsets(
                 o.as_array()
@@ -131,7 +178,7 @@ impl Erase {
         } else {
             return Err(bad("targets names neither offsets nor a key"));
         };
-        let parts = match j.get("parts") {
+        let parts = match content.get("parts") {
             None | Some(Json::Null) => None,
             Some(p) => Some(
                 p.as_array()
@@ -146,31 +193,54 @@ impl Erase {
             ),
         };
         let text = |name: &str| {
-            j.get(name)
+            basis
+                .get(name)
                 .and_then(Json::as_str)
-                .map(String::from)
-                .ok_or_else(|| bad(&format!("no {name}")))
+                .unwrap_or_default()
+                .to_owned()
         };
         Ok(Self {
             targets,
             parts,
-            reason: text("reason")?,
-            authority: text("authority")?,
+            reason: text("reason"),
+            authority: text("authority"),
         })
     }
 
-    /// The content as JSON, as it is written.
-    #[must_use]
-    pub fn to_json(&self) -> Json {
+    /// The content as JSON, as it is written: the targets, and the parts where any are
+    /// named. Everyone may read it, so the basis is not in it.
+    fn content_json(&self) -> Json {
         let targets = match &self.targets {
             Targets::Offsets(o) => json!({"offsets": o}),
             Targets::Key(k) => json!({"key": k}),
         };
-        let mut j = json!({"targets": targets, "reason": self.reason, "authority": self.authority});
+        let mut j = json!({"targets": targets});
         if let Some(p) = &self.parts {
             j["parts"] = json!(p);
         }
         j
+    }
+
+    /// The basis as JSON, as it is written: the reason class and the authority.
+    fn basis_json(&self) -> Json {
+        json!({"reason": self.reason, "authority": self.authority})
+    }
+
+    /// The body of the record that says this, with its comment and its attestation: four
+    /// parts, the last of them the basis. It is the one encoding of an `erase` record that
+    /// is written.
+    ///
+    /// # Errors
+    ///
+    /// A value with no canonical encoding.
+    pub fn body(&self, comment: &Value, attestation: &Value) -> Result<Body, BodyError> {
+        let mut body = Body::core(
+            &Value::from_json(&self.content_json()),
+            comment,
+            attestation,
+        )?;
+        body.push(BodyPart::of(&Value::from_json(&self.basis_json()))?)?;
+        Ok(body)
     }
 
     /// The offsets it names; empty for a key.
@@ -180,6 +250,17 @@ impl Erase {
             Targets::Offsets(o) => o.clone(),
             Targets::Key(_) => Vec::new(),
         }
+    }
+
+    /// Whether it took the content of the entity `key` by naming it, and not its records
+    /// (0006 A39): one that keeps the content takes a comment or an author from each.
+    #[must_use]
+    pub fn took_entity(&self, key: &str) -> bool {
+        matches!(&self.targets, Targets::Key(k) if k == key)
+            && self
+                .part_names()
+                .iter()
+                .any(|name| part_index(name) == Some(CONTENT))
     }
 
     /// The parts it erases, by name, every core part where none are named.
@@ -234,8 +315,9 @@ pub async fn vacuum(cx: &PgCx) -> Result<(), String> {
     crate::vacuum::queue(cx, None).await
 }
 
-/// The index of a part by its name: `content`, `comment`, `attestation`, or a page
-/// record's `text` (payloads.md §9.1).
+/// The index of a part by its name, for the parts an erasure may take: `content`,
+/// `comment`, `attestation`, or a page record's `text` (payloads.md §9.1). An `erase`
+/// record's `basis` is not one, so a request that names it is refused.
 #[must_use]
 pub fn part_index(name: &str) -> Option<usize> {
     match name {
@@ -249,25 +331,28 @@ pub fn part_index(name: &str) -> Option<usize> {
 
 /// The names of the parts a payload type adds after the three every record has, in order
 /// (payloads.md §9.1): what `verify` needs to match an `erase` record that names one with
-/// the part it erased (01 §8.3).
+/// the part it erased (01 §8.3), and what the record's route calls it.
 #[must_use]
 pub fn added_parts(payload_type: &str) -> Vec<String> {
     match payload_type {
         scatter_pages::PAYLOAD_PAGE | scatter_threads::PAYLOAD_THREAD => vec!["text".into()],
+        PAYLOAD => vec![BASIS.into()],
         _ => Vec::new(),
     }
 }
 
 /// Whether a record's text is gone: its content part, or a part its type adds, such as a
-/// page record's `text`, which hold what the revision said (01 §5.3).
+/// page record's `text`, which hold what the revision said (01 §5.3). The part an `erase`
+/// record adds is not one: its basis says why it erased, and what it erased stays said.
 #[must_use]
 pub fn text_erased(record: &Record) -> bool {
+    let adds_text = record.header().payload_type != PAYLOAD;
     record
         .body()
         .parts()
         .iter()
         .enumerate()
-        .any(|(i, p)| (i == CONTENT || i > ATTESTATION) && p.is_erased())
+        .any(|(i, p)| (i == CONTENT || (adds_text && i > ATTESTATION)) && p.is_erased())
 }
 
 /// Whether the page record at `offset` of the `pages` partition is its page's latest
@@ -1746,30 +1831,191 @@ pub(crate) mod tests {
         assert_eq!(queued_entity(crate::inverse::RECONCILE_KEY), None);
     }
 
-    /// payloads.md §6: the content round-trips as the examples write it, and a record that
-    /// names no parts erases every core part.
+    /// A record of the payload type with this body, for a test of what is read from it.
+    fn record(payload_type: &str, body: Body) -> Record {
+        Record::seal(
+            scatter_log::header::Header {
+                version: 0,
+                partition: 1,
+                offset: 7,
+                appended_at: 1,
+                payload_type: payload_type.into(),
+                key: None,
+                commitment: [0; 32],
+                revid: None,
+                logid: None,
+                page_id: None,
+            },
+            body,
+        )
+    }
+
+    /// The body of an `erase` record from before its basis had a part: three parts, the
+    /// reason class and the authority in the content.
+    fn before_the_basis(content: &Json) -> Body {
+        Body::core(
+            &Value::from_json(content),
+            &Value::Null,
+            &Value::map(vec![(Value::text("actor"), Value::text("local:1"))]),
+        )
+        .unwrap()
+    }
+
+    /// payloads.md §6; 0006 §7 (A80): the content names the targets and the parts and
+    /// nothing more, the basis is part 3 and holds the reason class and the authority, and
+    /// what is written reads back as it was. A record that names no parts erases every core
+    /// part.
     #[test]
-    fn the_content_reads_as_payloads_md_writes_it() {
-        let e = Erase::from_json(&json!({
+    fn an_erase_record_reads_as_payloads_md_writes_it() {
+        let some = Erase {
+            targets: Targets::Offsets(vec![41, 42]),
+            parts: Some(vec!["attestation".into()]),
+            reason: "privacy".into(),
+            authority: "ticket:4411".into(),
+        };
+        assert_eq!(some.offsets(), [41, 42]);
+        assert_eq!(some.part_names(), ["attestation"]);
+        let every = Erase {
+            targets: Targets::Key("local:42".into()),
+            parts: None,
+            reason: "privacy".into(),
+            authority: "vanish".into(),
+        };
+        assert!(every.offsets().is_empty());
+        assert_eq!(every.part_names(), ["content", "comment", "attestation"]);
+        // 0006 §7 (A39): it took the entity where it names it, and its content is among the
+        // parts.
+        assert!(every.took_entity("local:42"));
+        assert!(!every.took_entity("local:4") && !some.took_entity("local:42"));
+        let kept = Erase {
+            parts: Some(vec!["comment".into()]),
+            ..every.clone()
+        };
+        assert!(!kept.took_entity("local:42"));
+        for (erase, content, basis) in [
+            (
+                &some,
+                json!({"targets": {"offsets": [41, 42]}, "parts": ["attestation"]}),
+                json!({"reason": "privacy", "authority": "ticket:4411"}),
+            ),
+            (
+                &every,
+                json!({"targets": {"key": "local:42"}}),
+                json!({"reason": "privacy", "authority": "vanish"}),
+            ),
+        ] {
+            let body = erase.body(&Value::text("why"), &Value::Null).unwrap();
+            assert_eq!(body.parts().len(), 4);
+            let part = |i: usize| to_jsonb(&body.part(i).unwrap().value().unwrap().unwrap());
+            assert_eq!(part(CONTENT), content);
+            assert_eq!(part(COMMENT), json!("why"));
+            assert_eq!(part(3), basis);
+            assert_eq!(basis_part(&body), 3);
+            let read = Erase::read(&record(PAYLOAD, body)).unwrap();
+            assert_eq!(read.as_ref(), Some(erase));
+        }
+    }
+
+    /// 0006 §7 (A80): a record from before the basis had a part reads as the same erasure,
+    /// from its content, and its basis is found there. Which of the two a record is, is
+    /// told from its parts, so a content that is erased or does not parse changes nothing.
+    #[test]
+    fn an_older_record_holds_its_basis_in_its_content() {
+        let content = json!({
             "targets": {"offsets": [41, 42]}, "parts": ["attestation"],
             "reason": "privacy", "authority": "ticket:4411"
-        }))
-        .unwrap();
-        assert_eq!(e.offsets(), [41, 42]);
-        assert_eq!(e.part_names(), ["attestation"]);
-        let k = Erase::from_json(&json!({
-            "targets": {"key": "local:42"}, "reason": "privacy", "authority": "vanish"
-        }))
-        .unwrap();
-        assert!(k.offsets().is_empty());
-        assert_eq!(k.part_names(), ["content", "comment", "attestation"]);
+        });
+        let body = before_the_basis(&content);
+        assert_eq!(basis_part(&body), CONTENT);
+        let old = Erase::read(&record(PAYLOAD, body.clone()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(old.reason, "privacy");
+        assert_eq!(old.authority, "ticket:4411");
+        let rewritten = old.body(&Value::Null, &Value::Null).unwrap();
         assert_eq!(
-            k.to_json(),
-            json!({"targets": {"key": "local:42"}, "reason": "privacy", "authority": "vanish"})
+            Erase::read(&record(PAYLOAD, rewritten.clone())).unwrap(),
+            Some(old),
+            "the two say the same"
         );
+
+        let mut gone = body;
+        gone.erase(CONTENT).unwrap();
+        assert_eq!(basis_part(&gone), CONTENT);
+        assert_eq!(Erase::read(&record(PAYLOAD, gone)).unwrap(), None);
+        assert_eq!(basis_part(&before_the_basis(&json!("no erasure"))), CONTENT);
+        let mut gone = rewritten;
+        gone.erase(CONTENT).unwrap();
+        assert_eq!(basis_part(&gone), 3);
+    }
+
+    /// 0006 §7 (A80): a copy of the record that its basis was kept out of is read all the
+    /// same, and so is one that says only part of it: what an erasure took is in the
+    /// content alone.
+    #[test]
+    fn an_erase_record_reads_without_its_basis() {
+        let erase = Erase {
+            targets: Targets::Offsets(vec![3]),
+            parts: None,
+            reason: "legal".into(),
+            authority: "notice:7".into(),
+        };
+        let mut body = erase.body(&Value::Null, &Value::Null).unwrap();
+        body.erase(3).unwrap();
+        assert_eq!(basis_part(&body), 3);
+        let bare = Erase {
+            reason: String::new(),
+            authority: String::new(),
+            ..erase
+        };
+        assert_eq!(
+            Erase::read(&record(PAYLOAD, body)).unwrap(),
+            Some(bare.clone())
+        );
+        let content = json!({"targets": {"offsets": [3]}});
+        assert_eq!(
+            Erase::from_json(&content, &json!({"reason": "legal"})).unwrap(),
+            Erase {
+                reason: "legal".into(),
+                ..bare
+            }
+        );
+        let e = Erase::from_json(&json!({"parts": ["text"]}), &Json::Null).unwrap_err();
+        assert_eq!(e, "an erase record's content: no targets");
+    }
+
+    /// 01 §5.3: a part a type adds holds text, and an `erase` record's basis is none. Its
+    /// content is.
+    #[test]
+    fn a_basis_is_not_text() {
+        let erase = Erase {
+            targets: Targets::Offsets(vec![3]),
+            parts: None,
+            reason: "legal".into(),
+            authority: "notice:7".into(),
+        };
+        let body = erase.body(&Value::Null, &Value::Null).unwrap();
+        let without = |payload: &str, part: usize| {
+            let mut body = body.clone();
+            body.erase(part).unwrap();
+            text_erased(&record(payload, body))
+        };
+        assert!(!without(PAYLOAD, 3));
+        assert!(!without(PAYLOAD, COMMENT));
+        assert!(without(PAYLOAD, CONTENT));
+        assert!(without(scatter_pages::PAYLOAD_PAGE, 3));
+    }
+
+    /// payloads.md §9.1; 01 §8.3: the parts by name.
+    #[test]
+    fn parts_are_named_as_they_are_counted() {
         assert_eq!(part_index("comment"), Some(COMMENT));
         assert_eq!(part_index("text"), Some(scatter_pages::TEXT_PART));
         assert_eq!(part_index("body"), None);
+        // Nothing erases a basis (01 §5.1), and `verify` and the record's route name it.
+        assert_eq!(part_index(BASIS), None);
+        assert_eq!(added_parts(PAYLOAD), [BASIS]);
+        assert_eq!(BASIS_PART, ATTESTATION + 1);
         // 01 §8.3: what `verify` matches by name is what the erasure erased by index.
         for payload in [
             scatter_pages::PAYLOAD_PAGE,

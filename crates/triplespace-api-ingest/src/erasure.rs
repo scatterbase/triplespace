@@ -428,17 +428,13 @@ async fn check_acts(cx: &PgCx, partition: u64, erase: &Erase) -> Result<Erase, E
     if parts.is_empty() {
         return Err(EraseError::Empty);
     }
+    // No record here has a text. The fourth part of an `erase` record is its basis, which
+    // no erasure takes (01 §5.1).
+    if parts.contains(&scatter_pages::TEXT_PART) {
+        return Err(EraseError::Part("text".into()));
+    }
     for (offset, record) in &records {
         let offset = *offset;
-        let held = record.body().parts().len();
-        if let Some(&p) = parts.iter().find(|&&p| p >= held) {
-            let name = erase
-                .part_names()
-                .into_iter()
-                .find(|n| part_index(n) == Some(p))
-                .unwrap_or_default();
-            return Err(EraseError::Part(name));
-        }
         if is_surrogate(record) {
             if parts.contains(&ATTESTATION) {
                 return Err(EraseError::Surrogate(offset));
@@ -482,7 +478,7 @@ fn mints(record: &Record) -> bool {
 pub struct Append<'a> {
     /// The targets' partition, which the `erase` record goes into.
     pub partition: u64,
-    /// Its content.
+    /// What it says: the targets and their parts, and its basis.
     pub erase: &'a Erase,
     /// Each target's offset, with the parts erased in it.
     pub targets: &'a [(u64, Vec<usize>)],
@@ -497,7 +493,9 @@ pub struct Append<'a> {
 }
 
 /// Appends an `erase` record and erases its targets' parts, recording the `erase` record
-/// as what erased them (01 §5.2). The record carries no key, even when it names one: a
+/// as what erased them (01 §5.2). The reason class and the authority go into the record's
+/// `basis` part ([`Erase::body`]; 0006 A80), which only a holder of `ts-viewerasures` is
+/// given. The record carries no key, even when it names one: a
 /// key's newest record is what an edit's base offset is checked against (0006 §8), which
 /// an erasure must not move (0006 A39). The views are the caller's, and the caller is one
 /// of this module's entry points: nothing outside it appends an `erase` record (03 §9.10).
@@ -519,12 +517,13 @@ async fn append_erase(
         revid: None,
         logid: None,
         page_id: a.page_id,
-        body: Body::core(
-            &Value::from_json(&a.erase.to_json()),
-            &a.comment.map_or(Value::Null, Value::text),
-            &Value::map(vec![(Value::text("actor"), Value::text(a.actor))]),
-        )
-        .map_err(store_error)?,
+        body: a
+            .erase
+            .body(
+                &a.comment.map_or(Value::Null, Value::text),
+                &Value::map(vec![(Value::text("actor"), Value::text(a.actor))]),
+            )
+            .map_err(store_error)?,
     };
     let (record, _) = append_projected(store, pipeline, cx, a.partition, d, Budget::NONE)
         .await

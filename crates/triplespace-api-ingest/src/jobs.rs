@@ -1135,9 +1135,10 @@ pub async fn run_claimed(
     // as a request does, one per pool that its units of work share
     // (`triplespace_db::lease`).
     let result = tokio::select! {
-        result = Box::pin(triplespace_db::lease::scoped(run_kind(
-            store, pipeline, runner, &claimed, now,
-        ))) => result,
+        result = Box::pin(triplespace_db::lease::scoped(async {
+            crate::composition::catch_up(store, pipeline, Some(&claimed.tenant)).await?;
+            run_kind(store, pipeline, runner, &claimed, now).await
+        })) => result,
         () = stopping.notified() => Err(store_err("stopped: the claim was lost")),
     };
     let _ = stop.send(true);

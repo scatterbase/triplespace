@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use scatter_ingest::adopt::{Adopted, Adoption, Author, Floors, run_adoption};
+use scatter_ingest::adopt::{
+    Adopted, AdoptedItem, AdoptedPage, Adoption, AdoptionOutcome, Author, Floors, run_adoption,
+};
 use scatter_ingest::memory::{MemoryCx, MemoryIngest};
 use scatter_ingest::{
     Attestation, BlockEntry, BlockPayload, IngestError, IngestStore, RawRecord, Request, Sequence,
@@ -1822,6 +1824,381 @@ fn a_history_adoption_keeps_every_revision_and_its_author() {
         assert_eq!((out.counts.adopted, out.counts.rejected), (0, 1));
         assert!(out.rejects[0].reason.contains("ts-adopt-conflict"));
         assert_eq!(store.records(LOCAL).len(), 5);
+    });
+}
+
+/// One revision of page `id` for an adoption; the content part is the record's op, and the
+/// text the part after the three every record has.
+fn page_revision(id: u64, revid: u64, author: Author) -> AdoptedPage {
+    AdoptedPage {
+        page_id: id,
+        payload_type: "scatter:v0/page".into(),
+        content: json!({"op": "edit", "ns": 0, "title": format!("Page {id}"), "source": {"revid": revid}}),
+        extra: vec![Value::text(&format!("text of {revid}"))],
+        source_revid: revid,
+        comment: Some(format!("edit {revid}")),
+        author,
+    }
+}
+
+/// Erases `parts` of the records under `key`, those `of` holds of, as an erasure does: the
+/// header stays, with its revision ID.
+fn erase_parts(
+    store: &MemoryIngest,
+    partition: u64,
+    key: &str,
+    parts: &[usize],
+    of: impl Fn(&Header) -> bool,
+) {
+    let mut state = store.state();
+    let records = &mut state.partitions.get_mut(&partition).unwrap().records;
+    for r in records {
+        if r.header().key.as_deref() == Some(key) && of(r.header()) {
+            let present = r.body().parts().len();
+            for part in parts.iter().filter(|p| **p < present) {
+                r.body_mut().erase(*part).unwrap();
+            }
+        }
+    }
+}
+
+/// Appends the `erase` record of an erasure of `targets` in `partition` (payloads.md §6).
+async fn record_erasure(store: &MemoryIngest, partition: u64, targets: serde_json::Value) {
+    let mut erase = account("unused", "unused");
+    erase.payload_type = "scatter:v0/erase".into();
+    erase.key = None;
+    erase.body = scatter_log::body::Body::core(
+        &Value::from_json(&json!({"targets": targets})),
+        &Value::Null,
+        &Value::from_json(&json!({"actor": "librarybase:2"})),
+    )
+    .unwrap();
+    let mut cx = store.begin().await.unwrap();
+    store.append(&mut cx, partition, erase).await.unwrap();
+    store.commit(cx).await.unwrap();
+}
+
+/// `(adopted, unchanged, erased, rejected)` of a run.
+fn counted(out: &AdoptionOutcome) -> (u64, u64, u64, u64) {
+    let c = &out.counts;
+    (c.adopted, c.unchanged, c.erased, c.rejected)
+}
+
+/// 0035 §3 (A17): a page and an entity erased whole here stay gone when the adoption is run
+/// again, over the same dump and over a newer one: their revisions are passed over and
+/// counted, and nobody is minted for them.
+#[test]
+fn an_adoption_run_again_writes_nothing_back_that_was_erased_whole() {
+    let by = |raw: &str| Author::Surrogate {
+        kind: "anonymous".into(),
+        raw: raw.into(),
+    };
+    let dump: Vec<AdoptedItem> = vec![
+        revision("Q6", 41_000, None, 12, by("192.0.2.1")).into(),
+        revision("Q6", 41_500, Some(41_000), 12, by("192.0.2.1")).into(),
+        page_revision(30, 42_000, by("192.0.2.1")).into(),
+        page_revision(30, 42_100, by("192.0.2.1")).into(),
+        page_revision(31, 42_200, by("192.0.2.1")).into(),
+    ];
+    let mut newer = dump.clone();
+    newer.insert(
+        2,
+        revision("Q6", 45_000, Some(41_500), 12, by("192.0.2.9")).into(),
+    );
+    newer.insert(5, page_revision(30, 45_100, by("192.0.2.9")).into());
+    pollster::block_on(async {
+        for history in [true, false] {
+            let (store, pipeline) = setup();
+            let mut job = adoption(true);
+            job.history = history;
+            // With the current state alone, the dump gives one revision of each.
+            let items = |dump: &[AdoptedItem], only: [usize; 3]| -> Vec<AdoptedItem> {
+                if history {
+                    dump.to_vec()
+                } else {
+                    only.iter().map(|n| dump[*n].clone()).collect()
+                }
+            };
+            let run = async |dump: Vec<AdoptedItem>, batch: usize| {
+                run_adoption(
+                    &store,
+                    &pipeline,
+                    TENANT,
+                    Attestation::by("librarybase:2"),
+                    job.clone(),
+                    dump,
+                    registry(),
+                    NOW,
+                    batch,
+                )
+                .await
+                .unwrap()
+            };
+            let first = run(items(&dump, [1, 3, 4]), 10).await;
+            assert_eq!(first.counts.erased, 0);
+            assert_eq!(first.counts.adopted, if history { 5 } else { 3 });
+            let finish = params_of(store.records(TENANT_LOG).last().unwrap());
+            assert_eq!(finish["counts"].get("erased"), None, "none to speak of");
+
+            for (partition, key) in [(LOCAL, "Q6"), (PAGES, "30")] {
+                erase_parts(&store, partition, key, &[0, 1, 2, 3], |_| true);
+            }
+            record_erasure(&store, LOCAL, json!({"key": "Q6"})).await;
+            let held = |store: &MemoryIngest| {
+                [LOCAL, PAGES, ACTORS].map(|p| {
+                    store
+                        .records(p)
+                        .iter()
+                        .map(|r| (r.header().offset, r.body().content().is_erased()))
+                        .collect::<Vec<_>>()
+                })
+            };
+            let before = held(&store);
+            // The same dump, however the job's units fall.
+            for batch in [1, 2, 10] {
+                let out = run(items(&dump, [1, 3, 4]), batch).await;
+                let expected = if history { (0, 5, 4, 0) } else { (0, 3, 2, 0) };
+                assert_eq!(counted(&out), expected, "{:?}", out.rejects);
+                assert_eq!(held(&store), before, "nothing was written, {batch} a unit");
+            }
+            // A newer one, with a revision of each since: theirs are passed over as well.
+            let out = run(items(&newer, [2, 5, 6]), 10).await;
+            let expected = if history { (0, 7, 6, 0) } else { (0, 3, 2, 0) };
+            assert_eq!(counted(&out), expected, "{:?}", out.rejects);
+            assert_eq!(held(&store), before, "nobody was minted for them either");
+            let finish = params_of(store.records(TENANT_LOG).last().unwrap());
+            assert_eq!(finish["counts"]["erased"], expected.2);
+            assert_eq!(finish.get("pages"), None, "no page was written to");
+            assert_eq!(finish["entities"], 0);
+
+            // One that would be rejected is passed over first: a reject can quote it.
+            let mut empty = revision("Q6", 45_500, Some(45_000), 12, by("192.0.2.9"));
+            empty.entity = None;
+            let out = run(vec![empty.into()], 10).await;
+            assert_eq!(counted(&out), (0, 1, 1, 0), "{:?}", out.rejects);
+        }
+    });
+}
+
+/// 0035 §3 (A17): an entity that lost its newest change set alone is still here. That
+/// revision is present, and is passed over; one the source has since is adopted after it.
+#[test]
+fn an_erased_newest_change_set_is_present_and_the_next_is_adopted() {
+    pollster::block_on(async {
+        let (store, pipeline) = setup();
+        let mut job = adoption(true);
+        job.history = true;
+        let run = async |dump: Vec<Adopted>| {
+            run_adoption(
+                &store,
+                &pipeline,
+                TENANT,
+                Attestation::by("librarybase:2"),
+                job.clone(),
+                dump,
+                registry(),
+                NOW,
+                10,
+            )
+            .await
+            .unwrap()
+        };
+        let of = |revid, parent| revision("Q6", revid, parent, 12, Author::Job);
+        let mut dump = vec![of(41_000, None), of(41_500, Some(41_000))];
+        run(dump.clone()).await;
+        erase_parts(&store, LOCAL, "Q6", &[0], |h| h.revid == Some(41_500));
+        assert_eq!(counted(&run(dump.clone()).await), (0, 2, 1, 0));
+        dump.push(of(45_000, Some(41_500)));
+        assert_eq!(counted(&run(dump.clone()).await), (1, 2, 1, 0));
+        let revids: Vec<_> = store
+            .records(LOCAL)
+            .iter()
+            .map(|r| r.header().revid)
+            .collect();
+        assert_eq!(revids, [Some(41_000), Some(41_500), Some(45_000)]);
+        // It is behind the newest now, and the job does not look at it.
+        assert_eq!(counted(&run(dump).await), (0, 3, 0, 0));
+    });
+}
+
+/// 0035 §3 (A17): an erasure of an entity's only change set is not one of the entity,
+/// though no record under its key has its content after either. The revisions the source has
+/// since are adopted, until an erasure names the entity by its key.
+#[test]
+fn an_entity_whose_only_change_set_was_erased_gets_the_next() {
+    pollster::block_on(async {
+        let (store, pipeline) = setup();
+        let mut job = adoption(true);
+        job.history = true;
+        let run = async |dump: &[Adopted]| {
+            run_adoption(
+                &store,
+                &pipeline,
+                TENANT,
+                Attestation::by("librarybase:2"),
+                job.clone(),
+                dump.to_vec(),
+                registry(),
+                NOW,
+                10,
+            )
+            .await
+            .unwrap()
+        };
+        let of = |revid, parent| revision("Q6", revid, parent, 12, Author::Job);
+        let dump = [
+            of(41_000, None),
+            of(41_500, Some(41_000)),
+            of(45_000, Some(41_500)),
+        ];
+        run(&dump[..1]).await;
+        erase_parts(&store, LOCAL, "Q6", &[0], |_| true);
+        record_erasure(&store, LOCAL, json!({"offsets": [0]})).await;
+        record_erasure(&store, LOCAL, json!({"key": "Q7"})).await;
+        assert_eq!(counted(&run(&dump[..1]).await), (0, 1, 1, 0));
+        assert_eq!(counted(&run(&dump[..2]).await), (1, 1, 1, 0));
+
+        erase_parts(&store, LOCAL, "Q6", &[0], |_| true);
+        record_erasure(&store, LOCAL, json!({"key": "Q6"})).await;
+        assert_eq!(counted(&run(&dump).await), (0, 3, 3, 0));
+    });
+}
+
+/// 0035 §3 (A17); 03 §9.10: the source is read between two units of work and not within one,
+/// which holds the locks of what it writes to: each unit is written before the next
+/// revision is asked for, and the last before the job's finish record.
+#[test]
+fn the_source_is_read_between_units_of_work() {
+    const UNIT: usize = 3;
+    pollster::block_on(async {
+        let (store, pipeline) = setup();
+        let mut job = adoption(true);
+        job.history = true;
+        let dump = (0..8).map(|n| page_revision(30, 42_000 + n, Author::Job));
+        let written = || store.records(PAGES).len();
+        let items = dump.enumerate().map(|(n, page)| {
+            assert_eq!(written(), n - n % UNIT, "asked for revision {n}");
+            page
+        });
+        let out = run_adoption(
+            &store,
+            &pipeline,
+            TENANT,
+            Attestation::by("librarybase:2"),
+            job,
+            items,
+            registry(),
+            NOW,
+            UNIT,
+        )
+        .await
+        .unwrap();
+        assert_eq!(counted(&out), (8, 0, 0, 0));
+        assert_eq!(written(), 8);
+    });
+}
+
+/// 0035 §3 (A17): what an erasure takes of a revision beside its content, and of one that
+/// is not the newest, leaves the entity or page as present as it was.
+#[test]
+fn an_erased_comment_author_or_older_revision_brings_nothing_back() {
+    pollster::block_on(async {
+        for history in [true, false] {
+            let (store, pipeline) = setup();
+            let mut job = adoption(true);
+            job.history = history;
+            let run = async |dump: Vec<AdoptedItem>| {
+                run_adoption(
+                    &store,
+                    &pipeline,
+                    TENANT,
+                    Attestation::by("librarybase:2"),
+                    job.clone(),
+                    dump,
+                    registry(),
+                    NOW,
+                    10,
+                )
+                .await
+                .unwrap()
+            };
+            let mut dump: Vec<AdoptedItem> = vec![
+                revision("Q6", 41_000, None, 12, Author::Job).into(),
+                revision("Q6", 41_500, Some(41_000), 12, Author::Job).into(),
+                page_revision(30, 42_000, Author::Job).into(),
+                page_revision(30, 42_100, Author::Job).into(),
+            ];
+            if !history {
+                dump = vec![dump[1].clone(), dump[3].clone()];
+            }
+            run(dump.clone()).await;
+            erase_parts(&store, LOCAL, "Q6", &[1, 2], |_| true);
+            erase_parts(&store, PAGES, "30", &[1, 2], |_| true);
+            if history {
+                erase_parts(&store, LOCAL, "Q6", &[0], |h| h.revid == Some(41_000));
+                erase_parts(&store, PAGES, "30", &[3], |h| h.revid == Some(42_000));
+            }
+            let records = store.records(LOCAL).len() + store.records(PAGES).len();
+            let n = dump.len() as u64;
+            assert_eq!(counted(&run(dump).await), (0, n, 0, 0));
+            assert_eq!(
+                store.records(LOCAL).len() + store.records(PAGES).len(),
+                records
+            );
+        }
+    });
+}
+
+/// 0035 §3 (A17): a version of a file is a record under its page's key with no revision ID
+/// of its own. With a version as the newest record, erased or not, the page's revisions are
+/// found by the ID of the last one.
+#[test]
+fn a_file_page_is_present_behind_a_version_of_its_file() {
+    pollster::block_on(async {
+        for (history, erased) in [(true, false), (true, true), (false, false), (false, true)] {
+            let (store, pipeline) = setup();
+            let mut job = adoption(true);
+            job.history = history;
+            let run = async |dump: Vec<AdoptedPage>| {
+                run_adoption(
+                    &store,
+                    &pipeline,
+                    TENANT,
+                    Attestation::by("librarybase:2"),
+                    job.clone(),
+                    dump,
+                    registry(),
+                    NOW,
+                    10,
+                )
+                .await
+                .unwrap()
+            };
+            let mut dump = vec![page_revision(30, 42_000, Author::Job)];
+            run(dump.clone()).await;
+            let mut version = account("30", "Map.png");
+            version.payload_type = "scatter:v0/upload".into();
+            let mut cx = store.begin().await.unwrap();
+            store.append(&mut cx, PAGES, version).await.unwrap();
+            store.commit(cx).await.unwrap();
+            if erased {
+                erase_parts(&store, PAGES, "30", &[0], |h| h.revid.is_none());
+            }
+            let out = run(dump.clone()).await;
+            if history {
+                assert_eq!(counted(&out), (0, 1, 0, 0), "{:?}", out.rejects);
+                dump.push(page_revision(30, 42_100, Author::Job));
+                assert_eq!(counted(&run(dump).await), (1, 1, 0, 0));
+            } else {
+                // The page changed since it was adopted, as by any other write here.
+                assert_eq!(counted(&out), (0, 0, 0, 1));
+                assert!(out.rejects[0].reason.contains("ts-adopt-conflict"));
+            }
+            // Erased whole with its versions, it stays gone.
+            erase_parts(&store, PAGES, "30", &[0, 1, 2, 3], |_| true);
+            let out = run(vec![page_revision(30, 45_000, Author::Job)]).await;
+            assert_eq!(counted(&out), (0, 1, 1, 0));
+        }
     });
 }
 

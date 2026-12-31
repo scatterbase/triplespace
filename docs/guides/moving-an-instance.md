@@ -165,8 +165,9 @@ To the new installation, by a channel you trust:
   `triplespace-server` with, and your proxy's configuration. Change the database URLs in them
   to the new database's;
 - the server's **`data/` directory**, if you want what is in it: the dumps `triplespace dump`
-  wrote (`TRIPLESPACE_DUMPS_DIR`), queued exports' files (`TRIPLESPACE_BLOB_DIR`), and mail
-  written by the `log` transport. The log does not depend on any of them;
+  wrote (`TRIPLESPACE_DUMPS_DIR`), and mail written by the `log` transport. The log does not
+  depend on any of them. Leave the files of queued exports: a restore voids them, and whoever
+  wants one asks for it again;
 - any **rejects files** you kept from `triplespace sync --rejects …`, if you want them;
 - **uploaded file bytes**, if your instance has any and the backup was written without
   `--blobs include`: the `sha256/` directory of each wiki under `TRIPLESPACE_BLOB_DIR`.

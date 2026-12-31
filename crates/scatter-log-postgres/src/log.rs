@@ -1063,12 +1063,23 @@ pub async fn read_by_key<C: PgClient>(
     partition: u64,
     key: &str,
 ) -> Result<Vec<(u64, Record)>, StoreError> {
+    read_by_key_from(client, partition, key, 0).await
+}
+
+/// [`read_by_key`] from an offset on: the records under a key that a reader of a view
+/// which has read the partition up to `from` does not find there.
+pub async fn read_by_key_from<C: PgClient>(
+    client: &C,
+    partition: u64,
+    key: &str,
+    from: u64,
+) -> Result<Vec<(u64, Record)>, StoreError> {
     let rows = client
         .query(
             "SELECT p.name, p.hash, r.\"offset\", r.header, r.body FROM log.partition p
-             LEFT JOIN log.record r ON r.partition = $1 AND r.key = $2
+             LEFT JOIN log.record r ON r.partition = $1 AND r.key = $2 AND r.\"offset\" >= $3
              WHERE p.partition = $1 ORDER BY r.\"offset\"",
-            &[&partition_to_db(partition), &key],
+            &[&partition_to_db(partition), &key, &to_db(from)?],
         )
         .await
         .map_err(|e| storage_error(&e))?;

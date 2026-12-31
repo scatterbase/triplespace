@@ -25,10 +25,20 @@ mod common;
 // The crate's root is this file, so the module's place is said.
 #[path = "moderation/activity_rows.rs"]
 mod activity_rows;
+#[path = "moderation/adopted_again.rs"]
+mod adopted_again;
+#[path = "moderation/backlog.rs"]
+mod backlog;
 #[path = "moderation/battery.rs"]
 mod battery;
 #[path = "moderation/erasure.rs"]
 mod erasure;
+#[path = "moderation/erasure_basis.rs"]
+mod erasure_basis;
+#[path = "moderation/erasure_copies.rs"]
+mod erasure_copies;
+#[path = "moderation/hidden_authors.rs"]
+mod hidden_authors;
 #[path = "moderation/hidden_posts.rs"]
 mod hidden_posts;
 #[path = "moderation/hiding.rs"]
@@ -45,12 +55,16 @@ mod marker;
 mod moves;
 #[path = "moderation/names.rs"]
 mod names;
+#[path = "moderation/not_composed.rs"]
+mod not_composed;
 #[path = "moderation/put_back.rs"]
 mod put_back;
 #[path = "moderation/queues.rs"]
 mod queues;
 #[path = "moderation/rebuild.rs"]
 mod rebuild;
+#[path = "moderation/short_view.rs"]
+mod short_view;
 #[path = "moderation/shown_text.rs"]
 mod shown_text;
 #[path = "moderation/undeletion.rs"]

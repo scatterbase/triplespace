@@ -377,10 +377,13 @@ pub trait IngestStore: Backend {
         key: &str,
     ) -> impl Future<Output = Result<Option<(u64, Header)>, IngestError>> + Send;
 
-    /// The offset of the newest record under `key` in `partition` when the page it names
-    /// was erased whole (0006 A39, A71): that record is a page's and has lost its content,
-    /// which no erasure of a single revision takes. The default erases nothing.
-    fn erased_page(
+    /// The offset of the newest record under `key` in `partition` when the page, thread or
+    /// entity it names was erased whole (0006 A39, A64, A71). A page or a thread was when no
+    /// record under the key has its content any more, an upload to a file page among them.
+    /// An entity was when an erasure after its newest record named it by its key, besides:
+    /// each of its change sets can be erased on its own, the only one it has among them, and
+    /// the entity stands. The default erases nothing.
+    fn erased_whole(
         &self,
         _cx: &mut Self::Cx,
         _partition: u64,
@@ -596,7 +599,8 @@ pub trait IngestStore: Backend {
     }
 
     /// Whether every change-set record in a partition is an `adopt` (0035 §2,
-    /// precondition 3): true for an empty partition.
+    /// precondition 3): true for an empty partition. A record that no longer says who wrote
+    /// it, since it was erased, is not held against it (0035 A17).
     fn only_adoptions(
         &self,
         cx: &mut Self::Cx,

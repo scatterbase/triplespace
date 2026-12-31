@@ -20,14 +20,15 @@
 //!
 //! A name hidden from the caller (09 §6.3) is not named in an error, and one hidden from
 //! anyone is not written into the default summary, which the log keeps for every reader
-//! (0117 A6).
+//! (0117 A6). The author hidden on a revision is named in neither, whoever asks (A8).
 //!
 //! implements 0117 §3
 //! implements 0117 §4 (A1)
 
 use serde_json::{Map, Value, json};
-use triplespace_api_ingest::rollback::{Rollback, RollbackError, Subject, TAG, rollback};
-use triplespace_projections::queries;
+use triplespace_api_ingest::rollback::{
+    Rollback, RollbackError, Subject, TAG, goes_back_to, rollback,
+};
 
 use crate::activity::actor_key_of;
 use crate::api::Ctx;
@@ -212,13 +213,18 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         .get("summary")
         .filter(|s| !s.is_empty())
         .map(str::to_string);
-    // The default summary names the author restored to, who is known only once the
-    // history is read; the read is cheap and the write re-checks the base.
+    let from_keys = std::slice::from_ref(&from);
+    // The default summary names the author restored to, who is known only once the history
+    // is read: ahead of the rollback, which refuses where it finds another under its lock.
+    let mut names = None;
     let summary = if let Some(s) = &given {
         s.clone()
     } else {
-        let to = match previous_author(ctx, &subject, &from).await? {
-            Some(k) => name_of(ctx, &k, Shown::ToEveryone).await?,
+        names = goes_back_to(ctx.db(), &tenant, &subject, from_keys)
+            .await
+            .map_err(ApiError::internal)?;
+        let to = match names.as_ref().and_then(|r| r.actor.as_deref()) {
+            Some(k) => name_of(ctx, k, Shown::ToEveryone).await?,
             None => None,
         };
         let from_public = name_of(ctx, &from, Shown::ToEveryone).await?;
@@ -228,14 +234,14 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
     let done = rollback(
         ctx.app.store(),
         ctx.app.pipeline(),
-        ctx.db(),
         &Rollback {
             tenant: &tenant,
             actor: &actor,
             subject,
-            from: std::slice::from_ref(&from),
+            from: from_keys,
             attestation: None,
             summary: Some(&summary),
+            names,
             tags,
         },
         registry,
@@ -247,16 +253,20 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         Err(RollbackError::Missing) => return Err(missing()),
         Err(RollbackError::AlreadyRolled { current, revid }) => {
             let by = match current {
-                Some(k) => name_of(ctx, &k, Shown::ToCaller)
-                    .await?
-                    .unwrap_or_else(|| HIDDEN_USER.to_string()),
-                None => "someone else".to_string(),
+                Some(k) => name_of(ctx, &k, Shown::ToCaller).await?,
+                None => None,
+            };
+            // Of a hidden author no more is said, not even that it is another than the
+            // one named, who it may be.
+            let why = match by {
+                Some(by) => format!(
+                    "the latest revision is by {by}; someone else has edited or rolled back already."
+                ),
+                None => format!("the latest revision is by {HIDDEN_USER}."),
             };
             return Err(ApiError::new(
                 "alreadyrolled",
-                format!(
-                    "Cannot roll back the last edit by {from_name}: the latest revision is by {by}; someone else has edited or rolled back already."
-                ),
+                format!("Cannot roll back the last edit by {from_name}: {why}"),
             )
             .with("currentrevid", json!(revid)));
         }
@@ -294,6 +304,12 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
                 format!("Cannot roll back: {why}."),
             ));
         }
+        Err(e @ RollbackError::ViewShort(_)) => {
+            return Err(ApiError::new(
+                "failed-save",
+                format!("Cannot roll back: {e}."),
+            ));
+        }
         Err(RollbackError::Store(e)) => return Err(ApiError::new("failed-save", e.to_string())),
     };
     if done.records == 0 {
@@ -322,20 +338,4 @@ pub async fn run(ctx: &mut Ctx) -> Result<ApiResponse, ApiError> {
         ctx.subjects.push(crate::http_cache::Subject::Page(p));
     }
     Ok(ApiResponse::ok(json!({"rollback": Value::Object(out)})))
-}
-
-/// The actor of the subject's latest revision that is not `from`'s.
-async fn previous_author(
-    ctx: &Ctx,
-    subject: &Subject,
-    from: &str,
-) -> Result<Option<String>, ApiError> {
-    let (graph, kind, key) = match subject {
-        Subject::Entity(id) => ("local", 1i16, id.clone()),
-        Subject::Page(id) => ("pages", 2i16, id.to_string()),
-    };
-    Ok(
-        queries::activity::last_other_author(ctx.db(), &ctx.tenant.slug, kind, &key, graph, from)
-            .await?,
-    )
 }

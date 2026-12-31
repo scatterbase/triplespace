@@ -23,7 +23,7 @@ use scatter_wikibase_model::id::EntityId;
 use triplespace_api_ingest::talk_import;
 use triplespace_projections::actors::payload;
 
-use crate::common::{connect, draft, farm_of, issuer_of, now, store};
+use crate::common::{connect, draft, farm_of, issuer_of, now, store_to_fill};
 
 /// `adopt`. Also what an `adopt` job's queue row holds as its parameters (0104 A9), but
 /// for the database, which is the runner's own.
@@ -258,7 +258,7 @@ pub async fn run(args: Adopt) -> Result<()> {
     }
 
     // Pass 2: the job.
-    let (store, pipeline) = store(&args.database, &farm)?;
+    let (store, pipeline) = store_to_fill(&args.database, &farm, Some(&args.tenant)).await?;
     let mut read_errors = 0u64;
     let mut unreadable_revisions = 0u64;
     let mut seen = 0u64;
@@ -384,6 +384,12 @@ pub async fn run(args: Adopt) -> Result<()> {
         outcome.counts.adopted
     );
     println!("  unchanged  {}", outcome.counts.unchanged);
+    if outcome.counts.erased > 0 {
+        println!(
+            "  erased     {} of those unchanged, which were erased here, or are of a page or an entity that was, and are not written again",
+            outcome.counts.erased
+        );
+    }
     println!("  rejected   {}", outcome.counts.rejected);
     println!("  accounts   {}", outcome.accounts);
     if read_errors > 0 {
@@ -446,7 +452,9 @@ pub async fn run(args: Adopt) -> Result<()> {
             .chain(dump)
             .filter_map(Result::ok)
             .filter(talk_import::is_talk_page);
-        let talk = talk_import::convert_all(&store, &pipeline, &ctx, pages, now()).await?;
+        // At the time of the job's start, as every record of the job: it is what tells a later
+        // run that a thread was an adoption's once the thread is erased whole (0035 A17).
+        let talk = talk_import::convert_all(&store, &pipeline, &ctx, pages, t).await?;
         println!(
             "  talk       {} pages converted into {} threads, {} posts; {} already present",
             talk.pages, talk.threads, talk.posts, talk.present

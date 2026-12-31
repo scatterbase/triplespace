@@ -169,7 +169,6 @@ permission ts-runjob
 permission ts-takedown
 permission ts-transferaccount
 permission ts-unlink
-permission ts-viewerasures
 permission ts-viewoperator
 permission ts-viewtakedown
 permission upload

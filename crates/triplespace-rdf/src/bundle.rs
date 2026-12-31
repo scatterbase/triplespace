@@ -13,7 +13,7 @@ use scatter_integrity::bundle::{BundlePartition, Needs, add_extract, export_scop
 use scatter_integrity::checkpoint::{instance_origin, tenant_origin};
 use scatter_integrity::keys::KeyChain;
 use scatter_integrity::records::{Entry, RecordsPartition};
-use scatter_log::body::{ATTESTATION, COMMENT, CONTENT, CORE_PARTS, MAX_PARTS};
+use scatter_log::body::{ATTESTATION, Body, COMMENT, CONTENT, CORE_PARTS, MAX_PARTS};
 use scatter_log::header::CONFIG_PARTITION;
 use scatter_log::record::Record;
 use scatter_log::store::Slot;
@@ -26,6 +26,7 @@ use triplespace_projections::common::{PAYLOAD_CHANGESET, Partitions};
 
 pub use scatter_integrity::checkpoint::host_of;
 use triplespace_projections::common::target_kind;
+use triplespace_projections::erasure;
 use triplespace_projections::feed::{self, Viewer};
 
 fn now_micros() -> u64 {
@@ -235,6 +236,17 @@ pub enum Offsets<'a> {
     At(&'a [u64]),
 }
 
+/// Whose reads include the basis of an `erase` record: its reason class and the reference
+/// to its authority (09 §6.6).
+const VIEW_ERASURES: &str = "ts-viewerasures";
+
+/// The window of [`Offsets`] as a statement's parameters: from, to, and the offsets named.
+type Window = (Option<i64>, Option<i64>, Option<Vec<i64>>);
+
+/// The `erase` records among those a reader decides on, each with the part that holds its
+/// basis ([`erasure::basis_part`]).
+type Bases = BTreeMap<(u64, u64), usize>;
+
 /// What a reader may read on one tenant: what an export scope keeps of each record.
 pub struct Reader {
     effective: Effective,
@@ -250,7 +262,9 @@ mod bits {
 }
 
 /// The parts that a record's visibility bits hide, with its attestation where its
-/// actor's name is hidden from the reader.
+/// actor's name is hidden from the reader. An `erase` record's basis is among those the
+/// content bit gives, and no bit decides it: [`Reader::decide`] withholds it whatever they
+/// say, and [`Reader::left_parts`] gives it by a right of its own.
 fn withheld_parts(visibility: i16, actor_hidden: bool) -> Vec<usize> {
     let mut parts = Vec::new();
     if visibility & bits::CONTENT != 0 {
@@ -296,6 +310,15 @@ impl Reader {
     /// What to withhold of each record of the partitions `ids`, of those `offsets` names:
     /// by its activity row where it has one, and by the target its header names where it
     /// has none (`decide_unlisted`).
+    ///
+    /// The basis of an `erase` record, its reason class and authority, is withheld whoever
+    /// asks (09 §6.6; 0006 A80), a holder of `ts-viewerasures` too: what is decided here is
+    /// what a bundle, a dump or an export carries, and its maker hands that on. The
+    /// record's route alone gives it, by [`Self::left_parts`]. For a record that holds its
+    /// basis in its content, the content is withheld. The rest of an `erase` record is
+    /// shown though its target is not readable, a page that is gone, deleted or restricted
+    /// for moderation: its header, the feeds and the parts it erased say the same, and
+    /// without it the log could not account for them (01 §8.3).
     ///
     /// # Errors
     ///
@@ -350,6 +373,7 @@ impl Reader {
             .await
             .map_err(|e| format!("reading view.activity: {e}"))?;
         let window = (from, to, at);
+        let bases = Self::bases(tx, ids, &window).await?;
         let at = Timestamp(now_micros());
         let actors: Vec<String> = rows
             .iter()
@@ -377,13 +401,15 @@ impl Reader {
                 out.insert((partition, offset), Withhold::AllParts);
                 continue;
             }
-            // A target the reader may not read, deleted or restricted: its records' parts.
+            // A target the reader may not read, deleted or restricted: its records' parts,
+            // but for the record of an erasure, which loses its basis alone, below.
             let (tk, tid) = if kind == Some(target_kind::RECORD) {
                 (of_kind, of_id)
             } else {
                 (kind, id)
             };
             if let (Some(tk), Some(tid)) = (tk, tid)
+                && !bases.contains_key(&(partition, offset))
                 && !self
                     .reads(tx, tenant, (tk, tid), &partition_name, at, &mut readable)
                     .await?
@@ -406,15 +432,60 @@ impl Reader {
             .await?;
         self.decide_versions(tx, tenant, ids, window, &mut out)
             .await?;
+        // Last, so that no rule above it can give a basis back.
+        for (at_record, basis) in bases {
+            withhold_too(&mut out, at_record, basis);
+        }
         Ok(out)
     }
 
-    /// The parts of a record that a hiding withholds from the rest and leaves to this
-    /// reader (0023 §5; 09 §6.2; 0126 A63), of those [`Self::decide`] gives as
-    /// [`Withhold::Parts`]. The attestation of an account whose name is hidden from the
-    /// reader is not one, whatever the record's own hiding says. For the record's route
-    /// alone, which says of each that it is hidden: an export, a bundle and a dump carry no
-    /// hidden part, whoever asks for them.
+    /// The `erase` records of the partitions `ids` within `window`, by what the log says
+    /// of each: its payload type and its parts. An activity row does not tell them, since
+    /// one of `config` or of an entity source has none.
+    async fn bases<C: PgClient>(
+        tx: &C,
+        ids: &[i64],
+        (from, to, list): &Window,
+    ) -> Result<Bases, String> {
+        use scatter_log_postgres::reads::Slice;
+        let rows = Slice::new(1, 2, 3, 4)
+            .query(
+                tx,
+                |records| {
+                    format!(
+                        "SELECT r.partition, r.\"offset\", r.body FROM {records} r
+                          WHERE r.payload_type = $5"
+                    )
+                },
+                &[&ids, from, to, list, &erasure::PAYLOAD],
+            )
+            .await
+            .map_err(read_error)?;
+        rows.iter()
+            .map(|r| {
+                let at_record = (
+                    scatter_log_postgres::ids::partition_from_db(r.get(Slice::FIRST)),
+                    u64::try_from(r.get::<_, i64>(Slice::FIRST + 1)).unwrap_or_default(),
+                );
+                let body = Body::decode(r.get(Slice::FIRST + 2))
+                    .map_err(|e| format!("reading the log's records: {e}"))?;
+                Ok((at_record, erasure::basis_part(&body)))
+            })
+            .collect()
+    }
+
+    /// The parts of `record` that are kept from the rest and given to this reader, of those
+    /// [`Self::decide`] gives as [`Withhold::Parts`]. For the record's route alone, which
+    /// says of each that it is hidden: an export, a bundle and a dump carry no hidden part,
+    /// whoever asks for them.
+    ///
+    /// Those a hiding withholds are left to the group it names (0023 §5; 09 §6.2; 0126
+    /// A63). The attestation of an account whose name is hidden from the reader is not one,
+    /// whatever the record's own hiding says.
+    ///
+    /// The basis of an `erase` record is given to a holder of `ts-viewerasures` and to no
+    /// other (09 §6.6; 0016 A58), the group a hiding of the record names included. Where the
+    /// content holds it and is hidden as well, the reader must pass both.
     ///
     /// # Errors
     ///
@@ -423,16 +494,19 @@ impl Reader {
         &self,
         tx: &C,
         tenant: &str,
-        partition: u64,
-        offset: u64,
+        record: &Record,
     ) -> Result<Vec<usize>, String> {
+        let h = record.header();
+        let (partition, offset) = (h.partition, h.offset);
         let rows =
             triplespace_projections::queries::activity::hiding_of(tx, tenant, partition, &[offset])
                 .await
                 .map_err(|e| format!("reading what is hidden of a record: {e}"))?;
-        let Some((_, visibility, actor)) = rows.into_iter().next() else {
-            return Ok(Vec::new());
-        };
+        // A record with no row, of `config` or of an entity source, has nothing hidden.
+        let (visibility, actor) = rows
+            .into_iter()
+            .next()
+            .map_or((0, None), |(_, visibility, actor)| (visibility, actor));
         let bits = self
             .viewer
             .left_parts(tx, [(partition, offset, visibility)])
@@ -450,6 +524,16 @@ impl Reader {
         {
             parts.retain(|p| *p != ATTESTATION);
         }
+        if h.payload_type == erasure::PAYLOAD {
+            let basis = erasure::basis_part(record.body());
+            let hidden = basis == CONTENT && visibility & bits::CONTENT != 0;
+            let given =
+                self.effective.holds(VIEW_ERASURES) && (!hidden || parts.contains(&CONTENT));
+            parts.retain(|p| *p != basis);
+            if given {
+                parts.push(basis);
+            }
+        }
         Ok(parts)
     }
 
@@ -464,7 +548,7 @@ impl Reader {
         tx: &C,
         tenant: &str,
         ids: &[i64],
-        (from, to, list): (Option<i64>, Option<i64>, Option<Vec<i64>>),
+        (from, to, list): Window,
         out: &mut std::collections::BTreeMap<(u64, u64), Withhold>,
     ) -> Result<(), String> {
         let rows = tx
@@ -529,7 +613,7 @@ impl Reader {
         tx: &C,
         tenant: &str,
         ids: &[i64],
-        (from, to, list): (Option<i64>, Option<i64>, Option<Vec<i64>>),
+        (from, to, list): Window,
         at: Timestamp,
         readable: &mut std::collections::HashMap<(i16, String), bool>,
         out: &mut std::collections::BTreeMap<(u64, u64), Withhold>,
@@ -589,11 +673,7 @@ impl Reader {
         let rows = records
             .query(tx, statement, &refs)
             .await
-            // A refusal reads as it did when this reader checked each row itself.
-            .map_err(|e| match e {
-                e @ scatter_log::store::StoreError::Refused(_) => e.to_string(),
-                e => format!("reading the log's records: {e}"),
-            })?;
+            .map_err(read_error)?;
         let first = scatter_log_postgres::reads::Slice::FIRST;
         for r in &rows {
             let partition_name: String = r.get(0);
@@ -659,6 +739,27 @@ impl Reader {
             },
             _ => true,
         })
+    }
+}
+
+/// Adds the part `part` to what `out` withholds of the record `at_record`, where that is
+/// not every part of it already.
+fn withhold_too(out: &mut BTreeMap<(u64, u64), Withhold>, at_record: (u64, u64), part: usize) {
+    match out
+        .entry(at_record)
+        .or_insert_with(|| Withhold::Parts(Vec::new()))
+    {
+        Withhold::Parts(parts) if !parts.contains(&part) => parts.push(part),
+        Withhold::Parts(_) | Withhold::AllParts | Withhold::Record => {}
+    }
+}
+
+/// Why the log's records were not read. A refusal reads as it did when this reader checked
+/// each row itself.
+fn read_error(e: scatter_log::store::StoreError) -> String {
+    match e {
+        e @ scatter_log::store::StoreError::Refused(_) => e.to_string(),
+        e => format!("reading the log's records: {e}"),
     }
 }
 

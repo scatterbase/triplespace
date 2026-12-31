@@ -32,7 +32,7 @@ use triplespace_api_ingest::follow::{ProviderFollower, position, record_lag};
 use triplespace_upstream::Wiki;
 
 use crate::accounts::secret_from;
-use crate::common::{connect, farm_of, load_actor, now, past_rebuilds, signing_key, store};
+use crate::common::{connect, farm_of, load_actor, now, past_rebuilds, signing_key, store_to_fill};
 
 /// `follow`.
 #[derive(Debug, Clone, Args, serde::Serialize, serde::Deserialize)]
@@ -421,7 +421,7 @@ async fn follow(args: &Follow) -> Result<()> {
         .unwrap_or_default();
     let farm = farm_of(&client).await?;
     let actor = load_actor(&client, &farm, &tenant, args.subsidiary.as_deref()).await?;
-    let (store, pipeline) = store(&args.database, &farm)?;
+    let (store, pipeline) = store_to_fill(&args.database, &farm, args.tenant.as_deref()).await?;
 
     let agent = format!(
         "Triplespace/{} ({}; follow {})",

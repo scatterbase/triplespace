@@ -483,6 +483,10 @@ pub async fn run_revert<C: GenericClient + Partitions>(
             "job {reverts} is not a job of `{tenant}`"
         )));
     }
+    // A record of the job's that is not composed yet is in no list of them: it would stand,
+    // and nothing would say so.
+    let graphs = ["local", "pages", "log"];
+    crate::composition::caught_up(store, pipeline, client, tenant, &graphs).await?;
     let records = records_of(client, tenant, reverts).await?;
     let groups = groups(client, tenant).await?;
     let who = crate::authority::submitter(client, tenant, actor, authority).await?;

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-09-26
-- **Updated:** 2026-12-27 (A78)
+- **Updated:** 2026-12-30 (A79)
 - **Author:** James Hare / Claude Fable
 - **Uses:** [0003](0003-statement-ui.md), [0004](0004-identity-clusters-and-equivalence.md), [0009](0009-keyed-entity-types-and-domain.md), [0016](0016-permissions-and-access-control.md)
 
@@ -694,3 +694,12 @@ Replaced text: 01 §2.3 ("there are three salts per record").
 - **Summary:** The writer locks the partition before it takes a revision ID or a new key's page ID, so within a partition revision IDs rise with the offsets, and a key has one page ID. An edit that named no base took its number first and the lock when it appended, so of two at once the later record could carry the lower number: `lastrevid` went backwards, and the history ordered by offset disagreed with the one ordered by ID. The cost is one more round trip for a write without a base, and the lock held over the few reads between: with eight writers editing eight items of one partition, 210 edits a second in place of 224 (medians of ten runs of 400, a debug build, Postgres 18 on the same machine), and no difference with one writer. A write with a base took the lock already. Order across `local` and `pages` is not promised, since they share the sequence and have a lock each, and one lock over both would make every edit of an entity wait for every edit of a page. Log IDs are left as they were: some callers draw one for their record before the append takes the lock, so two at once may be numbered in either order. Chapter text: 01 §2.5.
 
 Replaced text: none.
+
+### A79. An `erase` record has a fourth part, which is not text
+
+- **Date:** 2026-12-30
+- **Source:** 0006 A80
+- **Change:** amends §1 (A71)
+- **Summary:** `scatter:v0/erase` joins the payload types that add a part, with `basis`, the reason class and the authority of the erasure. It is the one added part that is not text: whether a reader is given it is decided by a right of its own and not by the content's RevisionDelete bit, and no erasure names it. A71 had every added part be text under that bit. The list of what is written gains the erase type, and the upload type, which was named as not written and has been since the file upload was built. Chapter text: 01 §2.3.
+
+Replaced text: 01 §2.3.

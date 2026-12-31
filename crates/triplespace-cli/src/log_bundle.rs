@@ -16,16 +16,20 @@
 //!   written as its leaf alone; every part of a record whose target an anonymous reader
 //!   may not read (deleted, or under a moderation restriction), and of a suppression
 //!   event, is withheld; and the parts a record's visibility hides, content, comment or
-//!   the actor, are withheld, each listed in the bundle (0006 A30, A31). A tenant an
-//!   anonymous reader may not read has no export. The transfer scope is not built yet.
+//!   the actor, are withheld, each listed in the bundle (0006 A30, A31). The
+//!   reason class and authority of an `erase` record are always withheld, as a part of
+//!   their own or with the content of a record that holds them there, and that is all that
+//!   is where its target may not be read. A tenant an anonymous reader may not read has no
+//!   export. The transfer scope is not built yet.
 //! - **`verify`** checks a bundle at level 1 (structure: the tree, checkpoints, consistency,
 //!   manifests, the key chain) or level 2 (also bodies against their commitments,
 //!   erasures, signatures and the authorities that instance acts cite), and exits non-zero
 //!   on any problem. A client signature is checked against the key its actor held when the
 //!   record was appended, and an authority against the record itself: from the bundle's own
 //!   partitions, or from the extract it carries of those it does not hold (01 §8.5). What
-//!   the bundle does not include is counted and reported as not checked. Level 3, which
-//!   rebuilds the projections, needs a database and is not built.
+//!   the bundle does not include is counted and reported as not checked, and so are the
+//!   erased parts that only an `erase` record whose content is withheld could account for
+//!   (01 §8.3). Level 3, which rebuilds the projections, needs a database and is not built.
 //!
 //! **Origins.** A partition's origin line is fixed when the partition is created, under
 //! the tenant's host then, or the farm's for an instance partition, and recorded on its
@@ -614,6 +618,17 @@ async fn check(args: &Verify) -> Result<(Vec<Verified>, Vec<PartitionReport>)> {
     Ok((partitions.zip(reports).collect(), bundle.verify_extract()))
 }
 
+/// What `verify` says of the `erase` records whose content the bundle withheld, and of the
+/// erased parts that none but those may account for (01 §8.3).
+fn unaccounted_line(opaque: u64, unaccounted: u64) -> String {
+    let of = |n: u64, one: &str, more: &str| format!("{n} {}", if n == 1 { one } else { more });
+    format!(
+        "{} whose content is withheld; {} that no other erase record accounts for",
+        of(opaque, "erase record", "erase records"),
+        of(unaccounted, "erased part", "erased parts"),
+    )
+}
+
 /// Runs `triplespace verify`, failing when any partition has a problem.
 ///
 /// # Errors
@@ -648,6 +663,9 @@ pub async fn run_verify(args: Verify) -> Result<()> {
             );
         }
         // What could not be checked is said rather than skipped silently (01 §2.4, §8.3).
+        if r.opaque > 0 {
+            println!("    {}", unaccounted_line(r.opaque, r.unaccounted));
+        }
         if r.unchecked > 0 {
             println!(
                 "    {} client signatures not checked: the bundle does not include their keys",
@@ -696,4 +714,30 @@ pub async fn run_verify(args: Verify) -> Result<()> {
     }
     println!("verified {} partitions", results.len());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 01 §8.3 (0006 A81): what nothing the bundle shows accounts for is counted on one
+    /// line, one of each as one.
+    #[test]
+    fn the_unaccounted_are_counted_on_one_line() {
+        assert_eq!(
+            unaccounted_line(1, 8),
+            "1 erase record whose content is withheld; \
+             8 erased parts that no other erase record accounts for"
+        );
+        assert_eq!(
+            unaccounted_line(2, 1),
+            "2 erase records whose content is withheld; \
+             1 erased part that no other erase record accounts for"
+        );
+        assert_eq!(
+            unaccounted_line(1, 0),
+            "1 erase record whose content is withheld; \
+             0 erased parts that no other erase record accounts for"
+        );
+    }
 }

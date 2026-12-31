@@ -1427,6 +1427,7 @@ async fn mirror_partition(client: &tokio_postgres::Transaction<'_>, partition: u
 async fn the_reads_other_crates_make_check_the_hash() {
     use scatter_log::store::StoreError;
     use scatter_log_postgres::{reads, registry};
+    const PAYLOAD: &str = "scatter:v0/changeset";
     if skipped() {
         return;
     }
@@ -1479,6 +1480,13 @@ async fn the_reads_other_crates_make_check_the_hash() {
     );
     let (offset, header) = reads::latest_header(&tx, 41, "Q1").await.unwrap().unwrap();
     assert_eq!((offset, header.revid), (1, Some(2)));
+    let from = async |key: &'static str, from: u64| -> Vec<u64> {
+        let records = log::read_by_key_from(&tx, 41, key, from).await.unwrap();
+        records.into_iter().map(|(offset, _)| offset).collect()
+    };
+    assert_eq!(from("Q1", 0).await, [1]);
+    assert_eq!(from("Q1", 1).await, [1], "the offset itself is read");
+    assert!(from("Q1", 2).await.is_empty() && from("Q0", 1).await.is_empty());
     let mut between = reads::keys_between(&tx, 41, 0, 2).await.unwrap();
     between.sort();
     assert_eq!(between, ["Q0", "Q1"]);
@@ -1567,6 +1575,71 @@ async fn the_reads_other_crates_make_check_the_hash() {
     assert_eq!(read(vec![41], None, "none").await.unwrap(), []);
     assert_eq!(read(vec![40_000], None, "%").await.unwrap(), []);
     assert_eq!(read(vec![], None, "%").await.unwrap(), []);
+    // A record's body is among its columns, as the log holds it: how many parts it has is
+    // told from that.
+    let bodies = slice
+        .query(
+            &tx,
+            |r| format!("SELECT r.partition, r.body FROM {r} r WHERE r.key = 'Q1'"),
+            &[&vec![41_i64], &none.0, &none.0, &none.1],
+        )
+        .await
+        .unwrap();
+    assert_eq!(bodies.len(), 1);
+    let body = scatter_log::body::Body::decode(bodies[0].get(reads::Slice::FIRST + 1)).unwrap();
+    let kept = log::read(&tx, 41, 1).await.unwrap();
+    assert_eq!(
+        Some(&body),
+        kept.record().map(scatter_log::record::Record::body)
+    );
+
+    // 0006 §8 (A71); 0035 §3 (A17): what is under a key was erased whole once none of its
+    // records has its content, one of them being of a type asked for. It is told by each
+    // record's content alone, at the cost of the records there are.
+    let whole = async |key: &str, payload: &str| {
+        reads::erased_whole(&tx, 41, key, &[payload]).await.unwrap()
+    };
+    let erased = async |times: &[u64]| reads::erased_at(&tx, 41, PAYLOAD, times).await.unwrap();
+    let mut second = draft(3);
+    second.key = Some("Q1".into());
+    log::append(&tx, 41, second, &scatter_log_postgres::check::Unchecked)
+        .await
+        .unwrap();
+    assert_eq!(whole("Q1", PAYLOAD).await, None);
+    let times: Vec<u64> = (0..4).map(|n| draft(n).appended_at).collect();
+    assert!(!erased(&times).await);
+    log::erase_parts(&tx, 41, 3, &[0], None).await.unwrap();
+    assert_eq!(
+        whole("Q1", PAYLOAD).await,
+        None,
+        "one of two has its content"
+    );
+    log::erase_parts(&tx, 41, 1, &[0, 1], None).await.unwrap();
+    assert_eq!(whole("Q1", PAYLOAD).await, Some(3), "the newest");
+    assert_eq!(whole("Q1", "scatter:v0/other").await, None);
+    assert_eq!(whole("Q0", PAYLOAD).await, None);
+    assert_eq!(whole("none", PAYLOAD).await, None);
+    // Records 1 and 3 are erased, each appended at a time of its own.
+    assert!(erased(&times).await);
+    assert!(erased(&times[3..]).await);
+    assert!(
+        !erased(&[times[0], times[2], times[3] + 1]).await,
+        "what was appended then stands"
+    );
+    assert!(!erased(&[]).await);
+    for (payload, from, found) in [
+        (PAYLOAD, 0, true),
+        (PAYLOAD, 3, true),
+        (PAYLOAD, 4, false),
+        ("scatter:v0/other", 0, false),
+    ] {
+        let r = reads::appended_since(&tx, 41, payload, from).await;
+        assert_eq!(r.unwrap(), found, "{payload} from {from}");
+        let records = reads::of_payload_from(&tx, 41, payload, from).await;
+        let offsets: Vec<u64> = records.unwrap().iter().map(|r| r.header().offset).collect();
+        let all = (from..4).filter(|_| found).collect::<Vec<_>>();
+        assert_eq!(offsets, all, "{payload} from {from}");
+    }
 
     rewritten(
         &tx,
@@ -1600,6 +1673,16 @@ async fn the_reads_other_crates_make_check_the_hash() {
         );
         refused(reads::keys_before(&tx, 41, &[key], 2).await.unwrap_err());
         refused(reads::by_key_prefix(&tx, 41, key).await.unwrap_err());
+        let whole = reads::erased_whole(&tx, 41, key, &[PAYLOAD]).await;
+        refused(whole.unwrap_err());
+    }
+    for payload in [PAYLOAD, "none"] {
+        let erased = reads::erased_at(&tx, 41, payload, &times).await;
+        refused(erased.unwrap_err());
+        let records = reads::of_payload_from(&tx, 41, payload, 0).await;
+        refused(records.unwrap_err());
+        let since = reads::appended_since(&tx, 41, payload, 0).await;
+        refused(since.unwrap_err());
     }
     for offset in [0, 9] {
         refused(reads::leaf_at(&tx, 41, offset).await.unwrap_err());

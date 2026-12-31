@@ -1762,11 +1762,11 @@
                       "upstream",
                       "operational"
                     ],
-                    "description": "The reason class."
+                    "description": "The reason class. It is kept in the `erase` record's `basis` part and given to holders of `ts-viewerasures` alone (architecture 09 §6.6)."
                   },
                   "authority": {
                     "type": "string",
-                    "description": "A reference to what the erasure answers: a ticket, a notice."
+                    "description": "A reference to what the erasure answers: a ticket, a notice. It is kept in the `erase` record's `basis` part beside the reason class and given to the same readers. Nothing erases it, so it should hold no personal data."
                   },
                   "parts": {
                     "type": "array",
@@ -1909,11 +1909,11 @@
                       "upstream",
                       "operational"
                     ],
-                    "description": "The reason class."
+                    "description": "The reason class. It is kept in the `erase` record's `basis` part and given to holders of `ts-viewerasures` alone (architecture 09 §6.6)."
                   },
                   "authority": {
                     "type": "string",
-                    "description": "A reference to what the erasure answers: a ticket, a notice."
+                    "description": "A reference to what the erasure answers: a ticket, a notice. It is kept in the `erase` record's `basis` part beside the reason class and given to the same readers. Nothing erases it, so it should hold no personal data."
                   },
                   "comment": {
                     "type": "string",
@@ -4952,11 +4952,11 @@
                       "upstream",
                       "operational"
                     ],
-                    "description": "The reason class."
+                    "description": "The reason class. It is kept in the `erase` record's `basis` part and given to holders of `ts-viewerasures` alone (architecture 09 §6.6)."
                   },
                   "authority": {
                     "type": "string",
-                    "description": "A reference to what the erasure answers: a ticket, a notice."
+                    "description": "A reference to what the erasure answers: a ticket, a notice. It is kept in the `erase` record's `basis` part beside the reason class and given to the same readers. Nothing erases it, so it should hold no personal data."
                   },
                   "parts": {
                     "type": "array",
@@ -7240,7 +7240,7 @@
       "get": {
         "operationId": "getRecord",
         "summary": "One record of a published partition",
-        "description": "The record as an export shows it to the caller (architecture 01 §8; ADR 0012 §5): the header decoded, each part with its leaf and its value when it is present, `withheld` naming the parts the caller may not read, which are reduced to their commitments as erased parts are, a part hidden by revision deletion given with the state `hidden` to a member of the group the hiding leaves it to and to nobody else (architecture 09 \u00a76.3; such an answer is private), the canonical CBOR in `record`, and the attestation's signature where there is one. A record of a target a confidential restriction hides answers as a compacted one: its leaf alone, every other field null (ADR 0103 A1). `Accept: application/cbor` sends the record's canonical bytes alone, a hidden part withheld from everyone. Served only for a partition published to the caller: the tenant's own, with export policy `public`, of no graph hidden from the caller (architecture 17 §1.1); any other answers `partition-not-found`.",
+        "description": "The record as an export shows it to the caller (architecture 01 §8; ADR 0012 §5): the header decoded, each part with its leaf and its value when it is present, `withheld` naming the parts the caller may not read, which are reduced to their commitments as erased parts are, a part hidden by revision deletion given with the state `hidden` to a member of the group the hiding leaves it to and to nobody else (architecture 09 \u00a76.3; such an answer is private), the `basis` of an `erase` record, its reason class and authority, given with the state `hidden` to a holder of `ts-viewerasures` and to nobody else, though what was erased from is gone (architecture 09 \u00a76.6; private likewise), the canonical CBOR in `record`, and the attestation's signature where there is one. A record of a target a confidential restriction hides answers as a compacted one: its leaf alone, every other field null (ADR 0103 A1). An `erase` record written before the basis had a part holds it in its `content`, which is then given and withheld as the basis is. `Accept: application/cbor` sends the record's canonical bytes alone, a hidden part and a basis withheld from everyone. Served only for a partition published to the caller: the tenant's own, with export policy `public`, of no graph hidden from the caller (architecture 17 §1.1); any other answers `partition-not-found`.",
         "parameters": [
           {
             "name": "partition",
@@ -7351,7 +7351,8 @@
                             "type": [
                               "string",
                               "null"
-                            ]
+                            ],
+                            "description": "`content`, `comment` or `attestation`, or the name of a part the payload type adds: a page's or a thread's `text`, an `erase` record's `basis`. Null for an added part of a type this server does not know."
                           },
                           "state": {
                             "enum": [
@@ -7359,7 +7360,8 @@
                               "hidden",
                               "withheld",
                               "erased"
-                            ]
+                            ],
+                            "description": "`present`: anyone who may read the record is given the value. `hidden`: the value is given to this caller and kept from others. `withheld`: the leaf alone, since the caller may not read the part. `erased`: the leaf alone, since the part is gone."
                           },
                           "leaf": {
                             "type": "string",
@@ -7482,7 +7484,7 @@
       "post": {
         "operationId": "eraseRecord",
         "summary": "Erase parts of a revision",
-        "description": "Appends an `erase` record to the partition and erases the parts it names in the revision at `offset`, in one unit of work, re-deriving the revision's views as a rebuild would (architecture 01 §5.1–5.3; ADR 0006 A38). Reaches the tenant's `local` (change sets: `content`, `comment`, `attestation`, all three by default) and `pages` (page revisions: `text`, `comment`, `attestation`, likewise) partitions. Needs `ts-erase`; a request made with a session cookie carries its CSRF token as `token` in the body. The reason class and authority are shown only to `ts-viewerasures` (architecture 09 §6.6).",
+        "description": "Appends an `erase` record to the partition and erases the parts it names in the revision at `offset`, in one unit of work, re-deriving the revision's views as a rebuild would (architecture 01 §5.1–5.3; ADR 0006 A38). Reaches the tenant's `local` (change sets: `content`, `comment`, `attestation`, all three by default) and `pages` (page revisions: `text`, `comment`, `attestation`, likewise) partitions. Needs `ts-erase`; a request made with a session cookie carries its CSRF token as `token` in the body. The reason class and the authority are the `erase` record's `basis` part, which `GET /record/{partition}/{offset}` gives to a holder of `ts-viewerasures` and nothing gives to anyone else (architecture 09 §6.6); no erasure takes it, and `parts` that name it are refused (`ts-erase-part`).",
         "parameters": [
           {
             "name": "partition",
@@ -7524,11 +7526,11 @@
                       "upstream",
                       "operational"
                     ],
-                    "description": "The reason class."
+                    "description": "The reason class. It is kept in the `erase` record's `basis` part and given to holders of `ts-viewerasures` alone (architecture 09 §6.6)."
                   },
                   "authority": {
                     "type": "string",
-                    "description": "A reference to what the erasure answers: a ticket, a notice."
+                    "description": "A reference to what the erasure answers: a ticket, a notice. It is kept in the `erase` record's `basis` part beside the reason class and given to the same readers. Nothing erases it, so it should hold no personal data."
                   },
                   "parts": {
                     "type": "array",
