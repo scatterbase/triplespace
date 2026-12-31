@@ -1,0 +1,215 @@
+//! A title reserved by create-protection (09 §4.8) is a row of `view.page` that an ACL in
+//! the tenant's `log` made, so a rebuild empties it with the others and makes it again where
+//! that ACL stands in the log (03 §6.1; 0013 A131): a page that held the title before it was
+//! reserved, and was deleted or moved away, is replayed as it was written.
+
+use super::erasure::{a_thread, rebuilds_alike};
+use super::moves::{moderated, move_page, save};
+use super::waits::waiting;
+use super::*;
+
+/// `action=protect` of a title no page holds.
+async fn reserve(c: &mut Client, token: &str, title: &str, protections: &str) -> Value {
+    c.api_post(&format!(
+        "action=protect&title={}&protections={}&token={}",
+        enc(title),
+        enc(protections),
+        enc(token)
+    ))
+    .await
+}
+
+/// The ID a reservation of `title` holds.
+async fn reserved(c: &mut Client, token: &str, title: &str, protections: &str) -> u64 {
+    let r = reserve(c, token, title, protections).await;
+    r["protect"]["pageid"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("{r}"))
+}
+
+/// `action=delete` or `action=undelete`, answered as done.
+async fn act(c: &mut Client, token: &str, action: &str, title: &str) {
+    let r = c
+        .api_post(&format!(
+            "action={action}&title={}&token={}",
+            enc(title),
+            enc(token)
+        ))
+        .await;
+    assert!(r[action].is_object(), "{r}");
+}
+
+/// The rows under a title, a deleted page's and a reservation's among them: each page's ID,
+/// whether it is deleted, and whether it is only reserved.
+async fn rows(db: &tokio_postgres::Client, title: &str) -> Vec<(i64, bool, bool)> {
+    db.query(
+        "SELECT page_id, deleted, reserved FROM view.page
+          WHERE tenant = $1 AND title = $2 ORDER BY page_id",
+        &[&TENANT, &title],
+    )
+    .await
+    .unwrap()
+    .iter()
+    .map(|r| (r.get(0), r.get(1), r.get(2)))
+    .collect()
+}
+
+/// 03 §6.1 (0013 A131); 09 §4.8: an instance on which a title was reserved after the page
+/// that held it was deleted, or was moved away, is rebuilt as it was, and so is one whose
+/// reservation was filled, lifted, or filled and then deleted and reserved again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_title_reserved_after_its_page_is_gone_is_rebuilt() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, _app, mut alice, token, mut anon) = moderated("reservedrebuilt").await;
+    let db = direct(&database).await;
+
+    // Deleted, then reserved: what stopped every rebuild of the instance.
+    save(&mut alice, &token, "Project:Spam", "Buy now.").await;
+    act(&mut alice, &token, "delete", "Project:Spam").await;
+    let spam = reserved(&mut alice, &token, "Project:Spam", "create=sysop").await;
+    // Moved away without a redirect, then reserved.
+    save(&mut alice, &token, "Project:Before", "A text.").await;
+    move_page(&mut alice, &token, "Project:Before", "Project:After").await;
+    let before = reserved(&mut alice, &token, "Project:Before", "create=sysop").await;
+    // Reserved, filled by someone the reservation admits, deleted, and reserved again.
+    let filled = reserved(&mut alice, &token, "Project:Filled", "create=owner").await;
+    save(&mut alice, &token, "Project:Filled", "Admitted.").await;
+    act(&mut alice, &token, "delete", "Project:Filled").await;
+    let again = reserved(&mut alice, &token, "Project:Filled", "create=owner").await;
+    assert_ne!(filled, again);
+    // Deleted, reserved, the reservation lifted, and the page put back.
+    save(&mut alice, &token, "Project:Back", "Kept.").await;
+    act(&mut alice, &token, "delete", "Project:Back").await;
+    reserved(&mut alice, &token, "Project:Back", "create=sysop").await;
+    let r = reserve(&mut alice, &token, "Project:Back", "create=all").await;
+    assert!(r.get("error").is_none(), "{r}");
+    act(&mut alice, &token, "undelete", "Project:Back").await;
+    // Deleted and reserved, and the reservation filled.
+    save(&mut alice, &token, "Project:Anew", "The first.").await;
+    act(&mut alice, &token, "delete", "Project:Anew").await;
+    let anew = reserved(&mut alice, &token, "Project:Anew", "create=owner").await;
+    save(&mut alice, &token, "Project:Anew", "The second.").await;
+
+    let held = |id: u64| i64::try_from(id).unwrap();
+    let titles = ["Spam", "Before", "Filled", "Back", "Anew"];
+    let mut live = Vec::new();
+    for title in titles {
+        live.push(rows(&db, title).await);
+    }
+    assert_eq!(live[0].last(), Some(&(held(spam), false, true)));
+    assert_eq!(live[1], [(held(before), false, true)]);
+    assert_eq!(
+        live[2],
+        [(held(filled), true, false), (held(again), false, true)]
+    );
+    assert!(matches!(live[3][..], [(_, false, false)]), "{:?}", live[3]);
+    assert_eq!(live[4].last(), Some(&(held(anew), false, false)));
+
+    // Twice, since what stood in the way was a row the rebuild before had left.
+    for _ in 0..2 {
+        rebuilds_alike(&database).await;
+        for (title, live) in titles.iter().zip(&live) {
+            assert_eq!(&rows(&db, title).await, live, "{title}");
+        }
+    }
+
+    // The titles are held as they were: for whom the ACL says, under the ID it says.
+    let r = anon
+        .api("action=query&prop=info&inprop=protection&titles=Project:Spam")
+        .await;
+    let p = &r["query"]["pages"][0];
+    assert_eq!(p["missing"], true, "{r}");
+    assert_eq!(p["protection"][0]["type"], "create", "{r}");
+    let r = alice
+        .api_post(&format!(
+            "action=undelete&title=Project:Spam&token={}",
+            enc(&token)
+        ))
+        .await;
+    assert_eq!(r["error"]["code"], "ts-title-taken", "{r}");
+    let r = alice
+        .api_post(&format!(
+            "action=edit&title=Project:Filled&text=Third.&token={}",
+            enc(&token)
+        ))
+        .await;
+    assert_eq!(r["edit"]["pageid"], again, "{r}");
+}
+
+/// 03 §6.1 (0013 A131): a talk page's title is reserved as another's is, and a rebuild
+/// makes it and the threads under it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reserved_talk_title_is_rebuilt() {
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, _app, mut alice, token, _) = moderated("reservedtalk").await;
+    reserved(&mut alice, &token, "Project talk:Porch", "create=owner").await;
+    a_thread(&mut alice, &token).await;
+    rebuilds_alike(&database).await;
+    // And once the subject is deleted, with its talk page, and its own title reserved.
+    act(&mut alice, &token, "delete", "Project:Porch").await;
+    reserved(&mut alice, &token, "Project:Porch", "create=sysop").await;
+    rebuilds_alike(&database).await;
+}
+
+/// 09 §4.8 (0023 A33): a title taken by a page between a protection's reading of it and
+/// its writing is not reserved: the protection is refused and writes nothing. The log would
+/// otherwise say, by the times its records carry, that the title was reserved when the page
+/// was made there, which no rebuild can repeat.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_title_taken_while_it_is_being_reserved_is_refused() {
+    use scatter_log_postgres::log::lock_partition;
+    if admin_config().is_none() {
+        eprintln!("TRIPLESPACE_TEST_DATABASE_URL is not set; skipping");
+        return;
+    }
+    let (database, _app, mut alice, token, _) = moderated("reservedrace").await;
+    let watch = direct(&database).await;
+    let partition: i64 = watch
+        .query_one(
+            "SELECT partition FROM log.partition WHERE tenant = $1 AND name = 'log'",
+            &[&TENANT],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let size = || async {
+        watch
+            .query_one(
+                "SELECT count(*) FROM log.record WHERE partition = $1",
+                &[&partition],
+            )
+            .await
+            .unwrap()
+            .get::<_, i64>(0)
+    };
+    let before = size().await;
+    // The protection has read that the title is free, and waits to append.
+    let mut holder = direct(&database).await;
+    let held = holder.transaction().await.unwrap();
+    lock_partition(
+        &held,
+        scatter_log_postgres::ids::partition_from_db(partition),
+    )
+    .await
+    .unwrap();
+    let protection = tokio::spawn({
+        let mut alice = super::waits::again(&alice);
+        let token = token.clone();
+        async move { reserve(&mut alice, &token, "Project:Contested", "create=sysop").await }
+    });
+    waiting(&watch, 1).await;
+    save(&mut alice, &token, "Project:Contested", "First.").await;
+    held.commit().await.unwrap();
+    let r = protection.await.unwrap();
+    assert_eq!(r["error"]["code"], "editconflict", "{r}");
+    assert_eq!(size().await, before, "a refused protection wrote");
+    rebuilds_alike(&database).await;
+    let r = reserve(&mut alice, &token, "Project:Contested", "create=sysop").await;
+    assert_eq!(r["error"]["code"], "create-titleexists", "{r}");
+}

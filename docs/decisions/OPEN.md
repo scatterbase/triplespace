@@ -125,6 +125,7 @@ Log entries whose Source ends in *unconfirmed*: decisions made in code and logge
 | [0023 A30](0023-moderation.md#a30-a-right-that-a-block-or-a-credential-takes-away-takes-the-reading-of-what-is-hidden) | 2026-12-30 | A right that a block or a credential takes away takes the reading of what is hidden |
 | [0023 A31](0023-moderation.md#a31-an-undeletion-undoes-no-suppression-and-an-entity-is-undeleted-by-whoever-reads-in-the-deletions-group) | 2026-12-30 | An undeletion undoes no suppression, and an entity is undeleted by whoever reads in the deletion's group |
 | [0023 A32](0023-moderation.md#a32-an-entity-is-undeleted-in-part-but-for-its-latest-revision) | 2026-12-30 | An entity is undeleted in part, but for its latest revision |
+| [0023 A33](0023-moderation.md#a33-a-reservation-holds-its-title-or-is-not-written) | 2026-12-31 | A reservation holds its title, or is not written |
 | [0024 A23](0024-subsidiary-accounts.md#a23-the-account-pages-subsidiaries-section-and-its-routes) | 2026-11-19 | The account page's Subsidiaries section and its routes |
 | [0024 A24](0024-subsidiary-accounts.md#a24-a-subsidiarys-user-page-reads-its-operator-from-listusers) | 2026-11-19 | A subsidiary's user page reads its operator from `list=users` |
 | [0024 A25](0024-subsidiary-accounts.md#a25-the-contributions-headers-operator-relation) | 2026-11-19 | The Contributions header's operator relation |
@@ -413,6 +414,7 @@ Every unsettled question in every ADR (24 §8), with its first sentence. Settle 
 | [0013 Q4](0013-postgres-storage.md) | Statement rows for the local graph | Whether `statement_assertion` should also index property and rank for every local statement, so that per-property views of large local entities can be paged in SQL instead of from the blob. |
 | [0013 Q8](0013-postgres-storage.md) | Partition count at farm scale | and whether small tenants share physical child tables (0018 Q1). |
 | [0013 Q9](0013-postgres-storage.md) | The addressing projection's role | §7 runs it under the notifier's role because it writes to `private`; whether `ops.projection_state` should record its position like the others, or `private.inbox` should carry its own high-water mark, is an implementatio… |
+| [0013 Q14](0013-postgres-storage.md) | A rebuild after the clock has stepped back | A rebuild orders the records of different partitions by append time (A116), which is the clock of the server that wrote each. |
 | [0014 Q1](0014-caches-and-search.md) | TTL ceilings and `s-maxage` | in §4 and §6 are starting values. |
 | [0014 Q2](0014-caches-and-search.md) | Analysis configuration | Whether to vendor CirrusSearch's per-language analyzer settings, which are extensive and depend on plugins, or start from OpenSearch's built-in language analyzers and grow. |
 | [0014 Q3](0014-caches-and-search.md) | `statement_keywords` scope | Which properties are indexed for `haswbstatement:` at Wikidata scale; indexing all of them is what makes that field large. |

@@ -144,6 +144,7 @@ PostgreSQL is already part of the deployment stack, and the only question the st
 - **Q11. The accounts partition read through `log.record`.** *Settled by A98.*
 - **Q12. A redirected key's kept record.** *Settled by A114.*
 - **Q13. What an instance answers while a rebuild runs, and after one that stops.** *Settled by A133.*
+- **Q14. A rebuild after the clock has stepped back.** A rebuild orders the records of different partitions by append time (A116), which is the clock of the server that wrote each. Where that clock steps back, or two servers' clocks differ, by more than the time between two writes that depend on each other, the replay meets them the wrong way round: a page deleted, and another made at its title with an append time a second before the deletion's, stops every rebuild at the title index, and so every rebuild of a restored copy (tested 2026-12-31). Partitions that do not meet at a title may be replayed wrongly without an error. Either (a) an append never takes a time before the newest one in the instance's log, which keeps the order a bundle carries but makes every append read one shared value; or (b) each append also takes a number from one sequence, which replay sorts by and a bundle must then carry. Recommended: (a). Neither repairs a log that already holds such records, which needs the replay to put a record that cannot be applied yet behind the one it waits for.
 
 ## References
 

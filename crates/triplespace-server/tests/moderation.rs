@@ -63,6 +63,8 @@ mod put_back;
 mod queues;
 #[path = "moderation/rebuild.rs"]
 mod rebuild;
+#[path = "moderation/reserved_titles.rs"]
+mod reserved_titles;
 #[path = "moderation/short_view.rs"]
 mod short_view;
 #[path = "moderation/shown_text.rs"]

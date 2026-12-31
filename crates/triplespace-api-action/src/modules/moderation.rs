@@ -89,6 +89,10 @@ fn refused(e: AclWriteError) -> ApiError {
             "editconflict",
             format!("The restrictions of {t} were changed while this was being written."),
         ),
+        AclWriteError::TitleTaken => ApiError::new(
+            "editconflict",
+            "A page or another protection took the title while this was being written.",
+        ),
         AclWriteError::Store(m) => ApiError::internal(m),
     }
 }

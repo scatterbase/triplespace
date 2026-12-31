@@ -77,8 +77,8 @@ pub async fn views(database: &str, tenant: &str) -> Vec<(&'static str, Vec<Strin
         "SELECT concat_ws('|', entity_id, kind, lang, ordinal, text)
          FROM view.term WHERE tenant = $1 ORDER BY 1",
         "SELECT concat_ws('|', page_id, ns, title, content_model, latest_offset, latest_revid, is_redirect,
-                len)
-         FROM view.page WHERE tenant = $1 AND NOT reserved ORDER BY 1",
+                len, deleted, reserved)
+         FROM view.page WHERE tenant = $1 ORDER BY 1",
         "SELECT concat_ws('|', page_id, target_page_id) FROM view.redirect WHERE tenant = $1 ORDER BY 1",
         "SELECT concat_ws('|', page_id, md5(row(t.*)::text)) FROM view.page_text t WHERE tenant = $1 ORDER BY 1",
         "SELECT concat_ws('|', from_page, target_kind, target_id, from_render)
